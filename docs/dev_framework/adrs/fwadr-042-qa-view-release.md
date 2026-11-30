@@ -29,7 +29,7 @@ and how dev takes feedback.
    commit we are on, the features that need to be reviewed up to today, the options… and
    finally the option to cut a release and no status ever prevents me from cutting a
    release."
-2. **The checklist is in the code.** `qa/checklist.yaml` in each code repo, read at the
+2. **Without a board, the checklist is in the code.** `qa/checklist.yaml` in each code repo, read at the
    deployed commit. Every change adds the items the stakeholder should check. The view
    shows everything not yet released: an item on the checklist at the last release tag is
    hidden unless that release's approval carried it (released while open, rejected or
@@ -46,8 +46,8 @@ and how dev takes feedback.
    is the human's review of what changed and is never settled by a test. The harness
    posts its result on the commit (`qa:harness pass|fail|skip <run-url>`), and its Tier 2
    and Tier 3 cases run inside the app so the page and an agent can start them.
-4. **State is comments on the commit, in the git host,** with a machine-readable first
-   line. The app keeps no QA state; agents read the same record the stakeholder wrote.
+4. **Without a board, state is comments on the commit, in the git host,** with a
+   machine-readable first line. The app keeps no QA state; agents read the same record the stakeholder wrote.
    A mark is written on the deployed commit and counts until the next release: the view
    reads the comments on every commit since the last release tag and the latest mark on
    an item wins. Dev redeploys on every merge, and with marks read from one commit an
@@ -73,15 +73,26 @@ and how dev takes feedback.
    cases in any language's reach (`_stubs/qa/grammar-cases.yaml`). A project's agents
    never read another project's repo for it.
 
-9. **On a Paperclip board the view also carries the founder's side of each ticket**
-   ([FWADR-045](fwadr-045-feature-flags-two-qa-rounds.md)): "QA complete" and "Accept"
-   per waiting ticket, taken only from a named person's own sign-in; the list of features
-   still behind a flag; and "Send to the team", which posts the gathered notes as one
-   comment per ticket the cards name and opens a Strategist ticket for general feedback.
-   The user: "we need the comment to find it's way into paperclip on the relevant ticket
-   (not creating a new ticket)." Only a person's comment wakes an agent, so the view holds a person's
-   board key; a user made for the view and limited to one company is the rule, and the
-   founder's own key is an exception only he grants.
+9. **On a Paperclip board the view is organised by ticket and kept on the board.** One
+   section per ticket waiting for the founder
+   ([FWADR-045](fwadr-045-feature-flags-two-qa-rounds.md)): the builder's "what to
+   try", his notes, "Notify the team", and "QA complete" or "Accept", taken only from a
+   named person's own sign-in. The user: "the overlay itself needs to be organized into
+   sections, one section per branch/pull/ticket and that section has in it the features
+   built, the ability to comment, and the ability to approve, and the ability to send
+   that to the team"; "we could eliminate git from the picture, and make it paperclip
+   based... comments and label go to paperclip tickets"; "it only applies to paperclip
+   projects". Decisions 2 and 4 do not apply there: no checklist file, no marks on
+   commits, and opening the view reads nothing from the git host. A note is a draft in
+   the app until a press, which posts one comment on its ticket; general notes open a
+   Strategist ticket. Only the release approval stays a comment on the commit, because
+   the release job reads it there. The checklist shape took 15.8 seconds to open at 137
+   unreleased commits, and its "Send to the team" was pressed with nothing to send and
+   taken as having told the team; a press that can do nothing is no longer offered. Only
+   a person's comment wakes an agent, so the view holds a person's board key; a user
+   made for the view and limited to one company is the rule, and the founder's own key
+   is an exception only he grants. A project moving over retires its checklist at its
+   next release and migrates nothing.
 10. **Unaccepted work is released switched off.** With feature flags a release never
    waits for a ticket; Approve warns about unflagged changes the stakeholder has not
    accepted and lists flagged work as "ships off".
@@ -93,7 +104,7 @@ and how dev takes feedback.
 | Nobody pushes a release tag | The pre-push guard refuses tag pushes and direct pushes to `main` in a code repo, with no bypass. On the host: release tags protected, `main` locked to PR landing. |
 | Only an approved commit is tagged | The `release` job's own checks; the tag token is scoped to that job. |
 | Dev cannot change code | The dev server's token has the comment-only role. |
-| Every code repo has a checklist | `sync-framework.sh` step 5g NOTICEs for a code repo with CI and no `qa/checklist.yaml`, until the repo is listed in `QA_EXEMPT_REPOS` with its exception. |
+| Every code repo without a board has a checklist | `sync-framework.sh` step 5g NOTICEs for a code repo with CI and no `qa/checklist.yaml`, until the repo is listed in `QA_EXEMPT_REPOS` with its exception. A project with a Paperclip board (`PAPERCLIP_API_URL` set) is not checked. |
 | A project still on a `dev` branch converts | Step 5g NOTICEs while a code repo still has `origin/dev`, pointing at [`migration-guide-trunk.md`](../migration-guide-trunk.md). |
 
 ## Honest ceiling
@@ -101,7 +112,11 @@ and how dev takes feedback.
 - **The overlay, marks that count across commits and items that leave at release are
   specified and unbuilt.** The one project with a working view (a three-item checklist,
   few merges) opens a page, reads marks from the deployed commit only, and never drops
-  an item. The cost of reading every commit since the last release is unmeasured.
+  an item. Reading every commit since the last release cost 15.8 seconds on first
+  open at 137 commits in the one project that built it.
+- **The by-ticket view is specified and unbuilt.** One project is building it first;
+  its load time and what its builder had to decide alone are not yet known. Nothing
+  checks that a builder's comment starts with the line the view looks for.
 - **The contract is English, except the grammar.** The comment grammar has shared test
   cases a project copies; nothing makes a project run them, and no framework check reads
   a project's release job or its view. A project that implements the checks loosely
@@ -116,9 +131,8 @@ and how dev takes feedback.
   by design; the override is on the record, on the commit.
 - **The in-app harness runner is unbuilt.** ThankMu's harness is a host script with a
   read-only page; no project yet starts a run from the page.
-- **Feedback does not yet wake anyone.** A rejection is a comment on a commit; nothing
-  turns it into an issue until a project builds that step
-  (`dev-environment.md` §"Feedback from the QA view").
+- **Without a board, feedback wakes nobody.** A rejection is a comment on a commit; the
+  Strategist files it at its next session.
 - **Postponed items are carried by the next change, by habit.** Nothing files them.
 - **GitLab-shaped.** The pilots use GitLab comment webhooks, project access tokens and
   environment-scoped variables. On another host the same contract needs that host's
@@ -145,6 +159,9 @@ and how dev takes feedback.
 
 ## Alternatives considered
 
+- **Keep the commit-based view on a board and store its comment cache:** faster after
+  the first open, still one read per unreleased commit after every deploy, and still
+  organised by item when the founder's two presses are per ticket.
 - **One framework-shipped QA service run beside every repo's dev mode:** one copy of the
   release checks, any stack. Not chosen: one view per project in its main app is enough,
   and the service would be one more thing on every dev host.

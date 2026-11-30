@@ -26,7 +26,7 @@ The way in, on every page of a dev site.
   is not in the page at all, and `/qa` answers 404. `QA_VIEW` has no default: a missing
   value stops the app at start.
 - **Cost:** the bubble loads nothing. The view's data is fetched only when the bubble is
-  pressed or `/qa` is opened, because the view calls the git host.
+  pressed or `/qa` is opened, because the view calls the board or the git host.
 
 ### The overlay
 
@@ -44,10 +44,31 @@ The way in, on every page of a dev site.
 
 ## The view
 
-The same content in the overlay and at `/qa`: a single column no wider than a
-comfortable line of text, readable on a phone. Every action is an ordinary form post
-that returns to the view with a result, so `/qa` works without client-side script. Top
-to bottom:
+Two shapes, by whether the project runs on a Paperclip board. A project builds one.
+
+| | Without a board | On a Paperclip board |
+|---|---|---|
+| Organised by | checklist item | ticket waiting for the stakeholder |
+| State lives | in comments on commits, on the git host | on the board's tickets; unsent notes in the app |
+| Opening it reads | the git host | the board, and nothing from the git host |
+| The stakeholder's word | approved, rejected or postponed, per item | "QA complete" and "Accept", per ticket |
+| The release | Approve release, one comment on the commit | the same |
+
+The board shape exists because the checklist shape reads every commit since the last
+release: one project's view took 15.8 seconds to open at 137 unreleased commits, and it
+had no natural place for the two presses a board ticket waits on. The user: "the overlay
+itself needs to be organized into sections, one section per branch/pull/ticket", and
+"it only applies to paperclip projects".
+
+In both shapes the content is the same in the overlay and at `/qa`: a single column no
+wider than a comfortable line of text, readable on a phone. Every action is an ordinary
+form post that returns to the view with a result, so `/qa` works without client-side
+script. **A press that can do nothing is not offered:** a button with nothing to send is
+absent, never a button that answers "nothing to send".
+
+### Without a board: by checklist
+
+Top to bottom:
 
 1. **Header.** "QA", the title "Release checklist", the deployed commit in full, whether
    it is `main`'s head, and a link back to the site.
@@ -71,49 +92,100 @@ to bottom:
      outlined. Reject and Send feedback need a note; Approve and Postpone take one
      optionally.
 5. **What changed.** The PRs merged since the last release, each a link to the git host.
-6. **Waiting for you** (a project on a Paperclip board). One row per ticket carrying
-   `fdr_qa_1` or `fdr_qa_2`, read from the board: its title, a link to it, the builder's
-   "what to try", a note box, and one button: **QA complete** in the first round,
-   **Accept** in the second, with a "keep the flag" tick beside Accept. Pressing posts a
-   comment on the ticket whose first line is `QA complete` or `Accept` (`Accept, keep
-   the flag` when ticked), then the note, then who pressed and on which commit. **QA
-   complete** also, in the same update, clears `fdr_qa_1` and assigns the ticket,
-   `in_progress`, to `FW_Refactor_Developer`. A note
-   with no press goes with "Send to the team" and leaves the ticket waiting. The
-   buttons are shown to, and accepted from, a named person's own sign-in only: never the
-   harness's user or any shared account.
-7. **Still behind a flag.** Every flag in the code's list at the deployed commit: its
-   name, its ticket and how long ago it was added. These are released switched off.
-8. **Anything else.** General feedback since the last release, each with the commit it
+6. **Still behind a flag,** where the project uses feature flags. Every flag in the
+   code's list at the deployed commit: its name, its work item and how long ago it was
+   added. These are released switched off.
+7. **Anything else.** General feedback since the last release, each with the commit it
    was written on, then a box and a Send feedback button.
-9. **Send to the team** (a project on a Paperclip board). One button, with the count of
-   notes and rejections not yet sent. It posts one comment per affected ticket and one
-   new Strategist ticket for general feedback
-   ([`dev-environment.md`](dev-environment.md) §"Feedback from the QA view"), and records
-   what it sent so nothing is sent twice. A note deleted before the press is not sent.
-10. **Release.** A version field, filled with the next patch after the highest release
+8. **Release.** A version field, filled with the next patch after the highest release
    tag (`v0.0.1` when there is none), and **Approve release**. Above it, one sentence on
    where things stand. When anything is unsettled, pressing the button shows exactly what
-   and asks for confirmation; nothing disables it. A ticket still waiting for the
-   stakeholder is not unsettled when its work is behind a flag: it is listed as
-   "ships off". After approval the box says "Approved
+   and asks for confirmation; nothing disables it. After approval the box says "Approved
    as `<version>`; waiting for the release job", then "Released as `<version>`".
 
 With several code repos, sections 3 to 5 repeat per repo under the repo's name, and
-section 10 releases one repo at a time.
+section 8 releases one repo at a time.
 
 **When the git host cannot be read,** the page shows the header and one sentence saying
 so, and nothing else. It never shows a checklist with guessed state.
+
+### On a Paperclip board: by ticket
+
+There is no `qa/checklist.yaml` and no walk over commits: what the stakeholder checks is
+a ticket, and what to look at is the builder's own words on it. Top to bottom:
+
+1. **Header.** "QA", the deployed commit in full, and a link back to the site.
+2. **Result of the last action,** when there is one: one sentence.
+3. **Waiting for you.** One section per ticket carrying `fdr_qa_1` or `fdr_qa_2`, read
+   from the board, the longest-waiting first. No ticket waiting is said in words. A
+   section holds:
+   - the ticket's id and title, linked to the board, and its round: "First look" or
+     "Final accept";
+   - **what to try:** the latest comment on the ticket whose first line is
+     `## What to try` (§"The comments on a ticket"). In the second round, the refactor
+     developer's `## Review` comment under it, folded. Neither found is said in words,
+     with the link to the ticket;
+   - the notes already sent on this ticket in this round, oldest first;
+   - his unsent notes, each with a delete, then a note box and **Save note**. An unsent
+     note is a draft in the app's own database under his sign-in. It reaches nobody: a
+     comment on a ticket starts a run, so a note is not a comment until he sends it;
+   - **Notify the team (n),** shown only when the ticket has a draft. It posts that
+     ticket's drafts as one comment, first line `QA notes`. One comment, one wake: the
+     ticket's holder fixes what the notes say and waits again in the same round;
+   - **QA complete** in the first round, **Accept** in the second with a "keep the flag"
+     tick beside it. It posts one comment whose first line is `QA complete`, `Accept` or
+     `Accept, keep the flag`, with the ticket's drafts under it as the note. **QA
+     complete** also, in the same update, clears `fdr_qa_1` and assigns the ticket,
+     `in_progress`, to `FW_Refactor_Developer`.
+
+   Every comment the view posts ends with who pressed and the deployed commit. A draft
+   is deleted when its comment is accepted by the board and kept when it is not, so
+   nothing is sent twice and nothing is lost. The buttons are shown to, and accepted
+   from, a named person's own sign-in only: never the harness's user or a shared account.
+4. **What was tested.** The harness result for the deployed commit, read from the app's
+   own run record: each suite and case by its plain-language title, passed, failed or
+   skipped. No result for this commit is said in words.
+5. **Still behind a flag.** Every flag in the code's list at the deployed commit: its
+   name, its ticket and how long ago it was added. These are released switched off.
+6. **Anything else.** A note box and Save note, for what belongs to no waiting ticket,
+   and **Notify the team (n)** when there is a draft: one new ticket assigned to
+   `FW_Strategist`, holding the drafts.
+7. **Release.** One row, closed when the view opens. Opening it is the only thing in
+   this shape that reads the git host: the head of `main`, the tags, and the harness and
+   approval comments on the deployed commit. It then shows the version field, **Approve
+   release** and one sentence on where things stand. Unsettled here means a harness
+   suite failed or skipped, no harness result, or dev behind `main`. Tickets still
+   waiting are listed and never block: "ships off" when the work is behind a flag,
+   "live without your accept" when the ticket is `flag: none`.
+
+With several code repos, sections 4, 5 and 7 repeat per repo under the repo's name.
+
+**When the board cannot be read,** sections 3 and 6 are replaced by one sentence: the
+board cannot be reached, and a comment written on the ticket itself still works. The
+rest of the view stays. It never shows a guessed list.
+
+**A project moving from the checklist shape** does not migrate its items. It keeps them
+in a closed section until its next release, then removes the section and the file.
 
 ## Build it in three steps
 
 Each step is one ticket and leaves something the stakeholder can use.
 
+Without a board:
+
 | Step | What it adds | What it needs |
 |---|---|---|
 | 1. Bubble and read-only view | The bubble and its overlay; sections 1, 3, 4 (without buttons), 5 and existing notes | `QA_VIEW`; a read token for the git host. No login. |
 | 2. Marks and feedback | The buttons and note boxes; the result sentence | The dev login (`SITE_ACCESS=restricted`); the token may write commit comments |
-| 3. Approve and release | Section 7; the comment webhook; the `release` job | The release token, scoped to that job; protected release tags |
+| 3. Approve and release | Section 8; the comment webhook; the `release` job | The release token, scoped to that job; protected release tags |
+
+On a Paperclip board:
+
+| Step | What it adds | What it needs |
+|---|---|---|
+| 1. Bubble and read-only view | The bubble and its overlay; sections 1, 3 (without notes or buttons), 4 and 5 | `QA_VIEW`; `QA_BOARD_API_KEY`. No login. |
+| 2. Notes and the two presses | Drafts, Notify the team, QA complete, Accept, section 6; the result sentence | The dev login (`SITE_ACCESS=restricted`); one table for drafts |
+| 3. Approve and release | Section 7; the comment webhook; the `release` job | A git token that reads and comments; the release token, scoped to that job; protected release tags |
 
 A project has a bubble after step 1.
 
@@ -121,7 +193,7 @@ A project has a bubble after step 1.
 
 These make one project's view, agents and release job readable by another's.
 
-### `qa/checklist.yaml`
+### `qa/checklist.yaml` (without a board)
 
 At the root of each code repo, read at the deployed commit, built into the image.
 
@@ -137,7 +209,22 @@ items:
 reused for a different check. The id `general` is reserved. A missing file, an empty
 list, a repeated id or a malformed id fails the build.
 
-### The comment
+### The comments on a ticket (on a Paperclip board)
+
+The view and the agents find each other's comments by a fixed first line, alone on its
+line, with nothing before it.
+
+| First line | Written by | Means |
+|---|---|---|
+| `## What to try` | the builder, when it sets `fdr_qa_1`; the refactor developer when what to try has changed | what the stakeholder should look at, and where |
+| `## Review — <ticket>` | the refactor developer, when it sets `fdr_qa_2` | what the review found and did |
+| `QA complete` | the view, for the stakeholder; or the stakeholder by hand | the first round is passed |
+| `Accept` / `Accept, keep the flag` | the same | the second round is passed |
+| `QA notes` | the view, for the stakeholder | notes to fix; the ticket stays in its round |
+
+On a board the only comments on commits are `qa:harness` and `qa:approve`, below.
+
+### The comment on a commit
 
 Every mark, note, harness result and approval is one comment on the deployed commit,
 written by the QA token's bot user:
@@ -173,7 +260,7 @@ by: dana
 - The latest `qa:harness` **on the deployed commit** is its result, and the latest
   `qa:approve` on it is its approval. Neither carries from another commit.
 
-### Which items show, and which marks count
+### Which items show, and which marks count (without a board)
 
 Dev redeploys on every merge, so a mark has to outlive the commit it was made on, and
 the list has to shrink when work is released.
@@ -207,14 +294,22 @@ language proves it reads the same comments by passing the same cases.
 | `SITE_ACCESS` | `restricted` / `open`, required | Dev is `restricted`: per-user passwords. |
 | `QA_GIT_TOKEN_<REPO>` | secret | One token per repo, the lowest role that reads commits and writes commit comments. |
 | `QA_BOT_USER_ID` | number | The token's own user; only its comments count. |
-| `QA_BOARD_API_KEY` | secret | Paperclip board only: a person's key, for a user made for the view and limited to the one company. Reads the waiting tickets and comments on tickets. |
+| `QA_BOARD_API_KEY` | secret | Paperclip board only: a person's key, for a user made for the view and limited to the one company. It reads the waiting tickets and their comments, comments on a ticket, sets a ticket's labels and assignee (QA complete), and opens a Strategist ticket. Nothing else. |
 
 Names beyond these are the project's. All of them are `env.yaml` entries routed to the
 dev environment only ([FWADR-041](adrs/fwadr-041-env-yaml.md)).
 
+### What the view asks the board
+
+Per load: the open tickets carrying `fdr_qa_1` or `fdr_qa_2`, and the comments of each.
+Per press: one comment; for QA complete, one ticket update; for general notes, one new
+ticket. The tickets' comments are read side by side, never one after another.
+
 ### What the view asks the git host
 
-Reads and one write, per repo: the head of `main`; the tags; the commits after the last
+On a Paperclip board, only when the release row is opened or pressed: the head of
+`main`, the tags, the comments on the deployed commit, and "add a comment to this
+commit". Without a board, reads and one write, per repo: the head of `main`; the tags; the commits after the last
 release tag; the comments on each of those and on the tagged commit; `qa/checklist.yaml`
 at the tag; the PRs merged since the tag; and "add a comment to this commit". The token
 can do nothing else: no push, merge, tag or settings.
@@ -224,5 +319,11 @@ can do nothing else: no push, merge, tag or settings.
 Tier 1, no network: the checklist loader's refusals; the grammar cases; the state built
 from a list of comments; the carry cases (marks across commits, items released); the
 next version; that a post from another origin is refused;
-that `/qa` is 404 and the bubble absent with `QA_VIEW=off`. The release job's checks
+that `/qa` is 404 and the bubble absent with `QA_VIEW=off`. On a board, in place of the
+checklist and carry cases: the sections built from a list of tickets and comments; the
+latest `## What to try` is the one shown; a draft is not a comment until a press; one
+press posts one comment and removes exactly the drafts it sent; a refused post keeps
+them; Notify the team is absent with no draft; a press from a shared account is
+refused; the board unreachable shows the sentence; opening the view makes no call to
+the git host. The release job's checks
 (`dev-environment.md` §"Release by approval", step 3) get their own cases, one per check.

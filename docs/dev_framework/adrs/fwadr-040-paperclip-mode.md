@@ -71,8 +71,8 @@ add a bubble to the dev page."
    shared page: any agent writing to it opens an MR and merges it itself at once, the MR
    staying as the record — no stacked or long-lived planning branches. In a code repo the
    agent that holds the ticket merges to `main` once its gates pass (its Reviewer
-   subagent ships, QA evidence including screenshots, CI green); the human works the checklist in the QA view on dev at the end of
-   an epic or phase and approves the release there. **The release tag is never an agent's.** That covers every MR, CI configuration and deploy and
+   subagent ships, QA evidence including screenshots, CI green); the human approves the release in the QA view on dev, at the end of
+   an epic or phase. **The release tag is never an agent's.** That covers every MR, CI configuration and deploy and
    release scripts included: a merged pipeline change reaches dev at once, which is
    accepted, and production is protected because only the release tag deploys it. One
    thing stays with the human short of the release: an ADR is `proposed` until the human

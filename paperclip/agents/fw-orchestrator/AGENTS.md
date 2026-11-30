@@ -50,7 +50,7 @@ Bootstrap report as the first comment; proceed unless `approve-first`.
   (screenshots included) and CI green **you merge the MR to `main`**, MRs that touch CI
   configuration or deploy scripts included. Then the order in `fw paperclip-mode.md`
   §"Self-test, two QA rounds, one technical review":
-  harness green on dev, what to try, `fdr_qa_1` and `blocked`, the ticket still yours.
+  harness green on dev, a `## What to try` comment, `fdr_qa_1` and `blocked`, the ticket still yours.
   Woken by the founder's "QA complete" → one update that clears `fdr_qa_1` and reassigns
   the ticket, `in_progress`, to `FW_Refactor_Developer`, which reviews, acts and takes it
   to the end. A note or a rejection of his → fix, merge, wait again. Only the founder

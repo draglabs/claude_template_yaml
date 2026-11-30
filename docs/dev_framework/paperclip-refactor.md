@@ -107,7 +107,9 @@ Merge when CI is green, check the harness on dev, and post one "Review" comment:
 - **The changes:** +<N> / −<R> lines, <M> minutes, MR <link>
 ```
 
-Rewrite the resume note, then one update that sets `fdr_qa_2` and `blocked`, the ticket
+If what the founder should try has changed, post a new comment whose first line is
+`## What to try`; the QA view shows the latest one. Rewrite the resume note, then one
+update that sets `fdr_qa_2` and `blocked`, the ticket
 still yours, and end your run. The founder's "Accept" wakes you: remove the flag in an
 MR that holds nothing else (keep it if his Accept says so), merge, check the deploy,
 then one update that sets `lead_review` and reassigns the ticket to `FW_Paperclip_Lead`.

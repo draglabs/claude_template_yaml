@@ -567,7 +567,8 @@ fi
 #     checklist is qa/checklist.yaml in the repo. Detection only.
 #       - origin/dev still exists          → NOTICE: convert to trunk.
 #       - CI but no qa/checklist.yaml      → NOTICE: no QA view yet, unless the
-#         repo is listed in QA_EXEMPT_REPOS (.env; no dev mode, by exception).
+#         repo is listed in QA_EXEMPT_REPOS (.env; no dev mode, by exception)
+#         or the project has a Paperclip board (its view is by ticket, no file).
 # ---------------------------------------------------------------------------
 
 QA_EXEMPT="$(grep -E '^QA_EXEMPT_REPOS=' "$PROJECT_DIR/.env" 2>/dev/null | head -1 | cut -d= -f2- | tr -d '"'"'"'"' )"
@@ -580,6 +581,7 @@ check_trunk_and_qa() {
   fi
   [[ -f "$repo/.gitlab-ci.yml" ]] || compgen -G "$repo/.github/workflows/*.y*ml" >/dev/null || return 0
   case ",$QA_EXEMPT," in *",$name,"*) return 0 ;; esac
+  grep -qE '^PAPERCLIP_API_URL=.' "$PROJECT_DIR/.env" 2>/dev/null && return 0
   if [[ ! -f "$repo/qa/checklist.yaml" ]]; then
     echo "[sync-framework] NOTICE: $name has no qa/checklist.yaml — no QA view, so nothing can approve its release (FWADR-042). Build it per docs/dev_framework/qa-view-build.md, or list the repo in QA_EXEMPT_REPOS with its exception."
   fi

@@ -63,7 +63,8 @@ issue, the note, and the branch (`git log main..<branch>` and the diff), comment
   scripts. You never edit `env.yaml`, and you never push a release tag or deploy
   production.
 - **Then wait for the founder (QA 1):** check the deploy (harness green on the dev page,
-  link on the ticket), comment what to try and where, rewrite the resume note, then one
+  link on the ticket), comment what to try and where (first line `## What to try`; the
+  QA view looks for it), rewrite the resume note, then one
   update that sets `fdr_qa_1` and `blocked`, the ticket still yours, and end your run. A
   red harness is yours to fix or revert first: it holds up dev for everyone.
 - **Woken on a waiting ticket: read the founder's last comment.** "QA complete" → one

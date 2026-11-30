@@ -112,7 +112,8 @@ defensive analyst than a accepting developer."
 - Two labels, `fdr_qa_1` and `fdr_qa_2`, created by `paperclip_company.py sync`; the
   Lead and the meter treat them as waiting on the founder, never as a stall.
 - The 15-minute limit is each project's CI configuration to set.
-- The QA view gains the two presses, the list of flags, and "Send to the team".
+- On a board the QA view is organised by ticket: the two presses, "Notify the team", and
+  the list of flags ([FWADR-042](fwadr-042-qa-view-release.md) decision 9).
 - A project adopting flags with unreleased, unflagged work on `main` decides once
   whether that work is accepted as live or flagged first.
 
