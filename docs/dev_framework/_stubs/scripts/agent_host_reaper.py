@@ -6,7 +6,10 @@
     agent_host_reaper.py --kill           end it (TERM, then KILL five seconds later)
     agent_host_reaper.py --user paperclip the agent user (default: whoever runs this)
     agent_host_reaper.py --min-age 30     minutes a leftover must have lived (default 30)
-    agent_host_reaper.py --keep REGEX     command lines never ended, with everything under them
+    agent_host_reaper.py --keep REGEX     command lines never ended, with everything under them; also read,
+                                          one pattern a line, from /etc/agent_host_reaper.keep (REAPER_KEEP_FILE),
+                                          so the timer and an agent running this by hand keep the same things
+    agent_host_reaper.py --log PATH       where --kill records what it ended (default /var/tmp/agent-host-reaper.log)
 
 Why: a run that dies leaves its children (a test runner, a dev server, a helper that calls itself)
 running with no parent. Nothing ends them, they count against the agent user's task limit, and at
@@ -19,6 +22,15 @@ What it ends: a process tree of the agent user that belongs to NO live run and i
     live run started in the background and detached.
 It also never ends: the user's systemd manager and anything it runs as a user service, anything
 matching --keep / REAPER_KEEP, and itself.
+
+**When the host is full** (the agent user above REAPER_FULL_SHARE, default 0.8, of its task limit;
+the limit counts threads; REAPER_TASK_LIMIT names it where it cannot be read) no run can start, so waiting helps nobody: --min-age is set aside and
+the leftover trees are ended largest first, by threads, until the user is under half its limit.
+The rules about live runs and kept processes hold all the same.
+
+Every run prints one line, so a timer's journal shows it is alive, and every tree --kill ends is
+one line in the log: when, how many processes and threads, how old, and its command line, which
+names the run it came from. An agent reads that log to say which ticket left it.
 
 On a host without systemd login sessions the second test cannot be made, and a job a live run
 detached looks like a leftover: set --min-age above the longest run there.
@@ -51,7 +63,9 @@ def read_procs(proc: Path = Path("/proc")) -> dict[int, dict]:
         try:
             stat = (d / "stat").read_text()
             rest = stat[stat.rindex(")") + 2:].split()  # after "pid (comm) "; comm may hold spaces
-            uid = int(re.search(r"^Uid:\s+(\d+)", (d / "status").read_text(), re.M).group(1))
+            status = (d / "status").read_text()
+            uid = int(re.search(r"^Uid:\s+(\d+)", status, re.M).group(1))
+            threads = int(re.search(r"^Threads:\s+(\d+)", status, re.M).group(1))
             args = (d / "cmdline").read_bytes().replace(b"\0", b" ").decode(errors="replace").strip()
             cgroup = (d / "cgroup").read_text()
         except (OSError, ValueError, AttributeError):
@@ -59,13 +73,38 @@ def read_procs(proc: Path = Path("/proc")) -> dict[int, dict]:
         if rest[0] == "Z":
             continue  # already dead, waiting for its parent; nothing to end
         out[int(d.name)] = {"pid": int(d.name), "ppid": int(rest[1]), "uid": uid, "start": int(rest[19]),
+                            "threads": threads,
                             "age_min": (uptime - int(rest[19]) / ticks) / 60,
                             "args": args or stat[stat.index("(") + 1:stat.rindex(")")], "cgroup": cgroup}
     return out
 
 
+def task_limit(uid: int, procs: dict[int, dict], proc: Path = Path("/proc")) -> int | None:
+    """The agent user's task limit: its systemd slice's, else the `Max processes` of one of its processes."""
+    if os.environ.get("REAPER_TASK_LIMIT"):
+        return int(os.environ["REAPER_TASK_LIMIT"])
+    found = []
+    try:
+        mx = Path(f"/sys/fs/cgroup/user.slice/user-{uid}.slice/pids.max").read_text().strip()
+        if mx != "max":
+            found.append(int(mx))
+    except (OSError, ValueError):
+        pass
+    for p in procs.values():
+        if p["uid"] == uid:
+            try:
+                m = re.search(r"^Max processes\s+(\d+)", (proc / str(p["pid"]) / "limits").read_text(), re.M)
+            except OSError:
+                continue
+            if m:
+                found.append(int(m.group(1)))
+                break
+    return min(found) if found else None
+
+
 def select(procs: dict[int, dict], uid: int, min_age: float, keep: str, live_root: str, me: int) -> list[list[dict]]:
-    """The leftover trees: each a list of processes, its root first. Pure, so it can be tested on a made-up table."""
+    """The leftover trees older than min_age: each a list of processes, its root first. Pure, so it can be tested
+    on a made-up table."""
     live_re, keep_re = re.compile(live_root), re.compile(keep) if keep else None
 
     def ancestors(p):
@@ -107,18 +146,40 @@ def main() -> None:
     ap.add_argument("--user", default=os.environ.get("REAPER_USER") or pwd.getpwuid(os.getuid()).pw_name)
     ap.add_argument("--min-age", type=float, default=float(os.environ.get("REAPER_MIN_AGE") or 30))
     ap.add_argument("--keep", default=os.environ.get("REAPER_KEEP", ""))
+    ap.add_argument("--log", default=os.environ.get("REAPER_LOG") or "/var/tmp/agent-host-reaper.log")
     a = ap.parse_args()
     uid = pwd.getpwnam(a.user).pw_uid
+    try:
+        lines = Path(os.environ.get("REAPER_KEEP_FILE") or "/etc/agent_host_reaper.keep").read_text().splitlines()
+        a.keep = "|".join(x for x in [a.keep, *(ln.strip() for ln in lines if ln.strip() and not ln.startswith("#"))] if x)
+    except OSError:
+        pass
     live_root = os.environ.get("REAPER_LIVE_ROOT") or r"^sshd(-session)?(:| |$)"
     procs = read_procs()
-    trees = select(procs, uid, a.min_age, a.keep, live_root, os.getpid())
+    used = sum(p["threads"] for p in procs.values() if p["uid"] == uid)
+    limit = task_limit(uid, procs)
+    share = float(os.environ.get("REAPER_FULL_SHARE") or 0.8)
+    full = bool(limit) and used > share * limit
+    at = f"{a.user} at {used} of {limit or 'no'} task limit"
+    trees = select(procs, uid, 0 if full else a.min_age, a.keep, live_root, os.getpid())
+    size = lambda t: sum(p["threads"] for p in t)
+    if full:  # largest first, and only as many as bring the user under half its limit
+        need, picked = used - limit / 2, []
+        for t in sorted(trees, key=size, reverse=True):
+            if need <= 0:
+                break
+            picked.append(t)
+            need -= size(t)
+        trees = picked
     if not trees:
-        return  # quiet when there is nothing: it runs from a timer
+        print(f"reaper: 0 leftovers; {at}" + ("; HOST FULL and nothing here is a leftover: a person looks" if full else ""))
+        sys.exit(1 if full else 0)
     total = sum(len(t) for t in trees)
-    print(f"reaper: {total} leftover process(es) of {a.user} in {len(trees)} tree(s), none under a live run"
+    print(f"reaper: {total} leftover process(es) in {len(trees)} tree(s), none under a live run; {at}"
+          + ("; HOST FULL, so age is set aside" if full else "")
           + ("" if a.kill else " (dry run: nothing ended; --kill ends them)"))
     for t in trees:
-        print(f"  pid {t[0]['pid']}, {t[0]['age_min']:.0f} min old, {len(t)} process(es): {t[0]['args'][:120]}")
+        print(f"  pid {t[0]['pid']}, {t[0]['age_min']:.0f} min old, {len(t)} process(es), {size(t)} thread(s): {t[0]['args'][:120]}")
     if not a.kill:
         return
     targets = [p for t in trees for p in t]
@@ -126,7 +187,8 @@ def main() -> None:
     def alive(p) -> bool:  # the same process, not a new one that was given its number
         try:
             stat = Path(f"/proc/{p['pid']}/stat").read_text()
-            return int(stat[stat.rindex(")") + 2:].split()[19]) == p["start"]
+            rest = stat[stat.rindex(")") + 2:].split()
+            return rest[0] != "Z" and int(rest[19]) == p["start"]  # a zombie is ended; its parent has not collected it
         except (OSError, ValueError):
             return False
 
@@ -139,9 +201,17 @@ def main() -> None:
                     pass
         time.sleep(5 if sig == signal.SIGTERM else 1)
     still = [p for p in targets if alive(p)]
+    now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    try:
+        with open(a.log, "a") as f:
+            for t in trees:
+                f.write(f"{now} {'host-full' if full else 'leftover'} pid={t[0]['pid']} processes={len(t)} threads={size(t)} "
+                        f"age_min={t[0]['age_min']:.0f} :: {t[0]['args'][:400]}\n")
+        os.chmod(a.log, 0o644)
+    except OSError as e:
+        print(f"reaper: could not write {a.log}: {e}")
     print(f"reaper: ended {total - len(still)} of {total}" + (f"; STILL ALIVE: {[p['pid'] for p in still]}" if still else ""))
     sys.exit(1 if still else 0)
-
 
 if __name__ == "__main__":
     main()

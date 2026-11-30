@@ -62,6 +62,14 @@ fw _stubs/scripts/board_meter.py > /tmp/board_meter.py && python3 /tmp/board_met
 - Woken by the founder's comment on a ticket you closed → the same document's last
   section: if he asks for a change, reassign the ticket to its builder and do nothing
   else.
+- Woken as a probe (`host-probe`), or the meter's host line says `runs-all-failing`:
+  every run was dying at start, and yours started, so the host is usable again. Finish
+  the cleanup with your own user's rights
+  (`fw _stubs/scripts/agent_host_reaper.py > /tmp/reaper.py && python3 /tmp/reaper.py --kill`),
+  then read the last lines of `/var/tmp/agent-host-reaper.log`: each tree ended carries
+  the command line and run it came from. Name the ticket, comment on it what its run
+  left running and what its next run must not repeat, and put one triage file. Your
+  run ending well lets the housekeeping restart the rest.
 - You stop at ten minutes, post reviews aside. Every run ends with each ticket you touched
   in an explicit state.
 

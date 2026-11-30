@@ -16,7 +16,9 @@ that has sat in the queue without starting (`queued-stale`) and wakes the ticket
 assignee, it wakes the assignee of a ticket that never got a run (`assigned-no-run`), and it
 wakes the holder of a ticket whose run died (`run-failed`), at most FAILED_RETRIES times in a row.
 When every recent run on the company failed (`runs-all-failing`) it does none of that: a wake
-would start one more run that dies. It says so and exits 1 until a run succeeds again.
+would start one more run that dies. It says so, exits 1, and wakes only the Lead, once every
+PROBE_MIN, as a probe: the Lead's first run that starts means the host is usable again, the Lead
+says what filled it, and that run's success lifts the hold.
 It never touches a run that has started. It needs a board key (cancel and wake are board
 operations in Paperclip) and is meant to run every five minutes, with no agent, from a schedule
 the project sets up. Exit 1 when an action was refused.
@@ -86,6 +88,7 @@ WAIT_HOURS = setting("WAIT_HOURS", 24)
 FAMILY_SIZE = setting("FAMILY_SIZE", 3)
 HOST_TASK_SHARE = setting("HOST_TASK_SHARE", 0.5)
 HOST_FAILED_RUNS = int(setting("HOST_FAILED_RUNS", 4))
+PROBE_MIN = setting("PROBE_MIN", 30)
 TICKET_BUDGET_CENTS = float(os.environ.get("PAPERCLIP_TICKET_BUDGET_CENTS") or 0)  # 0 = no per-ticket cap
 AGENT_BUDGET_CENTS = float(os.environ.get("PAPERCLIP_AGENT_BUDGET_CENTS") or 0)    # 0 = no per-agent monthly cap
 OPEN = ("todo", "in_progress", "in_review", "blocked")
@@ -311,8 +314,16 @@ def main(argv: list[str]) -> None:
                                      for a, c in sorted(month.items()) if AGENT_BUDGET_CENTS and c > AGENT_BUDGET_CENTS]
     if "--housekeep" in argv:
         if all_failing:
-            print(f"housekeep: {host[0]}. Woke nobody and cancelled nothing; a person looks at the host. "
-                  "The first run that succeeds lifts this.")
+            print(f"housekeep: {host[0]}. Woke no ticket and cancelled nothing. The first run that succeeds lifts this.")
+            mine = [r for r in runs if r.get("agentId") == lead]
+            newest = max((when(r.get("createdAt")) for r in mine if r.get("createdAt")), default=None)
+            if lead and not any(r.get("status") in ("running", "queued") for r in mine) and (
+                    newest is None or (now - newest).total_seconds() / 60 > PROBE_MIN):
+                try:
+                    post(f"/agents/{lead}/wakeup", {"source": "automation", "reason": "host-probe"})
+                    print(f"housekeep: woke {LEAD} as a probe (host-probe); if its run starts, the host is usable again")
+                except urllib.error.HTTPError as e:
+                    print(f"housekeep: REFUSED ({e.code}) the probe wake of {LEAD}")
             sys.exit(1)
         failed = False
 

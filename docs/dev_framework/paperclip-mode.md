@@ -27,7 +27,7 @@ a Paperclip agent does the thing in the right column. Decided in
 |---|---|---|
 | Planning repo `main` — everyone's shared page | The agent that wrote the change | At once: open the MR, merge it yourself, the MR stays as the record. No stacked or long-lived planning branches. |
 | Code repo `main` | The agent that holds the ticket: `FW_Parallel_Developer`, or `FW_Orchestrator` on the big work it threads together; after the founder's "QA complete", `FW_Refactor_Developer` | When the gates pass: its self-test, QA evidence including screenshots, CI green. Every MR, CI configuration and deploy scripts included. |
-| Release tag | The human, never an agent — by approving in the QA view on dev | After the human works the checklist at the end of an epic or phase. |
+| Release tag | The human, never an agent — by approving in the QA view on dev | When the human chooses, at the end of an epic or phase. |
 
 **ADRs.** An ADR lands with status `proposed`, and an `fdr_question` asks the founder to accept it.
 An ADR is `proposed` until the human accepts it; no agent writes `accepted`.
@@ -98,7 +98,8 @@ hit the QA complete button."
 CI and on infrastructure; a builder never decides it.
 
 **2. Waiting for the founder.** Harness green on dev and its link on the ticket, a
-comment saying what to try and where, the resume note rewritten, then one update that
+comment whose first line is `## What to try` saying what to try and where (the QA view
+shows the latest comment that starts so), the resume note rewritten, then one update that
 sets `fdr_qa_1` and `blocked` and leaves the ticket assigned to the builder. The ticket
 is not handed to anyone: the founder's comment wakes its assignee.
 
@@ -510,9 +511,14 @@ and wakes the ticket's current assignee, wakes the assignee of a ticket that nev
 run, and wakes the holder of a ticket whose run died 15 minutes ago with nothing since.
 A run that dies twice more in a row is not woken a third time: the ticket stays flagged
 for a person. It touches nothing that has started. **When the last four runs on the
-company all failed, on more than one agent, it wakes nobody:** the agent host or
+company all failed, on more than one agent, it wakes no ticket:** the agent host or
 Paperclip is at fault, a wake would start one more run that dies, and it reports
-`runs-all-failing` until a run succeeds again.
+`runs-all-failing` until a run succeeds again. Meanwhile it wakes only the Lead, every
+30 minutes, as a probe. The Lead's first run that starts shows the host is usable again;
+the Lead says which ticket's run filled it, and its success lifts the hold, so the next
+pass restarts the rest. The user: "we detect this problem state, we clean up enough for
+a process to run, then it wakes up the maintenance process who uses the script to
+perform cleanup."
 
 **No budget ends a working run.** Budgets are soft project variables
 (`PAPERCLIP_AGENT_BUDGET_CENTS`, `PAPERCLIP_TICKET_BUDGET_CENTS`): past one, the Lead
@@ -541,8 +547,12 @@ it pushed — so the built-in budget is at most a far-off fuse, and
    and at the limit every new run dies at start with `exit 255`. That has held one host
    for ten days and for a night. The reaper ends the agent user's process trees that
    belong to no live run and are older than 30 minutes, and never one under a live run.
-   Run it without `--kill` first and read the list; name what must survive in
-   `REAPER_KEEP`. Also a breaker on the Paperclip host that runs
+   When the user is past 80% of its task limit no run can start, so it sets the age
+   aside and ends the largest leftovers until the user is under half. Every run prints
+   one line; every tree it ends is a line in `/var/tmp/agent-host-reaper.log`, which the
+   Lead reads to name the ticket. Run it without `--kill` first and read the list; name
+   what must survive, one pattern a line, in `/etc/agent_host_reaper.keep`. The copy on
+   the host is not synced: copy it again when the framework's changes. Also a breaker on the Paperclip host that runs
    `paperclip_company.py pause` on three failed runs in an hour or when the board review
    has not run.
 7. A schedule, every five minutes, for `./scripts/board_meter.py --housekeep` with a board key: a cron
