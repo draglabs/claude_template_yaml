@@ -142,8 +142,9 @@ near $18). It is a starting number, meant to be changed in the project's variabl
   it on six working runs at 30 minutes old, cutting each off from its board. The bridge
   is now kept by name for twelve hours and anything carrying a live run's id is kept;
   a detached helper with another name, started outside the run's directory, is not.
-- **`configure_paperclip.sh` has run against a test container only,** with a stand-in
-  for systemd; never against a real agent host or Paperclip server. The NOTICE for
+- **`configure_paperclip.sh` is proven on one project.** On ThankMu it installed both
+  hosts as its dry run said, a second run changed nothing, and housekeeping runs under
+  `DynamicUser` with the root-only key file. The NOTICE for
   stale copies trusts a stamp the script leaves on the founder's machine: it knows what
   was installed from there, not what is on the hosts now.
 - **Housekeeping's board key sits in a root-only file on the Paperclip server.** A
@@ -155,8 +156,8 @@ near $18). It is a starting number, meant to be changed in the project's variabl
   (an environment lease) never lifts the hold; a person then wakes one ticket.
 - **The reaper treats the leftovers, not what makes them.** A cap on each run's
   processes would stop one run filling the host; none is set.
-- **Housekeeping is unexercised as a script.** The cancel and the wake were done once by
-  hand; the wake request's shape was read from Paperclip's source. The wake for a run
+- **Housekeeping has run on a timer on a quiet board only.** It has not yet woken or
+  cancelled anything there. The cancel and the wake were done once by hand; the wake request's shape was read from Paperclip's source. The wake for a run
   that died was added after one sat two hours on a live board (THA-119) and has not run
   there. Nothing checks that a
   project scheduled it, beyond the Lead seeing a stale queued run four hours later.

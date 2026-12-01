@@ -512,6 +512,7 @@ if [[ -d "$PROJECT_DIR/.git" ]] && compgen -G "$PROJECT_DIR/*/.git" >/dev/null; 
     src="$TEMPLATE_ROOT/docs/dev_framework/_stubs/$relpath"
     [[ -f "$src" ]] && grep -qF "$OWNED_MARK" "$src" && SYNCED+=("/$relpath")
   done
+  [[ -f "$PROJECT_DIR/scripts/configure_paperclip.sh" ]] && SYNCED+=("/.paperclip_configured")
   GI="$PROJECT_DIR/.gitignore"
   GI_BEGIN="# BEGIN framework-synced (FWADR-014) — rebuilt from the template every session; do not edit"
   GI_END="# END framework-synced"

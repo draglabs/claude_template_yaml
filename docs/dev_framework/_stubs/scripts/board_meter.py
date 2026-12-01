@@ -5,7 +5,7 @@
     scripts/board_meter.py                 a short report (markdown), flagged tickets first
     scripts/board_meter.py --json          the same, as JSON, for an agent to read
     scripts/board_meter.py --all           include tickets with no flag
-    scripts/board_meter.py --housekeep     clear what is stuck in the queue (below); quiet when nothing is
+    scripts/board_meter.py --housekeep     clear what is stuck in the queue (below); one summary line a pass
 
 The report changes nothing: no run is stopped, no ticket is blocked. It costs no tokens, so it
 can run as often as wanted; the board-review agent reads its output and decides what to do: the
@@ -327,14 +327,17 @@ def main(argv: list[str]) -> None:
                     print(f"housekeep: REFUSED ({e.code}) the probe wake of {LEAD}")
             sys.exit(1)
         failed = False
+        tally = collections.Counter()
 
         def act(what: str, path: str, body: dict) -> bool:
             try:
                 post(path, body)
                 print(f"housekeep: {what}")
+                tally[what.split()[0]] += 1
                 return True
             except urllib.error.HTTPError as e:
                 print(f"housekeep: REFUSED ({e.code}) {what}")
+                tally["refused"] += 1
                 return False
 
         def wake(issue, why: str) -> bool:
@@ -362,9 +365,14 @@ def main(argv: list[str]) -> None:
                                              method="PATCH", headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"})
                 urllib.request.urlopen(req, timeout=60).read()
                 print(f"housekeep: moved {i['identifier']} ({label}) to {target_name}")
+                tally["moved"] += 1
             except urllib.error.HTTPError as e:
                 print(f"housekeep: REFUSED ({e.code}) moving {i['identifier']} to {target_name}")
+                tally["refused"] += 1
                 failed = True
+        print(f"housekeep: {sum(summary['open'].values())} open, {len(summary['live_runs'])} running; woke {tally['woke']}, "
+              f"cancelled {tally['cancelled']}, moved {tally['moved']}, refused {tally['refused']}; waiting on the founder "
+              f"{len(summary['waiting_on_founder']) + len(summary['founder_qa'])}, on the Strategist {len(summary['waiting_on_strategist'])}")
         sys.exit(1 if failed else 0)
     if "--json" in argv:
         print(json.dumps({"summary": summary, "flagged": flagged, "all": rows if "--all" in argv else None}, indent=1, default=dict))
