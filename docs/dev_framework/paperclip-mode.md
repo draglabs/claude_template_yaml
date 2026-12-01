@@ -563,8 +563,9 @@ it pushed — so the built-in budget is at most a far-off fuse, and
      which the script creates and never overwrites.
    - **On the Paperclip server, a timer every five minutes for
      `board_meter.py --housekeep`,** with a board key in a root-only file there. The
-     board's health is kept on the board's own hosts, by timers and the Lead: a
-     person's chat session is not the health keeper. The user: "housekeeping runs on
-     paperclip."
+     routine keeping runs on the board's own hosts, by timers and the Lead, so it
+     does not wait for anyone's session. The user: "housekeeping runs on paperclip."
+     The Strategist still checks the board and helps the user fix Paperclip when it
+     breaks; once it works, that is a small part of its day and tickets are the rest.
 7. By the user, on the Paperclip host: a breaker that runs `paperclip_company.py pause`
    on three failed runs in an hour or when the board review has not run.

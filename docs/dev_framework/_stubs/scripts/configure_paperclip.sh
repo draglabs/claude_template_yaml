@@ -15,8 +15,8 @@
 #   1. The board: `paperclip_company.py status`, and `sync` on drift.
 #   2. The agent host: agent_host_reaper.py, its keep file (made empty when
 #      missing, never overwritten) and a timer that runs it every
-#      REAPER_EVERY_MIN minutes. Health is kept there by the timer, not by a
-#      person's session.
+#      REAPER_EVERY_MIN minutes, so the routine keeping waits for nobody's
+#      session.
 #   3. The Paperclip server: board_meter.py and a timer that runs
 #      `--housekeep` every HOUSEKEEP_EVERY_MIN minutes, with a board key in a
 #      root-only file on that server.
