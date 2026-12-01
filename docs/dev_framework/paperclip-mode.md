@@ -541,21 +541,30 @@ it pushed — so the built-in budget is at most a far-off fuse, and
    `./scripts/paperclip_company.py sync` — creates or refreshes the seven agents, the two
    routines (the daily alignment check, the four-hour board review) and the seven labels.
 5. One ops issue that proves the loop end to end before any work issue.
-6. On the hosts, by the user: a timer on the agent host, every ten minutes, for
-   `agent_host_reaper.py --kill`. A run that dies leaves its children running (a test
-   runner, a helper that calls itself); they count against the agent user's task limit,
-   and at the limit every new run dies at start with `exit 255`. That has held one host
-   for ten days and for a night. The reaper ends the agent user's process trees that
-   belong to no live run and are older than 30 minutes, and never one under a live run
-   or carrying a live run's id (Paperclip's bridge server is detached from its run).
-   When the user is past 80% of its task limit no run can start, so it sets the age
-   aside and ends the largest leftovers until the user is under half. Every run prints
-   one line; every tree it ends is a line in `/var/tmp/agent-host-reaper.log`, which the
-   Lead reads to name the ticket. Run it without `--kill` first and read the list; name
-   what must survive, one pattern a line, in `/etc/agent_host_reaper.keep`. The copy on
-   the host is not synced: copy it again when the framework's changes. Also a breaker on the Paperclip host that runs
-   `paperclip_company.py pause` on three failed runs in an hour or when the board review
-   has not run.
-7. A schedule, every five minutes, for `./scripts/board_meter.py --housekeep` with a board key: a cron
-   entry on the Paperclip host or a scheduled pipeline in the planning repo. Where it
-   runs is recorded in the project's Paperclip section.
+6. `PAPERCLIP_AGENT_HOST` and `PAPERCLIP_SERVER_HOST` (ssh targets) set, then
+   `./scripts/configure_paperclip.sh`, first with `--dry-run`. The user: "we need a
+   configure_paperclip.sh that is maintained by template developer and accepts variables
+   and you run that configure script using [the project] as the target." It is safe to
+   run again, changes only what differs, and is run after every framework change to
+   what it installs; the session-start sync says when. It sets up, and nothing else on
+   either host:
+   - **The board:** `paperclip_company.py sync` when it has drifted.
+   - **On the agent host, a timer every ten minutes for `agent_host_reaper.py --kill`.**
+     A run that dies leaves its children running (a test runner, a helper that calls
+     itself); they count against the agent user's task limit, and at the limit every
+     new run dies at start with `exit 255`. That has held one host for ten days and for
+     a night. The reaper ends the agent user's process trees that belong to no live run
+     and are older than 30 minutes, never one under a live run or carrying a live run's
+     id (Paperclip's bridge server is detached from its run). Past 80% of the task
+     limit no run can start, so it sets the age aside and ends the largest leftovers
+     until the user is under half. Every tree it ends is a line in
+     `/var/tmp/agent-host-reaper.log`, which the Lead reads to name the ticket. What
+     must survive is named, one pattern a line, in `/etc/agent_host_reaper.keep`,
+     which the script creates and never overwrites.
+   - **On the Paperclip server, a timer every five minutes for
+     `board_meter.py --housekeep`,** with a board key in a root-only file there. The
+     board's health is kept on the board's own hosts, by timers and the Lead: a
+     person's chat session is not the health keeper. The user: "housekeeping runs on
+     paperclip."
+7. By the user, on the Paperclip host: a breaker that runs `paperclip_company.py pause`
+   on three failed runs in an hour or when the board review has not run.

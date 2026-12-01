@@ -419,7 +419,7 @@ fi
 #         check-curator-scope.sh, doc_churn_audit.sh, port_ledger.sh,
 #         setup_dev_slots.sh, spawn_worker.sh, pr_link.sh, check-ditto-stack.sh,
 #         check-env-comments.sh, check-ci-placement.sh, board_meter.py,
-#         agent_host_reaper.py.
+#         agent_host_reaper.py, configure_paperclip.sh.
 #       - Seed-once stubs (project bodies or project values): copied when
 #         missing, never overwritten. launch_local.sh, teardown_local.sh,
 #         main_to_prod.sh (FWADR-019), dev_harness.sh (FWADR-037),
@@ -451,6 +451,7 @@ DEV_SLOT_STUBS=(
   "scripts/paperclip_company.py"
   "scripts/board_meter.py"
   "scripts/agent_host_reaper.py"
+  "scripts/configure_paperclip.sh"
   "scripts/env_yaml.py"
   "scripts/env_key_backup.py"
   "docs/dev/slots.yaml"
@@ -629,6 +630,20 @@ if [[ -n "${PAPERCLIP_API_URL:-}" && -n "${PAPERCLIP_API_KEY:-}" && -x "$PC_CHEC
     printf '%s\n' "$pc_out" | grep '^DRIFT' | head -3 | sed 's/^/[sync-framework]   /'
   elif ! printf '%s\n' "$pc_out" | grep -q '^aligned'; then
     echo "[sync-framework] NOTICE: Paperclip pin check did not complete: $(printf '%s\n' "$pc_out" | tail -1)"
+  fi
+fi
+
+# 5h. Paperclip hosts (FWADR-043). The reaper on the agent host and the
+#     housekeeping on the Paperclip server are copies this sync cannot reach;
+#     configure_paperclip.sh installs them and leaves a stamp of what it
+#     installed. No stamp, or a stamp older than the scripts → NOTICE.
+if grep -qE '^PAPERCLIP_API_URL=.' "$PROJECT_DIR/.env" 2>/dev/null && [[ -f "$PROJECT_DIR/scripts/agent_host_reaper.py" && -f "$PROJECT_DIR/scripts/board_meter.py" ]]; then
+  pc_want="$(cat "$PROJECT_DIR/scripts/agent_host_reaper.py" "$PROJECT_DIR/scripts/board_meter.py" | { sha256sum 2>/dev/null || shasum -a 256; } | cut -d' ' -f1)"
+  pc_have="$(cat "$PROJECT_DIR/.paperclip_configured" 2>/dev/null || true)"
+  if [[ -z "$pc_have" ]]; then
+    echo "[sync-framework] NOTICE: the Paperclip hosts were never configured from here — no reaper on the agent host, no housekeeping on the server (FWADR-043). Run ./scripts/configure_paperclip.sh --dry-run, then without the flag."
+  elif [[ "$pc_have" != "$pc_want" ]]; then
+    echo "[sync-framework] NOTICE: the framework's reaper or board meter changed since the Paperclip hosts were configured; their copies are stale. Run ./scripts/configure_paperclip.sh"
   fi
 fi
 

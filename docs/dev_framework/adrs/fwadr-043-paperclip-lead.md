@@ -107,9 +107,10 @@ near $18). It is a starting number, meant to be changed in the project's variabl
 |---|---|
 | The board is looked at every four hours | The `board-review` routine, created by `paperclip_company.py sync` |
 | Counting costs nothing | The meter is a script; its thresholds are `BOARD_METER_<NAME>` variables |
-| A stuck queue, or a ticket whose run died, is picked up within minutes | `board_meter.py --housekeep` on a five-minute schedule the project sets up (adoption step 7); the Lead reports a `queued-stale` it still sees |
+| The hosts are set up, and kept current, by one script | `scripts/configure_paperclip.sh` (framework-owned): the board's sync, the reaper and its timer on the agent host, housekeeping and its timer on the Paperclip server; `--status` exits 1 on any difference, and the session-start sync NOTICEs when the hosts were never configured or their copies are stale |
+| A stuck queue, or a ticket whose run died, is picked up within minutes | `board_meter.py --housekeep` on a five-minute timer on the Paperclip server, installed by `configure_paperclip.sh` (adoption step 6); the Lead reports a `queued-stale` it still sees |
 | Housekeeping does not feed a host that fails every run | `board_meter.py` reports `runs-all-failing`; `--housekeep` exits 1, wakes no ticket, and wakes the Lead as a probe every `PROBE_MIN` until a run succeeds |
-| What a dead run leaves on the agent host is ended | `agent_host_reaper.py --kill` on a timer the user installs on the agent host (adoption step 6); it ends only process trees under no live run, and on a full host it sets age aside |
+| What a dead run leaves on the agent host is ended | `agent_host_reaper.py --kill` on a timer `configure_paperclip.sh` installs on the agent host (adoption step 6); it ends only process trees under no live run, and on a full host it sets age aside |
 | What filled the host is named | The reaper's log on the host, one line per tree ended; the Lead reads it on a `host-probe` wake — English-only |
 | Spend past a budget is seen, and kills nothing | The meter lists tickets and agents past their soft budgets; nothing sets Paperclip's hard budget unless the fuse variable is set |
 | Everything can be stopped at once | `paperclip_company.py pause`, a board operation that cancels live runs — the emergency switch |
@@ -141,8 +142,12 @@ near $18). It is a starting number, meant to be changed in the project's variabl
   it on six working runs at 30 minutes old, cutting each off from its board. The bridge
   is now kept by name for twelve hours and anything carrying a live run's id is kept;
   a detached helper with another name, started outside the run's directory, is not.
-- **Nothing reports a host with no reaper timer, or a stale copy of the script.** The
-  step is the user's, on the host; one project believed it was done when it was not.
+- **`configure_paperclip.sh` has run against a test container only,** with a stand-in
+  for systemd; never against a real agent host or Paperclip server. The NOTICE for
+  stale copies trusts a stamp the script leaves on the founder's machine: it knows what
+  was installed from there, not what is on the hosts now.
+- **Housekeeping's board key sits in a root-only file on the Paperclip server.** A
+  board key is an instance admin; that server already holds the instance.
 - **The probe wake is unexercised on a live board:** a wake that names no ticket, and
   whether the Lead reads the log well enough to name the right ticket.
 - **`runs-all-failing` needs failures on two agents.** One agent failing alone is left
