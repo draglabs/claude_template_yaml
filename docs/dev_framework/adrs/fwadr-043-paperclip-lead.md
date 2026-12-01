@@ -131,11 +131,16 @@ near $18). It is a starting number, meant to be changed in the project's variabl
 - **The Lead's confidence figure is self-rated.**
 - **The thresholds are guesses** from two weeks of one board.
 - **The reaper is proven on one agent host, in its plain mode.** On ThankMu it ended
-  379 leftover processes (4,071 threads to 23), spared a live run, and runs from a
-  timer. Its full-host mode, its log and its keep file have run in a test container
-  only. It tells a live run by its `sshd` ancestor and its login session; where
+  379 leftover processes (4,071 threads to 23) and runs from a timer. Its full-host
+  mode, its log, its keep file and its run-id test have run in a test container only.
+  It tells a live run by its `sshd` ancestor, its login session and its run id; where
   Paperclip reaches the host another way, `REAPER_LIVE_ROOT` must be set or it sees no
   run as live.
+- **It can still end part of a working run that it cannot tie to the run.** Paperclip's
+  bridge server is detached from the run's connection, and for a day the reaper ended
+  it on six working runs at 30 minutes old, cutting each off from its board. The bridge
+  is now kept by name for twelve hours and anything carrying a live run's id is kept;
+  a detached helper with another name, started outside the run's directory, is not.
 - **Nothing reports a host with no reaper timer, or a stale copy of the script.** The
   step is the user's, on the host; one project believed it was done when it was not.
 - **The probe wake is unexercised on a live board:** a wake that names no ticket, and

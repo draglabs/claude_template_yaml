@@ -80,7 +80,7 @@ def setting(name: str, default: float) -> float:
 LONG_RUN_MIN = setting("LONG_RUN_MIN", 45)
 QUIET_MIN = setting("QUIET_MIN", 15)
 QUEUED_MIN = setting("QUEUED_MIN", 10)
-ASSIGNED_MIN = setting("ASSIGNED_MIN", 30)
+ASSIGNED_MIN = setting("ASSIGNED_MIN", 5)
 FAILED_MIN = setting("FAILED_MIN", 15)
 FAILED_RETRIES = setting("FAILED_RETRIES", 2)
 ORPHAN_HOURS = setting("ORPHAN_HOURS", 24)

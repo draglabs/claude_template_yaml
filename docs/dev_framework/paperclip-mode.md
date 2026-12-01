@@ -546,7 +546,8 @@ it pushed — so the built-in budget is at most a far-off fuse, and
    runner, a helper that calls itself); they count against the agent user's task limit,
    and at the limit every new run dies at start with `exit 255`. That has held one host
    for ten days and for a night. The reaper ends the agent user's process trees that
-   belong to no live run and are older than 30 minutes, and never one under a live run.
+   belong to no live run and are older than 30 minutes, and never one under a live run
+   or carrying a live run's id (Paperclip's bridge server is detached from its run).
    When the user is past 80% of its task limit no run can start, so it sets the age
    aside and ends the largest leftovers until the user is under half. Every run prints
    one line; every tree it ends is a line in `/var/tmp/agent-host-reaper.log`, which the

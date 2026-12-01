@@ -20,6 +20,12 @@ What it ends: a process tree of the agent user that belongs to NO live run and i
   - it has an ancestor that is the run's connection (REAPER_LIVE_ROOT, default: sshd), or
   - it shares a login session (systemd `session-N.scope`) with such a process, which covers what a
     live run started in the background and detached.
+  - it carries the same run id as such a process: the id is read from its command line or its
+    working directory (REAPER_RUN_RE, default: the `<id>` in `.paperclip-runtime/runs/<id>/`). A
+    run's bridge server is detached from the run's connection and is told from a leftover this way.
+A run's helper (REAPER_HELPER, default: Paperclip's bridge server) is also kept until it is
+REAPER_HELPER_MAX_MIN old (default 720) whatever else is known, on a full host too: ending it
+cuts a working run off from its board, and a dead run's helper is one small process.
 It also never ends: the user's systemd manager and anything it runs as a user service, anything
 matching --keep / REAPER_KEEP, and itself.
 
@@ -68,6 +74,10 @@ def read_procs(proc: Path = Path("/proc")) -> dict[int, dict]:
             threads = int(re.search(r"^Threads:\s+(\d+)", status, re.M).group(1))
             args = (d / "cmdline").read_bytes().replace(b"\0", b" ").decode(errors="replace").strip()
             cgroup = (d / "cgroup").read_text()
+            try:
+                cwd = os.readlink(d / "cwd")
+            except OSError:
+                cwd = ""
         except (OSError, ValueError, AttributeError):
             continue  # it ended while being read
         if rest[0] == "Z":
@@ -75,7 +85,7 @@ def read_procs(proc: Path = Path("/proc")) -> dict[int, dict]:
         out[int(d.name)] = {"pid": int(d.name), "ppid": int(rest[1]), "uid": uid, "start": int(rest[19]),
                             "threads": threads,
                             "age_min": (uptime - int(rest[19]) / ticks) / 60,
-                            "args": args or stat[stat.index("(") + 1:stat.rindex(")")], "cgroup": cgroup}
+                            "args": args or stat[stat.index("(") + 1:stat.rindex(")")], "cgroup": cgroup, "cwd": cwd}
     return out
 
 
@@ -102,6 +112,11 @@ def task_limit(uid: int, procs: dict[int, dict], proc: Path = Path("/proc")) -> 
     return min(found) if found else None
 
 
+RUN_RE = os.environ.get("REAPER_RUN_RE") or r"\.paperclip-runtime/runs/([0-9A-Za-z-]{8,})"
+HELPER = os.environ.get("REAPER_HELPER") or r"paperclip-bridge-server"
+HELPER_MAX_MIN = float(os.environ.get("REAPER_HELPER_MAX_MIN") or 720)
+
+
 def select(procs: dict[int, dict], uid: int, min_age: float, keep: str, live_root: str, me: int) -> list[list[dict]]:
     """The leftover trees older than min_age: each a list of processes, its root first. Pure, so it can be tested
     on a made-up table."""
@@ -118,13 +133,21 @@ def select(procs: dict[int, dict], uid: int, min_age: float, keep: str, live_roo
         m = SESSION.search(p["cgroup"])
         return m.group(0) if m else None
 
+    run_re, helper_re = re.compile(RUN_RE), re.compile(HELPER)
+
+    def run_id(p):
+        m = run_re.search(p["args"]) or run_re.search(p.get("cwd", ""))
+        return m.group(1) if m else None
+
     mine = [p for p in procs.values() if p["uid"] == uid]
     under_run = {p["pid"] for p in mine if any(live_re.search(a["args"]) for a in ancestors(p))}
     live_sessions = {session(procs[pid]) for pid in under_run} - {None}
+    live_runs = {run_id(procs[pid]) for pid in under_run} - {None}
     under_run |= {a["pid"] for pid in list(under_run) for a in ancestors(procs[pid])}  # what a run hangs from
     safe = set(under_run) | {me} | {a["pid"] for a in ancestors(procs[me])} if me in procs else set(under_run)
     for p in mine:
-        if (session(p) in live_sessions or f"user@{uid}.service" in p["cgroup"] or live_re.search(p["args"])
+        if (session(p) in live_sessions or run_id(p) in live_runs
+                or (helper_re.search(p["args"]) and p["age_min"] < HELPER_MAX_MIN) or f"user@{uid}.service" in p["cgroup"] or live_re.search(p["args"])
                 or re.match(r"(/usr)?/lib/systemd/systemd --user|\(sd-pam\)", p["args"])
                 or (keep_re and any(keep_re.search(a["args"]) for a in (p, *ancestors(p)) if a["uid"] == uid))):
             safe.add(p["pid"])
