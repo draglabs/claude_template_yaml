@@ -63,8 +63,21 @@ itself needs to be organized into sections, one section per branch/pull/ticket",
 In both shapes the content is the same in the overlay and at `/qa`: a single column no
 wider than a comfortable line of text, readable on a phone. Every action is an ordinary
 form post that returns to the view with a result, so `/qa` works without client-side
-script. **A press that can do nothing is not offered:** a button with nothing to send is
-absent, never a button that answers "nothing to send".
+script.
+
+**A press works in place.** Where script runs, a press or a saved note replaces its own
+section and nothing else: the page does not navigate, and the scroll position does not
+move. The user: "every click results in a hard reload... as opposed to just working
+smoothly in place, requiring me to scroll back here to click on the next button." Where
+script does not run, the post returns to the section that was pressed.
+
+**The result of a press is shown where it was pressed,** in the place of the button, and
+stays until the next load: what was recorded, or the one sentence why it was refused.
+Never only at the top of a redrawn page.
+
+**A press that can do nothing is not offered as live.** A button with nothing to send
+(Notify the team with no draft) is absent. Approve release, which the stakeholder looks
+for, is always shown: greyed out, with the reason beside it, while it cannot work.
 
 ### Without a board: by checklist
 
@@ -97,8 +110,10 @@ Top to bottom:
    added. These are released switched off.
 7. **Anything else.** General feedback since the last release, each with the commit it
    was written on, then a box and a Send feedback button.
-8. **Release.** A version field, filled with the next patch after the highest release
-   tag (`v0.0.1` when there is none), and **Approve release**. Above it, one sentence on
+8. **Release.** A release name, filled with the next patch after the highest release
+   tag (`v0.0.1` when there is none), a release comment, filled with the PRs merged
+   since the last release, and **Approve release**, greyed out with its reason until
+   the repo has its `release` job. Above it, one sentence on
    where things stand. When anything is unsettled, pressing the button shows exactly what
    and asks for confirmation; nothing disables it. After approval the box says "Approved
    as `<version>`; waiting for the release job", then "Released as `<version>`".
@@ -152,20 +167,30 @@ a ticket, and what to look at is the builder's own words on it. Top to bottom:
    `FW_Strategist`, holding the drafts.
 7. **Release.** One row, closed when the view opens. Opening it is the only thing in
    this shape that reads the git host: the head of `main`, the tags, and the harness and
-   approval comments on the deployed commit. It then shows the version field, **Approve
-   release** and one sentence on where things stand. Unsettled here means a harness
+   approval comments on the deployed commit. It then shows the release name, the
+   release comment, **Approve release** and one sentence on where things stand. Both
+   fields arrive filled in and can be changed: the name with the next patch after the
+   highest release tag, the comment with one line per ticket accepted since the last
+   release (its id and title) and one per ticket that ships off. The comment travels as
+   the approval's note and becomes the tag's message. **Until the repo has its
+   `release` job, the button is greyed out with "the release job is not built"** beside
+   it; nothing else greys it. Unsettled here means a harness
    suite failed or skipped, no harness result, or dev behind `main`. Tickets still
    waiting are listed and never block: "ships off" when the work is behind a flag,
    "live without your accept" when the ticket is `flag: none`.
 
 With several code repos, sections 4, 5 and 7 repeat per repo under the repo's name.
 
-**When the board cannot be read,** sections 3 and 6 are replaced by one sentence: the
-board cannot be reached, and a comment written on the ticket itself still works. The
-rest of the view stays. It never shows a guessed list.
+**When the board is slow,** the view shows the last list it read, with its age in
+words, and reads again behind it. **When the board is down** and there is no list to
+show, sections 3 and 6 are replaced by one sentence: the board cannot be reached, and a
+comment written on the ticket itself still works. The rest of the view stays. It never
+shows a guessed list.
 
 **A project moving from the checklist shape** does not migrate its items. It keeps them
-in a closed section until its next release, then removes the section and the file.
+in a closed section until its next release, **read-only: no buttons,** under one
+sentence that these no longer decide a release. Then it removes the section and the
+file.
 
 ## Build it in three steps
 
@@ -324,6 +349,9 @@ checklist and carry cases: the sections built from a list of tickets and comment
 latest `## What to try` is the one shown; a draft is not a comment until a press; one
 press posts one comment and removes exactly the drafts it sent; a refused post keeps
 them; Notify the team is absent with no draft; a press from a shared account is
-refused; the board unreachable shows the sentence; opening the view makes no call to
-the git host. The release job's checks
+refused; a slow board shows the last list with its age; the board unreachable shows
+the sentence; opening the view makes no call to the git host; a press changes its own
+section, shows its result there, and the page neither navigates nor scrolls; Approve
+release is greyed with its reason when there is no release job; the release name and
+comment arrive filled in. The release job's checks
 (`dev-environment.md` §"Release by approval", step 3) get their own cases, one per check.

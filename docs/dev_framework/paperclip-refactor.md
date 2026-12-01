@@ -93,6 +93,23 @@ tiers and the CI gate"); if this ticket's tests push toward it, move or remove t
 
 After trimming, the feature's behaviour is still proven: run the suite and the harness.
 
+## Work built before the board
+
+Work that never went through the two rounds gets the same review by a ticket of its
+own, one per area. The user: "going through all the old tickets and systematically
+setting them to QA complete will trigger their tests to be refactored."
+
+- **The Strategist writes it:** one ticket per area (a group of files that does one
+  job), `flag: none`, naming the files, created `blocked` with `fdr_qa_1`, assigned to
+  the builder, with a `## What to try` comment saying the work is already live and his
+  press sends it to review.
+- **His "QA complete" brings it to you** like any other ticket.
+- **You review the area's files as they stand,** not one ticket's diff, and trim its
+  tests by the rules above. Everything else is the same: the list with act or decline,
+  one round, the "Review" comment, his Accept. There is no flag to remove.
+- **One area a ticket.** A pass over every test file at once removed a tenth; a review
+  of one ticket's tests halved them.
+
 ## Then
 
 Merge when CI is green, check the harness on dev, and post one "Review" comment:

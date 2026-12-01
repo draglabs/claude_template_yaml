@@ -186,7 +186,7 @@ none is being worked, or is closed and read.
 |---|---|---|---|
 | `str_question` | The Strategist | An agent below 80% confidence on something; a builder handed a ticket that is not yet a concrete objective | The Strategist, with the answer |
 | `fdr_question` | The founder | The Strategist, when it cannot answer at 80% either; or any agent, when only the founder could know | The agent that resumes on the founder's answer |
-| `fdr_blocked` | The founder | Anyone, for what no agent can fix: a secret, access, money, an outside party | The agent that resumes once it is fixed |
+| `fdr_blocked` | The founder | Anyone, for what no agent can fix: a secret, access, money, an outside party, a setting he must supply before he can try the work. The ask is the comment's first line | The agent that resumes once it is fixed |
 | `fdr_qa_1` | The founder | The builder, once the work is on dev with a green harness | The update that passes the ticket to the refactor developer on the founder's "QA complete" |
 | `fdr_qa_2` | The founder | The refactor developer, after its review and changes | The refactor developer, woken by the founder's "Accept" |
 | `lead_review` | The Paperclip Lead | The refactor developer, after the founder's Accept, in the update that reassigns the ticket to the Lead | The Lead, with the rundown |

@@ -303,6 +303,7 @@ def main(argv: list[str]) -> None:
         "host": host, "runs_all_failing": all_failing, "labels_readable": labels_readable,
         "lead_review": [r["id"] for r in rows if r["open"] and "lead_review" in r["labels"]],
         "founder_to_read": [r["id"] for r in rows if "fdr_review_pending" in r["labels"]],
+        "waiting_on_strategist": [r["id"] for r in rows if r["open"] and ("str_question" in r["labels"] or r["agent"] == STRATEGIST)],
         "waiting_on_founder": [r["id"] for r in rows if r["open"] and {"fdr_question", "fdr_blocked"} & set(r["labels"])],
         "founder_qa": [r["id"] for r in rows if r["open"] and {"fdr_qa_1", "fdr_qa_2"} & set(r["labels"])],
     }
@@ -375,6 +376,7 @@ def main(argv: list[str]) -> None:
     if not summary["labels_readable"]:
         print("- **Labels could not be read with this key:** the label checks did not run")
     print(f"- Waiting for post review (`lead_review`): {', '.join(summary['lead_review']) or 'nothing'}")
+    print(f"- Waiting on the Strategist (`str_question`, or assigned to it): {', '.join(summary['waiting_on_strategist']) or 'nothing'}")
     print(f"- Waiting on the founder: {', '.join(summary['waiting_on_founder']) or 'nothing'}")
     print(f"- Waiting for the founder's QA (`fdr_qa_1`, `fdr_qa_2`): {', '.join(summary['founder_qa']) or 'nothing'}")
     print(f"- Closed, rundown not yet read by the founder (`fdr_review_pending`): {', '.join(summary['founder_to_read']) or 'nothing'}")

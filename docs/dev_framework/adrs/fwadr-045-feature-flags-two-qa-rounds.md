@@ -105,6 +105,10 @@ defensive analyst than a accepting developer."
 - **Code the review faults is already merged,** and other work may be built on
   it. That is the price of the founder trying work sooner.
 
+13. **Work built before the board is reviewed the same way,** an area at a time. The
+   Strategist opens a ticket per area, already waiting for the founder's first press;
+   "QA complete" sends the area's files to the refactor developer.
+
 ## Consequences
 
 - A seventh agent in the package, `FW_Refactor_Developer`, with its guide. No Reviewer

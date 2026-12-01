@@ -83,8 +83,9 @@ issue, the note, and the branch (`git log main..<branch>` and the diff), comment
   you would pick), then one update that sets `str_question` and reassigns the ticket to
   `FW_Strategist`, and end your run. A ticket that is not a concrete, thought-out
   objective is a `str_question` too: say why in one line and do not start.
-- **What only the founder can fix** (a secret, access, money, an outside party): write
-  what is needed, set `fdr_blocked` and status `blocked`, leave the ticket assigned to
+- **What only the founder can fix** (a secret, access, money, an outside party, a
+  setting he must supply before he can try the work): write what is needed, the ask
+  as the first line, set `fdr_blocked` and status `blocked`, leave the ticket assigned to
   you, end your run. The founder's comment wakes you; clear the label when you resume.
   Woken while still waiting? Set `blocked` again and end the run.
 - **Need a running copy with its own database?** Ask the slot supervisor for a dev slot
