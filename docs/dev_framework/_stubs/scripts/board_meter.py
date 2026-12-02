@@ -29,7 +29,7 @@ information (runs, tokens read, spend) that flags nothing by itself.
 Signals, and the reason code each one gives a ticket:
   retry-loop     2 or more failed runs in a row
   stalled        a live run older than LONG_RUN_MIN with no output for QUIET_MIN
-  queued-stale   a run queued for QUEUED_MIN that never started; it holds its agent's slot
+  queued-stale   a run queued for QUEUED_MIN that never started while its agent ran nothing; it holds its agent's slot
   assigned-no-run  `in_progress`, idle for ASSIGNED_MIN, and its assignee has never run it
   run-failed     `in_progress`, its holder's last run failed FAILED_MIN ago and nothing has run since.
                  Housekeeping wakes the holder; after FAILED_RETRIES failures in a row it stops and
@@ -178,13 +178,15 @@ def main(argv: list[str]) -> None:
                                      headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"})
         return urllib.request.urlopen(req, timeout=60).read()
 
+    working = {r.get("agentId") for r in runs if r.get("status") == "running"}
+
     def is_stale_queued(r) -> bool:
-        return (r.get("status") == "queued" and not r.get("startedAt")
+        # A queued run whose agent is running something is waiting its turn, however long: never stale.
+        return (r.get("status") == "queued" and not r.get("startedAt") and r.get("agentId") not in working
                 and (now - when(r["createdAt"])).total_seconds() / 60 > QUEUED_MIN)
 
     stat = collections.defaultdict(lambda: {"runs": 0, "cached": 0.0, "cost": 0.0, "streak": 0, "live": None,
                                             "last_run": None, "stale": []})
-    busy = set()  # agents with a run that is really live
     for r in runs:  # oldest first, so `streak` ends as the failures in a row up to now
         if r.get("issueId") not in by:
             continue
@@ -201,7 +203,6 @@ def main(argv: list[str]) -> None:
             s["stale"].append(r)
         elif r.get("status") in ("running", "queued"):
             s["live"] = r
-            busy.add(r.get("agentId"))
 
     kids = collections.defaultdict(list)
     for i in issues:
@@ -342,9 +343,8 @@ def main(argv: list[str]) -> None:
 
         def wake(issue, why: str) -> bool:
             who = issue.get("assigneeAgentId")
-            if not who or issue["status"] not in OPEN or who in busy:
-                return True  # nobody to wake, or its one slot is in use: the next pass looks again
-            busy.add(who)
+            if not who or issue["status"] not in OPEN:
+                return True  # nobody to wake. A busy agent is woken too: the board queues the run behind its others
             return act(f"woke {agents.get(who, '?')} for {issue['identifier']} ({why})", f"/agents/{who}/wakeup",
                        {"source": "automation", "reason": why, "payload": {"issueId": issue["id"]}})
 

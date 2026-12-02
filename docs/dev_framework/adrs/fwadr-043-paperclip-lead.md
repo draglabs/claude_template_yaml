@@ -158,8 +158,12 @@ near $18). It is a starting number, meant to be changed in the project's variabl
   (an environment lease) never lifts the hold; a person then wakes one ticket.
 - **The reaper treats the leftovers, not what makes them.** A cap on each run's
   processes would stop one run filling the host; none is set.
-- **Housekeeping has run on a timer on a quiet board only.** It has not yet woken or
-  cancelled anything there. The cancel and the wake were done once by hand; the wake request's shape was read from Paperclip's source. The wake for a run
+- **Housekeeping harmed a busy board on its first evening.** It cancelled seven runs
+  that were only waiting behind their agent's other runs, four of them the founder's
+  presses, and skipped every wake for an agent that was running anything. A queued run
+  is now stale only while its agent runs nothing, and a busy agent is woken like any
+  other. That rule misses a run stuck in the queue of an agent that is working. The fix
+  has run against a stand-in board only. The cancel and the wake were first done by hand; the wake request's shape was read from Paperclip's source. The wake for a run
   that died was added after one sat two hours on a live board (THA-119) and has not run
   there. Nothing checks that a
   project scheduled it, beyond the Lead seeing a stale queued run four hours later.
