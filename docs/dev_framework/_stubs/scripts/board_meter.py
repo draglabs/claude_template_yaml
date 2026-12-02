@@ -29,7 +29,7 @@ information (runs, tokens read, spend) that flags nothing by itself.
 Signals, and the reason code each one gives a ticket:
   retry-loop     2 or more failed runs in a row
   stalled        a live run older than LONG_RUN_MIN with no output for QUIET_MIN
-  queued-stale   a run queued for QUEUED_MIN that never started while its agent ran nothing; it holds its agent's slot
+  queued-stale   a run queued for QUEUED_MIN that never started though its agent had a free slot
   assigned-no-run  `in_progress`, idle for ASSIGNED_MIN, and its assignee has never run it
   run-failed     `in_progress`, its holder's last run failed FAILED_MIN ago and nothing has run since.
                  Housekeeping wakes the holder; after FAILED_RETRIES failures in a row it stops and
@@ -152,7 +152,10 @@ def main(argv: list[str]) -> None:
         if co is None:
             sys.exit(f"board_meter: set PAPERCLIP_COMPANY to one of {[c['name'] for c in companies]}")
     cid = co["id"]
-    agents = {a["id"]: a["name"] for a in get(f"/companies/{cid}/agents")}
+    agent_rows = get(f"/companies/{cid}/agents")
+    agents = {a["id"]: a["name"] for a in agent_rows}
+    # How many runs an agent may have at once; 1 when the board does not say.
+    slots = {a["id"]: int(((a.get("runtimeConfig") or {}).get("heartbeat") or {}).get("maxConcurrentRuns") or 1) for a in agent_rows}
     issues = get(f"/companies/{cid}/issues?limit=500")
     issues = issues if isinstance(issues, list) else issues.get("items", [])
     by = {i["id"]: i for i in issues}
@@ -178,11 +181,12 @@ def main(argv: list[str]) -> None:
                                      headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"})
         return urllib.request.urlopen(req, timeout=60).read()
 
-    working = {r.get("agentId") for r in runs if r.get("status") == "running"}
+    working = collections.Counter(r.get("agentId") for r in runs if r.get("status") == "running")
 
     def is_stale_queued(r) -> bool:
-        # A queued run whose agent is running something is waiting its turn, however long: never stale.
-        return (r.get("status") == "queued" and not r.get("startedAt") and r.get("agentId") not in working
+        # A queued run whose agent has every slot in use is waiting its turn, however long: never stale.
+        who = r.get("agentId")
+        return (r.get("status") == "queued" and not r.get("startedAt") and working[who] < slots.get(who, 1)
                 and (now - when(r["createdAt"])).total_seconds() / 60 > QUEUED_MIN)
 
     stat = collections.defaultdict(lambda: {"runs": 0, "cached": 0.0, "cost": 0.0, "streak": 0, "live": None,
@@ -370,7 +374,8 @@ def main(argv: list[str]) -> None:
                 print(f"housekeep: REFUSED ({e.code}) moving {i['identifier']} to {target_name}")
                 tally["refused"] += 1
                 failed = True
-        print(f"housekeep: {sum(summary['open'].values())} open, {len(summary['live_runs'])} running; woke {tally['woke']}, "
+        print(f"housekeep: {sum(summary['open'].values())} open, {sum(working.values())} running, "
+              f"{sum(1 for r in runs if r.get('status') == 'queued')} queued; woke {tally['woke']}, "
               f"cancelled {tally['cancelled']}, moved {tally['moved']}, refused {tally['refused']}; waiting on the founder "
               f"{len(summary['waiting_on_founder']) + len(summary['founder_qa'])}, on the Strategist {len(summary['waiting_on_strategist'])}")
         sys.exit(1 if failed else 0)

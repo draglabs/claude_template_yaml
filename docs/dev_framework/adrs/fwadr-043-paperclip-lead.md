@@ -161,9 +161,10 @@ near $18). It is a starting number, meant to be changed in the project's variabl
 - **Housekeeping harmed a busy board on its first evening.** It cancelled seven runs
   that were only waiting behind their agent's other runs, four of them the founder's
   presses, and skipped every wake for an agent that was running anything. A queued run
-  is now stale only while its agent runs nothing, and a busy agent is woken like any
-  other. That rule misses a run stuck in the queue of an agent that is working. The fix
-  has run against a stand-in board only. The cancel and the wake were first done by hand; the wake request's shape was read from Paperclip's source. The wake for a run
+  is now stale only while its agent has a free slot (fewer running than the board's
+  `maxConcurrentRuns` for it), and a busy agent is woken like any other. On ThankMu a
+  pass with five runs queued behind a full agent cancelled nothing; a stale run on a
+  live board has not yet been seen under the new rule. The cancel and the wake were first done by hand; the wake request's shape was read from Paperclip's source. The wake for a run
   that died was added after one sat two hours on a live board (THA-119) and has not run
   there. Nothing checks that a
   project scheduled it, beyond the Lead seeing a stale queued run four hours later.
