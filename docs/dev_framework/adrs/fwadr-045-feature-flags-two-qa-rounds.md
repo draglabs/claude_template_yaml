@@ -107,7 +107,8 @@ defensive analyst than a accepting developer."
 
 13. **Work built before the board is reviewed the same way,** an area at a time. The
    Strategist opens a ticket per area, already waiting for the founder's first press;
-   "QA complete" sends the area's files to the refactor developer.
+   "QA complete" sends the area's files to the refactor developer. A closed ticket
+   goes back by one command; the builder is woken once to confirm what to try.
 
 ## Consequences
 

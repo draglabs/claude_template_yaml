@@ -109,6 +109,12 @@ setting them to QA complete will trigger their tests to be refactored."
   one round, the "Review" comment, his Accept. There is no flag to remove.
 - **One area a ticket.** A pass over every test file at once removed a tenth; a review
   of one ticket's tests halved them.
+- **A closed ticket goes back the same way,** by the Strategist's
+  `scripts/paperclip_company.py requalify <ticket>`: one update (`blocked`, `fdr_qa_1`,
+  the builder), then the `## What to try` comment. The comment wakes the builder once;
+  it checks what to try against the code and blocks the ticket again. By hand the update
+  is refused without an `unblockDescriptor`, and a comment sent first wakes the old
+  holder.
 
 ## Then
 

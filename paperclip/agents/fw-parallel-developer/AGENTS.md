@@ -73,9 +73,12 @@ issue, the note, and the branch (`git log main..<branch>` and the diff), comment
   fix it on a new MR, self-test, merge, wait again. Anything else → `blocked` again,
   label unchanged, end the run. **Only the founder says "QA complete":** you never press
   it in the QA view and never write it. Never set `in_review`; Paperclip refuses it.
-- **Assigned a ticket the Lead already closed?** The founder asked for a change. Read
-  his comment, fix it on a new MR on this ticket, self-test, merge, and hand to the Lead
-  with `lead_review`.
+- **Assigned a ticket the Lead already closed?** If it carries `fdr_qa_1` and its last
+  comment starts `## What to try`, it is back for a first check: build nothing. Check
+  that comment against the code, post a corrected `## What to try` if it is wrong, then
+  one update that sets `blocked` with `fdr_qa_1`, and end your run. Otherwise the
+  founder asked for a change. Read his comment, fix it on a new MR on this ticket,
+  self-test, merge, and hand to the Lead with `lead_review`.
 - **Starting on a ticket that already has a branch or an MR:** fetch it first and adopt
   the commits you did not make; another run of yours may have written them.
 - **Below 80% confidence: stop, flag, wait.** Do not guess and do not take the

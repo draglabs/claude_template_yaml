@@ -132,8 +132,10 @@ near $18). It is a starting number, meant to be changed in the project's variabl
 - **The Lead's confidence figure is self-rated.**
 - **The thresholds are guesses** from two weeks of one board.
 - **The reaper is proven on one agent host, in its plain mode.** On ThankMu it ended
-  379 leftover processes (4,071 threads to 23) and runs from a timer. Its full-host
-  mode, its log, its keep file and its run-id test have run in a test container only.
+  379 leftover processes (4,071 threads to 23) and runs from a timer. With seven runs
+  in flight there, two over an hour old, it listed nothing of a live run: the run's
+  processes and its detached bridge carry the run id. Its full-host mode has run in a
+  test container only.
   It tells a live run by its `sshd` ancestor, its login session and its run id; where
   Paperclip reaches the host another way, `REAPER_LIVE_ROOT` must be set or it sees no
   run as live.

@@ -16,6 +16,11 @@ task, stamps the framework commit on each agent, and reports drift.
     scripts/paperclip_company.py pause             # the emergency switch: pause every FW_* agent. CANCELS their live runs;
                                                    # a cancelled run keeps only what it pushed
     scripts/paperclip_company.py resume            # resume them
+    scripts/paperclip_company.py requalify THA-12 [THA-13 ...] [--what=FILE] [--to=AGENT] [--dry-run]
+                                                   # put a closed ticket back to the founder's first check: one update
+                                                   # (blocked, fdr_qa_1, the builder), then a "## What to try" comment
+                                                   # (FILE's text, or a standard one). The comment wakes the builder
+                                                   # once; it confirms what to try against the code and blocks again
 
 Environment (the operator .env, sourced by claude-env; or an agent's own run credentials):
     PAPERCLIP_API_URL, PAPERCLIP_API_KEY      the board (or agent) credentials
@@ -378,6 +383,38 @@ def cmd_sync(dry: bool) -> int:
     return 0
 
 
+def cmd_requalify(ids: list[str], what_file: str, to: str, dry: bool) -> int:
+    """Board key. The order matters: a comment on a closed ticket wakes its old holder, so the update goes first."""
+    if not ids:
+        die("requalify needs at least one ticket id, e.g. THA-12")
+    co, by_name = load_company()
+    builder = by_name.get(to) or die(f"agent {to!r} not found")
+    labels = {l["name"]: l["id"] for l in api("GET", f"/companies/{co['id']}/labels")}
+    if "fdr_qa_1" not in labels:
+        die("label fdr_qa_1 is missing — run: scripts/paperclip_company.py sync")
+    flow = {labels[n] for n in LABELS if n in labels}
+    issues = api("GET", f"/companies/{co['id']}/issues?limit=500")
+    issues = {i["identifier"]: i for i in (issues if isinstance(issues, list) else issues.get("items", []))}
+    text = open(what_file).read().strip() if what_file else (
+        "This work is already live. The builder confirms below what to try and where; your QA complete sends it to review.")
+    body = text if text.startswith("## What to try") else "## What to try\n\n" + text
+    failed = 0
+    for ident in ids:
+        i = issues.get(ident)
+        if not i:
+            print(f"{ident}: not found"); failed += 1; continue
+        have = i.get("labelIds") or [l.get("id") for l in i.get("labels") or []]
+        update = {"status": "blocked", "assigneeAgentId": builder["id"],
+                  "labelIds": [x for x in have if x not in flow] + [labels["fdr_qa_1"]],
+                  "unblockDescriptor": {"owner": "board", "action": "the founder's QA complete in the QA view"}}
+        print(f"{ident}: {i['status']} -> blocked, fdr_qa_1, {to}; then the What to try comment" + (" (dry run)" if dry else ""))
+        if dry:
+            continue
+        api("PATCH", f"/issues/{i['id']}", update)  # a refusal stops here with the board's reason, before any comment
+        api("POST", f"/issues/{i['id']}/comments", {"body": body})
+    return 1 if failed else 0
+
+
 def main() -> None:
     if not API.startswith("http") or not KEY:
         die("PAPERCLIP_API_URL and PAPERCLIP_API_KEY must be set (source the operator .env)")
@@ -391,7 +428,10 @@ def main() -> None:
         sys.exit(cmd_sync("--dry-run" in sys.argv))
     if cmd in ("pause", "resume"):
         sys.exit(cmd_lifecycle(cmd))
-    die(f"unknown command {cmd!r}; use status | sync [--dry-run] | pause | resume")
+    if cmd == "requalify":
+        flag = {a.split("=", 1)[0]: a.split("=", 1)[1] for a in sys.argv[1:] if a.startswith("--") and "=" in a}
+        sys.exit(cmd_requalify(args[1:], flag.get("--what", ""), flag.get("--to", "FW_Parallel_Developer"), "--dry-run" in sys.argv))
+    die(f"unknown command {cmd!r}; use status | sync [--dry-run] | pause | resume | requalify")
 
 
 if __name__ == "__main__":
