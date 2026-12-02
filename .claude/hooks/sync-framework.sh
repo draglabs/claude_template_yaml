@@ -127,6 +127,8 @@ if [[ "$PROJECT_DIR" == "$TEMPLATE_ROOT" ]]; then
       "$PROJECT_DIR/docs/dev_framework/_stubs/.env.example" \
       || echo "[sync-framework] WARN: env-comment check FAILED — trim the stub before committing (coding-standards.md)."
   fi
+  # The template is a project too: turn the relay hooks on here when the relay runs (FWADR-046).
+  [[ -f "$PROJECT_DIR/.claude/hooks/relay-install.sh" ]] && bash "$PROJECT_DIR/.claude/hooks/relay-install.sh" "$PROJECT_DIR"
   exit 0
 fi
 
@@ -180,6 +182,15 @@ if [[ -d "$TEMPLATE_ROOT/.claude/hooks" ]]; then
     echo "[sync-framework] WARN: rsync of .claude/hooks/ failed"
   fi
 fi
+
+# ---------------------------------------------------------------------------
+# 4h. VS Code Terminal Relay hooks (FWADR-046). When the relay is running on
+#     this machine, relay-install.sh (just synced in step 4) merges its hook
+#     entries into .claude/settings.local.json, which is per machine. With the
+#     relay off it changes nothing and prints nothing.
+# ---------------------------------------------------------------------------
+
+[[ -f "$PROJECT_DIR/.claude/hooks/relay-install.sh" ]] && bash "$PROJECT_DIR/.claude/hooks/relay-install.sh" "$PROJECT_DIR"
 
 # ---------------------------------------------------------------------------
 # 4b. Install the main-push guard into each code repo's .git/hooks/pre-push.
@@ -513,6 +524,7 @@ if [[ -d "$PROJECT_DIR/.git" ]] && compgen -G "$PROJECT_DIR/*/.git" >/dev/null; 
     [[ -f "$src" ]] && grep -qF "$OWNED_MARK" "$src" && SYNCED+=("/$relpath")
   done
   [[ -f "$PROJECT_DIR/scripts/configure_paperclip.sh" ]] && SYNCED+=("/.paperclip_configured")
+  SYNCED+=("/.claude/settings.local.json")  # per machine; the relay hooks are written there (FWADR-046)
   GI="$PROJECT_DIR/.gitignore"
   GI_BEGIN="# BEGIN framework-synced (FWADR-014) — rebuilt from the template every session; do not edit"
   GI_END="# END framework-synced"

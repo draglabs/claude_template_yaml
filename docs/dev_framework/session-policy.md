@@ -411,6 +411,7 @@ Hooks are canonical to the template; projects that adopt the template inherit th
 - **Destructive sync of `docs/dev_framework/`** via `rsync -a --delete` — any local edits are silently overwritten. Adopters who need framework changes open a PR against the template repo, not against their local copy.
 - **Destructive sync of `.claude/hooks/`** via the same pattern — hooks are part of the canonical machinery.
 - **Main-push guard installation** ([FWADR-023](adrs/fwadr-023-main-push-guard.md)) — the synced `git-guard-pre-push.sh` is installed into `.git/hooks/pre-push` of every code repo under the project (flat-layout root and every immediate subdir with `.git/`). Idempotent; never overwrites an adopter-owned pre-push hook (warns instead).
+- **VS Code Terminal Relay hooks** ([FWADR-046](adrs/fwadr-046-terminal-relay-hooks.md)): when the relay runs on this machine, its hook entries are merged into `.claude/settings.local.json`. Otherwise nothing changes.
 - **Idempotent init of `docs/framework_exceptions/`** from pristine stubs at `$TEMPLATE_ROOT/docs/dev_framework/_stubs/framework_exceptions/`. Only files that don't exist get created; existing files are preserved.
 - **CLAUDE.md managed-block reconciliation.** The block between `<!-- BEGIN FRAMEWORK MANAGED -->` and `<!-- END FRAMEWORK MANAGED -->` in the local CLAUDE.md is replaced with the template's corresponding block. Content outside those markers is never touched.
 - **Failure posture:** every step warns and continues on error. Framework sync is value-add, never a blocker for session start.
