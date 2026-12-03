@@ -99,16 +99,14 @@ def _kept_accepted(kept: Optional["KeptList"]) -> Optional[List[Accepted]]:
 
 
 def build(registration: "Registration", kept: Optional["KeptList"], kept_accepted: Optional["KeptList"],
-          rows: Mapping[Tuple[str, str, str], "StatusRow"], aheads: Mapping[str, "AheadRow"], now: float, harness: Optional[Mapping[Tuple[str, str], Dict[str, str]]] = None) -> Dict[str, Any]:
-    """`harness` maps (app, commit) to the words and the link ({"words", "url"}) of the latest harness result for
-    that commit (harness.status_line). A commit with none says what the view says: no result, which is not a pass."""
+          rows: Mapping[Tuple[str, str, str], "StatusRow"], aheads: Mapping[str, "AheadRow"], now: float, harness: Optional[Mapping[str, Dict[str, str]]] = None) -> Dict[str, Any]:
+    """`harness` maps an app to the words and the link ({"words", "url", "label"}) of the latest harness result for the
+    commit it has deployed (harness.status_line). An app not in it says what the view says: no result, which is not a pass."""
     snapshot = snapshot_of(kept.body if kept else None)
     apps: List[Dict[str, Any]] = []
     for repo in registration.repos:
         dev, live = statuses.for_repo(repo, DEV, rows), statuses.for_repo(repo, PRODUCTION, rows)
-        result: Any = ""
-        if dev.status is not None:
-            result = (harness or {}).get((repo.name, dev.status.commit)) or {"words": NO_RESULT, "url": ""}
+        result = (harness or {}).get(repo.name) or {"words": NO_RESULT, "url": "", "label": ""}
         apps.append({"name": repo.name, "board_project": repo.board_project,
                      "dev": _env(DEV, dev, repo.name, now), "live": _env(PRODUCTION, live, repo.name, now),
                      "harness": result, "ahead": _ahead(dev, live, aheads.get(repo.name), now),

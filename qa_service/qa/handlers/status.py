@@ -15,6 +15,6 @@ def get(request: Request) -> Response:
     page = statuspage.build(project.registration, project.store.load_list(), project.store.load_accepted(),
                             project.store.load_statuses(),
                             project.store.load_aheads(), request.now,
-                            harness=harness_runs.status_lines(request, project.store.load_statuses()))
+                            harness=harness_runs.status_lines(request))
     return Response.html(pages.render_for(request, "status.html", nav=True, project=project.registration.project, user=request.user,
                                       host=request.host, csrf=request.session.csrf, page=page))

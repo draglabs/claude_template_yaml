@@ -11,6 +11,10 @@ input { font: inherit; padding: .4rem; width: 100%; box-sizing: border-box; }
 button { font: inherit; margin-top: 1rem; padding: .4rem 1rem; }
 .message { color: #8a1c1c; }
 body.qa-framed { padding-top: 4rem; }  /* clears the bubble, which stays over the panel */
+.qa-tag.qa-result-failed { background: #8a1c1c; }
+.qa-tag.qa-result-passed { background: #0a6b3d; }
+.qa-tag.qa-result-skipped { background: #6a5a00; }
+.qa-suite { margin: .9rem 0 0; font-size: .95rem; }
 .qa-nav ul { list-style: none; margin: 0; padding: .5rem 1rem; display: flex; flex-wrap: wrap; gap: .25rem 1.25rem; border-bottom: 1px solid rgba(128,128,128,.35); font: 600 .9rem/1.8 system-ui, sans-serif; }
 </style>
 {% block style %}{% endblock %}

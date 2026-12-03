@@ -180,11 +180,13 @@ def tested(commit: Optional[str], found: Optional[RunDetail], now: float) -> Dic
                                                        for case in suite.cases]} for suite in found.suites]}
 
 
-def status_line(summary: Dict[str, Any]) -> Optional[Dict[str, str]]:
-    """The status page's words and link for a `tested` that found a run; None for the rest, which the page words itself."""
-    if summary["state"] != "run":
-        return None
-    return {"words": "%s %s" % (summary["totals"], summary["ago"]), "url": summary["url"]}
+def status_line(summary: Dict[str, Any]) -> Dict[str, str]:
+    """The status page's words, link and link text for a `tested`: the run's totals, or the sentence the view says."""
+    if summary["state"] == "run":
+        return {"words": "%s %s" % (summary["totals"], summary["ago"]), "url": summary["url"], "label": "The run"}
+    if summary["state"] == "unknown":
+        return {"words": summary["sentence"], "url": "/harness/", "label": "Every harness run"}
+    return {"words": summary["sentence"], "url": "", "label": ""}
 
 
 def rerun_state(registration: Any, secrets: Any, is_presser: bool) -> Dict[str, str]:

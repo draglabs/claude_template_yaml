@@ -10,8 +10,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, Mapping, Optional
 from urllib.parse import urlencode
 
-from .. import harness, pages, statuses, view
-from ..appsite import DEV
+from .. import harness, pages, view
 from ..webhook import Ask
 from ..web import Request, Response
 
@@ -48,17 +47,9 @@ def parts_for_view(request: Request, said: Mapping[str, str]) -> Dict[str, Any]:
             "harness_said": {key[len(RESULT_KEY):]: sentence for key, sentence in said.items() if key.startswith(RESULT_KEY)}}
 
 
-def status_lines(request: Request, rows: Mapping) -> Dict[tuple, Dict[str, str]]:
-    """(app, commit) -> the status page's words and link, for each app's dev commit that has a run."""
-    found = {}
-    for repo in request.project.registration.repos:
-        seen = statuses.for_repo(repo, DEV, rows)
-        if seen.status is None:
-            continue
-        line = harness.status_line(harness.tested(seen.status.commit, request.store.latest_run(repo.name, seen.status.commit), request.now))
-        if line:
-            found[(repo.name, seen.status.commit)] = line
-    return found
+def status_lines(request: Request) -> Dict[str, Dict[str, str]]:
+    """app -> the status page's harness words and link, from the same `tested` the view uses."""
+    return {name: harness.status_line(summary) for name, summary in _tested(request).items()}
 
 
 def _not_found(request: Request) -> Response:
