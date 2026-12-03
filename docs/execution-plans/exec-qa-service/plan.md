@@ -46,7 +46,7 @@
 | W-F1 | [The Release Manager](w-f1.md) | L | ⚠️ | done | w-f1/release-manager | W-B4, W-B5 |
 | W-G1 | [A second project with no code of its own](w-g1.md) | S | — | done | w-g1/second-project | W-B2, W-F1 |
 | W-H1 | [The Release Manager at `/release` on the QA address](w-h1.md) | S | ⚠️ | pending | — | W-G1 |
-| W-H2 | [A ticket's pull requests, linked to their diffs](w-h2.md) | S | — | pending | — | W-G1 |
+| W-H2 | [A ticket's pull requests, linked to their diffs](w-h2.md) | S | — | in_progress | Orchestrator (template orchestrator) | W-G1 |
 
 ## Notes
 
