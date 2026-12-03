@@ -38,7 +38,7 @@
 | W-B2 | [Notes and the presses](w-b2.md) | L | ⚠️ | done | w-b2/notes-presses | W-B1 |
 | W-B3 | [Where a pressed ticket is, and three things from ThankMu's view](w-b3.md) | M | — | pending | — | W-B2 |
 | W-B4 | [What is running where: the status call, the post, the status page](w-b4.md) | M | — | done | w-b4/status | W-A2 |
-| W-B5 | [The settings page](w-b5.md) | M | ⚠️ | in_progress | w-b5/settings | W-B4 |
+| W-B5 | [The settings page](w-b5.md) | M | ⚠️ | done | w-b5/settings | W-B4 |
 | W-C1 | [The bubble](w-c1.md) | S | — | done | w-c1/bubble | W-B1 |
 | W-D1 | [Harness runs](w-d1.md) | M | — | pending | — | W-A2 |
 | W-E1 | [Install files and the README](w-e1.md) | S | — | pending | — | W-A2 |
@@ -49,7 +49,12 @@
 ## Notes
 
 ### W-B5 — 2026-12-03
-Claimed by Orchestrator; dispatched beside W-B2.
+Claimed by Orchestrator; dispatched beside W-B2 and merged after it. Reviewer: ship-with-concerns after two retries (a deeply nested `look` broke every later change; the lock-out recovery text was wrong; a stored secret could be sent to an address a presser typed; a percent-encoded host passed the public-name rule). QA: pass, 16 of 16, with real files. Rule added on review and now in the specification: a stored secret is never sent to an address its holder did not type it for. Concerns carried to W-B3:
+1. The links form has three slots and no remove button; a release button is removed by clearing its fields.
+2. A removed user's drafts stay in the store and would reappear if the same username were added again; drop them on removal.
+3. A refresh queued before a key or board-address change runs once more with the old pair, and its settle step could settle a press from that read; bounded by the 30-second budget.
+4. `https://[v1.x]/` (a bracketed host) is accepted as the name `v1.x`; refuse `[` in the authority.
+For the Template Developer: names under `.localhost` are refused (a service run against local dev slots could not register a status address); the board and git tries still tell unreachable from timed out from an HTTP code; the 16,000-character bound on `releases` may be tight for W-F1; the item that first sends anything to `harness_webhook` must apply the destination rule.
 
 ### W-B2 — 2026-12-03
 Claimed by Orchestrator. Reviewer: ship-with-concerns after two retries (with script on, a press did nothing and a saved note was lost; double submits; a lost answer treated as a refusal; then four paths in the press states). QA: pass, 15 of 15, driving the pages against the fake board. Stated limits, in the README, and concerns carried to W-B3:
