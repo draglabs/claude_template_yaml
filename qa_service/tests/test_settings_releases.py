@@ -108,3 +108,42 @@ class ReleaseTokenTest(SettingsCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class InFlightTest(SettingsCase):
+    def setUp(self):
+        super().setUp()
+        self.sign_in()
+        self.act("releases", dict(ROW, flags_0="1"))
+        self.store().record_approval(tab="Web", username="alice", now=1.0, commit="a" * 40, version="0.0.1", tag_name="plugin-v0.0.1",
+                                     comment="c", unsettled=[], overridden=[])
+
+    def refused(self, form, words="in flight"):
+        before = self.files()
+        response = self.act("releases", form)
+        self.assertEqual(response.status, 400)
+        self.assertIn("Web", response.text)
+        self.assertIn(words, response.text)
+        self.assertEqual(self.files(), before)
+
+    def test_a_release_with_one_in_flight_cannot_be_renamed_changed_or_removed(self):
+        base = dict(ROW, flags_0="1")
+        self.refused(dict(base, name_0="Site"))
+        self.refused(dict(base, tag_form_0="v{version}"))
+        self.refused(dict(base, remove_0="yes"))
+        self.refused({})
+
+    def test_what_does_not_name_the_tab_may_still_change(self):
+        form = dict(ROW, flags_0="", unsettled_0_harness_not_passed="1")
+        self.assertEqual(self.act("releases", form).status, 200)
+        release = self.files()[0]["releases"][0]
+        self.assertEqual((release["flags"], "harness_not_passed" in release["unsettled"]), (False, True))
+
+    def test_an_app_a_release_in_flight_names_cannot_be_removed(self):
+        response = self.act("app/remove", {"name": "app"})
+        self.assertEqual(response.status, 400)
+
+    def test_once_it_is_final_it_may_change_again(self):
+        row = self.store().release_in_flight("Web")
+        self.store().set_release_state(row.id, "refused", "x", 2.0)
+        self.assertEqual(self.act("releases", dict(ROW, name_0="Site")).status, 200)
