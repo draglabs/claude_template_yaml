@@ -80,7 +80,7 @@ class HttpGitHostTest(unittest.TestCase):
     def test_the_interface_reads_and_has_one_write(self):
         from qa.githost import GitHost
         self.assertEqual([n for n in dir(GitHost) if not n.startswith("_")],
-                         ["branch_head", "commits_ahead", "create_tag", "on_branch", "pipelines", "reads_repo", "tag", "tags"])
+                         ["branch_head", "commits_ahead", "create_tag", "on_branch", "pipelines", "pull_requests", "reads_repo", "tag", "tags"])
 
 
 class FakeGitHostTest(unittest.TestCase):

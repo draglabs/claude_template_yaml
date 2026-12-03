@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
-from . import comments, presses as press_rules, pressed as pressed_rules, statuses
+from . import comments, presses as press_rules, pressed as pressed_rules, pulls as pull_rules, statuses
 from .appsite import DEV
 from .board import api_base, issue_url
 from .planning import PlanningTicket
@@ -279,7 +279,7 @@ def _planning(registration: "Registration", snapshot: Optional[Snapshot], sectio
 def build(registration: "Registration", kept: Optional["KeptList"], rows: Mapping[Tuple[str, str, str], "StatusRow"],
           now: float, framework_commit: Optional[str], viewer: Optional[Viewer] = None,
           tested: Optional[Mapping[str, Dict[str, Any]]] = None, rerun: Optional[Dict[str, str]] = None,
-          harness_said: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
+          harness_said: Optional[Mapping[str, str]] = None, held: Optional[pull_rules.Held] = None) -> Dict[str, Any]:
     """The page. Each app's header and flags come from the status the service keeps (statuses.py), the same
     one the status page reads. `tested` is each app's harness words by name (harness.tested), `rerun` whether
     "Run it again" is drawn, `harness_said` the sentence a press of it came back with, by app."""
@@ -292,6 +292,10 @@ def build(registration: "Registration", kept: Optional["KeptList"], rows: Mappin
     for entry in waiting.get("tickets", ()):
         entry["acts"] = sections[key_of(entry["ticket"].identifier)]
     planning = _planning(registration, snapshot, sections, now, left)
+    # Each ticket's pull requests, from what the store holds: never a call to the git host.
+    for entry in waiting.get("tickets", []) + planning.get("tickets", []):
+        entry["pulls"] = pull_rules.for_ticket(entry["ticket"].id, entry["ticket"].identifier, held or pull_rules.Held(),
+                                               [repo.name for repo in registration.repos], registration.git_api_url, now)
     footer = ""
     if waiting["state"] == "list":
         footer = framework_words(snapshot.framework_commit, snapshot.framework_problem, framework_commit,

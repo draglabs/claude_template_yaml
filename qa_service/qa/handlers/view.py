@@ -1,5 +1,5 @@
 """The signed-in page: the kept list at once, the board and the apps read again behind it."""
-from .. import pages, view
+from .. import pages, pulls, view
 from . import harness as harness_runs, section
 from ..web import Request, Response
 
@@ -8,13 +8,21 @@ def get(request: Request) -> Response:
     if not request.user:
         return Response.redirect("/signin" + request.frame_suffix)
     app, project = request.app, request.project
-    app.refresher.on_open(project, with_git=False)       # this page never reaches the git host
+    app.refresher.on_open(project, with_git=False, with_pulls=True)       # the git host is read behind this page, never in its request
     kept = project.store.load_list()
     said = project.store.take_results(request.session_token, request.now)       # what a press without script came back with
     page = view.build(project.registration, kept, project.store.load_statuses(), request.now, app.framework_commit,
-                      section.viewer_for(request, said), **harness_runs.parts_for_view(request, said))
+                      section.viewer_for(request, said), held=_held(project), **harness_runs.parts_for_view(request, said))
     return Response.html(pages.render_for(request, "view.html", nav=True, project=project.registration.project, user=request.user,
                                       host=request.host, csrf=request.session.csrf, page=page))
+
+
+def _held(project) -> pulls.Held:
+    """The pull requests and branches the store keeps, as the pure rules read them."""
+    lists = {repo: (found, row.read_at) for repo, row in project.store.load_pulls().items()
+             if row.read_at is not None and (found := pulls.from_json(row.body)) is not None}
+    # A board branch that redaction or the cut changed is left out: it is never compared for equality.
+    return pulls.Held(lists, {ticket: row.branch for ticket, row in project.store.load_branches().items() if row.branch and not row.branch_cut})
 
 
 def one_section(request: Request) -> Response:

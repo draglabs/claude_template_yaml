@@ -106,6 +106,7 @@ class Change:
     done: str = "Saved."
     forgets: Tuple[str, ...] = ()               # apps removed: what is kept for them is dropped
     drops_drafts_of: Tuple[str, ...] = ()       # users removed: their drafts, unsent and held, go with them
+    forgets_pulls: Tuple[str, ...] = ()         # repos whose git project or git host changed: the pull requests kept for them go
 
 
 def _field(form: Mapping[str, str], key: str) -> str:
@@ -161,7 +162,7 @@ def _validate(base: Base, registration: Dict[str, Any], secrets: Dict[str, Any])
 
 
 def _finish(base: Base, registration: Dict[str, Any], secrets: Dict[str, Any], records, *, tries=(), ends=(),
-            shown=None, done="Saved.", force=False, forgets=(), drafts=()) -> Change:
+            shown=None, done="Saved.", force=False, forgets=(), drafts=(), pulls=()) -> Change:
     """Checks the whole result as the loader would, then the presser rule, and returns the change."""
     reg_changed, sec_changed = registration != base.registration, secrets != base.secrets
     if not (reg_changed or sec_changed or force):
@@ -170,7 +171,7 @@ def _finish(base: Base, registration: Dict[str, Any], secrets: Dict[str, Any], r
     _presser_rule(base, registration, secrets)
     return Change(registration=registration if reg_changed else None, secrets=secrets if sec_changed else None,
                   records=tuple(records), tries=tuple(tries), ends_sessions_of=tuple(ends), shown_once=shown, done=done,
-                  forgets=tuple(forgets), drops_drafts_of=tuple(drafts))
+                  forgets=tuple(forgets), drops_drafts_of=tuple(drafts), forgets_pulls=tuple(pulls))
 
 
 def _can_sign_in(registration: Mapping[str, Any], secrets: Mapping[str, Any]) -> set:
@@ -354,7 +355,8 @@ def edit_app(base: Base, form: Mapping[str, str]) -> Change:
         tries.append(Try("git", name))
     typed = _app_token(base, form, sec, reg, [new[k] for k in changed_addresses if new.get(k)], records)
     tries += _status_tries(new, changed_addresses)
-    return _finish(base, reg, sec, records, tries=tries, force=bool(new_token) or typed, done="The app %s is saved." % name)
+    return _finish(base, reg, sec, records, tries=tries, force=bool(new_token) or typed, done="The app %s is saved." % name,
+                   pulls=(name,) if old.get("git_project") != new.get("git_project") else ())
 
 
 def remove_app(base: Base, form: Mapping[str, str]) -> Change:
@@ -430,7 +432,8 @@ def set_git_api_url(base: Base, form: Mapping[str, str]) -> Change:
     if unanswered and moved:
         raise _again("A release token for every app that has one, or cleared (still missing: %s)" % ", ".join(unanswered),
                      "the git host's address now points to a different host")
-    return _finish(base, reg, sec, records, tries=tries, force=bool(tries) or typed_release, done="The git host's address is saved.")
+    return _finish(base, reg, sec, records, tries=tries, force=bool(tries) or typed_release, done="The git host's address is saved.",
+                   pulls=tuple(repo["name"] for repo in reg["repos"]) if reg["git_api_url"] != old_url else ())
 
 
 def set_harness_webhook(base: Base, form: Mapping[str, str]) -> Change:

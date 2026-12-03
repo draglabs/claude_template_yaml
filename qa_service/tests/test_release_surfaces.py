@@ -30,6 +30,11 @@ class BubbleAndViewTest(ReleaseCase):
         self.assertIn('href="https://qa.alpha.example.test/release"', text)
         self.assertIn("Open the Release Manager", text)
 
+    def test_the_release_link_opens_in_the_top_window(self):
+        self.sign_in(host=QA)
+        text = self.client.get("/", QA).text
+        self.assertIn('<a href="https://qa.alpha.example.test/release" target="_top">Open the Release Manager</a>', text)
+
     def test_no_release_row_without_a_release(self):
         registration, _ = self.registry.read_files("alpha")
         registration["releases"] = []

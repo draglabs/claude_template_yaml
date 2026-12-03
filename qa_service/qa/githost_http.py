@@ -14,8 +14,8 @@ from urllib.parse import quote
 
 from . import redact
 from .answer import Answer, Deadline
-from .hostlink import own_link
-from .githost import Ahead, GitHost, Pipeline, Tag, TagRead
+from .hostlink import DIFF_SUFFIX, own_link, plain_link
+from .githost import Ahead, CLOSED, GitHost, MERGED, OPEN, Pipeline, PullRequest, Tag, TagRead
 from .registry import Repo
 from .transport import Transport, TransportError, over_cap
 
@@ -26,6 +26,13 @@ PER_PAGE = 100
 # Tags are read page by page to the end. A list still going after this many full pages is not known, never taken as the whole.
 TAG_PAGES_MAX = 20
 PIPELINES_READ = 20
+# Pull requests are read newest first, PER_PAGE at a time, and never more than this many pages: the newest 500 at most. The
+# ones beyond are not read and are not drawn; a ticket whose pull request is older than that shows none.
+PULL_PAGES_MAX = 5
+# A title or a branch name is cut at this many characters after it is redacted.
+PULL_TEXT_MAX = 200
+# GitLab's states; `locked` is a merge request being merged and reads as open.
+_PULL_STATES = {"opened": OPEN, "locked": OPEN, "merged": MERGED, "closed": CLOSED}
 WORDS_MAX = 300
 
 
@@ -216,6 +223,41 @@ class HttpGitHost(GitHost):
                     and isinstance(one.get("status"), str)):
                 return Answer(problem="%s: a pipeline in the git host's answer was not whole" % what)
             found.append(Pipeline(one["id"], one["sha"], one["status"], own_link(one.get("web_url"), self._api)))
+        return Answer(value=tuple(found))
+
+    def _pull_of(self, repo: str, entry: Any, secrets: Sequence[str]) -> Optional[PullRequest]:
+        """One merge request row as a PullRequest, with the host's words redacted first and then cut, and a branch they changed marked;
+        None when the row is not whole. Never raises on what a host sent."""
+        if not isinstance(entry, dict):
+            return None
+        number, raw_state = entry.get("iid"), entry.get("state")
+        branch, title, web = entry.get("source_branch"), entry.get("title", ""), entry.get("web_url")
+        if (not isinstance(number, int) or isinstance(number, bool) or not isinstance(raw_state, str) or raw_state not in _PULL_STATES
+                or not isinstance(branch, str) or not isinstance(title, str) or not isinstance(web, str)):
+            return None
+        short = redact.shorten(branch, secrets, PULL_TEXT_MAX)
+        # The diff is the page's address plus /diffs. An address a secret was in (redaction changes it) is not kept.
+        page = plain_link(web, self._api) if redact.redact(web, secrets) == web else ""
+        diff = page + DIFF_SUFFIX if page and not page.endswith("/") else ""
+        return PullRequest(repo, number, _PULL_STATES[raw_state], short, redact.shorten(title, secrets, PULL_TEXT_MAX), diff, short != branch)
+
+    def pull_requests(self, repo: str) -> Answer[Tuple[PullRequest, ...]]:
+        what = "reading the pull requests of %s" % repo
+        secrets = list(self._tokens.values()) + list(self._secrets)
+        found = []
+        for page in range(1, PULL_PAGES_MAX + 1):
+            got = self._json(repo, what, "merge_requests", "state=all&order_by=updated_at&sort=desc&per_page=%d&page=%d" % (PER_PAGE, page))
+            if got.problem:
+                return Answer(problem=got.problem, status=got.status)
+            if not isinstance(got.value, list):
+                return Answer(problem="%s: the git host's answer was not a list" % what)
+            for entry in got.value:
+                one = self._pull_of(repo, entry, secrets)
+                if one is None:
+                    return Answer(problem="%s: a pull request in the git host's answer was not whole" % what)
+                found.append(one)
+            if len(got.value) < PER_PAGE:
+                break
         return Answer(value=tuple(found))
 
     def create_tag(self, repo: str, name: str, commit: str, message: str, token: str) -> Answer[Tag]:

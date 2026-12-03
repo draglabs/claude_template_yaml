@@ -119,6 +119,7 @@ body { max-width: none; margin: 0; padding: 0; }
         {% endif %}
       </details>
       {% endif %}
+      {% with pulls = entry.pulls %}{% include "_pulls.html" %}{% endwith %}
       {% with acts = entry.acts %}{% include "_acts.html" %}{% endwith %}
     </article>
     {% endfor %}
@@ -188,6 +189,7 @@ body { max-width: none; margin: 0; padding: 0; }
       {% elif t.strategist_last %}<div class="qa-try">{{ t.strategist_last|comment_links(planning.board_base) }}</div>
       {% else %}<p class="qa-empty">The Strategist has not written on this ticket yet. Open the ticket.</p>{% endif %}
       {% endif %}
+      {% with pulls = entry.pulls %}{% include "_pulls.html" %}{% endwith %}
       {% with acts = entry.acts %}{% include "_acts.html" %}{% endwith %}
     </article>
     {% endfor %}
