@@ -47,5 +47,5 @@ class HttpAppSite(AppSite):
             return Answer(problem="%s is larger than this service reads" % what)
         parsed = parse_status(reply.text, app, environment)
         if not parsed.ok:
-            return Answer(problem="%s: %s" % (what, parsed.problem))
+            return Answer(problem="%s: %s" % (what, parsed.problem), status=reply.status)    # it answered; the shape was wrong
         return parsed

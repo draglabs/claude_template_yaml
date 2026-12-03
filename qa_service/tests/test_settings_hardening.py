@@ -113,7 +113,7 @@ class OtherRulesTest(unittest.TestCase):
         after = rules.Base(change.registration, base().secrets, "alice", helpers.TEST_MIN_N, helpers.FAST["n"], b"0" * 16, "fake-token-x")
         self.assertIsNotNone(rules.make_project_token(after, {}).secrets)
         self.assertIn("8 levels", refusal(self, rules.set_look, base(), {"look": json.dumps({"a": nested(8)})}))
-        self.assertIn("8 levels", refusal(self, rules.set_releases, base(), {"releases": json.dumps([nested(9)])}))
+        self.assertIn("8 levels", refusal(self, rules.set_releases, base(), {"releases": json.dumps([{"a": nested(8)}])}))
         self.assertIn("not valid JSON", refusal(self, rules.set_look, base(), {"look": '{"a": NaN}'}))
 
     def test_a_file_that_already_holds_a_value_too_deep_to_copy_is_refused_with_a_sentence(self):

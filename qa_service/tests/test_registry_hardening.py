@@ -37,22 +37,22 @@ class InternalAddressTest(helpers.Workspace):
 class JsonBoundsTest(helpers.Workspace):
     def test_look_and_releases_are_bounded_in_depth_size_and_kind_of_number(self):
         parse(look={"a": nested(6)})
-        for key, ok in (("look", {"a": nested(7)}), ("releases", [nested(7)])):
+        for key, ok in (("look", {"a": nested(7)}), ("releases", [{"a": nested(6)}])):
             parse(**{key: ok})
-        for key, bad in (("look", {"a": nested(8)}), ("releases", [nested(8)]), ("look", {"a": "x" * 20000}),
+        for key, bad in (("look", {"a": nested(8)}), ("releases", [{"a": nested(7)}]), ("look", {"a": "x" * 20000}),
                          ("look", {"a": float("nan")}), ("releases", [{"a": float("inf")}])):
             with self.assertRaises(ConfigError, msg=key) as caught:
                 parse(**{key: bad})
             self.assertIn(key, str(caught.exception))
             self.assertIn("8 levels", str(caught.exception))
 
-    def test_a_file_nested_too_deeply_to_read_is_a_sentence_not_a_crash(self):
+    def test_a_file_nested_too_deeply_is_a_sentence_not_a_crash(self):
         self.add_project("alpha")
         with open(os.path.join(self.projects, "alpha.json"), "w") as handle:
-            handle.write(json.dumps(helpers.registration("alpha"))[:-1] + ', "look": ' + "[" * 5000 + "]" * 5000 + "}")
+            handle.write(json.dumps(helpers.registration("alpha"))[:-1] + ', "look": {"a": ' + "[" * 5000 + "]" * 5000 + "}}")
         with self.assertRaises(ConfigError) as caught:
             self.load_registry()
-        self.assertIn("not valid JSON", str(caught.exception))
+        self.assertIn("8 levels", str(caught.exception))
 
 
 class StaleTempTest(helpers.Workspace):

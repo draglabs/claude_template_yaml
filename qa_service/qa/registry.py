@@ -7,12 +7,14 @@ file holds secrets.
 from __future__ import annotations
 
 import dataclasses
+import ipaddress
 import json
 import os
 import re
 import secrets as randomness
 import stat
 import threading
+import time
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 from urllib.parse import urlsplit
@@ -34,6 +36,10 @@ REPO_OPTIONAL = ("dev_status_url", "prod_status_url")
 LINK_KEYS = ("label", "url")
 LINK_LABEL_MAX = 60
 LINK_URL_MAX = 2000
+# What look and releases may hold: plain JSON, shallow and small. A value past this cannot be copied safely.
+JSON_MAX_DEPTH, JSON_MAX_CHARS = 8, 16_000
+# A temporary file older than this belongs to a writer that died.
+STALE_TEMP_SECONDS = 300
 SECRETS_KEYS = ("board_key", "repo_tokens", "app_token", "harness_token", "webhook_secrets", "users")
 
 
@@ -116,7 +122,7 @@ def _read_json(path: str, what: str) -> Mapping[str, Any]:
             data = json.load(handle)
     except OSError as exc:
         raise ConfigError("cannot read %s %s: %s" % (what, path, exc.strerror)) from None
-    except ValueError:
+    except (ValueError, RecursionError):
         # No quote, and `from None`: the original error is dropped so it cannot reach a log.
         raise ConfigError("%s %s is not valid JSON" % (what, path)) from None
     if not isinstance(data, dict):
@@ -145,8 +151,21 @@ def _string_list(value: Any, where: str) -> List[str]:
     return [_string(item, "%s entry" % where) for item in value]
 
 
-def _https_url(value: Any, where: str) -> str:
-    """An address a key is sent to: https, with a host, and no credential in it (a registration is not a secrets file)."""
+def _is_internal(host: str) -> bool:
+    """An IP literal, localhost, or a name with no dot: somewhere a key must not be sent on a typed address."""
+    host = host.rstrip(".").lower()
+    try:
+        ipaddress.ip_address(host)
+        return True
+    except ValueError:
+        pass
+    last = host.rsplit(".", 1)[-1]
+    return "." not in host or host == "localhost" or host.endswith(".localhost") or last.isdigit() or last.startswith("0x")
+
+
+def https_url(value: Any, where: str) -> str:
+    """An address a key is sent to: https, with a host that is a public-style name, and no credential in it
+    (a registration is not a secrets file)."""
     text = _string(value, where)
     try:
         parts = urlsplit(text)
@@ -156,7 +175,29 @@ def _https_url(value: Any, where: str) -> str:
     if (parts is None or parts.scheme != "https" or not parts.hostname or parts.username is not None
             or parts.password is not None or not text.isascii() or any(c.isspace() or ord(c) < 32 for c in text)):
         raise ConfigError("%s must be an https address with a host and no user name or password" % where)
+    if _is_internal(parts.hostname):
+        raise ConfigError("%s must name a host with a dot in its name, not an IP address, localhost or a single-word name" % where)
     return text
+
+
+def check_plain_json(value: Any, where: str) -> None:
+    """look and releases: plain JSON no deeper than JSON_MAX_DEPTH and no longer than JSON_MAX_CHARS, with no
+    NaN or Infinity. Walks without recursion, so a deep value is a sentence and not a crash."""
+    sentence = "%s must be plain JSON nested at most %d levels deep and under %d characters, with no NaN or Infinity" % (
+        where, JSON_MAX_DEPTH, JSON_MAX_CHARS)
+    stack = [(value, 1)]
+    while stack:
+        item, depth = stack.pop()
+        if isinstance(item, (list, dict)):
+            if depth > JSON_MAX_DEPTH:
+                raise ConfigError(sentence)
+            stack.extend((child, depth + 1) for child in (item.values() if isinstance(item, dict) else item))
+    try:
+        text = json.dumps(value, allow_nan=False)
+    except (ValueError, TypeError, RecursionError):
+        raise ConfigError(sentence) from None
+    if len(text) > JSON_MAX_CHARS:
+        raise ConfigError(sentence)
 
 
 def _origins(value: Any, where: str) -> List[str]:
@@ -214,15 +255,17 @@ def parse_registration(data: Mapping[str, Any], name: str, where: str) -> Regist
         fields = {key: _string(repo[key], "%s repo %s" % (where, key)) for key in REPO_KEYS}
         for key in REPO_OPTIONAL:
             if key in repo:
-                fields[key] = _https_url(repo[key], "%s repo %s %s" % (where, repo["name"], key))
+                fields[key] = https_url(repo[key], "%s repo %s %s" % (where, repo["name"], key))
         parsed_repos.append(Repo(**fields))
     if len({repo.name for repo in parsed_repos}) != len(parsed_repos):
         raise ConfigError("%s: two repos share a name" % where)
     if not isinstance(data["releases"], list) or not all(isinstance(item, dict) for item in data["releases"]):
         raise ConfigError("%s: releases must be a list of objects" % where)
+    check_plain_json(data["releases"], where + ": releases")
     look = data.get("look")
     if look is not None and not isinstance(look, dict):
         raise ConfigError("%s: look must be an object" % where)
+    check_plain_json(look, where + ": look")
     webhook = data.get("harness_webhook")
     qa_host, release_host = _host(data["qa_host"], where + " qa_host"), _host(data["release_host"], where + " release_host")
     if qa_host == release_host:
@@ -232,11 +275,11 @@ def parse_registration(data: Mapping[str, Any], name: str, where: str) -> Regist
         project=name, qa_host=qa_host, release_host=release_host,
         dev_origins=origins,
         board=Board(**dict({key: _string(board[key], "%s board %s" % (where, key)) for key in BOARD_KEYS},
-                       base_url=_https_url(board["base_url"], where + " board base_url"))),
-        git_api_url=_https_url(data["git_api_url"], where + " git_api_url"),
+                       base_url=https_url(board["base_url"], where + " board base_url"))),
+        git_api_url=https_url(data["git_api_url"], where + " git_api_url"),
         repos=parsed_repos, pressers=_string_list(data["pressers"], where + " pressers"),
         releases=list(data["releases"]),
-        harness_webhook=_string(webhook, where + " harness_webhook") if webhook is not None else None,
+        harness_webhook=https_url(webhook, where + " harness_webhook") if webhook is not None else None,
         look=look,
         links=_links(data["links"], origins, where) if "links" in data else [],
     )
@@ -294,6 +337,28 @@ def _write_temp(temp: str, data: Any, mode: int) -> None:
         os.fsync(handle.fileno())
 
 
+class PartialWrite(ConfigError):
+    """One file of a two-file change was replaced and the other was not. Its text says so and quotes no value."""
+
+
+def remove_stale_temps(directory: str, project: str) -> None:
+    """Removes a project's `<project>.json.<id>.new` files older than STALE_TEMP_SECONDS: a writer that died left
+    them. A fresh one may be another process's and is left. The user command's own `<project>.json.new` is not touched."""
+    prefix, suffix = project + ".json.", ".new"
+    try:
+        names = os.listdir(directory)
+    except OSError:
+        return
+    for name in names:
+        if name.startswith(prefix) and name.endswith(suffix) and len(name) > len(prefix) + len(suffix):
+            path = os.path.join(directory, name)
+            try:
+                if time.time() - os.stat(path).st_mtime > STALE_TEMP_SECONDS:
+                    os.remove(path)
+            except OSError:
+                pass
+
+
 # What a page that edits a project's files calls a file in a sentence.
 REGISTRATION_WHERE, SECRETS_WHERE = "the registration", "the secrets"
 
@@ -328,6 +393,8 @@ class Registry:
             raise ConfigError("no registration files in %s" % projects_dir)
         projects = {}
         for name in names:
+            remove_stale_temps(projects_dir, name)
+            remove_stale_temps(secrets_dir, name)
             path = os.path.join(projects_dir, name + ".json")
             registration = parse_registration(_read_json(path, "registration"), name, path)
             secrets_path = os.path.join(secrets_dir, name + ".json")
@@ -395,18 +462,28 @@ class Registry:
                 if getattr(new_registration, key) != getattr(current.registration, key):
                     raise ConfigError("%s: %s is not changed here: it is also a front-door entry" % (REGISTRATION_WHERE, key))
             new_secrets = parse_secrets(sec_data, new_registration, SECRETS_WHERE, self._min_n)
-            writes = []         # (temp, final, data, mode) in the order they are put in place
+            remove_stale_temps(os.path.dirname(reg_path), project)
+            remove_stale_temps(self._secrets_dir, project)
+            writes = []         # (temp, final, data, mode, what) in the order they are put in place
             try:
                 if registration is not None:
-                    writes.append((self._temp(reg_path), reg_path, registration, stat.S_IMODE(os.stat(reg_path).st_mode)))
+                    writes.append((self._temp(reg_path), reg_path, registration, stat.S_IMODE(os.stat(reg_path).st_mode), "registration"))
                 if secrets is not None:
-                    writes.append((self._temp(sec_path), sec_path, secrets, 0o600))
-                for temp, _, data, mode in writes:
+                    writes.append((self._temp(sec_path), sec_path, secrets, 0o600, "secrets"))
+                for temp, _, data, mode, _ in writes:
                     _write_temp(temp, data, mode)
-                for temp, final, _, _ in writes:
-                    os.replace(temp, final)
+                replaced = []
+                for temp, final, _, _, what in writes:
+                    try:
+                        os.replace(temp, final)
+                    except BaseException:
+                        if replaced:
+                            raise PartialWrite("The %s file was replaced but the %s file was not. The two files do not agree until "
+                                               "an administrator checks them." % (replaced[0], what)) from None
+                        raise
+                    replaced.append(what)
             finally:
-                for temp, _, _, _ in writes:
+                for temp, _, _, _, _ in writes:
                     if os.path.exists(temp):
                         os.remove(temp)
             updated = dataclasses.replace(current, registration=new_registration, secrets=new_secrets)

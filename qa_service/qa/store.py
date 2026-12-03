@@ -159,6 +159,18 @@ class Store:
         with closing(self._connect()) as conn:
             return conn.execute("delete from sessions where username = ?", (username,)).rowcount
 
+    def check_writable(self) -> None:
+        """Raises sqlite3.Error when the file cannot be written: asked before a change replaces any file."""
+        with closing(self._connect()) as conn:
+            conn.execute("begin immediate")
+            conn.execute("rollback")
+
+    def forget_app(self, app: str) -> None:
+        """Drops what is kept for an app that was removed, so one added later under the name starts clean."""
+        with closing(self._connect()) as conn:
+            conn.execute("delete from app_status where app = ?", (app,))
+            conn.execute("delete from git_ahead where app = ?", (app,))
+
     # --- the settings record ---
 
     def record_change(self, at: float, username: str, what: str, secret: Optional[str] = None) -> None:
