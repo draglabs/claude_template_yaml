@@ -100,6 +100,12 @@ class Ticket:
         return cls(**data)
 
 
+def since_of(row: Mapping[str, Any]) -> float:
+    """When a ticket began waiting: the board's `blockedTransitionAt`, else `updatedAt`; 0.0 when neither reads.
+    It tells one stay in a round from the next, so a press is recorded under it."""
+    return parse_time(row.get("blockedTransitionAt")) or parse_time(row.get("updatedAt")) or 0.0
+
+
 def _label_names(row: Mapping[str, Any]) -> List[str]:
     found = row.get("labels")
     if not isinstance(found, list):
@@ -173,7 +179,7 @@ def tickets_from(rows: Sequence[Mapping[str, Any]], comments: Mapping[str, Answe
             id=issue_id, identifier=identifier, title=_text(row.get("title")) or identifier, round=round_,
             project_id=project_id, project=project_names.get(project_id, "") if project_id else "",
             summary=summary_of(row.get("description")),
-            waiting_since=parse_time(row.get("blockedTransitionAt")) or parse_time(row.get("updatedAt")),
+            waiting_since=since_of(row) or None,
             what_to_try=what_to_try(listed), review=review(listed) if round_ == SECOND else "",
             comments_problem=answer.problem if answer is not None and not answer.ok else
             ("" if answer is not None else "its comments were not read"),

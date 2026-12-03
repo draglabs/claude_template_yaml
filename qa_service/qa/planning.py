@@ -1,0 +1,73 @@
+"""Section 6: the planning tickets waiting for the stakeholder.
+
+Decides only: no request, no file, no clock. A planning ticket is an open ticket of the board's Planning project that
+carries `fdr_question` and is assigned to `FW_Strategist`. The view shows the Strategist's last comment and nothing
+else of it, and one button: Write the ticket, then Cut the ticket.
+"""
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass
+from typing import Any, Dict, List, Mapping, Sequence
+
+from . import comments
+from .answer import Answer
+from .waiting import _label_names, _text, since_of
+
+LABEL = "fdr_question"
+STRATEGIST = "FW_Strategist"
+STAGE_PLANNING, STAGE_WRITTEN = "Planning", "Written, ready to cut"
+# A ticket in one of these is finished: it is not waiting for him.
+CLOSED = ("done", "cancelled")
+# How many of a ticket's newest comments are read; his "Write the ticket" is among the newest few.
+COMMENTS_READ = 20
+
+
+@dataclass(frozen=True)
+class PlanningTicket:
+    id: str
+    identifier: str
+    title: str
+    written: bool = False
+    strategist_last: str = ""
+    since: float = 0.0
+    comments_problem: str = ""
+
+    @property
+    def stage_words(self) -> str:
+        return STAGE_WRITTEN if self.written else STAGE_PLANNING
+
+    def to_dict(self) -> Dict[str, Any]:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> "PlanningTicket":
+        return cls(**data)
+
+
+def select(rows: Sequence[Mapping[str, Any]], project_id: str, strategist_id: str, prefix: str) -> List[Mapping[str, Any]]:
+    """The rows that are planning tickets, once each."""
+    found, seen = [], set()
+    for row in rows:
+        issue_id, identifier = _text(row.get("id")), _text(row.get("identifier"))
+        if (LABEL in _label_names(row) and issue_id and issue_id not in seen and identifier.startswith(prefix + "-")
+                and _text(row.get("projectId")) == project_id and _text(row.get("assigneeAgentId")) == strategist_id
+                and _text(row.get("status")) not in CLOSED):
+            seen.add(issue_id)
+            found.append(row)
+    return found
+
+
+def tickets_from(rows: Sequence[Mapping[str, Any]], read: Mapping[str, Answer]) -> List[PlanningTicket]:
+    """The selected rows as tickets, longest-waiting first. `read` holds each ticket's comments (or why not)."""
+    found = []
+    for row in rows:
+        issue_id = _text(row["id"])
+        answer = read.get(issue_id)
+        listed = answer.value if answer is not None and answer.ok else []
+        problem = answer.problem if answer is not None and not answer.ok else ("" if answer is not None else "its comments were not read")
+        found.append(PlanningTicket(
+            id=issue_id, identifier=_text(row["identifier"]), title=_text(row.get("title")) or _text(row["identifier"]),
+            written=comments.stakeholder_said(listed, comments.WRITE), strategist_last=comments.strategists_last(listed),
+            since=since_of(row), comments_problem=problem))
+    found.sort(key=lambda one: (one.since == 0.0, one.since, one.identifier))
+    return found
