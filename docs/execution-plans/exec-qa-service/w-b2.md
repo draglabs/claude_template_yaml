@@ -28,6 +28,7 @@ references:
 - [ ] One press per ticket per round, recorded with what the board answered; a second is refused with one sentence
 - [ ] A label or agent missing on the board refuses the press whole: one sentence, nothing posted
 - [ ] A press changes its own section and shows its result there; the page neither navigates nor scrolls
+- [ ] A press, a notes comment and a new ticket still work when the deployed commit is not known: the closing line says who pressed and `deployed commit not known` in place of the commit; nothing is refused for that reason alone
 
 ## Contingencies
 
