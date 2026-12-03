@@ -5,10 +5,10 @@ from ..web import Request, Response
 
 def get(request: Request) -> Response:
     if not request.user:
-        return Response.redirect("/signin")
+        return Response.redirect("/signin" + request.frame_suffix)
     app, project = request.app, request.project
     app.refresher.on_open(project, with_git=False)       # this page never reaches the git host
     kept = project.store.load_list()
     page = view.build(project.registration, kept, project.store.load_statuses(), request.now, app.framework_commit)
-    return Response.html(pages.render("view.html", project=project.registration.project, user=request.user,
+    return Response.html(pages.render_for(request, "view.html", nav=True, project=project.registration.project, user=request.user,
                                       host=request.host, csrf=request.session.csrf, page=page))

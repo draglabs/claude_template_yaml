@@ -11,7 +11,7 @@ import os
 from typing import Callable, Dict, Optional, Tuple
 
 from . import pages, signin
-from .handlers import api, healthz, status, view
+from .handlers import api, healthz, static, status, view
 from .handlers import signin as signin_page
 from .errors import ConfigError
 from .refresh import Refresher
@@ -27,6 +27,8 @@ ROUTES: Dict[str, Dict[str, Callable[[Request], Response]]] = {
     "/signout": {"POST": signin_page.signout},
     "/": {"GET": view.get},
     "/status": {"GET": status.get},
+    "/bubble.js": {"GET": static.bubble_js},
+    "/view.js": {"GET": static.view_js},
 }
 
 # What a project's own build or job calls, with the project's token as a bearer header and not a browser's
@@ -101,17 +103,17 @@ class App:
         """An error answer in the form the caller reads: JSON for an API path, a page for the rest."""
         if request.path in API_ROUTES:
             return Response.json({"error": detail}, status)
-        return self._error(status, detail)
+        return self._error(status, detail, request)
 
     def _dispatch(self, request: Request) -> Response:
         if request.path in API_ROUTES:
             return self._dispatch_api(request)
         methods = ROUTES.get(request.path)
         if methods is None:
-            return self._error(404, "There is nothing at this address.")
+            return self._error(404, "There is nothing at this address.", request)
         handler = methods.get(request.method)
         if handler is None:
-            return self._error(405, "That method is not allowed here.")
+            return self._error(405, "That method is not allowed here.", request)
         if request.method == "POST":
             refused = self._refuse_post(request)
             if refused:
@@ -121,7 +123,7 @@ class App:
     def _refuse_post(self, request: Request):
         """Every form post: from this origin, with the token of the session it was sent from."""
         if not request.same_origin():
-            return self._error(403, "That request did not come from this site.")
+            return self._error(403, "That request did not come from this site.", request)
         sent = request.form.get("csrf_token", "")
         if request.path == "/signin":
             # No session yet: the token is the form's own, bound to this browser by its cookie.
@@ -133,18 +135,24 @@ class App:
             # Every other post is a signed-in user's: a session whose user is gone or whose password changed is not one.
             expected = request.session.csrf if request.user else None
         if expected is None or not hmac.compare_digest(expected.encode(), sent.encode()):
-            return self._error(403, "That form is out of date. Go back, reload it and try again.")
+            return self._error(403, "That form is out of date. Go back, reload it and try again.", request)
         return None
 
-    def _error(self, status: int, detail: str) -> Response:
-        return Response.html(pages.render("error.html", project="QA", heading=STATUS[status], detail=detail), status)
+    def _error(self, status: int, detail: str, request: Optional[Request] = None) -> Response:
+        """With the request, a framed page keeps the frame shell, so view.js loads and Escape works."""
+        if request is None:
+            return Response.html(pages.render("error.html", project="QA", heading=STATUS[status], detail=detail), status)
+        return Response.html(pages.render_for(request, "error.html", project="QA", heading=STATUS[status],
+                                              detail=detail), status)
 
     @staticmethod
     def _add_policy(response: Response, request: Request) -> None:
         origins = " ".join(request.project.registration.dev_origins) or "'none'"
+        if not any(name.lower() == "cache-control" for name, _ in response.headers):
+            response.headers.append(("Cache-Control", "no-store"))      # a script sets its own short lifetime
         response.headers += [
-            ("Cache-Control", "no-store"),
             ("X-Content-Type-Options", "nosniff"),
             ("Referrer-Policy", "same-origin"),
-            ("Content-Security-Policy", "frame-ancestors " + origins),   # the dev origins may frame; no one else
+            # The dev origins may frame; no one else. Script only from this origin: no page has an inline script.
+            ("Content-Security-Policy", "frame-ancestors %s; script-src 'self'" % origins),
         ]

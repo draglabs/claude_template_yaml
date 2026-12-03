@@ -318,9 +318,9 @@ class FormPostTest(AppCase):
 class PolicyTest(AppCase):
     def test_framing_is_allowed_for_the_projects_dev_origins_only(self):
         csp = self.client.get("/signin", ALPHA).header("Content-Security-Policy")
-        self.assertEqual(csp, "frame-ancestors https://dev.alpha.example.test")
+        self.assertEqual(csp, "frame-ancestors https://dev.alpha.example.test; script-src 'self'")
         self.assertEqual(self.client.get("/signin", BETA).header("Content-Security-Policy"),
-                         "frame-ancestors https://dev.beta.example.test")
+                         "frame-ancestors https://dev.beta.example.test; script-src 'self'")
         self.assertIsNone(self.client.get("/signin", ALPHA).header("X-Frame-Options"))
 
     def test_nothing_is_cached_or_sniffed(self):

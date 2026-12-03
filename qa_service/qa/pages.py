@@ -19,3 +19,12 @@ ENVIRONMENT.filters["comment_links"] = text.comment_links
 
 def render(name: str, **values) -> str:
     return ENVIRONMENT.get_template(name).render(**values)
+
+
+def render_for(request, name: str, nav: bool = False, **values) -> str:
+    """A page of the window: it knows if it is framed, which origins may frame it and, when `nav`
+    is set (a signed-in page), the service's entries and the project's links."""
+    shell = {"suffix": request.frame_suffix, "framed": bool(request.frame_suffix), "nav": nav,
+             "origins": " ".join(request.project.registration.dev_origins),
+             "links": request.project.registration.links}
+    return render(name, qa=shell, **values)

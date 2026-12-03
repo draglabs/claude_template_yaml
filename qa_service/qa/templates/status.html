@@ -50,10 +50,10 @@ body { max-width: none; margin: 0; padding: 0; }
 <main class="qa">
   <p class="qa-eyebrow">QA</p>
   <h1>What is running where</h1>
-  <p class="qa-sub"><a href="/">Back to what is waiting for you</a>{% if page.site_url %} &middot; <a href="{{ page.site_url }}">Back to the site</a>{% endif %}</p>
+  <p class="qa-sub"><a href="/{{ qa.suffix }}">Back to what is waiting for you</a>{% if page.site_url %} &middot; <a href="{{ page.site_url }}"{% if qa.framed %} target="_top" rel="noopener"{% endif %}>Back to the site</a>{% endif %}</p>
   <div class="qa-signed-in">
     <span>Signed in as <strong>{{ user }}</strong> on {{ host }}.</span>
-    <form method="post" action="/signout">
+    <form method="post" action="/signout{{ qa.suffix }}">
       <input type="hidden" name="csrf_token" value="{{ csrf }}">
       <button class="qa-linkish" type="submit">Sign out</button>
     </form>

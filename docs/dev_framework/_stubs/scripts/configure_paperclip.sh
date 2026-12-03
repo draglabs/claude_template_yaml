@@ -66,6 +66,23 @@ say() { printf '%s\n' "$*"; }
 need() { [[ -n "${!1:-}" ]] || { echo "configure_paperclip: $1 is not set" >&2; exit 2; }; }
 sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum | cut -d' ' -f1; else shasum -a 256 | cut -d' ' -f1; fi; }
 
+# current <script name> — is this project's copy of a script every project on the server shares the
+# framework's current one? Returns 1, with the reason said, when it is known not to be: installing it
+# would put an older copy under every other project. Unreachable template: said, and not refused.
+FW_RAW="https://raw.githubusercontent.com/${PAPERCLIP_FRAMEWORK_REPO:-draglabs/claude_template_yaml}/${PAPERCLIP_FRAMEWORK_REF:-main}/docs/dev_framework/_stubs/scripts"
+current() {
+  local name="$1" theirs
+  [[ -n "${PAPERCLIP_PACKAGE_DIR:-}" ]] && return 0   # template development: the local copy is the newer one
+  if ! curl -fsS -m 20 "$FW_RAW/$name" -o "$TMP/fw-$name" 2>/dev/null; then
+    say "  could not check $name against the framework's copy (template not reachable)"; return 0
+  fi
+  theirs="$(sha < "$TMP/fw-$name")"
+  [[ "$theirs" == "$(sha < "$HERE/$name")" ]] && return 0
+  say "  NOT INSTALLED: this project's $name is not the framework's current copy, and the server's copy is"
+  say "                 shared by every project. Start a session here (the framework sync), then run again."
+  FAILED=1; return 1
+}
+
 # put <host> <local file> <remote path> <mode> <label> — install when the remote differs. Returns 0
 # when the remote was (or would be) changed, 1 when it was already the same.
 put() {
@@ -143,7 +160,7 @@ AccuracySec=30s
 WantedBy=timers.target
 EOF
   ch=0
-  put "$H" "$HERE/agent_host_reaper.py" /usr/local/sbin/agent_host_reaper.py 755 "agent_host_reaper.py" || true
+  current agent_host_reaper.py && { put "$H" "$HERE/agent_host_reaper.py" /usr/local/sbin/agent_host_reaper.py 755 "agent_host_reaper.py" || true; }
   put "$H" "$TMP/$U.service" "/etc/systemd/system/$U.service" 644 "$U.service" && ch=1
   put "$H" "$TMP/$U.timer" "/etc/systemd/system/$U.timer" 644 "$U.timer" && ch=1
   if $SSH "$H" "test -e /etc/agent_host_reaper.keep" 2>/dev/null; then
@@ -190,7 +207,7 @@ AccuracySec=30s
 WantedBy=timers.target
 EOF
   ch=0
-  put "$H" "$HERE/board_meter.py" /usr/local/sbin/board_meter.py 755 "board_meter.py" || true
+  current board_meter.py && { put "$H" "$HERE/board_meter.py" /usr/local/sbin/board_meter.py 755 "board_meter.py" || true; }
   put "$H" "$TMP/$U.env" "/etc/$U.env" 600 "the board key for housekeeping (/etc/$U.env, root only)" || true
   put "$H" "$TMP/$U.service" "/etc/systemd/system/$U.service" 644 "$U.service" && ch=1
   put "$H" "$TMP/$U.timer" "/etc/systemd/system/$U.timer" 644 "$U.timer" && ch=1

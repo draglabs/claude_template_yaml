@@ -74,8 +74,8 @@ username is in `pressers`; no agent and no shared account is ever a presser
 3. **Its harness result,** posted after every dev deploy (§"Harness runs").
 4. **Its release webhooks,** one per thing it can release (§"The Release Manager").
 5. **DNS:** `qa.<domain>` and `release.<domain>` pointed at the dev server.
-6. **One line in its content-security policy,** where it has one: the dev site may
-   frame `https://qa.<domain>`.
+6. **Its content-security policy,** where it has one: the dev site may load script
+   from and frame `https://qa.<domain>` (`script-src` and `frame-src`), on dev only.
 
 Nothing else. A project with an odd need meets its side differently; the service does
 not grow a branch for it.
@@ -119,7 +119,10 @@ asked is asked; what it answers wins over anything posted.
   for that commit.
 - **Live:** the version, its commit, when it was published.
 - **Between them:** how many commits dev is ahead, and the accepted tickets waiting for
-  a release. The commit count is one read of the git host with the repo's read-only
+  a release: tickets in the app's board project that carry `lead_review` or are `done`,
+  last changed after the live build's `deployed_at`. The board's dates decide; a
+  comment on an old ticket can list it again, and the page says the list is by the
+  board's dates. The commit count is one read of the git host with the repo's read-only
   token, kept for ten minutes; the page shows the count's age.
 - **An app that does not answer** is shown as not answering, with when it last did and
   what it said then. Never a guessed value.
@@ -232,6 +235,34 @@ tab with no webhook registered shows its state and no button, with "no release
 automation is registered" beside it. The release comment arrives filled in from the
 board (tickets accepted since the last release) and the repo's tags, read with the
 repo's read-only token when the Release Manager is opened and at no other time.
+
+## The settings page
+
+The user (2026-12-03): "Make the token soft updateable in the application, not env
+based. generally i want to lean on having a settings page where these values can be
+updated per project."
+
+`https://qa.<domain>/settings`, signed in, for the project's `pressers`. Everything a
+project's registration and secrets file hold can be changed there; nothing needs a
+restart, a file edit or a server login.
+
+- **Secrets are write-only.** The board key, each repo's git token, the app token, the
+  project's own token and each webhook secret show as set or not set, with when they
+  last changed and who changed them. A value is never shown again, sent to the page or
+  logged. The project's own token is made by the service and shown once.
+- **A new value is tried before it is kept.** A board key must report the registered
+  company and no other (§"The board"); a git token must read its repo; a status
+  address must answer in the status shape. A value that fails is refused with the
+  reason, and the old one stays.
+- **Facts are edited in place:** the apps and their status addresses, the bubble's
+  links, the release buttons, who may press, the look. The two host names are not: a
+  host name is also a front-door entry, made by whoever administers the service.
+- **Users:** add one, remove one, set a password. Removing a user or changing a
+  password ends that user's sessions.
+- **Every change is recorded:** who, when and which value, never the value itself. The
+  page shows the record.
+
+The files stay the service's own store and the way a project is first registered.
 
 ## What the service keeps
 
