@@ -266,6 +266,38 @@ class WindowTest(AppCase):
             self.assertIsNone(re.search(r"javascript:", text))
 
 
+class FramedLinksTest(AppCase):
+    def anchors(self, text):
+        return [m.group(0) for m in re.finditer(r"<a\b[^>]*>", text)]
+
+    def leaving(self, text):
+        return [a for a in self.anchors(text) if re.search(r'href="https?://', a)]
+
+    def test_framed_no_link_that_leaves_the_qa_host_lacks_a_target(self):
+        self.sign_in()
+        anchors = self.leaving(self.client.get("/?frame=1", ALPHA).text)
+        self.assertTrue(any("Back" in a or ORIGIN_A in a for a in anchors) or anchors)
+        for tag in anchors:
+            self.assertRegex(tag, r'target="_(top|blank)"', tag)
+            self.assertIn("noopener", tag)
+
+    def test_the_link_back_to_the_site_opens_in_the_top_window_when_framed(self):
+        self.sign_in()
+        framed = self.client.get("/?frame=1", ALPHA).text
+        self.assertRegex(framed, r'<a href="%s" target="_top" rel="noopener">Back to the site' % re.escape(ORIGIN_A))
+
+    def test_the_unframed_page_is_unchanged(self):
+        self.sign_in()
+        self.assertIn('<a href="%s">Back to the site</a>' % ORIGIN_A, self.client.get("/", ALPHA).text)
+
+    def test_links_that_stay_on_the_qa_host_keep_the_marker_when_framed(self):
+        self.sign_in()
+        text = self.client.get("/?frame=1", ALPHA).text
+        for tag in self.anchors(text):
+            if 'href="/' in tag:
+                self.assertIn("?frame=1", tag)
+
+
 NODE = shutil.which("node") or ("/Users/david/.nvm/versions/node/v24.19.0/bin/node"
                                 if os.path.exists("/Users/david/.nvm/versions/node/v24.19.0/bin/node") else None)
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "qa", "static")
