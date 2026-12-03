@@ -233,6 +233,34 @@ automation is registered" beside it. The release comment arrives filled in from 
 board (tickets accepted since the last release) and the repo's tags, read with the
 repo's read-only token when the Release Manager is opened and at no other time.
 
+## The settings page
+
+The user (2026-12-03): "Make the token soft updateable in the application, not env
+based. generally i want to lean on having a settings page where these values can be
+updated per project."
+
+`https://qa.<domain>/settings`, signed in, for the project's `pressers`. Everything a
+project's registration and secrets file hold can be changed there; nothing needs a
+restart, a file edit or a server login.
+
+- **Secrets are write-only.** The board key, each repo's git token, the app token, the
+  project's own token and each webhook secret show as set or not set, with when they
+  last changed and who changed them. A value is never shown again, sent to the page or
+  logged. The project's own token is made by the service and shown once.
+- **A new value is tried before it is kept.** A board key must report the registered
+  company and no other (§"The board"); a git token must read its repo; a status
+  address must answer in the status shape. A value that fails is refused with the
+  reason, and the old one stays.
+- **Facts are edited in place:** the apps and their status addresses, the bubble's
+  links, the release buttons, who may press, the look. The two host names are not: a
+  host name is also a front-door entry, made by whoever administers the service.
+- **Users:** add one, remove one, set a password. Removing a user or changing a
+  password ends that user's sessions.
+- **Every change is recorded:** who, when and which value, never the value itself. The
+  page shows the record.
+
+The files stay the service's own store and the way a project is first registered.
+
 ## What the service keeps
 
 SQLite, one file per project, under a directory only the service's user can read:

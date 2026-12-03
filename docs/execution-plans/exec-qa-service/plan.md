@@ -38,10 +38,11 @@
 | W-B2 | [Notes and the presses](w-b2.md) | L | ⚠️ | pending | — | W-B1 |
 | W-B3 | [Where a pressed ticket is, and three things from ThankMu's view](w-b3.md) | M | — | pending | — | W-B2 |
 | W-B4 | [What is running where: the status call, the post, the status page](w-b4.md) | M | — | pending | — | W-A2 |
+| W-B5 | [The settings page](w-b5.md) | M | ⚠️ | pending | — | W-B4 |
 | W-C1 | [The bubble](w-c1.md) | S | — | pending | — | W-B1 |
 | W-D1 | [Harness runs](w-d1.md) | M | — | pending | — | W-A2 |
 | W-E1 | [Install files and the README](w-e1.md) | S | — | pending | — | W-A2 |
-| W-E2 | [CI for `qa_service/`](w-e2.md) | XS | — | pending | — | W-A2 |
+| W-E2 | [CI for `qa_service/`](w-e2.md) | XS | — | pending (on hold: the user, 2026-12-03) | — | W-A2 |
 | W-F1 | [The Release Manager](w-f1.md) | L | ⚠️ | pending | — | W-D1 |
 | W-G1 | [A second project with no code of its own](w-g1.md) | S | — | pending | — | W-B2, W-F1 |
 
