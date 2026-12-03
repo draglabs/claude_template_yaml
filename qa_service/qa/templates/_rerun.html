@@ -1,0 +1,16 @@
+{% if rerun.state != "absent" %}
+<div class="qa-rerun" id="harness-{{ rerun_app }}">
+  {% if said %}<p class="qa-result">{{ said }}</p>{% endif %}
+  {% if rerun.state == "ready" %}
+  <form method="post" action="/harness/again{{ qa.suffix }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <input type="hidden" name="app" value="{{ rerun_app }}">
+    <input type="hidden" name="back" value="{{ back }}">
+    <button class="qa-btn" type="submit">Run it again</button>
+  </form>
+  {% else %}
+  <button class="qa-btn" type="button" disabled>Run it again</button>
+  <p class="qa-sub">{{ rerun.sentence }}</p>
+  {% endif %}
+</div>
+{% endif %}

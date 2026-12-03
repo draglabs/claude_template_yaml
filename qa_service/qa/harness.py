@@ -16,6 +16,7 @@ from .registry import https_url
 from .runs import FAILED, PASSED, RESULTS, SKIPPED, Case, Run, RunDetail, Suite
 from .times import parse_time
 from .view import NO_RESULT
+from .webhook import HARNESS_WEBHOOK_SECRET
 from .waiting import how_long
 
 # The caps on one post. A refusal names the one that was exceeded.
@@ -142,3 +143,64 @@ def parse_run(text: str, app_names: Sequence[str]) -> Answer[Run]:
         cases += len(one.value.cases)
         found.append(one.value)
     return Answer(value=Run(app.value, commit, url, started, seconds, tuple(found)))
+
+
+# --- what is said about the runs kept ---
+
+# "Run it again" is not sent twice for one app within this many seconds.
+ASK_AGAIN_S = 30
+HARNESS_WEBHOOK_SECRET_WORDS = "A webhook secret named harness must be set on the settings page before this can be asked: nothing is sent unsigned."
+
+
+def counts_words(passed: int, failed: int, skipped: int) -> str:
+    return "Passed %d, failed %d, skipped %d." % (passed, failed, skipped)
+
+
+def duration_words(seconds: float) -> str:
+    whole = int(round(seconds))
+    minutes, rest = divmod(whole, 60)
+    if not minutes:
+        return "%d second%s" % (rest, "" if rest == 1 else "s")
+    return "%d minute%s %d second%s" % (minutes, "" if minutes == 1 else "s", rest, "" if rest == 1 else "s")
+
+
+def tested(commit: Optional[str], found: Optional[RunDetail], now: float) -> Dict[str, Any]:
+    """What one app's view and status line say: its latest run for the commit it has deployed, or in words why there is none.
+
+    A commit that is not known matches nothing. A run for another commit is never passed in, so it is never current."""
+    if commit is None:
+        return {"state": "unknown", "sentence": NO_COMMIT}
+    if found is None:
+        return {"state": "none", "sentence": NO_RESULT}
+    row = found.row
+    return {"state": "run", "run_id": row.id, "commit": row.commit, "url": row.run_url,
+            "totals": counts_words(row.passed, row.failed, row.skipped),
+            "ago": "Ran %s ago." % how_long(now - row.started), "took": "It took %s." % duration_words(row.seconds),
+            "suites": [{"title": suite.title, "cases": [{"title": case.title, "result": case.result, "reason": case.reason}
+                                                       for case in suite.cases]} for suite in found.suites]}
+
+
+def status_line(summary: Dict[str, Any]) -> Optional[Dict[str, str]]:
+    """The status page's words and link for a `tested` that found a run; None for the rest, which the page words itself."""
+    if summary["state"] != "run":
+        return None
+    return {"words": "%s %s" % (summary["totals"], summary["ago"]), "url": summary["url"]}
+
+
+def rerun_state(registration: Any, secrets: Any, is_presser: bool) -> Dict[str, str]:
+    """Whether "Run it again" is drawn: absent with no webhook or for a user who may not press, disabled with no
+    secret to sign with, else ready. Never ready without the secret: nothing is called unsigned."""
+    if not registration.harness_webhook or not is_presser:
+        return {"state": "absent"}
+    if HARNESS_WEBHOOK_SECRET not in secrets.webhook_secrets:
+        return {"state": "disabled", "sentence": HARNESS_WEBHOOK_SECRET_WORDS}
+    return {"state": "ready"}
+
+
+def run_label(row: Any, deployed: Optional[str], latest_id: Optional[int]) -> str:
+    """How a listed run stands to what is deployed now."""
+    if deployed is None:
+        return "Not matched: the deployed commit is not known."
+    if row.commit != deployed:
+        return "Not the deployed commit."
+    return "The run shown on the view." if row.id == latest_id else "An earlier run of the deployed commit."

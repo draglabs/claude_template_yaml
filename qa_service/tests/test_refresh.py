@@ -354,7 +354,7 @@ class BoardDownTwiceTest(RefreshCase):
         def broken(task):
             raise RuntimeError("SECRET text")
         real = self.fake.services
-        self.refresher._services = type(real)(real.board_for, real.appsite_for, real.githost_for, real.monotonic, broken)
+        self.refresher._services = type(real)(real.board_for, real.appsite_for, real.githost_for, real.monotonic, broken, real.webhook_for)
         with self.assertLogs("qa", "ERROR") as logged:
             self.assertFalse(self.refresher.read_behind(self.project))
         self.assertNotIn("SECRET", logged.output[0])

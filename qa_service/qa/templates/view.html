@@ -45,6 +45,10 @@ body { max-width: none; margin: 0; padding: 0; }
 .qa-keep { display: block; font-size: .9rem; margin-top: .4rem; }
 .qa-ticket-new { border-left-color: #6b4ea1; }
 .qa-ticket-planning { border-left-color: #8a6100; }
+.qa-suite { margin: .9rem 0 0; font-size: .95rem; }
+.qa-result-failed { background: #8a1c1c; }
+.qa-result-passed { background: #0a6b3d; }
+.qa-result-skipped { background: #6a5a00; }
 .qa-footer { margin-top: 3rem; font-size: .8rem; opacity: .7; }
 @media (max-width: 34rem) { .qa dl { grid-template-columns: minmax(0, 1fr); } .qa dd { margin-bottom: .4rem; } }
 </style>
@@ -119,9 +123,24 @@ body { max-width: none; margin: 0; padding: 0; }
 
   <h2>What was tested</h2>
   {% for app in page.apps %}
+    {% set t = app.tested %}
     {% if page.apps|length > 1 %}<h3>{{ app.name }}</h3>{% endif %}
-    <p class="qa-empty"><span class="qa-tag">no result</span> {{ page.no_result }}</p>
+    {% if t.state == "run" %}
+      <p class="qa-sub">{{ t.totals }} {{ t.ago }} {{ t.took }} <a href="{{ t.url }}" target="_blank" rel="noopener noreferrer">The run</a></p>
+      {% for suite in t.suites %}
+      <h4 class="qa-suite">{{ suite.title }}</h4>
+      <ul class="qa-list">
+        {% for case in suite.cases %}
+        <li><span class="qa-tag qa-result-{{ case.result }}">{{ case.result }}</span> {{ case.title }}{% if case.reason and case.result != "passed" %} <span class="qa-from">{{ case.reason }}</span>{% endif %}</li>
+        {% endfor %}
+      </ul>
+      {% endfor %}
+    {% else %}
+      <p class="qa-empty"><span class="qa-tag">no result</span> {{ t.sentence }}</p>
+    {% endif %}
+    {% with rerun=page.rerun, rerun_app=app.name, back="view", said=page.harness_said.get(app.name, "") %}{% include "_rerun.html" %}{% endwith %}
   {% endfor %}
+  <p class="qa-sub"><a href="/harness/{{ qa.suffix }}">Every harness run</a></p>
 
   <h2>Still behind a flag</h2>
   <p class="qa-sub">These are released switched off.</p>

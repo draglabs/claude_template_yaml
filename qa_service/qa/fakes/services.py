@@ -8,6 +8,7 @@ from ..services import Services
 from .appsite import FakeAppSite
 from .board import FakeBoard
 from .githost import FakeGitHost
+from .webhook import FakeWebhook
 
 
 class FakeServices:
@@ -15,6 +16,7 @@ class FakeServices:
         self.boards: Dict[str, FakeBoard] = {}
         self.appsites: Dict[str, FakeAppSite] = {}
         self.githosts: Dict[str, FakeGitHost] = {}
+        self.webhooks: Dict[str, FakeWebhook] = {}
         self.tasks: List[Callable[[], None]] = []
         # The Project each interface was built for, in order: a test reads the key, token or address it was built with.
         self.built: List[Tuple[str, Project]] = []
@@ -22,7 +24,8 @@ class FakeServices:
             board_for=lambda project, deadline: self.board(self._note("board", project)),
             appsite_for=lambda project, deadline: self.appsite(self._note("appsite", project)),
             githost_for=lambda project, deadline: self.githost(self._note("githost", project)),
-            monotonic=monotonic, behind=self.tasks.append)
+            monotonic=monotonic, behind=self.tasks.append,
+            webhook_for=lambda project: self.webhook(self._note("webhook", project)))
 
     def _note(self, kind: str, project: Project) -> str:
         self.built.append((kind, project))
@@ -36,6 +39,9 @@ class FakeServices:
 
     def githost(self, project: str) -> FakeGitHost:
         return self.githosts.setdefault(project, FakeGitHost())
+
+    def webhook(self, project: str) -> FakeWebhook:
+        return self.webhooks.setdefault(project, FakeWebhook())
 
     def run_behind(self) -> int:
         """Runs what was scheduled behind pages, one after another; how many ran."""

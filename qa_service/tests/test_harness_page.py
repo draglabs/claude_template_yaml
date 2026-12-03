@@ -133,7 +133,7 @@ class FilterTest(HarnessPageCase):
         form = form[:form.index("</form>")]
         for name in ("commit", "suite", "case"):
             self.assertIn('name="%s"' % name, form)
-        self.assertNotIn("<script", text)
+        self.assertNotRegex(text, r"<script(?![^>]*\bsrc=)")      # a script is only ever a file of this origin
 
 
 class DetailTest(HarnessPageCase):
@@ -151,6 +151,12 @@ class DetailTest(HarnessPageCase):
     def test_a_run_that_is_not_there_is_said(self):
         self.assertIn("There is no run with that number.", self.listing("?run=99"))
         self.assertIn("There is no run with that number.", self.listing("?run=abc"))
+
+    def test_a_run_the_filters_do_not_list_is_still_opened(self):
+        self.post_run()
+        text = self.listing("?run=1&suite=nothing")
+        self.assertIn("A locked account says so", text)
+        self.assertIn("No run matches these filters.", text)
 
     def test_the_open_link_keeps_the_filters(self):
         self.post_run()

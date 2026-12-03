@@ -21,7 +21,7 @@ class RunCase(tv.PageCase):
         self.assertEqual(response.status, 200, response.text)
         return json.loads(response.body)["run"]
 
-    def tested(self):
+    def section4(self):
         text = html.unescape(self.page())
         start = text.index("<h2>What was tested</h2>")
         return text[start:text.index("<h2>Still behind a flag</h2>")]
@@ -30,7 +30,7 @@ class RunCase(tv.PageCase):
 class LatestRunTest(RunCase):
     def test_the_latest_run_for_the_deployed_commit_is_shown_by_title_with_a_skips_reason_and_a_failures(self):
         self.post_run()
-        section = self.tested()
+        section = self.section4()
         for words in ("Sign in", "A wrong password is refused", "A locked account says so", "no mail server on dev",
                       "A right password signs in", "the page stayed blank"):
             self.assertIn(words, section)
@@ -43,35 +43,35 @@ class LatestRunTest(RunCase):
         self.post_run(started="2026-12-03T08:00:00Z", suites=[{"title": "Newest start", "cases": [{"title": "N", "result": "passed"}]}])
         self.clock.forward(60)
         self.post_run(started="2026-12-03T07:00:00Z", suites=[{"title": "Older start", "cases": [{"title": "O", "result": "passed"}]}])
-        section = self.tested()
+        section = self.section4()
         self.assertIn("Newest start", section)
         self.assertNotIn("Older start", section)
         self.clock.forward(60)
         self.post_run(started="2026-12-03T08:00:00Z", suites=[{"title": "Same start, arrived later", "cases": [{"title": "L", "result": "passed"}]}])
-        self.assertIn("Same start, arrived later", self.tested())
+        self.assertIn("Same start, arrived later", self.section4())
 
     def test_a_newer_run_for_another_commit_is_not_shown_as_current_but_is_kept(self):
         self.post_run(started="2026-12-03T07:00:00Z", suites=[{"title": "For the deployed one", "cases": [{"title": "D", "result": "passed"}]}])
         self.post_run(commit=SHA2, started="2026-12-03T09:00:00Z", suites=[{"title": "For another commit", "cases": [{"title": "A", "result": "failed"}]}])
-        section = self.tested()
+        section = self.section4()
         self.assertIn("For the deployed one", section)
         self.assertNotIn("For another commit", section)
         self.assertEqual(self.registry_project().store.load_runs()[1], 2)
 
     def test_only_a_run_for_another_commit_says_no_result_for_this_commit_in_words(self):
         self.post_run(commit=SHA2)
-        section = self.tested()
+        section = self.section4()
         self.assertIn(NONE, section)
         self.assertIn("no result", section)
         self.assertNotIn("Sign in", section)
 
     def test_with_no_run_at_all_the_old_sentence_stands(self):
-        self.assertIn(NONE, self.tested())
+        self.assertIn(NONE, self.section4())
 
     def test_a_commit_that_is_not_known_says_that_no_result_can_be_matched_and_links_the_harness_page(self):
         self.post_run()
         self.site.fail("app", "the dev status of app answered HTTP 500")
-        section = self.tested()
+        section = self.section4()
         self.assertIn("The deployed commit is not known, so no harness result can be matched to it.", section)
         self.assertNotIn("Sign in", section)
         self.assertIn('href="/harness/"', section)
@@ -85,11 +85,11 @@ class LatestRunTest(RunCase):
         self.assertIn("&lt;b&gt;bold&lt;/b&gt;", text)
 
     def test_the_harness_page_is_linked_from_what_was_tested(self):
-        self.assertIn('href="/harness/"', self.tested())
+        self.assertIn('href="/harness/"', self.section4())
 
     def test_a_skipped_case_is_never_written_as_passed(self):
         self.post_run(suites=[{"title": "S", "cases": [{"title": "Only skipped", "result": "skipped", "reason": "no mail"}]}])
-        section = self.tested()
+        section = self.section4()
         self.assertIn("Passed 0, failed 0, skipped 1.", section)
 
 
@@ -101,7 +101,7 @@ class SeveralAppsTest(RunCase):
         self.fake.appsite("alpha").set("app", SHA)
         self.post_run(app="app", suites=[{"title": "Run of app", "cases": [{"title": "A", "result": "passed"}]}])
         self.post_run(app="plugin", suites=[{"title": "Run of plugin", "cases": [{"title": "P", "result": "passed"}]}])
-        section = self.tested()
+        section = self.section4()
         self.assertIn("Run of app", section)
         self.assertNotIn("Run of plugin", section)             # the plugin has no deployed commit known: its status was not posted
         self.assertIn("<h3>plugin</h3>", section)
