@@ -59,10 +59,13 @@ What it does, in order:
 - **Test the writes** on a throwaway ticket before anything relies on the key: a
   comment, a ticket update, creating a ticket, and, for housekeeping, cancelling a run
   and waking an agent. The script tests none, since each would post on a real board.
+  On ThankMu's board (2026-12-03) the `operator` role was refused none of them. Not
+  tried with such a key: `paperclip_company.py sync`, `requalify`, instance-level calls.
 - **Tell the project's Strategist where the file is,** never the values. It reads the
   file itself and routes the key through `env.yaml`.
 - Comments posted with the key show as "QA service (<project>)". Whatever posts for a
-  person says who in the comment's text.
+  person says who in the comment's text, and **nothing may tell "the founder wrote
+  this" from a comment's author id** once a project is on such a key.
 
 ## To remove
 

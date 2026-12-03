@@ -112,6 +112,13 @@ view opens from that list with its age in words and reads the board again behind
 press is sent to the board at once and never from the cache; a refused press keeps its
 drafts and says what the board answered.
 
+**Whose comment it is.** Everything the service posts is written by the project's one
+board account, so the author of a comment says nothing about who pressed. The service
+tells a stakeholder's comment by its fixed first line and by its author being a board
+user and not an agent; who pressed is in the comment's last line and in the service's
+own record. Assigning an agent on a ticket starts that agent's run by itself, so a
+press that reassigns sends no wake.
+
 **Every press is recorded:** who, when, which ticket, which round, the deployed commit,
 and what the board answered. One press per ticket per round.
 
