@@ -48,6 +48,7 @@
 | W-H1 | [The Release Manager at `/release` on the QA address](w-h1.md) | S | ⚠️ | done | Orchestrator (template orchestrator) | W-G1 |
 | W-H2 | [A ticket's pull requests, linked to their diffs](w-h2.md) | S | — | done | Orchestrator (template orchestrator) | W-G1 |
 | W-H3 | [The view's tickets under one tab per board project](w-h3.md) | S | — | in_progress | Orchestrator (template orchestrator) | W-H2 |
+| W-H4 | [A press the board is slow to answer settles by itself](w-h4.md) | S | ⚠️ | pending | — | W-H3 |
 
 ## Notes
 

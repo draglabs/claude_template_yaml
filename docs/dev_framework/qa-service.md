@@ -189,8 +189,11 @@ press that reassigns sends no wake.
 is. While it is in no list the service reads that one ticket (`GET /issues/<id>`) at
 each refresh, to learn that it was closed or cancelled. An update the board answers
 with an error of its own (500 and the like), or does not answer, is not called a
-refusal: the button is held, the ticket is read again, and the label being gone means
-the press landed. When the board's recent runs do not reach back to the press, where
+refusal: the button is held, the page says not to press again, and the service reads
+that ticket again by itself until it knows. The label gone, or the press's own comment
+on the ticket, means the press landed. The button comes back only after a read made
+two minutes or more after the service stopped waiting finds neither. The update is
+given the whole of the press's time to answer (30 seconds); a board was seen taking 13. When the board's recent runs do not reach back to the press, where
 the ticket is reads "not known", never "nobody is working on it".
 
 **Every press is recorded:** who, when, which ticket, which round, the deployed commit,
