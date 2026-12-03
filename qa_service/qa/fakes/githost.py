@@ -25,6 +25,7 @@ class FakeGitHost(GitHost):
         self.create_makes_tag = True                      # whether an answer that is not a success still left the tag made
         self.created: List[Tuple[str, str, str, str, str]] = []     # repo, name, commit, message, token
         self.release_calls: List[tuple] = []
+        self.before_create = None                         # a callable a test sets: runs just before the write is answered
         self._lock = threading.Lock()
 
     def _note(self, *call) -> None:
@@ -68,6 +69,8 @@ class FakeGitHost(GitHost):
         return self.pipeline_table.get((repo, ref)) or Answer(value=())
 
     def create_tag(self, repo, name, commit, message, token):
+        if self.before_create:
+            self.before_create()
         with self._lock:
             self.created.append((repo, name, commit, message, token))
             self.release_calls.append(("create_tag", repo, name, commit))
