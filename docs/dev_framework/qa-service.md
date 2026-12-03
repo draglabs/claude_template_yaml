@@ -201,6 +201,18 @@ label or assigns an agent (QA complete, Accept, the planning presses), the servi
 checks that the label and the agent exist on that board. Missing: one sentence saying
 the board is behind the framework and needs a sync, and nothing is posted.
 
+**The code behind a ticket is one click away.** The user: "I just want to be able to
+take a look at the code diff by clicking a link." Each ticket's section links its pull
+requests, each straight to its diff, with its number and whether it is open, merged or
+closed. The service finds them; no agent records them. A ticket's pull requests are
+those in the project's registered `repos` whose source branch is the branch the board
+holds for the ticket (`currentExecutionWorkspace.branchName` on the single ticket
+read) or begins with the ticket's identifier and a hyphen (`MOS-66-refactor`).
+Pull requests in a repo that is not registered, the planning repo among them, are not
+shown. The list is read with the repo's read-only token and cached like the gap on the
+status page. A ticket with none shows nothing, and a git host that does not answer
+shows the last list read with its age.
+
 **The view's Release row is a link** to the Release Manager.
 
 ## Harness runs
