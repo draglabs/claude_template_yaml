@@ -44,6 +44,13 @@ running and seeded… If there was a problem, it could restart the dev slot, no 
    per server, a token per project, and a slot that is off reserves nothing. The user:
    "we will end up having dozens of slots. Maybe 6 for this one project but 10 projects
    later… the vast majority offline at any one time."
+8. **A project owns its template; the framework owns the format and the access.** The
+   template is one `slot.yaml` in a format the framework defines, uploaded by the
+   project with its own token; the supervisor writes the compose file from it. The
+   Template Developer issues the token and sets the project's ceiling. The user: "each
+   project owns its own template and you own the contract and access to the service",
+   and, on the old shape (a compose file and a seed command copied onto the server by
+   hand): "focus on code cleanness not backward compatibility." There is one format.
 
 ## Honest ceiling
 
