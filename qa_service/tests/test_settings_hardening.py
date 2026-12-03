@@ -119,5 +119,6 @@ class OtherRulesTest(unittest.TestCase):
     def test_a_file_that_already_holds_a_value_too_deep_to_copy_is_refused_with_a_sentence(self):
         b = base()
         b.registration["look"] = nested(700)
-        said = refusal(self, rules.make_project_token, b, {})
-        self.assertIn("8 levels", said)
+        with self.assertRaises(rules.Refused) as caught:
+            rules.make_project_token(b, {})
+        self.assertIn("8 levels", str(caught.exception))
