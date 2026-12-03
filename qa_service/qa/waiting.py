@@ -4,13 +4,13 @@ Decides only: no request, no file, no clock. Times are epoch seconds and `now` i
 """
 from __future__ import annotations
 
-import calendar
 import json
 import re
 from dataclasses import asdict, dataclass
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from .answer import Answer
+from .times import parse_time  # noqa: F401  (kept here: callers read it as waiting.parse_time)
 
 FIRST, SECOND = "1", "2"
 LABELS = {"fdr_qa_1": FIRST, "fdr_qa_2": SECOND}
@@ -27,32 +27,8 @@ _SENTENCE_ENDS = (". ", "! ", "? ")
 _AFTER_THE_END = "\"')]`*"
 MORE = "…"
 
-_TIME = re.compile(r"(\d{4})-(\d\d)-(\d\d)[T ](\d\d):(\d\d)(?::(\d\d)(?:\.(\d+))?)?(Z|[+-]\d\d:?\d\d)?")
-
-
 def _text(raw: Any) -> str:
     return raw.strip() if isinstance(raw, str) else ""
-
-
-def parse_time(raw: Any) -> Optional[float]:
-    """A board timestamp as epoch seconds, or None. Written for Python 3.9, whose fromisoformat
-    refuses a trailing Z and a fraction that is not 3 or 6 digits. No zone means UTC."""
-    found = _TIME.fullmatch(_text(raw))
-    if not found:
-        return None
-    year, month, day, hour, minute, second, fraction, zone = found.groups()
-    try:
-        moment = calendar.timegm((int(year), int(month), int(day), int(hour), int(minute), int(second or 0), 0, 0, 0))
-        if not (1 <= int(month) <= 12 and 1 <= int(day) <= 31 and int(hour) < 24 and int(minute) < 60 and int(second or 0) < 61):
-            return None
-    except (ValueError, OverflowError):
-        return None
-    offset = 0
-    if zone and zone != "Z":
-        sign = -1 if zone[0] == "-" else 1
-        digits = zone[1:].replace(":", "")
-        offset = sign * (int(digits[:2]) * 3600 + int(digits[2:]) * 60)
-    return float(moment - offset) + (int((fraction or "0")[:6].ljust(6, "0")) / 1e6)
 
 
 def how_long(seconds: float) -> str:
