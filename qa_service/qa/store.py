@@ -5,6 +5,7 @@ A Store knows one file. It is given the time on every call and reads no clock.
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import sqlite3
 from contextlib import closing
@@ -63,20 +64,31 @@ create table if not exists drafts (
     ticket    text not null,      -- the board's id of the ticket; empty for the New Ticket box
     round     text not null,      -- 1, 2, planning, or new
     body      text not null,
-    created   real not null
+    created   real not null,
+    claim     text not null default '',   -- the request that is sending it now; empty when none is
+    held      integer not null default 0  -- 1: it may already have been sent, so it is not sent again unless he says so
 );
 create index if not exists drafts_by_writer on drafts (username, ticket, round);
 create table if not exists presses (
     id        integer primary key autoincrement,
     ticket    text not null,
     round     text not null,
-    since     real not null,      -- when the ticket began waiting: which stay in the round this is
+    since     real not null,      -- when the ticket began waiting, as read when it was pressed (the section shows its press by it)
     kind      text not null,
     username  text not null,
     pressed_at real not null,
     commit_sha text not null,     -- the deployed commit; empty when it was not known
     answer    text not null default '',   -- what the board answered
-    unique (ticket, round, since)
+    state     text not null default 'inflight' check (state in ('inflight', 'done', 'unconfirmed', 'superseded')),
+    draft_ids text not null default '[]'  -- the drafts the press carried
+);
+-- One press per ticket and round that is in flight or stands; a superseded one is history.
+create unique index if not exists presses_live on presses (ticket, round) where state != 'superseded';
+create table if not exists posted_notes (
+    ticket    text not null,
+    round     text not null,
+    text      text not null,      -- what Notify the team posted, so it can be shown before the board is read again
+    at        real not null
 );
 create table if not exists results (
     session_hash text not null,   -- the session the sentence is for
@@ -130,6 +142,7 @@ class Draft(NamedTuple):
     round: str
     body: str
     created: float
+    held: bool = False
 
 
 class PressRow(NamedTuple):
@@ -142,6 +155,24 @@ class PressRow(NamedTuple):
     pressed_at: float
     commit: str
     answer: str
+    state: str
+    draft_ids: List[int]
+
+
+class Posted(NamedTuple):
+    ticket: str
+    round: str
+    text: str
+    at: float
+
+
+# What Notify the team posted is shown from here until the board has been read again, and kept no longer than this.
+POSTED_KEPT_S = 86400
+PRESS_COLUMNS = "id, ticket, round, since, kind, username, pressed_at, commit_sha, answer, state, draft_ids"
+
+
+def _press(row) -> PressRow:
+    return PressRow(*row[:10], json.loads(row[10]))
 
 
 # A sentence kept for the page a no-script press goes back to is dropped after this long, read or not.
@@ -287,17 +318,18 @@ class Store:
                                 (username, ticket, round_, body, now)).lastrowid
 
     def drafts_of(self, username: str) -> List[Draft]:
+        """The user's drafts that no request is sending, oldest first."""
         with closing(self._connect()) as conn:
-            rows = conn.execute("select id, username, ticket, round, body, created from drafts where username = ? "
+            rows = conn.execute("select id, username, ticket, round, body, created, held from drafts where username = ? and claim = '' "
                                 "order by created, id", (username,)).fetchall()
-        return [Draft(*row) for row in rows]
+        return [Draft(*row[:6], bool(row[6])) for row in rows]
 
     def drafts_for(self, username: str, ticket: str, round_: str) -> List[Draft]:
         return [one for one in self.drafts_of(username) if (one.ticket, one.round) == (ticket, round_)]
 
     def update_draft(self, username: str, draft_id: int, body: str) -> bool:
         with closing(self._connect()) as conn:
-            return conn.execute("update drafts set body = ? where id = ? and username = ?", (body, draft_id, username)).rowcount > 0
+            return conn.execute("update drafts set body = ? where id = ? and username = ? and claim = ''", (body, draft_id, username)).rowcount > 0
 
     def delete_draft(self, username: str, draft_id: int) -> bool:
         return self.delete_drafts(username, [draft_id]) > 0
@@ -310,37 +342,100 @@ class Store:
             conn.execute("commit")
         return gone
 
+    def claim_drafts(self, username: str, ticket: str, round_: str, token: str, include_held: bool = False) -> List[Draft]:
+        """The user's drafts of one section, marked as being sent by `token`, in one transaction: a second request finds
+        none to send. Drafts that may already have been sent are left alone unless `include_held`."""
+        with closing(self._connect()) as conn:
+            conn.execute("begin immediate")
+            rows = conn.execute("select id, username, ticket, round, body, created from drafts where username = ? and ticket = ? and round = ? "
+                                "and claim = '' and (held = 0 or ?) order by created, id", (username, ticket, round_, int(include_held))).fetchall()
+            for row in rows:
+                conn.execute("update drafts set claim = ?, held = 0 where id = ?", (token, row[0]))
+            conn.execute("commit")
+        return [Draft(*row) for row in rows]
+
+    def release_claim(self, token: str) -> None:
+        """The board refused: the drafts are the user's again, as they were."""
+        with closing(self._connect()) as conn:
+            conn.execute("update drafts set claim = '' where claim = ?", (token,))
+
+    def delete_claimed(self, token: str) -> int:
+        """The board took them: these drafts, and no others, are gone."""
+        with closing(self._connect()) as conn:
+            return conn.execute("delete from drafts where claim = ?", (token,)).rowcount
+
+    def hold_claim(self, token: str) -> None:
+        """No answer came, so they may have been sent: they stay, held back from a blind resend."""
+        with closing(self._connect()) as conn:
+            conn.execute("update drafts set claim = '', held = 1 where claim = ?", (token,))
+
+    def discard_held(self, username: str, ticket: str, round_: str) -> int:
+        with closing(self._connect()) as conn:
+            return conn.execute("delete from drafts where username = ? and ticket = ? and round = ? and held = 1 and claim = ''",
+                                (username, ticket, round_)).rowcount
+
+    # --- what Notify the team posted ---
+
+    def add_posted(self, ticket: str, round_: str, text: str, now: float) -> None:
+        with closing(self._connect()) as conn:
+            conn.execute("delete from posted_notes where at <= ?", (now - POSTED_KEPT_S,))
+            conn.execute("insert into posted_notes values (?, ?, ?, ?)", (ticket, round_, text, now))
+
+    def posted_all(self) -> List[Posted]:
+        with closing(self._connect()) as conn:
+            rows = conn.execute("select ticket, round, text, at from posted_notes order by at").fetchall()
+        return [Posted(*row) for row in rows]
+
     # --- the press record ---
 
-    def record_press(self, *, ticket: str, round: str, since: float, kind: str, username: str, now: float, commit: str) -> Optional[int]:
-        """Records a press before it is sent, which is what stops a second one. None when this ticket's stay in this
-        round has been pressed already: the unique constraint decides, not a check before it."""
+    def record_press(self, *, ticket: str, round: str, since: float, kind: str, username: str, now: float, commit: str,
+                     draft_ids: Sequence[int] = ()) -> Optional[int]:
+        """Records a press before it is sent, in flight, which is what stops a second one. None when this ticket's round
+        has a press in flight or standing: the unique index decides, whatever `since` says."""
         with closing(self._connect()) as conn:
             try:
-                return conn.execute("insert into presses (ticket, round, since, kind, username, pressed_at, commit_sha) "
-                                    "values (?, ?, ?, ?, ?, ?, ?)", (ticket, round, since, kind, username, now, commit)).lastrowid
+                return conn.execute("insert into presses (ticket, round, since, kind, username, pressed_at, commit_sha, draft_ids) "
+                                    "values (?, ?, ?, ?, ?, ?, ?, ?)",
+                                    (ticket, round, since, kind, username, now, commit, json.dumps(list(draft_ids)))).lastrowid
             except sqlite3.IntegrityError:
                 return None
 
     def take_back_press(self, press_id: int) -> None:
-        """A press the board refused did not happen: the record goes, so it can be pressed again."""
+        """A press that did not happen: the record goes, so it can be pressed again."""
         with closing(self._connect()) as conn:
             conn.execute("delete from presses where id = ?", (press_id,))
 
-    def keep_answer(self, press_id: int, answer: str) -> None:
+    def finish_press(self, press_id: int, answer: str) -> None:
+        """The board took it, and said this."""
         with closing(self._connect()) as conn:
-            conn.execute("update presses set answer = ? where id = ?", (answer, press_id))
+            conn.execute("update presses set state = 'done', answer = ? where id = ?", (answer, press_id))
+
+    def mark_unconfirmed(self, press_id: int) -> None:
+        with closing(self._connect()) as conn:
+            conn.execute("update presses set state = 'unconfirmed' where id = ?", (press_id,))
+
+    def supersede_press(self, press_id: int) -> None:
+        """The ticket came back into the round after this press: it is history, and the ticket can be pressed again."""
+        with closing(self._connect()) as conn:
+            conn.execute("update presses set state = 'superseded' where id = ?", (press_id,))
+
+    def live_press(self, ticket: str, round: str) -> Optional[PressRow]:
+        with closing(self._connect()) as conn:
+            row = conn.execute("select %s from presses where ticket = ? and round = ? and state != 'superseded'" % PRESS_COLUMNS,
+                               (ticket, round)).fetchone()
+        return _press(row) if row else None
+
+    def stay_count(self, ticket: str, round: str) -> int:
+        """How many presses of this round of this ticket have stood: what a page is rendered against, so a page that
+        was drawn before a press is told it is out of date."""
+        with closing(self._connect()) as conn:
+            return conn.execute("select count(*) from presses where ticket = ? and round = ? and state in ('done', 'unconfirmed', 'superseded')",
+                                (ticket, round)).fetchone()[0]
 
     def all_presses(self) -> List[PressRow]:
         with closing(self._connect()) as conn:
-            rows = conn.execute("select id, ticket, round, since, kind, username, pressed_at, commit_sha, answer from presses").fetchall()
-        return [PressRow(*row) for row in rows]
-
-    def press_for(self, ticket: str, round: str, since: float) -> Optional[PressRow]:
-        with closing(self._connect()) as conn:
-            row = conn.execute("select id, ticket, round, since, kind, username, pressed_at, commit_sha, answer from presses "
-                               "where ticket = ? and round = ? and since = ?", (ticket, round, since)).fetchone()
-        return PressRow(*row) if row else None
+            rows = conn.execute("select %s from presses" % PRESS_COLUMNS).fetchall()
+        return [_press(row) for row in rows]
 
     # --- a sentence for the page a press without script goes back to ---
 
