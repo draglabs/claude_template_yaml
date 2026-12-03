@@ -51,7 +51,7 @@
 #
 #   DB_PORT="$(ruby -e '
 #     require "yaml"
-#     data = YAML.load_file(ARGV[0])
+#     data = (YAML.respond_to?(:unsafe_load_file) ? YAML.unsafe_load_file(ARGV[0]) : YAML.load_file(ARGV[0]))  # Ruby 3.1+ refuses aliases and dates in load_file
 #     extras = data.fetch("slots").fetch(ARGV[1]).fetch("extras", {})
 #     puts extras.fetch("db", "")
 #   ' "$SLOTS_FILE" "$SLOT")"
@@ -142,7 +142,7 @@ fi
 
 PORT="$(ruby -e '
   require "yaml"
-  data = YAML.load_file(ARGV[0])
+  data = (YAML.respond_to?(:unsafe_load_file) ? YAML.unsafe_load_file(ARGV[0]) : YAML.load_file(ARGV[0]))  # Ruby 3.1+ refuses aliases and dates in load_file
   slot = data.fetch("slots").fetch(ARGV[1], nil)
   abort("") unless slot
   puts slot.fetch("port")
@@ -150,7 +150,7 @@ PORT="$(ruby -e '
 
 ROLE="$(ruby -e '
   require "yaml"
-  data = YAML.load_file(ARGV[0])
+  data = (YAML.respond_to?(:unsafe_load_file) ? YAML.unsafe_load_file(ARGV[0]) : YAML.load_file(ARGV[0]))  # Ruby 3.1+ refuses aliases and dates in load_file
   slot = data.fetch("slots").fetch(ARGV[1], nil)
   abort("") unless slot
   puts slot.fetch("role")
@@ -158,7 +158,7 @@ ROLE="$(ruby -e '
 
 HOSTNAME_VAL="$(ruby -e '
   require "yaml"
-  data = YAML.load_file(ARGV[0])
+  data = (YAML.respond_to?(:unsafe_load_file) ? YAML.unsafe_load_file(ARGV[0]) : YAML.load_file(ARGV[0]))  # Ruby 3.1+ refuses aliases and dates in load_file
   slot = data.fetch("slots").fetch(ARGV[1], nil)
   abort("") unless slot
   puts slot.fetch("hostname")
@@ -221,7 +221,8 @@ resolve_code_path() {
   fi
   # 4. $PWD inside a git checkout (worktree or main)
   local toplevel
-  if toplevel="$(git -C "$PWD" rev-parse --show-toplevel 2>/dev/null)"; then
+  # A tracked parent is a git checkout too, and it is not the code repo: fall through.
+  if toplevel="$(git -C "$PWD" rev-parse --show-toplevel 2>/dev/null)" && [[ ! "$toplevel" -ef "$PROJECT_DIR" ]]; then
     echo "$toplevel"
     return
   fi

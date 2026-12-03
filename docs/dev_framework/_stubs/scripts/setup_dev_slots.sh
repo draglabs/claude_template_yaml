@@ -202,7 +202,7 @@ fi
 TMP_SLOTS="$(mktemp)"
 ruby -e '
   require "yaml"
-  data = YAML.load_file(ARGV[0])
+  data = (YAML.respond_to?(:unsafe_load_file) ? YAML.unsafe_load_file(ARGV[0]) : YAML.load_file(ARGV[0]))  # Ruby 3.1+ refuses aliases and dates in load_file
   sub = ARGV[1]
   http_surface = ARGV[2] == "true"
   data["http_surface"] = http_surface

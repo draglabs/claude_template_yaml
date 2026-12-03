@@ -134,13 +134,14 @@ fi
 
 # ---------------------------------------------------------------------------
 # 2b. Flat-layout detection.
-#     If $PROJECT_DIR contains a .git/ directory, the project is using the
-#     legacy flat layout (project dir == git repo). Emit a migration notice
+#     If $PROJECT_DIR contains a .git/ directory and no subdirectory is a git
+#     repo, the project is using the legacy flat layout (project dir == git
+#     repo). A tracked parent that holds code repos is split, not flat. Emit a migration notice
 #     and continue — the sync itself is still valid (all sync targets write
 #     to $PROJECT_DIR, which is correct for both layouts). See FWADR-021.
 # ---------------------------------------------------------------------------
 
-if [[ -d "$PROJECT_DIR/.git" ]]; then
+if [[ -d "$PROJECT_DIR/.git" ]] && ! compgen -G "$PROJECT_DIR/*/.git" >/dev/null; then
   echo "[sync-framework] NOTICE: flat layout detected — this project's working directory IS the git repository."
   echo "[sync-framework] The canonical framework layout is split: tracking material (CLAUDE.md, docs/, .claude/) lives in a parent directory; the git repo is a named subdirectory."
   echo "[sync-framework] Migration guide: docs/dev_framework/migration-guide-split-layout.md"

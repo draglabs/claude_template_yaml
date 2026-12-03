@@ -52,6 +52,12 @@ A **reaper** on a timer stops every slot past its expiry.
   sign-in redirects accept the slot's host name.
 - A line in the project's Paperclip section naming the slot server.
 
+**Who installs what, today, by hand.** The template's source lives in the project's code
+repo (`deploy/slot/`). Whoever administers the slot server copies it to
+`<SLOTS_TEMPLATES_DIR>/<project>/`, adds the project's token to the tokens file and
+restarts the supervisor; running slots are not affected. No script does either yet, and
+`configure_paperclip.sh` does not touch the slot server.
+
 ## Scale
 
 Dozens of slots across many projects, most of them off at any moment. A slot is a
