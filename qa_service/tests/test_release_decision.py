@@ -38,7 +38,7 @@ class DecisionTest(unittest.TestCase):
             "tags unknown": ("could not be read", dict(tags=None)),
             "not a version": ("not a version", dict(asked_version="one")),
             "leading zero": ("not a version", dict(asked_version="0.01.1")),
-            "same": ("next release", dict(asked_version="0.1.0")),
+            "same": ("already exists", dict(asked_version="0.1.0")),
             "lower": ("next release", dict(asked_version="0.0.9")),
             "skipped": ("next release", dict(asked_version="0.3.0")),
             "skip major": ("next release", dict(asked_version="3.0.0")),
