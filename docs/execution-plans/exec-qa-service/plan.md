@@ -40,13 +40,16 @@
 | W-B4 | [What is running where: the status call, the post, the status page](w-b4.md) | M | — | done | w-b4/status | W-A2 |
 | W-B5 | [The settings page](w-b5.md) | M | ⚠️ | done | w-b5/settings | W-B4 |
 | W-C1 | [The bubble](w-c1.md) | S | — | done | w-c1/bubble | W-B1 |
-| W-D1 | [Harness runs](w-d1.md) | M | — | pending | — | W-A2 |
+| W-D1 | [Harness runs](w-d1.md) | M | — | in_progress | w-d1/harness-runs | W-A2 |
 | W-E1 | [Install files and the README](w-e1.md) | S | — | pending | — | W-A2 |
 | W-E2 | [CI for `qa_service/`](w-e2.md) | XS | — | pending (on hold: the user, 2026-12-03) | — | W-A2 |
 | W-F1 | [The Release Manager](w-f1.md) | L | ⚠️ | pending | — | W-B4, W-B5 |
 | W-G1 | [A second project with no code of its own](w-g1.md) | S | — | pending | — | W-B2, W-F1 |
 
 ## Notes
+
+### W-D1 — 2026-12-03
+Claimed by Orchestrator; W-B3 and W-D1 dispatched side by side.
 
 ### W-B5 — 2026-12-03
 Claimed by Orchestrator; dispatched beside W-B2 and merged after it. Reviewer: ship-with-concerns after two retries (a deeply nested `look` broke every later change; the lock-out recovery text was wrong; a stored secret could be sent to an address a presser typed; a percent-encoded host passed the public-name rule). QA: pass, 16 of 16, with real files. Rule added on review and now in the specification: a stored secret is never sent to an address its holder did not type it for. Concerns carried to W-B3:
