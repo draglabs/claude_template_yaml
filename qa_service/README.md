@@ -85,7 +85,7 @@ from; it is optional, and the view's footer shows it beside the commit the board
   Python output is unbuffered, so the log reaches `docker logs`.
 
 To update the service: pull the new checkout, build again, remove the container and run it again (step 4). Nothing is lost:
-the data is in the mounted directories.
+the data is in the mounted directories. Read "Running it" first.
 
 ### 2. Prepare the host directories
 
@@ -116,7 +116,8 @@ a `chmod` made later stops sign-in until it is put right.
 
 ### 3. Register the first project
 
-The service does not start with no registration. Do "Register a project" below (the two files and the user), then come back.
+The service does not start with no registration. Do steps 1 to 3 of "Register a project" below (the two files and the front
+door), then come back and run it. The user is added after it runs (see "Add a user"); it starts with `"users": {}`.
 
 ### 4. Run it
 
@@ -187,10 +188,11 @@ docker run --rm --network <the front door's network> curlimages/curl -s -i -H 'H
 
 - That answers `200` and `{"ok": true}`. The same call with a host name that is not registered answers an empty `404`.
 - `docker inspect qa-service --format '{{.State.Health.Status}}'` says `healthy` after the first check (the check runs
-  every 30 seconds, and the first one after a 20-second start period).
+  every 30 seconds; it reads `starting` until the first answer, which came about 7 seconds after start in the check made for
+  this file).
 - `docker exec qa-service id` says `uid=10001(qa)`.
-- `docker logs qa-service` shows the `waitress` start line and one line for each request: host, method, path and status.
-  Nothing a person typed is in it.
+- `docker logs qa-service` shows the `waitress` start line and one line for each request to a registered host name: host, method, path and status.
+  A request to an unregistered name is not logged. Nothing a person typed is in it.
 - Through the front door: `curl -s https://qa.<domain>/healthz`.
 
 **The health check** is `qa-healthcheck` (`bin/qa-healthcheck`). The service answers a host name it does not know with an empty
@@ -199,28 +201,50 @@ registration files and asks `/healthz` as that name, and is healthy when one ans
 registration, so there is no state where it runs with no name to ask. A hand-edited `qa_host` that the service has not read
 yet (it is read at start) makes the check fail until the restart.
 
+## Running it
+
+- **A file the loader refuses stops the whole service.** One bad registration or secrets file, a wrong owner or mode, or a
+  missing directory stops every project. With `--restart unless-stopped` Docker then starts it again and again. Read why with
+  `docker logs qa-service`: the last line names the path.
+- **Edit as the service's user.** A file made or replaced by root (a hand edit with an editor that replaces the file) is owned by
+  root, and the service refuses it. After a hand edit run `sudo chown 10001:10001 <file>` and `sudo chmod 600` on a secrets file
+  (644 on a registration), then `docker restart qa-service`.
+- **The store migrates itself.** The SQLite file of each project gets new columns when it is opened (`store.py`), so an image
+  update needs no step of yours. Copy the data directory before one, because a migration is not undone.
+- **Backup.** Stop the container and copy the three directories, or, with it running, copy each project's `.sqlite3` file with its
+  `-wal` and `-shm` files (the store is in WAL mode); a copy of the `.sqlite3` file alone can miss recent changes.
+- **The log.** The health check calls `/healthz` every 30 seconds, so there is a log line every 30 seconds for it.
+- **The framework commit** is the checkout's `HEAD` at build, whether or not the checkout has uncommitted changes. Build from a
+  clean checkout.
+
 ## Register a project
 
 A project is two files, named for it, and two names in the front door.
 
-1. Copy [`examples/project.example.json`](examples/project.example.json) to `/etc/qa-service/projects/<project>.json` and
-   [`examples/secrets.example.json`](examples/secrets.example.json) to `/etc/qa-service/secrets/<project>.json`. Replace every
-   `example.test` name and every `REPLACE-...` value. The file name is the project name, lower case, and the registration's `project` key
-   must be the same.
-2. Set the owner and mode of both files:
+1. Copy the two examples to working files, from the root of the checkout, and edit them. Replace every `example.test` name and
+   every `REPLACE-...` value. The file name is the project name, lower case, and the registration's `project` key must be the same.
+
+   ```
+   cp qa_service/examples/project.example.json project.json
+   cp qa_service/examples/secrets.example.json secrets.json
+   ```
+
+2. Install them with the owner and mode the loader needs, then delete the working copy of the secrets:
 
    ```
    sudo install -o 10001 -g 10001 -m 644 project.json /etc/qa-service/projects/<project>.json
    sudo install -o 10001 -g 10001 -m 600 secrets.json /etc/qa-service/secrets/<project>.json
+   rm project.json secrets.json
    ```
 
 3. Add the project's site block to the front door and point DNS for `qa.<domain>` and `release.<domain>` at the server
    (Install, step 5).
-4. Add a user (next section), start the service (Install, step 4) or, if it is running, restart it:
-   `docker restart qa-service`. **A hand edit of a registration or secrets file is read only when the service starts.** The
-   settings page, and the `user` command, take effect on the next request, with no restart. (The service reads each project's
-   users from its secrets file on every request that needs them.)
-5. Give the project its side (the section after next).
+4. Start the service (Install, step 4) or, if it is running, restart it: `docker restart qa-service`.
+   **A hand edit of a registration or secrets file is read only when the service starts.** The settings page, and the `user`
+   command, take effect on the next request, with no restart. (The service reads each project's users from its secrets file
+   on every request that needs them.)
+5. Add a user (next section). The container must be running for the command, and no restart follows it.
+6. Give the project its side (the section after next).
 
 ### The registration file
 
@@ -254,8 +278,7 @@ The formats inside:
   its build posts instead. Any other key is refused.
 - Every address a key is sent to is `https` with a host and no user name or password in it:
   `board.base_url`, `git_api_url`, `dev_status_url`, `prod_status_url`. Plain `http` is refused at load.
-- `releases`: a list of objects, not looked into yet; the Release Manager item
-  fixes what is inside.
+- `releases`: a list of objects, not looked into yet: no page reads it, and nothing fixes what is inside.
 - `dev_origins` entries must be `https://host` or `https://host:port`; they go
   into the `frame-ancestors` policy as written.
 - **Addresses that are not public names are refused,** by the loader and so by the settings page: a `board.base_url`,
@@ -888,7 +911,7 @@ A project's dev page includes one line: `<script src="https://qa.<domain>/bubble
 - **`bubble.js` is answered per host:** `(` the one static body (`qa/static/bubble.js`, the same
   bytes for every project, no name, address, key or token) `)(` that project's `{dev_origins,
   release_url}` as JSON `);`. The JSON is `json.dumps` with `<`, `>`, `&`, U+2028 and U+2029
-  escaped. No global is left on the page. `release_url` is `null` until the Release Manager item.
+  escaped. No global is left on the page. `release_url` is always `null`: the Release Manager is not built.
 - **The page draws nothing** unless `location.origin` is in `dev_origins`. The bubble is a fixed
   44 px circle, 16 px from the top and left, labelled `QA`, a real link to `https://qa.<domain>/`.
 - **Frame or page:** the two hosts are treated as one site when they share their last two labels.
@@ -989,7 +1012,7 @@ user), register a project, and run `bin/qa-service serve`.
 
 ### Dependencies
 
-Two, pinned. Everything else is the standard library (Python 3.9 or newer, as the slot supervisor).
+Three, pinned (Jinja2 brings MarkupSafe). Everything else is the standard library (Python 3.9 or newer, as the slot supervisor).
 
 | What | Package | Why this one |
 |---|---|---|

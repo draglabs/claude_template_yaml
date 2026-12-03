@@ -35,5 +35,5 @@ USER 10001:10001
 
 HEALTHCHECK --interval=30s --timeout=10s --start-period=20s --retries=3 CMD ["qa-healthcheck"]
 
-# Exec form: the service is PID 1 and gets the signals.
+# Exec form. Run with --init (see examples/docker-run.sh), PID 1 is the init, which passes signals on to the service.
 ENTRYPOINT ["qa-service", "serve"]

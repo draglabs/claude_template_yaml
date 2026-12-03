@@ -1,5 +1,5 @@
 """The install files: the examples load through the real loader and hold placeholders only, and the
-Dockerfile, run script and front-door block say what the README says they do.
+Dockerfile, run script and front-door block are as described (one test reads the README's `docker run` block).
 
 These are text assertions on the files, which is right here: the files are the artefacts. No network.
 """
@@ -64,18 +64,30 @@ class ExampleFilesTest(unittest.TestCase):
             keys = set(json.load(handle))
         self.assertEqual(keys, set(REGISTRATION_REQUIRED) | set(REGISTRATION_OPTIONAL))
 
+    # The fixed words the format needs: a project's name, a ticket prefix, the Planning project's name, a repo's name and its
+    # board project, and a link's label. None is a credential or an address.
+    FIXED_WORDS = {"example", "EXA", "Planning", "website", "Website", "Test harness"}
+
     def test_every_value_is_plainly_a_placeholder(self):
+        def values(item):
+            if isinstance(item, str):
+                yield item
+            elif isinstance(item, dict):
+                for value in item.values():
+                    yield from values(value)
+            elif isinstance(item, list):
+                for value in item:
+                    yield from values(value)
+
         for name in ("project.example.json", "secrets.example.json"):
             with open(os.path.join(EXAMPLES, name), encoding="utf-8") as handle:
-                for text in strings(json.load(handle)):
-                    if text.startswith("https://") or text.endswith(".example.test"):
-                        self.assertIn("example.test", text, name)
+                for value in values(json.load(handle)):
+                    plain = (value.startswith("REPLACE-") or value in self.FIXED_WORDS
+                             or re.fullmatch(r"(https://)?([a-z0-9-]+\.)*example\.test(/[A-Za-z0-9/_.-]*)?", value)
+                             or value in ("example-group/website",))
+                    self.assertTrue(plain, "%s: %r is not plainly a placeholder" % (name, value))
         with open(os.path.join(EXAMPLES, "secrets.example.json"), encoding="utf-8") as handle:
             secrets = json.load(handle)
-        values = [secrets["board_key"], secrets["app_token"], secrets["harness_token"]]
-        values += list(secrets["repo_tokens"].values()) + list(secrets["webhook_secrets"].values())
-        for value in values:
-            self.assertTrue(value.startswith("REPLACE-"), value)
         self.assertEqual(secrets["users"], {}, "no password hash is shipped: users are added with the command")
         self.assertGreaterEqual(len(secrets["webhook_secrets"]["harness"]), 16)
 
@@ -147,8 +159,28 @@ class RunScriptTest(unittest.TestCase):
                      "--cap-drop ALL", "--security-opt no-new-privileges", "--read-only", "--tmpfs /tmp"):
             self.assertIn(flag, self.code)
 
+    def test_the_network_takes_a_value(self):
+        self.assertRegex(self.code, r'--network "\$FRONT_DOOR_NETWORK"')
+
+    def test_the_readme_documents_the_same_command(self):
+        def command(text):
+            joined = text.replace("\\\n", " ")
+            line = next(line for line in joined.splitlines() if line.strip().startswith(("docker run", "exec docker run")))
+            tokens = line.replace("exec ", "", 1).split()
+            return [token.strip('"') for token in tokens]
+
+        with open(os.path.join(HERE, "README.md"), encoding="utf-8") as handle:
+            readme = handle.read()
+        block = readme[readme.index("docker run --detach"):]
+        block = block[:block.index("```")]
+        documented, shipped = command(block), command(self.code)
+        shipped = ["qa-service:latest" if token == "$IMAGE" else token for token in shipped]
+        self.assertEqual(documented, shipped)
+        self.assertEqual(len([t for t in documented if t == "-v"]), 3)
+
     def test_no_port_is_published(self):
-        self.assertIsNone(re.search(r"(^|\s)(-p|--publish|-P|--publish-all)(\s|=|$)", self.code))
+        for line in self.code.splitlines():
+            self.assertIsNone(re.search(r"(^|\s)(-p|--publish|-P|--publish-all)(\s|=|$)", line), line)
         self.assertNotIn("--network host", self.code)
 
     def test_mounts_exactly_the_three_directories(self):
