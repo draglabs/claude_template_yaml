@@ -622,18 +622,25 @@ and protected release tags that only the service's release token may create. Wha
 - **Where a pressed ticket is** is one read of the board's runs: `GET <base>/api/companies/<id>/heartbeat-runs?limit=200`
   (`pressed.RUNS_LIMIT`), scoped to the registration's company, added to `Board` as `runs(limit)`. The board answers the newest
   runs first, a row is about 4.4 kB, so the read is the newest 200 runs of the whole company, well under the 4 MB a read takes.
-  "N ahead" is counted within them, and a ticket whose latest run is older than the window has no run in it: it reads as nobody
-  on it by the time rule below and no other. The fields used, confirmed on a board, are the top-level `issueId`, `agentId`,
+  "N ahead" is counted within them. A ticket whose latest run is older than the window has no run in it: the read keeps how many
+  runs came back and the time of the oldest, and a read that does not reach back to the press leaves where the ticket is "not
+  known" (below), never "nobody". The fields used, confirmed on a board, are the top-level `issueId`, `agentId`,
   `status` (`queued`, `running`, and any other as ended), `createdAt`, `startedAt` and `finishedAt` (null while running). A row
   is read defensively: a field that is not a string, or a time that does not read, makes that row count for nothing; it never
   fails a page. One deciding
-  function (`pressed.where_is`: the runs, the ticket's id, the press time, the agents and `now`) answers one of three, in words:
+  function (`pressed.where_is`: the runs, the ticket's id, the press time, the agents, `now` and how far back the read reached) answers one of four, in words:
   - **Queued:** "Waiting for <agent>, N runs ahead" (or "next in line"). N is that agent's runs that are running or were queued
     earlier, whatever ticket they are for.
   - **Running:** "Being worked on by <agent> for N minutes."
   - **Nobody on it:** the ticket has no queued or running run and `pressed.NOBODY_AFTER_S` (5 minutes) have passed since the
     press, or since its last run ended if that was later: "Nobody is working on this ticket, and no run is waiting for it. That
-    means something has gone wrong", with the link. Before that: "Handed on, and waiting to be picked up."
+    means something has gone wrong", with the link. Before that: "Handed on, and waiting to be picked up." This is said only when
+    the read reaches back to the press: fewer than `pressed.RUNS_LIMIT` runs came back (the read is the whole history), or the oldest
+    run read is at or before the press.
+  - **Not known:** no run read is for the ticket, `pressed.NOBODY_AFTER_S` have passed, and the 200 runs read are all newer than the
+    press, so the board's older runs, which may hold the ticket's own, were not read: "The board's recent runs do not reach back to
+    when this was pressed, so where it is cannot be told", with the link to the ticket. A read kept by an earlier version of the
+    service, which did not keep how far back it reached, reads the same way until the next refresh.
 
   Agent names come from the kept agents (id to name); an id not kept is "an agent". The read is a step of the refresh
   (`runs`, after the board), made only while a pressed ticket has a section, and kept in the store (`board_runs`) as of when
@@ -1055,9 +1062,6 @@ A project's dev page includes one line: `<script src="https://qa.<domain>/bubble
 
 Every stated limit, in one list.
 
-- **Busy board, false alarm.** A ticket whose queued or running run is older than the newest 200 runs of the whole company
-  (`pressed.RUNS_LIMIT`) reads "Nobody is working on this ticket, and no run is waiting for it" after five minutes
-  (`pressed.NOBODY_AFTER_S`). That is a false alarm on a busy board; "N ahead" is counted within those 200.
 - **Pruning and the harness run for what is deployed.** The newest 200 runs of each app are kept (`MAX_RUNS_PER_APP`), and always
   the newest run for the commit the app has deployed, as known when a run is posted. With the dev status not known when runs
   arrive, or a deploy landing after more than 200 later posts, the view says "no result" until the harness runs again. It never

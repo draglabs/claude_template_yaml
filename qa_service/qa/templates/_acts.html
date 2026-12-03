@@ -108,7 +108,7 @@
 {% if acts.press and not acts.press.unconfirmed %}
   <p class="qa-pressed" role="status"><strong>{{ acts.press.first_line }}</strong> &mdash; pressed by {{ acts.press.by }} on {{ acts.press.when }}. This round cannot be pressed again.</p>
   {% if acts.place %}
-  <p class="qa-place" role="status">{{ acts.place.sentence }}{% if acts.place.state == "nobody" and acts.url %} Look at <a href="{{ acts.url }}" target="_blank" rel="noopener noreferrer">{{ acts.identifier }}</a>.{% endif %}
+  <p class="qa-place" role="status">{{ acts.place.sentence }}{% if acts.place.state in ("nobody", "not known") and acts.url %} Look at <a href="{{ acts.url }}" target="_blank" rel="noopener noreferrer">{{ acts.identifier }}</a>.{% endif %}
     {% if acts.place.age %}<span class="qa-age">{{ acts.place.age }}.</span>{% endif %}</p>
   {% if acts.place.problem %}<p class="qa-problem">{{ acts.place.problem }}</p>{% endif %}
   {% endif %}

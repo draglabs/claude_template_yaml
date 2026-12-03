@@ -336,6 +336,7 @@ class Refresher:
                     store.save_board_runs_problem(began, answer.problem)
             return
         ids = {one.ticket for one in standing}
+        window = pressed.window_of(answer.value)          # of the whole read, before the runs that do not matter are dropped
         found = tuple(pressed.slim(one) for one in answer.value if isinstance(one, Mapping)
                       and (one.get("status") in ("queued", "running")
                            or (isinstance(one.get("issueId"), str) and one.get("issueId") in ids)))
@@ -344,7 +345,7 @@ class Refresher:
                 closed[ticket] = began
         with self._held(project) as current:
             if current:
-                store.save_board_runs(began, pressed.RunsRead(found, tuple(closed.items())).to_json())
+                store.save_board_runs(began, pressed.RunsRead(found, tuple(closed.items()), window).to_json())
 
     def _keep_accepted(self, project: Project, deadline: Deadline) -> None:
         """The accepted tickets, from the kept list's label ids and project names. With no usable list there is

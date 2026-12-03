@@ -21,17 +21,18 @@ PRESSED_KEPT_S = 86400
 # No run for the ticket for this long after the press (or after its last run ended) is "nobody on it".
 NOBODY_AFTER_S = 300
 # How many of the board's newest runs one read asks for. The board answers newest first and a row is about 4.4 kB, so
-# 200 stay well under the 4 MB a read takes. "N ahead" is counted within them; a ticket whose latest run is older than
-# the window has no run in it, and reads as nobody on it only by the time rule below.
+# 200 stay well under the 4 MB a read takes. "N ahead" is counted within them. A ticket whose latest run is older than
+# the window has no run in it: when the window does not reach back to the press, where the ticket is is not known.
 RUNS_LIMIT = 200
 # The ticket statuses that end a pressed section.
 CLOSED_STATUSES = ("done", "cancelled")
 STANDING = ("done", "unconfirmed")
 
-QUEUED, RUNNING, NOBODY, HANDED_ON = "queued", "running", "nobody", "handed on"
+QUEUED, RUNNING, NOBODY, HANDED_ON, NOT_KNOWN = "queued", "running", "nobody", "handed on", "not known"
 UNKNOWN_AGENT = "an agent"
 NOBODY_WORDS = "Nobody is working on this ticket, and no run is waiting for it. That means something has gone wrong."
 HANDED_ON_WORDS = "Handed on, and waiting to be picked up."
+NOT_KNOWN_WORDS = "The board's recent runs do not reach back to when this was pressed, so where it is cannot be told."
 
 
 @dataclass(frozen=True)
@@ -41,11 +42,28 @@ class Place:
 
 
 @dataclass(frozen=True)
+class Window:
+    """How far back one read of the runs reached. `count` is how many runs the board sent (None: not kept), `oldest` the time of
+    the oldest of them that has a readable time. Fewer than RUNS_LIMIT is the whole history; a full list reaches back as far as
+    its oldest run, and no further."""
+    count: Optional[int] = None
+    oldest: Optional[float] = None
+
+    def reaches(self, pressed_at: float) -> bool:
+        if self.count is None:
+            return False
+        if self.count < RUNS_LIMIT:
+            return True
+        return self.oldest is not None and self.oldest <= pressed_at
+
+
+@dataclass(frozen=True)
 class RunsRead:
-    """What one read of the runs kept: the runs that matter (as the board sent them, the few fields used) and the
-    pressed tickets found closed or cancelled."""
+    """What one read of the runs kept: the runs that matter (as the board sent them, the few fields used), the
+    pressed tickets found closed or cancelled, and how far back the read reached."""
     runs: Tuple[Dict[str, Any], ...] = ()
     closed: Tuple[Tuple[str, float], ...] = ()      # (ticket id, when it was found closed)
+    window: Window = Window()
 
     @property
     def closed_at(self) -> Dict[str, float]:
@@ -58,7 +76,11 @@ class RunsRead:
     def from_json(cls, body: Optional[str]) -> Optional["RunsRead"]:
         try:
             data = json.loads(body or "")
-            return cls(tuple(dict(one) for one in data["runs"]), tuple((str(one[0]), float(one[1])) for one in data["closed"]))
+            kept = data.get("window") or {}          # a body kept before the window was: it says nothing of how far back it reached
+            count, oldest = kept.get("count"), kept.get("oldest")
+            window = Window(count if isinstance(count, int) and not isinstance(count, bool) else None,
+                            float(oldest) if isinstance(oldest, (int, float)) and not isinstance(oldest, bool) else None)
+            return cls(tuple(dict(one) for one in data["runs"]), tuple((str(one[0]), float(one[1])) for one in data["closed"]), window)
         except (ValueError, RecursionError, TypeError, KeyError, AttributeError):
             return None
 
@@ -80,8 +102,16 @@ def _runs(runs: Iterable[Any]) -> List[Mapping[str, Any]]:
     return [one for one in runs if isinstance(one, Mapping)]
 
 
-def where_is(runs: Iterable[Any], ticket_id: str, pressed_at: float, agents: Mapping[str, str], now: float) -> Place:
-    """Where a ticket pressed at `pressed_at` is, from the board's runs. `agents` is agent id to name."""
+def window_of(rows: Iterable[Any]) -> Window:
+    """How far back a read of the board's runs reached: how many came back, and the oldest time among them."""
+    rows = list(rows)
+    times = [at for at in (parse_time(one.get("createdAt")) for one in rows if isinstance(one, Mapping)) if at is not None]
+    return Window(len(rows), min(times) if times else None)
+
+
+def where_is(runs: Iterable[Any], ticket_id: str, pressed_at: float, agents: Mapping[str, str], now: float, window: Window) -> Place:
+    """Where a ticket pressed at `pressed_at` is, from the board's runs. `agents` is agent id to name; `window` is how far back
+    the read of the runs reached: when no run is for the ticket and it does not reach back to the press, where it is is not known."""
     rows = _runs(runs)
     mine = [one for one in rows if _str(one.get("issueId")) == ticket_id]
 
@@ -105,6 +135,8 @@ def where_is(runs: Iterable[Any], ticket_id: str, pressed_at: float, agents: Map
     since = max([pressed_at] + [at for at in ended if at is not None])
     if now - since < NOBODY_AFTER_S:
         return Place(HANDED_ON, HANDED_ON_WORDS)
+    if not mine and not window.reaches(pressed_at):
+        return Place(NOT_KNOWN, NOT_KNOWN_WORDS)
     return Place(NOBODY, NOBODY_WORDS)
 
 
