@@ -185,6 +185,14 @@ user and not an agent; who pressed is in the comment's last line and in the serv
 own record. Assigning an agent on a ticket starts that agent's run by itself, so a
 press that reassigns sends no wake.
 
+**After a press.** A pressed ticket keeps its section for up to a day and says where it
+is. While it is in no list the service reads that one ticket (`GET /issues/<id>`) at
+each refresh, to learn that it was closed or cancelled. An update the board answers
+with an error of its own (500 and the like), or does not answer, is not called a
+refusal: the button is held, the ticket is read again, and the label being gone means
+the press landed. When the board's recent runs do not reach back to the press, where
+the ticket is reads "not known", never "nobody is working on it".
+
 **Every press is recorded:** who, when, which ticket, which round, the deployed commit,
 and what the board answered. One press per ticket per round.
 
