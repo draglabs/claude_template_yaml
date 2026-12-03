@@ -18,9 +18,8 @@ LOCK_AFTER_FAILURES = 5
 LOCK_SECONDS = 15 * 60
 # Failures older than the lock window are forgotten, so a typo a month never adds up to a lock.
 FAILURE_WINDOW_SECONDS = LOCK_SECONDS
-# The specification fixes no session lifetime. A working day for a signed-in session;
-# the sign-in form's token lasts a short while.
-SESSION_SECONDS = 12 * 60 * 60
+# A session lasts 30 days from sign-in (specification, "Sign-in"); the sign-in form's token lasts a short while.
+SESSION_SECONDS = 30 * 24 * 60 * 60
 SIGNIN_FORM_SECONDS = 30 * 60
 
 # scrypt as the OWASP guidance gives it: n=2**17, r=8, p=1 (128 MiB a try). The parameters are

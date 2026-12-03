@@ -177,8 +177,8 @@ class AppsTest(PageCase):
 
 
 class SeveralReposTest(PageCase):
-    repos = [{"name": "web", "git_project": "acme/web", "version_url": "https://dev.example.test/v", "flags_url": "https://dev.example.test/f"},
-             {"name": "api", "git_project": "acme/api", "version_url": "https://api.example.test/v", "flags_url": "https://api.example.test/f"}]
+    repos = [{"name": "web", "git_project": "acme/web", "board_project": "Web", "dev_status_url": "https://dev.example.test/s"},
+             {"name": "api", "git_project": "acme/api", "board_project": "Api", "dev_status_url": "https://api.example.test/s"}]
 
     def test_sections_four_and_five_repeat_under_each_repos_name(self):
         self.site.set("web", SHA, flags=[Flag("webflag", "ACM-1", date(2026, 11, 1))])

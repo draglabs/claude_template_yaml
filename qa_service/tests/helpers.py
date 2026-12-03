@@ -51,9 +51,10 @@ def registration(name, **changes):
         "dev_origins": ["https://dev.%s.example.test" % name],
         "board": {"base_url": "https://board.example.test", "company": "acme",
                   "ticket_prefix": "ACM", "planning_project": "Planning"},
-        "repos": [{"name": "app", "git_project": "acme/app",
-                   "version_url": "https://dev.%s.example.test/qa/version" % name,
-                   "flags_url": "https://dev.%s.example.test/qa/flags" % name}],
+        "git_api_url": "https://git.example.test/api/v4",
+        "repos": [{"name": "app", "git_project": "acme/app", "board_project": "App",
+                   "dev_status_url": "https://dev.%s.example.test/qa/status" % name,
+                   "prod_status_url": "https://%s.example.test/qa/status" % name}],
         "pressers": ["alice"],
         "releases": [],
     }
@@ -97,12 +98,12 @@ class Workspace(unittest.TestCase):
             os.mkdir(path)
             os.chmod(path, 0o700)
 
-    def add_project(self, name, users=None, **changes):
+    def add_project(self, name, users=None, secret_changes=None, **changes):
         write_json(os.path.join(self.projects, name + ".json"), registration(name, **changes), 0o644)
         repos = changes.get("repos")
         tokens = {repo["name"]: SECRET_VALUES["repo_token"] for repo in repos} if repos else None
         write_json(os.path.join(self.secrets, name + ".json"),
-                   secrets_for(users, **({"repo_tokens": tokens} if tokens else {})))
+                   secrets_for(users, **dict({"repo_tokens": tokens} if tokens else {}, **(secret_changes or {}))))
 
     def load_registry(self):
         from qa.registry import Registry

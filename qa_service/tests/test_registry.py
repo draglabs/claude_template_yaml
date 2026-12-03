@@ -21,7 +21,10 @@ class RegistryTest(helpers.Workspace):
         project = registry.by_host("qa.alpha.example.test")
         self.assertEqual(project.registration.project, "alpha")
         self.assertEqual(project.registration.repos[0].name, "app")
-        self.assertEqual(project.registration.repos[0].flags_url, "https://dev.alpha.example.test/qa/flags")
+        repo = project.registration.repos[0]
+        self.assertEqual((repo.board_project, repo.dev_status_url, repo.prod_status_url),
+                         ("App", "https://dev.alpha.example.test/qa/status", "https://alpha.example.test/qa/status"))
+        self.assertEqual(project.registration.git_api_url, "https://git.example.test/api/v4")
         self.assertEqual(project.registration.pressers, ["alice"])
         self.assertEqual(project.secrets.board_key, helpers.SECRET_VALUES["board_key"])
 
@@ -35,8 +38,8 @@ class RegistryTest(helpers.Workspace):
             self.assertIsNone(registry.by_host(unknown), unknown)
 
     def test_a_registration_may_have_several_repos(self):
-        repos = [{"name": n, "git_project": "acme/" + n, "version_url": "https://x.example.test/v",
-                  "flags_url": "https://x.example.test/f"} for n in ("app", "worker")]
+        repos = [{"name": n, "git_project": "acme/" + n, "board_project": n.title()}
+                 for n in ("app", "worker")]
         self.add_project("alpha", repos=repos)
         write = os.path.join(self.secrets, "alpha.json")
         helpers.write_json(write, helpers.secrets_for(repo_tokens={"app": "t1", "worker": "t2"}))
@@ -56,11 +59,56 @@ class RegistryTest(helpers.Workspace):
         with self.assertRaises(ConfigError) as caught:
             load(self)
         self.assertIn("extra", str(caught.exception))
-        self.add_project("alpha", repos=[{"name": "app", "git_project": "a/b", "version_url": "u",
-                                          "flags_url": "f", "nope": 1}])
+        self.add_project("alpha", repos=[{"name": "app", "git_project": "a/b", "board_project": "B",
+                                          "version_url": "https://x.example.test/v", "nope": 1}])
         with self.assertRaises(ConfigError) as caught:
             load(self)
         self.assertIn("nope", str(caught.exception))
+        self.assertIn("version_url", str(caught.exception))         # the old keys are unknown now
+
+    def test_a_repo_with_no_status_address_is_allowed_and_each_address_is_optional(self):
+        repos = [{"name": "plugin", "git_project": "acme/plugin", "board_project": "Plugin"},
+                 {"name": "web", "git_project": "acme/web", "board_project": "Web", "dev_status_url": "https://d.example.test/s"}]
+        self.add_project("alpha", repos=repos)
+        loaded = load(self).by_host("qa.alpha.example.test").registration.repos
+        self.assertEqual([(r.dev_status_url, r.prod_status_url) for r in loaded], [(None, None), ("https://d.example.test/s", None)])
+
+    def test_a_repo_must_name_its_board_project_and_git_project(self):
+        for missing in ("board_project", "git_project"):
+            repo = {"name": "app", "git_project": "a/b", "board_project": "B"}
+            del repo[missing]
+            self.add_project("alpha", repos=[repo])
+            with self.assertRaises(ConfigError) as caught:
+                load(self)
+            self.assertIn(missing, str(caught.exception))
+
+    def test_every_address_the_service_sends_a_key_to_must_be_https(self):
+        board = helpers.registration("alpha")["board"]
+        cases = {
+            "board": {"board": dict(board, base_url="http://board.example.test")},
+            "dev_status_url": {"repos": [{"name": "app", "git_project": "a/b", "board_project": "B", "dev_status_url": "http://d.example.test/s"}]},
+            "prod_status_url": {"repos": [{"name": "app", "git_project": "a/b", "board_project": "B", "prod_status_url": "ftp://d.example.test/s"}]},
+            "git_api_url": {"git_api_url": "http://git.example.test/api/v4"},
+            "userinfo": {"git_api_url": "https://user:pw@git.example.test/api/v4"},
+            "no host": {"git_api_url": "https:///api"},
+        }
+        for name, changes in cases.items():
+            self.add_project("alpha", **changes)
+            with self.assertRaises(ConfigError, msg=name) as caught:
+                load(self)
+            self.assertNotIn("pw@", str(caught.exception))
+            self.assertIn("https", str(caught.exception), name)
+
+    def test_the_git_host_address_is_required(self):
+        self.add_project("alpha")
+        path = os.path.join(self.projects, "alpha.json")
+        with open(path) as handle:
+            data = json.load(handle)
+        del data["git_api_url"]
+        helpers.write_json(path, data, 0o644)
+        with self.assertRaises(ConfigError) as caught:
+            load(self)
+        self.assertIn("git_api_url", str(caught.exception))
 
     def test_a_missing_registration_key_is_an_error_that_names_it(self):
         self.add_project("alpha")
