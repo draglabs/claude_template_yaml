@@ -36,6 +36,7 @@ form.inline { display: inline; }
 <h3>What is live</h3>
 {% if tab.live.status %}<p>{% if tab.live.status.version %}<strong>{{ tab.live.status.version }}</strong>, {% endif %}commit <code>{{ tab.live.status.commit }}</code>, deployed {{ tab.live.status.deployed_at }}.{% if not tab.live.current %} It is not answering now.{% endif %}</p>
 {% endif %}
+{% if tab.by_post %}<p class="note">This app cannot be asked: it has no dev status address, so its dev status is what its build posted. {{ tab.dev.age }}</p>{% endif %}
 {% if tab.live.problem %}<p class="message">{{ tab.live.problem }} {{ tab.live.last }}</p>{% elif not tab.live.status %}<p>Production has no status kept.</p>{% endif %}
 
 <h3>What a press would ship</h3>
@@ -72,14 +73,19 @@ form.inline { display: inline; }
 {% elif tab.button == "in flight" %}<p>A release of this tab is on its way, so there is no button until it is live, failed or no longer followed.</p>
 {% elif tab.button == "no dev" %}<p class="message">{{ tab.no_dev }}</p>
 {% endif %}
-{% if tab.confirm %}<div class="warn" role="alert"><p>{{ tab.confirm.sentence }}</p>
+{% if not tab.may_press %}<p class="note">Only a presser can release. You can see where things are, and nothing else here.</p>{% endif %}
+{% if tab.may_press and tab.flying and tab.flying.recheck %}
+{% if tab.recheck == "ready" %}<form method="post" action="/release/recheck"><p>It is not known whether {{ tab.flying.tag }} was made. Check the git host for it again, or give it up if it is not there.</p>
+<input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="tab" value="{{ tab.name }}"><button type="submit">Check this release again, or give it up</button></form>
+{% else %}<p class="note">It can be checked again, or given up, a few minutes after the press.</p>{% endif %}{% endif %}
+{% if tab.confirm and tab.may_press %}<div class="warn" role="alert"><p>{{ tab.confirm.sentence }}</p>
 <form method="post" action="/release/press">
 <input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="tab" value="{{ tab.name }}">
 <input type="hidden" name="version" value="{{ tab.confirm.version }}"><input type="hidden" name="commit" value="{{ tab.confirm.commit }}">
 <input type="hidden" name="comment" value="{{ tab.confirm.comment }}"><input type="hidden" name="confirm" value="yes">
 <input type="hidden" name="confirmed" value="{{ tab.confirm.names }}">
 <button type="submit">Release {{ tab.confirm.tag }} anyway</button></form></div>
-{% elif tab.button == "ready" %}
+{% elif tab.button == "ready" and tab.may_press %}
 {% if tab.unsettled %}<div class="warn"><p>Unsettled now:</p><ul>{% for one in tab.unsettled %}<li>{{ one.sentence }}</li>{% endfor %}</ul><p class="note">A press asks you to confirm these first.</p></div>{% endif %}
 <form method="post" action="/release/press">
 <input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="tab" value="{{ tab.name }}"><input type="hidden" name="commit" value="{{ tab.commit }}">

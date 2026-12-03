@@ -14,6 +14,7 @@ def _not_here(request: Request) -> Response:
 
 
 def _page(request: Request, said: Dict[str, str], confirm: Optional[dict] = None, status: int = 200) -> Response:
+    may_press = request.user in request.project.registration.pressers
     project, store = request.project, request.store
     registration = project.registration
     rows = store.load_statuses()
@@ -26,7 +27,7 @@ def _page(request: Request, said: Dict[str, str], confirm: Optional[dict] = None
         runs[repo.name] = {"failed": found.row.failed, "skipped": found.row.skipped} if found else None
     approvals = {release.name: store.release_approvals(release.name, 50) for release in releases_of(registration)}
     page = release_page.build(registration, project.secrets.release_tokens, store.load_release_facts(), rows, store.load_list(),
-                              store.load_accepted(), runs, approvals, said, request.now)
+                              store.load_accepted(), runs, approvals, said, request.now, may_press)
     if confirm:
         for tab in page["tabs"]:
             if tab["name"] == confirm["tab"]:
@@ -40,7 +41,8 @@ def get(request: Request) -> Response:
         return _not_here(request)
     if not request.user:
         return Response.redirect("/signin")
-    request.app.refresher.on_open_release(request.project)
+    if request.user in request.project.registration.pressers:
+        request.app.refresher.on_open_release(request.project)      # what a non-presser sees is what is kept, and their open reads nothing
     said = request.store.take_results(request.session_token, request.now)
     return _page(request, said)
 
@@ -59,6 +61,20 @@ def press(request: Request) -> Response:
                                    "comment": form.get("comment", ""), "commit": form.get("commit", "").strip(),
                                    "tag": outcome.tag or form.get("version", "").strip(),
                                    "names": ",".join(name for name, _ in outcome.unsettled)})
+    key = release_page.key_of(tab)
+    request.store.put_result(request.session_token, key, outcome.sentence, request.now)
+    return Response.redirect("/#" + key)
+
+
+def recheck(request: Request) -> Response:
+    """Check a held release again, or give it up: one post, behind the same gate as a press."""
+    if request.host != request.project.registration.release_host:
+        return _not_here(request)
+    refused = section.gate(request)
+    if refused:
+        return refused
+    tab = request.form.get("tab", "").strip()
+    outcome = release_flow.recheck(request, tab)
     key = release_page.key_of(tab)
     request.store.put_result(request.session_token, key, outcome.sentence, request.now)
     return Response.redirect("/#" + key)

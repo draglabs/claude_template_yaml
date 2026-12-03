@@ -68,7 +68,7 @@ class PressTest(ReleaseCase):
         self.assertEqual(first.status, 200)
         self.assertIn("harness result for this commit", first.text)
         self.assertEqual(self.git.created, [])
-        self.assertEqual(self.rows()[0].state, "refused")
+        self.assertEqual(self.rows()[0].state, "asked")
         self.assertIn('name="confirmed" value="no_harness_result"', first.text)
         second = self.press(confirm="yes", confirmed="no_harness_result")
         self.assertEqual(second.status, 303)

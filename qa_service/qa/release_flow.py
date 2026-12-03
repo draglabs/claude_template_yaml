@@ -13,11 +13,16 @@ from typing import Any, List, Mapping, Optional, Tuple
 from . import releases, release_decision as decision, release_follow as follow, statuses
 from .answer import Answer, Deadline
 from .appsite import DEV, PRODUCTION
+from .view import when_words
+from .registry import releases_of
 from .refresh import FOLLOW_STEPS, release_lock
 
 LOCK_WAIT_S = 5
 READ_BUDGET_S = 20
 WRITE_BUDGET_S = 20
+# A confirmation counts only for an ask made this recently; a held release may be checked after this long.
+ASK_VALID_S = 15 * 60
+RECHECK_AFTER_S = follow.RECHECK_AFTER_S
 BUSY = "Another press of this tab is in progress. Nothing was sent. Try again in a moment."
 UNKNOWN_TAB = "There is no release by that name. Nothing was sent."
 REDACTED = "[token]"
@@ -97,13 +102,12 @@ def press(request, tab: str, form: Mapping[str, str]) -> Outcome:
 
 
 def _releases(project) -> List[releases.Release]:
-    from .registry import releases_of
     return releases_of(project.registration)
 
 
 def _facts(release, has_token, dev_commit, page_commit, on_main, tags, named_tag, asked_version, in_flight, unsettled, confirmed, comment, approver,
-           shown=()):
-    return decision.Facts(confirmed_names=shown, release=release, has_token=has_token, dev_commit=dev_commit, page_commit=page_commit, on_main=on_main, tags=tags,
+           shown=(), failed=()):
+    return decision.Facts(confirmed_names=shown, failed_reads=failed, release=release, has_token=has_token, dev_commit=dev_commit, page_commit=page_commit, on_main=on_main, tags=tags,
                           named_tag=named_tag, asked_version=asked_version, in_flight=in_flight, unsettled=unsettled, confirmed=confirmed,
                           comment=comment, approver=approver)
 
@@ -115,12 +119,22 @@ def _press_locked(request, release, token: str, asked_version: str, page_commit:
     secrets = [token] + list(project.secrets.repo_tokens.values())
     host = services.githost_for(project, Deadline(READ_BUDGET_S, services.monotonic))
     _settle_left_behind(request, release, host)
-    # 2. Read fresh: what dev and production run, the head of main, the commit's place on main, the tags.
+    # 3. Record the approval first, with what the form carried: whatever happens next, it is on the record.
+    made = store.record_approval(tab=release.name, username=request.user, now=request.now, commit=page_commit[:64], version=asked_version[:40],
+                                 tag_name=name_asked, comment=comment[:decision.COMMENT_MAX], unsettled=[], overridden=[])
+    if not made.stands:
+        flying = in_flight_words(store.release_in_flight(release.name))
+        return Outcome("refused", decision.decide(_facts(release, True, None, page_commit, None, None, None, asked_version, flying, (), False,
+                                                         comment, request.user)).sentence)
+    # 2. Read fresh. A read that does not give a value is named, and refuses: it is never taken as "fine".
     _read_statuses(request, repo)
     rows = store.load_statuses()
     dev = statuses.for_repo(repo, DEV, rows)
     dev_commit = dev.status.commit if dev.current and dev.status is not None else None
+    failed = []
     head = host.branch_head(release.repo, releases.MAIN)
+    if not head.ok and releases.DEV_BEHIND_MAIN in release.unsettled:
+        failed.append("the head of main")
     on_main = host.on_branch(release.repo, dev_commit, releases.MAIN) if dev_commit else Answer(problem="dev's commit is not known")
     tag_list = host.tags(release.repo)
     tag_names = [(tag.name, tag.commit) for tag in tag_list.value] if tag_list.ok else None
@@ -129,24 +143,23 @@ def _press_locked(request, release, token: str, asked_version: str, page_commit:
         one = host.tag(release.repo, name_asked)
         named = (one.value.tag.name, one.value.tag.commit) if one.ok and one.value.tag else None
         if not one.ok:
-            tag_names = None            # whether the tag exists is not known, so nothing can be checked
+            failed.append("whether a tag of that name exists")
     run = store.latest_run(repo.name, dev_commit) if dev_commit else None
     summary = {"failed": run.row.failed, "skipped": run.row.skipped} if run else None
-    unsettled = decision.unsettled_now(release, summary, dev_commit, head.value if head.ok else None)
-    # 3. Record the approval, before anything is sent.
-    made = store.record_approval(tab=release.name, username=request.user, now=request.now, commit=dev_commit or page_commit[:64],
-                                 version=asked_version[:40], tag_name=name_asked, comment=comment[:decision.COMMENT_MAX],
-                                 unsettled=[one for one, _ in unsettled], overridden=[one for one, _ in unsettled if one in shown])
+    posted_age = request.now - dev.at if dev.state == statuses.POSTED and dev.at is not None and not repo.dev_status_url else None
+    unsettled = decision.unsettled_now(release, summary, dev_commit, head.value if head.ok else None, posted_age)
+    names = [one for one, _ in unsettled]
+    ask = store.find_ask(release.name, request.user, page_commit[:64], asked_version[:40], list(shown), request.now - ASK_VALID_S) \
+        if confirmed and shown else None
+    store.set_release_facts(made.id, names, [one for one in names if ask is not None and one in shown])
     # 4. Check, from those reads.
-    flying = "" if made.stands else in_flight_words(store.release_in_flight(release.name))
     verdict = decision.decide(_facts(release, True, dev_commit, page_commit, on_main.value if on_main.ok else None, tag_names, named,
-                                     asked_version, flying, unsettled, confirmed, comment, request.user, shown))
+                                     asked_version, "", unsettled, ask is not None, comment, request.user, shown, tuple(failed)))
     if verdict.verdict == decision.REFUSE:
-        if made.stands:
-            store.set_release_state(made.id, follow.REFUSED, verdict.sentence, request.now)
+        store.set_release_state(made.id, follow.REFUSED, verdict.sentence, request.now)
         return Outcome("refused", verdict.sentence)
     if verdict.verdict == decision.CONFIRM:
-        store.set_release_state(made.id, follow.REFUSED, "Not sent: asked to confirm what is unsettled. " + verdict.sentence, request.now)
+        store.set_release_state(made.id, follow.ASKED, "Asked to confirm what is unsettled; not sent. " + verdict.sentence, request.now)
         return Outcome("confirm", verdict.sentence, verdict.unsettled)
     # 6. Create the tag: the durable mark that it is being sent first, then the one write.
     plan = verdict.tag
@@ -158,27 +171,69 @@ def _press_locked(request, release, token: str, asked_version: str, page_commit:
         store.set_release_state(made.id, follow.TAGGED, "The tag was made.", request.now, None, request.now)
         _follow(request)
         return Outcome("tagged", "Tagged %s at %s. It is followed from here to production." % (plan.name, plan.commit[:7]), tag=plan.name)
-    if not answer.unknown:
+    if not answer.unknown and not (400 <= answer.status < 500):
         said = redact(answer.problem, secrets)
         store.set_release_state(made.id, follow.REFUSED, said, request.now)
-        return Outcome("refused", "The git host refused to create %s, so nothing was made: %s" % (plan.name, said))
-    # 7. The answer may be lost. Read the tag by name, with the read-only token, and never send the creation again.
+        return Outcome("refused", "The git host was not asked, or refused, so nothing was made: %s" % said)
+    # 7. A refusal by the host, or an answer that was lost: read the tag by name, with the read-only token, and never send the creation again.
     found = host.tag(release.repo, plan.name)
     if found.ok and found.value.tag is not None and found.value.tag.commit == plan.commit:
-        store.set_release_state(made.id, follow.TAGGED, "The tag was made; the answer to the request was lost.", request.now, None, request.now)
+        store.set_release_state(made.id, follow.TAGGED, "The tag is there at the approved commit; the git host's answer was a refusal or was lost.",
+                                request.now, None, request.now)
         _follow(request)
-        return Outcome("tagged", "Tagged %s at %s. The git host's answer was lost, and the tag is there. It is followed from here to production."
+        return Outcome("tagged", "Tagged %s at %s. The git host's answer was lost or refused, and the tag is there. It is followed from here to production."
                        % (plan.name, plan.commit[:7]), tag=plan.name)
     if found.ok and found.value.tag is not None:
         reason = "A tag named %s exists on another commit, not the one approved. Look at the git host." % plan.name
         store.set_release_state(made.id, follow.REFUSED, reason, request.now)
         return Outcome("refused", reason)
+    if not answer.unknown:
+        said = redact(answer.problem, secrets)
+        store.set_release_state(made.id, follow.REFUSED, said, request.now)
+        return Outcome("refused", "The git host refused to create %s, so nothing was made: %s" % (plan.name, said))
     reason = ("It is not known whether %s was created: the git host did not give a usable answer%s. This tab is held, nothing "
-              "will be sent again for this approval, and it settles at the next read." %
-              (plan.name, "" if found.ok else " and the tag could not be read afterwards"))
+              "will be sent again for this approval, and it settles when a read finds the tag or a presser checks it after %d minutes." %
+              (plan.name, "" if found.ok else " and the tag could not be read afterwards", RECHECK_AFTER_S // 60))
     store.set_release_state(made.id, follow.UNCONFIRMED, redact(reason, secrets), request.now)
     _follow(request)
     return Outcome("unconfirmed", reason)
+
+
+def recheck(request, tab: str) -> Outcome:
+    """The way out of a tab held as `unconfirmed`: read the tag by name with the read-only token, and never write. Offered some minutes
+    after the press. At the approved commit it is `tagged`; at another commit `refused`; absent, it is given up and the tab is free."""
+    project, store, services = request.project, request.store, request.app.services
+    release = releases.named(_releases(project), tab)
+    if release is None:
+        return Outcome("refused", UNKNOWN_TAB)
+    lock = release_lock(project.registration.project, release.name)
+    if not lock.acquire(timeout=LOCK_WAIT_S):
+        return Outcome("busy", BUSY)
+    try:
+        row = store.release_in_flight(release.name)
+        if row is None or row.state not in (follow.UNCONFIRMED, follow.SENDING):
+            return Outcome("refused", "Nothing is held on this tab, so there is nothing to check. Nothing was changed.")
+        left = RECHECK_AFTER_S - (request.now - row.approved_at)
+        if left > 0:
+            return Outcome("refused", "It is too soon to give up on %s: it can be checked again in %d minutes. Nothing was changed." % (row.tag_name, int(left // 60) + 1))
+        host = services.githost_for(project, Deadline(READ_BUDGET_S, services.monotonic))
+        found = host.tag(release.repo, row.tag_name)
+        if not found.ok:
+            return Outcome("refused", "The tag could not be read just now, so nothing was changed.")
+        tag = found.value.tag
+        if tag is not None and tag.commit == row.commit:
+            store.set_release_state(row.id, follow.TAGGED, "The tag is there at the approved commit; found by %s." % request.user, request.now, None, request.now)
+            _follow(request)
+            return Outcome("tagged", "%s is there at the approved commit. It is followed from here to production." % row.tag_name, tag=row.tag_name)
+        if tag is not None:
+            reason = "A tag named %s exists on another commit, not the one approved. Look at the git host." % row.tag_name
+            store.set_release_state(row.id, follow.REFUSED, reason, request.now)
+            return Outcome("refused", reason)
+        reason = "Given up by %s: the tag was absent at %s. Nothing was sent by this check." % (request.user, when_words(request.now))
+        store.set_release_state(row.id, follow.REFUSED, reason, request.now)
+        return Outcome("refused", reason)
+    finally:
+        lock.release()
 
 
 def _follow(request) -> None:

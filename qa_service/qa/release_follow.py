@@ -18,6 +18,8 @@ STATES = (APPROVED, SENDING, TAGGED, DEPLOYING, LIVE, FAILED, UNCONFIRMED, REFUS
 # In flight: no other release of the tab may start, and the git host is read for it.
 IN_FLIGHT = (APPROVED, SENDING, TAGGED, DEPLOYING, UNCONFIRMED)
 FOLLOW_MAX_S = 2 * 3600
+# A held release may be checked, or given up, by a presser this long after the press.
+RECHECK_AFTER_S = 10 * 60
 RUNNING = ("created", "waiting_for_resource", "preparing", "pending", "running", "scheduled")
 FAILED_STATUSES = ("failed", "canceled", "cancelled", "skipped")
 

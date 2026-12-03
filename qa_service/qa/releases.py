@@ -18,6 +18,9 @@ RECIPES = (RECIPE_TAG,)
 
 # What can count as unsettled for a tab. A fixed set: a name outside it is refused at registration.
 HARNESS_NOT_PASSED, NO_HARNESS_RESULT, DEV_BEHIND_MAIN = "harness_not_passed", "no_harness_result", "dev_behind_main"
+# Always unsettled for an app that cannot be asked (no dev status address) when what its build posted is older than this.
+DEV_STATUS_OLD = "dev_status_old"
+STALE_POST_S = 24 * 3600
 UNSETTLED = {
     HARNESS_NOT_PASSED: "a harness suite failed or was skipped",
     NO_HARNESS_RESULT: "there is no harness result for the commit",

@@ -47,6 +47,7 @@ RELEASE_ROUTES: Dict[str, Dict[str, Callable[[Request], Response]]] = {
     "/signout": {"POST": signin_page.signout},
     "/": {"GET": release.get},
     "/release/press": {"POST": release.press},
+    "/release/recheck": {"POST": release.recheck},
 }
 
 # The settings page: its one page and a post for each change.

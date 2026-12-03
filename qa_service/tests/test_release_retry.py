@@ -60,8 +60,9 @@ class ReadsThatFailTest(ReleaseCase):
         def watching(app, environment):
             seen.append([r.state for r in self.rows()])
             return original(app, environment)
+        token = self.csrf()
         self.site.status = watching
-        self.press()
+        self.press(csrf_token=token)
         self.assertEqual(seen[0], ["approved"])
         self.assertEqual(self.rows()[0].state, "tagged")
 
@@ -92,7 +93,7 @@ class PostedStatusTest(ReleaseCase):
         self.fake.run_behind()
         text = self.client.get("/", RELEASE).text
         self.assertIn("cannot be asked", text)
-        self.assertIn("Posted 1 hour ago", text)
+        self.assertIn("Posted 60 minutes ago", text)
         self.press()
         self.assertEqual(len(self.git.created), 1)
         self.assertNotIn(("app", "dev"), self.site.calls)
@@ -148,8 +149,8 @@ class AskedTest(ReleaseCase):
 
     def test_an_ask_by_someone_else_does_not_count(self):
         self.press()
-        self.store().record_approval  # alice asked; bob is not a presser, so only another presser could confirm: none here
         self.assertEqual([r.username for r in self.rows()], ["alice"])
+        self.assertIsNone(self.store().find_ask("App", "carol", DEV, "0.1.1", ["no_harness_result"], 0))
 
 
 class HostRefusalReadsTheTagTest(ReleaseCase):
@@ -166,7 +167,7 @@ class HostRefusalReadsTheTagTest(ReleaseCase):
     def test_a_refusal_with_the_tag_on_another_commit_is_refused_loudly(self):
         self.refuse()
         self.git.create_makes_tag = False
-        self.git.tag_by_name[("app", "v0.1.1")] = Answer(value=TagRead(Tag("v0.1.1", OLD)))
+        self.git.before_create = lambda: self.git.tag_table["app"].__setitem__("v0.1.1", Tag("v0.1.1", OLD))
         self.press()
         row = self.rows()[0]
         self.assertEqual(row.state, "refused")
@@ -208,11 +209,12 @@ class RecheckTest(ReleaseCase):
         self.hold()
         self.assertNotIn("give it up", self.client.get("/", RELEASE).text)
         before = self.recheck()
+        self.assertIn("too soon", self.say())
         self.assertEqual(self.rows()[0].state, "unconfirmed")
         self.clock.forward(11 * 60)
         self.assertIn("give it up", self.client.get("/", RELEASE).text)
         self.assertEqual(len(self.git.created), 1)
-        self.assertIn("not yet", self.say().lower() if before.status == 303 else before.text.lower())
+        self.assertEqual(before.status, 303)
 
     def test_a_tag_found_at_the_approved_commit_is_tagged_and_followed(self):
         self.hold()
@@ -237,7 +239,7 @@ class RecheckTest(ReleaseCase):
         self.recheck()
         row = self.rows()[0]
         self.assertEqual(row.state, "refused")
-        self.assertIn("given up by alice: the tag was absent at", row.reason)
+        self.assertIn("Given up by alice: the tag was absent at", row.reason)
         self.assertEqual(len(self.git.created), 1)
         self.assertIsNone(self.store().release_in_flight("App"))
         self.assertIn("Create the release tag", self.client.get("/", RELEASE).text)
@@ -282,14 +284,14 @@ class NonPresserTest(ReleaseCase):
     def test_a_non_presser_sees_state_and_record_but_no_form_and_starts_no_read(self):
         self.press()
         self.sign_in("bob", PW_BOB)
+        self.fake.run_behind()
         self.git.release_calls.clear()
         self.site.calls.clear()
         text = self.client.get("/", RELEASE).text
         self.fake.run_behind()
         self.assertIn("v0.1.1", text)
         self.assertNotIn("Create the release tag", text)
-        self.assertNotIn('name="csrf_token" value="', text.split("Sign out")[0].split("<form")[-1] if False else "")
-        self.assertEqual(self.git.release_calls, [])
+        self.assertEqual((self.git.release_calls, self.site.calls), ([], []))
 
     def test_no_button_and_no_confirmation_form_for_a_non_presser_on_a_free_tab(self):
         self.sign_in("bob", PW_BOB)

@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional
 from . import accepted, release_decision as decision, release_follow as follow, releases, statuses, statuspage
 from .appsite import DEV, PRODUCTION
 from .board import issue_url
+from .hostlink import own_link
 from .release_read import Facts
 from .view import when_words
 from .waiting import how_long, parse_time, snapshot_of
@@ -48,15 +49,15 @@ def _meaning(release: releases.Release, identifier: str, flag_tickets: Optional[
     return SHIPS_OFF if identifier in flag_tickets else SHIPS_LIVE
 
 
-def _row(row: "ReleaseRow", now: float) -> Dict[str, Any]:
-    return {"id": row.id, "who": row.username, "version": row.version, "tag": row.tag_name, "commit": _short(row.commit),
-            "when": when_words(row.approved_at), "state": row.state.replace("_", " "), "reason": row.reason, "url": row.pipeline_url,
+def _row(row: "ReleaseRow", now: float, api_url: str = "") -> Dict[str, Any]:
+    return {"id": row.id, "at": row.approved_at, "recheck": row.state in (follow.UNCONFIRMED, follow.SENDING), "who": row.username, "version": row.version, "tag": row.tag_name, "commit": _short(row.commit),
+            "when": when_words(row.approved_at), "state": row.state.replace("_", " "), "reason": row.reason, "url": own_link(row.pipeline_url, api_url),
             "overrode": row.overridden, "unsettled": row.unsettled}
 
 
 def _tab(registration: "Registration", release: releases.Release, has_token: bool, kept: Optional["KeptList"], rows: Mapping[Any, "StatusRow"],
          snapshot, kept_accepted: Optional["KeptList"], run: Optional[Mapping[str, int]], approvals: List["ReleaseRow"], now: float,
-         said: str) -> Dict[str, Any]:
+         said: str, may_press: bool) -> Dict[str, Any]:
     repo = next(one for one in registration.repos if one.name == release.repo)
     dev, live = statuses.for_repo(repo, DEV, rows), statuses.for_repo(repo, PRODUCTION, rows)
     dev_commit = dev.status.commit if dev.current and dev.status is not None else ""
@@ -84,8 +85,13 @@ def _tab(registration: "Registration", release: releases.Release, has_token: boo
         or "Release %s." % (tag or "of %s" % release.name)
     flying = next((one for one in approvals if one.state in follow.IN_FLIGHT), None)
     finished = next((one for one in approvals if one.state in LIVE_STATES), None)
-    unsettled = decision.unsettled_now(release, run, dev_commit or None, facts.head if read_for_dev and facts else None)
-    if flying is not None:
+    by_post = dev.state == statuses.POSTED and not repo.dev_status_url
+    unsettled = decision.unsettled_now(release, run, dev_commit or None, facts.head if read_for_dev and facts else None,
+                                       now - dev.at if by_post and dev.at is not None else None)
+    api = registration.git_api_url
+    if not may_press:
+        button = "no press"
+    elif flying is not None:
         button = "in flight"
     elif not has_token:
         button = "no token"
@@ -114,14 +120,18 @@ def _tab(registration: "Registration", release: releases.Release, has_token: boo
         "tickets_known": found is not None, "shipped": shipped, "waiting": waiting, "waiting_note": WAITING_NEVER_BLOCKS,
         "unsettled": [{"name": n, "sentence": s} for n, s in unsettled],
         "button": button, "no_token": NO_TOKEN, "no_dev": NO_DEV,
-        "flying": _row(flying, now) if flying else None, "finished": _row(finished, now) if finished else None,
-        "record": [_row(one, now) for one in approvals[:RECORD_ROWS]], "said": said, "confirm": None,
+        "flying": _row(flying, now, api) if flying else None, "finished": _row(finished, now, api) if finished else None,
+        "record": [_row(one, now, api) for one in approvals[:RECORD_ROWS]], "said": said, "confirm": None,
+        "may_press": may_press, "by_post": by_post,
+        "recheck": ("ready" if flying is not None and flying.state in (follow.UNCONFIRMED, follow.SENDING) and may_press
+                    and now - flying.approved_at >= follow.RECHECK_AFTER_S else
+                    "wait" if flying is not None and flying.state in (follow.UNCONFIRMED, follow.SENDING) and may_press else ""),
     }
 
 
 def build(registration: "Registration", release_tokens: Mapping[str, str], kept: Mapping[str, "KeptList"], rows: Mapping[Any, "StatusRow"],
           kept_list: Optional["KeptList"], kept_accepted: Optional["KeptList"], runs: Mapping[str, Optional[Mapping[str, int]]],
-          approvals: Mapping[str, List["ReleaseRow"]], said: Mapping[str, str], now: float) -> Dict[str, Any]:
+          approvals: Mapping[str, List["ReleaseRow"]], said: Mapping[str, str], now: float, may_press: bool = True) -> Dict[str, Any]:
     """`runs` is each app's latest harness run for the commit dev runs ({"failed": n, "skipped": n}) or None; `approvals` each tab's
     approvals, newest first; `said` the sentence a press came back with, by tab key."""
     from .registry import releases_of
@@ -129,7 +139,7 @@ def build(registration: "Registration", release_tokens: Mapping[str, str], kept:
     tabs = []
     for release in releases_of(registration):
         tab = _tab(registration, release, bool(release_tokens.get(release.repo)), kept.get(release.name), rows, snapshot, kept_accepted,
-                   runs.get(release.repo), approvals.get(release.name, []), now, said.get(key_of(release.name), ""))
+                   runs.get(release.repo), approvals.get(release.name, []), now, said.get(key_of(release.name), ""), may_press)
         tabs.append(tab)
     return {"tabs": tabs, "qa_url": "https://%s/" % registration.qa_host,
             "following": any(tab["flying"] for tab in tabs)}

@@ -31,6 +31,7 @@ class Facts:
     confirmed: bool
     comment: str
     approver: str
+    failed_reads: Sequence[str] = ()                  # reads the press made that did not give a value: each refuses, by name
     confirmed_names: Sequence[str] = ()               # the unsettled things he was shown and confirmed: a thing not among them asks again
 
 
@@ -65,7 +66,7 @@ def _refuse(sentence: str, version=None) -> Decision:
 
 
 def unsettled_now(release: Release, run: Optional[Mapping[str, int]], dev_commit: Optional[str],
-                  head: Optional[str]) -> Tuple[Tuple[str, str], ...]:
+                  head: Optional[str], posted_age: Optional[float] = None) -> Tuple[Tuple[str, str], ...]:
     """What is unsettled about this build, drawn from the tab's own set. `run` is the latest harness run for the commit
     ({"failed": n, "skipped": n}) or None when there is none. A head that was not read says nothing about dev being behind."""
     found = []
@@ -75,6 +76,9 @@ def unsettled_now(release: Release, run: Optional[Mapping[str, int]], dev_commit
         found.append((releases.HARNESS_NOT_PASSED, "The harness result for this commit has %d failed and %d skipped." % (run["failed"], run["skipped"])))
     if releases.DEV_BEHIND_MAIN in release.unsettled and head and dev_commit and head != dev_commit:
         found.append((releases.DEV_BEHIND_MAIN, "What dev runs is not main's head."))
+    if posted_age is not None and posted_age > releases.STALE_POST_S:
+        days = int(posted_age // 86400)
+        found.append((releases.DEV_STATUS_OLD, "The dev status was posted %d day%s ago and this app cannot be asked." % (days, "" if days == 1 else "s")))
     return tuple(found)
 
 
@@ -88,8 +92,10 @@ def decide(facts: Facts) -> Decision:
         return _refuse("What dev runs now is not known (dev's present commit is not known), so there is no commit to release")
     if facts.page_commit != facts.dev_commit:
         return _refuse("Dev has moved since this page was drawn. Reload to see what a press would ship now")
-    if facts.on_main is None or facts.tags is None:
-        return _refuse("The git host could not be read just now (the commit's branches or the tags could not be read), so nothing can be checked")
+    failures = list(facts.failed_reads) + (["whether the commit is on main"] if facts.on_main is None else []) + \
+        (["the tags"] if facts.tags is None else [])
+    if failures:
+        return _refuse("The git host could not be read just now (%s), so nothing can be checked" % ", ".join(failures))
     if not facts.on_main:
         return _refuse("The commit dev runs is not on main, so it is not a thing this repo releases")
     version = releases.parse_version(facts.asked_version)
