@@ -311,7 +311,7 @@ class TwinCase(helpers.Workspace):
 
     def calls(self, spec):
         board, git, site, hook = (self.fake.board(spec.name), self.fake.githost(spec.name), self.fake.appsite(spec.name), self.fake.webhook(spec.name))
-        return repr((board.calls, board.writes, git.calls, git.read_calls, git.release_calls, git.created, site.calls, hook.asks))
+        return repr((board.calls, board.writes, git.calls, git.read_calls, git.release_calls, git.pull_calls, git.created, site.calls, hook.asks))
 
     def snapshot(self, spec):
         return {"store": self.dump(spec), "files": self.files(spec), "calls": self.calls(spec), "project": id(self.registry.current(spec.name))}

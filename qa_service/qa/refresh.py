@@ -1,9 +1,9 @@
 """Reads a project's board, its apps and its git host, and keeps what it found.
 
 This is the only place reads go out side by side: the tickets' comments, with the project names and
-the agents, in one wave; the apps' status addresses; the git host's compare reads. One read at a time per
+the agents, in one wave; the apps' status addresses; the git host's compare reads and pull-request lists. One read at a time per
 project. An open page is drawn from what is kept and the read happens behind it; with no list kept, the first
-open reads in the request, under a deadline. The view's read never reaches the git host; the status page's does.
+open reads in the request, under a deadline. No page's request reaches the git host: the status page's compare reads and the view's pull-request lists are read behind it.
 """
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ import json
 from dataclasses import asdict, replace
 from typing import Callable, Collection, ContextManager, Dict, Iterator, Mapping, Optional, Set, Tuple
 
-from . import accepted, planning, presses, pressed, release_follow, release_read, releases, waiting
+from . import accepted, planning, presses, pressed, pulls, redact, release_follow, release_read, releases, waiting
 from .appsite import DEV, PRODUCTION
 from .answer import Answer, Deadline
 from .board import Board, Identity
@@ -39,17 +39,26 @@ LABELS_RECHECK_S = 3600
 # A commit count is kept this long (the specification: ten minutes), and a failed read is not repeated sooner than the retry.
 AHEAD_KEPT_S = 600
 AHEAD_RETRY_S = 60
+# A repo's pull requests, and the branch the board holds for a ticket, are kept as long as a commit count is, and a failure is retried as soon.
+PULLS_KEPT_S = AHEAD_KEPT_S
+PULLS_RETRY_S = AHEAD_RETRY_S
+BRANCH_KEPT_S = AHEAD_KEPT_S
+BRANCH_RETRY_S = AHEAD_RETRY_S
+BRANCH_MAX = 200
 # What a page's read does. The "runs" step reads the board's runs only while a pressed ticket has a section; with none
-# it makes no call. The status page adds the accepted tickets and the git host; the view reaches neither. A first
+# it makes no call. The status page adds the accepted tickets and the git host's commit counts; the view adds the pull requests, behind
+# its page. No page's request reaches the git host. A first
 # open, which a person waits on, reads only the board and the apps in the request: the runs are read behind it.
 FIRST_OPEN_STEPS = ("board", "apps")
 PAGE_STEPS = ("board", "runs", "apps")
+# The view alone adds "pulls": the pull requests of each ticket, read behind its page and never in its request.
+VIEW_STEPS = PAGE_STEPS + ("pulls",)
 STATUS_PAGE_STEPS = PAGE_STEPS + ("accepted", "git")
 # The Release Manager's steps: what the git host says about each tab ("release") and where a release in flight has got to ("follow").
 # Neither is in a step list of the view or the status page, which never reach them.
 RELEASE_PAGE_STEPS = ("board", "apps", "accepted", "release", "follow")
 FOLLOW_STEPS = ("apps", "follow")
-ALL_STEPS = ("board", "runs", "apps", "accepted", "git", "release", "follow")
+ALL_STEPS = ("board", "runs", "apps", "accepted", "git", "pulls", "release", "follow")
 # A release in flight is followed this often, off any page, until it is live, failed or no longer followed.
 FOLLOW_EVERY_S = 30
 
@@ -217,6 +226,26 @@ def _carries(snapshot: Snapshot, ticket_id: str, round_: str) -> Optional[bool]:
     if not all(name in snapshot.labels for name in waiting.LABELS):
         return None
     return any(one.id == ticket_id and (one.round == round_ or (round_ == waiting.FIRST and one.both_labels)) for one in snapshot.tickets)
+
+
+def _branch_of(issue: Mapping, secrets) -> Tuple[str, bool]:
+    """The branch the board holds for a ticket (`currentExecutionWorkspace.branchName`), redacted then cut, and whether that changed
+    it (it is then never compared for equality); ("", False) when it holds none."""
+    workspace = issue.get("currentExecutionWorkspace") if isinstance(issue, Mapping) else None
+    branch = workspace.get("branchName") if isinstance(workspace, Mapping) else None
+    if not isinstance(branch, str):
+        return "", False
+    short = redact.shorten(branch, secrets, BRANCH_MAX)
+    return short, short != branch
+
+
+def _backed_off(tried_at, problem: str, read_at, now: float, retry_s: float) -> bool:
+    """A failed try is not repeated before `retry_s`. Failed means the last try left a sentence, or nothing was ever read; it rests on
+    when it was tried, and a failure is always kept with a sentence (NO_WORDS when the host gave none)."""
+    return tried_at is not None and now - tried_at < retry_s and (bool(problem) or read_at is None)
+
+
+NO_WORDS = "the host gave no usable answer"
 
 
 def _logged(failure: Exception) -> None:
@@ -425,6 +454,69 @@ class Refresher:
                 project.store.keep_ahead(app, live, dev, self._clock(), answer.value.count if answer.ok else None,
                                          answer.ok and answer.value.capped, answer.problem)
 
+    def _keep_pulls(self, project: Project, deadline: Deadline) -> None:
+        """The pull requests of the view's tickets: each registered repo's list (read in pages by the git host side), and the branch the
+        board holds for each ticket (the ticket's own read; the list does not carry it). What is kept is not read again for ten minutes
+        (a failure for one), so opening the view over and over asks nothing. With no usable list of tickets, nothing is asked."""
+        store = project.store
+        kept = store.load_list()
+        snapshot = waiting.snapshot_of(kept.body if kept else None)
+        if snapshot is None or snapshot.refusal or not project.registration.repos:
+            return
+        now, secrets = self._clock(), project.secrets.all_values()
+        held = store.load_pulls()
+        todo = []
+        for repo in project.registration.repos:
+            row = held.get(repo.name)
+            # A list that cannot be read back is not fresh, whatever the clock says: it is read again at this open.
+            if row and row.read_at is not None and now - row.read_at < PULLS_KEPT_S and pulls.from_json(row.body) is not None:
+                continue
+            if row and _backed_off(row.tried_at, row.problem, row.read_at, now, PULLS_RETRY_S):
+                continue
+            todo.append(repo.name)
+        if todo:
+            host = self._services.githost_for(project, deadline)
+            with ThreadPoolExecutor(max_workers=min(AT_ONCE, len(todo))) as pool:
+                answers = list(pool.map(lambda name: _one_ask(lambda: host.pull_requests(name), "reading the pull requests of %s" % name), todo))
+            with self._held(project) as current:
+                if not current:
+                    return
+                for name, answer in zip(todo, answers):
+                    store.keep_pulls(name, self._clock(), pulls.to_json(answer.value) if answer.ok else None,
+                                     "" if answer.ok else answer.problem or NO_WORDS)
+        # A branch is asked for only when some repo has a pull request to match it with.
+        registered = {repo.name for repo in project.registration.repos}
+        lists = [pulls.from_json(row.body) for name, row in store.load_pulls().items() if name in registered]
+        tickets = [one.id for one in snapshot.tickets] + [one.id for one in snapshot.planning]
+        with self._held(project) as current:
+            if current:
+                store.drop_branches_except(tickets)
+        if not any(lists):
+            return
+        branches = store.load_branches()
+        wanted = []
+        for ticket in tickets:
+            row = branches.get(ticket)
+            if row and row.read_at is not None and now - row.read_at < BRANCH_KEPT_S:
+                continue
+            if row and _backed_off(row.tried_at, row.problem, row.read_at, now, BRANCH_RETRY_S):
+                continue
+            wanted.append(ticket)
+        if not wanted:
+            return
+        board = self._services.board_for(project, deadline)
+        with ThreadPoolExecutor(max_workers=min(AT_ONCE, len(wanted))) as pool:
+            reads = list(pool.map(lambda ticket: _one_ask(lambda: board.issue(ticket), "reading a ticket for its branch"), wanted))
+        with self._held(project) as current:
+            if not current:
+                return
+            for ticket, answer in zip(wanted, reads):
+                if answer.ok:
+                    branch, cut = _branch_of(answer.value, secrets)
+                    store.keep_branch(ticket, self._clock(), branch, "", cut)
+                else:
+                    store.keep_branch(ticket, self._clock(), None, answer.problem or NO_WORDS)
+
     def _keep_release(self, project: Project, deadline: Deadline) -> None:
         """What the git host says about each registered tab, side by side, kept per tab. With no release registered, no call."""
         found = releases_of(project.registration)
@@ -533,7 +625,7 @@ class Refresher:
         """The steps asked for, in the order board, apps, accepted, git: each kept as it arrives, one failing alone."""
         deadline = Deadline(budget_s, self._services.monotonic)
         for name, step in (("board", self._keep_board), ("runs", self._keep_runs), ("apps", self._keep_statuses),
-                           ("accepted", self._keep_accepted), ("git", self._keep_aheads),
+                           ("accepted", self._keep_accepted), ("git", self._keep_aheads), ("pulls", self._keep_pulls),
                            ("release", self._keep_release), ("follow", self._keep_follow)):
             if name in steps:
                 try:
@@ -604,7 +696,7 @@ class Refresher:
         latest = self._current(project) if self._current is not None else project
         return self.read_behind(latest, tuple(step for step in ALL_STEPS if step in queued))
 
-    def on_open(self, project: Project, with_git: bool) -> None:
+    def on_open(self, project: Project, with_git: bool, with_pulls: bool = False) -> None:
         """What opening a page does. With no usable list kept, read the board and the apps now; the accepted
         tickets and the git host are never read in the request. Otherwise read everything behind the page."""
         kept = project.store.load_list()
@@ -615,7 +707,7 @@ class Refresher:
             if behind:
                 self.read_behind(project, behind)
         else:
-            self.read_behind(project, STATUS_PAGE_STEPS if with_git else PAGE_STEPS)
+            self.read_behind(project, STATUS_PAGE_STEPS if with_git else VIEW_STEPS if with_pulls else PAGE_STEPS)
 
     def on_open_release(self, project: Project) -> None:
         """What opening the Release Manager does. With no release registered nothing is read at all. Otherwise the board and the

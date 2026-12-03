@@ -5,7 +5,7 @@ import threading
 from typing import Dict, List, Optional, Tuple
 
 from ..answer import Answer
-from ..githost import GitHost, Pipeline, Tag, TagRead
+from ..githost import GitHost, Pipeline, PullRequest, Tag, TagRead
 
 
 class FakeGitHost(GitHost):
@@ -25,6 +25,8 @@ class FakeGitHost(GitHost):
         self.create_makes_tag = True                      # whether an answer that is not a success still left the tag made
         self.created: List[Tuple[str, str, str, str, str]] = []     # repo, name, commit, message, token
         self.release_calls: List[tuple] = []
+        self.pulls: Dict[str, Answer] = {}                # repo -> its pull requests as an Answer; none set: a problem
+        self.pull_calls: List[str] = []                   # the repo of every pull_requests ask, in order
         self.before_create = None                         # a callable a test sets: runs just before the write is answered
         self._lock = threading.Lock()
 
@@ -67,6 +69,14 @@ class FakeGitHost(GitHost):
     def pipelines(self, repo, ref):
         self._note("pipelines", repo, ref)
         return self.pipeline_table.get((repo, ref)) or Answer(value=())
+
+    def pull_requests(self, repo):
+        with self._lock:
+            self.pull_calls.append(repo)
+        return self.pulls.get(repo) or Answer(problem="the fake has no pull requests for %s" % repo)
+
+    def set_pulls(self, repo: str, *pulls: PullRequest) -> None:
+        self.pulls[repo] = Answer(value=tuple(pulls))
 
     def create_tag(self, repo, name, commit, message, token):
         if self.before_create:

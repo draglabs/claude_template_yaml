@@ -522,7 +522,40 @@ and protected release tags that only the service's release token may create. Wha
   answered, or why it did not, is kept in the project's SQLite file. The view's header and its
   flags section read that kept status, the same one the status page reads. An app that is not
   answering shows its commit as "not known" and says why; it never shows a guessed value.
-- **The view reaches no git host.** Only the status page's refresh does (below).
+- **The view's request reaches no git host.** Opening it makes no call to the git host and no call to the board for a ticket's
+  branch; the status page's refresh reads the commit counts (below), and the view's refresh reads the pull requests (next item).
+- **Each ticket links its pull requests, straight to the diff.** A ticket's section (waiting tickets and planning tickets) shows one
+  link per pull request, "Pull request 12, open: the diff" (open, merged or closed), with its title and branch in small type and the
+  age of the list ("Read 5 minutes ago."). It opens the diff in a new tab (`target="_blank"`, `rel="noopener noreferrer"`). With
+  more than one registered repo the link names the repo. A ticket with no pull request shows nothing at all.
+  - *Belonging.* A pull request belongs to a ticket when it is in one of the project's registered `repos` and its source branch
+    equals the branch the board holds for the ticket (`currentExecutionWorkspace.branchName` of the single-ticket read; the
+    list does not carry it) or begins with the ticket's identifier and a hyphen, both exactly as written: case-sensitive, no
+    folding of case (`MOS-66` takes `MOS-66-x`, not `mos-66-x`), and the hyphen keeps `MOS-6` from `MOS-66-x`. A branch name that
+    redaction of the project's secrets or the 200-character cut changed is marked where it is read, and the mark is kept with
+    it; such a branch is never taken as equal to anything (only its beginning can match the identifier). The rule is
+    `pulls.belongs`, with no I/O. Pull requests of a repo that is not registered are never asked for and never shown, the planning
+    repo among them. The same pull request twice in a list is drawn once.
+  - *What is asked of the git host, and how often.* One refresh step, `pulls`, behind the view's open (never in its request, never on
+    the status page's). For each registered repo whose kept list is older than 10 minutes (a failed read: older than a minute): GitLab
+    `GET <git_api_url>/projects/<quoted git_project>/merge_requests?state=all&order_by=updated_at&sort=desc&per_page=100&page=<n>` with
+    the repo's read-only token in `PRIVATE-TOKEN`, newest first, page by page until a short page, **at most 5 pages: the newest 500
+    pull requests**; a ticket whose pull request is older than that shows none. So with the host answering, at most 5 calls per repo per 10 minutes, however
+    often the view is opened and however many tickets it holds; with the host failing, one try per repo per minute (the first page
+    fails, so one call), until it answers. A GitLab `merged` or `closed` is that; `opened` and `locked` are open;
+    a row that is not whole, or has any other state, makes the whole read a failed one. The diff address is the row's `web_url` plus
+    `/diffs`; the host-specific shaping lives in `HttpGitHost`, and only GitLab is supported (`GitHost.pull_requests`).
+  - *And of the board.* Only when some repo has a pull request: one read of the single ticket (`GET issues/<id>`) for each waiting and
+    planning ticket whose kept branch is older than 10 minutes (a failed read: a minute), side by side, at most six at a time, behind
+    the page. Nothing is added to the request or to the board refresh above, whose call counts stand. The kept branch of a ticket
+    that left the lists is dropped.
+  - *Kept in the project's SQLite file* (`repo_pulls`, `ticket_branches`). A read that fails (host silent, refusing, or answering
+    something that is not a list of pull requests) leaves the last list as it was; the page shows it with its age and says
+    nothing of the failure. Never read and the host down: nothing is drawn. A first open with no list of tickets kept reads the pull
+    requests on the open after it.
+  - *Safety.* A title, a branch and an address from the git host is escaped by the one Jinja2 environment. A link is drawn only when
+    its address is https on the origin of the registered `git_api_url` (the same check as a pipeline's link) and has no query or fragment (not even an empty one) and a path ending in `/diffs`, checked again when the page is drawn; anything else draws no link and no row. What the host says is redacted of every secret of the project before it
+    is cut, kept or shown, and the token goes only to the registered git address.
 - **The link back to the site** is the first of the registration's `dev_origins`.
 
 ### Notes and presses
@@ -715,9 +748,10 @@ and protected release tags that only the service's release token may create. Wha
 - **An app that does not answer** shows as not answering, with when it last did and what it said
   then (the last good status, labelled), and what the latest ask came to.
 - **The refresh** (one at a time per project; a page is drawn from what is kept and reads behind
-  it) has five steps, in this order: the board, the board's runs (only while a pressed ticket has a section), every status address
-  side by side, the accepted tickets, the git host. The view's read is the first three. The status page's read is all five, and
-  its last two are never read in the request: a first open reads the board and the status addresses and queues the rest.
+  it) has six steps, in this order: the board, the board's runs (only while a pressed ticket has a section), every status address
+  side by side, the accepted tickets, the git host's commit counts, the pull requests. The view's read is the first three and the last
+  (never the pull requests on a first open). The status page's read is the first five, and
+  its last two of those are never read in the request: a first open reads the board and the status addresses and queues the rest.
   Steps asked for while a read holds the lock are queued and run when it ends. A board that just
   failed is not read again within 10 seconds of an open. An ask that raises is that app's problem
   and leaves every other app's kept status as it was.
@@ -1141,8 +1175,9 @@ They include the file checks on the install files (`tests/test_examples.py`): th
 placeholders only, and the `Dockerfile`, the run script and the Caddy block say what this file says. The script tests need
 Node (`QA_NODE`, or `node` on the path); without it they are skipped with a reason.
 
-To run the service by hand, set the four `QA_*` variables to a directory tree prepared as in Install step 2 (owned by your own
-user), register a project, and run `bin/qa-service serve`.
+To run the service by hand, set the four `QA_*` variables (`QA_LISTEN`, `QA_PROJECTS_DIR`, `QA_SECRETS_DIR`, `QA_DATA_DIR`) to a directory tree prepared as in Install step 2 (owned by your own
+user), register a project, and run `bin/qa-service serve`. The session cookie is always sent `Secure`, whatever the scheme, so a test over plain
+http must send the cookie by hand (a browser will not keep it).
 
 ### Dependencies
 
@@ -1192,6 +1227,7 @@ qa_service/
     pressed.py              where a pressed ticket is (queued, running, not known, nobody on it) and which pressed sections stand
     redact.py               what a host said, with every secret of the project taken out
     accepted.py             the accepted tickets waiting for a release, per board project
+    pulls.py                which pull requests belong to a ticket, and what its section draws of them
     statuses.py             what is running in one environment of one app: asked, posted, not answering
     statuspage.py           the status page, assembled from the above
     settings_rules.py       what a settings change would make of the two files; the table of secret kinds; the last-presser rule

@@ -62,6 +62,21 @@ create table if not exists git_ahead (
     problem   text not null default '',
     tried_at  real
 );
+create table if not exists repo_pulls (
+    repo      text primary key,
+    body      text,               -- the last good list as JSON (pulls.to_json); null while none has been read
+    read_at   real,
+    problem   text not null default '',   -- why the latest try failed; empty after a good read
+    tried_at  real
+);
+create table if not exists ticket_branches (
+    ticket    text primary key,   -- the board's id of the ticket
+    branch    text,               -- the branch the board holds for it ('' when it holds none); null while never read
+    branch_cut integer not null default 0,   -- 1: redaction or the cut changed it, so it is never compared for equality
+    read_at   real,
+    problem   text not null default '',
+    tried_at  real
+);
 create table if not exists settings_changes (
     id        integer primary key autoincrement,
     at        real not null,
@@ -225,6 +240,21 @@ class AheadRow(NamedTuple):
     tried_at: Optional[float]
 
 
+class PullsRow(NamedTuple):
+    body: Optional[str]
+    read_at: Optional[float]
+    problem: str
+    tried_at: Optional[float]
+
+
+class BranchRow(NamedTuple):
+    branch: Optional[str]
+    branch_cut: bool
+    read_at: Optional[float]
+    problem: str
+    tried_at: Optional[float]
+
+
 class ChangeRow(NamedTuple):
     at: float
     username: str
@@ -351,6 +381,8 @@ class Store:
                 conn.execute("alter table drafts add column verified integer not null default 1")
             if "given_up_at" not in {one[1] for one in conn.execute("pragma table_info(release_approvals)")}:
                 conn.execute("alter table release_approvals add column given_up_at real")
+            if "branch_cut" not in {one[1] for one in conn.execute("pragma table_info(ticket_branches)")}:
+                conn.execute("alter table ticket_branches add column branch_cut integer not null default 0")
             have = {one[1] for one in conn.execute("pragma table_info(presses)")}
             for name in PRESS_HEAD_COLUMNS:
                 if name not in have:
@@ -406,6 +438,7 @@ class Store:
         with closing(self._connect()) as conn:
             conn.execute("delete from app_status where app = ?", (app,))
             conn.execute("delete from git_ahead where app = ?", (app,))
+            conn.execute("delete from repo_pulls where repo = ?", (app,))
             conn.execute("begin immediate")
             self._drop_runs(conn, "app = ?", (app,))
             conn.execute("delete from harness_asks where app = ?", (app,))
@@ -638,6 +671,55 @@ class Store:
         with closing(self._connect()) as conn:
             rows = conn.execute("select app, live, dev, count, capped, read_at, problem, tried_at from git_ahead").fetchall()
         return {app: AheadRow(live, dev, count, bool(capped), read_at, problem, tried) for app, live, dev, count, capped, read_at, problem, tried in rows}
+
+    def keep_pulls(self, repo: str, now: float, body: Optional[str], problem: str) -> None:
+        """A read of a repo's pull requests. A good one replaces the list; a failure leaves the last good list as it was."""
+        with closing(self._connect()) as conn:
+            conn.execute("begin immediate")
+            conn.execute("insert or ignore into repo_pulls (repo) values (?)", (repo,))
+            if body is not None:
+                conn.execute("update repo_pulls set body = ?, read_at = ?, problem = '', tried_at = ? where repo = ?", (body, now, now, repo))
+            else:
+                conn.execute("update repo_pulls set problem = ?, tried_at = ? where repo = ?", (problem, now, repo))
+            conn.execute("commit")
+
+    def load_pulls(self) -> Dict[str, PullsRow]:
+        with closing(self._connect()) as conn:
+            rows = conn.execute("select repo, body, read_at, problem, tried_at from repo_pulls").fetchall()
+        return {repo: PullsRow(body, read_at, problem, tried) for repo, body, read_at, problem, tried in rows}
+
+    def forget_pulls(self, repos: Sequence[str]) -> None:
+        """Drops the kept pull requests of these repos: what was read from one git project is not another's."""
+        with closing(self._connect()) as conn:
+            for repo in repos:
+                conn.execute("delete from repo_pulls where repo = ?", (repo,))
+
+    def keep_branch(self, ticket: str, now: float, branch: Optional[str], problem: str, cut: bool = False) -> None:
+        """A read of the branch the board holds for a ticket (None: it did not answer; the last one stays)."""
+        with closing(self._connect()) as conn:
+            conn.execute("begin immediate")
+            conn.execute("insert or ignore into ticket_branches (ticket) values (?)", (ticket,))
+            if branch is not None:
+                conn.execute("update ticket_branches set branch = ?, branch_cut = ?, read_at = ?, problem = '', tried_at = ? where ticket = ?",
+                             (branch, int(cut), now, now, ticket))
+            else:
+                conn.execute("update ticket_branches set problem = ?, tried_at = ? where ticket = ?", (problem, now, ticket))
+            conn.execute("commit")
+
+    def load_branches(self) -> Dict[str, BranchRow]:
+        with closing(self._connect()) as conn:
+            rows = conn.execute("select ticket, branch, branch_cut, read_at, problem, tried_at from ticket_branches").fetchall()
+        return {ticket: BranchRow(branch, bool(cut), read_at, problem, tried) for ticket, branch, cut, read_at, problem, tried in rows}
+
+    def drop_branches_except(self, tickets: Sequence[str]) -> None:
+        """Forgets the branch of every ticket that is not one of these: a ticket that left the lists keeps nothing."""
+        with closing(self._connect()) as conn:
+            conn.execute("begin immediate")
+            keep = set(tickets)
+            for (ticket,) in conn.execute("select ticket from ticket_branches").fetchall():
+                if ticket not in keep:
+                    conn.execute("delete from ticket_branches where ticket = ?", (ticket,))
+            conn.execute("commit")
 
     # --- drafts: each belongs to the signed-in user who wrote it ---
 

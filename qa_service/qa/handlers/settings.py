@@ -118,6 +118,11 @@ def _finish_up(request: Request, store, change: rules.Change) -> list:
         except (sqlite3.Error, OSError) as error:
             log.error("settings: kept state was not dropped: %s", type(error).__name__)
             unfinished.append("dropping what was kept for the app %s" % app)
+    try:
+        store.forget_pulls(change.forgets_pulls)
+    except (sqlite3.Error, OSError) as error:
+        log.error("settings: kept pull requests were not dropped: %s", type(error).__name__)
+        unfinished.append("dropping the pull requests kept for a changed git project")
     return unfinished
 
 
