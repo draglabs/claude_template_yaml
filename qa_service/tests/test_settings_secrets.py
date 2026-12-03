@@ -57,7 +57,7 @@ class NoSecretTest(SettingsCase):
         self.git.reads["site"] = Answer(value=True)
         submitted = {"board": GOOD + "-board", "repo": GOOD + "-repo", "app": GOOD + "-app", "hook": GOOD + "-hook",
                      "refused": GOOD + "-refused", "newapp": GOOD + "-newapp"}
-        passwords = ["a password for dana!", "a different password for bob", "refused password " + "x" * 3]
+        passwords = ["a password for dana!", "a different password for bob", "tiny-pw"]
         responses = []
         with mock.patch.object(pages, "render", capture):
             self.sign_in()
@@ -70,7 +70,7 @@ class NoSecretTest(SettingsCase):
                     ("app", self.good_app(git_token=submitted["newapp"])),
                     ("user", {"username": "dana", "password": passwords[0], "presser": "1"}),
                     ("password", {"username": "bob", "password": passwords[1]}),
-                    ("user", {"username": "erin", "password": passwords[2][:5]}),
+                    ("user", {"username": "erin", "password": passwords[2]}),
                     ("secret", {"kind": "app_token", "value": "bad value " + submitted["refused"]}),
                     ("links", {"label_0": "X", "url_0": "https://evil.example.test/" + submitted["refused"]})):
                 responses.append(self.act(*form_action))
@@ -90,8 +90,10 @@ class NoSecretTest(SettingsCase):
         self.assertIn(submitted["board"], stored)
         self.assertEqual(sec["harness_token"], new_token)
         sqlite_dump = b""
-        with open(self.store().path, "rb") as handle:
-            sqlite_dump = handle.read()
+        for path in (self.store().path, self.store().path + "-wal"):
+            if os.path.exists(path):
+                with open(path, "rb") as handle:
+                    sqlite_dump += handle.read()
         record_text = " ".join(row.what for row in self.store().load_changes(100))
         for value in stored:
             for index, response in enumerate(responses):
@@ -101,7 +103,7 @@ class NoSecretTest(SettingsCase):
                     self.assertNotIn(value, text, "context of " + name)
             self.assertNotIn(value, logs.getvalue())
             self.assertNotIn(value, record_text)
-            self.assertNotIn(value.encode(), sqlite_dump.replace(b"scrypt$", b"") if value.startswith("scrypt$") else sqlite_dump)
+            self.assertNotIn(value.encode(), sqlite_dump)
         # The one exception: the new project token is in the response to the press that made it and nowhere else.
         self.assertIn(new_token, token_response.text)
         for response in responses:
@@ -162,7 +164,7 @@ class TwoAtOnceTest(SettingsCase):
         threads = [threading.Thread(target=first), threading.Thread(target=other)]
         # A change with no try would not wait at the gate: make the second one meet the first inside its own commit.
         real_commit = self.registry.commit
-        inside = threading.Barrier(2, timeout=2)
+        inside = threading.Barrier(2, timeout=1)
 
         def slow_commit(*args, **kw):
             try:
