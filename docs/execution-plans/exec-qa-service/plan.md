@@ -44,9 +44,19 @@
 | W-E1 | [Install files and the README](w-e1.md) | S | — | done | w-e1/install | W-A2 |
 | W-E2 | [CI for `qa_service/`](w-e2.md) | XS | — | pending (on hold: the user, 2026-12-03) | — | W-A2 |
 | W-F1 | [The Release Manager](w-f1.md) | L | ⚠️ | done | w-f1/release-manager | W-B4, W-B5 |
-| W-G1 | [A second project with no code of its own](w-g1.md) | S | — | pending | — | W-B2, W-F1 |
+| W-G1 | [A second project with no code of its own](w-g1.md) | S | — | done | w-g1/second-project | W-B2, W-F1 |
 
 ## Notes
+
+### W-G1 — 2026-12-03
+Claimed by Orchestrator. Also took the concerns carried from W-E1 and W-F1 and the "not known" rule for a pressed ticket, so it touched `qa_service/qa/` as well as the tests. Reviewer: ship-with-concerns after one retry (a host's text was cut before it was redacted, leaving a piece of a secret). The Reviewer planted five cross-project faults in scratch copies; the two-project suite caught all five. No QA pass (tier S, no marker), though release code changed: it was reviewed twice by probe at the W-F1 bar. Open after the last item, none blocking:
+1. The README does not say that a secret shorter than 8 characters is not used for redaction (`redact.MIN_SECRET`).
+2. The board's successful answer to a press is stored cut and not redacted (`qa/handlers/presses.py`); no page draws it.
+3. A host that breaks an echoed secret across lines leaves fragments redaction cannot know.
+4. "Fewer than 200 runs back means the whole history" is unconfirmed on a real board.
+5. Creating a tag has never been made against a real git host by this service.
+6. The no-project-knowledge search checks the README only for fixture names, because its history sections name the project the view was carried over from: the Template Developer's decision.
+7. The W-item's `touches` named only `qa_service/tests/`; the scope was widened by message.
 
 ### W-F1 — 2026-12-03
 Claimed by Orchestrator. Reviewer: ship-with-concerns after one retry (a failed read of `main`'s head let a press through unasked; a held tab had no way out). QA: pass, 16 of 16, driving the release pages against a GitLab-shaped fake behind the real git client. **Creating a tag (`POST repository/tags`) has never been made against a real git host by this service: the first release from dev is its first proof.** Rules fixed here, for the Template Developer to adopt or change: "the next version" is exactly the next patch, minor or major after the highest tag of the tab's form; an app with no dev status address is released from its posted status, and a post older than 24 hours asks for confirmation; "must release before" is not built. Concerns carried to W-G1:

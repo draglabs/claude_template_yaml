@@ -10,7 +10,8 @@ from ..times import parse_time
 
 
 class FakeBoard(Board):
-    def __init__(self, company: str = "acme"):
+    def __init__(self, company: str = "acme", prefix: str = "ACM"):
+        self.prefix = prefix                                          # the ticket prefix of the identifiers a created ticket gets
         self.identity = Answer(value=Identity((company,), False))
         self.label_ids: Dict[str, str] = {"fdr_qa_1": "label-1", "fdr_qa_2": "label-2", "lead_review": "label-3"}
         self.project_names: Dict[str, str] = {}
@@ -100,7 +101,7 @@ class FakeBoard(Board):
             number = len(self.writes)
         if call in self.answer_lost:
             return Answer(problem="the call could not be done: " + lost, unknown=True)
-        return Answer(value={"id": "new-%d" % number, "identifier": "ACM-%d" % (900 + number)})
+        return Answer(value={"id": "new-%d" % number, "identifier": "%s-%d" % (self.prefix, 900 + number)})
 
     def add_comment(self, issue_id, body):
         return self._write("add_comment", ticket=issue_id, body=body)

@@ -152,7 +152,7 @@ def place_of(press: "PressRow", viewer: Viewer, agents: Mapping[str, str]) -> Di
     failed = READ_FAILED % kept.problem if kept and kept.problem and (kept.tried_at or 0) >= press.pressed_at else ""
     if read is None or kept.read_at is None or kept.read_at < press.pressed_at:
         return {"state": "pending", "sentence": failed or BEING_READ, "age": "", "pending": not failed, "problem": ""}
-    place = pressed_rules.where_is(read.runs, press.ticket, press.pressed_at, agents, viewer.now)
+    place = pressed_rules.where_is(read.runs, press.ticket, press.pressed_at, agents, viewer.now, read.window)
     return {"state": place.state, "sentence": place.sentence, "age": "as of %s ago" % how_long(viewer.now - kept.read_at),
             "pending": False, "problem": failed if kept.problem and (kept.tried_at or 0) > kept.read_at else ""}
 

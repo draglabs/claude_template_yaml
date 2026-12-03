@@ -1,7 +1,7 @@
 """The Release Manager: its page, and the press of a release button. Served on the project's release host only."""
 from typing import Dict, Optional
 
-from .. import pages, release_flow, release_page
+from .. import pages, release_flow, release_page, releases
 from ..appsite import DEV
 from ..registry import releases_of
 from ..web import Request, Response
@@ -31,7 +31,7 @@ def _page(request: Request, said: Dict[str, str], confirm: Optional[dict] = None
     if confirm:
         for tab in page["tabs"]:
             if tab["name"] == confirm["tab"]:
-                tab["confirm"] = confirm
+                tab["confirm"] = dict(confirm, comment=release_page.follow_version(confirm["comment"], tab["tag"], confirm["tag"]))
     return Response.html(pages.render_for(request, "release.html", project=registration.project, user=request.user, host=request.host,
                                           csrf=request.session.csrf, page=page, confirming=bool(confirm)), status)
 
@@ -45,6 +45,17 @@ def get(request: Request) -> Response:
         request.app.refresher.on_open_release(request.project)      # what a non-presser sees is what is kept, and their open reads nothing
     said = request.store.take_results(request.session_token, request.now)
     return _page(request, said)
+
+
+def _answered(request: Request, tab: str, outcome) -> Response:
+    """The sentence a post came back with, kept for the tab it names and drawn there. A tab that is not there has no place on the page,
+    so its sentence goes to the top and nothing is kept under a key made of what was typed."""
+    if releases.named(releases_of(request.project.registration), tab) is None:
+        request.store.put_result(request.session_token, release_page.TOP_KEY, outcome.sentence, request.now)
+        return Response.redirect("/")
+    key = release_page.key_of(tab)
+    request.store.put_result(request.session_token, key, outcome.sentence, request.now)
+    return Response.redirect("/#" + key)
 
 
 def press(request: Request) -> Response:
@@ -61,9 +72,7 @@ def press(request: Request) -> Response:
                                    "comment": form.get("comment", ""), "commit": form.get("commit", "").strip(),
                                    "tag": outcome.tag or form.get("version", "").strip(),
                                    "names": ",".join(name for name, _ in outcome.unsettled)})
-    key = release_page.key_of(tab)
-    request.store.put_result(request.session_token, key, outcome.sentence, request.now)
-    return Response.redirect("/#" + key)
+    return _answered(request, tab, outcome)
 
 
 def recheck(request: Request) -> Response:
@@ -75,6 +84,4 @@ def recheck(request: Request) -> Response:
         return refused
     tab = request.form.get("tab", "").strip()
     outcome = release_flow.recheck(request, tab)
-    key = release_page.key_of(tab)
-    request.store.put_result(request.session_token, key, outcome.sentence, request.now)
-    return Response.redirect("/#" + key)
+    return _answered(request, tab, outcome)

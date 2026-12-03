@@ -31,6 +31,18 @@ UNPROTECTED = ("The tags of this form are not protected on the git host: the git
                "This changes nothing here; it is the project's to set up.")
 PROTECTED = "The git host protects this tab's release tags."
 LIVE_STATES = (follow.LIVE, follow.FAILED, follow.NOT_KNOWN)
+# The key a sentence is kept under when it belongs to no tab (a press naming a tab that is not there): drawn at the top of the page.
+TOP_KEY = "release-top"
+# The comment a tab arrives with when no ticket gives it lines.
+DEFAULT_COMMENT = "Release %s."
+
+
+def follow_version(comment: str, offered_tag: str, asked_tag: str) -> str:
+    """The comment on the confirmation page: the default comment names the tag the page offered, so when the version he asked for is
+    another it names that one, unless he edited the comment. Done where the page is drawn again; the default is not rebuilt by script."""
+    if offered_tag and asked_tag and comment.strip() == DEFAULT_COMMENT % offered_tag:
+        return DEFAULT_COMMENT % asked_tag
+    return comment
 
 
 def key_of(name: str) -> str:
@@ -82,13 +94,17 @@ def _tab(registration: "Registration", release: releases.Release, has_token: boo
                             "url": issue_url(board.base_url, board.ticket_prefix, ticket.identifier)})
     comment = "\n".join(["- %s: %s" % (one["identifier"], one["title"]) for one in shipped] +
                         ["- %s: %s (%s)" % (one["identifier"], one["title"], SHIPS_OFF) for one in waiting if one["meaning"] == SHIPS_OFF]) \
-        or "Release %s." % (tag or "of %s" % release.name)
+        or DEFAULT_COMMENT % (tag or "of %s" % release.name)
     flying = next((one for one in approvals if one.state in follow.IN_FLIGHT), None)
     finished = next((one for one in approvals if one.state in LIVE_STATES), None)
     by_post = dev.state == statuses.POSTED and not repo.dev_status_url
     unsettled = decision.unsettled_now(release, run, dev_commit or None, facts.head if read_for_dev and facts else None,
                                        now - dev.at if by_post and dev.at is not None else None)
     api = registration.git_api_url
+    released = None
+    if finished is not None and flying is None and finished.state in (follow.FAILED, follow.NOT_KNOWN, follow.LIVE) and dev_commit and finished.commit == dev_commit:
+        # The same commit cannot be released twice, so a button here could only be refused: it says what to do instead.
+        released = {"tag": finished.tag_name, "state": finished.state.replace("_", " ")}
     if not may_press:
         button = "no press"
     elif flying is not None:
@@ -97,6 +113,8 @@ def _tab(registration: "Registration", release: releases.Release, has_token: boo
         button = "no token"
     elif not dev_commit:
         button = "no dev"
+    elif released:
+        button = "released"
     else:
         button = "ready"
     problems = list(facts.problems) if facts else []
@@ -119,7 +137,7 @@ def _tab(registration: "Registration", release: releases.Release, has_token: boo
         "version": version, "tag": tag, "comment": comment,
         "tickets_known": found is not None, "shipped": shipped, "waiting": waiting, "waiting_note": WAITING_NEVER_BLOCKS,
         "unsettled": [{"name": n, "sentence": s} for n, s in unsettled],
-        "button": button, "no_token": NO_TOKEN, "no_dev": NO_DEV,
+        "button": button, "released": released, "no_token": NO_TOKEN, "no_dev": NO_DEV,
         "flying": _row(flying, now, api) if flying else None, "finished": _row(finished, now, api) if finished else None,
         "record": [_row(one, now, api) for one in approvals[:RECORD_ROWS]], "said": said, "confirm": None,
         "may_press": may_press, "by_post": by_post,
@@ -141,5 +159,5 @@ def build(registration: "Registration", release_tokens: Mapping[str, str], kept:
         tab = _tab(registration, release, bool(release_tokens.get(release.repo)), kept.get(release.name), rows, snapshot, kept_accepted,
                    runs.get(release.repo), approvals.get(release.name, []), now, said.get(key_of(release.name), ""), may_press)
         tabs.append(tab)
-    return {"tabs": tabs, "qa_url": "https://%s/" % registration.qa_host,
+    return {"tabs": tabs, "top": said.get(TOP_KEY, ""), "qa_url": "https://%s/" % registration.qa_host,
             "following": any(tab["flying"] for tab in tabs)}

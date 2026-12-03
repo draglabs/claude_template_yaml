@@ -6,7 +6,7 @@ own present word with that commit; `failed` is the tag's pipeline failing or bei
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional
+from typing import Any, Iterable, Optional, Sequence
 
 from . import statuses
 from .answer import Answer
@@ -20,6 +20,16 @@ IN_FLIGHT = (APPROVED, SENDING, TAGGED, DEPLOYING, UNCONFIRMED)
 FOLLOW_MAX_S = 2 * 3600
 # A held release may be checked, or given up, by a presser this long after the press.
 RECHECK_AFTER_S = 10 * 60
+# What a release given up by a presser's check begins with in its reason. The mark that the row was given up is its own column
+# (`given_up_at`); this is only words.
+GIVEN_UP = "Given up by "
+REVIVED = "The tag appeared on the git host at the approved commit after this release was given up, so it is followed from here."
+
+
+def held_ends() -> str:
+    """The two ways a held (`unconfirmed`) release ends, said from the start."""
+    return ("It ends one of two ways: the tag shows on the git host, or a presser checks this release again after %d minutes and gives it up."
+            % (RECHECK_AFTER_S // 60))
 RUNNING = ("created", "waiting_for_resource", "preparing", "pending", "running", "scheduled")
 FAILED_STATUSES = ("failed", "canceled", "cancelled", "skipped")
 
@@ -40,6 +50,21 @@ class Move:
     url: str = ""
 
 
+def revived(given_up: Sequence[Any], flying: Optional[Any], latest_tagged_id: int, tags: Iterable[Any]) -> Optional[Any]:
+    """The approval a tag that has shown since moves back to `tagged`, or None. `given_up` are the tab's releases a presser's check
+    marked as given up, newest first; `flying` the tab's release in flight, if any; `latest_tagged_id` the id of the tab's newest
+    approval that reached `tagged` or beyond (0 for none); `tags` the repo's tags (name, commit). Revived only: a marked row, with a
+    tag name, whose tag is at the commit it approved, while nothing of the tab is in flight and no later approval of the tab was
+    tagged. A row made before the mark existed has none and is never revived."""
+    if flying is not None:
+        return None
+    at = {tag.name: tag.commit for tag in tags}
+    for row in given_up:
+        if row.given_up_at is not None and row.tag_name and at.get(row.tag_name) == row.commit and latest_tagged_id < row.id:
+            return row
+    return None
+
+
 def _newest(approval: Approval, pipelines: Answer) -> Optional[Pipeline]:
     mine = [one for one in pipelines.value if one.sha == approval.commit] if pipelines.ok else []
     return max(mine, key=lambda one: one.id) if mine else None
@@ -53,11 +78,11 @@ def next_move(approval: Approval, tag: Optional[Answer[TagRead]], pipelines: Ans
         return Move(REFUSED, "The press was interrupted before anything was sent, so no tag was made.")
     if state in (SENDING, UNCONFIRMED):
         if tag is None or not tag.ok:
-            return Move(UNCONFIRMED, "It is not known whether the tag was made, and the tag could not be read just now.")
+            return Move(UNCONFIRMED, "It is not known whether the tag was made, and the tag could not be read just now. " + held_ends())
         found = tag.value.tag
         if found is None:
             return Move(UNCONFIRMED, "It is not known whether the tag was made: the git host has no tag of that name now. "
-                                     "This tab stays held until the tag shows.")
+                                     "This tab stays held. " + held_ends())
         if found.commit == approval.commit:
             return Move(TAGGED, "The tag was made; the answer to the request was lost.")
         return Move(REFUSED, "A tag named %s exists on another commit, not the one approved. Nothing was made by this press; look at the git host." % approval.tag_name)

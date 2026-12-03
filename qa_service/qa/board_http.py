@@ -6,12 +6,12 @@ exception is reported by its class and never its text.
 from __future__ import annotations
 
 import json
-import re
 from dataclasses import replace
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 from urllib.parse import quote
 
 from .answer import Answer, Deadline
+from . import redact
 from .board import NEW_ISSUE_STATUS, SETTABLE_STATUSES, Board, Identity, api_base
 from .transport import MAX_BODY_BYTES, Transport, TransportError, over_cap
 
@@ -30,11 +30,8 @@ GATEWAY_ERRORS = (502, 503, 504, 520, 521, 522, 523, 524)
 BOARD_WORDS_MAX = 200
 
 
-_BEARER = re.compile(r"Bearer\s+\S+", re.IGNORECASE)
-
-
-def _board_words(text: str) -> str:
-    """What a refused write's answer says for itself (`error` or `message`), cut short; "" when it says nothing usable."""
+def _board_words(text: str, secrets: Sequence[str]) -> str:
+    """What a refused write's answer says for itself (`error` or `message`), redacted and then cut short; "" when it says nothing usable."""
     try:
         decoded = json.loads(text)
     except (ValueError, RecursionError):
@@ -42,13 +39,15 @@ def _board_words(text: str) -> str:
     for key in ("error", "message"):
         found = decoded.get(key) if isinstance(decoded, dict) else None
         if isinstance(found, str) and found.strip():
-            one = " ".join(found.split())
-            return one if len(one) <= BOARD_WORDS_MAX else one[:BOARD_WORDS_MAX] + "..."
+            return redact.shorten(found, secrets, BOARD_WORDS_MAX)
     return ""
 
 
 class HttpBoard(Board):
-    def __init__(self, base_url: str, company: str, key: str, transport: Transport, deadline: Deadline, timeout_s: float):
+    def __init__(self, base_url: str, company: str, key: str, transport: Transport, deadline: Deadline, timeout_s: float,
+                 secrets: Sequence[str]):
+        """`secrets` is every secret of the project: none of them is left in a sentence this side makes."""
+        self._secrets = tuple(secrets)
         self._base = api_base(base_url)
         self._company = quote(company, safe="")
         self._key, self._transport, self._deadline, self._timeout_s = key, transport, deadline, timeout_s
@@ -57,8 +56,8 @@ class HttpBoard(Board):
         return self._call("GET", path, what, expect)
 
     def _redact(self, words: str) -> str:
-        """The board's own words with the key, and any bearer token it repeats, taken out."""
-        return _BEARER.sub("Bearer [removed]", words.replace(self._key, "[key removed]") if self._key else words)
+        """The board's own words with every secret of the project, and any bearer token it repeats, taken out."""
+        return redact.redact(words.replace(self._key, "[key removed]") if self._key else words, self._secrets)
 
     def _call(self, method: str, path: str, what: str, expect: type, body: Optional[Mapping[str, Any]] = None) -> Answer[Any]:
         answer = self._call_raw(method, path, what, expect, body)
@@ -88,7 +87,7 @@ class HttpBoard(Board):
         if reply.status == 404:
             return Answer(problem=_problem(what, "the board has no such thing (HTTP 404)"), status=404)
         if reply.status >= 300:
-            words = _board_words(reply.text) if write else ""
+            words = _board_words(reply.text, self._secrets + (self._key,)) if write else ""
             return Answer(problem=_problem(what, "the board answered HTTP %d%s" % (reply.status, ": " + words if words else "")),
                           status=reply.status, unknown=write and reply.status in GATEWAY_ERRORS)
         # From here the board said 2xx: a write it answered badly was done, as far as anyone can tell, so it is "not known".

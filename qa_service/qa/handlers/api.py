@@ -13,7 +13,7 @@ def _refused(status: int, detail: str) -> Response:
 
 def post_status(request: Request) -> Response:
     """What an app's build says is running, for an app that cannot be asked. The latest per app and environment is kept."""
-    parsed = appsite.parse_status(request.body_text(), None, None, subject="the posted status")
+    parsed = appsite.parse_status(request.body_text(), None, None, subject="the posted status", secrets=request.project.secrets.all_values())
     if not parsed.ok:
         return _refused(400, "The status was refused: %s." % parsed.problem)
     status = parsed.value

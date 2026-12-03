@@ -26,7 +26,7 @@ def reply(body, status=200):
 class HostCase(unittest.TestCase):
     def setUp(self):
         self.transport = FakeTransport()
-        self.host = HttpGitHost(API, REPOS, {"app": READ}, self.transport, Deadline(10, helpers.Clock()), 5)
+        self.host = HttpGitHost(API, REPOS, {"app": READ}, self.transport, Deadline(10, helpers.Clock()), 5, [READ, RELEASE])
 
     def get(self, path, body, status=200):
         self.transport.replies[P + path] = reply(body, status)
@@ -170,6 +170,48 @@ class SeparationTest(HostCase):
                           ("http://git.example.test/p/5", ""), ("https://evil.example.test/p/5", ""), (None, ""), ("https://git.example.test:8443/p", "")):
             self.get(path, [{"id": 5, "sha": SHA, "status": "running", "web_url": url}])
             self.assertEqual(self.host.pipelines("app", "v1.0.0").value[0].url, kept, url)
+
+
+class NothingSendsButCreateTagTest(HostCase):
+    """The behaviour, which an aliased or getattr call cannot get around: whatever the methods are called, every read is a GET and the
+    write is one POST to the tags path."""
+
+    ARGS = {"repo": "app", "base": SHA, "head": "d" * 40, "commit": SHA, "branch": "main", "name": "v1.0.0", "ref": "v1.0.0"}
+
+    def reads(self):
+        found = [name for name, func in inspect.getmembers(githost.GitHost, inspect.isfunction) if not name.startswith("_") and name != "create_tag"]
+        self.assertGreaterEqual(len(found), 7, found)
+        return found
+
+    def call(self, name):
+        method = getattr(self.host, name)
+        wanted = [p for p in inspect.signature(method).parameters]
+        return method(*[self.ARGS[p] for p in wanted])          # a parameter this table lacks is a KeyError: add it here on purpose
+
+    def test_every_read_method_of_the_real_client_sends_only_gets(self):
+        self.transport.replies.clear()
+        for name in self.reads():
+            self.call(name)
+        self.assertGreaterEqual(len(self.transport.calls), len(self.reads()))
+        self.assertEqual(self.transport.writes, [])
+        for url, headers, _ in self.transport.calls:
+            self.assertEqual(headers["PRIVATE-TOKEN"], READ)
+        # and with answers that make each read go on to a second request (tags are paged)
+        self.get("/repository/tags?per_page=100&page=1", [{"name": "v%d.0.0" % n, "commit": {"id": SHA}} for n in range(100)])
+        self.host.tags("app")
+        self.assertEqual(self.transport.writes, [])
+
+    def test_create_tag_sends_exactly_one_post_to_the_tags_path_and_nothing_else(self):
+        self.post({"name": "v1.0.0", "commit": {"id": SHA}})
+        self.assertTrue(self.create().ok)
+        self.assertEqual([(method, url) for method, url, *_ in self.transport.writes], [("POST", P + "/repository/tags")])
+        self.assertEqual(self.transport.calls, [])
+        for canned in (TransportError(True, "timeout"), reply("", 502), reply({"message": "no"}, 403)):
+            self.transport.writes.clear()
+            self.transport.write_replies[("POST", P + "/repository/tags")] = canned
+            self.create()
+            self.assertEqual([(method, url) for method, url, *_ in self.transport.writes], [("POST", P + "/repository/tags")])
+            self.assertEqual(self.transport.calls, [])           # it never reads, and never sends a second time
 
 
 class OneWriteTest(unittest.TestCase):

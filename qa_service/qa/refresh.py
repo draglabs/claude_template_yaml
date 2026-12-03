@@ -336,6 +336,7 @@ class Refresher:
                     store.save_board_runs_problem(began, answer.problem)
             return
         ids = {one.ticket for one in standing}
+        window = pressed.window_of(answer.value)          # of the whole read, before the runs that do not matter are dropped
         found = tuple(pressed.slim(one) for one in answer.value if isinstance(one, Mapping)
                       and (one.get("status") in ("queued", "running")
                            or (isinstance(one.get("issueId"), str) and one.get("issueId") in ids)))
@@ -344,7 +345,7 @@ class Refresher:
                 closed[ticket] = began
         with self._held(project) as current:
             if current:
-                store.save_board_runs(began, pressed.RunsRead(found, tuple(closed.items())).to_json())
+                store.save_board_runs(began, pressed.RunsRead(found, tuple(closed.items()), window).to_json())
 
     def _keep_accepted(self, project: Project, deadline: Deadline) -> None:
         """The accepted tickets, from the kept list's label ids and project names. With no usable list there is
@@ -447,6 +448,27 @@ class Refresher:
                     project.store.keep_release_facts(release.name, self._clock(), answer.value.to_json())
                 else:
                     project.store.keep_release_problem(release.name, self._clock(), answer.problem)
+        for release, answer in zip(found, answers):
+            if answer.ok and answer.value.tags is not None:
+                self._revive(project, release, answer.value.tags)
+
+    def _revive(self, project: Project, release, tags) -> None:
+        """A tag that shows at the commit of a release a presser gave up: that release moves to `tagged` and is followed. Under the tab's
+        lock, taken without waiting (a press or a follow of the tab has it), so it never meets a release started meanwhile."""
+        lock = release_lock(project.registration.project, release.name)
+        if not lock.acquire(blocking=False):
+            return
+        try:
+            store = project.store
+            row = release_follow.revived(store.given_up_releases(release.name), store.release_in_flight(release.name),
+                                         store.latest_tagged_release_id(release.name), tags)
+            if row is not None:
+                now = self._clock()
+                with self._held(project) as current:
+                    if current:
+                        project.store.set_release_state(row.id, release_follow.TAGGED, release_follow.REVIVED, now, None, now)
+        finally:
+            lock.release()
 
     def _keep_follow(self, project: Project, deadline: Deadline) -> None:
         """Where each release in flight has got to. A tab a press holds the lock of is left to that press."""

@@ -10,8 +10,9 @@ import json
 import re
 from dataclasses import dataclass
 from datetime import date
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from . import redact
 from .answer import Answer
 from .waiting import parse_time        # the one reader of board and app timestamps
 
@@ -62,9 +63,8 @@ class AppSite:
         raise NotImplementedError
 
 
-def _shown(value: Any) -> str:
-    text = value if isinstance(value, str) else repr(value)
-    return text if len(text) <= _SHOWN else text[:_SHOWN] + "..."
+def _shown(value: Any, secrets: Sequence[str]) -> str:
+    return redact.shorten(value if isinstance(value, str) else repr(value), secrets, _SHOWN)
 
 
 def _flags(entries: Any, subject: str) -> Answer[Tuple[Flag, ...]]:
@@ -83,11 +83,12 @@ def _flags(entries: Any, subject: str) -> Answer[Tuple[Flag, ...]]:
     return Answer(value=tuple(found))
 
 
-def parse_status(text: str, app: Optional[str], environment: Optional[str], subject: str = "its answer") -> Answer[Status]:
+def parse_status(text: str, app: Optional[str], environment: Optional[str], subject: str = "its answer", *, secrets: Sequence[str]) -> Answer[Status]:
     """The status, checked against the fixed shape. `subject` names what is read in a fault ("its answer", "the post").
 
     `app` and `environment`, when given, are what was asked: an answer that names another is a fault, not a
-    status. A posted status gives neither: the caller checks the names against the registration."""
+    status. A posted status gives neither: the caller checks the names against the registration. `secrets` are every secret of the
+    project: what an answer repeats is redacted before it is cut and quoted."""
     try:
         data = json.loads(text)
     except (ValueError, RecursionError):
@@ -98,9 +99,9 @@ def parse_status(text: str, app: Optional[str], environment: Optional[str], subj
     if not isinstance(named_app, str) or not named_app.strip():
         return Answer(problem="%s did not name the app" % subject)
     if named_env not in ENVIRONMENTS:
-        return Answer(problem="%s did not name an environment (dev or production), it said %s" % (subject, _shown(named_env)))
+        return Answer(problem="%s did not name an environment (dev or production), it said %s" % (subject, _shown(named_env, secrets)))
     if app is not None and named_app != app:
-        return Answer(problem="%s is for another app: it said %s, not %s" % (subject, _shown(named_app), app))
+        return Answer(problem="%s is for another app: it said %s, not %s" % (subject, _shown(named_app, secrets), app))
     if environment is not None and named_env != environment:
         return Answer(problem="%s is for another environment: it said %s, not %s" % (subject, named_env, environment))
     commit = data.get("commit")

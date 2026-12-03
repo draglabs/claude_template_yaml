@@ -105,6 +105,13 @@ class Secrets:
     users: Dict[str, str]
     release_tokens: Dict[str, str] = field(default_factory=dict)    # repo name -> the token that may create its release tag
 
+    def all_values(self) -> Tuple[str, ...]:
+        """Every token and key of the project (not the users' password hashes): what a host's words are redacted of."""
+        found = [self.board_key, self.app_token, self.harness_token]
+        for table in (self.repo_tokens, self.webhook_secrets, self.release_tokens):
+            found += list(table.values())
+        return tuple(one for one in found if one)
+
     def __repr__(self) -> str:
         return "<Secrets: not shown>"
 

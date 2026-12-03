@@ -20,7 +20,7 @@ class BoardHttpTest(unittest.TestCase):
         self.transport = FakeTransport()
         self.clock = helpers.Clock()
         self.deadline = Deadline(10, self.clock)
-        self.board = HttpBoard(BASE + "/api/", "acme", KEY, self.transport, self.deadline, 5)
+        self.board = HttpBoard(BASE + "/api/", "acme", KEY, self.transport, self.deadline, 5, [KEY])
 
     def url(self, path):
         return BASE + "/api/" + path

@@ -35,7 +35,7 @@ def live(**changes):
 
 class ParseStatusTest(unittest.TestCase):
     def parse(self, data, app="app", environment="dev"):
-        return appsite.parse_status(json.dumps(data), app, environment)
+        return appsite.parse_status(json.dumps(data), app, environment, secrets=())
 
     def test_the_fixed_shape_on_dev_and_on_production(self):
         status = self.parse(dev()).value
@@ -84,18 +84,18 @@ class ParseStatusTest(unittest.TestCase):
 
     def test_text_that_is_not_an_object_is_a_fault(self):
         for text in ("{", "[1]", "null", ""):
-            self.assertFalse(appsite.parse_status(text, "app", "dev").ok, text)
+            self.assertFalse(appsite.parse_status(text, "app", "dev", secrets=()).ok, text)
 
     def test_a_posted_status_is_checked_without_naming_what_was_asked(self):
-        self.assertEqual(appsite.parse_status(json.dumps(dev()), None, None).value.app, "app")
-        self.assertFalse(appsite.parse_status(json.dumps(dev(environment="staging")), None, None).ok)
-        self.assertFalse(appsite.parse_status(json.dumps(dev(app="")), None, None).ok)
+        self.assertEqual(appsite.parse_status(json.dumps(dev()), None, None, secrets=()).value.app, "app")
+        self.assertFalse(appsite.parse_status(json.dumps(dev(environment="staging")), None, None, secrets=()).ok)
+        self.assertFalse(appsite.parse_status(json.dumps(dev(app="")), None, None, secrets=()).ok)
 
     def test_a_deeply_nested_answer_is_the_same_fault_as_one_that_is_not_json(self):
         nested = "[" * 100000
-        answer = appsite.parse_status(nested, "app", "dev")
+        answer = appsite.parse_status(nested, "app", "dev", secrets=())
         self.assertFalse(answer.ok)
-        self.assertEqual(answer.problem, appsite.parse_status("{", "app", "dev").problem)
+        self.assertEqual(answer.problem, appsite.parse_status("{", "app", "dev", secrets=()).problem)
         self.assertIsNone(Status.from_json(nested))
 
     def test_fields_beyond_the_fixed_shape_are_ignored(self):
@@ -112,7 +112,7 @@ class HttpAppSiteTest(unittest.TestCase):
     def setUp(self):
         self.transport = FakeTransport()
         self.clock = helpers.Clock()
-        self.site = HttpAppSite(REPOS, TOKEN, self.transport, Deadline(10, self.clock), 5)
+        self.site = HttpAppSite(REPOS, TOKEN, self.transport, Deadline(10, self.clock), 5, [TOKEN])
         self.transport.replies[REPOS[0].dev_status_url] = Reply(200, json.dumps(dev()))
         self.transport.replies[REPOS[0].prod_status_url] = Reply(200, json.dumps(live()))
         self.transport.replies[REPOS[1].dev_status_url] = Reply(200, json.dumps(dev(app="api")))

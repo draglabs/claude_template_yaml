@@ -18,7 +18,7 @@ class ReadsRepoTest(unittest.TestCase):
     def setUp(self):
         self.transport = FakeTransport()
         self.host = HttpGitHost("https://git.example.test/api/v4/", REPOS, {"app": TOKEN, "plugin": "fake-plugin-token-1"},
-                                self.transport, Deadline(10, helpers.Clock()), 5)
+                                self.transport, Deadline(10, helpers.Clock()), 5, [TOKEN, "fake-plugin-token-1"])
 
     def reply(self, body, status=200, url=URL):
         self.transport.replies[url] = Reply(status, json.dumps(body) if not isinstance(body, str) else body)

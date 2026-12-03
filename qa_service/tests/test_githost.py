@@ -21,7 +21,7 @@ class HttpGitHostTest(unittest.TestCase):
     def setUp(self):
         self.transport = FakeTransport()
         self.clock = helpers.Clock()
-        self.host = HttpGitHost(API, REPOS, {"app": TOKEN, "plugin": "other-token-1"}, self.transport, Deadline(10, self.clock), 5)
+        self.host = HttpGitHost(API, REPOS, {"app": TOKEN, "plugin": "other-token-1"}, self.transport, Deadline(10, self.clock), 5, [TOKEN, "other-token-1"])
 
     def reply(self, body, status=200):
         self.transport.replies[URL] = Reply(status, json.dumps(body) if not isinstance(body, str) else body)

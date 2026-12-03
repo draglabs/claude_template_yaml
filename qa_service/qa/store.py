@@ -170,7 +170,8 @@ create table if not exists release_approvals (
     reason    text not null default '',
     pipeline_url text not null default '',
     tagged_at real,
-    updated_at real not null
+    updated_at real not null,
+    given_up_at real                         -- when a presser's check gave this release up; null for every other row, and for rows made before this column
 );
 -- At most one approval of a tab is in flight; a finished or refused one is history and is never deleted.
 create unique index if not exists release_in_flight on release_approvals (tab)
@@ -276,6 +277,7 @@ class ReleaseRow(NamedTuple):
     pipeline_url: str
     tagged_at: Optional[float]
     updated_at: float
+    given_up_at: Optional[float] = None      # set only by a presser's check that gave the release up
 
 
 class Recorded(NamedTuple):
@@ -284,8 +286,9 @@ class Recorded(NamedTuple):
 
 
 RELEASE_COLUMNS = ("id, tab, username, approved_at, commit_sha, version, tag_name, comment, unsettled, overridden, state, reason, "
-                   "pipeline_url, tagged_at, updated_at")
+                   "pipeline_url, tagged_at, updated_at, given_up_at")
 RELEASE_IN_FLIGHT = ("approved", "sending", "tagged", "deploying", "unconfirmed")
+REACHED_TAGGED = ("tagged", "deploying", "live", "failed", "not_known")
 IN_FLIGHT_REASON = "A release of this tab was still on its way, so this approval was refused."
 
 
@@ -346,6 +349,8 @@ class Store:
                 conn.execute("alter table drafts add column identifier text not null default ''")
             if "verified" not in have_drafts:
                 conn.execute("alter table drafts add column verified integer not null default 1")
+            if "given_up_at" not in {one[1] for one in conn.execute("pragma table_info(release_approvals)")}:
+                conn.execute("alter table release_approvals add column given_up_at real")
             have = {one[1] for one in conn.execute("pragma table_info(presses)")}
             for name in PRESS_HEAD_COLUMNS:
                 if name not in have:
@@ -797,6 +802,33 @@ class Store:
         with closing(self._connect()) as conn:
             return conn.execute("update release_approvals set state = 'sending', updated_at = ? where id = ? and state = 'approved'",
                                 (now, approval_id)).rowcount > 0
+
+    def give_up_release(self, approval_id: int, reason: str, now: float) -> None:
+        """A presser's check found the tag absent: the release is refused and marked as given up, in its own column."""
+        with closing(self._connect()) as conn:
+            conn.execute("update release_approvals set state = 'refused', reason = ?, updated_at = ?, given_up_at = ? where id = ?",
+                         (reason, now, now, approval_id))
+
+    def given_up_releases(self, tab: str) -> List[ReleaseRow]:
+        """The tab's releases a presser gave up, newest first (a refused row with the mark; rows made before it have none)."""
+        with closing(self._connect()) as conn:
+            rows = conn.execute("select %s from release_approvals where tab = ? and state = 'refused' and given_up_at is not null order by id desc"
+                                % RELEASE_COLUMNS, (tab,)).fetchall()
+        return [_release(row) for row in rows]
+
+    def latest_tagged_release_id(self, tab: str) -> int:
+        """The id of the tab's newest approval that reached `tagged` or beyond (the service made its tag); 0 for none."""
+        marks = ", ".join("?" * len(REACHED_TAGGED))
+        with closing(self._connect()) as conn:
+            return conn.execute("select coalesce(max(id), 0) from release_approvals where tab = ? and state in (%s)" % marks,
+                                (tab,) + REACHED_TAGGED).fetchone()[0]
+
+    def refuse_if_approved(self, approval_id: int, reason: str, now: float) -> bool:
+        """A press that failed before anything was sent: the approval, if it is still only `approved`, is refused. One that went on to
+        `sending` is not touched: it may have been sent, and a read settles it."""
+        with closing(self._connect()) as conn:
+            return conn.execute("update release_approvals set state = 'refused', reason = ?, updated_at = ? where id = ? and state = 'approved'",
+                                (reason, now, approval_id)).rowcount > 0
 
     def set_release_state(self, approval_id: int, state: str, reason: str, now: float, url: Optional[str] = None,
                           tagged_at: Optional[float] = None) -> None:

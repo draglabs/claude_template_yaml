@@ -1,6 +1,7 @@
-# The build context is this directory. The image takes only qa/, bin/ and requirements.txt.
+# The build context is this directory. The image takes only qa/, bin/ and requirements.txt, and of qa/ not the fakes.
 tests/
 examples/
+qa/fakes/
 README.md
 Dockerfile
 .dockerignore

@@ -1,3 +1,4 @@
+import dataclasses
 import unittest
 
 import helpers  # noqa: F401  (puts the service on the path)
@@ -21,8 +22,12 @@ def run(n, issue="id-1", agent="a-ref", status="queued", created=NOW - 100, star
             "startedAt": iso(started) if started else None, "finishedAt": iso(finished) if finished else None}
 
 
-def where(runs, pressed_at=PRESSED, now=NOW, ticket="id-1"):
-    return pressed.where_is(runs, ticket, pressed_at, AGENTS, now)
+# What the read of the runs covered. A short list is the whole history: fewer runs came back than were asked for.
+SHORT = pressed.Window(count=3, oldest=NOW - 86400)
+
+
+def where(runs, pressed_at=PRESSED, now=NOW, ticket="id-1", window=SHORT):
+    return pressed.where_is(runs, ticket, pressed_at, AGENTS, now, window)
 
 
 class WhereIsTest(unittest.TestCase):
@@ -135,9 +140,58 @@ class LimitTest(unittest.TestCase):
 
 class RunsReadTest(unittest.TestCase):
     def test_it_survives_the_store(self):
-        kept = pressed.RunsRead(runs=(run(1),), closed=(("id-3", NOW),))
+        kept = pressed.RunsRead(runs=(run(1),), closed=(("id-3", NOW),), window=pressed.Window(200, NOW - 50))
         self.assertEqual(pressed.RunsRead.from_json(kept.to_json()), kept)
         self.assertIsNone(pressed.RunsRead.from_json("not json"))
+
+    def test_a_kept_body_from_before_the_window_was_kept_still_reads_and_says_nothing_of_how_far_back_it_reached(self):
+        old = '{"runs": [], "closed": []}'
+        self.assertEqual(pressed.RunsRead.from_json(old), pressed.RunsRead(runs=(), closed=(), window=pressed.Window()))
+        self.assertFalse(pressed.Window().reaches(PRESSED))
+
+
+FULL = pressed.RUNS_LIMIT
+
+
+class NotKnownTest(unittest.TestCase):
+    """The board's recent runs may not reach back to the press: then where the ticket is is not known, never "nobody"."""
+
+    def newer(self, seconds_after_press=60):
+        return pressed.Window(count=FULL, oldest=PRESSED + seconds_after_press)
+
+    def test_a_full_window_newer_than_the_press_with_no_run_for_the_ticket_is_not_known_with_the_words(self):
+        place = where([run(1, "id-other", status="running", started=NOW - 60, created=NOW - 60)], window=self.newer())
+        self.assertEqual(place.state, pressed.NOT_KNOWN)
+        self.assertEqual(place.sentence, "The board's recent runs do not reach back to when this was pressed, so where it is cannot be told.")
+        self.assertNotIn("Nobody", place.sentence)
+
+    def test_a_full_window_that_reaches_back_to_the_press_says_nobody(self):
+        for oldest in (PRESSED, PRESSED - 1, PRESSED - 86400):
+            place = where([run(1, "id-other", status="running", started=NOW - 60, created=NOW - 60)], window=pressed.Window(FULL, oldest))
+            self.assertEqual(place.state, pressed.NOBODY, oldest)
+
+    def test_a_short_list_is_the_whole_history_and_says_nobody_however_new_its_oldest_run(self):
+        place = where([], window=pressed.Window(count=FULL - 1, oldest=PRESSED + 60))
+        self.assertEqual(place.state, pressed.NOBODY)
+        self.assertEqual(where([], window=pressed.Window(count=0, oldest=None)).state, pressed.NOBODY)
+
+    def test_the_first_minutes_are_handed_on_in_both_cases(self):
+        for window in (self.newer(), pressed.Window(FULL, PRESSED - 10), SHORT):
+            self.assertEqual(where([], pressed_at=NOW - (pressed.NOBODY_AFTER_S - 1), window=dataclasses.replace(window, oldest=NOW)).state,
+                             pressed.HANDED_ON)
+
+    def test_a_run_for_the_ticket_is_read_as_before_whatever_the_window(self):
+        for window in (self.newer(), SHORT, pressed.Window()):
+            self.assertEqual(where([run(1)], window=window).state, pressed.QUEUED)
+            self.assertEqual(where([run(1, status="running", started=NOW - 30, created=NOW - 60)], window=window).state, pressed.RUNNING)
+            ended = [run(1, status="failed", created=NOW - 900, started=NOW - 880, finished=NOW - pressed.NOBODY_AFTER_S - 10)]
+            self.assertEqual(where(ended, window=window).state, pressed.NOBODY)
+
+    def test_a_full_window_with_no_readable_time_does_not_reach_back(self):
+        self.assertEqual(where([], window=pressed.Window(FULL, None)).state, pressed.NOT_KNOWN)
+
+    def test_the_window_is_judged_by_its_oldest_run_against_the_press_not_the_clock(self):
+        self.assertEqual(where([], now=NOW + 5000, window=pressed.Window(FULL, PRESSED + 1)).state, pressed.NOT_KNOWN)
 
 
 if __name__ == "__main__":
