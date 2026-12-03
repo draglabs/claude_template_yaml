@@ -104,7 +104,10 @@ bubble.
 ## The board
 
 The service reads and writes the project's Paperclip board with that project's key, as
-the guide's "What the view asks the board" says. It keeps the last list it read: the
+the guide's "What the view asks the board" says. **The key must reach that one company
+and no other:** a key that reports more than one company, or an instance admin, is not
+used, and the view says so in one sentence
+([runbook](runbooks/paperclip-service-account.md)). It keeps the last list it read: the
 view opens from that list with its age in words and reads the board again behind it. A
 press is sent to the board at once and never from the cache; a refused press keeps its
 drafts and says what the board answered.

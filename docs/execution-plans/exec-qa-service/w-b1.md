@@ -21,6 +21,8 @@ references:
 - [ ] The view opens from the last list kept in the store, says its age in words, and reads again behind it; the board down with no list kept shows the guide's one sentence
 - [ ] The deployed commit and the flags come from each repo's two endpoints with the app token; an endpoint that fails is said in words, never guessed
 - [ ] Opening the view makes no call to a git host
+- [ ] A project whose board key reports more than one company, or instance admin, is not served: the view says so in one sentence and reads nothing else from the board
+- [ ] The footer shows the board's framework commit (from its agents' `metadata.framework_commit`, the oldest) beside `QA_FRAMEWORK_COMMIT` when they differ; it refuses nothing
 - [ ] Every piece of text from the board is escaped; a test puts markup in a comment and a title
 - [ ] Several repos repeat sections 4 and 5 under the repo's name
 
