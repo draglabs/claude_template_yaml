@@ -119,20 +119,9 @@ def _label_names(row: Mapping[str, Any]) -> List[str]:
 
 def _latest(comments: Sequence[Mapping[str, Any]], wanted) -> str:
     """The newest live comment whose first line is the wanted heading, whole; "" when none."""
-    found, newest = "", None
-    for comment in comments:
-        if comment.get("deletedAt"):
-            continue
-        body = comment.get("body")
-        if not isinstance(body, str):
-            continue
-        first_line = body.replace("\r\n", "\n").split("\n", 1)[0].strip()
-        if not wanted(first_line):
-            continue
-        when = parse_time(comment.get("createdAt"))
-        if newest is None or (when is not None and when >= newest):
-            found, newest = body, when if when is not None else newest
-    return found.strip()
+    found = comments_module.newest([one for one in comments if isinstance(one, Mapping) and not one.get("deletedAt")
+                                    and isinstance(one.get("body"), str) and wanted(comments_module.first_line(one["body"]))])
+    return found["body"].strip() if found else ""
 
 
 def what_to_try(comments: Sequence[Mapping[str, Any]]) -> str:

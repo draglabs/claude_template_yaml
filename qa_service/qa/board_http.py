@@ -6,6 +6,8 @@ exception is reported by its class and never its text.
 from __future__ import annotations
 
 import json
+import re
+from dataclasses import replace
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 from urllib.parse import quote
 
@@ -20,6 +22,9 @@ def _problem(what: str, detail: str) -> str:
 
 # The most of the board's own words a refused write repeats.
 BOARD_WORDS_MAX = 200
+
+
+_BEARER = re.compile(r"Bearer\s+\S+", re.IGNORECASE)
 
 
 def _board_words(text: str) -> str:
@@ -45,7 +50,16 @@ class HttpBoard(Board):
     def _get(self, path: str, what: str, expect: type) -> Answer[Any]:
         return self._call("GET", path, what, expect)
 
+    def _redact(self, words: str) -> str:
+        """The board's own words with the key, and any bearer token it repeats, taken out."""
+        return _BEARER.sub("Bearer [removed]", words.replace(self._key, "[key removed]") if self._key else words)
+
     def _call(self, method: str, path: str, what: str, expect: type, body: Optional[Mapping[str, Any]] = None) -> Answer[Any]:
+        answer = self._call_raw(method, path, what, expect, body)
+        return replace(answer, problem=self._redact(answer.problem)) if answer.problem else answer
+
+    def _call_raw(self, method: str, path: str, what: str, expect: type, body: Optional[Mapping[str, Any]] = None) -> Answer[Any]:
+        write = method != "GET"
         left = self._deadline.remaining()
         if left <= 0:
             return Answer(problem=_problem(what, "the budget of %s was already spent, so this was not sent" % self._deadline.spent_text))
@@ -61,8 +75,8 @@ class HttpBoard(Board):
                 reply = send(url, headers, json.dumps(body or {}), timeout)
         except TransportError as error:
             if error.timed_out:
-                return Answer(problem=_problem(what, "the board did not answer within %g seconds" % round(timeout, 1)))
-            return Answer(problem=_problem(what, "the board could not be reached (%s)" % error.kind))
+                return Answer(problem=_problem(what, "the board did not answer within %g seconds" % round(timeout, 1)), unknown=write)
+            return Answer(problem=_problem(what, "the board could not be reached (%s)" % error.kind), unknown=write)
         if reply.status in (401, 403):
             return Answer(problem=_problem(what, "the board refused this project's key (HTTP %d)" % reply.status), status=reply.status)
         if reply.status == 404:
@@ -71,16 +85,17 @@ class HttpBoard(Board):
             words = _board_words(reply.text) if method != "GET" else ""
             return Answer(problem=_problem(what, "the board answered HTTP %d%s" % (reply.status, ": " + words if words else "")),
                           status=reply.status)
+        # From here the board said 2xx: a write it answered badly was done, as far as anyone can tell, so it is "not known".
         if over_cap(reply):
-            return Answer(problem=_problem(what, "its answer is larger than the %d kB this page reads" % (MAX_BODY_BYTES // 1000)))
+            return Answer(problem=_problem(what, "its answer is larger than the %d kB this page reads" % (MAX_BODY_BYTES // 1000)), unknown=write)
         if not reply.text.strip():
-            return Answer(problem=_problem(what, "the board's answer was empty"))
+            return Answer(problem=_problem(what, "the board's answer was empty"), unknown=write)
         try:
             decoded = json.loads(reply.text)
         except (ValueError, RecursionError):
-            return Answer(problem=_problem(what, "the board's answer was not JSON"))
+            return Answer(problem=_problem(what, "the board's answer was not JSON"), unknown=write)
         if not isinstance(decoded, expect):
-            return Answer(problem=_problem(what, "the board's answer was not %s" % ("a list" if expect is list else "an object")))
+            return Answer(problem=_problem(what, "the board's answer was not %s" % ("a list" if expect is list else "an object")), unknown=write)
         return Answer(value=decoded)
 
     def who_am_i(self) -> Answer[Identity]:
@@ -150,6 +165,8 @@ class HttpBoard(Board):
         what = "updating the ticket"
         if status and status not in SETTABLE_STATUSES:
             return Answer(problem=_problem(what, "%r is not a status this service sets" % status))
+        if status == "in_progress" and not assignee_agent_id:
+            return Answer(problem=_problem(what, "the board refuses in_progress with no assignee in the same update, so nothing was sent"))
         body: Dict[str, Any] = {"comment": comment}        # built one field at a time: a caller cannot reach a fifth
         if label_ids is not None:
             body["labelIds"] = list(label_ids)

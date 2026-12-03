@@ -108,8 +108,8 @@ class BoardWritesTest(unittest.TestCase):
         self.transport.write_replies[("PATCH", self.url("issues/i1"))] = ok({"id": "i1"})
         self.board.update_issue("i1", comment="c", label_ids=["a", "b"], assignee_agent_id="ag", status="in_progress")
         self.assertEqual(self.sent()[3], {"comment": "c", "labelIds": ["a", "b"], "assigneeAgentId": "ag", "status": "in_progress"})
-        self.board.update_issue("i1", comment="c", label_ids=[], status="in_progress")
-        self.assertEqual(self.sent()[3], {"comment": "c", "labelIds": [], "status": "in_progress"})
+        self.board.update_issue("i1", comment="c", label_ids=[], assignee_agent_id="ag", status="in_progress")
+        self.assertEqual(self.sent()[3], {"comment": "c", "labelIds": [], "assigneeAgentId": "ag", "status": "in_progress"})
         self.assertEqual(len(self.transport.writes), 2)
 
     def test_an_update_to_a_status_the_service_does_not_set_is_refused_before_anything_is_sent(self):
@@ -136,7 +136,7 @@ class BoardWritesTest(unittest.TestCase):
                  "within 5 seconds": TransportError(True, "timeout"), "ConnectionRefusedError": TransportError(False, "ConnectionRefusedError")}
         for expected, canned in cases.items():
             self.transport.write_replies[path] = canned
-            answer = self.board.update_issue("i1", comment="c", status="in_progress")
+            answer = self.board.update_issue("i1", comment="c", assignee_agent_id="ag", status="in_progress")
             self.assertFalse(answer.ok, expected)
             self.assertIn(expected, answer.problem)
             self.assertNotIn(KEY, answer.problem)

@@ -57,8 +57,9 @@ def select(rows: Sequence[Mapping[str, Any]], project_id: str, strategist_id: st
     return found
 
 
-def tickets_from(rows: Sequence[Mapping[str, Any]], read: Mapping[str, Answer]) -> List[PlanningTicket]:
-    """The selected rows as tickets, longest-waiting first. `read` holds each ticket's comments (or why not)."""
+def tickets_from(rows: Sequence[Mapping[str, Any]], read: Mapping[str, Answer], strategist_id: str) -> List[PlanningTicket]:
+    """The selected rows as tickets, longest-waiting first. `read` holds each ticket's comments (or why not);
+    `strategist_id` is the id of the agent named FW_Strategist."""
     found = []
     for row in rows:
         issue_id = _text(row["id"])
@@ -67,7 +68,7 @@ def tickets_from(rows: Sequence[Mapping[str, Any]], read: Mapping[str, Answer]) 
         problem = answer.problem if answer is not None and not answer.ok else ("" if answer is not None else "its comments were not read")
         found.append(PlanningTicket(
             id=issue_id, identifier=_text(row["identifier"]), title=_text(row.get("title")) or _text(row["identifier"]),
-            written=comments.stakeholder_said(listed, comments.WRITE), strategist_last=comments.strategists_last(listed),
+            written=comments.stakeholder_said(listed, comments.WRITE), strategist_last=comments.strategists_last(listed, strategist_id),
             since=since_of(row), comments_problem=problem))
     found.sort(key=lambda one: (one.since == 0.0, one.since, one.identifier))
     return found

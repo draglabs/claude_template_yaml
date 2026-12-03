@@ -162,7 +162,7 @@ class PlanningReadTest(RefreshCase):
         self.board.comments_by_issue["id-1"].append({"body": "QA notes\n\n> fix this\n\nBy: alice", "createdAt": "2026-12-01T09:30:00Z", "authorType": "user"})
         self.refresher.read_first(self.project)
         first = next(t for t in self.kept().tickets if t.identifier == "ACM-1")
-        self.assertEqual([n["text"] for n in first.sent_notes], ["> fix this"])
+        self.assertEqual([n["text"] for n in first.sent_notes], ["fix this"])
 
 
 class LeadReviewLabelTest(RefreshCase):

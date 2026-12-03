@@ -79,20 +79,31 @@ def _live(listed: Sequence[Mapping[str, Any]]) -> List[Mapping[str, Any]]:
     return [one for one in listed if isinstance(one, Mapping) and not one.get("deletedAt") and isinstance(one.get("body"), str)]
 
 
-def is_agent(comment: Mapping[str, Any]) -> Optional[bool]:
-    """True when the board marks the comment's author as an agent (`authorType`), False for another author,
-    None when the row does not say."""
-    kind = comment.get("authorType")
-    return None if not isinstance(kind, str) else kind.strip().lower() == "agent"
+def unquote(text: str) -> str:
+    """His words as he wrote them: the `> ` the service put on each line taken off."""
+    return "\n".join(line[2:] if line.startswith("> ") else "" if line == ">" else line for line in text.split("\n"))
+
+
+def author_kind(comment: Mapping[str, Any]) -> Optional[str]:
+    """Who wrote a comment, as the row says: "agent", "user", another kind as it is written, or None when the row says
+    nothing of its author."""
+    agent_id, kind, user_id = comment.get("authorAgentId"), comment.get("authorType"), comment.get("authorUserId")
+    if isinstance(agent_id, str) and agent_id.strip():
+        return "agent"
+    if isinstance(kind, str) and kind.strip():
+        return kind.strip().lower()
+    return "user" if isinstance(user_id, str) and user_id.strip() else None
 
 
 def stakeholder_said(listed: Sequence[Mapping[str, Any]], first: str) -> bool:
-    """A comment of the stakeholder starts with `first`: that first line, alone, and an author that is not an agent.
-    A row that does not say who wrote it counts by its first line alone."""
-    return any(first_line(one["body"]) == first and is_agent(one) is not True for one in _live(listed))
+    """A comment of the stakeholder starts with `first`: that first line, alone, and an author who is a user. A row that
+    does not say who wrote it counts by its first line alone."""
+    return any(first_line(one["body"]) == first and author_kind(one) in (None, "user") for one in _live(listed))
 
 
-def _newest(rows: Sequence[Mapping[str, Any]]) -> Optional[Mapping[str, Any]]:
+def newest(rows: Sequence[Mapping[str, Any]]) -> Optional[Mapping[str, Any]]:
+    """The newest row by `createdAt`. A row whose time cannot be read is the oldest; among equals the first listed wins,
+    which is the board's own newest-first order."""
     best, best_at = None, None
     for one in rows:
         at = parse_time(one.get("createdAt"))
@@ -101,21 +112,24 @@ def _newest(rows: Sequence[Mapping[str, Any]]) -> Optional[Mapping[str, Any]]:
     return best
 
 
-def strategists_last(listed: Sequence[Mapping[str, Any]]) -> str:
-    """The newest comment an agent wrote that is not one of the service's lines. Where no row says who wrote it, the
-    newest comment that is not one of the service's lines."""
-    live = [one for one in _live(listed) if first_line(one["body"]) not in SERVICE_LINES]
-    if any(is_agent(one) is not None for one in _live(listed)):
-        live = [one for one in live if is_agent(one) is True]
-    found = _newest(live)
+def strategists_last(listed: Sequence[Mapping[str, Any]], agent_id: str) -> str:
+    """The newest comment the Strategist wrote: by its agent id. Where no row carries an agent id, the newest by any
+    agent; where no row says who wrote it, the newest that is not one of the service's lines."""
+    live = _live(listed)
+    if any(isinstance(one.get("authorAgentId"), str) for one in live):
+        found = newest([one for one in live if agent_id and one.get("authorAgentId") == agent_id])
+    elif any(author_kind(one) is not None for one in live):
+        found = newest([one for one in live if author_kind(one) == "agent" and first_line(one["body"]) not in SERVICE_LINES])
+    else:
+        found = newest([one for one in live if first_line(one["body"]) not in SERVICE_LINES])
     return found["body"].strip() if found else ""
 
 
 def sent_notes(listed: Sequence[Mapping[str, Any]], round_: str) -> List[Dict[str, Any]]:
-    """The `QA notes` comments on a ticket, oldest first, each as {"text", "at"}: his words without the closing
-    lines. In round "2" only those after the newest `QA complete`, which ended round one."""
+    """The `QA notes` comments on a ticket, oldest first, each as {"text", "at"}: his words as he wrote them, without
+    the closing lines. In round "2" only those after the newest `QA complete`, which ended round one."""
     live = _live(listed)
-    ended = _newest([one for one in live if first_line(one["body"]) == COMPLETE])
+    ended = newest([one for one in live if first_line(one["body"]) == COMPLETE])
     after = parse_time(ended.get("createdAt")) if ended and round_ == "2" else None
     found = []
     for one in live:
@@ -126,6 +140,6 @@ def sent_notes(listed: Sequence[Mapping[str, Any]], round_: str) -> List[Dict[st
             continue
         text = one["body"].replace("\r\n", "\n").split("\n", 1)[1] if "\n" in one["body"] else ""
         cut = text.rfind("\n" + CLOSING)
-        found.append({"text": (text[:cut] if cut >= 0 else text).strip(), "at": at})
+        found.append({"text": unquote((text[:cut] if cut >= 0 else text).strip()), "at": at})
     found.sort(key=lambda one: (one["at"] is None, one["at"] or 0.0))
     return found

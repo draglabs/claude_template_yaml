@@ -6,6 +6,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from ..answer import Answer
 from ..board import Board, Identity
+from ..times import parse_time
 
 
 class FakeBoard(Board):
@@ -21,6 +22,11 @@ class FakeBoard(Board):
         self.issues: Dict[str, Dict[str, Any]] = {}                   # ticket id -> the row `issue` answers with
         self.writes: List[Dict[str, Any]] = []                        # every write, as it would be sent
         self.calls: List[Tuple[str, Tuple]] = []
+        # Ways a write can go wrong, by call name (add_comment, update_issue, create_issue):
+        self.answer_lost: set = set()        # the board does it and the answer never arrives
+        self.write_lost: set = set()         # the answer never arrives and the board did nothing
+        self.raises: Dict[str, Exception] = {}      # the call raises before anything is done
+        self.on_write = None                 # called with the call name just before a write is recorded
         self.together: Optional[int] = None    # when set, `comments` waits until this many are asked at once
         self._barrier: Optional[threading.Barrier] = None
         self._lock = threading.Lock()
@@ -60,7 +66,10 @@ class FakeBoard(Board):
                 if self._barrier is None:
                     self._barrier = threading.Barrier(self.together, timeout=5)
             self._barrier.wait()      # a read that is not side by side with the others never gets past this
-        return failed or Answer(value=list(self.comments_by_issue.get(issue_id, [])))
+        listed = self.comments_by_issue.get(issue_id, [])
+        # The board sends a ticket's comments newest first; so does the fake, whatever order a test wrote them in.
+        newest_first = sorted(listed, key=lambda one: -(parse_time(one.get("createdAt")) or float("-inf")))
+        return failed or Answer(value=newest_first)
 
     def issue(self, issue_id):
         failed = self._note("issue", issue_id)
@@ -73,9 +82,18 @@ class FakeBoard(Board):
         failed = self._note(call, fields.get("ticket"))
         if failed:
             return failed
+        if call in self.raises:
+            raise self.raises[call]
+        if self.on_write:
+            self.on_write(call)
+        lost = "the board did not answer within 5 seconds"
+        if call in self.write_lost:
+            return Answer(problem="the call could not be done: " + lost, unknown=True)
         with self._lock:
             self.writes.append(dict(call=call, **fields))
             number = len(self.writes)
+        if call in self.answer_lost:
+            return Answer(problem="the call could not be done: " + lost, unknown=True)
         return Answer(value={"id": "new-%d" % number, "identifier": "ACM-%d" % (900 + number)})
 
     def add_comment(self, issue_id, body):

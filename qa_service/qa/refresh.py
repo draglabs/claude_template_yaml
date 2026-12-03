@@ -124,7 +124,7 @@ def read_board(board: Board, company: str, prefix: str, previous: Optional[Snaps
         framework_commit=waiting.oldest_framework_commit(agents.value) if agents.ok else "",
         framework_problem="" if agents.ok else agents.problem, labels_at=labels_at,
         lead_asked_at=kept.lead_asked_at if kept else 0.0, agents=agent_ids,
-        planning=tuple(planning.tickets_from(final, planning_comments)),
+        planning=tuple(planning.tickets_from(final, planning_comments, agent_ids.get(planning.STRATEGIST, ""))),
         planning_project_id=_project_id(names, planning_project), planning_problem=planning_problem))
 
 
