@@ -163,3 +163,96 @@ class KeptListTest(unittest.TestCase):
         self.store.save_problem(1500.0, "down")
         kept = self.store.load_list()
         self.assertEqual((kept.body, kept.read_at, kept.problem), (None, None, "down"))
+
+class DraftsTest(helpers.Workspace):
+    def setUp(self):
+        super().setUp()
+        self.store = Store(os.path.join(self.data, "alpha.sqlite3"))
+
+    def test_a_draft_belongs_to_the_user_ticket_and_round_it_was_written_for(self):
+        mine = self.store.save_draft("alice", "t1", "1", "my note", 10.0)
+        self.store.save_draft("bob", "t1", "1", "his note", 11.0)
+        self.store.save_draft("alice", "t1", "2", "other round", 12.0)
+        self.store.save_draft("alice", "t2", "1", "other ticket", 13.0)
+        self.assertEqual([d.body for d in self.store.drafts_for("alice", "t1", "1")], ["my note"])
+        self.assertEqual([d.body for d in self.store.drafts_for("bob", "t1", "1")], ["his note"])
+        self.assertEqual(len(self.store.drafts_of("alice")), 3)
+        self.assertEqual(self.store.drafts_of("alice")[0].id, mine)
+
+    def test_drafts_come_oldest_first(self):
+        self.store.save_draft("alice", "t1", "1", "second", 20.0)
+        self.store.save_draft("alice", "t1", "1", "first", 10.0)
+        self.assertEqual([d.body for d in self.store.drafts_for("alice", "t1", "1")], ["first", "second"])
+
+    def test_only_the_owner_edits_or_deletes_a_draft(self):
+        draft = self.store.save_draft("alice", "t1", "1", "mine", 10.0)
+        self.assertFalse(self.store.update_draft("bob", draft, "changed"))
+        self.assertFalse(self.store.delete_draft("bob", draft))
+        self.assertEqual(self.store.drafts_for("alice", "t1", "1")[0].body, "mine")
+        self.assertTrue(self.store.update_draft("alice", draft, "changed"))
+        self.assertEqual(self.store.drafts_for("alice", "t1", "1")[0].body, "changed")
+        self.assertTrue(self.store.delete_draft("alice", draft))
+        self.assertEqual(self.store.drafts_for("alice", "t1", "1"), [])
+
+    def test_exactly_the_drafts_named_are_removed_and_only_the_users(self):
+        a = self.store.save_draft("alice", "t1", "1", "a", 10.0)
+        b = self.store.save_draft("alice", "t1", "1", "b", 11.0)
+        c = self.store.save_draft("bob", "t1", "1", "c", 12.0)
+        self.assertEqual(self.store.delete_drafts("alice", [a, c]), 1)
+        self.assertEqual([d.id for d in self.store.drafts_for("alice", "t1", "1")], [b])
+        self.assertEqual(len(self.store.drafts_for("bob", "t1", "1")), 1)
+
+
+class PressRecordTest(helpers.Workspace):
+    def setUp(self):
+        super().setUp()
+        self.store = Store(os.path.join(self.data, "alpha.sqlite3"))
+
+    def record(self, since=5.0, **changes):
+        fields = dict(ticket="t1", round="1", since=since, kind="complete", username="alice", now=100.0, commit="abc")
+        fields.update(changes)
+        return self.store.record_press(**fields)
+
+    def test_one_press_per_ticket_per_round_and_stay(self):
+        first = self.record()
+        self.assertIsNotNone(first)
+        self.assertIsNone(self.record(username="bob"))                  # the same round of the same stay
+        self.assertIsNotNone(self.record(round="2"))                    # another round
+        self.assertIsNotNone(self.record(ticket="t2"))                  # another ticket
+        self.assertIsNotNone(self.record(since=9.0))                    # the ticket came back into the round later
+
+    def test_a_press_taken_back_can_be_made_again(self):
+        first = self.record()
+        self.store.take_back_press(first)
+        self.assertIsNotNone(self.record())
+
+    def test_what_the_board_answered_is_kept_with_who_when_and_the_commit(self):
+        first = self.record()
+        self.store.keep_answer(first, '{"ok": 1}')
+        found = self.store.press_for("t1", "1", 5.0)
+        self.assertEqual((found.username, found.pressed_at, found.commit, found.kind, found.answer), ("alice", 100.0, "abc", "complete", '{"ok": 1}'))
+        self.assertIsNone(self.store.press_for("t1", "1", 6.0))
+
+    def test_a_press_with_no_known_commit_is_recorded_with_an_empty_one(self):
+        self.record(commit="")
+        self.assertEqual(self.store.press_for("t1", "1", 5.0).commit, "")
+
+
+class ResultsTest(helpers.Workspace):
+    def setUp(self):
+        super().setUp()
+        self.store = Store(os.path.join(self.data, "alpha.sqlite3"))
+
+    def test_a_result_is_shown_once_to_the_session_it_was_for(self):
+        self.store.put_result("session-a", "acts-1", "Done.", 100.0)
+        self.assertEqual(self.store.take_results("session-b", 101.0), {})
+        self.assertEqual(self.store.take_results("session-a", 101.0), {"acts-1": "Done."})
+        self.assertEqual(self.store.take_results("session-a", 102.0), {})
+
+    def test_a_result_nobody_came_back_for_goes_away(self):
+        self.store.put_result("session-a", "acts-1", "Done.", 100.0)
+        self.assertEqual(self.store.take_results("session-a", 100.0 + 3600), {})
+
+
+if __name__ == "__main__":
+    unittest.main()
