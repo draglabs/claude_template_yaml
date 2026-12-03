@@ -6,10 +6,11 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from .answer import Answer
+from . import comments as comments_module
 from .times import parse_time  # noqa: F401  (kept here: callers read it as waiting.parse_time)
 
 FIRST, SECOND = "1", "2"
@@ -77,6 +78,7 @@ class Ticket:
     comments_problem: str = ""
     older_unread: bool = False
     both_labels: bool = False
+    sent_notes: Tuple[Dict[str, Any], ...] = ()      # the QA notes comments already sent on it in this round, oldest first
 
     @property
     def round_words(self) -> str:
@@ -97,7 +99,9 @@ class Ticket:
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> "Ticket":
-        return cls(**data)
+        found = dict(data)
+        found["sent_notes"] = tuple(found.get("sent_notes") or ())
+        return cls(**found)
 
 
 def since_of(row: Mapping[str, Any]) -> float:
@@ -184,7 +188,7 @@ def tickets_from(rows: Sequence[Mapping[str, Any]], comments: Mapping[str, Answe
             comments_problem=answer.problem if answer is not None and not answer.ok else
             ("" if answer is not None else "its comments were not read"),
             older_unread=len(listed) >= COMMENTS_READ and not what_to_try(listed),
-            both_labels=len(set(carried)) > 1))
+            both_labels=len(set(carried)) > 1, sent_notes=tuple(comments_module.sent_notes(listed, round_))))
     found.sort(key=lambda one: (one.waiting_since is None, one.waiting_since or 0.0, one.identifier))
     return found, unreadable
 
@@ -226,16 +230,23 @@ class Snapshot:
     refusal: str = ""                         # why the key is not used; then nothing else was read
     labels_at: float = 0.0                    # when `labels` was last asked of the board
     lead_asked_at: float = 0.0                # when the board was last asked for lead_review, which the view's read never needs
+    agents: Mapping[str, str] = field(default_factory=dict)       # agent name -> id
+    planning: Tuple[Any, ...] = ()            # the planning tickets (planning.PlanningTicket)
+    planning_project_id: str = ""             # the id of the board project named in the registration; "" while not known
+    planning_problem: str = ""                # why the planning tickets could not be shown
 
     def to_json(self) -> str:
         data = asdict(self)
         data["tickets"] = [ticket.to_dict() for ticket in self.tickets]
+        data["planning"] = [one.to_dict() for one in self.planning]
         return json.dumps(data)
 
     @classmethod
     def from_json(cls, text: str) -> "Snapshot":
         data = json.loads(text)
+        from .planning import PlanningTicket     # planning reads this module, so it is not imported at the top
         data["tickets"] = tuple(Ticket.from_dict(one) for one in data["tickets"])
+        data["planning"] = tuple(PlanningTicket.from_dict(one) for one in data.get("planning") or ())
         return cls(**data)
 
 
