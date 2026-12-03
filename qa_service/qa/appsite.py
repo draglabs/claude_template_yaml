@@ -67,10 +67,10 @@ def _shown(value: Any) -> str:
     return text if len(text) <= _SHOWN else text[:_SHOWN] + "..."
 
 
-def _flags(entries: Any) -> Answer[Tuple[Flag, ...]]:
+def _flags(entries: Any, subject: str) -> Answer[Tuple[Flag, ...]]:
     """One entry that is not whole fails the list: a list with a flag missing would say nothing is behind it."""
     if not isinstance(entries, list):
-        return Answer(problem="its flags are not a list")
+        return Answer(problem="the flags in %s are not a list" % subject)
     found: List[Flag] = []
     for entry in entries:
         try:
@@ -79,49 +79,49 @@ def _flags(entries: Any) -> Answer[Tuple[Flag, ...]]:
                 raise ValueError
             found.append(Flag(name.strip(), ticket.strip(), date.fromisoformat(added)))
         except (KeyError, TypeError, ValueError):
-            return Answer(problem="a flag in its answer is without a name, a ticket and a date")
+            return Answer(problem="a flag in %s is without a name, a ticket and a date" % subject)
     return Answer(value=tuple(found))
 
 
-def parse_status(text: str, app: Optional[str], environment: Optional[str]) -> Answer[Status]:
-    """The status answer, checked against the fixed shape.
+def parse_status(text: str, app: Optional[str], environment: Optional[str], subject: str = "its answer") -> Answer[Status]:
+    """The status, checked against the fixed shape. `subject` names what is read in a fault ("its answer", "the post").
 
     `app` and `environment`, when given, are what was asked: an answer that names another is a fault, not a
     status. A posted status gives neither: the caller checks the names against the registration."""
     try:
         data = json.loads(text)
     except ValueError:
-        return Answer(problem="its answer was not JSON")
+        return Answer(problem="%s was not JSON" % subject)
     if not isinstance(data, dict):
-        return Answer(problem="its answer was not a JSON object")
+        return Answer(problem="%s was not a JSON object" % subject)
     named_app, named_env = data.get("app"), data.get("environment")
     if not isinstance(named_app, str) or not named_app.strip():
-        return Answer(problem="its answer did not name the app")
+        return Answer(problem="%s did not name the app" % subject)
     if named_env not in ENVIRONMENTS:
-        return Answer(problem="its answer did not name an environment (dev or production), it said %s" % _shown(named_env))
+        return Answer(problem="%s did not name an environment (dev or production), it said %s" % (subject, _shown(named_env)))
     if app is not None and named_app != app:
-        return Answer(problem="its answer is for another app: it said %s, not %s" % (_shown(named_app), app))
+        return Answer(problem="%s is for another app: it said %s, not %s" % (subject, _shown(named_app), app))
     if environment is not None and named_env != environment:
-        return Answer(problem="its answer is for another environment: it said %s, not %s" % (named_env, environment))
+        return Answer(problem="%s is for another environment: it said %s, not %s" % (subject, named_env, environment))
     commit = data.get("commit")
     if not isinstance(commit, str) or not _COMMIT.fullmatch(commit):
-        return Answer(problem="its answer did not carry a full commit")
+        return Answer(problem="%s did not carry a full commit" % subject)
     for key in ("committed_at", "deployed_at"):
         if parse_time(data.get(key)) is None:
-            return Answer(problem="its answer did not carry %s as a time" % key)
+            return Answer(problem="%s did not carry %s as a time" % (subject, key))
     version, flags = data.get("version"), data.get("flags")
     if named_env == DEV:
         if version is not None:
-            return Answer(problem="its dev answer carried a version, which is null on dev")
-        found = _flags(flags)
+            return Answer(problem="%s carried a version for dev, where it is null" % subject)
+        found = _flags(flags, subject)
         if not found.ok:
-            return Answer(problem="its answer: " + found.problem)
+            return Answer(problem=found.problem)
         kept_flags = found.value
     else:
         if not isinstance(version, str) or not version.strip():
-            return Answer(problem="its production answer did not carry the release version")
+            return Answer(problem="%s did not carry the release version for production" % subject)
         if flags is not None:
-            return Answer(problem="its production answer carried flags, which are on dev only")
+            return Answer(problem="%s carried flags for production, where they are on dev only" % subject)
         kept_flags = ()
     return Answer(value=Status(app=named_app, environment=named_env, commit=commit,
                                committed_at=data["committed_at"], deployed_at=data["deployed_at"],

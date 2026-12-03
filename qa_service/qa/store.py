@@ -8,7 +8,7 @@ import hashlib
 import os
 import sqlite3
 from contextlib import closing
-from typing import Callable, NamedTuple, Optional, Tuple
+from typing import Callable, Dict, NamedTuple, Optional, Tuple
 
 from . import signin
 from .signin import LockState
@@ -30,6 +30,26 @@ create table if not exists board_list (
     problem   text not null default '',   -- why the latest try failed; empty after a good read
     tried_at  real
 );
+create table if not exists app_status (
+    app       text not null,
+    environment text not null,
+    source    text not null check (source in ('asked', 'posted')),
+    body      text,               -- the last good status as JSON (appsite.Status); null while none has been
+    at        real,               -- when it was answered or posted
+    problem   text not null default '',   -- asked only: why the latest ask failed; empty after a good one
+    tried_at  real,               -- asked only: when the latest ask was made
+    primary key (app, environment, source)
+);
+create table if not exists git_ahead (
+    app       text primary key,
+    live      text not null,      -- the commits the count was read for
+    dev       text not null,
+    count     integer,            -- commits dev is ahead of live; null while none has been read for these commits
+    capped    integer not null default 0,
+    read_at   real,
+    problem   text not null default '',
+    tried_at  real
+);
 create table if not exists failures (
     username     text primary key,
     count        integer not null,
@@ -47,6 +67,23 @@ MAX_FAILURE_ROWS = 10_000
 class KeptList(NamedTuple):
     read_at: Optional[float]
     body: Optional[str]
+    problem: str
+    tried_at: Optional[float]
+
+
+class StatusRow(NamedTuple):
+    body: Optional[str]
+    at: Optional[float]
+    problem: str
+    tried_at: Optional[float]
+
+
+class AheadRow(NamedTuple):
+    live: str
+    dev: str
+    count: Optional[int]
+    capped: bool
+    read_at: Optional[float]
     problem: str
     tried_at: Optional[float]
 
@@ -116,6 +153,53 @@ class Store:
             conn.execute("insert or ignore into board_list (id) values (1)")
             conn.execute("update board_list set problem = ?, tried_at = ? where id = 1", (problem, tried_at))
             conn.execute("commit")
+
+    # --- what is running where ---
+
+    def keep_asked(self, app: str, environment: str, now: float, body: Optional[str], problem: str) -> None:
+        """An ask of the app's status address. A good answer replaces the last one; a failure leaves the last
+        good one as it was and is kept beside it, so "not answering" can say what it last said."""
+        with closing(self._connect()) as conn:
+            conn.execute("begin immediate")
+            conn.execute("insert or ignore into app_status (app, environment, source) values (?, ?, 'asked')", (app, environment))
+            if body is not None:
+                conn.execute("update app_status set body = ?, at = ?, problem = '', tried_at = ? "
+                             "where app = ? and environment = ? and source = 'asked'", (body, now, now, app, environment))
+            else:
+                conn.execute("update app_status set problem = ?, tried_at = ? where app = ? and environment = ? and source = 'asked'",
+                             (problem, now, app, environment))
+            conn.execute("commit")
+
+    def keep_posted(self, app: str, environment: str, now: float, body: str) -> None:
+        """What an app's build posted: the latest per app and environment."""
+        with closing(self._connect()) as conn:
+            conn.execute("insert or replace into app_status (app, environment, source, body, at, problem) values (?, ?, 'posted', ?, ?, '')",
+                         (app, environment, body, now))
+
+    def load_statuses(self) -> Dict[Tuple[str, str, str], StatusRow]:
+        with closing(self._connect()) as conn:
+            rows = conn.execute("select app, environment, source, body, at, problem, tried_at from app_status").fetchall()
+        return {(app, env, source): StatusRow(body, at, problem, tried) for app, env, source, body, at, problem, tried in rows}
+
+    def keep_ahead(self, app: str, live: str, dev: str, now: float, count: Optional[int], capped: bool, problem: str) -> None:
+        """A read of the git host for this pair of commits. A failure keeps the count already read for the same pair;
+        for another pair nothing is kept: a count belongs to the commits it was read for."""
+        with closing(self._connect()) as conn:
+            conn.execute("begin immediate")
+            row = conn.execute("select live, dev, count, capped, read_at from git_ahead where app = ?", (app,)).fetchone()
+            if count is not None:
+                conn.execute("insert or replace into git_ahead values (?, ?, ?, ?, ?, ?, '', ?)",
+                             (app, live, dev, count, int(capped), now, now))
+            else:
+                same = row is not None and row[0] == live and row[1] == dev
+                conn.execute("insert or replace into git_ahead values (?, ?, ?, ?, ?, ?, ?, ?)",
+                             (app, live, dev, row[2] if same else None, row[3] if same else 0, row[4] if same else None, problem, now))
+            conn.execute("commit")
+
+    def load_aheads(self) -> Dict[str, AheadRow]:
+        with closing(self._connect()) as conn:
+            rows = conn.execute("select app, live, dev, count, capped, read_at, problem, tried_at from git_ahead").fetchall()
+        return {app: AheadRow(live, dev, count, bool(capped), read_at, problem, tried) for app, live, dev, count, capped, read_at, problem, tried in rows}
 
     # --- the lockout ---
 

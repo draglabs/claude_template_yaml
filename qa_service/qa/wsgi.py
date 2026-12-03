@@ -11,7 +11,7 @@ import os
 from typing import Callable, Dict, Optional, Tuple
 
 from . import pages, signin
-from .handlers import healthz, view
+from .handlers import api, healthz, view
 from .handlers import signin as signin_page
 from .errors import ConfigError
 from .refresh import Refresher
@@ -26,6 +26,13 @@ ROUTES: Dict[str, Dict[str, Callable[[Request], Response]]] = {
     "/signin": {"GET": signin_page.get, "POST": signin_page.post},
     "/signout": {"POST": signin_page.signout},
     "/": {"GET": view.get},
+}
+
+# What a project's own build or job calls, with the project's token as a bearer header and not a browser's
+# session. These paths are the only ones exempt from the origin and form-token check, and each is refused
+# without that token. Later items add their paths here (/api/harness, the release calls).
+API_ROUTES: Dict[str, Dict[str, Callable[[Request], Response]]] = {
+    "/api/status": {"POST": api.post_status},
 }
 
 
@@ -56,11 +63,11 @@ class App:
         try:
             response = self._dispatch(request)
         except BodyTooLarge:
-            response = self._error(413, "That request is too large.")
+            response = self._failure(request, 413, "That request is too large.")
         except ConfigError as exc:
             # A ConfigError's text quotes no value, so an operator can be told which file to fix.
             log.error("request failed: configuration: %s", exc)
-            response = self._error(500, "Something went wrong. Nothing was changed by this request.")
+            response = self._failure(request, 500, "Something went wrong. Nothing was changed by this request.")
         except Exception as exc:
             # The type and where it was raised, not the message and not a chained traceback: an
             # error's text can hold a piece of a secrets file.
@@ -69,12 +76,35 @@ class App:
                 frame = frame.tb_next
             log.error("request failed: %s at %s:%d", type(exc).__name__,
                       os.path.basename(frame.tb_frame.f_code.co_filename), frame.tb_lineno)
-            response = self._error(500, "Something went wrong. Nothing was changed by this request.")
+            response = self._failure(request, 500, "Something went wrong. Nothing was changed by this request.")
         self._add_policy(response, request)
         log.info("%s %s %s %d", request.host, request.method, ascii(request.path), response.status)
         return response
 
+    def _dispatch_api(self, request: Request) -> Response:
+        """A call by a project's build or job. The project is the host's; the token must be that project's."""
+        methods = API_ROUTES[request.path]
+        if request.host != request.project.registration.qa_host:
+            return self._failure(request, 404, "There is nothing at this address.")
+        handler = methods.get(request.method)
+        if handler is None:
+            return self._failure(request, 405, "That method is not allowed here.")
+        sent, expected = request.bearer(), request.project.secrets.harness_token
+        if not sent or not hmac.compare_digest(sent.encode("utf-8"), expected.encode("utf-8")):
+            response = self._failure(request, 401, "A project's token is needed: send it as a bearer token.")
+            response.headers.append(("WWW-Authenticate", "Bearer"))
+            return response
+        return handler(request)
+
+    def _failure(self, request: Request, status: int, detail: str) -> Response:
+        """An error answer in the form the caller reads: JSON for an API path, a page for the rest."""
+        if request.path in API_ROUTES:
+            return Response.json({"error": detail}, status)
+        return self._error(status, detail)
+
     def _dispatch(self, request: Request) -> Response:
+        if request.path in API_ROUTES:
+            return self._dispatch_api(request)
         methods = ROUTES.get(request.path)
         if methods is None:
             return self._error(404, "There is nothing at this address.")

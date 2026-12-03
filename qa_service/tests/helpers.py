@@ -138,8 +138,8 @@ class Client:
         self.app = app
         self.jars = {}
 
-    def request(self, method, path, host, form=None, headers=None, cookies=True, origin="same"):
-        body = urlencode(form).encode() if form is not None else b""
+    def request(self, method, path, host, form=None, headers=None, cookies=True, origin="same", raw=None):
+        body = urlencode(form).encode() if form is not None else (raw if raw is not None else b"")
         environ = {
             "REQUEST_METHOD": method, "PATH_INFO": path.split("?")[0],
             "QUERY_STRING": path.partition("?")[2], "SERVER_NAME": "internal.example.test",
@@ -150,6 +150,8 @@ class Client:
             environ["HTTP_HOST"] = host
         if form is not None:
             environ["CONTENT_TYPE"] = "application/x-www-form-urlencoded"
+        elif raw is not None:
+            environ["CONTENT_TYPE"] = "application/json"
         if method == "POST" and origin == "same":
             environ["HTTP_ORIGIN"] = "https://%s" % host
         elif method == "POST" and origin:
