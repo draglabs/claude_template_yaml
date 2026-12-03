@@ -16,11 +16,11 @@ import json
 from dataclasses import asdict, replace
 from typing import Callable, Collection, ContextManager, Dict, Iterator, Mapping, Optional, Set, Tuple
 
-from . import accepted, planning, presses, pressed, waiting
+from . import accepted, planning, presses, pressed, release_follow, release_read, releases, waiting
 from .appsite import DEV, PRODUCTION
 from .answer import Answer, Deadline
 from .board import Board, Identity
-from .registry import Project
+from .registry import Project, releases_of
 from . import statuses
 from .services import Services
 from .waiting import Accepted, Snapshot
@@ -45,6 +45,13 @@ AHEAD_RETRY_S = 60
 FIRST_OPEN_STEPS = ("board", "apps")
 PAGE_STEPS = ("board", "runs", "apps")
 STATUS_PAGE_STEPS = PAGE_STEPS + ("accepted", "git")
+# The Release Manager's steps: what the git host says about each tab ("release") and where a release in flight has got to ("follow").
+# Neither is in a step list of the view or the status page, which never reach them.
+RELEASE_PAGE_STEPS = ("board", "apps", "accepted", "release", "follow")
+FOLLOW_STEPS = ("apps", "follow")
+ALL_STEPS = ("board", "runs", "apps", "accepted", "git", "release", "follow")
+# A release in flight is followed this often, off any page, until it is live, failed or no longer followed.
+FOLLOW_EVERY_S = 30
 
 NOT_ONE_COMPANY = ("The board key for this project reaches more than one company, so the view does not use it "
                    "and shows nothing from the board.")
@@ -241,6 +248,7 @@ class Refresher:
         self._services, self._clock, self._current, self._hold = services, clock, current, hold
         self._locks: Dict[str, threading.Lock] = {}
         self._queued: Dict[str, Set[str]] = {}       # steps asked for while a read held the lock
+        self._following: Set[str] = set()            # projects with a follow already waiting its turn
         self._guard = threading.Lock()
 
     def _lock(self, project: Project) -> threading.Lock:
@@ -416,16 +424,101 @@ class Refresher:
                 project.store.keep_ahead(app, live, dev, self._clock(), answer.value.count if answer.ok else None,
                                          answer.ok and answer.value.capped, answer.problem)
 
+    def _keep_release(self, project: Project, deadline: Deadline) -> None:
+        """What the git host says about each registered tab, side by side, kept per tab. With no release registered, no call."""
+        found = releases_of(project.registration)
+        if not found:
+            return
+        rows, host = project.store.load_statuses(), self._services.githost_for(project, deadline)
+        repos = {repo.name: repo for repo in project.registration.repos}
+
+        def one(release):
+            seen = statuses.for_repo(repos[release.repo], DEV, rows)
+            commit = seen.status.commit if seen.current and seen.status else None
+            return _one_ask(lambda: Answer(value=release_read.read(host, release, commit)), "reading the git host for %s" % release.name)
+
+        with ThreadPoolExecutor(max_workers=min(AT_ONCE, len(found))) as pool:
+            answers = list(pool.map(one, found))
+        with self._held(project) as current:
+            if not current:
+                return
+            for release, answer in zip(found, answers):
+                if answer.ok:
+                    project.store.keep_release_facts(release.name, self._clock(), answer.value.to_json())
+                else:
+                    project.store.keep_release_problem(release.name, self._clock(), answer.problem)
+
+    def _keep_follow(self, project: Project, deadline: Deadline) -> None:
+        """Where each release in flight has got to. A tab a press holds the lock of is left to that press."""
+        store = project.store
+        flying = store.releases_in_flight()
+        if not flying:
+            return
+        found = {one.name: one for one in releases_of(project.registration)}
+        host = self._services.githost_for(project, deadline)
+        repos = {repo.name: repo for repo in project.registration.repos}
+        for row in flying:
+            release = found.get(row.tab)
+            if release is None:
+                continue
+            lock = release_lock(project.registration.project, row.tab)
+            if not lock.acquire(blocking=False):
+                continue
+            try:
+                row = store.release_approval(row.id)
+                if row is None or row.state not in release_follow.IN_FLIGHT:
+                    continue
+                lost = row.state in (release_follow.SENDING, release_follow.UNCONFIRMED)
+                tag = _one_ask(lambda: host.tag(release.repo, row.tag_name), "reading the tag") if lost else None
+                pipes = _one_ask(lambda: host.pipelines(release.repo, row.tag_name), "reading the pipelines") \
+                    if row.state in (release_follow.TAGGED, release_follow.DEPLOYING) else Answer(value=())
+                prod = statuses.for_repo(repos[release.repo], PRODUCTION, store.load_statuses())
+                now = self._clock()
+                move = release_follow.next_move(
+                    release_follow.Approval(row.state, row.commit, row.tag_name, row.version, row.tagged_at), tag, pipes, prod, now)
+                if (move.state, move.reason, move.url or row.pipeline_url) != (row.state, row.reason, row.pipeline_url):
+                    with self._held(project) as current:
+                        if current:
+                            store.set_release_state(row.id, move.state, move.reason, now, move.url or None,
+                                                    now if move.state == release_follow.TAGGED and row.tagged_at is None else None)
+            finally:
+                lock.release()
+
+    def _schedule_follow(self, project: Project) -> None:
+        """While a release of the project is in flight, one follow waits its turn: when it runs it asks for the follow again."""
+        name = project.registration.project
+        if not project.store.releases_in_flight():
+            return
+        with self._guard:
+            if name in self._following:
+                return
+            self._following.add(name)
+
+        def task() -> None:
+            with self._guard:
+                self._following.discard(name)
+            self.read_behind(self._current(project) if self._current is not None else project, FOLLOW_STEPS)
+
+        try:
+            self._services.later(FOLLOW_EVERY_S, task)
+        except Exception as failure:
+            with self._guard:
+                self._following.discard(name)
+            _logged(failure)
+
     def _read_and_keep(self, project: Project, budget_s: float, steps: Tuple[str, ...]) -> None:
         """The steps asked for, in the order board, apps, accepted, git: each kept as it arrives, one failing alone."""
         deadline = Deadline(budget_s, self._services.monotonic)
         for name, step in (("board", self._keep_board), ("runs", self._keep_runs), ("apps", self._keep_statuses),
-                           ("accepted", self._keep_accepted), ("git", self._keep_aheads)):
+                           ("accepted", self._keep_accepted), ("git", self._keep_aheads),
+                           ("release", self._keep_release), ("follow", self._keep_follow)):
             if name in steps:
                 try:
                     step(project, deadline)
                 except Exception as failure:
                     _logged(failure)
+        if "follow" in steps:
+            self._schedule_follow(project)
         if self._swapped(project):
             # What was read was read with the old key and address and was not kept: read again with the new ones.
             with self._guard:
@@ -486,7 +579,7 @@ class Refresher:
         if not queued:
             return False
         latest = self._current(project) if self._current is not None else project
-        return self.read_behind(latest, tuple(step for step in STATUS_PAGE_STEPS if step in queued))
+        return self.read_behind(latest, tuple(step for step in ALL_STEPS if step in queued))
 
     def on_open(self, project: Project, with_git: bool) -> None:
         """What opening a page does. With no usable list kept, read the board and the apps now; the accepted
@@ -500,3 +593,25 @@ class Refresher:
                 self.read_behind(project, behind)
         else:
             self.read_behind(project, STATUS_PAGE_STEPS if with_git else PAGE_STEPS)
+
+    def on_open_release(self, project: Project) -> None:
+        """What opening the Release Manager does. With no release registered nothing is read at all. Otherwise the board and the
+        apps are read now when no list is kept, and everything else, the git host included, behind the page."""
+        if not releases_of(project.registration):
+            return
+        kept = project.store.load_list()
+        if waiting.snapshot_of(kept.body if kept else None) is None:
+            self.read_first(project, FIRST_OPEN_STEPS)
+            self.read_behind(project, ("accepted", "release", "follow"))
+        else:
+            self.read_behind(project, RELEASE_PAGE_STEPS)
+
+
+# One press, or one follow, at a time per tab of a project: the service is one process.
+_LOCKS: Dict[Tuple[str, str], threading.Lock] = {}
+_LOCKS_GUARD = threading.Lock()
+
+
+def release_lock(project: str, tab: str) -> threading.Lock:
+    with _LOCKS_GUARD:
+        return _LOCKS.setdefault((project, tab), threading.Lock())

@@ -18,6 +18,7 @@ class FakeServices:
         self.githosts: Dict[str, FakeGitHost] = {}
         self.webhooks: Dict[str, FakeWebhook] = {}
         self.tasks: List[Callable[[], None]] = []
+        self.delayed: List[Tuple[float, Callable[[], None]]] = []      # tasks asked for after a wait: run only when a test says
         # The Project each interface was built for, in order: a test reads the key, token or address it was built with.
         self.built: List[Tuple[str, Project]] = []
         self.services = Services(
@@ -25,7 +26,8 @@ class FakeServices:
             appsite_for=lambda project, deadline: self.appsite(self._note("appsite", project)),
             githost_for=lambda project, deadline: self.githost(self._note("githost", project)),
             monotonic=monotonic, behind=self.tasks.append,
-            webhook_for=lambda project: self.webhook(self._note("webhook", project)))
+            webhook_for=lambda project: self.webhook(self._note("webhook", project)),
+            later=lambda seconds, task: self.delayed.append((seconds, task)))
 
     def _note(self, kind: str, project: Project) -> str:
         self.built.append((kind, project))
@@ -42,6 +44,13 @@ class FakeServices:
 
     def webhook(self, project: str) -> FakeWebhook:
         return self.webhooks.setdefault(project, FakeWebhook())
+
+    def run_later(self) -> int:
+        """Runs, once each, the tasks that were asked for after a wait (they may ask for more: those wait for the next call)."""
+        waiting, self.delayed = self.delayed, []
+        for _, task in waiting:
+            task()
+        return len(waiting) + self.run_behind()
 
     def run_behind(self) -> int:
         """Runs what was scheduled behind pages, one after another; how many ran."""
