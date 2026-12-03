@@ -14,7 +14,7 @@ def parse(*items):
 
 class RegistrationTest(unittest.TestCase):
     def test_a_good_release_loads_with_flags_on_unless_said(self):
-        got = parse(GOOD, dict(GOOD, name="Plugin", flags=False))
+        got = parse(GOOD, dict(GOOD, name="Plugin", flags=False, tag_form="plugin-v{version}"))
         self.assertEqual([(one.name, one.flags) for one in got], [("App", True), ("Plugin", False)])
         self.assertEqual(got[0].unsettled, ("dev_behind_main",))
 

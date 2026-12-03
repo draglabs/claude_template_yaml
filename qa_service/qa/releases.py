@@ -79,13 +79,16 @@ def version_of(form: str, tag: str) -> Optional[Version]:
 
 
 def tag_name_problem(name: str) -> str:
-    """Why this cannot be a git tag name; "" when it can."""
+    """Why this cannot be a git tag name; "" when it can. Git's ref-name rules, for the name and for every path component."""
     if not name or len(name) > TAG_NAME_MAX:
         return "is empty or too long"
-    if _BAD_TAG.search(name):
-        return "has a space, a control character, or one of ~ ^ : ? * [ \\ .. @{ //"
-    if name[0] in "-/." or name.endswith(("/", ".", ".lock")):
-        return "starts with - / or . or ends with / . or .lock"
+    if not name.isascii() or _BAD_TAG.search(name):
+        return "has a space, a control or non-ASCII character, or one of ~ ^ : ? * [ \\ .. @{ //"
+    if name[0] in "-/" or name.endswith(("/", ".")):
+        return "starts with - or / or ends with / or ."
+    for part in name.split("/"):
+        if part.startswith(".") or part.endswith(".lock"):
+            return "has a part that starts with . or ends with .lock"
     return ""
 
 
@@ -102,6 +105,11 @@ def next_versions(last: Optional[Version]) -> Tuple[Version, ...]:
         return ((0, 0, 1),)
     major, minor, patch = last
     return ((major, minor, patch + 1), (major, minor + 1, 0), (major + 1, 0, 0))
+
+
+def ambiguous(first: str, second: str) -> bool:
+    """Whether a tag made by one form would be read as a release by the other: then two tabs of one repo could confuse each other."""
+    return version_of(second, tag_name(first, (1, 2, 3))) is not None or version_of(first, tag_name(second, (1, 2, 3))) is not None
 
 
 def highest(form: str, tag_names: Sequence[str]) -> Optional[Version]:
@@ -140,6 +148,9 @@ def parse(value: Any, repo_names: Sequence[str], where: str) -> List[Release]:
         if not isinstance(unsettled, list) or not all(isinstance(one, str) and one in UNSETTLED for one in unsettled) \
                 or len(set(unsettled)) != len(unsettled):
             raise ConfigError("%s unsettled must be a list drawn from: %s" % (at, ", ".join(UNSETTLED)))
+        for other in found:
+            if other.repo == item["repo"] and ambiguous(other.tag_form, item["tag_form"]):
+                raise ConfigError("%s: %s and %s release the same app with tag forms that could be the same tags (tag_form)" % (where, other.name, name))
         flags = item.get("flags", True)
         if not isinstance(flags, bool):
             raise ConfigError("%s flags must be true or false" % at)
