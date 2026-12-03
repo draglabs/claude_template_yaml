@@ -243,7 +243,9 @@ def cmd_status() -> int:
     co, by_name = load_company()
     drift = 0
     print(f"template {FW_REPO}@{FW_REF} = {commit[:12]}")
+    packaged = set()
     for spec in load_agents(commit, co):
+        packaged.add(spec["name"])
         a = by_name.get(spec["name"])
         if not a:
             print(f"DRIFT {spec['name']}: agent missing"); drift += 1; continue
@@ -258,7 +260,6 @@ def cmd_status() -> int:
             drift += 1; print(f"DRIFT {spec['name']}: " + "; ".join(why))
         else:
             print(f"ok    {spec['name']}: last synced at {pinned[:12]}")
-    packaged = {spec["name"] for spec in load_agents(commit, co)}
     for name, a in sorted(by_name.items()):
         meta = a.get("metadata") or {}
         if name not in packaged and meta.get("managed_by") == MANAGED_BY and a.get("status") != "terminated":
