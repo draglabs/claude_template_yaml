@@ -62,7 +62,10 @@ and how dev takes feedback.
    user creates the tag in the git host's interface.
 7. **No dev mode, no QA.** A repo that truly has no dev mode does not use this; the
    project records that, and how the repo releases, as a framework exception.
-8. **The framework ships the description and the contract, not the code.** The user: "I
+8. **The framework ships the view as one service** ([FWADR-048](fwadr-048-central-qa-service.md)),
+   chosen by the user on 2026-12-03 after two projects had each built it from the
+   guide and both came out different from it. Until a project is on the service, what
+   follows holds for it: the description and the contract, not the code. The user: "I
    meant for the framework to carry instructions on how to create that QA bubble, this
    way it would be 2nd nature for another project to adopt it." The view is a module in
    each project's own stack, built from [`qa-view-build.md`](../qa-view-build.md): the

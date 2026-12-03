@@ -1,0 +1,97 @@
+# FWADR-048: One QA service, owned by the framework, serves every project's QA view
+
+**Status:** accepted; nothing built yet
+**Date:** 2026-12-03
+**Deciders:** user (framework author) + Template Developer, from a pitch written up by the Moss Films Strategist
+**Piloted in:** none yet. Mossfilms is first, ThankMu second.
+
+## Context
+
+[FWADR-042](fwadr-042-qa-view-release.md) made the QA view a module each project builds
+in its own stack from [`qa-view-build.md`](../qa-view-build.md), and said the framework
+carries no QA code. Two projects built it. On 2026-12-03 ThankMu's view, about 11,000
+lines of Python, was read against the guide's roughly 180 requirements and met a little
+under two thirds as written. Mossfilms' is another shape in another language, and its
+founder met the gap on its first ticket: "What to try" named a button the view did not
+have. The guide also moves faster than ports of it: the same day's change of who
+handles an Accept had to become a ticket in every project.
+
+The user (2026-12-03): "a single central qa.<wildcard> on the caddyfile… the caddy
+detects what you are trying to get, for example qa.moss-films.com gives you the qa view
+for moss films… always up to date with how the template dev defines QA should be run."
+And: "write it in python as its own template dev owned thing that gets consumed by any
+project at draglabs."
+
+## Decision
+
+1. **The QA view is one service the framework owns and runs,** on the precedent of the
+   slot supervisor ([FWADR-044](fwadr-044-slot-supervisor.md)). Its code is in the
+   template repo under `qa_service/`, and every change to it goes through the Template
+   Developer. Specified in [`qa-service.md`](../qa-service.md).
+2. **`qa.<project domain>` goes straight to it, and it picks the project from the host
+   name.** The user: "qa.thankmu.com goes straight to the central service and it knows
+   to open up." A name that is not registered gets nothing.
+3. **Sign-in is the domain, a username and a password.** The user: "authentication is a
+   username and password that i hand pass to you here specific to that project. its a
+   combo of the domain, the un, and the pw." The service keeps a hash, never the
+   password.
+4. **It runs on the dev server,** not on the slot server. The user: "it runs on the dev
+   server, not the ephemeral server with slot supervisor."
+5. **It starts from ThankMu's view code, corrected against the guide.**
+6. **No project's code goes into the service.** A project supplies facts (a settings
+   file), two small read endpoints on its dev site, its harness result in a fixed
+   format, and webhooks for what only it can do: run its tests, carry out a release.
+7. **The bubble is a thin client.** The user: "the bubble becomes a restful contract
+   between qa.<theapp> and whatever has a qa bubble." The service ships its script and
+   markup; a project includes one line.
+8. **Harness runs are kept there.** The QA address is "where the test harness is
+   queryable/runnable."
+9. **The Release Manager lives at its own address and deploys nothing.** The user: "the
+   release manager should live at a custom address and the release buttons would be
+   like webhooks registered to that address… automations. but not built into the QA
+   view literally." A press records the approval and calls the project's webhook; the
+   project's own job does the rest.
+10. **SQLite and a cache.** The user: "we can implement caching and a sqlite database to
+    make it nice and fast." The view opens from the last list it read and reads the
+    board again behind it.
+
+## Honest ceiling
+
+- **Nothing is built.** Every rule here is a specification.
+- **Every project's board key and approval webhooks sit in one place.** A fault in the
+  service reaches every project. Keys are in files only the service's user can read;
+  they are not encrypted at rest in the first version.
+- **The view runs ahead of a board that has not synced.** A change like the Accept
+  hand-off reaches the view at once and the agents only at their board's next sync. The
+  service shows the board's framework commit beside its own when they differ; nothing
+  stops a press.
+- **No bubble on a dev slot** in the first version: the view speaks for the commit on
+  dev, and a slot runs a branch.
+- **The Template Developer's wording, not the user's:** the directory name, the Release
+  Manager's address form (`release.<domain>`), registration by a file on the server,
+  the build order, a few pinned dependencies and no web framework, and the release
+  job's call back to the service.
+- **The largest thing the framework runs.** Until it has run for two projects, each
+  project's own view stays as it is.
+
+## Consequences
+
+- FWADR-042's "the framework carries no code" no longer holds for the view. Its release
+  rules stand (the founder's approval, the project's `release` job, protected tags),
+  with one change for a project on the service: the job confirms the approval and the
+  harness result by asking the service, where it used to read two comments on the
+  commit.
+- `qa-view-build.md` stays the statement of what the view shows and does, and is read
+  as the service's behaviour. Its per-project build steps go when the first project is
+  on the service.
+- `QA_BOARD_API_KEY` and the QA git tokens leave the apps' environments as each project
+  moves.
+- A project's own QA view work stops where the service will replace it.
+
+## Alternatives considered
+
+- **A shared package each project installs:** still one deployment and one upgrade per
+  project, and the approval keys stay in the apps.
+- **Stay with the guide:** two builds, both off it, and every change ported by ticket.
+- **On the slot server beside the supervisor:** the routing was already there, but the
+  user placed it on the dev server.

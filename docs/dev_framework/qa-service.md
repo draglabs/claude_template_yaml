@@ -1,0 +1,196 @@
+# The QA service
+
+One service for every project's QA view, its harness record and its Release Manager
+([FWADR-048](adrs/fwadr-048-central-qa-service.md)). The code is in the template repo
+under `qa_service/`. **What the view shows and does is
+[`qa-view-build.md`](qa-view-build.md) §"On a Paperclip board: by ticket"** with its
+comment contract; this document says only what is different when one service serves it.
+
+## Addresses
+
+| Address | What is there |
+|---|---|
+| `https://qa.<project domain>/` | The QA view |
+| `https://qa.<project domain>/harness/` | Every harness run for the project |
+| `https://release.<project domain>/` | The Release Manager |
+| `https://qa.<project domain>/bubble.js` | The bubble a project includes |
+| `/healthz` on any of them | `{"ok": true}`, no sign-in |
+
+One process serves every project. The front door (Caddy on the dev server) has one
+site block per registered name, installed by hand when a project is registered, and
+passes the request on with the host name intact. The service never writes the front
+door's files. **The service
+picks the project from the host name and from nothing else:** not a path, a header a
+client can set, a cookie or a query. An unregistered name answers 404 with no body.
+
+## A project's registration
+
+One settings file per project on the server, `<QA_PROJECTS_DIR>/<project>.json`, written
+by whoever administers the service. It holds facts and no code:
+
+| Key | Meaning |
+|---|---|
+| `project` | Lower-case name |
+| `qa_host`, `release_host` | The two host names |
+| `dev_origins` | The dev addresses that may frame the view and whose pages carry the bubble |
+| `board` | Paperclip base address, company, ticket prefix, the Planning project's name |
+| `repos` | Each code repo: its name, its git host project, and the `version_url` and `flags_url` of its dev site (below) |
+| `pressers` | The usernames that may press |
+| `harness_webhook` | Optional: what "run it again" calls |
+| `releases` | The release buttons (§"The Release Manager") |
+| `look` | Optional: colours and type |
+
+Secrets are not in that file. `<QA_SECRETS_DIR>/<project>.json`, mode 600 and owned by
+the service's user, holds the project's board key, a read-only git token per repo, the
+token it sends to the app's two endpoints, the token the project's harness and release
+job call it with, its webhook secrets, and its users: a username and a password hash
+each. The service
+refuses to start when either directory is readable by another user. Nothing in a
+secrets file is logged, shown on a page or returned by any call.
+
+## Sign-in
+
+A sign-in is **the host name, a username and a password**. A user belongs to one
+project; the same username on another project is another user. Passwords are hashed
+with a slow, salted hash and compared in constant time. A session is a cookie for that
+host only, `Secure`, `HttpOnly`, `SameSite=Lax`. Five wrong passwords for a username
+lock it for fifteen minutes.
+
+Reading the view needs a sign-in. A press, a note and a release need a sign-in whose
+username is in `pressers`; no agent and no shared account is ever a presser
+([FWADR-045](adrs/fwadr-045-feature-flags-two-qa-rounds.md) decision 3).
+
+## What a project provides
+
+1. **The bubble include.** One line in the app's outermost layout, rendered only when
+   `QA_VIEW` is `on`: `<script src="https://qa.<domain>/bubble.js" defer></script>`.
+   Without script the layout renders a plain link to `https://qa.<domain>/`.
+2. **Two read endpoints on each repo's dev site,** JSON. The dev login lets these two
+   paths through when the request carries `Authorization: Bearer <the app token>`, and
+   answers 401 otherwise:
+   - `version_url` → `{"commit": "<full sha>"}`: the deployed commit.
+   - `flags_url` → `{"flags": [{"name", "ticket", "added"}]}`: the code's flag list at
+     that commit. `added` is the date the list itself records
+     ([`coding-standards.md`](coding-standards.md) §"Feature flags"); nothing is read
+     from git for it.
+3. **Its harness result,** posted after every dev deploy (§"Harness runs").
+4. **Its release webhooks,** one per thing it can release (§"The Release Manager").
+5. **DNS:** `qa.<domain>` and `release.<domain>` pointed at the dev server.
+6. **One line in its content-security policy,** where it has one: the dev site may
+   frame `https://qa.<domain>`.
+
+Nothing else. A project with an odd need meets its side differently; the service does
+not grow a branch for it.
+
+## The bubble
+
+The service serves the script and the markup; a project writes neither. The bubble is
+the guide's: 44 px, bottom left, above everything. Where the page's site and the QA
+address share a registrable domain, it opens the view as an overlay in a frame;
+elsewhere it opens the view as a page. The service allows framing by the project's
+`dev_origins` only and by no other origin.
+
+**The script draws nothing on a page whose origin is not in `dev_origins`.** A dev slot
+runs a branch, and the view speaks for the commit on dev: a bubble there would sign a
+press with the wrong commit. Slots are not in the first version.
+
+**Across the frame,** the page and the view exchange three messages, each checked
+against the other's origin: the view posts `qa:ready` when it has drawn and `qa:close`
+when Escape is pressed inside it; the page posts `qa:close` when its dimmed area or the
+bubble is pressed. On close the page removes the frame and returns focus to the
+bubble.
+
+## The board
+
+The service reads and writes the project's Paperclip board with that project's key, as
+the guide's "What the view asks the board" says. It keeps the last list it read: the
+view opens from that list with its age in words and reads the board again behind it. A
+press is sent to the board at once and never from the cache; a refused press keeps its
+drafts and says what the board answered.
+
+**Every press is recorded:** who, when, which ticket, which round, the deployed commit,
+and what the board answered. One press per ticket per round.
+
+**A press the board is not ready for is refused whole.** Before a press that sets a
+label or assigns an agent (QA complete, Accept, the planning presses), the service
+checks that the label and the agent exist on that board. Missing: one sentence saying
+the board is behind the framework and needs a sync, and nothing is posted.
+
+**The view's Release row is a link** to the Release Manager.
+
+## Harness runs
+
+`POST https://qa.<domain>/api/harness` with the project's harness token:
+
+```json
+{"commit": "<full sha>", "run_url": "<link>", "started": "<time>", "seconds": 212,
+ "suites": [{"title": "Sign in", "cases": [
+   {"title": "A wrong password is refused", "result": "passed"},
+   {"title": "A locked account says so", "result": "skipped", "reason": "no mail server on dev"}]}]}
+```
+
+`result` is `passed`, `failed` or `skipped`; a skip carries its reason. Every run is
+kept. The view's "What was tested" shows the latest run for the deployed commit; the
+harness page lists runs by commit, suite and case. **Run it again** calls the project's
+`harness_webhook`; the project's own job runs the tests and posts the result back. With
+no webhook registered the button is absent.
+
+## The Release Manager
+
+At its own address, with a second button beside the bubble. One tab per entry in
+`releases`: a name, the repo it releases, a webhook, and what counts as unsettled for
+it. A tab shows what is live, what a press would ship, the release name and the release
+comment, and where a release in flight has got to.
+
+A press records the approval (who, which commit, which version, the comment, what was
+unsettled and overridden) and calls the tab's webhook with the approval's id, signed
+with the project's webhook secret. **The service deploys nothing and holds no git token
+that can write.** The webhook starts the project's own `release` job, and that job
+trusts nothing the webhook carried: it asks
+`GET https://release.<domain>/api/approvals/<id>` with the project's token and gets
+the approval and the harness result for that commit, as the service holds them. It
+checks both against the commit it is about to tag, then releases, or refuses with one
+sentence. So the address and secret of a webhook are not enough to release. It reports
+its state back to
+`POST https://release.<domain>/api/releases/<id>` (`releasing`, `released`, `refused`
+with the reason; `submitted` and `in review` for a target with an outside reviewer).
+
+Waiting tickets never block a release: they are listed with what they mean for it. A
+tab with no webhook registered shows its state and no button, with "no release
+automation is registered" beside it. The release comment arrives filled in from the
+board (tickets accepted since the last release) and the repo's tags, read with the
+repo's read-only token when the Release Manager is opened and at no other time.
+
+## What the service keeps
+
+SQLite, one file per project, under a directory only the service's user can read:
+drafts, the press record, harness runs, approvals and their state, the last list read
+from the board, sessions. One project's request never opens another project's file.
+
+## Settings
+
+Environment variables, each required unless it says otherwise; a missing one stops the
+service with an error that names it.
+
+| Variable | Meaning |
+|---|---|
+| `QA_LISTEN` | `<host>:<port>` the service binds to; the front door proxies to it |
+| `QA_PROJECTS_DIR` | The registration files |
+| `QA_SECRETS_DIR` | The secrets files |
+| `QA_DATA_DIR` | The SQLite files |
+| `QA_FRAMEWORK_COMMIT` | Optional: the template commit this install was built from, shown beside a board's own when they differ |
+
+## How it is built
+
+Python, SQLite, tests that never touch the network. Dependencies are few and pinned: a
+template engine that escapes by default (the view shows text agents and people wrote),
+and a production server for the app. No web framework that assumes one site and one
+database. As in the slot supervisor, what the service decides is kept apart from what
+it touches: the board, the git host, an app's endpoints and a webhook are each one
+interface with a fake the tests use. ThankMu's view is the reference for behaviour, and
+the source for the parts that do not depend on its framework.
+
+## Not in the first version
+
+The bubble on a dev slot; secrets encrypted at rest; a page to manage users (they are added on the server); more
+than one server; anything a project's webhook should do.
