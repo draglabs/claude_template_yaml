@@ -11,6 +11,8 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from .errors import ConfigError
 
+# The framework's trunk. A registration that needs another name is a later item: there is no key for it.
+MAIN = "main"
 RECIPE_TAG = "tag"
 RECIPES = (RECIPE_TAG,)
 

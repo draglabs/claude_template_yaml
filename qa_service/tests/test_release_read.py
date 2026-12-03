@@ -61,7 +61,7 @@ class ReadTest(unittest.TestCase):
         fake = host()
         fake.tag_table["app"].update({"v0.10.0": Tag("v0.10.0", HEAD), "v0.9.0": Tag("v0.9.0", OLD)})
         got = read(fake, REL, DEV)
-        self.assertEqual(got.last().name, "v0.10.0")
+        self.assertEqual(got.last(REL.tag_form).name, "v0.10.0")
         self.assertEqual(fake.calls[-1], ("app", HEAD, DEV))
 
 
