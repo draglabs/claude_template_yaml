@@ -96,6 +96,26 @@ class CallCountTest(RefreshCase):
         self.assertEqual(self.board.count("labels"), 2)
 
 
+class LeadReviewLabelTest(RefreshCase):
+    def test_a_board_with_no_lead_review_label_is_not_asked_for_its_labels_on_every_status_page_refresh(self):
+        self.board.label_ids = {"fdr_qa_1": "label-1", "fdr_qa_2": "label-2"}
+        self.refresher.read_first(self.project)
+        self.assertEqual(self.board.count("labels"), 1)
+        for _ in range(3):
+            self.clock.forward(60)
+            self.refresher.read_behind(self.project, refresh.STATUS_PAGE_STEPS)
+            self.fake.run_behind()
+        self.assertEqual(self.board.count("labels"), 1)
+        self.clock.forward(refresh.LABELS_RECHECK_S)
+        self.refresher.read_behind(self.project, refresh.STATUS_PAGE_STEPS)
+        self.fake.run_behind()
+        self.assertEqual(self.board.count("labels"), 2)
+        self.clock.forward(60)
+        self.refresher.read_behind(self.project, refresh.STATUS_PAGE_STEPS)
+        self.fake.run_behind()
+        self.assertEqual(self.board.count("labels"), 2)       # the second ask is itself kept
+
+
 class AcceptedReadTest(RefreshCase):
     LEAD = [{"id": "label-3", "name": "lead_review"}]
 
@@ -144,6 +164,15 @@ class AcceptedReadTest(RefreshCase):
         self.board.label_ids = {"fdr_qa_1": "label-1", "fdr_qa_2": "label-2"}
         self.read()
         self.assertEqual([one["identifier"] for one in self.accepted()], ["ACM-11"])
+
+    def test_a_ticket_of_a_board_project_not_yet_known_is_a_problem_when_the_names_cannot_be_read(self):
+        self.read()
+        self.board.rows_by_status["done"].append(ticket_row(15, projectId="p9", status="done"))
+        self.board.problems["projects"] = "reading the board's projects could not be done: HTTP 500"
+        self.read()
+        kept = self.project.store.load_accepted()
+        self.assertIn("HTTP 500", kept.problem)
+        self.assertIn("project", kept.problem)
 
     def test_with_no_list_of_the_board_nothing_is_read_for_them(self):
         self.board.problems["who_am_i"] = "unreachable"
@@ -255,6 +284,18 @@ class BoardDownTwiceTest(RefreshCase):
         self.assertNotIn("SECRET", logged.output[0])
         self.refresher._services = real
         self.assertTrue(self.refresher.read_behind(self.project))
+
+
+class FirstReadDrainsTest(RefreshCase):
+    def test_steps_asked_for_during_a_first_read_run_when_it_ends(self):
+        real = self.refresher._read_and_keep
+
+        def read_and_ask(project, budget_s, steps):
+            real(project, budget_s, steps)
+            self.assertFalse(self.refresher.read_behind(project, ("accepted", "git")))      # the lock is held: queued
+        self.refresher._read_and_keep = read_and_ask
+        self.refresher.read_first(self.project)
+        self.assertEqual(self.fake.run_behind(), 1)
 
 
 class OverlapTest(RefreshCase):
