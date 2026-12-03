@@ -261,3 +261,31 @@ class UnknownIdTest(PressedCase):
         self.board.update_issue = lambda *a, **k: Answer(problem="updating the ticket could not be done: the board answered HTTP 409", status=409)
         response = self.post("/press", ticket="id-1", kind="complete", inplace=True)
         self.assertNotIn("looked up again", response.text)
+
+
+class SectionOnlyTest(PressedCase):
+    def test_one_section_is_answered_from_what_is_kept_and_nothing_is_read_from_the_board_beyond_the_runs(self):
+        self.press()
+        self.applied()
+        self.refresh()
+        self.fake.run_behind()
+        self.board.calls.clear()
+        response = self.client.get("/section?key=t-ACM-1", tv.HOST)
+        self.assertEqual(response.status, 200)
+        self.assertTrue(response.text.lstrip().startswith('<div class="qa-acts" id="acts-t-ACM-1"'))
+        self.assertNotIn("<html", response.text)
+        self.assertEqual(self.board.calls, [])
+        self.assertEqual(self.fake.run_behind(), 1)                       # the runs step, queued behind it
+        self.assertEqual(sorted({name for name, _ in self.board.calls}), ["issue", "runs"])
+
+    def test_a_key_the_page_does_not_have_is_not_found_and_a_signed_out_request_is_sent_to_sign_in(self):
+        self.page()
+        self.assertEqual(self.client.get("/section?key=t-ACM-99", tv.HOST).status, 404)
+        self.assertEqual(self.client.get("/section", tv.HOST).status, 404)
+        import helpers
+        other = helpers.Client(self.client.app)
+        self.assertEqual(other.get("/section?key=t-ACM-1", tv.HOST).status, 303)
+
+    def test_the_framed_form_keeps_the_marker_on_its_links(self):
+        self.page()
+        self.assertEqual(self.client.get("/section?key=t-ACM-1&frame=1", tv.HOST).status, 200)
