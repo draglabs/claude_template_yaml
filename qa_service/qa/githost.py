@@ -47,6 +47,12 @@ class GitHost:
         """The pipelines of a ref (a tag name), newest first."""
         raise NotImplementedError
 
+    def pull_requests(self, repo: str) -> Answer[Tuple["PullRequest", ...]]:
+        """The repo's newest pull requests, every state, read page by page up to a bound (the real side says it). Each one
+        carries its diff address, shaped by the host and kept only when it is https on the host's own address. A repo that is not
+        registered is not asked."""
+        raise NotImplementedError
+
     def create_tag(self, repo: str, name: str, commit: str, message: str, token: str) -> Answer[Tag]:
         """Creates an annotated tag `name` at the full `commit` with `message`, using `token` (the release token).
         A refusal by the host is a problem with its status; no usable answer is `unknown`: the tag may exist."""
@@ -71,3 +77,16 @@ class Pipeline:
     sha: str
     status: str
     url: str
+
+
+OPEN, MERGED, CLOSED = "open", "merged", "closed"
+
+
+@dataclass(frozen=True)
+class PullRequest:
+    repo: str            # the registration's name for the repo it is in
+    number: int
+    state: str           # open, merged or closed
+    branch: str          # its source branch
+    title: str
+    diff_url: str        # where its diff is read; "" when the host gave no address on its own origin
