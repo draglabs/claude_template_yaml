@@ -11,6 +11,7 @@ comment contract; this document says only what is different when one service ser
 | Address | What is there |
 |---|---|
 | `https://qa.<project domain>/` | The QA view |
+| `https://qa.<project domain>/status` | What is on dev and what is live, per app |
 | `https://qa.<project domain>/harness/` | Every harness run for the project |
 | `https://release.<project domain>/` | The Release Manager |
 | `https://qa.<project domain>/bubble.js` | The bubble a project includes |
@@ -34,7 +35,7 @@ by whoever administers the service. It holds facts and no code:
 | `qa_host`, `release_host` | The two host names |
 | `dev_origins` | The dev addresses that may frame the view and whose pages carry the bubble |
 | `board` | Paperclip base address, company, ticket prefix, the Planning project's name |
-| `repos` | Each code repo: its name, its git host project, and the `version_url` and `flags_url` of its dev site (below) |
+| `repos` | Each thing the project builds (an app, a website, a plugin): its name, its git host project, the board project its tickets are in, and its `dev_status_url` and `prod_status_url`, either left out for a thing with no running site (§"What is running where") |
 | `pressers` | The usernames that may press |
 | `harness_webhook` | Optional: what "run it again" calls |
 | `links` | Optional: the bubble's slots. Each a label and an address in the project's own app (its test harness, its deploy page) |
@@ -54,7 +55,9 @@ secrets file is logged, shown on a page or returned by any call.
 A sign-in is **the host name, a username and a password**. A user belongs to one
 project; the same username on another project is another user. Passwords are hashed
 with a slow, salted hash and compared in constant time. A session is a cookie for that
-host only, `Secure`, `HttpOnly`, `SameSite=Lax`. Five wrong passwords for a username
+host only, `Secure`, `HttpOnly`, `SameSite=Lax`, and lasts 30 days from sign-in. The
+user: "qa.<theapp> is a valid web destination that requires login and can maintain a
+session on a browser for 30 days." Signing out ends it at once. Five wrong passwords for a username
 lock it for fifteen minutes.
 
 Reading the view needs a sign-in. A press, a note and a release need a sign-in whose
@@ -66,14 +69,8 @@ username is in `pressers`; no agent and no shared account is ever a presser
 1. **The bubble include.** One line in the app's outermost layout, rendered only when
    `QA_VIEW` is `on`: `<script src="https://qa.<domain>/bubble.js" defer></script>`.
    Without script the layout renders a plain link to `https://qa.<domain>/`.
-2. **Two read endpoints on each repo's dev site,** JSON. The dev login lets these two
-   paths through when the request carries `Authorization: Bearer <the app token>`, and
-   answers 401 otherwise:
-   - `version_url` → `{"commit": "<full sha>"}`: the deployed commit.
-   - `flags_url` → `{"flags": [{"name", "ticket", "added"}]}`: the code's flag list at
-     that commit. `added` is the date the list itself records
-     ([`coding-standards.md`](coding-standards.md) §"Feature flags"); nothing is read
-     from git for it.
+2. **One status call per app and environment** (§"What is running where"), or, for a
+   thing with no running site, the same fields posted by its build.
 3. **Its harness result,** posted after every dev deploy (§"Harness runs").
 4. **Its release webhooks,** one per thing it can release (§"The Release Manager").
 5. **DNS:** `qa.<domain>` and `release.<domain>` pointed at the dev server.
@@ -82,6 +79,53 @@ username is in `pressers`; no agent and no shared account is ever a presser
 
 Nothing else. A project with an odd need meets its side differently; the service does
 not grow a branch for it.
+
+## What is running where
+
+The user: "I would like to be able to see what the latest commit and publish date is
+for dev and app... qa.<theapp> could have a status page that tells me what is live in
+prod and what is on dev." And: "I would like to be able to register multiple projects
+to the same company." One registration covers a company's every app (`repos`).
+
+**The status call.** `GET` the app's `dev_status_url` or `prod_status_url` with
+`Authorization: Bearer <the app token>`; on dev the login lets this one path through
+with that token. Production answers behind the same token: a build's commit is not
+public. The answer, the same shape in both places:
+
+```json
+{"app": "website", "environment": "dev", "commit": "<full sha>",
+ "committed_at": "2026-12-02T21:14:00Z", "deployed_at": "2026-12-03T06:40:00Z",
+ "version": null,
+ "flags": [{"name": "new-checkout", "ticket": "ABC-12", "added": "2026-11-20"}]}
+```
+
+- `version` is the release tag on production and null on dev.
+- `flags` is on dev only: the code's own flag list
+  ([`coding-standards.md`](coding-standards.md) §"Feature flags"), with the date the
+  list records.
+- **The app asks git for nothing.** The build writes the commit and its date into the
+  image; the deploy writes the time it went live.
+- `app` and `environment` must match what was asked; a mismatch is shown as a fault,
+  not as a status.
+
+**A thing with no running site** (a browser plugin) cannot be asked. Its build posts
+the same fields to `POST https://qa.<domain>/api/status` with the project's token when
+it publishes. The service keeps the latest per app and environment. An app that can be
+asked is asked; what it answers wins over anything posted.
+
+**The status page,** `https://qa.<domain>/status`, signed in, one row per app:
+
+- **On dev:** the commit, its date, when it was deployed, and the latest harness result
+  for that commit.
+- **Live:** the version, its commit, when it was published.
+- **Between them:** how many commits dev is ahead, and the accepted tickets waiting for
+  a release. The commit count is one read of the git host with the repo's read-only
+  token, kept for ten minutes; the page shows the count's age.
+- **An app that does not answer** is shown as not answering, with when it last did and
+  what it said then. Never a guessed value.
+
+The QA view's header, its flags section and the Release Manager's "what is live" all
+read the same status.
 
 ## The bubble
 
