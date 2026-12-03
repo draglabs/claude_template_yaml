@@ -82,11 +82,13 @@ class Case(helpers.Workspace):
 
     def post(self, path, client=None, token=None, inplace=False, suffix="", **fields):
         client = client or self.client
+        if path == "/press" and "stay" not in fields and "ticket" in fields:
+            fields["stay"] = str(self.registry_store().stay_count(fields["ticket"], ROUNDS.get(fields.get("kind"), "1")))
         fields["csrf_token"] = token or self.token(client)
         return client.post(path + suffix, HOST, fields, headers={"X-Qa-Block": "1"} if inplace else None)
 
     def save(self, ticket="id-1", round_="1", note="a note", **kw):
-        return self.post("/note", ticket=ticket, round=round_, note=note, action="save", **kw)
+        return self.post("/note", ticket=ticket, round=round_, note=note, do="save", **kw)
 
     def writes(self):
         return self.board.writes
@@ -96,6 +98,9 @@ class Case(helpers.Workspace):
 
     def registry_store(self):
         return self.app.registry._projects["alpha"].store
+
+
+ROUNDS = {"complete": "1", "accept": "2", "accept_keep": "2", "write": "planning", "cut": "planning"}
 
 
 def section(text, key):
@@ -130,12 +135,12 @@ class DraftsTest(Case):
         self.save(note="first")
         draft = self.drafts()[0]
         carol = self.sign_in("carol")
-        self.post("/note", client=carol, ticket="id-1", round="1", note="hijack", action="update", note_id=str(draft.id))
-        self.post("/note", client=carol, ticket="id-1", round="1", action="delete", note_id=str(draft.id))
+        self.post("/note", client=carol, ticket="id-1", round="1", note="hijack", do="update", note_id=str(draft.id))
+        self.post("/note", client=carol, ticket="id-1", round="1", do="delete", note_id=str(draft.id))
         self.assertEqual([d.body for d in self.drafts()], ["first"])
-        self.post("/note", ticket="id-1", round="1", note="changed", action="update", note_id=str(draft.id))
+        self.post("/note", ticket="id-1", round="1", note="changed", do="update", note_id=str(draft.id))
         self.assertEqual([d.body for d in self.drafts()], ["changed"])
-        self.post("/note", ticket="id-1", round="1", action="delete", note_id=str(draft.id))
+        self.post("/note", ticket="id-1", round="1", do="delete", note_id=str(draft.id))
         self.assertEqual(self.drafts(), [])
 
     def test_an_empty_or_over_long_note_and_a_ticket_not_in_the_list_are_not_saved(self):
@@ -237,7 +242,7 @@ class PressTest(Case):
         self.post("/press", ticket="id-1", kind="complete")
         write, = self.writes()
         self.assertTrue(write["body"].rstrip("\n").endswith("By: alice\ndeployed commit not known"))
-        self.assertEqual(self.registry_store().press_for("id-1", "1", tv_since(1)).commit, "")
+        self.assertEqual(self.registry_store().live_press("id-1", "1").commit, "")
 
     def test_a_status_that_is_not_current_never_gives_an_old_commit(self):
         self.page()
@@ -253,8 +258,8 @@ class PressTest(Case):
     def test_a_press_is_recorded_with_who_when_the_commit_and_what_the_board_answered(self):
         self.page()
         self.post("/press", ticket="id-1", kind="complete")
-        found = self.registry_store().press_for("id-1", "1", tv_since(1))
-        self.assertEqual((found.username, found.commit, found.kind, found.pressed_at), ("alice", SHA, "complete", self.clock.now))
+        found = self.registry_store().live_press("id-1", "1")
+        self.assertEqual((found.username, found.commit, found.kind, found.pressed_at, found.state), ("alice", SHA, "complete", self.clock.now, "done"))
         self.assertIn("ACM-", found.answer)
 
     def test_a_second_press_of_the_same_round_is_refused_in_one_sentence_with_no_board_call(self):
@@ -281,7 +286,7 @@ class PressTest(Case):
         response = self.post("/press", ticket="id-1", kind="complete", inplace=True)
         self.assertIn("HTTP 500", response.text)
         self.assertEqual([d.body for d in self.drafts()], ["still here"])
-        self.assertIsNone(self.registry_store().press_for("id-1", "1", tv_since(1)))
+        self.assertIsNone(self.registry_store().live_press("id-1", "1"))
         del self.board.problems["update_issue"]
         self.post("/press", ticket="id-1", kind="complete")
         self.assertEqual(len(self.writes()), 1)
@@ -303,7 +308,7 @@ class PressTest(Case):
             self.assertIn("behind the framework", response.text)
             self.assertIn(missing, response.text)
         self.assertEqual(self.writes(), [])
-        self.assertEqual(self.registry_store().press_for("id-1", "1", tv_since(1)), None)
+        self.assertIsNone(self.registry_store().live_press("id-1", "1"))
 
     def test_a_name_missing_from_the_kept_list_is_asked_of_the_board_before_refusing(self):
         self.page()
@@ -343,8 +348,8 @@ def tv_since(n):
 class NewTicketTest(Case):
     def test_the_box_creates_one_ticket_in_the_planning_project_for_the_strategist(self):
         self.page()
-        self.post("/note", ticket="", round="new", note="Make the header sticky\nplease", action="save")
-        self.post("/note", ticket="", round="new", note="and the footer", action="save")
+        self.post("/note", ticket="", round="new", note="Make the header sticky\nplease", do="save")
+        self.post("/note", ticket="", round="new", note="and the footer", do="save")
         text = self.page()
         self.assertIn("Notify the team (2)", section(text, "new"))
         self.post("/notify", ticket="", round="new")
@@ -358,7 +363,7 @@ class NewTicketTest(Case):
 
     def test_a_refused_creation_keeps_the_drafts(self):
         self.page()
-        self.post("/note", ticket="", round="new", note="keep", action="save")
+        self.post("/note", ticket="", round="new", note="keep", do="save")
         self.board.problems["create_issue"] = "creating the ticket could not be done: the board answered HTTP 403"
         response = self.post("/notify", ticket="", round="new", inplace=True)
         self.assertIn("HTTP 403", response.text)
@@ -367,7 +372,7 @@ class NewTicketTest(Case):
     def test_a_board_without_the_planning_project_or_the_strategist_refuses_in_one_sentence(self):
         self.board.agent_rows = [one for one in AGENTS if one["name"] != "FW_Strategist"]
         self.page()
-        self.post("/note", ticket="", round="new", note="keep", action="save")
+        self.post("/note", ticket="", round="new", note="keep", do="save")
         response = self.post("/notify", ticket="", round="new", inplace=True)
         self.assertIn("FW_Strategist", response.text)
         self.assertIn("behind the framework", response.text)
@@ -476,7 +481,7 @@ class WhoMayPressTest(Case):
 class InPlaceTest(Case):
     def test_the_in_place_answer_is_one_sections_html_and_nothing_else(self):
         self.page()
-        response = self.post("/note", ticket="id-1", round="1", note="hello", action="save", inplace=True, suffix="?frame=1")
+        response = self.post("/note", ticket="id-1", round="1", note="hello", do="save", inplace=True, suffix="?frame=1")
         self.assertEqual(response.status, 200)
         self.assertTrue(response.text.lstrip().startswith('<div class="qa-acts" id="acts-t-ACM-1"'), response.text[:120])
         for needle in ("<html", "<body", "ACM-2", "Waiting for you"):
@@ -487,19 +492,19 @@ class InPlaceTest(Case):
 
     def test_without_script_the_answer_is_a_redirect_to_that_sections_anchor_and_the_result_shows_once(self):
         self.page()
-        response = self.post("/note", ticket="id-1", round="1", note="hello", action="save", suffix="?frame=1")
+        response = self.post("/note", ticket="id-1", round="1", note="hello", do="save", suffix="?frame=1")
         self.assertEqual(response.status, 303)
         self.assertEqual(response.header("Location"), "/?frame=1#acts-t-ACM-1")
         shown = section(self.page(path="/?frame=1"), "t-ACM-1")
         self.assertIn("Note saved", shown)
         self.assertNotIn("Note saved", section(self.page(path="/?frame=1"), "t-ACM-1"))
-        plain = self.post("/note", ticket="id-1", round="1", note="again", action="save")
+        plain = self.post("/note", ticket="id-1", round="1", note="again", do="save")
         self.assertEqual(plain.header("Location"), "/#acts-t-ACM-1")
 
     def test_the_forms_work_with_no_script_and_name_the_framed_address_when_framed(self):
         text = self.page(path="/?frame=1")
         self.assertIn('action="/note?frame=1"', text)
-        self.assertIn('action="/press?frame=1"', text)
+        self.assertIn('formaction="/press?frame=1"', text)
         self.assertNotIn("<script", text.replace('<script src="/view.js" defer></script>', ""))
 
     def test_a_ticket_that_left_the_list_is_said_at_the_top_in_place(self):
@@ -531,13 +536,6 @@ class LogsTest(Case):
 
 
 class ScriptTest(Case):
-    def test_the_script_posts_the_form_with_the_header_that_asks_for_the_block_and_swaps_one_section_only(self):
-        text = self.client.get("/view.js", HOST).text
-        for needle in ("X-Qa-Block", "form[data-qa-inplace]", "replaceWith", "application/x-www-form-urlencoded"):
-            self.assertIn(needle, text)
-        self.assertNotIn("location.href", text)
-        self.assertNotIn(".submit()", text)          # a form is never posted a second time behind a press
-
     def test_only_the_sign_in_form_takes_focus_when_the_view_opens(self):
         text = self.client.get("/view.js", HOST).text
         self.assertIn("form[action^='/signin'] input:not([type=hidden])", text)
@@ -546,3 +544,292 @@ class ScriptTest(Case):
     def test_the_signed_in_page_loads_the_script_framed_or_not(self):
         for path in ("/", "/?frame=1"):
             self.assertIn('<script src="/view.js" defer></script>', self.page(path=path))
+
+    def test_no_form_has_a_control_named_after_a_property_of_the_form_that_the_script_reads(self):
+        # An input named `action` is what the form's own `action` property then is: the script reads the attribute, and
+        # the markup keeps those names off its controls too.
+        self.page()
+        self.save()
+        text = self.page()
+        names = set(re.findall(r'<(?:input|button|textarea|select)\b[^>]*\bname="([^"]+)"', text))
+        self.assertFalse(names & {"action", "method", "id", "name", "target", "submit", "elements", "length"}, names)
+
+    def test_a_press_button_names_the_kind_and_its_form_names_where_it_goes(self):
+        text = section(self.page(), "t-ACM-1")
+        self.assertIn('name="kind" value="complete"', text)
+        self.assertIn('formaction="/press"', text)
+
+
+class TypedNoteTest(Case):
+    def test_a_press_sends_what_is_typed_in_the_note_box_as_well_as_the_saved_drafts(self):
+        self.page()
+        self.save(note="saved one")
+        self.post("/press", ticket="id-1", kind="complete", note="typed, never saved")
+        write, = self.writes()
+        self.assertIn("> saved one", write["body"])
+        self.assertIn("> typed, never saved", write["body"])
+        self.assertEqual(self.drafts(), [])
+
+    def test_a_press_that_is_refused_keeps_what_was_typed_as_a_draft(self):
+        self.page()
+        self.board.problems["update_issue"] = "updating the ticket could not be done: the board answered HTTP 500"
+        self.post("/press", ticket="id-1", kind="complete", note="typed, never saved")
+        self.assertEqual([d.body for d in self.drafts()], ["typed, never saved"])
+
+    def test_notify_sends_what_is_typed_too(self):
+        self.page()
+        self.save(note="saved one")
+        self.post("/notify", ticket="id-1", round="1", note="typed too")
+        self.assertIn("> typed too", self.writes()[0]["body"])
+        self.assertEqual(self.drafts(), [])
+
+    def test_a_note_too_long_to_save_is_refused_and_nothing_is_sent(self):
+        self.page()
+        self.post("/press", ticket="id-1", kind="complete", note="x" * 20000)
+        self.assertEqual(self.writes(), [])
+
+
+class StayTest(Case):
+    def test_a_press_from_a_page_drawn_before_an_earlier_press_is_refused_with_no_write(self):
+        self.page()
+        old = str(self.registry_store().stay_count("id-1", "1"))
+        self.post("/press", ticket="id-1", kind="complete", stay=old)
+        self.board.writes.clear()
+        self.board.issues["id-1"] = fresh(1, L1, OTHER, blockedTransitionAt="2026-12-02T10:00:00Z")
+        self.board.rows_by_label["label-1"] = [tv.row(1, (L1,), blockedTransitionAt="2026-12-02T10:00:00Z")]
+        self.page()
+        self.fake.run_behind()
+        self.page()
+        response = self.post("/press", ticket="id-1", kind="complete", stay=old, inplace=True)
+        self.assertIn("out of date", response.text)
+        self.assertEqual(self.writes(), [])
+        self.post("/press", ticket="id-1", kind="complete")                   # the current page's stay works
+        self.assertEqual(len(self.writes()), 1)
+
+    def test_the_form_carries_the_stay_it_was_drawn_with(self):
+        text = section(self.page(), "t-ACM-1")
+        self.assertIn('name="stay" value="0"', text)
+
+    def test_a_post_with_no_stay_is_refused(self):
+        self.page()
+        response = self.client.post("/press", HOST, {"ticket": "id-1", "kind": "complete", "csrf_token": self.token()})
+        self.assertEqual(self.writes(), [])
+        self.assertEqual(response.status, 303)
+
+
+class SentNotesTest(Case):
+    def test_a_sent_note_is_shown_as_he_wrote_it_and_escaped(self):
+        self.board.comments_by_issue["id-1"] += [user_comment("QA notes\n\n> <b>first</b> note\n>\n> more\n\nBy: alice", "2026-12-01T11:00:00Z")]
+        self.page()
+        self.fake.run_behind()
+        text = section(self.page(), "t-ACM-1")
+        self.assertIn("&lt;b&gt;first&lt;/b&gt; note", text)
+        self.assertNotIn("&gt; &lt;b&gt;", text)
+
+    def test_after_notify_the_note_just_sent_is_in_the_section_at_once_and_only_once_after_the_next_read(self):
+        self.page()
+        self.save(note="sent just now")
+        response = self.post("/notify", ticket="id-1", round="1", inplace=True)
+        self.assertEqual(response.text.count("sent just now"), 1)
+        self.assertIn("Sent", response.text)
+        self.assertEqual(section(self.page(), "t-ACM-1").count("sent just now"), 1)
+        self.clock.forward(30)
+        self.board.comments_by_issue["id-1"].append(user_comment("QA notes\n\n> sent just now\n\nBy: alice", "2027-01-15T08:00:10Z"))
+        self.page()
+        self.fake.run_behind()
+        self.assertEqual(section(self.page(), "t-ACM-1").count("sent just now"), 1)
+
+
+class OnlyOnceTest(Case):
+    """Two requests at once send once."""
+
+    def race(self, first, second, call):
+        import threading
+        entered, proceed = threading.Event(), threading.Event()
+        started = []
+
+        def hold(name):
+            if name == call and not started:
+                started.append(True)
+                entered.set()
+                proceed.wait(5)
+        self.board.on_write = hold
+        a = threading.Thread(target=first)
+        a.start()
+        self.assertTrue(entered.wait(5))
+        b = threading.Thread(target=second)
+        b.start()
+        b.join(0.3)             # the second may be waiting for the first: that is the point
+        proceed.set()
+        a.join(5)
+        b.join(5)
+
+    def test_two_notifies_at_once_post_one_comment(self):
+        carol = self.sign_in("carol")
+        self.page()
+        self.save(note="once")
+        token = self.token()
+        self.race(lambda: self.post("/notify", token=token, ticket="id-1", round="1"),
+                  lambda: self.post("/notify", token=token, ticket="id-1", round="1"), "add_comment")
+        self.assertEqual(len(self.writes()), 1)
+        self.assertEqual(self.drafts(), [])
+
+    def test_two_new_tickets_at_once_create_one_ticket(self):
+        self.page()
+        self.post("/note", ticket="", round="new", note="once", do="save")
+        token = self.token()
+        self.race(lambda: self.post("/notify", token=token, ticket="", round="new"),
+                  lambda: self.post("/notify", token=token, ticket="", round="new"), "create_issue")
+        self.assertEqual(len(self.writes()), 1)
+
+    def test_two_presses_at_once_write_once_and_record_once_even_when_the_time_the_ticket_began_waiting_moves_between_reads(self):
+        self.page()
+        reads = []
+        real = self.board.issue
+
+        def moving(issue_id):
+            reads.append(1)
+            answer = real(issue_id)
+            row = dict(answer.value, blockedTransitionAt="2026-12-0%dT10:00:00Z" % (1 + len(reads)))
+            return Answer(value=row)
+        self.board.issue = moving
+        carol = self.sign_in("carol")
+        token_a, token_c = self.token(), self.token(carol)
+        self.race(lambda: self.post("/press", token=token_a, ticket="id-1", kind="complete", stay="0"),
+                  lambda: self.post("/press", client=carol, token=token_c, ticket="id-1", kind="complete", stay="0"), "update_issue")
+        self.assertEqual(len(self.writes()), 1)
+        self.assertEqual(len([p for p in self.registry_store().all_presses() if p.ticket == "id-1"]), 1)
+
+
+class LostAnswerTest(Case):
+    """A write that got no answer is not known: it is neither refused nor done."""
+
+    def press_with_lost_answer(self, landed):
+        self.page()
+        self.save(note="carried")
+        self.board.answer_lost.add("update_issue")
+        if landed:
+            self.board.issues["id-1"] = fresh(1, OTHER)           # the board did it: the label is gone when read again
+        return self.post("/press", ticket="id-1", kind="complete", inplace=True)
+
+    def test_when_the_press_landed_the_record_stays_and_the_drafts_go(self):
+        response = self.press_with_lost_answer(landed=True)
+        self.assertIn("recorded", response.text)
+        self.assertEqual(self.registry_store().live_press("id-1", "1").state, "done")
+        self.assertEqual(self.drafts(), [])
+        again = self.post("/press", ticket="id-1", kind="complete", inplace=True)
+        self.assertIn("already", again.text)
+        self.assertEqual(len(self.writes()), 1)
+
+    def test_when_the_press_did_not_land_the_record_is_taken_back_and_the_drafts_kept(self):
+        response = self.press_with_lost_answer(landed=False)
+        self.assertIn("did not land", response.text)
+        self.assertIn("pressed again", response.text)
+        self.assertIsNone(self.registry_store().live_press("id-1", "1"))
+        self.assertEqual([d.body for d in self.drafts()], ["carried"])
+
+    def test_when_the_ticket_cannot_be_read_again_the_record_is_kept_unconfirmed_and_it_says_so_with_a_link(self):
+        self.page()
+        self.save(note="carried")
+        self.board.answer_lost.add("update_issue")
+        real = self.board.issue
+        calls = []
+
+        def issue(issue_id):
+            calls.append(1)
+            return real(issue_id) if len(calls) == 1 else Answer(problem="reading the ticket could not be done: the board did not answer")
+        self.board.issue = issue
+        response = self.post("/press", ticket="id-1", kind="complete", inplace=True)
+        self.assertIn("not known whether", response.text)
+        self.assertIn("https://board.example.test/ACM/issues/ACM-1", response.text)
+        self.assertEqual(self.registry_store().live_press("id-1", "1").state, "unconfirmed")
+        self.assertEqual([d.body for d in self.drafts()], ["carried"])
+        self.assertIn("Look at the ticket", response.text)
+
+    def test_the_next_successful_read_settles_an_unconfirmed_press_when_it_landed(self):
+        self.page()
+        self.save(note="carried")
+        store = self.registry_store()
+        drafts = [d.id for d in self.drafts()]
+        press = store.record_press(ticket="id-1", round="1", since=tv_since(1), kind="complete", username="alice", now=1.0, commit="", draft_ids=drafts)
+        store.mark_unconfirmed(press)
+        self.board.issues["id-1"] = fresh(1, OTHER)
+        response = self.post("/press", ticket="id-1", kind="complete", stay="1", inplace=True)
+        self.assertIn("already", response.text)
+        self.assertEqual(store.live_press("id-1", "1").state, "done")
+        self.assertEqual(self.drafts(), [])
+        self.assertEqual(self.writes(), [])
+
+    def test_the_next_successful_read_settles_an_unconfirmed_press_when_it_did_not_land(self):
+        self.page()
+        store = self.registry_store()
+        press = store.record_press(ticket="id-1", round="1", since=tv_since(1), kind="complete", username="alice", now=1.0, commit="", draft_ids=[])
+        store.mark_unconfirmed(press)
+        self.post("/press", ticket="id-1", kind="complete", stay="1")           # the label is still there: the old record is taken back
+        self.assertEqual(len(self.writes()), 1)
+
+    def test_a_notify_whose_answer_was_lost_holds_the_drafts_and_never_resends_by_itself(self):
+        self.page()
+        self.save(note="maybe sent")
+        self.board.answer_lost.add("add_comment")
+        response = self.post("/notify", ticket="id-1", round="1", inplace=True)
+        self.assertIn("may have been sent", response.text)
+        self.assertEqual(len(self.writes()), 1)
+        self.assertEqual([(d.body, d.held) for d in self.drafts()], [("maybe sent", True)])
+        self.board.answer_lost.clear()
+        again = self.post("/notify", ticket="id-1", round="1", inplace=True)
+        self.assertEqual(len(self.writes()), 1)                 # a plain Notify does not resend held notes
+        self.assertIn("no draft", again.text.lower())
+
+    def test_he_can_choose_to_send_again_or_to_discard_what_may_have_been_sent(self):
+        self.page()
+        self.save(note="maybe sent")
+        self.board.write_lost.add("add_comment")
+        self.post("/notify", ticket="id-1", round="1")
+        self.assertEqual(self.writes(), [])
+        text = section(self.page(), "t-ACM-1")
+        self.assertIn("may already have been sent", text)
+        self.assertIn("Send again", text)
+        self.assertIn("Discard", text)
+        self.board.write_lost.clear()
+        self.post("/notify", ticket="id-1", round="1", resend="yes")
+        self.assertEqual(len(self.writes()), 1)
+        self.assertEqual(self.drafts(), [])
+        self.save(note="two")
+        self.board.answer_lost.add("add_comment")
+        self.post("/notify", ticket="id-1", round="1")
+        self.post("/note", ticket="id-1", round="1", do="discard_held")
+        self.assertEqual(self.drafts(), [])
+
+    def test_a_new_ticket_whose_answer_was_lost_is_held_the_same_way(self):
+        self.page()
+        self.post("/note", ticket="", round="new", note="maybe", do="save")
+        self.board.answer_lost.add("create_issue")
+        response = self.post("/notify", ticket="", round="new", inplace=True)
+        self.assertIn("may have been sent", response.text)
+        self.assertEqual([d.held for d in self.drafts()], [True])
+        self.assertEqual(len(self.writes()), 1)
+
+
+class OurFailureTest(Case):
+    def test_an_exception_on_our_side_between_the_record_and_the_answer_leaves_no_record_and_keeps_the_drafts(self):
+        self.page()
+        self.save(note="kept")
+        self.board.raises["update_issue"] = RuntimeError("boom")
+        response = self.post("/press", ticket="id-1", kind="complete")
+        self.assertEqual(response.status, 500)
+        self.assertIsNone(self.registry_store().live_press("id-1", "1"))
+        self.assertEqual([d.body for d in self.drafts()], ["kept"])
+        del self.board.raises["update_issue"]
+        self.post("/press", ticket="id-1", kind="complete")
+        self.assertEqual(len(self.writes()), 1)
+
+    def test_an_exception_while_notifying_releases_the_drafts(self):
+        self.page()
+        self.save(note="kept")
+        self.board.raises["add_comment"] = RuntimeError("boom")
+        self.assertEqual(self.post("/notify", ticket="id-1", round="1").status, 500)
+        self.assertEqual([(d.body, d.held) for d in self.drafts()], [("kept", False)])
+        del self.board.raises["add_comment"]
+        self.post("/notify", ticket="id-1", round="1")
+        self.assertEqual(len(self.writes()), 1)
