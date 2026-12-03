@@ -279,9 +279,9 @@ class FactsTest(SettingsCase):
         self.assertEqual(self.act("releases", {"releases": '[{"tab": "web"}]'}).status, 200)
         self.assertEqual(self.act("look", {"look": '{"accent": "#336699"}'}).status, 200)
         self.assertEqual(self.act("board", {"base_url": "https://board2.example.test", "ticket_prefix": "ACM",
-                                            "planning_project": "Plan"}).status, 200)
+                                            "planning_project": "Plan", "board_key": GOOD}).status, 200)
         self.assertEqual(self.act("harness-webhook", {"harness_webhook": "https://hook.example.test/run"}).status, 200)
-        self.assertEqual(self.act("git-api", {"git_api_url": "https://git2.example.test/api/v4"}).status, 200)
+        self.assertEqual(self.act("git-api", {"git_api_url": "https://git2.example.test/api/v4", "token_app": GOOD}).status, 200)
         fresh = Registry.load(self.projects, self.secrets, self.data, min_n=helpers.TEST_MIN_N).by_host(ALPHA).registration
         self.assertEqual((fresh.links[0].label, fresh.releases, fresh.look, fresh.board.base_url, fresh.board.company),
                          ("Harness", [{"tab": "web"}], {"accent": "#336699"}, "https://board2.example.test", "acme"))

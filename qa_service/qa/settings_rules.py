@@ -15,10 +15,12 @@ import json
 import re
 from dataclasses import dataclass
 from typing import Any, Dict, List, Mapping, Optional, Tuple
+from urllib.parse import urlsplit
 
 from . import signin
 from .errors import ConfigError
-from .registry import REGISTRATION_WHERE, SECRETS_WHERE, _https_url, parse_registration, parse_secrets
+from .registry import (JSON_MAX_DEPTH, REGISTRATION_WHERE, SECRETS_WHERE, https_url, parse_registration,
+                       parse_secrets)
 
 SECRET_MAX = 512
 PASSWORD_MAX = 1024
@@ -97,6 +99,7 @@ class Change:
     ends_sessions_of: Tuple[str, ...] = ()
     shown_once: Optional[str] = None            # the one value that is shown to the person who asked, once
     done: str = "Saved."
+    forgets: Tuple[str, ...] = ()               # apps removed: what is kept for them is dropped
 
 
 def _field(form: Mapping[str, str], key: str) -> str:
@@ -122,6 +125,8 @@ def _password(form: Mapping[str, str]) -> str:
         raise Refused("The password must be at least %d characters." % signin.MIN_PASSWORD_LENGTH)
     if len(password) > PASSWORD_MAX:
         raise Refused("The password is longer than %d characters." % PASSWORD_MAX)
+    if form.get("confirm") != password:
+        raise Refused("The two passwords differ. Type the same password in both fields. Nothing was changed.")
     return password
 
 
@@ -132,20 +137,25 @@ def _username(form: Mapping[str, str]) -> str:
     return name
 
 
-def _finish(base: Base, registration: Dict[str, Any], secrets: Dict[str, Any], records, *, tries=(), ends=(),
-            shown=None, done="Saved.", force=False) -> Change:
-    """Checks the whole result as the loader would, then the presser rule, and returns the change."""
-    reg_changed, sec_changed = registration != base.registration, secrets != base.secrets
-    if not (reg_changed or sec_changed or force):
-        raise Refused("Nothing was changed: the values sent are the ones already kept.")
+def _validate(base: Base, registration: Dict[str, Any], secrets: Dict[str, Any]) -> None:
+    """The loader's own checks of the whole result; its sentence, with what to expect."""
     try:
         parsed = parse_registration(registration, base.registration["project"], REGISTRATION_WHERE)
         parse_secrets(secrets, parsed, SECRETS_WHERE, base.min_n)
     except ConfigError as error:
         raise Refused("%s. Nothing was changed." % str(error).rstrip(".")) from None
+
+
+def _finish(base: Base, registration: Dict[str, Any], secrets: Dict[str, Any], records, *, tries=(), ends=(),
+            shown=None, done="Saved.", force=False, forgets=()) -> Change:
+    """Checks the whole result as the loader would, then the presser rule, and returns the change."""
+    reg_changed, sec_changed = registration != base.registration, secrets != base.secrets
+    if not (reg_changed or sec_changed or force):
+        raise Refused("Nothing was changed: the values sent are the ones already kept.")
+    _validate(base, registration, secrets)
     _presser_rule(base, registration, secrets)
     return Change(registration if reg_changed else None, secrets if sec_changed else None, tuple(records),
-                  tuple(tries), tuple(ends), shown, done)
+                  tuple(tries), tuple(ends), shown, done, tuple(forgets))
 
 
 def _can_sign_in(registration: Mapping[str, Any], secrets: Mapping[str, Any]) -> set:
@@ -162,7 +172,21 @@ def _presser_rule(base: Base, registration, secrets) -> None:
 
 
 def _copy(base: Base) -> Tuple[Dict[str, Any], Dict[str, Any]]:
-    return copy.deepcopy(base.registration), copy.deepcopy(base.secrets)
+    try:
+        return copy.deepcopy(base.registration), copy.deepcopy(base.secrets)
+    except RecursionError:
+        raise Refused("A value in the project's files is nested more than %d levels deep, so it cannot be changed here. "
+                      "An administrator must simplify it in the file. Nothing was changed." % JSON_MAX_DEPTH) from None
+
+
+def origin_of(url: str) -> str:
+    """scheme://host:port of an address already checked to be https, with the default port made plain."""
+    parts = urlsplit(url)
+    return "%s://%s:%d" % (parts.scheme, (parts.hostname or "").lower(), parts.port or 443)
+
+
+def _again(secret: str, why: str) -> Refused:
+    return Refused("%s must be typed again, because %s. Nothing was sent and nothing was changed." % (secret, why))
 
 
 # --- secrets ---
@@ -228,6 +252,23 @@ def _status_tries(repo: Mapping[str, str], keys) -> List[Try]:
     return [Try("status", repo["name"], _ENVIRONMENT[key]) for key in keys if repo.get(key)]
 
 
+def _status_origins(registration: Mapping[str, Any]) -> set:
+    return {origin_of(repo[key]) for repo in registration["repos"] for key in _ENVIRONMENT if repo.get(key)}
+
+
+def _app_token(base: Base, form: Mapping[str, str], sec: Dict[str, Any], reg: Dict[str, Any], addresses, records) -> bool:
+    """An address on a host this project does not already use needs the app token typed again, and the typed one
+    is the one tried there. Returns whether a token was set."""
+    entered = _field(form, "app_token")
+    used = _status_origins(base.registration)
+    if not entered and any(origin_of(address) not in used for address in addresses):
+        raise _again("The app token", "a status address now points to a host this project does not use yet")
+    if entered:
+        sec["app_token"] = check_secret_text(entered, "app token")
+        records.append(("app token", "app token"))
+    return bool(entered)
+
+
 def add_app(base: Base, form: Mapping[str, str]) -> Change:
     name = _field(form, "name")
     if not _APP_NAME.fullmatch(name):
@@ -239,8 +280,11 @@ def add_app(base: Base, form: Mapping[str, str]) -> Change:
     repo = _repo_from(name, form)
     reg["repos"].append(repo)
     sec["repo_tokens"][name] = token
+    _validate(base, reg, sec)
     secret = mark_name(kind_of("repo_token"), name)
-    return _finish(base, reg, sec, [("app added: %s" % name, None), (secret, secret)],
+    records = [("app added: %s" % name, None), (secret, secret)]
+    _app_token(base, form, sec, reg, [repo[k] for k in _ENVIRONMENT if repo.get(k)], records)
+    return _finish(base, reg, sec, records,
                    tries=[Try("git", name)] + _status_tries(repo, ("dev_status_url", "prod_status_url")), force=True,
                    done="The app %s is added, its git token read the repo and its status addresses answered." % name)
 
@@ -260,14 +304,16 @@ def edit_app(base: Base, form: Mapping[str, str]) -> Change:
             records.append(("app %s: %s" % (name, label), None))
             if key in _ENVIRONMENT:
                 changed_addresses.append(key)
+    _validate(base, reg, sec)             # an address is refused for what it is before a token is asked for
     new_token = _field(form, "git_token")
     secret = mark_name(kind_of("repo_token"), name)
     if new_token:
         sec["repo_tokens"][name] = check_secret_text(new_token, "new git token")
         records.append((secret, secret))
         tries.append(Try("git", name))
+    typed = _app_token(base, form, sec, reg, [new[k] for k in changed_addresses if new.get(k)], records)
     tries += _status_tries(new, changed_addresses)
-    return _finish(base, reg, sec, records, tries=tries, force=bool(new_token), done="The app %s is saved." % name)
+    return _finish(base, reg, sec, records, tries=tries, force=bool(new_token) or typed, done="The app %s is saved." % name)
 
 
 def remove_app(base: Base, form: Mapping[str, str]) -> Change:
@@ -277,26 +323,50 @@ def remove_app(base: Base, form: Mapping[str, str]) -> Change:
         raise Refused("There is no app called %s here." % name if _APP_NAME.fullmatch(name) else "There is no such app here.")
     reg["repos"] = [repo for repo in reg["repos"] if repo.get("name") != name]
     sec["repo_tokens"].pop(name, None)
-    return _finish(base, reg, sec, [("app removed: %s" % name, None)], done="The app %s and its git token are removed." % name)
+    return _finish(base, reg, sec, [("app removed: %s" % name, None)], forgets=(name,),
+                   done="The app %s and its git token are removed." % name)
 
 
 # --- the other facts ---
 
 def set_board(base: Base, form: Mapping[str, str]) -> Change:
     reg, sec = _copy(base)
-    records = []
+    records, old_url = [], reg["board"]["base_url"]
     for key, label in (("base_url", "base address"), ("ticket_prefix", "ticket prefix"), ("planning_project", "planning project")):
         new = _field(form, key)
         if reg["board"].get(key) != new:
             records.append(("board: %s" % label, None))
         reg["board"][key] = new            # the company is not in this form and is not changed
-    return _finish(base, reg, sec, records, done="The board's details are saved.")
+    _validate(base, reg, sec)
+    entered = _field(form, "board_key")
+    if not entered and origin_of(reg["board"]["base_url"]) != origin_of(old_url):
+        raise _again("The board key", "the board's address now points to a different host")
+    tries: Tuple[Try, ...] = ()
+    if entered:
+        sec["board_key"], tries = check_secret_text(entered, "board key"), (Try("board"),)
+        records.append(("board key", "board key"))
+    return _finish(base, reg, sec, records, tries=tries, force=bool(entered), done="The board's details are saved.")
 
 
 def set_git_api_url(base: Base, form: Mapping[str, str]) -> Change:
     reg, sec = _copy(base)
+    old_url = reg["git_api_url"]
     reg["git_api_url"] = _field(form, "git_api_url")
-    return _finish(base, reg, sec, [("git host address", None)], done="The git host's address is saved.")
+    _validate(base, reg, sec)
+    records = [("git host address", None)] if reg["git_api_url"] != old_url else []
+    tries, missing = [], []
+    for repo in reg["repos"]:
+        name, entered = repo["name"], _field(form, "token_" + repo["name"])
+        if entered:
+            sec["repo_tokens"][name] = check_secret_text(entered, "git token for " + name)
+            records.append((mark_name(kind_of("repo_token"), name),) * 2)
+            tries.append(Try("git", name))
+        else:
+            missing.append(name)
+    if missing and origin_of(reg["git_api_url"]) != origin_of(old_url):
+        raise _again("A git token for every app (still missing: %s)" % ", ".join(missing),
+                     "the git host's address now points to a different host")
+    return _finish(base, reg, sec, records, tries=tries, force=bool(tries), done="The git host's address is saved.")
 
 
 def set_harness_webhook(base: Base, form: Mapping[str, str]) -> Change:
@@ -304,7 +374,7 @@ def set_harness_webhook(base: Base, form: Mapping[str, str]) -> Change:
     address = _field(form, "harness_webhook")
     if address:
         try:
-            reg["harness_webhook"] = _https_url(address, REGISTRATION_WHERE + " harness_webhook")
+            reg["harness_webhook"] = https_url(address, REGISTRATION_WHERE + " harness_webhook")
         except ConfigError as error:
             raise Refused("%s. Nothing was changed." % str(error).rstrip(".")) from None
     else:
@@ -324,9 +394,13 @@ def set_links(base: Base, form: Mapping[str, str]) -> Change:
     return _finish(base, reg, sec, [("links", None)], done="The bubble's links are saved.")
 
 
+def _no_constant(name: str):
+    raise ValueError(name)
+
+
 def _json_text(text: str, what: str) -> Any:
     try:
-        return json.loads(text)
+        return json.loads(text, parse_constant=_no_constant)
     except (ValueError, RecursionError):
         raise Refused("The %s is not valid JSON. Check the commas, quotes and brackets and send it again. Nothing was changed." % what) from None
 

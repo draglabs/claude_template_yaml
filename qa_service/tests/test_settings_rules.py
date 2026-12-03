@@ -154,16 +154,16 @@ class AppsTest(unittest.TestCase):
 class FactsTest(unittest.TestCase):
     def test_the_board_fields_are_edited_and_the_company_is_not(self):
         change = rules.set_board(base(), {"base_url": "https://board2.example.test", "ticket_prefix": "ACM", "planning_project": "Plan",
-                                          "company": "other"})
+                                          "company": "other", "board_key": "fake-entered-board-key"})
         self.assertEqual(change.registration["board"], {"base_url": "https://board2.example.test", "company": "acme",
                                                         "ticket_prefix": "ACM", "planning_project": "Plan"})
-        self.assertEqual(change.records, (("board: base address", None), ("board: planning project", None)))
+        self.assertEqual(change.records, (("board: base address", None), ("board: planning project", None), ("board key", "board key")))
         self.assertIn("base_url", refusal(self, rules.set_board, base(), {"base_url": "http://board.example.test",
                                                                           "ticket_prefix": "ACM", "planning_project": "Planning"}))
 
     def test_the_git_host_address_and_the_harness_webhook(self):
-        change = rules.set_git_api_url(base(), {"git_api_url": "https://git2.example.test/api/v4"})
-        self.assertEqual(change.records, (("git host address", None),))
+        change = rules.set_git_api_url(base(), {"git_api_url": "https://git2.example.test/api/v4", "token_app": "fake-entered-git-token"})
+        self.assertEqual(change.records, (("git host address", None), ("git token of app", "git token of app")))
         self.assertIn("git_api_url", refusal(self, rules.set_git_api_url, base(), {"git_api_url": "ftp://x"}))
         change = rules.set_harness_webhook(base(), {"harness_webhook": "https://hook.example.test/run"})
         self.assertEqual(change.registration["harness_webhook"], "https://hook.example.test/run")
