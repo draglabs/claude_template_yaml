@@ -98,7 +98,7 @@ class SectionStaysTest(PressedCase):
     def test_a_busy_board_whose_recent_runs_do_not_reach_the_press_says_not_known_with_the_link_never_nobody(self):
         self.press()
         self.applied()
-        stamp = lambda n: iso(self.clock.now + 30 + n)      # noqa: E731  (all newer than the press)
+        stamp = lambda n: self.clock.now + 30 + n      # noqa: E731  (all newer than the press)
         self.board.run_rows = [self.run_row(n, "id-other", status="succeeded", created=stamp(n)) for n in range(pressed.RUNS_LIMIT + 20)]
         words = self.place(self.refresh(pressed.NOBODY_AFTER_S))
         self.assertIn("do not reach back to when this was pressed", words)
