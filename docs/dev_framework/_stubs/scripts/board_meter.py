@@ -162,6 +162,7 @@ def main(argv: list[str]) -> None:
     issues = get(f"/companies/{cid}/issues?limit=500")
     issues = issues if isinstance(issues, list) else issues.get("items", [])
     by = {i["id"]: i for i in issues}
+    by_ident = {i.get("identifier"): i for i in issues}
     try:
         label_name = {l["id"]: l["name"] for l in get(f"/companies/{cid}/labels")}
     except urllib.error.HTTPError as e:
@@ -265,7 +266,15 @@ def main(argv: list[str]) -> None:
         if i["status"] == "in_progress" and not s["live"] and idle_h > ORPHAN_HOURS:
             flags.append(("orphaned", f"in progress, no run for {idle_h / 24:.0f} days"))
         labs = labels_of(i)
-        blockers = [by.get(b) for b in i.get("blockedByIssueIds") or []]
+        # The board's list does not carry a ticket's blockers; its single read does (`blockedBy`).
+        # One read per blocked, unlabelled ticket: those are few.
+        blockers = []
+        if i["status"] == "blocked" and not labs:
+            try:
+                linked = get(f"/issues/{i['id']}").get("blockedBy") or []
+            except urllib.error.HTTPError:
+                linked = []
+            blockers = [by.get(x.get("id")) or by_ident.get(x.get("identifier")) for x in linked]
         waits_on_ticket = any(b is None or b["status"] in OPEN for b in blockers)
         if i["status"] == "blocked" and who and blockers and not waits_on_ticket and not labs and not s["live"] and not s["stale"]:
             closed = max(when(b["updatedAt"]) for b in blockers)

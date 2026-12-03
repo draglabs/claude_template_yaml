@@ -67,10 +67,10 @@ for a planning/strategist ticket the stage names are different."
   another agent is not verified.** Refused, it says so with `fdr_blocked`.
 - **The blocker wake was seen once,** for one blocker set `done`. A cancelled blocker
   and two blockers are untried.
-- **The housekeeping backstop reads `blockedByIssueIds` from the board's ticket list.**
-  Whether the list carries that field is not verified; if it does not, the backstop
-  never fires and such a ticket is flagged `blocked-unlabelled`. Tested against a
-  stand-in board only.
+- **The housekeeping backstop costs one read per blocked, unlabelled ticket a pass.** The
+  board's ticket list does not carry a ticket's blockers (seen on ThankMu's board), so
+  each such ticket is read singly for `blockedBy`. Tested against a stand-in board
+  only; no lost wake has been caught on a real board.
 - **English-only:** that the Strategist creates nothing before "Cut the ticket", that
   its last comment stands alone, and that it asks for a running home first.
 - **What counts as a home** (same repo, same part of the product, not yet "QA complete")
