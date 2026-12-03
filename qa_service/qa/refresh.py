@@ -12,7 +12,7 @@ import os
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from . import accepted, waiting
 from .appsite import DEV, PRODUCTION
@@ -37,6 +37,8 @@ LABELS_RECHECK_S = 3600
 # A commit count is kept this long (the specification: ten minutes), and a failed read is not repeated sooner than the retry.
 AHEAD_KEPT_S = 600
 AHEAD_RETRY_S = 60
+# What a page's read does; the status page adds the git host.
+PAGE_STEPS = ("board", "apps")
 
 NOT_ONE_COMPANY = ("The board key for this project reaches more than one company, so the view does not use it "
                    "and shows nothing from the board.")
@@ -202,17 +204,17 @@ class Refresher:
             project.store.keep_ahead(app, live, dev, self._clock(), answer.value.count if answer.ok else None,
                                      answer.ok and answer.value.capped, answer.problem)
 
-    def _read_and_keep(self, project: Project, budget_s: float, with_git: bool) -> None:
-        """The board, then the apps, then (when asked) the git host: each kept as it arrives, one failing alone."""
+    def _read_and_keep(self, project: Project, budget_s: float, steps: Tuple[str, ...]) -> None:
+        """The steps asked for, in the order board, apps, git: each kept as it arrives, one failing alone."""
         deadline = Deadline(budget_s, self._services.monotonic)
-        steps = [self._keep_board, self._keep_statuses] + ([self._keep_aheads] if with_git else [])
-        for step in steps:
-            try:
-                step(project, deadline)
-            except Exception as failure:
-                _logged(failure)
+        for name, step in (("board", self._keep_board), ("apps", self._keep_statuses), ("git", self._keep_aheads)):
+            if name in steps:
+                try:
+                    step(project, deadline)
+                except Exception as failure:
+                    _logged(failure)
 
-    def read_first(self, project: Project, with_git: bool = False) -> None:
+    def read_first(self, project: Project, steps: Tuple[str, ...] = PAGE_STEPS) -> None:
         """No list is kept: read in the request, once even when opens overlap, within the first-open budget.
         A read that has just failed is not tried again for a few seconds, so a board that is down does not
         hold a thread up for every open."""
@@ -225,11 +227,11 @@ class Refresher:
                 return
             if kept is not None and kept.problem and kept.tried_at is not None and self._clock() - kept.tried_at < RETRY_AFTER_FAILURE_S:
                 return
-            self._read_and_keep(project, FIRST_OPEN_BUDGET_S, with_git)
+            self._read_and_keep(project, FIRST_OPEN_BUDGET_S, steps)
         finally:
             lock.release()
 
-    def read_behind(self, project: Project, with_git: bool = False) -> bool:
+    def read_behind(self, project: Project, steps: Tuple[str, ...] = PAGE_STEPS) -> bool:
         """Schedules a read off the request, unless one is already going. True when one was scheduled."""
         lock = self._lock(project)
         if not lock.acquire(blocking=False):
@@ -237,7 +239,7 @@ class Refresher:
 
         def task() -> None:
             try:
-                self._read_and_keep(project, BEHIND_BUDGET_S, with_git)
+                self._read_and_keep(project, BEHIND_BUDGET_S, steps)
             except Exception as failure:
                 _logged(failure)
             finally:
@@ -252,9 +254,13 @@ class Refresher:
         return True
 
     def on_open(self, project: Project, with_git: bool) -> None:
-        """What opening a page does: with no usable list kept, read now; otherwise read again behind the page."""
+        """What opening a page does. With no usable list kept, read the board and the apps now; the git host is
+        never read in the request. Otherwise read everything behind the page."""
         kept = project.store.load_list()
+        steps = PAGE_STEPS + (("git",) if with_git else ())
         if waiting.snapshot_of(kept.body if kept else None) is None:
-            self.read_first(project, with_git)
+            self.read_first(project, PAGE_STEPS)
+            if with_git:
+                self.read_behind(project, ("git",))
         else:
-            self.read_behind(project, with_git)
+            self.read_behind(project, steps)
