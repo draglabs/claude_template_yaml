@@ -19,6 +19,11 @@ class OriginTest(unittest.TestCase):
         self.assertNotEqual(rules.origin_of("https://board.example.test"), rules.origin_of("https://board2.example.test"))
 
 
+class PortZeroTest(unittest.TestCase):
+    def test_port_zero_is_not_the_default_port(self):
+        self.assertNotEqual(rules.origin_of("https://board.example.test:0"), rules.origin_of("https://board.example.test"))
+
+
 class BoardKeyFollowsItsAddressTest(unittest.TestCase):
     def test_a_new_host_needs_the_key_typed_again_and_nothing_is_changed_without_it(self):
         said = refusal(self, rules.set_board, base(), dict(BOARD_FORM, base_url="https://board2.example.test"))

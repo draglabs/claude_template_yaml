@@ -112,6 +112,21 @@ class InternalAddressesTest(Case):
         self.nothing_sent(before)
 
 
+class HiddenHostTest(Case):
+    def test_a_host_with_an_escape_is_refused_on_every_address_the_page_keeps_and_nothing_is_sent(self):
+        before = self.files()
+        for host in ("127.0.0%2e1", "169.254.169%2e254", "10.0.0%2e5", "127.0.0%2E1", "127.0.0%252e1", "a\\.example.test"):
+            for action, form in (("app/edit", dict(APP, dev_status_url="https://%s/status" % host, app_token=GOOD)),
+                                 ("board", dict(BOARD, base_url="https://%s" % host, board_key=GOOD)),
+                                 ("git-api", {"git_api_url": "https://%s/api" % host, "token_app": GOOD}),
+                                 ("harness-webhook", {"harness_webhook": "https://%s/run" % host})):
+                response = self.act(action, form)
+                self.assertEqual(response.status, 400, (host, action))
+                self.assertIn("not an IP address, localhost or a single-word name", response.text)
+        self.assertEqual(self.act("board", dict(BOARD, base_url="https://board.example.test:0", board_key=GOOD)).status, 400)
+        self.nothing_sent(before)
+
+
 class StatusSentencesTest(Case):
     def test_a_status_address_is_refused_in_two_sentences_with_no_code_or_timing(self):
         form = dict(APP, dev_status_url="https://dev.alpha.example.test/other")
