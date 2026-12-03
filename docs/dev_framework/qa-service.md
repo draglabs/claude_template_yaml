@@ -252,6 +252,23 @@ in flight has got to.
    (§"What is running where"): `tagged`, `deploying`, `live` when production answers
    with that commit, `failed` with the pipeline's link.
 
+**Rules of a press.**
+
+- The next version is exactly the next patch, minor or major after the highest tag of
+  the tab's form; the first release is 0.0.1.
+- An app with a dev status address must answer fresh at the press. An app with none (a
+  thing with no running site) is released from what its build posted; the tab says so
+  and when, and a post older than a day asks for confirmation.
+- Something unsettled asks for an explicit confirmation and is recorded as overridden;
+  it never blocks. A confirmation holds for fifteen minutes and for that commit,
+  version and set of unsettled things only.
+- A tag whose creation got no answer is "not known": the service reads the tag by
+  name and never creates one twice for an approval.
+- After a failed release the same commit is not released again: the tag's pipeline is
+  retried on the git host, or a new commit lands.
+- While a release is in flight its tab cannot be changed or removed.
+- The default branch is `main`.
+
 **The release token** is a second token per repo, kept like the others and set on the
 settings page. On the git host it is the only identity allowed to create a release tag
 (the host's protected-tag rule), and it can do nothing else the host lets a token be
