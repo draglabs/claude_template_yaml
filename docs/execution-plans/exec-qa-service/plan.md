@@ -52,7 +52,7 @@
 ## Notes
 
 ### Fix: wanted labels are asked again — 2026-12-03
-The kept map of label ids was asked for again only when a waiting label was missing, so a board where `fdr_question` was made after the first read (or whose list an older version kept) never showed its planning tickets. Now any wanted label missing from the kept map (the waiting labels, `lead_review`, `fdr_question`, listed once as `WANTED_LABELS`) is a reason to ask the board again once the map is `LABELS_RECHECK_S` old, one extra call at most once per period, also on a board that truly lacks the label.
+The kept map of label ids was asked for again only when a waiting label was missing, so a board where `fdr_question` was made after the first read never showed its planning tickets. Now any wanted label missing from the kept map (the waiting labels, `lead_review`, `fdr_question`, listed once as `WANTED_LABELS`) is a reason to ask the board again once the map is `LABELS_RECHECK_S` old, at most one extra call per period, also on a board that truly lacks the label. When the kept ids still find the waiting tickets, a failed ask does not fail the read: the list is read with them and the failed ask counts as the ask (next try one period later, kept in `labels_at`). A kept list written by an older version is asked again on its first read. The separate `lead_review` ask and `lead_asked_at` are gone; an old list carrying the field still loads.
 
 ### W-H2 — 2026-12-03
 Executor: sonnet. Reviewer: `fix` (eight defects), then `ship` after one retry (1 of 2). No QA pass (size S, no marker).

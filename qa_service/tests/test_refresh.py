@@ -3,6 +3,7 @@ import threading
 import unittest
 
 import helpers
+import test_view_page as tv
 from qa import pressed, refresh, waiting
 from qa.answer import Answer
 from qa.board import Identity
@@ -241,22 +242,75 @@ class WantedLabelRecheckTest(PlanningBoardCase):
             self.behind()
             self.assertEqual(self.board.count("labels"), period + 1)
 
-    def test_a_list_kept_by_an_older_version_is_completed_after_the_recheck_time(self):
+    def test_a_list_kept_by_an_older_version_is_completed_on_the_first_read_not_an_hour_later(self):
         import json
         del self.board.label_ids["fdr_question"]
         self.refresher.read_first(self.project)
         old = json.loads(self.project.store.load_list().body)
-        for key in ("agents", "planning", "planning_project_id", "planning_problem", "framework_late", "lead_asked_at"):
+        for key in ("agents", "planning", "planning_project_id", "planning_problem", "framework_late"):
             old.pop(key, None)
+        old["lead_asked_at"] = 5.0          # a field this version no longer keeps: the list still loads
         self.project.store.save_list(self.clock(), json.dumps(old))
         self.board.label_ids["fdr_question"] = "label-4"
         self.board.calls.clear()
         self.behind()
-        self.assertEqual((self.board.count("labels"), self.kept().planning), (0, ()))
-        self.clock.forward(refresh.LABELS_RECHECK_S)
-        self.behind()
         self.assertEqual(self.board.count("labels"), 1)
         self.assertEqual([t.identifier for t in self.kept().planning], ["ACM-20"])
+        self.behind()
+        self.assertEqual(self.board.count("labels"), 1)       # and not again at once
+
+    def test_a_failed_ask_for_a_label_the_board_lacks_does_not_stop_the_list_and_is_not_repeated_on_every_open(self):
+        for sentence in ("reading the board's labels could not be done: HTTP 500",
+                         "reading the board's labels could not be done: no answer in time",
+                         "reading the board's labels could not be done: the answer was not what a board gives"):
+            with self.subTest(sentence):
+                self.setUp()
+                del self.board.label_ids["fdr_question"]
+                self.refresher.read_first(self.project)
+                self.clock.forward(refresh.LABELS_RECHECK_S)
+                self.board.problems["labels"] = sentence
+                self.board.rows_by_label["label-1"].append(ticket_row(9))
+                self.board.comments_by_issue["id-9"] = [{"body": "## What to try\nTry 9", "createdAt": "2026-12-01T09:00:00Z"}]
+                self.board.calls.clear()
+                for _ in range(5):
+                    self.behind()
+                    self.clock.forward(30)
+                self.assertEqual(self.board.count("labels"), 1)
+                self.assertIn("ACM-9", [t.identifier for t in self.kept().tickets])
+                self.assertEqual(self.project.store.load_list().problem, "")
+                del self.board.problems["labels"]
+                self.clock.forward(refresh.LABELS_RECHECK_S)       # asked again after the period
+                self.board.label_ids["fdr_question"] = "label-4"
+                self.behind()
+                self.assertEqual(self.board.count("labels"), 2)
+                self.assertEqual([t.identifier for t in self.kept().planning], ["ACM-20"])
+
+    def test_a_failed_ask_with_no_usable_kept_map_still_fails_the_read_and_the_status_page_asks_once(self):
+        del self.board.label_ids["fdr_qa_2"]
+        del self.board.label_ids["lead_review"]
+        self.refresher.read_first(self.project)
+        self.clock.forward(refresh.LABELS_RECHECK_S)
+        self.board.problems["labels"] = "reading the board's labels could not be done: HTTP 500"
+        self.board.calls.clear()
+        self.behind(refresh.STATUS_PAGE_STEPS)
+        self.assertEqual(self.board.count("labels"), 1)
+        self.assertIn("HTTP 500", self.project.store.load_list().problem)
+
+
+class FailedLabelAskThroughThePageTest(tv.PageCase):
+    def test_a_new_ticket_shows_while_the_label_ask_fails_and_the_ask_is_not_made_on_every_open(self):
+        self.board.rows_by_label = {"label-1": [tv.row(1)], "label-2": []}
+        self.page()
+        self.clock.forward(refresh.LABELS_RECHECK_S)
+        self.board.problems["labels"] = "reading the board's labels could not be done: HTTP 500"
+        self.board.rows_by_label["label-1"].append(tv.row(2))
+        self.board.calls.clear()
+        for _ in range(5):
+            self.page()
+            self.fake.run_behind()
+            self.clock.forward(30)
+        self.assertIn("ACM-2", self.page())
+        self.assertEqual(self.board.count("labels"), 1)
 
 
 class AcceptedReadTest(RefreshCase):
