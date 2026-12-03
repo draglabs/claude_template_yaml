@@ -57,12 +57,12 @@ class ReadingTests(TemplateCase):
         db = template.services[0]
         self.assertEqual((db.name, db.image, db.port, db.data), ("db", "postgres:18-alpine", 5432,
                                                                   ("/var/lib/postgresql/data",)))
-        self.assertEqual(template.seed_service.name, "db")
+        self.assertEqual([x.name for x in template.seeded], ["db"])
 
     def test_the_demo_example_loads(self):
         template = load_template(DEMO, "demo")
         self.assertEqual(template.ports, ["app", "db"])
-        self.assertEqual(template.seed_service.seed.mount, "/seed")
+        self.assertEqual(template.seeded[0].seed.mount, "/seed")
         self.assertEqual(sorted(os.listdir(os.path.join(DEMO, "demo"))), ["seed", "slot.yaml"])
 
     def test_no_template_is_not_found(self):
@@ -116,7 +116,8 @@ class YamlSafetyTests(TemplateCase):
 
     def test_the_top_level_must_be_a_mapping(self):
         self.refused_text("- a\n- b\n", "slot.yaml must be a mapping")
-        self.refused_text("", "slot.yaml must be a mapping")
+        self.refused_text("", "slot.yaml is empty; it needs version, slots and app")
+        self.refused_text("# only a comment\n", "slot.yaml is empty")
 
     def test_duplicate_keys_are_refused(self):
         self.refused_text(self.GOOD + "slots: 2\n", "the key 'slots' twice")
@@ -137,7 +138,7 @@ class YamlSafetyTests(TemplateCase):
     def test_two_documents_and_bad_syntax_are_refused(self):
         self.refused_text(self.GOOD + "---\nversion: 1\n", "not valid YAML")
         self.refused_text("a: [\n", "not valid YAML")
-        self.refused_text("a:\n\t- b\n", "not valid YAML")
+        self.refused_text("a:\n\t- b\n", "line 2 is indented with a tab; indent with spaces")
 
     def test_a_file_that_is_not_utf8_is_refused(self):
         directory = write_raw(self.templates, "t", "x")
@@ -235,17 +236,41 @@ class RuleTests(TemplateCase):
         self.refused(self.service(environment={"A": "x" * 5000}), "services.db.environment value of A")
 
     def test_env_names(self):
-        for name in ("SLOT_X", "SLOT_PORT_APP", "COMPOSE_FILE", "COMPOSE_PROJECT_NAME"):
-            self.refused(dict(TEMPLATE, env={name: "x"}), "env name %s must not begin with SLOT_, COMPOSE_" % name)
-        for name in ("DOCKER_HOST", "LD_PRELOAD", "PATH", "HOME"):
-            self.refused(dict(TEMPLATE, env={name: "x"}), "env name %s" % name)
-        for name in ("lower", "A-B", "1A", "", "A" * 65):
+        for name in ("SLOT_X", "SLOT_PORT_APP", "COMPOSE_FILE", "COMPOSE_PROJECT_NAME", "DOCKER_HOST"):
+            self.refused(dict(TEMPLATE, env={name: "x"}),
+                         "env name '%s' must not begin with SLOT_, COMPOSE_ or DOCKER_" % name)
+        for name in ("lower", "A-B", "1A", "", "A" * 65, "slot_x"):
             self.refused(dict(TEMPLATE, env={name: "x"}), "env name")
+        # Anything else is only a value in the slot's env file: the runtime keeps it out of commands.
+        write_template(self.templates, "t", env={"PATH": "/x", "HOME": "/h", "HTTP_PROXY": "p", "LD_PRELOAD": "l",
+                                                 "NODE_OPTIONS": "n", "ENV": "e"})
+        self.assertEqual(len(load_template(self.templates, "t").env), 6)
 
-    def test_env_values_cannot_break_the_env_file(self):
-        for value in ("a\nCOMPOSE_FILE=/x", "a\rb", "$HOME", "${X}", 'a"b', "a'b", "a\\b", "a`b", "a #b", " a", "a ",
-                      "\x00", "caf\u00e9"):
-            self.refused(dict(TEMPLATE, env={"X": value}), "env value of X")
+    def test_env_values_are_carried_exactly_so_only_what_cannot_be_is_refused(self):
+        awkward = ["a #b", "$HOME", "${{X}}", 'a"b', "a'b", "a\\b", "a`b", " a", "a ", "caf\u00e9", "\U0001F600",
+                   "it's \"quoted\" $x # y \\ `z`", "", "{{literal}}", "{slot}-{slot_host}-{slot_url}"]
+        for value in awkward:
+            write_template(self.templates, "t", env={"X": value}, services={"s": {"image": "x:1",
+                                                                                   "environment": {"E": value}}},
+                           database=GONE, seed=False)
+            template = load_template(self.templates, "t")
+            self.assertEqual(template.env["X"], value)
+        for value in ("a\nCOMPOSE_FILE=/x", "a\rb", "a\x00b", "a\x0bb", "a\x85b", "a\u2028b", "a\u2029b", "\x1b[0m"):
+            self.refused(dict(TEMPLATE, env={"X": value}), "env value of X must be one line")
+            self.refused(self.service(environment={"E": value}), "services.db.environment value of E must be one line")
+        for value in ("ends\\", 'it\'s "'):
+            self.refused(dict(TEMPLATE, env={"X": value}), "env file cannot carry exactly")
+
+    def test_value_placeholders_and_braces(self):
+        for value in ("{port_db}", "{unknown}", "{", "}", "a{b", "{slot", "x}", "{{x}", "{x}}", "{}", "{slot.__class__}"):
+            self.refused(dict(TEMPLATE, env={"X": value}), "env value of X has ")
+            self.refused(self.service(environment={"E": value}), "services.db.environment value of E has ")
+        self.refused(dict(TEMPLATE, env={"X": "{nope}"}), "{slot}, {slot_host} and {slot_url}")
+        from slots.templates import expand_braces
+        values = {"slot": "a-1", "slot_host": "a-1.h.test", "slot_url": "https://a-1.h.test/"}
+        self.assertEqual(expand_braces("{slot}|{slot_host}|{slot_url}|{{slot}}|}}{{", values),
+                         "a-1|a-1.h.test|https://a-1.h.test/|{slot}|}{")
+        self.assertEqual(expand_braces("{{{slot}}}", values), "{a-1}")
 
     def test_port(self):
         for value in (0, 65536, -1, "5432", 5432.0, True, None):
@@ -274,11 +299,11 @@ class RuleTests(TemplateCase):
             self.refused(self.service(data=[path]), "services.db.data has")
             self.refused(self.service(seed={"mount": path, "command": ["true"]}), "services.db.seed.mount must be")
         self.refused(self.service(data="/var/lib/x"), "services.db.data must be a list")
-        self.refused(self.service(data=["/a", "/a"]), "same as or inside another data path")
-        self.refused(self.service(data=["/a", "/a/b"]), "same as or inside another data path")
-        self.refused(self.service(data=["/a/b"], seed={"mount": "/a", "command": ["true"]}), "overlaps a data path")
-        self.refused(self.service(data=["/seed/x"], seed={"mount": "/seed", "command": ["true"]}), "overlaps a data path")
-        self.refused(self.service(data=["/data"], seed={"mount": "/data", "command": ["true"]}), "overlaps a data path")
+        self.refused(self.service(data=["/a", "/a"]), "same as or inside (or holds) another path")
+        self.refused(self.service(data=["/a", "/a/b"]), "same as or inside (or holds) another path")
+        self.refused(self.service(data=["/a/b"], seed={"mount": "/a", "command": ["true"]}), "overlaps a data or tmpfs path")
+        self.refused(self.service(data=["/seed/x"], seed={"mount": "/seed", "command": ["true"]}), "overlaps a data or tmpfs path")
+        self.refused(self.service(data=["/data"], seed={"mount": "/data", "command": ["true"]}), "overlaps a data or tmpfs path")
 
     def test_seed_command(self):
         for command in ("psql -f x", [], [""], ["psql", ""], ["-rf", "x"], [1], None, ["a\x00"], ["x"] * 65):
@@ -289,11 +314,15 @@ class RuleTests(TemplateCase):
         write_template(self.templates, "t", **self.service(seed={"mount": "/seed", "command": ["psql", "-f", "/seed/x"]}))
         load_template(self.templates, "t")
 
-    def test_seed_on_two_services(self):
-        def seed():
-            return {"mount": "/seed", "command": ["true"]}
-        services = {"a": {"image": "x:1", "seed": seed()}, "b": {"image": "y:1", "seed": seed()}}
-        self.refused({"services": services, "database": GONE}, "seed is on a and b; at most one service")
+    def test_seed_on_several_services_keeps_the_order_written(self):
+        def seed(word):
+            return {"mount": "/seed", "command": ["echo", word]}
+        services = {"zeta": {"image": "x:1", "seed": seed("1")}, "alpha": {"image": "y:1", "seed": seed("2")},
+                    "mid": {"image": "z:1"}, "beta": {"image": "y:1", "seed": seed("3")}}
+        write_template(self.templates, "t", services=services, database=GONE)
+        template = load_template(self.templates, "t")
+        self.assertEqual([s.name for s in template.seeded], ["zeta", "alpha", "beta"])
+        self.assertEqual([s.name for s in template.services], ["zeta", "alpha", "mid", "beta"])
 
     def test_seed_needs_a_seed_directory(self):
         write_template(self.templates, "t", seed=False)

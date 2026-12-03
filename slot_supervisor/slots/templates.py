@@ -4,13 +4,16 @@ A template is written by a project and runs docker on a server every project
 shares, so every value in it is treated as hostile. Nothing here trusts a
 type, a shape or a character: the file is read with a safe loader after a
 scan of its events, every key at every level is on a list, and every value
-has a pattern. Everything wrong is collected, so a caller sees all refusals.
+has a pattern. Refusals are collected so a caller sees them together, but
+bounded: a hostile file cannot make the sentences larger than MAX_PROBLEMS
+of MAX_SENTENCE characters.
 """
 from __future__ import annotations
 
 import os
 import re
 import stat
+import unicodedata
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Tuple
 
@@ -18,6 +21,7 @@ import yaml
 
 from .errors import NotFound, TemplateInvalid
 from .runtime import SEED_DIR_NAME
+from .seed import check_seed
 
 TEMPLATE_FILE_NAME = "slot.yaml"
 ROUTED_PORT = "app"  # the port name the proxy sends the slot's host name to
@@ -28,40 +32,60 @@ MAX_DEPTH = 8                # nesting of mappings and lists; the real format ne
 MAX_SLOTS = 1000
 MAX_SERVICES = 16
 MAX_DATA_PATHS = 16
+MAX_TMPFS = 16
 MAX_ENV = 64
 MAX_ENVIRONMENT = 128
 MAX_VALUE = 4096
 MAX_PATH = 255
 MAX_ARGV = 64
+MAX_PROBLEMS = 50            # sentences kept; checking stops at the next one
+MAX_SENTENCE = 400
+MAX_SHOWN = 40               # characters of a name or a value quoted in a sentence
 
-# A plain image reference: [registry[:port]/]path[/path][:tag][@sha256:<64 hex>], and it
-# must carry a tag or a digest. No whitespace, no "$", no leading "-", at most 255 characters.
+# A plain image reference: [registry[:port]/]path[/path][:tag][@sha256:<64 hex>], with a tag or a
+# digest. A first part is a registry only if it has a '.' or a port, or is "localhost" (as docker
+# reads it); paths are lower-case. No whitespace, no "$", no leading "-", at most 255 characters.
 _COMPONENT = r"[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*"
-_DOMAIN = r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*(?::[0-9]{1,5})?"
+_LABEL = r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?"
+_REGISTRY = r"(?P<registry>(?:localhost|%s(?:\.%s)+)(?::(?P<port>[0-9]{1,5}))?|%s:(?P<port2>[0-9]{1,5}))" % (
+    _LABEL, _LABEL, _LABEL)
 IMAGE_RE = re.compile(r"(?:%s/)?%s(?:/%s)*(?::[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?(?:@sha256:[a-f0-9]{64})?"
-                      % (_DOMAIN, _COMPONENT, _COMPONENT))
+                      % (_REGISTRY, _COMPONENT, _COMPONENT))
 MAX_IMAGE = 255
 
 SERVICE_RE = re.compile(r"[a-z][a-z0-9_]{0,31}")   # also the suffix of SLOT_PORT_<NAME>
 ENV_NAME_RE = re.compile(r"[A-Z][A-Z0-9_]{0,63}")
 ENVIRONMENT_NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,127}")
-RESERVED_ENV_PREFIXES = ("SLOT_", "COMPOSE_", "DOCKER_", "LD_")   # the supervisor's, docker's, the loader's
-RESERVED_ENV_NAMES = ("PATH", "HOME", "SHELL", "USER", "IFS", "PWD")
-# A value of `env` lands in an env file that compose reads (see _env_value_ok).
+# A template's `env` name is one pattern and three reserved prefixes. Anything else (PATH, HTTP_PROXY)
+# is just a value in the slot's env file: the runtime lets only SLOT_* and COMPOSE_* names into the
+# environment of a command it runs, which is the real guard.
+RESERVED_ENV_PREFIXES = ("slot_", "compose_", "docker_")
 CONTAINER_PATH_RE = re.compile(r"/[A-Za-z0-9._@+-]+(?:/[A-Za-z0-9._@+-]+)*")
 FORBIDDEN_MOUNTS = ("/proc", "/sys", "/dev")
-DURATION_RE = re.compile(r"(?:0|[1-9][0-9]{0,5})(?:ms|s|m|h)")
+DURATION_RE = re.compile(r"(0|[1-9][0-9]{0,5})(ms|s|m|h)")
+DURATION_UNITS = {"ms": 0.001, "s": 1, "m": 60, "h": 3600}
+MAX_INTERVAL = 60            # seconds, for interval and timeout
+MAX_START_PERIOD = 300
+MAX_HEALTH_WAIT = 600        # start_period + retries * interval, with compose's defaults for what is left out
+DEFAULT_INTERVAL, DEFAULT_RETRIES = 30, 3
+SHM_RE = re.compile(r"([1-9][0-9]{0,9})([bkmg])")
+SHM_UNITS = {"b": 1, "k": 1024, "m": 1024 ** 2, "g": 1024 ** 3}
+MAX_SHM = 2 * 1024 ** 3
 HEALTH_PATH_RE = re.compile(r"/[A-Za-z0-9._~%/-]{0,199}")
 HEALTH_TEST_KINDS = ("CMD", "CMD-SHELL", "NONE")
 DATABASE_RE = re.compile(r"[^\s]{1,500}")
 PLACEHOLDER_RE = re.compile(r"\{[^{}]*\}")
+VALUE_PLACEHOLDERS = ("slot", "slot_host", "slot_url")  # inside `env` and `environment` values
+BRACE_RE = re.compile(r"\{\{|\}\}|\{[^{}]*\}|[{}]")
 STR_TAG = "tag:yaml.org,2002:str"
 INT_TAG = "tag:yaml.org,2002:int"
 PLAIN_INT_RE = re.compile(r"[-+]?(?:0|[1-9][0-9]{0,17})")
+BAD_CATEGORIES = ("Cc", "Cs", "Zl", "Zp")   # controls (a line break), lone surrogates, line separators
 
 TOP_KEYS = ("version", "slots", "app", "env", "services", "database")
 APP_KEYS = ("internal_port", "health_path")
-SERVICE_KEYS = ("image", "environment", "port", "healthcheck", "data", "seed")
+SERVICE_KEYS = ("image", "command", "environment", "needs", "shm_size", "tmpfs", "port", "healthcheck", "data",
+                "seed")
 HEALTHCHECK_KEYS = ("test", "interval", "timeout", "retries", "start_period")
 SEED_KEYS = ("mount", "command")
 
@@ -76,7 +100,11 @@ class Seed:
 class Service:
     name: str
     image: str
+    command: Optional[Tuple[str, ...]]
     environment: Dict[str, str]
+    needs: Tuple[str, ...]
+    shm_size: Optional[str]
+    tmpfs: Tuple[str, ...]
     port: Optional[int]
     healthcheck: Optional[Dict[str, object]]
     data: Tuple[str, ...]
@@ -91,7 +119,7 @@ class Template:
     internal_port: int
     health_path: str
     env: Dict[str, str]
-    services: Tuple[Service, ...]
+    services: Tuple[Service, ...]   # in the order written in slot.yaml
     database: Optional[str]
 
     @property
@@ -100,8 +128,9 @@ class Template:
         return [ROUTED_PORT] + [s.name for s in self.services if s.port is not None]
 
     @property
-    def seed_service(self) -> Optional[Service]:
-        return next((s for s in self.services if s.seed is not None), None)
+    def seeded(self) -> List[Service]:
+        """The services with a seed, in the order written in slot.yaml (which is the order they run)."""
+        return [s for s in self.services if s.seed is not None]
 
 
 # -- loading ---------------------------------------------------------------------
@@ -117,34 +146,47 @@ def load_template(templates_dir: str, project: str) -> Template:
 
 
 def _read_file(path: str) -> bytes:
-    """The file's bytes, refusing a link, a non-file and a file over the size limit before parsing."""
+    """The file's bytes, refusing a link, anything but a regular file, and a file over the size limit.
+
+    Never blocks: opened non-blocking (a FIFO would otherwise wait for a writer, with the
+    supervisor's lock held), judged by the open descriptor, and always closed.
+    """
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except OSError as exc:
-        raise TemplateInvalid(path, ["%s cannot be read as a plain file (%s)" % (TEMPLATE_FILE_NAME, exc.strerror)])
-    with os.fdopen(fd, "rb") as handle:
-        if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
-            raise TemplateInvalid(path, ["%s must be a regular file" % TEMPLATE_FILE_NAME])
-        data = handle.read(MAX_FILE_BYTES + 1)
-    return data
+        raise TemplateInvalid(path, ["%s cannot be opened as a plain file (%s)" % (TEMPLATE_FILE_NAME, exc.strerror)])
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise TemplateInvalid(path, ["%s must be a regular file, not a directory, a pipe or a link"
+                                         % TEMPLATE_FILE_NAME])
+        return os.read(fd, MAX_FILE_BYTES + 1)
+    finally:
+        os.close(fd)
+
+
+class _Refused(Exception):
+    pass
+
+
+class _Enough(Exception):
+    """Raised when MAX_PROBLEMS sentences are in: the rest is not looked at."""
 
 
 def parse_template(data: bytes, project: str, directory: str, seed_dir, source: str) -> Template:
     """Check a slot.yaml whole. `seed_dir` is the template's seed/ path, or falsy when it has none.
 
-    Raises TemplateInvalid carrying every refusal sentence.
+    Raises TemplateInvalid carrying the refusal sentences (at most MAX_PROBLEMS, each bounded).
     """
     problems: List[str] = []
     top = _read_yaml(data, problems)
     if not problems:
-        _Checker(problems, seed_dir).top(top)
+        try:
+            _Checker(problems, seed_dir).top(top)
+        except _Enough:
+            pass
     if problems:
         raise TemplateInvalid(source, problems)
     return _Checker(problems, seed_dir).build(top, project, directory)
-
-
-class _Refused(Exception):
-    pass
 
 
 def _read_yaml(data: bytes, problems: List[str]):
@@ -156,6 +198,12 @@ def _read_yaml(data: bytes, problems: List[str]):
             text = data.decode("utf-8")
         except UnicodeDecodeError:
             raise _Refused("%s is not UTF-8 text" % TEMPLATE_FILE_NAME)
+        for number, line in enumerate(text.split("\n"), 1):
+            if line[:len(line) - len(line.lstrip(" \t"))].find("\t") >= 0:
+                raise _Refused("%s line %d is indented with a tab; indent with spaces" % (TEMPLATE_FILE_NAME, number))
+        if not any(line.strip() and not line.lstrip().startswith("#") and line.strip() != "---"
+                   for line in text.split("\n")):
+            raise _Refused("%s is empty; it needs version, slots and app" % TEMPLATE_FILE_NAME)
         _scan_events(text)
         _scan_nodes(yaml.compose(text, Loader=yaml.SafeLoader))
         return yaml.safe_load(text)
@@ -164,8 +212,8 @@ def _read_yaml(data: bytes, problems: List[str]):
     except yaml.YAMLError as exc:
         mark = getattr(exc, "problem_mark", None)
         where = " at line %d" % (mark.line + 1) if mark is not None else ""
-        problems.append("%s is not valid YAML%s: %s" % (TEMPLATE_FILE_NAME, where,
-                                                       getattr(exc, "problem", None) or "syntax error"))
+        problem = str(getattr(exc, "problem", None) or "syntax error")[:100]
+        problems.append("%s is not valid YAML%s: %s" % (TEMPLATE_FILE_NAME, where, problem))
     return None
 
 
@@ -210,12 +258,25 @@ def _scan_nodes(node) -> None:
                        % (TEMPLATE_FILE_NAME, _show(node.value), node.start_mark.line + 1))
 
 
-# -- checking --------------------------------------------------------------------
+# -- small checks, shared with the settings and the compose writer -----------------
 
 
 def _show(value) -> str:
-    text = repr(value)
-    return text if len(text) <= 60 else text[:57] + "..."
+    """A value or a name as it appears in a sentence: bounded, whatever its size."""
+    text = repr(value if not isinstance(value, str) else value[:MAX_SHOWN + 1])
+    return text if len(text) <= MAX_SHOWN else text[:MAX_SHOWN - 3] + "..."
+
+
+def _name(name) -> str:
+    text = str(name)
+    return text if len(text) <= MAX_SHOWN else text[:MAX_SHOWN - 3] + "..."
+
+
+def _got(value) -> str:
+    text = "got %s" % _show(value)
+    if isinstance(value, str) and value.isdigit():
+        text += "; a number is written without quotes"
+    return text
 
 
 def _whole(value, low: int, high: int) -> bool:
@@ -226,13 +287,64 @@ def _is_str(value) -> bool:
     return isinstance(value, str)
 
 
-def _printable(value: str) -> bool:
-    return value.isprintable()
+def _has_bad_character(value: str) -> bool:
+    return any(unicodedata.category(c) in BAD_CATEGORIES for c in value)
 
 
-def _env_value_ok(value) -> bool:
-    return (_is_str(value) and len(value) <= MAX_VALUE and value == value.strip()
-            and value.isprintable() and value.isascii() and not any(c in value for c in "$\"'\\`#"))
+def _one_line(value) -> bool:
+    return _is_str(value) and len(value) <= MAX_VALUE and not _has_bad_character(value)
+
+
+def _text_ok(value) -> bool:
+    """A string of a command or a check: any text but NUL, lone surrogates and the like (a newline is fine)."""
+    return (_is_str(value) and len(value) <= MAX_VALUE and "\x00" not in value
+            and not any(unicodedata.category(c) == "Cs" for c in value))
+
+
+def is_image_reference(value) -> bool:
+    """A plain image reference with a tag or a digest (see IMAGE_RE)."""
+    if not (_is_str(value) and len(value) <= MAX_IMAGE):
+        return False
+    match = IMAGE_RE.fullmatch(value)
+    if not match or not ("@sha256:" in value or ":" in value.rsplit("/", 1)[-1]):
+        return False
+    port = match.group("port") or match.group("port2")
+    return port is None or _whole(int(port), 1, 65535)
+
+
+def env_name_problem(name) -> Optional[str]:
+    """Why a template's `env` may not use this name, or None."""
+    if not _is_str(name):
+        return "must be a string"
+    if name.lower().startswith(RESERVED_ENV_PREFIXES):
+        return "must not begin with SLOT_, COMPOSE_ or DOCKER_; the supervisor and docker own those names"
+    if not ENV_NAME_RE.fullmatch(name):
+        return "must be capital letters, digits and _, starting with a letter, at most 64 characters"
+    return None
+
+
+def brace_problems(text: str, allowed) -> List[str]:
+    """What is wrong with the braces of a value: a placeholder that does not exist, a single brace."""
+    out = []
+    for match in BRACE_RE.finditer(text):
+        token = match.group(0)
+        if token in ("{{", "}}"):
+            continue
+        if len(token) == 1:
+            out.append("a single %s, written %s to be literal" % (token, token * 2))
+        elif token[1:-1] not in allowed:
+            out.append("the placeholder %s, which does not exist" % _name(token))
+    return out
+
+
+def expand_braces(text: str, values: Dict[str, str]) -> str:
+    """Fill {slot}, {slot_host}, {slot_url}; {{ and }} are literal braces. Not str.format."""
+    def one(match):
+        token = match.group(0)
+        if token in ("{{", "}}"):
+            return token[0]
+        return values[token[1:-1]]
+    return BRACE_RE.sub(one, text)
 
 
 def _container_path_problem(value) -> Optional[str]:
@@ -250,13 +362,26 @@ def _overlap(a: str, b: str) -> bool:
     return a == b or a.startswith(b + "/") or b.startswith(a + "/")
 
 
+def _seconds(text: str) -> float:
+    number, unit = DURATION_RE.fullmatch(text).groups()
+    return int(number) * DURATION_UNITS[unit]
+
+
+def _carries_in_env_file(value: str) -> bool:
+    """Whether dotenv.py can write this `env` value so compose's reader returns it exactly."""
+    return not (value.endswith("\\") or ("'" in value and value.endswith('"')))
+
+
 class _Checker:
     def __init__(self, problems: List[str], seed_dir):
         self.problems = problems
         self.seed_dir = seed_dir
 
     def bad(self, sentence: str) -> None:
-        self.problems.append(sentence)
+        if len(self.problems) >= MAX_PROBLEMS:
+            self.problems.append("more refusals were not shown")
+            raise _Enough()
+        self.problems.append(sentence if len(sentence) <= MAX_SENTENCE else sentence[:MAX_SENTENCE - 3] + "...")
 
     def mapping(self, where: str, value, allowed, required=()) -> bool:
         if not isinstance(value, dict):
@@ -270,20 +395,28 @@ class _Checker:
                 self.bad("%s is missing the key %s" % (where, key))
         return True
 
-    def string_map(self, where: str, value, name_ok, name_rule: str, value_ok, value_rule: str, limit: int):
+    def string_map(self, where: str, value, name_problem, value_problem, limit: int, braces: bool) -> None:
+        """A map of string to string. `name_problem(name)` and `value_problem(value)` give a reason or None."""
         if not isinstance(value, dict):
             self.bad("%s must be a map of string to string" % where)
             return
         if len(value) > limit:
             self.bad("%s has more than %d entries" % (where, limit))
         for name, item in value.items():
-            if not name_ok(name):
-                self.bad("%s name %s must be %s" % (where, _show(name), name_rule))
+            problem = name_problem(name)
+            if problem:
+                self.bad("%s name %s %s" % (where, _show(name), problem))
             if not _is_str(item):
                 self.bad('%s value of %s must be a string, got %s (quote it, for example "off")'
-                         % (where, name, _show(item)))
-            elif not value_ok(item):
-                self.bad("%s value of %s must be %s" % (where, name, value_rule))
+                         % (where, _name(name), _show(item)))
+                continue
+            problem = value_problem(item)
+            if problem:
+                self.bad("%s value of %s %s" % (where, _name(name), problem))
+            elif braces:
+                for brace in brace_problems(item, VALUE_PLACEHOLDERS):
+                    self.bad("%s value of %s has %s; the placeholders here are {slot}, {slot_host} and {slot_url}"
+                             % (where, _name(name), brace))
 
     # -- top ---------------------------------------------------------------------
 
@@ -291,11 +424,10 @@ class _Checker:
         if not self.mapping(TEMPLATE_FILE_NAME, data, TOP_KEYS, ("version", "slots", "app")):
             return
         if "version" in data and not (type(data["version"]) is int and data["version"] == FORMAT_VERSION):
-            self.bad("version must be %d, the only format this server reads, got %s"
-                     % (FORMAT_VERSION, _show(data["version"])))
+            self.bad("version must be %d, the only format this server reads, %s"
+                     % (FORMAT_VERSION, _got(data["version"])))
         if "slots" in data and not _whole(data["slots"], 1, MAX_SLOTS):
-            self.bad("slots must be a whole number above zero and at most %d, got %s"
-                     % (MAX_SLOTS, _show(data["slots"])))
+            self.bad("slots must be a whole number above zero and at most %d, %s" % (MAX_SLOTS, _got(data["slots"])))
         if "app" in data:
             self.app(data["app"])
         if "env" in data:
@@ -310,130 +442,216 @@ class _Checker:
         if not self.mapping("app", app, APP_KEYS, APP_KEYS):
             return
         if "internal_port" in app and not _whole(app["internal_port"], 1, 65535):
-            self.bad("app.internal_port must be a whole number from 1 to 65535, got %s" % _show(app["internal_port"]))
+            self.bad("app.internal_port must be a whole number from 1 to 65535, %s" % _got(app["internal_port"]))
         path = app.get("health_path")
         if "health_path" in app and not (_is_str(path) and HEALTH_PATH_RE.fullmatch(path)):
             self.bad("app.health_path must start with '/' and hold only letters, digits and . _ ~ %% / -, "
                      "at most 200 characters, got %s" % _show(path))
 
     def env(self, env) -> None:
-        self.string_map("env", env, lambda n: _is_str(n) and bool(ENV_NAME_RE.fullmatch(n)),
-                        "a name of capital letters, digits and _, starting with a letter", _env_value_ok,
-                        "printable ASCII of at most %d characters with no '$', quote, backslash, backtick or '#' "
-                        "and no space at either end" % MAX_VALUE, MAX_ENV)
-        if not isinstance(env, dict):
-            return
-        for name in sorted(n for n in env if _is_str(n)):
-            if name.startswith(RESERVED_ENV_PREFIXES):
-                self.bad("env name %s must not begin with SLOT_, COMPOSE_, DOCKER_ or LD_; "
-                         "the supervisor and docker own those names" % name)
-            elif name in RESERVED_ENV_NAMES:
-                self.bad("env name %s is reserved (%s)" % (name, ", ".join(RESERVED_ENV_NAMES)))
+        def name_problem(name):
+            return env_name_problem(name)
+
+        def value_problem(value):
+            if not _one_line(value):
+                return "must be one line of text with no control character, at most %d characters" % MAX_VALUE
+            if not _carries_in_env_file(value):
+                return ("must not end in a backslash, nor contain ' and end in \", which the slot's env file "
+                        "cannot carry exactly")
+            return None
+        self.string_map("env", env, name_problem, value_problem, MAX_ENV, True)
 
     def services(self, services: dict) -> None:
         if len(services) > MAX_SERVICES:
             self.bad("services has more than %d entries" % MAX_SERVICES)
-        seeded = []
+        valid = {n for n in services if n != ROUTED_PORT and SERVICE_RE.fullmatch(n)}
+        seeded = False
         for name, service in services.items():
             if name == ROUTED_PORT:
                 self.bad("a service named %s is refused: the supervisor writes the app service itself" % ROUTED_PORT)
-            elif not SERVICE_RE.fullmatch(name):
+                continue
+            if name not in valid:
                 self.bad("service name %s must be a lower-case name: letters, digits and _, starting with a letter, "
                          "at most 32 characters" % _show(name))
-            self.service(name, service)
-            if isinstance(service, dict) and "seed" in service:
-                seeded.append(name)
-        if len(seeded) > 1:
-            self.bad("seed is on %s; at most one service may have one" % " and ".join(seeded))
-        if seeded and not (self.seed_dir and _seed_dir_ok(self.seed_dir)):
-            self.bad("seed names the template's seed/ directory, but the template has no seed/ directory "
-                     "of plain files (links are refused)")
+            self.service(name, service, services, valid)
+            seeded = seeded or (isinstance(service, dict) and "seed" in service)
+        self.cycles(services, valid)
+        if seeded:
+            problem = ("the template has no seed/ directory" if not self.seed_dir
+                       else check_seed(self.seed_dir))
+            if problem:
+                self.bad("seed names the template's seed/ directory, but %s" % problem)
 
-    def service(self, name: str, service) -> None:
-        where = "services.%s" % name
+    def service(self, name: str, service, services: dict, valid) -> None:
+        where = "services.%s" % _name(name)
         if not self.mapping(where, service, SERVICE_KEYS, ("image",)):
             return
-        image = service.get("image")
-        if "image" in service and not (_is_str(image) and len(image) <= MAX_IMAGE and IMAGE_RE.fullmatch(image)
-                                       and ("@sha256:" in image or _has_tag(image))):
-            self.bad("%s.image must be a plain image reference with a tag or an @sha256 digest, such as "
-                     "postgres:18-alpine, with no spaces or '$', got %s" % (where, _show(image)))
+        if "image" in service and not is_image_reference(service["image"]):
+            self.bad("%s.image must be a plain image reference with a lower-case path and a tag or an @sha256 "
+                     "digest, such as postgres:18-alpine, with no spaces or '$', got %s"
+                     % (where, _show(service["image"])))
+        if "command" in service:
+            self.argv(where + ".command", service["command"], False)
         if "environment" in service:
+            def value_problem(value):
+                if not _one_line(value):
+                    return "must be one line of text with no control character, at most %d characters" % MAX_VALUE
+                return None
             self.string_map(where + ".environment", service["environment"],
-                            lambda n: _is_str(n) and bool(ENVIRONMENT_NAME_RE.fullmatch(n)),
-                            "letters, digits and _, not starting with a digit", lambda v: len(v) <= MAX_VALUE and _printable(v),
-                            "printable text of at most %d characters on one line" % MAX_VALUE, MAX_ENVIRONMENT)
+                            lambda n: None if _is_str(n) and ENVIRONMENT_NAME_RE.fullmatch(n)
+                            else "must be letters, digits and _, not starting with a digit",
+                            value_problem, MAX_ENVIRONMENT, True)
+        if "needs" in service:
+            self.needs(where + ".needs", name, service["needs"], services)
+        if "shm_size" in service:
+            self.shm_size(where + ".shm_size", service["shm_size"])
         if "port" in service and not _whole(service["port"], 1, 65535):
-            self.bad("%s.port must be a whole number from 1 to 65535, got %s" % (where, _show(service["port"])))
+            self.bad("%s.port must be a whole number from 1 to 65535, %s" % (where, _got(service["port"])))
         if "healthcheck" in service:
             self.healthcheck(where + ".healthcheck", service["healthcheck"])
-        paths = []
+        claimed: List[Tuple[str, str]] = []
         if "data" in service:
-            paths = self.data(where + ".data", service["data"])
+            self.paths(where + ".data", service["data"], MAX_DATA_PATHS, claimed)
+        if "tmpfs" in service:
+            self.paths(where + ".tmpfs", service["tmpfs"], MAX_TMPFS, claimed)
         if "seed" in service:
-            self.seed(where + ".seed", service["seed"], paths)
+            self.seed(where + ".seed", service["seed"], claimed)
+
+    def argv(self, where: str, value, program: bool) -> None:
+        ok = (isinstance(value, list) and 1 <= len(value) <= MAX_ARGV and all(_text_ok(a) for a in value)
+              and (not program or all(a for a in value)) and not (program and value[0].startswith("-")))
+        if not ok:
+            self.bad("%s must be a list of 1 to %d strings%s" % (
+                where, MAX_ARGV, ", non-empty, a program and its arguments, and the program must not begin with '-'"
+                if program else ", a program and its arguments"))
+
+    def needs(self, where: str, own: str, needs, services: dict) -> None:
+        if not isinstance(needs, list) or len(needs) > MAX_SERVICES or not all(_is_str(n) for n in needs):
+            self.bad("%s must be a list of the names of other services" % where)
+            return
+        for need in needs:
+            target = services.get(need)
+            if need == own:
+                self.bad("%s names the service itself" % where)
+            elif need == ROUTED_PORT or not isinstance(target, dict):
+                self.bad("%s names %s, which is not a service of this template" % (where, _show(need)))
+            elif not _has_healthcheck(target):
+                self.bad("%s names %s, which has no healthcheck (or one that is NONE); a service can wait only "
+                         "for a service that reports healthy, so give %s a healthcheck"
+                         % (where, _show(need), _show(need)))
+        if len(set(needs)) != len(needs):
+            self.bad("%s names a service twice" % where)
+
+    def cycles(self, services: dict, valid) -> None:
+        graph = {n: [m for m in s.get("needs", []) if _is_str(m) and m in valid and m != n]
+                 for n, s in services.items()
+                 if n in valid and isinstance(s, dict) and isinstance(s.get("needs"), list)}
+        state: Dict[str, int] = {}
+
+        def visit(node: str, trail: List[str]) -> Optional[List[str]]:
+            state[node] = 1
+            for nxt in graph.get(node, []):
+                if state.get(nxt) == 1:
+                    return trail[trail.index(nxt):] + [nxt] if nxt in trail else [node, nxt]
+                if nxt not in state:
+                    found = visit(nxt, trail + [nxt])
+                    if found:
+                        return found
+            state[node] = 2
+            return None
+        for node in graph:
+            if node not in state:
+                found = visit(node, [node])
+                if found:
+                    self.bad("needs form a circle: %s" % " -> ".join(_name(n) for n in found[:8]))
+                    return
+
+    def shm_size(self, where: str, value) -> None:
+        match = SHM_RE.fullmatch(value) if _is_str(value) else None
+        if not match or int(match.group(1)) * SHM_UNITS[match.group(2)] > MAX_SHM:
+            self.bad("%s must be a size such as 256m or 1g (a whole number and b, k, m or g), at most 2g, got %s"
+                     % (where, _show(value)))
 
     def healthcheck(self, where: str, check) -> None:
         if not self.mapping(where, check, HEALTHCHECK_KEYS, ("test",)):
             return
         test = check.get("test")
         if "test" in check:
-            ok = (isinstance(test, list) and 1 <= len(test) <= MAX_ARGV and all(_is_str(t) for t in test)
-                  and test[0] in HEALTH_TEST_KINDS and all(len(t) <= MAX_VALUE and "\x00" not in t for t in test)
+            ok = (isinstance(test, list) and 1 <= len(test) <= MAX_ARGV and all(_text_ok(t) for t in test)
+                  and test[0] in HEALTH_TEST_KINDS
                   and (test[0] != "NONE" or len(test) == 1) and (test[0] != "CMD-SHELL" or len(test) == 2)
                   and (test[0] not in ("CMD", "CMD-SHELL") or len(test) >= 2))
             if not ok:
                 self.bad("%s.test must be a list of strings that starts with CMD, CMD-SHELL or NONE: "
                          "CMD with its argument list, CMD-SHELL with one shell line, or NONE alone" % where)
-        for key in ("interval", "timeout", "start_period"):
-            if key in check and not (_is_str(check[key]) and DURATION_RE.fullmatch(check[key])):
-                self.bad("%s.%s must be a duration such as 2s, 500ms, 1m or 1h, got %s" % (where, key, _show(check[key])))
-        if "retries" in check and not _whole(check["retries"], 1, 1000):
-            self.bad("%s.retries must be a whole number from 1 to 1000, got %s" % (where, _show(check["retries"])))
+        seconds = {}
+        for key, limit in (("interval", MAX_INTERVAL), ("timeout", MAX_INTERVAL), ("start_period", MAX_START_PERIOD)):
+            if key not in check:
+                continue
+            value = check[key]
+            if not (_is_str(value) and DURATION_RE.fullmatch(value)):
+                self.bad("%s.%s must be a duration such as 2s, 500ms or 1m, %s" % (where, key, _got(value)))
+            elif _seconds(value) > limit:
+                self.bad("%s.%s must be at most %d seconds, got %s" % (where, key, limit, value))
+            else:
+                seconds[key] = _seconds(value)
+        retries = check.get("retries", DEFAULT_RETRIES)
+        if "retries" in check and not _whole(retries, 1, 1000):
+            self.bad("%s.retries must be a whole number from 1 to 1000, %s" % (where, _got(retries)))
+        elif _whole(retries, 1, 1000):
+            wait = seconds.get("start_period", 0) + retries * seconds.get("interval", DEFAULT_INTERVAL)
+            if wait > MAX_HEALTH_WAIT:
+                self.bad("%s would wait %d seconds before calling the service unhealthy (start_period + retries x "
+                         "interval, interval %ds if left out); at most %d" % (where, wait, DEFAULT_INTERVAL,
+                                                                              MAX_HEALTH_WAIT))
 
-    def data(self, where: str, data) -> List[str]:
-        if not isinstance(data, list) or len(data) > MAX_DATA_PATHS:
-            self.bad("%s must be a list of at most %d absolute container paths" % (where, MAX_DATA_PATHS))
-            return []
-        good = []
-        for path in data:
+    def paths(self, where: str, paths, limit: int, claimed: List[Tuple[str, str]]) -> None:
+        if not isinstance(paths, list) or len(paths) > limit:
+            self.bad("%s must be a list of at most %d absolute container paths" % (where, limit))
+            return
+        key = where.rsplit(".", 1)[1]
+        for path in paths:
             problem = _container_path_problem(path)
             if problem:
                 self.bad("%s has %s, which is not an absolute container path: %s" % (where, _show(path), problem))
-            elif any(_overlap(path, other) for other in good):
-                self.bad("%s has %s, which is the same as or inside another data path" % (where, path))
+                continue
+            clash = next((k for k, other in claimed if _overlap(path, other)), None)
+            if clash is not None:
+                self.bad("%s has %s, which is the same as or inside (or holds) another path of this service "
+                         "(%s)" % (where, path, clash))
             else:
-                good.append(path)
-        return good
+                claimed.append((key, path))
 
-    def seed(self, where: str, seed, data_paths: List[str]) -> None:
+    def seed(self, where: str, seed, claimed: List[Tuple[str, str]]) -> None:
         if not self.mapping(where, seed, SEED_KEYS, SEED_KEYS):
             return
         if "mount" in seed:
             problem = _container_path_problem(seed["mount"])
             if problem:
                 self.bad("%s.mount must be an absolute container path: %s, got %s" % (where, problem, _show(seed["mount"])))
-            elif any(_overlap(seed["mount"], path) for path in data_paths):
-                self.bad("%s.mount %s overlaps a data path of the same service" % (where, seed["mount"]))
-        command = seed.get("command")
+            elif any(_overlap(seed["mount"], path) for _, path in claimed):
+                self.bad("%s.mount %s overlaps a data or tmpfs path of the same service" % (where, seed["mount"]))
         if "command" in seed:
-            ok = (isinstance(command, list) and 1 <= len(command) <= MAX_ARGV
-                  and all(_is_str(a) and a and len(a) <= MAX_VALUE and "\x00" not in a for a in command)
-                  and not command[0].startswith("-"))
-            if not ok:
-                self.bad("%s.command must be a list of 1 to %d non-empty strings, a program and its arguments, "
-                         "and the program must not begin with '-'" % (where, MAX_ARGV))
+            self.argv(where + ".command", seed["command"], True)
 
     def database(self, pattern, services: dict) -> None:
-        if not (_is_str(pattern) and DATABASE_RE.fullmatch(pattern) and _printable(pattern)):
+        if not (_is_str(pattern) and DATABASE_RE.fullmatch(pattern) and not _has_bad_character(pattern)):
             self.bad("database must be one string of at most 500 characters with no spaces, got %s" % _show(pattern))
             return
-        known = {"host", "slot", "port_" + ROUTED_PORT}
-        known |= {"port_" + n for n, s in services.items() if isinstance(s, dict) and "port" in s}
+        valid = {n: s for n, s in services.items()
+                 if n != ROUTED_PORT and SERVICE_RE.fullmatch(n) and isinstance(s, dict)}
+        with_port = {n for n, s in valid.items() if "port" in s}
+        known = {"host", "slot", "port_" + ROUTED_PORT} | {"port_" + n for n in with_port}
         for token in PLACEHOLDER_RE.findall(pattern):
-            if token[1:-1] not in known:
+            inner = token[1:-1]
+            if inner in known:
+                continue
+            if inner.startswith("port_") and inner[5:] in valid:
+                self.bad("database uses %s, but the service %s has no port; add `port:` to that service"
+                         % (token, inner[5:]))
+            else:
                 self.bad("database uses the placeholder %s, which does not exist; the placeholders are %s"
-                         % (token, ", ".join("{%s}" % k for k in sorted(known))))
+                         % (_name(token), ", ".join("{%s}" % k for k in sorted(known))))
         if re.search(r"[{}]", PLACEHOLDER_RE.sub("", pattern)):
             self.bad("database has a '{' or '}' that is not a placeholder")
 
@@ -441,10 +659,13 @@ class _Checker:
 
     def build(self, data: dict, project: str, directory: str) -> Template:
         services = []
-        for name, raw in data.get("services", {}).items():
+        for name, raw in data.get("services", {}).items():   # a dict keeps the order of the file
             seed = raw.get("seed")
             services.append(Service(
-                name=name, image=raw["image"], environment=dict(raw.get("environment", {})), port=raw.get("port"),
+                name=name, image=raw["image"],
+                command=tuple(raw["command"]) if "command" in raw else None,
+                environment=dict(raw.get("environment", {})), needs=tuple(raw.get("needs", [])),
+                shm_size=raw.get("shm_size"), tmpfs=tuple(raw.get("tmpfs", [])), port=raw.get("port"),
                 healthcheck=dict(raw["healthcheck"]) if "healthcheck" in raw else None,
                 data=tuple(raw.get("data", [])),
                 seed=Seed(seed["mount"], tuple(seed["command"])) if seed else None))
@@ -453,24 +674,10 @@ class _Checker:
                         env=dict(data.get("env", {})), services=tuple(services), database=data.get("database"))
 
 
-def _has_tag(image: str) -> bool:
-    """A tag is a ':' after the last '/' (before it, ':' is a registry port)."""
-    return ":" in image.rsplit("/", 1)[-1]
-
-
-def _seed_dir_ok(seed_dir: str) -> bool:
-    """A real directory holding only directories and regular files: no link, no device, no socket."""
-    try:
-        if not stat.S_ISDIR(os.lstat(seed_dir).st_mode):
-            return False
-        for root, dirs, files in os.walk(seed_dir):
-            for entry in dirs + files:
-                mode = os.lstat(os.path.join(root, entry)).st_mode
-                if not (stat.S_ISDIR(mode) or stat.S_ISREG(mode)):
-                    return False
-    except OSError:
-        return False
-    return True
+def _has_healthcheck(service: dict) -> bool:
+    check = service.get("healthcheck")
+    test = check.get("test") if isinstance(check, dict) else None
+    return isinstance(test, list) and bool(test) and test[0] != "NONE"
 
 
 def format_database(pattern: str, host: str, slot: str, ports: dict) -> str:

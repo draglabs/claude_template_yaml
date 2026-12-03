@@ -10,13 +10,16 @@ from slots.templates import load_template
 
 PORTS = {"app": 20000, "db": 20001}
 SLOT_DIR = "/srv/slots/work/alpha-1"
-SERVICE_KEYS_THE_SUPERVISOR_WRITES = {"image", "command", "environment", "ports", "healthcheck", "volumes"}
+VALUES = {"slot": "alpha-1", "slot_host": "alpha-1.slots.test", "slot_url": "https://alpha-1.slots.test/"}
+SERVICE_KEYS_THE_SUPERVISOR_WRITES = {"image", "command", "environment", "depends_on", "shm_size", "tmpfs", "ports",
+                                      "healthcheck", "volumes"}
 
 
 class ComposeCase(SupervisorCase):
     def written(self, project="alpha", ports=PORTS, **changes):
         write_template(self.templates, project, **changes)
-        text = render_compose(compose_data(load_template(self.templates, project), ports, "10.0.0.5", SLOT_DIR))
+        text = render_compose(compose_data(load_template(self.templates, project), ports, "10.0.0.5", SLOT_DIR,
+                                           "placeholder.test/app:1", VALUES))
         return text, yaml.safe_load(text)
 
 
@@ -26,7 +29,7 @@ class ShapeTests(ComposeCase):
         self.assertEqual(list(data), ["services", "volumes"])
         self.assertEqual(list(data["services"]), ["app", "db"])
         app = data["services"]["app"]
-        self.assertEqual(app["image"], "traefik/whoami:v1.10.1")
+        self.assertEqual(app["image"], "placeholder.test/app:1")  # the server's setting
         self.assertEqual(app["ports"], [{"target": 3000, "published": "20000", "host_ip": "10.0.0.5",
                                          "protocol": "tcp"}])
         self.assertEqual(app["environment"], {"WHOAMI_PORT_NUMBER": "3000"})  # it answers on the app's own port
@@ -75,7 +78,7 @@ class ShapeTests(ComposeCase):
 
 class NothingAddedTests(ComposeCase):
     HOSTILE_KEYS = ["volumes", "ports", "networks", "network_mode", "privileged", "cap_add", "devices", "pid",
-                    "ipc", "extra_hosts", "volumes_from", "command", "entrypoint", "user", "build", "labels",
+                    "ipc", "extra_hosts", "volumes_from", "entrypoint", "user", "build", "labels",
                     "env_file", "security_opt", "userns_mode", "sysctls", "depends_on", "links", "extends"]
 
     def test_a_template_cannot_name_any_of_them(self):
@@ -118,7 +121,7 @@ class NothingAddedTests(ComposeCase):
 
     def test_a_dollar_is_written_as_two_so_compose_never_expands_it(self):
         text, data = self.written(services={"db": {
-            "image": "postgres:18", "environment": {"A": "$HOME", "B": "${SECRET}", "C": "$$", "D": "p$$w$d"},
+            "image": "postgres:18", "environment": {"A": "$HOME", "B": "${{SECRET}}", "C": "$$", "D": "p$$w$d"},
             "healthcheck": {"test": ["CMD-SHELL", "pg_isready -U $POSTGRES_USER"]}}}, database=GONE, seed=False)
         env = data["services"]["db"]["environment"]
         self.assertEqual(env, {"A": "$$HOME", "B": "$${SECRET}", "C": "$$$$", "D": "p$$$$w$$d"})
@@ -132,10 +135,6 @@ class NothingAddedTests(ComposeCase):
             with self.assertRaises(TemplateInvalid, msg=image):
                 load_template(self.templates, "alpha")
 
-    def test_a_dollar_in_the_template_env_is_refused(self):
-        write_template(self.templates, "alpha", env={"A": "$HOME"})
-        with self.assertRaises(TemplateInvalid):
-            load_template(self.templates, "alpha")
 
     def test_the_seed_command_is_never_in_the_compose_file(self):
         service = dict(TEMPLATE["services"]["db"], seed={"mount": "/seed", "command": ["sh", "-c", "touch /pwned $X"]})
@@ -165,7 +164,7 @@ class SeedAndStartTests(SupervisorCase):
         self.assertEqual(first, os.path.join(self.settings.work_dir, "alpha-1", "compose.yaml"))
         self.assertEqual(second, os.path.join(self.settings.work_dir, "alpha-1", "compose.labels.json"))
         self.assertEqual(slot["deploy"]["env"]["COMPOSE_FILE"], ":".join([first, second]))
-        self.assertEqual(slot["deploy"]["env"]["SLOT_TEMPLATE_DIR"], os.path.join(self.templates, "alpha"))
+        self.assertNotIn("SLOT_TEMPLATE_DIR", slot["deploy"]["env"])  # dropped: nothing uses it
         self.assertEqual(slot["deploy"]["env"]["QA_VIEW"], "off")
         self.assertEqual(self.runtime.projects["alpha-1"]["compose"]["services"]["app"]["ports"][0]["published"],
                          "20000")

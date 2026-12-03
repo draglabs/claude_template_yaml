@@ -52,7 +52,7 @@ GONE = object()  # in write_template: remove this top-level key
 def write_template(root, project, seed=True, **changes):
     """A template on disk: TEMPLATE with `changes` laid over the top level (GONE removes a key)."""
     data = {k: v for k, v in dict(TEMPLATE, **changes).items() if v is not GONE}
-    return write_raw(root, project, yaml.safe_dump(copy.deepcopy(data)), seed)
+    return write_raw(root, project, yaml.safe_dump(copy.deepcopy(data), sort_keys=False), seed)
 
 
 def write_raw(root, project, text, seed=True):
@@ -78,6 +78,7 @@ class SupervisorCase(unittest.TestCase):
         write_template(self.templates, "beta")
         self.settings = Settings(
             host="slots.test", ssh_host="ssh.slots.test", upstream_host="upstream.test", deploy_user="deploy",
+            placeholder_image="placeholder.test/app:1",
             templates_dir=self.templates, work_dir=os.path.join(self.tmp, "work"),
             routes_dir=os.path.join(self.tmp, "routes"), port_low=20000, port_high=20009,
             max_running=self.max_running, proxy_reload_command=["reload-proxy"],

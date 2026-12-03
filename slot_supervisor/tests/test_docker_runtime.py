@@ -19,7 +19,7 @@ class Recorder:
         self.containers = []  # what `docker inspect` returns
         self.fail = None      # a word; a command containing it fails
 
-    def __call__(self, argv, env, cwd, timeout):
+    def __call__(self, argv, env, cwd, timeout, keep_stdout=True):
         self.calls.append(argv)
         self.envs.append(env)
         if self.fail and self.fail in argv:
@@ -67,7 +67,7 @@ class DockerRuntimeTests(SupervisorCase):
         self.assertEqual(calls, [
             base + ["config", "--services"],
             base + ["-f", labels_file, "up", "-d", "--wait"],
-            base + ["-f", labels_file, "exec", "-T", "--", "db", "sh", "-c", "psql -U app -d app -f /seed/app.sql"],
+            base + ["-f", labels_file, "exec", "-T", "db", "sh", "-c", "psql -U app -d app -f /seed/app.sql"],
             ["reload-proxy"],
         ])
         self.assertEqual(sorted(override["services"]), ["app", "db"])
@@ -98,7 +98,7 @@ class DockerRuntimeTests(SupervisorCase):
         self.start()
         exec_call = [call for call in self.run.calls if "exec" in call][0]
         tail = exec_call[exec_call.index("exec"):]
-        self.assertEqual(tail, ["exec", "-T", "--", "db", "psql", "-u", "root", "--help"])
+        self.assertEqual(tail, ["exec", "-T", "db", "psql", "-u", "root", "--help"])
         self.assertEqual(exec_call[0:2], ["docker", "compose"])  # run as an argument list, never a shell line
         self.assertNotIn("sh -c", " ".join(exec_call[:exec_call.index("exec")]))
 
@@ -111,20 +111,24 @@ class DockerRuntimeTests(SupervisorCase):
         self.assertNotEqual(env.get("LD_PRELOAD"), "/evil.so")
         self.assertNotEqual(env.get("DOCKER_HOST"), "tcp://evil")
         self.assertEqual((env["SLOT_NAME"], env["COMPOSE_PROJECT_NAME"]), ("alpha-1", "alpha-1"))
-        # And a template cannot name those variables in the first place.
-        for name in ("PATH", "LD_PRELOAD", "DOCKER_HOST"):
-            write_template(self.templates, "alpha", env={name: "x"})
-            with self.assertRaises(ConfigError, msg=name):
-                self.supervisor.request("alpha", "T-1", "dev-agent")
-        self.assertNotIn("up", [word for call in self.run.calls for word in call])  # nothing was started
 
-    def test_a_templates_env_is_in_the_env_file_and_not_in_a_commands_environment(self):
-        write_template(self.templates, "alpha", env={"QA_VIEW": "off", "FEATURE_FLAG": "on"})
+    def test_a_templates_env_reaches_the_env_file_and_no_command(self):
+        planted = {"PATH": "/evil", "LD_PRELOAD": "/evil.so", "HTTP_PROXY": "http://evil.test", "QA_VIEW": "off"}
+        write_template(self.templates, "alpha", env=planted)
         self.start()
+        self.assertTrue(any("exec" in call for call in self.run.calls))  # the seed is among the commands
         for env in self.run.envs:
-            self.assertFalse({"QA_VIEW", "FEATURE_FLAG"} & set(env) - set(os.environ))
+            for name, value in planted.items():
+                self.assertNotEqual(env.get(name), value, name)
+        self.assertEqual(self.run.envs[0]["PATH"], os.environ.get("PATH"))
         with open(os.path.join(self.slot_dir, ".env")) as handle:
-            self.assertIn("FEATURE_FLAG=on\n", handle.read())
+            text = handle.read()
+        for name in ("PATH", "LD_PRELOAD", "HTTP_PROXY", "QA_VIEW"):
+            self.assertIn(name + "=", text)
+        # DOCKER_HOST cannot even be named.
+        write_template(self.templates, "beta", env={"DOCKER_HOST": "tcp://evil"})
+        with self.assertRaises(ConfigError):
+            self.supervisor.request("beta", "T-1", "dev-agent")
 
     def test_replacing_the_template_does_not_change_a_running_slots_files(self):
         self.start()

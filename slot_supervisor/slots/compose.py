@@ -14,12 +14,11 @@ import os
 from typing import Dict
 
 from .runtime import SEED_DIR_NAME
-from .templates import ROUTED_PORT, Service, Template
+from .templates import ROUTED_PORT, Service, Template, expand_braces
 
-# The placeholder that stands in for the branch's app until a deploy replaces it. It is configured
-# by environment only, with no `command` or `entrypoint`: a deploy's own compose file is merged
-# over this service, and a command written here would run in the developer's image.
-PLACEHOLDER_IMAGE = "traefik/whoami:v1.10.1"
+# The placeholder app's image is the server's setting (SLOTS_PLACEHOLDER_IMAGE). It is configured by
+# environment only, with no `command` or `entrypoint`: a deploy's own compose file is merged over this
+# service, and a command written here would run in the developer's image.
 PLACEHOLDER_PORT_ENV = "WHOAMI_PORT_NUMBER"
 
 
@@ -38,27 +37,38 @@ def _escape(value):
     return value
 
 
-def compose_data(template: Template, ports: Dict[str, int], upstream_host: str, slot_dir: str) -> dict:
-    """The compose file as data. `ports` has one host port for every name in template.ports."""
+def compose_data(template: Template, ports: Dict[str, int], upstream_host: str, slot_dir: str,
+                 placeholder_image: str, values: Dict[str, str]) -> dict:
+    """The compose file as data. `ports` has one host port for every name in template.ports;
+    `values` fills {slot}, {slot_host} and {slot_url} in a service's `environment`."""
     seed_dir = os.path.join(slot_dir, SEED_DIR_NAME)
     services = {ROUTED_PORT: {
-        "image": PLACEHOLDER_IMAGE,
+        "image": placeholder_image,
         "environment": {PLACEHOLDER_PORT_ENV: str(template.internal_port)},
         "ports": [_published(upstream_host, ports[ROUTED_PORT], template.internal_port)],
     }}
     volumes: Dict[str, dict] = {}
     for service in template.services:
-        services[service.name] = _service(service, ports, upstream_host, seed_dir, volumes)
+        services[service.name] = _service(service, ports, upstream_host, seed_dir, volumes, values)
     data = {"services": services}
     if volumes:
         data["volumes"] = volumes
     return _escape(data)
 
 
-def _service(service: Service, ports: Dict[str, int], upstream_host: str, seed_dir: str, volumes: dict) -> dict:
+def _service(service: Service, ports: Dict[str, int], upstream_host: str, seed_dir: str, volumes: dict,
+             values: Dict[str, str]) -> dict:
     out: Dict[str, object] = {"image": service.image}
+    if service.command is not None:
+        out["command"] = list(service.command)
     if service.environment:
-        out["environment"] = dict(service.environment)
+        out["environment"] = {k: expand_braces(v, values) for k, v in service.environment.items()}
+    if service.needs:
+        out["depends_on"] = {name: {"condition": "service_healthy"} for name in service.needs}
+    if service.shm_size is not None:
+        out["shm_size"] = service.shm_size
+    if service.tmpfs:
+        out["tmpfs"] = list(service.tmpfs)
     if service.port is not None:
         out["ports"] = [_published(upstream_host, ports[service.name], service.port)]
     if service.healthcheck:
@@ -76,4 +86,4 @@ def _service(service: Service, ports: Dict[str, int], upstream_host: str, seed_d
 
 
 def render_compose(data: dict) -> str:
-    return "# Written by the slot supervisor from the project's slot.yaml. Do not edit.\n" + json.dumps(data, indent=2) + "\n"
+    return "# Written by the slot supervisor from the project's slot.yaml. Do not edit.\n" + json.dumps(data, indent=2, ensure_ascii=False) + "\n"

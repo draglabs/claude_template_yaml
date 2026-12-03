@@ -8,7 +8,8 @@ from slots.config import Settings, Tokens, serve_settings
 from slots.errors import ConfigError
 
 ENV = {
-    "SLOTS_HOST": "slots.test", "SLOTS_UPSTREAM_HOST": "upstream.test", "SLOTS_DEPLOY_USER": "deploy",
+    "SLOTS_HOST": "slots.test", "SLOTS_UPSTREAM_HOST": "127.0.0.1",
+    "SLOTS_PLACEHOLDER_IMAGE": "placeholder.test/app:1", "SLOTS_DEPLOY_USER": "deploy",
     "SLOTS_TEMPLATES_DIR": "/t", "SLOTS_WORK_DIR": "/w", "SLOTS_ROUTES_DIR": "/r",
     "SLOTS_PORT_RANGE": "20000-20999", "SLOTS_MAX_RUNNING": "8",
     "SLOTS_PROXY_RELOAD_COMMAND": "caddy reload --config /etc/caddy/Caddyfile",

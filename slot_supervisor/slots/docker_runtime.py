@@ -7,6 +7,7 @@ import json
 import os
 import shutil
 import subprocess
+import threading
 import urllib.error
 import urllib.request
 from typing import Dict, List, Optional
@@ -14,7 +15,10 @@ from typing import Dict, List, Optional
 from .config import Settings
 from .errors import RuntimeFailed
 from .compose import render_compose
+from .dotenv import dotenv_text
+
 from .runtime import COMPOSE_FILE_NAME, ENV_FILE_NAME, OVERRIDE_FILE_NAME, SEED_DIR_NAME, Runtime
+from .seed import copy_seed
 
 SLOT_LABEL = "slots.slot"
 COMPOSE_PROJECT_LABEL = "com.docker.compose.project"
@@ -32,9 +36,47 @@ def render_route(name: str, host: str, upstream: str) -> str:
             "}\n" % (name, host, upstream))
 
 
-def _subprocess_run(argv, env, cwd, timeout):
-    done = subprocess.run(argv, env=env, cwd=cwd, timeout=timeout, capture_output=True, text=True)
-    return done.returncode, done.stdout, done.stderr
+MAX_STDOUT = 8 * 1024 * 1024   # of a command whose output is used (a list of containers)
+STDERR_TAIL = 4096             # all that is kept of a command's stderr
+
+
+def _drain(stream, keep: int, sink: bytearray, tail: bool) -> None:
+    """Read a pipe to its end without ever holding more than ~2x `keep` bytes of it."""
+    try:
+        while True:
+            chunk = stream.read(65536)
+            if not chunk:
+                return
+            if tail:
+                sink += chunk
+                if len(sink) > 2 * keep:
+                    del sink[:-keep]
+            elif len(sink) < keep:
+                sink += chunk[:keep - len(sink)]
+    finally:
+        stream.close()
+
+
+def _subprocess_run(argv, env, cwd, timeout, keep_stdout=True):
+    """(code, stdout, stderr tail). Stdout is dropped unless `keep_stdout`, and then capped."""
+    proc = subprocess.Popen(argv, env=env, cwd=cwd, stdin=subprocess.DEVNULL,
+                            stdout=subprocess.PIPE if keep_stdout else subprocess.DEVNULL, stderr=subprocess.PIPE)
+    out, err = bytearray(), bytearray()
+    threads = [threading.Thread(target=_drain, args=(proc.stderr, STDERR_TAIL, err, True), daemon=True)]
+    if keep_stdout:
+        threads.append(threading.Thread(target=_drain, args=(proc.stdout, MAX_STDOUT, out, False), daemon=True))
+    for thread in threads:
+        thread.start()
+    try:
+        code = proc.wait(timeout)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait()
+        raise
+    finally:
+        for thread in threads:
+            thread.join(5)
+    return code, out.decode("utf-8", "replace"), bytes(err[-STDERR_TAIL:]).decode("utf-8", "replace")
 
 
 def _http_status(url):
@@ -55,11 +97,13 @@ class DockerRuntime(Runtime):
 
     # -- helpers ---------------------------------------------------------------
 
-    def _run(self, argv: List[str], env: Optional[Dict[str, str]] = None, cwd: Optional[str] = None) -> str:
+    def _run(self, argv: List[str], env: Optional[Dict[str, str]] = None, cwd: Optional[str] = None,
+             keep_stdout: bool = False) -> str:
+        """Run a command; its stdout is returned only when `keep_stdout`, else it is thrown away."""
         full_env = dict(os.environ)
         full_env.update({k: v for k, v in (env or {}).items() if k.startswith(PROCESS_ENV_PREFIXES)})
         try:
-            code, out, err = self._run_command(argv, full_env, cwd, self.settings.command_timeout)
+            code, out, err = self._run_command(argv, full_env, cwd, self.settings.command_timeout, keep_stdout)
         except subprocess.TimeoutExpired:
             raise RuntimeFailed("timed out after %ss: %s" % (self.settings.command_timeout, " ".join(argv)))
         except OSError as exc:
@@ -97,15 +141,15 @@ class DockerRuntime(Runtime):
             shutil.rmtree(slot_dir)
         os.makedirs(slot_dir)
         with open(os.path.join(slot_dir, ENV_FILE_NAME), "w", encoding="utf-8") as handle:
-            handle.write("".join("%s=%s\n" % item for item in sorted(env.items())))
+            handle.write(dotenv_text(env))
         with open(os.path.join(slot_dir, COMPOSE_FILE_NAME), "w", encoding="utf-8") as handle:
             handle.write(render_compose(compose))
         if seed_from is not None:
-            # A copy, so replacing the template never changes what a running slot has mounted.
-            # Links are copied as links, never followed.
-            shutil.copytree(seed_from, os.path.join(slot_dir, SEED_DIR_NAME), symlinks=True)
+            # A copy, so replacing the template never changes what a running slot has mounted: plain
+            # files and directories only, fixed modes, bounded (seed.py).
+            copy_seed(seed_from, os.path.join(slot_dir, SEED_DIR_NAME))
         base = self._base(name, slot_dir)
-        services = self._run(base + ["config", "--services"], env).split()
+        services = self._run(base + ["config", "--services"], env, keep_stdout=True).split()
         if not services:
             raise RuntimeFailed("the compose file written for %s defines no services" % name)
         # Compose reads "$" in a file as a variable, so "$$" keeps a literal one.
@@ -119,31 +163,31 @@ class DockerRuntime(Runtime):
         # By project name, not by file: the developer may have deployed other files.
         self._run(["docker", "compose", "-p", name, "down", "--volumes", "--remove-orphans"])
         volumes = self._run(["docker", "volume", "ls", "-q", "--filter",
-                             "label=%s=%s" % (COMPOSE_PROJECT_LABEL, name)]).split()
+                             "label=%s=%s" % (COMPOSE_PROJECT_LABEL, name)], keep_stdout=True).split()
         if volumes:
             self._run(["docker", "volume", "rm"] + volumes)
         if os.path.exists(slot_dir):
             shutil.rmtree(slot_dir)
 
     def list_running(self):
-        ids = self._run(["docker", "ps", "-aq", "--filter", "label=" + SLOT_LABEL]).split()
+        ids = self._run(["docker", "ps", "-aq", "--filter", "label=" + SLOT_LABEL], keep_stdout=True).split()
         if not ids:
             return []
         projects: Dict[str, Dict[str, str]] = {}
-        for container in json.loads(self._run(["docker", "inspect"] + ids)):
+        for container in json.loads(self._run(["docker", "inspect"] + ids, keep_stdout=True)):
             labels = container["Config"]["Labels"]
             projects.setdefault(labels[SLOT_LABEL], {k: v for k, v in labels.items() if k.startswith("slots.")})
         return list(projects.values())
 
     def seed(self, name, slot_dir, service, command, env):
-        # An argument list for docker, run inside the service: no shell here, and "--" so that
-        # nothing in the command can be read as an option of `docker compose exec`.
+        # An argument list for docker, run inside the service: no shell here. The service name is a
+        # name this module has validated and comes first, and a command may not begin with "-".
         self._run(self._base(name, slot_dir) + ["-f", os.path.join(slot_dir, OVERRIDE_FILE_NAME),
-                                                "exec", "-T", "--", service] + list(command), env, cwd=slot_dir)
+                                                "exec", "-T", service] + list(command), env, cwd=slot_dir)
 
     def health(self, name, url):
         states = self._run(["docker", "ps", "-a", "--filter", "label=%s=%s" % (COMPOSE_PROJECT_LABEL, name),
-                            "--format", "{{.State}}"]).split()
+                            "--format", "{{.State}}"], keep_stdout=True).split()
         running = states.count("running")
         status, error = self._http_status(url)
         answer = "HTTP %s" % status if status is not None else "no answer (%s)" % error

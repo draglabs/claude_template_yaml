@@ -18,7 +18,7 @@ from .compose import compose_data
 from .errors import (ConfigError, Forbidden, Invalid, NotFound, ProjectCapReached, RuntimeFailed,
                      ServerLimitReached, SlotError)
 from .runtime import COMPOSE_FILE_NAME, ENV_FILE_NAME, OVERRIDE_FILE_NAME, SEED_DIR_NAME, Runtime
-from .templates import ROUTED_PORT, Template, format_database, load_template
+from .templates import ROUTED_PORT, Template, expand_braces, format_database, load_template
 
 PROJECT_RE = re.compile(r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$")
 NUMBER_RE = re.compile(r"^[1-9][0-9]*$")
@@ -229,7 +229,9 @@ class Supervisor:
         name = "%s-%d" % (template.project, number)
         slot_dir = self._slot_dir(name)
         compose_files = [os.path.join(slot_dir, COMPOSE_FILE_NAME), os.path.join(slot_dir, OVERRIDE_FILE_NAME)]
-        env = dict(template.env)  # first: no name in it can be one of the supervisor's (templates.py refuses those)
+        values = {"slot": name, "slot_host": self._host(name), "slot_url": self._url(name)}
+        # Template names first: none can be one of the supervisor's (templates.py refuses those prefixes).
+        env = {key: expand_braces(value, values) for key, value in template.env.items()}
         env.update({
             "COMPOSE_PROJECT_NAME": name,
             "COMPOSE_FILE": os.pathsep.join(compose_files),
@@ -240,7 +242,6 @@ class Supervisor:
             "SLOT_URL": self._url(name),
             "SLOT_INTERNAL_PORT": str(template.internal_port),
             "SLOT_UPSTREAM_HOST": self.settings.upstream_host,
-            "SLOT_TEMPLATE_DIR": template.directory,
             "SLOT_DIR": slot_dir,
         })
         env.update({"SLOT_PORT_" + key.upper(): str(port) for key, port in ports.items()})
@@ -255,13 +256,15 @@ class Supervisor:
     def _start(self, slot: Slot, template: Template) -> None:
         """Start, seed, route. A slot that fails half way is taken down again."""
         slot_dir = self._slot_dir(slot.name)
-        seeded = template.seed_service
+        seeded = template.seeded
+        values = {"slot": slot.name, "slot_host": self._host(slot.name), "slot_url": self._url(slot.name)}
         try:
-            compose = compose_data(template, slot.ports, self.settings.upstream_host, slot_dir)
+            compose = compose_data(template, slot.ports, self.settings.upstream_host, slot_dir,
+                                   self.settings.placeholder_image, values)
             seed_from = os.path.join(template.directory, SEED_DIR_NAME) if seeded else None
             self.runtime.start(slot.name, slot_dir, compose, slot.env, slot.to_labels(), seed_from)
-            if seeded:
-                self.runtime.seed(slot.name, slot_dir, seeded.name, list(seeded.seed.command), slot.env)
+            for service in seeded:  # in the order the services are written in slot.yaml
+                self.runtime.seed(slot.name, slot_dir, service.name, list(service.seed.command), slot.env)
             self.runtime.write_route(slot.name, self._host(slot.name), slot.ports[ROUTED_PORT])
         except Exception as failure:
             try:

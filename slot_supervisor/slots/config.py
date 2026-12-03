@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hmac
+import ipaddress
 import json
 import os
 import re
@@ -12,6 +13,7 @@ from datetime import timedelta
 from typing import Dict, List, Mapping, Optional, Tuple
 
 from .errors import ConfigError
+from .templates import is_image_reference
 
 PREFIX = "SLOTS_"
 USER_RE = re.compile(r"[a-z_][a-z0-9_-]{0,31}")
@@ -46,6 +48,22 @@ def _user_name(value: str) -> str:
     return value
 
 
+def _image(value: str) -> str:
+    if not is_image_reference(value):
+        raise ConfigError("%sPLACEHOLDER_IMAGE must be a plain image reference with a tag or a digest, "
+                          "such as traefik/whoami:v1.10.1, got %r" % (PREFIX, value))
+    return value
+
+
+def _ip(value: str) -> str:
+    try:
+        ipaddress.ip_address(value)
+    except ValueError:
+        raise ConfigError("%sUPSTREAM_HOST must be an IP address (compose refuses a name in a port mapping), "
+                          "got %r" % (PREFIX, value))
+    return value
+
+
 def _optional_int(env: Mapping[str, str], key: str, default: int) -> int:
     value = env.get(PREFIX + key, "").strip()
     return _positive_int(key, value) if value else default
@@ -56,6 +74,7 @@ class Settings:
     host: str                 # public name: a slot is at https://<slot>.<host>/
     ssh_host: str             # where a developer logs in to deploy
     upstream_host: str        # where the proxy and health check reach a slot's ports
+    placeholder_image: str    # the image of every slot's placeholder app (a pinned one that answers 200)
     deploy_user: str          # the user a developer logs in as to deploy; reported, not created
     templates_dir: str        # <templates_dir>/<project>/slot.yaml and seed/
     work_dir: str             # <work_dir>/<slot>/ exists only while the slot runs
@@ -80,8 +99,9 @@ class Settings:
         return cls(
             host=host,
             ssh_host=env.get(PREFIX + "SSH_HOST", "").strip() or host,
-            upstream_host=_required(env, "UPSTREAM_HOST"),
+            upstream_host=_ip(_required(env, "UPSTREAM_HOST")),
             deploy_user=_user_name(_required(env, "DEPLOY_USER")),
+            placeholder_image=_image(_required(env, "PLACEHOLDER_IMAGE")),
             templates_dir=_required(env, "TEMPLATES_DIR"),
             work_dir=_required(env, "WORK_DIR"),
             routes_dir=_required(env, "ROUTES_DIR"),
