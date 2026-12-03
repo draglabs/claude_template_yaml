@@ -36,7 +36,7 @@
 | W-A2 | [The service's frame: routing, registration, sign-in, store](w-a2.md) | M | ⚠️ | done | w-a2/service-frame | W-A1 |
 | W-B1 | [The view, read-only](w-b1.md) | M | — | done | w-b1/view-read-only | W-A2 |
 | W-B2 | [Notes and the presses](w-b2.md) | L | ⚠️ | done | w-b2/notes-presses | W-B1 |
-| W-B3 | [Where a pressed ticket is, and three things from ThankMu's view](w-b3.md) | M | — | pending | — | W-B2 |
+| W-B3 | [Where a pressed ticket is, and three things from ThankMu's view](w-b3.md) | M | — | in_progress | w-b3/pressed-state | W-B2 |
 | W-B4 | [What is running where: the status call, the post, the status page](w-b4.md) | M | — | done | w-b4/status | W-A2 |
 | W-B5 | [The settings page](w-b5.md) | M | ⚠️ | done | w-b5/settings | W-B4 |
 | W-C1 | [The bubble](w-c1.md) | S | — | done | w-c1/bubble | W-B1 |
@@ -47,6 +47,9 @@
 | W-G1 | [A second project with no code of its own](w-g1.md) | S | — | pending | — | W-B2, W-F1 |
 
 ## Notes
+
+### W-B3 — 2026-12-03
+Claimed by Orchestrator; W-B3 and W-D1 dispatched side by side.
 
 ### W-B5 — 2026-12-03
 Claimed by Orchestrator; dispatched beside W-B2 and merged after it. Reviewer: ship-with-concerns after two retries (a deeply nested `look` broke every later change; the lock-out recovery text was wrong; a stored secret could be sent to an address a presser typed; a percent-encoded host passed the public-name rule). QA: pass, 16 of 16, with real files. Rule added on review and now in the specification: a stored secret is never sent to an address its holder did not type it for. Concerns carried to W-B3:
