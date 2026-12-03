@@ -6,16 +6,34 @@ exception is reported by its class and never its text.
 from __future__ import annotations
 
 import json
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Mapping, Optional, Sequence
 from urllib.parse import quote
 
 from .answer import Answer, Deadline
-from .board import Board, Identity, api_base
+from .board import NEW_ISSUE_STATUS, SETTABLE_STATUSES, Board, Identity, api_base
 from .transport import MAX_BODY_BYTES, Transport, TransportError, over_cap
 
 
 def _problem(what: str, detail: str) -> str:
     return "%s could not be done: %s" % (what, detail)
+
+
+# The most of the board's own words a refused write repeats.
+BOARD_WORDS_MAX = 200
+
+
+def _board_words(text: str) -> str:
+    """What a refused write's answer says for itself (`error` or `message`), cut short; "" when it says nothing usable."""
+    try:
+        decoded = json.loads(text)
+    except (ValueError, RecursionError):
+        return ""
+    for key in ("error", "message"):
+        found = decoded.get(key) if isinstance(decoded, dict) else None
+        if isinstance(found, str) and found.strip():
+            one = " ".join(found.split())
+            return one if len(one) <= BOARD_WORDS_MAX else one[:BOARD_WORDS_MAX] + "..."
+    return ""
 
 
 class HttpBoard(Board):
@@ -25,13 +43,22 @@ class HttpBoard(Board):
         self._key, self._transport, self._deadline, self._timeout_s = key, transport, deadline, timeout_s
 
     def _get(self, path: str, what: str, expect: type) -> Answer[Any]:
+        return self._call("GET", path, what, expect)
+
+    def _call(self, method: str, path: str, what: str, expect: type, body: Optional[Mapping[str, Any]] = None) -> Answer[Any]:
         left = self._deadline.remaining()
         if left <= 0:
             return Answer(problem=_problem(what, "the budget of %s was already spent, so this was not sent" % self._deadline.spent_text))
         timeout = min(self._timeout_s, left)
         headers = {"Authorization": "Bearer " + self._key, "Accept": "application/json"}
+        url = "%s/api/%s" % (self._base, path)
         try:
-            reply = self._transport.get("%s/api/%s" % (self._base, path), headers, timeout)
+            if method == "GET":
+                reply = self._transport.get(url, headers, timeout)
+            else:
+                headers["Content-Type"] = "application/json"
+                send = self._transport.post if method == "POST" else self._transport.patch
+                reply = send(url, headers, json.dumps(body or {}), timeout)
         except TransportError as error:
             if error.timed_out:
                 return Answer(problem=_problem(what, "the board did not answer within %g seconds" % round(timeout, 1)))
@@ -41,7 +68,9 @@ class HttpBoard(Board):
         if reply.status == 404:
             return Answer(problem=_problem(what, "the board has no such thing (HTTP 404)"), status=404)
         if reply.status >= 300:
-            return Answer(problem=_problem(what, "the board answered HTTP %d" % reply.status), status=reply.status)
+            words = _board_words(reply.text) if method != "GET" else ""
+            return Answer(problem=_problem(what, "the board answered HTTP %d%s" % (reply.status, ": " + words if words else "")),
+                          status=reply.status)
         if over_cap(reply):
             return Answer(problem=_problem(what, "its answer is larger than the %d kB this page reads" % (MAX_BODY_BYTES // 1000)))
         if not reply.text.strip():
@@ -107,3 +136,31 @@ class HttpBoard(Board):
         page = "?limit=%d" % int(newest) if newest else ""
         return self._rows("issues/%s/comments%s" % (quote(issue_id, safe=""), page),
                           "reading the comments on a ticket")
+
+    # --- the one ticket read and the three writes ---
+
+    def issue(self, issue_id: str) -> Answer[Dict[str, Any]]:
+        return self._get("issues/%s" % quote(issue_id, safe=""), "reading the ticket", dict)
+
+    def add_comment(self, issue_id: str, body: str) -> Answer[Dict[str, Any]]:
+        return self._call("POST", "issues/%s/comments" % quote(issue_id, safe=""), "posting the comment", dict, {"body": body})
+
+    def update_issue(self, issue_id: str, *, comment: str, label_ids: Optional[Sequence[str]] = None,
+                     assignee_agent_id: str = "", status: str = "") -> Answer[Dict[str, Any]]:
+        what = "updating the ticket"
+        if status and status not in SETTABLE_STATUSES:
+            return Answer(problem=_problem(what, "%r is not a status this service sets" % status))
+        body: Dict[str, Any] = {"comment": comment}        # built one field at a time: a caller cannot reach a fifth
+        if label_ids is not None:
+            body["labelIds"] = list(label_ids)
+        if assignee_agent_id:
+            body["assigneeAgentId"] = assignee_agent_id
+        if status:
+            body["status"] = status
+        return self._call("PATCH", "issues/%s" % quote(issue_id, safe=""), what, dict, body)
+
+    def create_issue(self, *, title: str, description: str, assignee_agent_id: str, project_id: str) -> Answer[Dict[str, Any]]:
+        # parentId is null on purpose: top-level work, never a child of whatever the key was last working on.
+        return self._call("POST", "companies/%s/issues" % self._company, "creating the ticket", dict,
+                          {"title": title, "description": description, "assigneeAgentId": assignee_agent_id,
+                           "projectId": project_id, "parentId": None, "status": NEW_ISSUE_STATUS})

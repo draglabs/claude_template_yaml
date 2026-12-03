@@ -18,6 +18,8 @@ class FakeBoard(Board):
         self.rows_by_status: Dict[str, List[Dict[str, Any]]] = {}     # status -> ticket rows
         self.comments_by_issue: Dict[str, List[Dict[str, Any]]] = {}  # ticket id -> comments
         self.problems: Dict[str, str] = {}                            # method name -> sentence: that read fails
+        self.issues: Dict[str, Dict[str, Any]] = {}                   # ticket id -> the row `issue` answers with
+        self.writes: List[Dict[str, Any]] = []                        # every write, as it would be sent
         self.calls: List[Tuple[str, Tuple]] = []
         self.together: Optional[int] = None    # when set, `comments` waits until this many are asked at once
         self._barrier: Optional[threading.Barrier] = None
@@ -59,3 +61,35 @@ class FakeBoard(Board):
                     self._barrier = threading.Barrier(self.together, timeout=5)
             self._barrier.wait()      # a read that is not side by side with the others never gets past this
         return failed or Answer(value=list(self.comments_by_issue.get(issue_id, [])))
+
+    def issue(self, issue_id):
+        failed = self._note("issue", issue_id)
+        if failed:
+            return failed
+        row = self.issues.get(issue_id)
+        return Answer(value=dict(row)) if row is not None else Answer(problem="reading the ticket could not be done: the board has no such thing (HTTP 404)", status=404)
+
+    def _write(self, call: str, **fields) -> Answer:
+        failed = self._note(call, fields.get("ticket"))
+        if failed:
+            return failed
+        with self._lock:
+            self.writes.append(dict(call=call, **fields))
+            number = len(self.writes)
+        return Answer(value={"id": "new-%d" % number, "identifier": "ACM-%d" % (900 + number)})
+
+    def add_comment(self, issue_id, body):
+        return self._write("add_comment", ticket=issue_id, body=body)
+
+    def update_issue(self, issue_id, *, comment, label_ids=None, assignee_agent_id="", status=""):
+        if status and status != "in_progress":
+            return Answer(problem="updating the ticket could not be done: %r is not a status this service sets" % status)
+        if status == "in_progress" and not assignee_agent_id:
+            # The real board answers 422 to an in_progress update that names no assignee; so does the fake.
+            self._note("update_issue", issue_id)
+            return Answer(problem="updating the ticket could not be done: the board answered HTTP 422: in_progress needs an assignee", status=422)
+        return self._write("update_issue", ticket=issue_id, body=comment,
+                           labels=list(label_ids) if label_ids is not None else None, assignee=assignee_agent_id, status=status)
+
+    def create_issue(self, *, title, description, assignee_agent_id, project_id):
+        return self._write("create_issue", ticket=None, title=title, body=description, assignee=assignee_agent_id, project=project_id)
