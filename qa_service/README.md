@@ -70,7 +70,7 @@ A project's dev page includes one line: `<script src="https://qa.<domain>/bubble
   skipped with a reason when neither is found). **Not tested:** the DOM behaviour (the panel, focus, the dimmed area,
   real framing and cookies in a browser).
 
-### The settings page (W-B5)
+### The settings page
 
 `https://qa.<domain>/settings`, for a signed-in user who is in the project's `pressers`. Signed out goes to
 the sign-in; any other user gets 403 and one sentence; on `release_host` there is no such address. Each
@@ -120,14 +120,42 @@ that a change to your own password or your own user ends your session and answer
   the status shape for that app and that environment; an address that is not changed is not asked, and an empty
   one is allowed. There is no "save without checking". A value that is refused says why in one sentence that
   quotes no secret, ends with "Nothing was changed.", and leaves the old value, the file and the memory as they were.
+- **A stored secret is never sent to a destination its holder did not type it for.** A presser can replace any
+  secret and can never read one or make the service send a stored one somewhere new.
+  - The board key goes with `board.base_url`: a base address on another origin (scheme, host or port) is kept only
+    when the board key is typed in the same form; that key is tried at the new address and both are kept, or neither.
+    A change of path on the same origin needs no key.
+  - The git tokens go with `git_api_url`: an address on another origin is kept only when a token is typed for every
+    app in the same form, each tried with `reads_repo` at the new address. A changed `git_project` keeps the same
+    host, so the stored token is tried again; that is allowed.
+  - The app token goes with the status addresses: an address whose origin no stored status address of the project
+    (any app, either environment) has is kept only when the app token is typed in the same form. The try uses the
+    typed token and never the stored one, and the typed one replaces the stored one only if the try succeeds. An
+    address on an origin already in use is tried with the stored token.
+  - Without the secret the answer says it must be typed again because its destination changes, and nothing is sent
+    and nothing is changed. The page says the same beside each field.
+- **Addresses that are not public names are refused,** by the loader and so by the page: a `board.base_url`,
+  `git_api_url`, status address or `harness_webhook` whose host is an IP address (v4 or v6), `localhost`, a name
+  with no dot or a name ending in a number. A status address that is refused says only that it did not answer, or
+  that it answered but not in the status shape: no status code, no timing.
+- **`look` and `releases` are bounded:** plain JSON no deeper than 8 levels and under 16,000 characters, with no `NaN`
+  or `Infinity`. The loader checks it too, so a file that holds more is refused at start with a sentence.
+- **Two decisions, one hold of the lock.** A change decides and tries before the lock and decides again under it. If
+  the second decision needs other tries than were made, the lock is let go and the whole change starts again, once;
+  a second difference is refused with a sentence.
+- **What follows a replaced file** is tried step by step: the record, ending a user's sessions and dropping a removed
+  app's kept status and commit count. A store that cannot be written is found before any file is replaced and
+  nothing is changed. If a step fails after the files were replaced, the page says the change was made and names the
+  step that did not finish. A pair of files of which only the first was replaced is said so, with what to check.
+  Temporary files `<name>.json.<id>.new` older than five minutes are removed at start and before a write.
+- **Passwords are typed twice;** a refused form is drawn again with what was typed, except secrets and passwords.
 - **What is edited in place:** the apps (add with its git token in the same form, edit, remove with its token; the
   name is fixed once made), the two status addresses of each app, `git_api_url`, the bubble's `links`, `releases` (a JSON list in one
   field, still checked only as a list of objects), `look` (a JSON object in one field), `harness_webhook`, the
   board's `base_url`, `ticket_prefix` and `planning_project`, the `pressers`, and the users. Each is checked by the
   loader's functions and refused with the loader's sentence, naming the field. **Shown and not edited:**
   `qa_host`, `release_host` (a host name is also a front-door entry), the project's name, `board.company` and
-  `dev_origins` (also the framing policy). A new app name is lower-case letters, digits and `-`. The board address,
-  git project and git API address are checked as addresses and are not asked; a wrong one shows in the next read.
+  `dev_origins` (also the framing policy). A new app name is lower-case letters, digits and `-`.
 - **Users.** Add one (username and a password of at least 12 characters, optionally a presser), remove one, set a
   password. Passwords are hashed with `signin.hash_password` and never echoed. Removing a user or setting a password
   deletes that user's session rows at once (the fingerprint rule would end them at the next request anyway). A
@@ -135,8 +163,10 @@ that a change to your own password or your own user ends your session and answer
   themself,** by leaving `pressers` or by deleting their own user, and no change may leave the project with no presser
   who is also a user. A refusal is one sentence.
 - **A locked-out project.** If the only presser can no longer sign in, the server administrator runs
-  `qa-service user <project> <username>` (adds or sets a password) and, if the username is not in `pressers`,
-  adds it to `pressers` in `<QA_PROJECTS_DIR>/<project>.json`. Both are read on the next request.
+  `qa-service user <project> <username>` (adds the user or sets a password); the running service reads that on the
+  next request. If the username is not in `pressers`, the administrator adds it to `pressers` in
+  `<QA_PROJECTS_DIR>/<project>.json` and restarts the service: the registration is read only when the service
+  starts, so a hand edit of that file (this one, or any other fact) is not seen until the restart.
 - **The record.** Each change is a row in the project's SQLite file (`settings_changes`): when, who, and the
   name of what changed ("board key", "git token of website", "presser added: dana", "app website: dev status
   address"), never a value. A secret's "last changed" is the latest row that set it. The page shows the latest 50, newest first.

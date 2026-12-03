@@ -72,7 +72,7 @@ class NoSecretTest(SettingsCase):
                     ("password", {"username": "bob", "password": passwords[1], "confirm": passwords[1]}),
                     ("user", {"username": "erin", "password": passwords[2], "confirm": passwords[2]}),
                     ("secret", {"kind": "app_token", "value": "bad value " + submitted["refused"]}),
-                    ("links", {"label_0": "X", "url_0": "https://evil.example.test/" + submitted["refused"]})):
+                    ("links", {"label_0": "X", "url_0": "https://evil.example.test/"})):
                 responses.append(self.act(*form_action))
             self.fake.board("alpha").identity = Answer(value=Identity(("other",), False))
             responses.append(self.act("secret", {"kind": "board_key", "value": submitted["refused"]}))

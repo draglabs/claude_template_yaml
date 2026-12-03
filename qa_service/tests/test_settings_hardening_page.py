@@ -122,8 +122,9 @@ class StatusSentencesTest(Case):
             self.site.statuses[("app", "dev")] = answer
             text = self.act("app/edit", form).text
             self.assertIn("The dev status address of app was not kept: %s." % expected, text)
+            said = re.search(r'role="alert">([^<]*)<', text).group(1)
             for leak in ("503", "in time", "JSON", "HTTP"):
-                self.assertNotIn(leak, text.split("<h1>")[1].split("</p>")[0])
+                self.assertNotIn(leak, said)
 
 
 class DepthTest(Case):
@@ -169,7 +170,7 @@ class RetryTest(Case):
     def test_an_edit_whose_tries_changed_under_it_is_started_again_and_the_new_address_is_asked(self):
         patch, calls = self.interleave({2: "https://dev.alpha.example.test/moved"})
         with patch:
-            response = self.act("app/edit", APP)               # asks for the address that was stored when it began
+            response = self.act("app/edit", dict(APP, board_project="Renamed"))   # its address is the one stored when it began
         self.assertEqual(response.status, 200)
         self.assertEqual(self.site.calls, [("app", "dev")])
         self.assertEqual(self.files()[0]["repos"][0]["dev_status_url"], APP["dev_status_url"])

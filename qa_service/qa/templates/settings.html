@@ -15,6 +15,7 @@ textarea { font: .9rem/1.4 ui-monospace, monospace; width: 100%; min-height: 6re
 code { word-break: break-all; }
 </style>
 {% endblock %}
+{% macro v(action, key, default, name="") %}{% if typed.action == action and (not name or typed.name == name) and key in typed.fields %}{{ typed.fields[key] }}{% else %}{{ default }}{% endif %}{% endmacro %}
 {% macro token(csrf) %}<input type="hidden" name="csrf_token" value="{{ csrf }}">{% endmacro %}
 {% macro secret_form(row, csrf) %}
 <form method="post" action="/settings/secret" class="inline">{{ token(csrf) }}
@@ -61,7 +62,7 @@ code { word-break: break-all; }
 </table>
 <form method="post" action="/settings/secret" class="stack">{{ token(csrf) }}
 <input type="hidden" name="kind" value="webhook_secret">
-<label>Add a webhook secret: its name <input name="subject" pattern="[a-z0-9][a-z0-9_-]*" required></label>
+<label>Add a webhook secret: its name <input name="subject" pattern="[a-z0-9][a-z0-9_-]*" value="{{ v('/settings/secret', 'subject', '') }}" required></label>
 <label>Its value <input type="password" name="value" autocomplete="new-password" required></label>
 <button type="submit">Add</button></form>
 
@@ -70,50 +71,56 @@ code { word-break: break-all; }
 {% for app in page.apps %}
 <form method="post" action="/settings/app/edit" class="stack">{{ token(csrf) }}<input type="hidden" name="name" value="{{ app.name }}">
 <h3>{{ app.name }}</h3>
-<label>Git project <input name="git_project" value="{{ app.git_project }}" required></label>
-<label>Board project <input name="board_project" value="{{ app.board_project }}" required></label>
-<label>Dev status address <input name="dev_status_url" value="{{ app.dev_status_url }}"></label>
-<label>Production status address <input name="prod_status_url" value="{{ app.prod_status_url }}"></label>
+<label>Git project <input name="git_project" value="{{ v('/settings/app/edit', 'git_project', app.git_project, app.name) }}" required></label>
+<label>Board project <input name="board_project" value="{{ v('/settings/app/edit', 'board_project', app.board_project, app.name) }}" required></label>
+<label>Dev status address <input name="dev_status_url" value="{{ v('/settings/app/edit', 'dev_status_url', app.dev_status_url, app.name) }}"></label>
+<label>Production status address <input name="prod_status_url" value="{{ v('/settings/app/edit', 'prod_status_url', app.prod_status_url, app.name) }}"></label>
 <label>A new git token (leave empty to keep the current one) <input type="password" name="git_token" autocomplete="new-password"></label>
+<label>The app token, typed again (needed only when an address is on a new host; the one kept is never sent to a new host) <input type="password" name="app_token" autocomplete="new-password"></label>
 <button type="submit">Save {{ app.name }}</button></form>
 <form method="post" action="/settings/app/remove" class="inline">{{ token(csrf) }}<input type="hidden" name="name" value="{{ app.name }}"><button type="submit">Remove {{ app.name }} and its git token</button></form>
 {% endfor %}
 <form method="post" action="/settings/app" class="stack">{{ token(csrf) }}
 <h3>Add an app</h3>
-<label>Name <input name="name" pattern="[a-z0-9][a-z0-9-]*" required></label>
-<label>Git project <input name="git_project" required></label>
-<label>Board project <input name="board_project" required></label>
-<label>Dev status address <input name="dev_status_url"></label>
-<label>Production status address <input name="prod_status_url"></label>
+<label>Name <input name="name" pattern="[a-z0-9][a-z0-9-]*" value="{{ v('/settings/app', 'name', '') }}" required></label>
+<label>Git project <input name="git_project" value="{{ v('/settings/app', 'git_project', '') }}" required></label>
+<label>Board project <input name="board_project" value="{{ v('/settings/app', 'board_project', '') }}" required></label>
+<label>Dev status address <input name="dev_status_url" value="{{ v('/settings/app', 'dev_status_url', '') }}"></label>
+<label>Production status address <input name="prod_status_url" value="{{ v('/settings/app', 'prod_status_url', '') }}"></label>
 <label>Its read-only git token <input type="password" name="git_token" autocomplete="new-password" required></label>
+<label>The app token, typed again (needed only when an address is on a new host) <input type="password" name="app_token" autocomplete="new-password"></label>
 <button type="submit">Add the app</button></form>
 
 <h2>The board and the git host</h2>
 <form method="post" action="/settings/board" class="stack">{{ token(csrf) }}
-<label>Board address <input name="base_url" value="{{ page.board.base_url }}" required></label>
-<label>Ticket prefix <input name="ticket_prefix" value="{{ page.board.ticket_prefix }}" required></label>
-<label>Planning project <input name="planning_project" value="{{ page.board.planning_project }}" required></label>
+<label>Board address <input name="base_url" value="{{ v('/settings/board', 'base_url', page.board.base_url) }}" required></label>
+<label>Ticket prefix <input name="ticket_prefix" value="{{ v('/settings/board', 'ticket_prefix', page.board.ticket_prefix) }}" required></label>
+<label>Planning project <input name="planning_project" value="{{ v('/settings/board', 'planning_project', page.board.planning_project) }}" required></label>
+<label>The board key, typed again (needed only when the address is on a new host; the one kept is never sent to a new host) <input type="password" name="board_key" autocomplete="new-password"></label>
 <button type="submit">Save the board</button></form>
 <form method="post" action="/settings/git-api" class="stack">{{ token(csrf) }}
-<label>Git host API address <input name="git_api_url" value="{{ page.git_api_url }}" required></label>
+<label>Git host API address <input name="git_api_url" value="{{ v('/settings/git-api', 'git_api_url', page.git_api_url) }}" required></label>
+<p class="note">On a new host every app's git token must be typed again; the ones kept are never sent to a new host.</p>
+{% for app in page.apps %}<label>Git token for {{ app.name }} <input type="password" name="token_{{ app.name }}" autocomplete="new-password"></label>
+{% endfor %}
 <button type="submit">Save</button></form>
 <form method="post" action="/settings/harness-webhook" class="stack">{{ token(csrf) }}
-<label>What "run it again" calls (empty for none) <input name="harness_webhook" value="{{ page.harness_webhook }}"></label>
+<label>What "run it again" calls (empty for none) <input name="harness_webhook" value="{{ v('/settings/harness-webhook', 'harness_webhook', page.harness_webhook) }}"></label>
 <button type="submit">Save</button></form>
 
 <h2>The bubble's links</h2>
 <form method="post" action="/settings/links" class="stack">{{ token(csrf) }}
-{% for link in page.links %}<label>Label <input name="label_{{ link.index }}" value="{{ link.label }}"></label>
-<label>Address on a dev address <input name="url_{{ link.index }}" value="{{ link.url }}"></label>
+{% for link in page.links %}<label>Label <input name="label_{{ link.index }}" value="{{ v('/settings/links', 'label_' ~ link.index, link.label) }}"></label>
+<label>Address on a dev address <input name="url_{{ link.index }}" value="{{ v('/settings/links', 'url_' ~ link.index, link.url) }}"></label>
 {% endfor %}
 <button type="submit">Save the links</button></form>
 
 <h2>Release buttons and look</h2>
 <form method="post" action="/settings/releases" class="stack">{{ token(csrf) }}
-<label>Release buttons, as a JSON list <textarea name="releases">{{ page.releases }}</textarea></label>
+<label>Release buttons, as a JSON list <textarea name="releases">{{ v('/settings/releases', 'releases', page.releases) }}</textarea></label>
 <button type="submit">Save the release buttons</button></form>
 <form method="post" action="/settings/look" class="stack">{{ token(csrf) }}
-<label>Look, as a JSON object (empty for none) <textarea name="look">{{ page.look }}</textarea></label>
+<label>Look, as a JSON object (empty for none) <textarea name="look">{{ v('/settings/look', 'look', page.look) }}</textarea></label>
 <button type="submit">Save the look</button></form>
 
 <h2>Users and pressers</h2>
@@ -123,14 +130,16 @@ code { word-break: break-all; }
 {% for one in page.users %}
 <tr><td>{{ one.name }}</td><td>{{ 'yes' if one.presser else 'no' }}</td>
 <td><form method="post" action="/settings/password" class="inline">{{ token(csrf) }}<input type="hidden" name="username" value="{{ one.name }}">
-<label>New password <input type="password" name="password" autocomplete="new-password" minlength="12" required></label><button type="submit">Set a password</button></form>
+<label>New password <input type="password" name="password" autocomplete="new-password" minlength="{{ page.min_password }}" required></label>
+<label>Again <input type="password" name="confirm" autocomplete="new-password" minlength="{{ page.min_password }}" required></label><button type="submit">Set a password</button></form>
 <form method="post" action="/settings/user/remove" class="inline">{{ token(csrf) }}<input type="hidden" name="username" value="{{ one.name }}"><button type="submit">Remove</button></form></td></tr>
 {% endfor %}
 </table>
 <form method="post" action="/settings/user" class="stack">{{ token(csrf) }}
 <h3>Add a user</h3>
-<label>Username <input name="username" autocomplete="off" required></label>
-<label>Password, at least 12 characters <input type="password" name="password" autocomplete="new-password" minlength="12" required></label>
+<label>Username <input name="username" autocomplete="off" value="{{ v('/settings/user', 'username', '') }}" required></label>
+<label>Password, at least {{ page.min_password }} characters <input type="password" name="password" autocomplete="new-password" minlength="{{ page.min_password }}" required></label>
+<label>The password again <input type="password" name="confirm" autocomplete="new-password" minlength="{{ page.min_password }}" required></label>
 <label><input type="checkbox" name="presser" value="1" style="width:auto"> Make them a presser</label>
 <button type="submit">Add the user</button></form>
 <h3>Pressers</h3>
@@ -140,7 +149,7 @@ code { word-break: break-all; }
 {% endfor %}
 </ul>
 <form method="post" action="/settings/presser" class="stack">{{ token(csrf) }}
-<label>Add a presser (a username) <input name="username" required></label>
+<label>Add a presser (a username) <input name="username" value="{{ v('/settings/presser', 'username', '') }}" required></label>
 <button type="submit">Add</button></form>
 
 <h2>The record</h2>

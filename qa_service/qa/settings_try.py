@@ -16,6 +16,8 @@ from .services import Services
 # All the tries of one change share this budget.
 TRY_BUDGET_S = 15
 NOTHING_CHANGED = " Nothing was changed."
+NO_ANSWER = "it did not answer"
+WRONG_SHAPE = "it answered, but not in the status shape"
 
 
 def candidate(project: Project, base: rules.Base, change: rules.Change, min_n: int) -> Project:
@@ -53,9 +55,10 @@ def _try(one: rules.Try, tried: Project, services: Services, deadline: Deadline)
     if one.kind == "status":
         answer = services.appsite_for(tried, deadline).status(one.subject, one.environment)
         where = "The %s status address of %s was not kept" % (one.environment, one.subject)
+        # Two sentences only, so a refusal does not tell a presser what is reachable from the server.
         if not answer.ok:
-            return "%s: %s." % (where, _said(answer.problem))
+            return "%s: %s." % (where, WRONG_SHAPE if 200 <= answer.status < 300 else NO_ANSWER)
         if answer.value.app != one.subject or answer.value.environment != one.environment:
-            return "%s: it answered for another app or environment." % where
+            return "%s: %s." % (where, WRONG_SHAPE)
         return ""
     raise ValueError("unknown try %r" % one.kind)

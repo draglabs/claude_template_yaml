@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from . import settings_rules as rules
+from . import signin
 from .registry import Registration, Secrets
 from .store import ChangeRow
 
@@ -59,6 +60,7 @@ def build(registration: Registration, secrets: Secrets, users: Sequence[str], la
     links = [{"index": i, "label": link.label, "url": link.url} for i, link in enumerate(registration.links)]
     links += [{"index": len(links) + n, "label": "", "url": ""} for n in range(BLANK_LINK_ROWS)]
     return {
+        "min_password": signin.MIN_PASSWORD_LENGTH,
         "hosts": {"qa": registration.qa_host, "release": registration.release_host},
         "company": registration.board.company,
         "dev_origins": list(registration.dev_origins),

@@ -4,7 +4,11 @@ A change is decided by settings_rules (from the files as they are), tried where 
 then made under the project's one lock from the files as they are THEN, so two changes at once lose neither.
 A refusal is a 400 with one sentence and changes nothing. The page never renders a stored secret.
 """
+import logging
+import sqlite3
+
 from .. import pages, settings_page, settings_rules as rules, settings_try, signin
+from ..registry import PartialWrite
 from ..web import Request, Response
 
 ACTIONS = {
@@ -41,7 +45,23 @@ def _gate(request: Request):
     return None
 
 
-def _page(request: Request, message: str = "", ok: bool = True, status: int = 200, new_token: str = "") -> Response:
+SECRET_FIELDS = ("value", "password", "confirm", "git_token", "app_token", "board_key", "csrf_token")
+SOMETHING_ELSE = "Something else changed this project while this was being saved. Send it again. Nothing was changed."
+log = logging.getLogger("qa")
+
+
+def _typed(request: Request) -> dict:
+    """What was typed into a form that was refused, to draw it again: never a secret or a password field."""
+    form = request.form
+    kept = {key: value for key, value in form.items() if key not in SECRET_FIELDS and not key.startswith("token_")}
+    return {"action": request.path, "name": form.get("name", ""), "fields": kept}
+
+
+NOTHING_TYPED = {"action": "", "name": "", "fields": {}}
+
+
+def _page(request: Request, message: str = "", ok: bool = True, status: int = 200, new_token: str = "",
+          typed: dict = NOTHING_TYPED) -> Response:
     project = request.registry.by_host(request.host)          # what is kept now, not what this request began with
     registration = project.registration
     users = list(request.registry.users(registration.project))
@@ -49,7 +69,7 @@ def _page(request: Request, message: str = "", ok: bool = True, status: int = 20
                                project.store.load_changes(settings_page.RECORD_ROWS))
     return Response.html(pages.render_for(request, "settings.html", nav=True, project=registration.project, user=request.user,
                                           host=request.host, csrf=request.session.csrf, page=page, message=message, ok=ok,
-                                          new_token=new_token), status)
+                                          new_token=new_token, typed=typed), status)
 
 
 def get(request: Request) -> Response:
@@ -69,6 +89,30 @@ def _base(request: Request) -> rules.Base:
     return rules.Base(registration, secrets, request.user, registry.min_n, registry.hash_n, signin.new_salt(), signin.new_token())
 
 
+def _finish_up(request: Request, store, change: rules.Change) -> list:
+    """What follows a replaced file. Each step is tried on its own; the ones that did not finish are named."""
+    unfinished = []
+    try:
+        for what, secret in change.records:
+            store.record_change(request.now, request.user, what, secret)
+    except (sqlite3.Error, OSError) as error:
+        log.error("settings: the record was not written: %s", type(error).__name__)
+        unfinished.append("writing the record of this change")
+    for username in change.ends_sessions_of:
+        try:
+            store.delete_sessions_for(username)
+        except (sqlite3.Error, OSError) as error:
+            log.error("settings: sessions were not ended: %s", type(error).__name__)
+            unfinished.append("ending the sessions of %s (they end at their next request anyway)" % username)
+    for app in change.forgets:
+        try:
+            store.forget_app(app)
+        except (sqlite3.Error, OSError) as error:
+            log.error("settings: kept state was not dropped: %s", type(error).__name__)
+            unfinished.append("dropping what was kept for the app %s" % app)
+    return unfinished
+
+
 def post(request: Request) -> Response:
     denied = _gate(request)
     if denied:
@@ -76,27 +120,42 @@ def post(request: Request) -> Response:
     action, form = ACTIONS[request.path], request.form
     registry, name = request.registry, request.project.registration.project
     try:
-        # Decide and try from the files as they are, with no lock held while the board or a host is asked.
-        base = _base(request)
-        first = action(base, form)
-        if first.tries:
-            tried = settings_try.candidate(registry.by_host(request.host), base, first, registry.min_n)
-            problem = settings_try.run(first.tries, tried, request.app.services)
-            if problem:
-                raise rules.Refused(problem)
-        # Then decide again from the files as they are now and make the change, in one hold of the lock.
-        with registry.lock(name):
-            change = action(_base(request), form)
-            registry.commit(name, change.registration, change.secrets)
-            store = registry.by_host(request.host).store
-            for what, secret in change.records:
-                store.record_change(request.now, request.user, what, secret)
-            for username in change.ends_sessions_of:
-                store.delete_sessions_for(username)
+        for _ in range(2):
+            # Decide and try from the files as they are, with no lock held while the board or a host is asked.
+            base = _base(request)
+            first = action(base, form)
+            if first.tries:
+                tried = settings_try.candidate(registry.by_host(request.host), base, first, registry.min_n)
+                problem = settings_try.run(first.tries, tried, request.app.services)
+                if problem:
+                    raise rules.Refused(problem)
+            # Then decide again from the files as they are now. If that needs other tries than were made, the
+            # lock is let go and the whole change starts again; otherwise it is made in this one hold of the lock.
+            with registry.lock(name):
+                change = action(_base(request), form)
+                if change.tries != first.tries:
+                    continue
+                store = registry.by_host(request.host).store
+                try:
+                    store.check_writable()           # the step most likely to fail goes before any file is replaced
+                except sqlite3.Error as error:
+                    log.error("settings: the record cannot be written: %s", type(error).__name__)
+                    return _page(request, "The project's record cannot be written, so the change was not made. "
+                                 "Nothing was changed.", ok=False, status=500, typed=_typed(request))
+                registry.commit(name, change.registration, change.secrets)
+                unfinished = _finish_up(request, store, change)
+            break
+        else:
+            raise rules.Refused(SOMETHING_ELSE)
     except rules.Refused as refused:
-        return _page(request, str(refused), ok=False, status=400)
+        return _page(request, str(refused), ok=False, status=400, typed=_typed(request))
+    except PartialWrite as partial:
+        return _page(request, str(partial), ok=False, status=500)
     if request.user in change.ends_sessions_of:
         response = Response.redirect("/signin" + request.frame_suffix)
         response.clear_session_cookie()
         return response
+    if unfinished:
+        return _page(request, "The change was made, but this did not finish: %s." % "; ".join(unfinished), ok=False,
+                     new_token=change.shown_once or "")
     return _page(request, change.done, new_token=change.shown_once or "")
