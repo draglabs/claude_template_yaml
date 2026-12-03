@@ -385,6 +385,11 @@ class Store:
         with closing(self._connect()) as conn:
             conn.execute("delete from sessions where token_hash = ?", (_hash(token),))
 
+    def delete_sessions_not_on(self, host: str) -> int:
+        """Ends every session made on any other host name than this one; how many were ended."""
+        with closing(self._connect()) as conn:
+            return conn.execute("delete from sessions where host != ?", (host,)).rowcount
+
     def delete_sessions_for(self, username: str) -> int:
         """Ends every session of one user at once; how many were ended."""
         with closing(self._connect()) as conn:
