@@ -9,18 +9,128 @@ Manager. What it does is specified in
 
 **What it does today:** the service reads its settings, loads each project's registration
 and secrets, picks the project from the host name, signs a user in and keeps one SQLite file
-per project. The signed-in view is read-only: the header with the deployed commit, the tickets
-waiting for the stakeholder (each with its round, the latest `## What to try` and, in round
-two, the `## Review` folded under it), what was tested (always "no result" until the harness
-exists), the flags, and a footer. It has no notes, buttons or presses, no section 6 and no
-Release row. The status page at `/status` shows what is running where (below), and
-`POST /api/status` takes a build's status. The view's header and flags read the same status.
+per project. The signed-in view shows the header with the deployed commit, the tickets
+waiting for the stakeholder (each with its round, the latest `## What to try`, in round
+two the `## Review` folded under it, the notes already sent, his drafts, the note box and the buttons), what was tested (always
+"no result" until the harness exists), the flags, the New Ticket box and the planning tickets, and a footer. It has no
+Release row. A signed-in user whose username is in `pressers` writes drafts, sends them, presses QA complete, Accept,
+Write the ticket and Cut the ticket, and opens a new planning ticket (below). The status page at `/status` shows what is
+running where, and `POST /api/status` takes a build's status. The view's header and flags read the same status.
 `/settings` is the page where a project's pressers change its keys, tokens, facts and users (below).
 The sections from "What carries over" on are the
 result of W-A1: what carries over from ThankMu's view, the layout the build
 follows, and the two dependencies. Installing and running it are written by W-E1.
 
-### The bubble (W-C1)
+### Notes and presses
+
+- **The board key is a person's key,** a user made for the view, never an agent's: the service tells the stakeholder's
+  comments from the agents' by author, and a key that is an agent's would make the service's own `Write the ticket` an
+  agent's comment.
+- **Addresses added:** `POST /note`, `POST /notify`, `POST /press`. Each goes through the same gate as every form post
+  (the session's form token, the Origin, a signed-in user), then a second one: the username must be in the registration's
+  `pressers`, else 403 with one sentence and nothing is read or written. None is in the bearer-token set. Presses made
+  inside the overlay are accepted by design: the project's `dev_origins` are trusted to frame the view, and nothing else
+  may frame it.
+- **A draft** is a row in the project's SQLite file under the signed-in user, for one ticket and round (or for the
+  New Ticket box). The user sees, changes, deletes and sends only their own. Saving writes nothing to the board.
+  A note is at most 8000 characters.
+- **Notify the team** posts the user's drafts for that section as ONE comment, first line `QA notes`, and removes exactly
+  those drafts, only when the board accepted the comment. Refused, the drafts stay and the sentence says what the board
+  answered. With no draft there is no button, and a forged post posts nothing. For the New Ticket box it creates one ticket
+  in the registration's `board.planning_project` for `FW_Strategist` (the project's id and the agent's id are looked up by
+  name), its description starting `New ticket`, its title the first line of the first draft.
+- **The first lines** are alone on the first line: `QA notes`, `QA complete`, `Accept`, `Accept, keep the flag`,
+  `Write the ticket`, `Cut the ticket`. Under it his drafts, every line quoted (`> `), so a line of his starting `#`
+  stays his line. Then two closing lines: `By: <username>` and `Deployed commit: <sha>`. When a dev status is not
+  the app's present word (never asked, not answering, nothing posted) the second line is `deployed commit not known`
+  and the press still works; an old commit is never written as if it were deployed. With several apps, each app has its
+  own line (`<name>: <sha>` or `<name>: deployed commit not known`) in the registration's order. The press record keeps the
+  commit empty when it was not known.
+- **A press is one update.** QA complete clears `fdr_qa_1`, assigns `FW_Refactor_Developer`, status `in_progress`.
+  Accept (and Accept, keep the flag, by the tick) removes `fdr_qa_2`, adds `lead_review`, assigns `FW_Paperclip_Lead`,
+  `in_progress`. Write the ticket and Cut the ticket remove `fdr_question`, set `in_progress` and name the ticket's
+  present assignee again (the board refuses `in_progress` with no assignee in the same update; `HttpBoard.update_issue`
+  refuses to send one, and a planning ticket whose fresh read carries none is refused in one sentence). The comment travels
+  in that one update, so a press that reassigns wakes only the new holder. The labels sent are the whole set of the ticket as
+  read fresh, minus the one removed, plus the one added. The service sets no status but `in_progress` on an update, and `todo` on a new ticket.
+- **What is typed goes with the press.** One form holds the note box and the buttons: Save note, Notify the team and the
+  press each name where they post (`formaction`). Whatever is typed is first kept as a draft, so a press, a Notify or a
+  refusal never drops it. The controls have no name that a form's own properties have (`action`, `method`, `id`, `name`,
+  `target`, `submit`): the script reads the form's `action` attribute, never the property.
+- **Before a press:** the ticket is read fresh (one read). It must still carry the label of that round. The label and
+  agent ids come from the kept list (`labels`, `agents`), asked of the board only when a name is missing, and never
+  configured. A label or agent still missing refuses the press whole: one sentence that the board is behind the framework
+  and needs a sync, naming what is missing, and nothing is posted.
+- **One press at a time per ticket, and one per round.** A lock per project and ticket is held from the fresh read to the
+  record (the service is one process); a request that cannot get it within 5 seconds answers one sentence and sends nothing.
+  The press record (`presses`: who, when, ticket, round, `since`, commit, what the board answered, a state, the drafts it
+  carried) has a unique index on (ticket, round) over every record that is not `superseded`, so the rule does not depend on
+  the time the ticket began waiting, which the board nulls when a `QA notes` comment wakes the holder. States:
+  - `inflight`: written before the update is sent;
+  - `done`: the board answered, or a read showed the ticket no longer carries the round's label;
+  - `unconfirmed`: the board did not answer and it is not known whether the press landed;
+  - `superseded`: a `done` press that the ticket has since come back from (history, still counted).
+  A refused update takes the record back, so it can be pressed again. Before any board call, a `done` record with the kept
+  list's same `since` refuses a second press, and a press from a page drawn before an earlier press of that round (each press
+  form carries `stay`, the number of presses of that round that have stood) is refused, one sentence and no write.
+- **A ticket comes back into a round only on evidence.** A `done` press is superseded, and the ticket can be pressed again,
+  only when the fresh row carries the round's label and shows that it entered the round after the press: its
+  `blockedTransitionAt` is later than the press's recorded time. Where that is null or missing nothing is inferred from
+  `updatedAt`: the evidence is a comment written after the press by an agent (an `authorType` of `agent`, or any
+  `## What to try` or `## Review` comment). With none, the answer is "already pressed" and nothing is sent.
+- **"Not known" and how it ends.** A write that got no answer is not known, never refused: a timeout, a connection lost, a
+  2xx answer that is empty or not JSON, and a gateway answer (502, 503, 504 and the CDN origin errors 520 to 524, which say
+  the board's application did not answer in time, not that it did not act). The board's own refusals (400, 401, 403, 404, 409,
+  422, 500) are refusals, and reads treat every error as a failure. For a press the ticket is read again at once. No longer
+  carrying the label: it landed, the record stands, the drafts go. Still carrying it: it has not landed yet, the record is kept
+  `unconfirmed`, and the ticket is held for 30 seconds from the press, because a slow board may still apply it; the section says
+  so and shows no button. That read fails: the record is `unconfirmed`, the section links the ticket. In both cases the drafts stay.
+  An `unconfirmed` record, and an `inflight` one left by a crash (older than the 20-second press budget plus 5 seconds), is settled
+  by the read behind the next page open, and by the next press attempt: no longer carrying the label means it landed; carrying
+  it after the 30 seconds means it did not, and the record is taken back. Until then the section says it is not known and
+  links the ticket, and after the hold it offers the press button again: pressing settles first, and sends an update only if
+  the first did not land. Notify the team and New Ticket say it may have been sent and hold those drafts back: they stay,
+  marked, and are sent again only by Send again, or deleted by Discard these notes.
+- **Drafts are claimed.** The drafts a Notify or a press sends are marked as being sent by that request, in one transaction
+  made inside the guarded block, so a second request at once finds none. They are deleted when the board accepts, released when
+  it refuses or when something fails on the service's side before the board answered, and held when it did not answer or
+  something failed after it did. When the service starts, every claim an earlier process left is turned into held: it may have
+  been sent, so it is neither released nor hidden, and its owner sees the two choices. Text typed that equals a draft already
+  saved in that section is not saved again, so it is not sent twice.
+- **What Notify posted is shown at once** under the notes already sent, from what the service kept, and stays until the
+  ticket's comments, as read, hold that text. It is never dropped by the time of a read alone.
+- **The deployed commit** and the closing lines are as above. The board's own words in a refusal have the key and any bearer
+  token taken out.
+- **Planning tickets** are the open tickets of the Planning project that carry `fdr_question` and are assigned to
+  `FW_Strategist`, longest-waiting first. Each shows its stage (`Planning`, or `Written, ready to cut` once a comment of the
+  stakeholder starts `Write the ticket`), the Strategist's last comment and nothing else of the ticket, his drafts, and one
+  button. A comment is the stakeholder's when its first line is the fixed one and its author is a user (`authorType`
+  `user`); where a row carries no author field the first line alone decides. The Strategist's last comment is the newest
+  non-deleted one whose `authorAgentId` is the id of the agent named `FW_Strategist`; where no row carries an
+  `authorAgentId`, the newest by any agent (`authorType` `agent`); where no row says who wrote it, the newest that does not
+  start with one of the service's own lines. "Newest" is by `createdAt`; a comment with no readable time is the oldest, and
+  among equals the first listed (the board lists newest first) wins.
+- **The notes already sent** are the ticket's `QA notes` comments among its newest 20, oldest first, in round two only
+  those after its newest `QA complete`, shown as he wrote them (the quote marks the service added are taken off) and escaped.
+- **In place.** Every action is an ordinary form post. Without script the answer is a redirect back to the view at
+  that section's anchor (`#acts-<key>`, keeping `?frame=1`) and the section shows the result sentence in the place of the
+  button on that load only (kept by the session for ten minutes at most). With script, `view.js` posts the form with
+  `fetch`, sending the header `X-Qa-Block: 1`; the service answers that one section's HTML from the same template
+  (`_acts.html`) and the script replaces that section only. A ticket that left the list is said at the top of the page.
+  The form's buttons are off while its request is out, and a second submit is ignored. When the script cannot get a section back
+  (a refusal, a lost connection, an answer that is not a section), nothing is posted again and nothing typed is lost: the
+  section says the request may have gone through, that the text is still in the box and to copy it before reloading or signing in
+  again, and after a 403 links the sign-in page in a new tab. After a swap focus goes to the result
+  sentence. `view.js` focuses only the sign-in form's first field. The submit handler takes its form, button, `fetch` and document as
+  arguments and is tested under `node --test` against small stand-ins for them.
+- **Nothing a person typed is logged.** A request is logged by host, method, path and status only.
+- **Calls:** a press is two board calls (the fresh read and the update), plus one read of the labels or agents when a
+  name is missing; Notify the team is one; New Ticket is one, plus one lookup when a name is not kept. Planning tickets add
+  to the refresh one more ticket list (side by side with the two waiting ones) and one comment read for each planning ticket
+  (in the same wave when the kept list knows the Planning project and the Strategist, else right after it). A board with
+  no `fdr_question` label has none of these.
+
+### The bubble
 
 A project's dev page includes one line: `<script src="https://qa.<domain>/bubble.js" defer></script>`.
 
@@ -192,20 +302,22 @@ that a change to your own password or your own user ends your session and answer
   sentence: the board cannot be reached, and a comment on the ticket itself still
   works. A read that fails behind a page leaves the list as it was and says, under
   the age, when it failed and what the board answered.
-- **As few calls as the board allows.** One refresh is: who the key is; the three
-  labels' ids (`fdr_qa_1`, `fdr_qa_2`, `lead_review`; not asked for when the store has them,
+- **As few calls as the board allows.** One refresh is: who the key is; the labels' ids
+  (`fdr_qa_1`, `fdr_qa_2`, `lead_review`, `fdr_question`; not asked for when the store has them,
   and asked again only after an hour when nothing was found with the kept ids or one is
-  missing); the tickets carrying each of the two waiting labels, side by
-  side; then in one wave every waiting ticket's newest 20 comments, the project names (only
-  when a ticket names one not yet known) and the agents. Three tickets cold: 9 calls; warm: 7.
+  missing; `lead_review`, which this read does not need, is asked for by the status page's read at most once an
+  hour); the tickets carrying each of the waiting labels and the planning label, side by
+  side; then in one wave every waiting ticket's and every planning ticket's newest 20 comments, the project names (only
+  when a ticket names one not yet known, or the Planning project's id is not) and the agents (kept by name, with their ids).
+  Three tickets cold: 9 calls; warm: 7 on a board with no `fdr_question` label. With the label and one planning ticket: 11 cold, 9 warm.
   The reads for accepted tickets are not part of it (see "What is running where").
 - **The key is checked on every refresh, before anything else is read.** A key that
   reports more than one company, a company other than the registration's `board.company`
   (the company's id, as in the board's paths), or an instance admin is not used: the
   view says so in one sentence and the refresh stops after that one call. The refusal
   replaces any list kept before it.
-- **Tickets are found by label and by a first line only.** Nothing tells a
-  stakeholder's comment from an agent's by author. A ticket whose identifier does not
+- **Tickets are found by label, and the comments on them by a first line.** The one place that looks at a
+  comment's author is the planning stage (see "Notes and presses"). A ticket whose identifier does not
   start with the registration's `board.ticket_prefix` and a dash is not shown.
 - **The board's framework commit** is the commit on its agents (`metadata.framework_commit`);
   an agent with no such commit (not framework-managed, empty `metadata`) is skipped, and is
@@ -398,7 +510,8 @@ qa_service/
   qa/
     --- decides; no side effects ---
     answer.py               Answer (a value, or one sentence why there is none) and Deadline (given its clock)
-    comments.py             the first lines of the ticket contract, and the bodies the view posts
+    comments.py             the first lines of the ticket contract, the bodies the view posts, and the reading of a ticket's comments
+    times.py                board timestamps as epoch seconds
     waiting.py              section 3: tickets waiting, round, what to try, the review, wait age,
                             and where a pressed ticket is (queued, running, nobody on it)
     accepted.py             the accepted tickets waiting for a release, per board project
@@ -439,7 +552,7 @@ qa_service/
     pages.py                the one Jinja2 Environment (autoescape on)
     cli.py                  serve, and user (the password comes from standard input)
     handlers/               one module per address: healthz, signin, view, notes, presses,
-                            harness, release, api, static
+                            harness, release, api, static; section.py is what notes and presses share
     templates/              Jinja2 pages and the blocks a press redraws
     static/bubble.js        the bubble and the overlay, served at /bubble.js (W-C1)
     static/view.js          inside the view: a press redraws its own block; the frame messages
@@ -450,7 +563,7 @@ What each interface is for, and the whole of what it may ask:
 
 | Interface | Reaches | May ask |
 |---|---|---|
-| `Board` | One company on a project's Paperclip board, with that project's key | The labels, the agents and the projects, each by name; the tickets carrying a label; the tickets in one status (`done`); a project's open tickets; the tickets accepted since a given time (the release comment); one ticket; a ticket's comments; the board's runs, once, when a ticket has been pressed; add a comment; one update of a ticket (labels, assignee, status, with its comment); create one ticket |
+| `Board` | One company on a project's Paperclip board, with that project's key | The labels, the agents and the projects, each by name; the tickets carrying a label (the planning tickets are the ones carrying `fdr_question`, filtered here by project, assignee and status); the tickets in one status (`done`); the tickets accepted since a given time (the release comment); one ticket (`GET issues/<id>`); a ticket's comments; the board's runs, once, when a ticket has been pressed; add a comment (`POST issues/<id>/comments`, `{body}`); one update of a ticket (`PATCH issues/<id>`, `{comment, labelIds, assigneeAgentId?, status?}`); create one ticket (`POST companies/<c>/issues`, `{title, description, assigneeAgentId, projectId, parentId: null, status: "todo"}`) |
 | `GitHost` | One repo, with its read-only token | How many commits one commit is ahead of another (`commits_ahead`); whether the token reads the repo at all (`reads_repo`, used to try a new token); later, the head of `main` and the tags. Nothing that writes |
 | `AppSite` | One repo's status address per environment, with the app token | `status(app, environment)`: one GET of `dev_status_url` or `prod_status_url` |
 | `Webhook` | A project's registered harness or release address | One signed POST |

@@ -96,6 +96,102 @@ class CallCountTest(RefreshCase):
         self.assertEqual(self.board.count("labels"), 2)
 
 
+Q = {"id": "label-4", "name": "fdr_question"}
+
+
+class PlanningReadTest(RefreshCase):
+    def setUp(self):
+        super().setUp()
+        self.board.label_ids["fdr_question"] = "label-4"
+        self.board.project_names = {"p1": "App", "pp": "Planning"}
+        self.board.agent_rows = [{"id": "a-strat", "name": "FW_Strategist", "metadata": {"framework_commit": "abc123"}},
+                                 {"id": "a-ref", "name": "FW_Refactor_Developer"}, {"name": "no id"}]
+        self.board.rows_by_label["label-4"] = [
+            ticket_row(20, (Q,), projectId="pp", assigneeAgentId="a-strat", status="blocked"),
+            ticket_row(21, (Q,), projectId="p1", assigneeAgentId="a-strat", status="blocked"),          # not the Planning project
+            ticket_row(22, (Q,), projectId="pp", assigneeAgentId="a-other", status="blocked")]          # not on the Strategist
+        self.board.comments_by_issue["id-20"] = [
+            {"body": "The Strategist's answer", "createdAt": "2026-12-01T09:00:00Z", "authorType": "agent"},
+            {"body": "Write the ticket", "createdAt": "2026-12-01T10:00:00Z", "authorType": "user"}]
+
+    def test_the_planning_tickets_are_read_with_the_rest_and_kept_with_the_list(self):
+        self.refresher.read_first(self.project)
+        kept = self.kept()
+        self.assertEqual([(t.identifier, t.written, t.strategist_last) for t in kept.planning], [("ACM-20", True, "The Strategist's answer")])
+        self.assertEqual(kept.planning_project_id, "pp")
+        self.assertEqual(kept.agents, {"FW_Strategist": "a-strat", "FW_Refactor_Developer": "a-ref"})
+        self.assertEqual(kept.labels["fdr_question"], "label-4")
+
+    def test_the_strategists_last_comment_is_by_the_id_of_the_agent_named_fw_strategist(self):
+        self.board.comments_by_issue["id-20"] = [
+            {"body": "the builder chimed in", "createdAt": "2026-12-01T12:00:00Z", "authorType": "agent", "authorAgentId": "a-builder"},
+            {"body": "the Strategist's own word", "createdAt": "2026-12-01T10:00:00Z", "authorType": "agent", "authorAgentId": "a-strat"}]
+        self.refresher.read_first(self.project)
+        self.assertEqual(self.kept().planning[0].strategist_last, "the Strategist's own word")
+
+    def test_a_cold_read_with_one_planning_ticket_is_eleven_calls_and_a_warm_one_nine(self):
+        self.refresher.read_first(self.project)
+        self.assertEqual(len(self.board.calls), 11)         # who, labels, three ticket lists, four comment reads, projects, agents
+        self.assertEqual(self.board.count("issues_with_label"), 3)
+        self.board.calls.clear()
+        self.refresher.read_behind(self.project)
+        self.fake.run_behind()
+        self.assertEqual(len(self.board.calls), 9)
+        self.assertEqual(self.board.count("projects"), 0)
+
+    def test_a_board_with_no_question_label_has_no_planning_read_and_no_extra_call(self):
+        del self.board.label_ids["fdr_question"]
+        self.refresher.read_first(self.project)
+        self.assertEqual(self.kept().planning, ())
+        self.assertEqual(self.board.count("issues_with_label"), 2)
+
+    def test_a_planning_project_the_board_does_not_have_is_said_and_shows_no_ticket(self):
+        self.board.project_names = {"p1": "App"}
+        self.refresher.read_first(self.project)
+        self.assertEqual(self.kept().planning, ())
+        self.assertIn("Planning", self.kept().planning_problem)
+
+    def test_the_agents_kept_survive_a_read_that_cannot_get_them(self):
+        self.refresher.read_first(self.project)
+        self.board.problems["agents"] = "reading the board's agents could not be done: HTTP 500"
+        self.refresher.read_behind(self.project)
+        self.fake.run_behind()
+        self.assertEqual(self.kept().agents["FW_Strategist"], "a-strat")
+
+    def test_a_list_kept_before_planning_existed_still_reads(self):
+        import json
+        old = json.loads(Snapshot(labels={}, projects={}).to_json())
+        for key in ("agents", "planning", "planning_project_id", "planning_problem"):
+            old.pop(key, None)
+        self.assertIsNotNone(waiting.snapshot_of(json.dumps(old)))
+
+    def test_the_notes_already_sent_on_a_waiting_ticket_are_kept_with_it(self):
+        self.board.comments_by_issue["id-1"].append({"body": "QA notes\n\n> fix this\n\nBy: alice", "createdAt": "2026-12-01T09:30:00Z", "authorType": "user"})
+        self.refresher.read_first(self.project)
+        first = next(t for t in self.kept().tickets if t.identifier == "ACM-1")
+        self.assertEqual([n["text"] for n in first.sent_notes], ["fix this"])
+
+
+class LeadReviewLabelTest(RefreshCase):
+    def test_a_board_with_no_lead_review_label_is_not_asked_for_its_labels_on_every_status_page_refresh(self):
+        self.board.label_ids = {"fdr_qa_1": "label-1", "fdr_qa_2": "label-2"}
+        self.refresher.read_first(self.project)
+        self.assertEqual(self.board.count("labels"), 1)
+        for _ in range(3):
+            self.clock.forward(60)
+            self.refresher.read_behind(self.project, refresh.STATUS_PAGE_STEPS)
+            self.fake.run_behind()
+        self.assertEqual(self.board.count("labels"), 1)
+        self.clock.forward(refresh.LABELS_RECHECK_S)
+        self.refresher.read_behind(self.project, refresh.STATUS_PAGE_STEPS)
+        self.fake.run_behind()
+        self.assertEqual(self.board.count("labels"), 2)
+        self.clock.forward(60)
+        self.refresher.read_behind(self.project, refresh.STATUS_PAGE_STEPS)
+        self.fake.run_behind()
+        self.assertEqual(self.board.count("labels"), 2)       # the second ask is itself kept
+
+
 class AcceptedReadTest(RefreshCase):
     LEAD = [{"id": "label-3", "name": "lead_review"}]
 
@@ -144,6 +240,15 @@ class AcceptedReadTest(RefreshCase):
         self.board.label_ids = {"fdr_qa_1": "label-1", "fdr_qa_2": "label-2"}
         self.read()
         self.assertEqual([one["identifier"] for one in self.accepted()], ["ACM-11"])
+
+    def test_a_ticket_of_a_board_project_not_yet_known_is_a_problem_when_the_names_cannot_be_read(self):
+        self.read()
+        self.board.rows_by_status["done"].append(ticket_row(15, projectId="p9", status="done"))
+        self.board.problems["projects"] = "reading the board's projects could not be done: HTTP 500"
+        self.read()
+        kept = self.project.store.load_accepted()
+        self.assertIn("HTTP 500", kept.problem)
+        self.assertIn("project", kept.problem)
 
     def test_with_no_list_of_the_board_nothing_is_read_for_them(self):
         self.board.problems["who_am_i"] = "unreachable"
@@ -255,6 +360,20 @@ class BoardDownTwiceTest(RefreshCase):
         self.assertNotIn("SECRET", logged.output[0])
         self.refresher._services = real
         self.assertTrue(self.refresher.read_behind(self.project))
+
+
+class FirstReadDrainsTest(RefreshCase):
+    def test_steps_asked_for_during_a_first_read_run_when_it_ends(self):
+        real, asked = self.refresher._read_and_keep, []
+
+        def read_and_ask(project, budget_s, steps):
+            real(project, budget_s, steps)
+            if not asked:
+                asked.append(True)
+                self.assertFalse(self.refresher.read_behind(project, ("accepted", "git")))      # the lock is held: queued
+        self.refresher._read_and_keep = read_and_ask
+        self.refresher.read_first(self.project)
+        self.assertEqual(self.fake.run_behind(), 1)
 
 
 class OverlapTest(RefreshCase):

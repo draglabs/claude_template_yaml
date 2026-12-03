@@ -11,7 +11,8 @@ import os
 from typing import Callable, Dict, Optional, Tuple
 
 from . import pages, signin
-from .handlers import api, healthz, settings, static, status, view
+from .handlers import api, healthz, notes, settings, static, status, view
+from .handlers import presses as press_handlers
 from .handlers import signin as signin_page
 from .errors import ConfigError
 from .refresh import Refresher
@@ -26,6 +27,9 @@ ROUTES: Dict[str, Dict[str, Callable[[Request], Response]]] = {
     "/signin": {"GET": signin_page.get, "POST": signin_page.post},
     "/signout": {"POST": signin_page.signout},
     "/": {"GET": view.get},
+    "/note": {"POST": notes.note},
+    "/notify": {"POST": notes.notify},
+    "/press": {"POST": press_handlers.press},
     "/status": {"GET": status.get},
     "/bubble.js": {"GET": static.bubble_js},
     "/view.js": {"GET": static.view_js},
@@ -139,7 +143,7 @@ class App:
             # Every other post is a signed-in user's: a session whose user is gone or whose password changed is not one.
             expected = request.session.csrf if request.user else None
         if expected is None or not hmac.compare_digest(expected.encode(), sent.encode()):
-            return self._error(403, "That form is out of date. Go back, reload it and try again.", request)
+            return self._error(403, "That form is out of date, or you have been signed out. Nothing was done. Copy any text you typed before you reload or sign in again.", request)
         return None
 
     def _error(self, status: int, detail: str, request: Optional[Request] = None) -> Response:

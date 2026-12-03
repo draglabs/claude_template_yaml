@@ -1,0 +1,79 @@
+<div class="qa-acts" id="acts-{{ acts.key }}" tabindex="-1">
+{% if acts.said %}  <p class="qa-result" role="status" tabindex="-1">{{ acts.said|addresses }}</p>
+{% endif %}
+{% if acts.kind != "top" %}
+{% for note in acts.sent %}
+  <div class="qa-note">
+    <span class="qa-who">Sent{% if note.when %} {{ note.when }}{% endif %}</span>
+    <p class="qa-body">{{ note.text|addresses }}</p>
+  </div>
+{% endfor %}
+{% for draft in acts.drafts %}
+  <div class="qa-note">
+    <span class="qa-who">Your draft, not sent</span>
+    <p class="qa-body">{{ draft.body|addresses }}</p>
+    <form class="qa-form" method="post" action="/note{{ qa.suffix }}" data-qa-inplace="1">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <input type="hidden" name="ticket" value="{{ acts.ticket_id }}">
+      <input type="hidden" name="round" value="{{ acts.round }}">
+      <input type="hidden" name="note_id" value="{{ draft.id }}">
+      <label class="qa-label" for="edit-{{ acts.key }}-{{ draft.id }}">Change this draft</label>
+      <textarea id="edit-{{ acts.key }}-{{ draft.id }}" name="note" rows="2" maxlength="{{ max_note }}">{{ draft.body }}</textarea>
+      <div class="qa-buttons">
+        <button class="qa-btn" type="submit" name="do" value="update">Save the change</button>
+        <button class="qa-btn" type="submit" name="do" value="delete">Delete this draft</button>
+      </div>
+    </form>
+  </div>
+{% endfor %}
+{% if acts.held %}
+  <div class="qa-note">
+    <p class="qa-problem">These notes may already have been sent: the board did not answer, so it is not known. Look at
+      {% if acts.url %}<a href="{{ acts.url }}" target="_blank" rel="noopener noreferrer">{{ acts.identifier }}</a>{% else %}the board{% endif %}
+      before choosing. They are not sent again unless you say so.</p>
+    {% for draft in acts.held %}<p class="qa-body">{{ draft.body|addresses }}</p>{% endfor %}
+    {% if acts.may_press %}
+    <form class="qa-form" method="post" action="/notify{{ qa.suffix }}" data-qa-inplace="1">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <input type="hidden" name="ticket" value="{{ acts.ticket_id }}">
+      <input type="hidden" name="round" value="{{ acts.round }}">
+      <input type="hidden" name="resend" value="yes">
+      <div class="qa-buttons"><button class="qa-btn" type="submit">Send again</button></div>
+    </form>
+    <form class="qa-form" method="post" action="/note{{ qa.suffix }}" data-qa-inplace="1">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <input type="hidden" name="ticket" value="{{ acts.ticket_id }}">
+      <input type="hidden" name="round" value="{{ acts.round }}">
+      <div class="qa-buttons"><button class="qa-btn" type="submit" name="do" value="discard_held">Discard these notes</button></div>
+    </form>
+    {% endif %}
+  </div>
+{% endif %}
+{% if acts.press and not acts.press.unconfirmed %}
+  <p class="qa-pressed" role="status"><strong>{{ acts.press.first_line }}</strong> &mdash; pressed by {{ acts.press.by }} on {{ acts.press.when }}. This round cannot be pressed again.</p>
+{% else %}
+  {% if acts.press %}
+  <p class="qa-problem" role="status"><strong>{{ acts.press.first_line }}</strong> &mdash; pressed by {{ acts.press.by }} on {{ acts.press.when }}. The board did not answer, so it is not known whether it landed.
+    Look at {% if acts.url %}<a href="{{ acts.url }}" target="_blank" rel="noopener noreferrer">{{ acts.identifier }}</a>{% else %}the ticket{% endif %}.
+    {% if acts.press.hold %}It may still land, so it cannot be pressed again for {{ acts.press.hold }} more seconds. Reload then.{% else %}Pressing it again settles that first, and only sends another update if the first did not land.{% endif %}</p>
+  {% endif %}
+  {% if acts.may_press and not (acts.press and acts.press.hold) %}
+  {# One form: what is typed in the note box goes with whichever button is pressed. Each button names where it goes. #}
+  <form class="qa-form" method="post" action="/note{{ qa.suffix }}" data-qa-inplace="1">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <input type="hidden" name="ticket" value="{{ acts.ticket_id }}">
+    <input type="hidden" name="round" value="{{ acts.round }}">
+    <input type="hidden" name="stay" value="{{ acts.stay }}">
+    <label class="qa-label" for="note-{{ acts.key }}">{% if acts.kind == "new" %}A note for a new ticket (saved here; nothing is sent){% else %}A note on {{ acts.identifier }} (saved here; nothing is sent){% endif %}</label>
+    <textarea id="note-{{ acts.key }}" name="note" rows="3" maxlength="{{ max_note }}"></textarea>
+    {% if acts.keep_flag %}<label class="qa-keep"><input type="checkbox" name="keep_flag" value="yes"> Keep the flag</label>{% endif %}
+    <div class="qa-buttons">
+      <button class="qa-btn" type="submit" name="do" value="save">Save note</button>
+      {% if acts.drafts %}<button class="qa-btn" type="submit" formaction="/notify{{ qa.suffix }}">Notify the team ({{ acts.drafts|length }})</button>{% endif %}
+      {% if acts.button %}<button class="qa-btn qa-btn-go" type="submit" formaction="/press{{ qa.suffix }}" name="kind" value="{{ acts.button.kind }}">{{ acts.button.label }}</button>{% endif %}
+    </div>
+  </form>
+{% endif %}
+{% endif %}
+{% endif %}
+</div>

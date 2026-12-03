@@ -44,6 +44,14 @@ class Transport:
         """The reply to a GET, whatever its status. Raises TransportError when there was none."""
         raise NotImplementedError
 
+    def post(self, url: str, headers: Mapping[str, str], body: str, timeout: float) -> Reply:
+        """The reply to a POST of `body` (text, sent as UTF-8), whatever its status. Raises TransportError when there was none."""
+        raise NotImplementedError
+
+    def patch(self, url: str, headers: Mapping[str, str], body: str, timeout: float) -> Reply:
+        """The same for a PATCH."""
+        raise NotImplementedError
+
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -56,10 +64,20 @@ class UrllibTransport(Transport):
         self._opener = urllib.request.build_opener(_NoRedirect, *handlers)
 
     def get(self, url: str, headers: Mapping[str, str], timeout: float) -> Reply:
+        return self._send("GET", url, headers, None, timeout)
+
+    def post(self, url: str, headers: Mapping[str, str], body: str, timeout: float) -> Reply:
+        return self._send("POST", url, headers, body, timeout)
+
+    def patch(self, url: str, headers: Mapping[str, str], body: str, timeout: float) -> Reply:
+        return self._send("PATCH", url, headers, body, timeout)
+
+    def _send(self, method: str, url: str, headers: Mapping[str, str], body, timeout: float) -> Reply:
         if not url.lower().startswith(("http://", "https://")):
             raise TransportError(False, "UnsupportedScheme")     # urllib would open file: and ftp: too
         try:
-            request = urllib.request.Request(url, headers=dict(headers), method="GET")
+            data = body.encode("utf-8") if body is not None else None
+            request = urllib.request.Request(url, data=data, headers=dict(headers), method=method)
             try:
                 with self._opener.open(request, timeout=timeout) as response:
                     return self._reply(response.status, response)
