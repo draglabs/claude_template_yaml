@@ -1,0 +1,172 @@
+"""Shared test setup: temporary directories, fake registrations, a clock we move, a WSGI client.
+
+Every value here is made up. No test opens a connection.
+"""
+import io
+import json
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+from http.cookies import SimpleCookie
+from urllib.parse import urlencode
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from qa import signin  # noqa: E402
+
+# Cheap scrypt parameters so the tests are fast; one test checks the real defaults.
+FAST = {"n": 16, "r": 8, "p": 1}
+
+PASSWORD = "correct horse battery staple"
+SECRET_VALUES = {
+    "board_key": "fake-board-key-4f9a1c",
+    "app_token": "fake-app-token-77b2d0",
+    "harness_token": "fake-harness-token-0c3e8a",
+    "repo_token": "fake-repo-token-91d4f6",
+    "webhook_secret": "fake-webhook-secret-5a6b7c",
+}
+
+
+class Clock:
+    def __init__(self):
+        self.now = 1_800_000_000.0
+
+    def __call__(self):
+        return self.now
+
+    def forward(self, seconds):
+        self.now += seconds
+
+
+def registration(name, **changes):
+    data = {
+        "project": name,
+        "qa_host": "qa.%s.example.test" % name,
+        "release_host": "release.%s.example.test" % name,
+        "dev_origins": ["https://dev.%s.example.test" % name],
+        "board": {"base_url": "https://board.example.test", "company": "acme",
+                  "ticket_prefix": "ACM", "planning_project": "Planning"},
+        "repos": [{"name": "app", "git_project": "acme/app",
+                   "version_url": "https://dev.%s.example.test/qa/version" % name,
+                   "flags_url": "https://dev.%s.example.test/qa/flags" % name}],
+        "pressers": ["alice"],
+        "releases": [],
+    }
+    data.update(changes)
+    return data
+
+
+def secrets_for(users=None, **changes):
+    data = {
+        "board_key": SECRET_VALUES["board_key"],
+        "repo_tokens": {"app": SECRET_VALUES["repo_token"]},
+        "app_token": SECRET_VALUES["app_token"],
+        "harness_token": SECRET_VALUES["harness_token"],
+        "webhook_secrets": {"release": SECRET_VALUES["webhook_secret"]},
+        "users": users if users is not None else {},
+    }
+    data.update(changes)
+    return data
+
+
+def hash_for(password, salt=b"0123456789abcdef"):
+    return signin.hash_password(password, salt, **FAST)
+
+
+def write_json(path, data, mode=0o600):
+    with open(path, "w") as handle:
+        json.dump(data, handle)
+    os.chmod(path, mode)
+
+
+class Workspace(unittest.TestCase):
+    """Three private directories (projects, secrets, data) under one temporary root."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.projects = os.path.join(self.tmp, "projects")
+        self.secrets = os.path.join(self.tmp, "secrets")
+        self.data = os.path.join(self.tmp, "data")
+        for path in (self.projects, self.secrets, self.data):
+            os.mkdir(path)
+            os.chmod(path, 0o700)
+
+    def add_project(self, name, users=None, **changes):
+        write_json(os.path.join(self.projects, name + ".json"), registration(name, **changes), 0o644)
+        write_json(os.path.join(self.secrets, name + ".json"), secrets_for(users))
+
+    def env(self, **changes):
+        env = {"QA_LISTEN": "127.0.0.1:3077", "QA_PROJECTS_DIR": self.projects,
+               "QA_SECRETS_DIR": self.secrets, "QA_DATA_DIR": self.data}
+        env.update(changes)
+        return env
+
+
+class Response:
+    def __init__(self, status, headers, body):
+        self.status = int(status.split()[0])
+        self.headers = headers
+        self.body = body
+        self.text = body.decode("utf-8")
+
+    def header(self, name):
+        found = [v for k, v in self.headers if k.lower() == name.lower()]
+        return found[0] if found else None
+
+    def all_headers(self, name):
+        return [v for k, v in self.headers if k.lower() == name.lower()]
+
+
+class Client:
+    """Calls the WSGI app directly. Keeps cookies per host, as a browser does."""
+
+    def __init__(self, app):
+        self.app = app
+        self.jars = {}
+
+    def request(self, method, path, host, form=None, headers=None, cookies=True, origin="same"):
+        body = urlencode(form).encode() if form is not None else b""
+        environ = {
+            "REQUEST_METHOD": method, "PATH_INFO": path.split("?")[0],
+            "QUERY_STRING": path.partition("?")[2], "SERVER_NAME": "internal.example.test",
+            "SERVER_PORT": "3077", "wsgi.url_scheme": "http", "wsgi.input": io.BytesIO(body),
+            "CONTENT_LENGTH": str(len(body)), "wsgi.errors": io.StringIO(),
+        }
+        if host is not None:
+            environ["HTTP_HOST"] = host
+        if form is not None:
+            environ["CONTENT_TYPE"] = "application/x-www-form-urlencoded"
+        if method == "POST" and origin == "same":
+            environ["HTTP_ORIGIN"] = "https://%s" % host
+        elif method == "POST" and origin:
+            environ["HTTP_ORIGIN"] = origin
+        jar = self.jars.setdefault(host, {})
+        if cookies and jar:
+            environ["HTTP_COOKIE"] = "; ".join("%s=%s" % pair for pair in jar.items())
+        for key, value in (headers or {}).items():
+            environ["HTTP_" + key.upper().replace("-", "_")] = value
+        captured = {}
+
+        def start_response(status, response_headers, exc_info=None):
+            captured["status"], captured["headers"] = status, response_headers
+
+        body_out = b"".join(self.app(environ, start_response))
+        response = Response(captured["status"], captured["headers"], body_out)
+        for raw in response.all_headers("Set-Cookie"):
+            cookie = SimpleCookie()
+            cookie.load(raw)
+            for name, morsel in cookie.items():
+                if morsel.value:
+                    jar[name] = morsel.value
+                else:
+                    jar.pop(name, None)
+        return response
+
+    def get(self, path, host, **kw):
+        return self.request("GET", path, host, **kw)
+
+    def post(self, path, host, form, **kw):
+        return self.request("POST", path, host, form=form, **kw)
