@@ -142,6 +142,7 @@ function (config) {
     if (release) {
       var second = link("b r", "Rel", "Open the Release Manager", release.href);
       second.target = release.target;     // the Release Manager is a page of its own and is never framed
+      second.rel = "noopener";
       root.appendChild(second);
     }
 
@@ -222,5 +223,5 @@ function (config) {
     start(document, window, document.currentScript, config, draw);
   }
   return { inList: inList, shouldDraw: shouldDraw, sameSite: sameSite, serviceOrigin: serviceOrigin,
-           releaseUrl: releaseUrl, releaseLink: releaseLink, messageKind: messageKind, focusEscaped: focusEscaped, start: start };
+           releaseUrl: releaseUrl, releaseLink: releaseLink, draw: draw, messageKind: messageKind, focusEscaped: focusEscaped, start: start };
 }
