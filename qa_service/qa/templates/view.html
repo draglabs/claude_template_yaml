@@ -1,0 +1,124 @@
+{% extends "base.html" %}
+{% block title %}Waiting for you - {{ project }}{% endblock %}
+{% block style %}
+<style>
+body { max-width: none; margin: 0; padding: 0; }
+.qa { --qa-measure: 40rem; margin: 0 auto; max-width: var(--qa-measure); padding: 1.5rem 1rem 4rem; overflow-wrap: break-word; }
+.qa-eyebrow { margin: 0; font: 700 .8rem/1.4 system-ui, sans-serif; text-transform: uppercase; letter-spacing: .14em; opacity: .75; }
+.qa h1 { margin: .1rem 0 .75rem; font-size: 1.6rem; }
+.qa h2 { margin: 2.5rem 0 .35rem; font-size: 1.2rem; }
+.qa h3 { margin: 0 0 .15rem; font-size: 1.05rem; }
+.qa-sub { margin: 0 0 1rem; opacity: .75; font-size: .9rem; }
+.qa-tag { display: inline-block; border-radius: .25rem; padding: .1rem .45rem; font: 700 .75rem/1.5 system-ui, sans-serif; text-transform: uppercase; letter-spacing: .04em; background: #4a4a4a; color: #fff; }
+.qa-project { background: #3b2d7a; text-transform: none; letter-spacing: .01em; }
+.qa dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .35rem 1rem; margin: 0; }
+.qa dt { opacity: .7; font-size: .9rem; }
+.qa dd { margin: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .85rem; overflow-wrap: anywhere; }
+.qa-problem { border-left: 3px solid #8a6100; margin: .75rem 0; padding: .5rem .75rem; font-size: .95rem; }
+.qa-empty { opacity: .8; font-size: .95rem; }
+.qa-list { list-style: none; margin: .5rem 0 0; padding: 0; }
+.qa-list > li { border-top: 1px solid rgba(128,128,128,.35); padding: .7rem 0; }
+.qa-title { font: 600 1rem/1.4 system-ui, sans-serif; display: block; }
+.qa-from { display: block; font-size: .8rem; opacity: .65; margin-top: .3rem; }
+.qa-ticket { border: 1px solid rgba(128,128,128,.4); border-left-width: 4px; border-radius: .5rem; padding: .9rem 1rem; margin: 1rem 0; }
+.qa-ticket-1 { border-left-color: #1d4e89; }
+.qa-ticket-2 { border-left-color: #0a6b3d; }
+.qa-summary { margin: .1rem 0 .6rem; font-size: .95rem; }
+.qa-more > summary { font: 600 .9rem/1.6 system-ui, sans-serif; cursor: pointer; min-height: 2.2rem; opacity: .85; }
+.qa-more > summary:focus-visible { outline: 3px solid #a33f00; outline-offset: 2px; }
+.qa-try { white-space: pre-wrap; font-size: .95rem; border-left: 2px solid rgba(128,128,128,.4); margin: .6rem 0; padding: .1rem .7rem; }
+.qa-signed-in { display: flex; flex-wrap: wrap; align-items: baseline; gap: .5rem; margin: .75rem 0; font-size: .9rem; }
+.qa-signed-in form { display: inline; margin: 0; }
+.qa-linkish { margin: 0; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; font: 600 .85rem/1.5 system-ui, sans-serif; text-decoration: underline; width: auto; }
+.qa-footer { margin-top: 3rem; font-size: .8rem; opacity: .7; }
+@media (max-width: 34rem) { .qa dl { grid-template-columns: minmax(0, 1fr); } .qa dd { margin-bottom: .4rem; } }
+</style>
+{% endblock %}
+{% block body %}
+<main class="qa">
+  <p class="qa-eyebrow">QA</p>
+  <h1>Waiting for you</h1>
+  <dl>
+    {% for app in page.apps %}
+    <dt>{% if page.apps|length > 1 %}{{ app.name }} commit{% else %}Commit{% endif %}</dt>
+    <dd>{% if app.commit %}{{ app.commit }}{% else %}not known{% endif %}</dd>
+    {% endfor %}
+  </dl>
+  {% for app in page.apps if app.problem %}<p class="qa-problem">{{ app.problem }}</p>{% endfor %}
+  <p class="qa-sub">{% if page.site_url %}<a href="{{ page.site_url }}">Back to the site</a> &middot; {% endif %}Links out of this page open in a new tab.</p>
+  <div class="qa-signed-in">
+    <span>Signed in as <strong>{{ user }}</strong> on {{ host }}.</span>
+    <form method="post" action="/signout">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <button class="qa-linkish" type="submit">Sign out</button>
+    </form>
+  </div>
+
+  {% set waiting = page.waiting %}
+  <h2>Waiting for you</h2>
+  {% if waiting.state == "down" %}
+    <p class="qa-problem">{{ waiting.sentence }}</p>
+    {% if waiting.problem %}<p class="qa-sub">The board's answer {{ waiting.problem_ago }} ago: {{ waiting.problem }}</p>{% endif %}
+  {% elif waiting.state == "refused" %}
+    <p class="qa-problem">{{ waiting.sentence }}</p>
+  {% else %}
+    <p class="qa-sub">{{ waiting.age }}
+      {% if waiting.problem %}The board could not be read {{ waiting.problem_ago }} ago, so this is the last list it gave: {{ waiting.problem }}{% endif %}</p>
+    {% if waiting.unreadable %}<p class="qa-problem">{{ waiting.unreadable }}</p>{% endif %}
+    {% if not waiting.tickets and not waiting.unreadable %}<p class="qa-empty">{{ waiting.empty }}</p>{% endif %}
+    {% for entry in waiting.tickets %}{% set t = entry.ticket %}
+    <article class="qa-ticket qa-ticket-{{ t.round }}">
+      <h3>
+        <a href="{{ entry.url }}" target="_blank" rel="noopener noreferrer">{{ t.identifier }}</a>
+        <span class="qa-tag qa-project">{{ t.project_words }}</span>
+        {{ t.title }}
+      </h3>
+      <p class="qa-sub">{{ t.round_words }}.{% if entry.waited %} Waiting {{ entry.waited }}.{% endif %}</p>
+      {% if t.both_labels %}<p class="qa-problem">This ticket carries both <code>fdr_qa_1</code> and <code>fdr_qa_2</code>, which it should not. It is shown as the final accept, the later of the two.</p>{% endif %}
+      {% if t.summary %}<p class="qa-summary">{{ t.summary }}</p>{% endif %}
+      <details class="qa-more">
+        <summary>What to try on {{ t.identifier }}</summary>
+        {% if t.comments_problem %}
+          <p class="qa-problem">{{ t.comments_problem }}</p>
+        {% elif t.what_to_try %}
+          <div class="qa-try">{{ t.what_to_try|comment_links(waiting.board_base) }}</div>
+        {% elif t.older_unread %}
+          <p class="qa-empty">There is no <code>## What to try</code> comment among this ticket's newest comments. There may be an older one: open the ticket.</p>
+        {% else %}
+          <p class="qa-empty">Nobody has written a <code>## What to try</code> comment on this ticket yet. Open the ticket.</p>
+        {% endif %}
+        {% if t.is_second %}
+        <details class="qa-more">
+          <summary>The review of {{ t.identifier }}</summary>
+          {% if t.review %}<div class="qa-try">{{ t.review|comment_links(waiting.board_base) }}</div>
+          {% else %}<p class="qa-empty">No <code>## Review</code> comment was found on this ticket.</p>{% endif %}
+        </details>
+        {% endif %}
+      </details>
+    </article>
+    {% endfor %}
+  {% endif %}
+
+  <h2>What was tested</h2>
+  {% for app in page.apps %}
+    {% if page.apps|length > 1 %}<h3>{{ app.name }}</h3>{% endif %}
+    <p class="qa-empty"><span class="qa-tag">no result</span> {{ page.no_result }}</p>
+  {% endfor %}
+
+  <h2>Still behind a flag</h2>
+  <p class="qa-sub">These are released switched off.</p>
+  {% for app in page.apps %}
+    {% if page.apps|length > 1 %}<h3>{{ app.name }}</h3>{% endif %}
+    {% if app.problem %}<p class="qa-problem">{{ app.problem }}</p>
+    {% elif app.flags %}
+      <ul class="qa-list">
+        {% for flag in app.flags %}
+        <li><span class="qa-title"><code>{{ flag.name }}</code></span><span class="qa-from">{{ flag.ticket }} &middot; {{ flag.age }}</span></li>
+        {% endfor %}
+      </ul>
+    {% else %}<p class="qa-empty">Nothing is behind a flag at this commit.</p>{% endif %}
+  {% endfor %}
+
+  {% if page.footer %}<p class="qa-footer">{{ page.footer }}</p>{% endif %}
+</main>
+{% endblock %}

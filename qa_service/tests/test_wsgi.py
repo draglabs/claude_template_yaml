@@ -10,6 +10,7 @@ from unittest import mock
 import helpers
 from qa import signin
 from qa.registry import Registry
+from qa.fakes.services import FakeServices
 from qa.wsgi import App
 
 ALPHA, ALPHA_RELEASE, BETA = "qa.alpha.example.test", "release.alpha.example.test", "qa.beta.example.test"
@@ -25,7 +26,8 @@ class AppCase(helpers.Workspace):
         self.add_project("beta", users={"alice": helpers.hash_for(PW_B)})
         self.clock = helpers.Clock()
         self.registry = self.load_registry()
-        self.client = helpers.Client(App(self.registry, self.clock))
+        self.fake = FakeServices(self.clock)
+        self.client = helpers.Client(App(self.registry, self.clock, self.fake.services))
 
     def token_from(self, response):
         return re.search(r'name="csrf_token" value="([^"]+)"', response.text).group(1)

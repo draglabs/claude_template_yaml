@@ -7,13 +7,54 @@ Manager. What it does is specified in
 §"On a Paperclip board: by ticket"; why it exists is
 [FWADR-048](../docs/dev_framework/adrs/fwadr-048-central-qa-service.md).
 
-**Built so far (W-A2):** the frame. The service reads its settings, loads each
+**Built so far:** W-A2 made the frame: the service reads its settings, loads each
 project's registration and secrets, picks the project from the host name, signs a
-user in and keeps one SQLite file per project. The page after sign-in only names
-the project; the view, the board and the rest are later items. The sections below
-from "What carries over" on are the result of W-A1: what carries over from
-ThankMu's view, the layout the build follows, and the two dependencies.
-Installing and running it are written by W-E1.
+user in and keeps one SQLite file per project. W-B1 adds the signed-in view,
+read-only: the header with the deployed commit, the tickets waiting for the
+stakeholder (each with its round, the latest `## What to try` and, in round two,
+the `## Review` folded under it), what was tested (always "no result" until the
+harness item), the flags, and a footer. It has no notes, buttons or presses, no
+section 6 and no Release row. The sections from "What carries over" on are the
+result of W-A1: what carries over from ThankMu's view, the layout the build
+follows, and the two dependencies. Installing and running it are written by W-E1.
+
+### How the view reads
+
+- **From the kept list, with a read behind it.** The board's last list is kept in
+  the project's SQLite file (`board_list`: the list as JSON, when it was read, and
+  why the latest try failed, if it did). Opening the view draws the page from that
+  list, says its age in words ("Read 5 minutes ago."), and schedules one read of
+  the board off the request (a thread). One read at a time per project: an open
+  while one is running schedules nothing. The list, the label ids and the project
+  names it was read with outlive a restart. With no list kept, the first open reads
+  the board in the request within 12 seconds, and if that fails shows the guide's
+  sentence: the board cannot be reached, and a comment on the ticket itself still
+  works. A read that fails behind a page leaves the list as it was and says, under
+  the age, when it failed and what the board answered.
+- **As few calls as the board allows.** One refresh is: who the key is; the two
+  labels' ids (not asked for when the store has them, and asked again when a kept
+  id finds nothing); the tickets carrying each label, side by side; then in one wave
+  every ticket's newest 20 comments, the project names (only when a ticket names one
+  not yet known) and the agents. Three tickets cold: 9 calls; warm: 7.
+- **The key is checked on every refresh, before anything else is read.** A key that
+  reports more than one company, a company other than the registration's `board.company`
+  (the company's id, as in the board's paths), or an instance admin is not used: the
+  view says so in one sentence and the refresh stops after that one call. The refusal
+  replaces any list kept before it.
+- **Tickets are found by label and by a first line only.** Nothing tells a
+  stakeholder's comment from an agent's by author. A ticket whose identifier does not
+  start with the registration's `board.ticket_prefix` and a dash is not shown.
+- **The board's framework commit** is the commit on its agents (`metadata.framework_commit`);
+  when they differ, the one on the agent stamped earliest (`metadata.stamped_at`, an
+  agent with no stamp counting as the oldest). The footer shows it beside
+  `QA_FRAMEWORK_COMMIT` when they differ and refuses nothing.
+- **The apps** are read in the request, one `status(app, "dev")` per registered repo, with
+  the app token: the full deployed commit and the flags. A repo that fails is said in
+  words, its commit is "not known". `appsite_http.py` is a stand-in that composes the
+  status from `version_url` and `flags_url`; W-B4 replaces it with one status address
+  per app and environment, and nothing in the view changes.
+- **No git host is reached,** and there is no git host code yet.
+- **The link back to the site** is the first of the registration's `dev_origins`.
 
 ## Running what exists
 
@@ -27,8 +68,8 @@ at a terminal it asks twice without echo) and never from an argument, and never
 prints it. A stale `<project>.json.new` left by a killed run is named in an
 error and has to be removed by hand; two runs at once can lose one of the two
 changes, so run it one at a time. It rewrites `<QA_SECRETS_DIR>/<project>.json` whole and keeps it mode
-600. The running service reads a project's users from that file at each sign-in,
-so a change needs no restart. Settings are the `QA_*` variables of
+600. The running service reads a project's users from that file on every request that
+needs a user, so a change needs no restart. Settings are the `QA_*` variables of
 [`docs/dev_framework/qa-service.md`](../docs/dev_framework/qa-service.md) §"Settings".
 
 Tests: `python3 -m unittest discover -s qa_service/tests` with the pins installed.
@@ -39,6 +80,8 @@ The specification names the keys of a registration but not what is inside some o
 them, and does not list a secrets file's keys. They are:
 
 - `board`: `base_url`, `company`, `ticket_prefix`, `planning_project`.
+- `board.company` is the company's id: it is the one in the board's paths and the one
+  the key must reach.
 - `repos`: a list of at least one, each `name`, `git_project`, `version_url`,
   `flags_url`. Two repos may not share a name.
 - `releases`: a list of objects, not looked into yet; the Release Manager item
@@ -73,7 +116,9 @@ them, and does not list a secrets file's keys. They are:
 - The five-tries rule charges each try before the password is checked and clears
   it when the password is right, in one transaction, so parallel tries do not get
   more than five. The failure table is capped at 10,000 names; a full table drops
-  the oldest names that are not locked.
+  the oldest names that are not locked. A flood of made-up names can therefore push
+  out an unlocked row and reset a real user's partial count; it can never undo a lock.
+  Rate-limiting that flood is the front door's work (below).
 
 ### What the front door must rate-limit
 
@@ -120,7 +165,7 @@ qa_service/
   systemd/                  unit and settings example (W-E1)
   qa/
     --- decides; no side effects ---
-    answer.py               Answer (a value, or one sentence why there is none) and Deadline
+    answer.py               Answer (a value, or one sentence why there is none) and Deadline (given its clock)
     comments.py             the first lines of the ticket contract, and the bodies the view posts
     waiting.py              section 3: tickets waiting, round, what to try, the review, wait age,
                             and where a pressed ticket is (queued, running, nobody on it)
@@ -135,8 +180,12 @@ qa_service/
     board.py                interface Board         real: board_http.py     fake: fakes/board.py
     githost.py              interface GitHost       real: githost_http.py   fake: fakes/githost.py
     appsite.py              interface AppSite       real: appsite_http.py   fake: fakes/appsite.py
+                            (one read, status(app, environment): commit, flags and the fields W-B4 fills)
     webhook.py              interface Webhook       real: webhook_http.py   fake: fakes/webhook.py
-    transport.py            the one place a connection is opened (urllib); the four real sides use it
+    transport.py            the one place a connection is opened (urllib, no redirect followed, http and https
+                            only); Reply, and the four real sides use it
+    services.py             the board, app site, a budget clock and "run behind a page", handed to the app whole
+    fakes/                  the fakes: board, appsite, transport, services
 
     --- the service's own ---
     errors.py               ConfigError: the one refusal that stops the service from starting

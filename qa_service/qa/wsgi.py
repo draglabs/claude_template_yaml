@@ -14,7 +14,9 @@ from . import pages, signin
 from .handlers import healthz, view
 from .handlers import signin as signin_page
 from .errors import ConfigError
+from .refresh import Refresher
 from .registry import Registry, normalise_host
+from .services import Services
 from .web import BodyTooLarge, Request, Response, SIGNIN_FORM_COOKIE, STATUS
 
 log = logging.getLogger("qa")
@@ -28,9 +30,13 @@ ROUTES: Dict[str, Dict[str, Callable[[Request], Response]]] = {
 
 
 class App:
-    def __init__(self, registry: Registry, clock: Callable[[], float], signing_key: Optional[bytes] = None):
+    def __init__(self, registry: Registry, clock: Callable[[], float], services: Services,
+                 signing_key: Optional[bytes] = None, framework_commit: Optional[str] = None):
         self.registry = registry
         self.clock = clock
+        self.services = services
+        self.refresher = Refresher(services, clock)
+        self.framework_commit = framework_commit      # QA_FRAMEWORK_COMMIT; None when it is not set
         # Signs the sign-in forms. Random for each start: a form open across a restart is asked for again.
         self.signing_key = signing_key if signing_key is not None else os.urandom(32)
 
@@ -46,7 +52,7 @@ class App:
         project = self.registry.by_host(host) if path.startswith("/") else None
         if project is None:
             return Response(404)          # no body, no cookie, nothing that says what is registered
-        request = Request(environ, self.registry, project, normalise_host(host), self.clock(), self.signing_key)
+        request = Request(environ, self.registry, project, normalise_host(host), self.clock(), self.signing_key, self)
         try:
             response = self._dispatch(request)
         except BodyTooLarge:
