@@ -199,6 +199,23 @@ class LifecycleTests(SupervisorCase):
         self.assertEqual(restarted.reap()["stopped"], ["alpha-1", "alpha-2"])
 
 
+class ResetPortsTests(SupervisorCase):
+    def test_reset_keeps_each_port_by_name_not_by_position(self):
+        self.supervisor.request("alpha", "T-1", "a")
+        before = self.supervisor.check("alpha-1")["ports"]
+        self.assertEqual(before, {"app": 20000, "db": 20001})
+        # The new template puts another service with a port ahead of db: positions shift, names do not.
+        services = {"cache": {"image": "redis:7", "port": 6379}, "db": {"image": "postgres:18", "port": 5432}}
+        write_template(self.templates, "alpha", services=services, database=GONE, seed=False)
+        after = self.supervisor.reset("alpha-1")["ports"]
+        self.assertEqual(after["app"], 20000)
+        self.assertEqual(after["db"], 20001)
+        self.assertEqual(after["cache"], 20002)
+        # Ports of the slots that stay running are never taken.
+        other = self.supervisor.request("beta", "T-1", "a")["ports"]
+        self.assertFalse(set(other.values()) & set(after.values()))
+
+
 class ScopeTests(SupervisorCase):
     def test_a_project_token_cannot_see_or_touch_another_project(self):
         self.supervisor.request("alpha", "T-1", "a", scope="alpha")

@@ -102,6 +102,19 @@ class DockerRuntimeTests(SupervisorCase):
         self.assertEqual(exec_call[0:2], ["docker", "compose"])  # run as an argument list, never a shell line
         self.assertNotIn("sh -c", " ".join(exec_call[:exec_call.index("exec")]))
 
+    def test_the_env_file_carries_every_awkward_value_in_a_form_compose_reads_back(self):
+        from test_dotenv import model_read
+        awkward = {"A": "a #b $c", "B": "it's \"q\" \\x", "C": "", "D": "caf\u00e9 \U0001F600", "E": " lead and trail "}
+        write_template(self.templates, "alpha", env=awkward)
+        self.start()
+        with open(os.path.join(self.slot_dir, ".env"), encoding="utf-8") as handle:
+            lines = handle.read().splitlines()
+        read = {line.split("=", 1)[0]: model_read(line.split("=", 1)[1]) for line in lines}
+        for name, value in awkward.items():
+            self.assertEqual(read[name], value, name)
+        self.assertEqual(read["COMPOSE_PROJECT_NAME"], "alpha-1")
+        self.assertEqual(len(lines), len(read))  # one name per line; no value added a line
+
     def test_only_the_supervisors_own_env_reaches_a_command(self):
         # The runtime's own guard, whatever the caller hands it.
         self.docker._run(["true"], {"PATH": "/evil", "LD_PRELOAD": "/evil.so", "DOCKER_HOST": "tcp://evil",

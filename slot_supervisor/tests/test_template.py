@@ -353,8 +353,11 @@ class RuleTests(TemplateCase):
 
     def test_format_database_is_strict_substitution(self):
         self.assertEqual(format_database("{host}:{port_db}/{slot}", "h", "p-1", {"db": 7, "app": 6}), "h:7/p-1")
-        # Not str.format: nothing but the three kinds of placeholder is read.
-        self.assertEqual(format_database("{host.__class__}{0}", "h", "s", {}) if False else "x", "x")
+        # Not str.format: attribute access, indexes and conversions are not read.
+        for hostile in ("{host.__class__}", "{0}", "{host!r}", "{host:>99}", "{port_db.real}"):
+            with self.assertRaises(KeyError, msg=hostile):
+                format_database(hostile, "h", "p-1", {"db": 7})
+        self.assertEqual(format_database("{{host}}", "h", "p-1", {}), "{h}")  # the braces are not special
 
     def test_limits(self):
         many = {"s%d" % n: {"image": "x:1"} for n in range(17)}

@@ -193,3 +193,35 @@ class SeedAndStartTests(SupervisorCase):
             self.supervisor.reset("alpha-1")
         self.assertIn("alpha-1", self.runtime.projects)
         self.assertEqual(self.runtime.events.count(("stop", "alpha-1")), 0)
+
+
+class PlaceholdersAndExactValuesTests(SupervisorCase):
+    AWKWARD = "it's \"q\" $x # y \\ `z` {{b}} \U0001F600 caf\u00e9"
+
+    def test_slot_placeholders_in_env_and_environment(self):
+        write_template(self.templates, "alpha",
+                       env={"PUBLIC_URL": "{slot_url}", "WHO": "{slot} on {slot_host}", "LIT": "{{slot}}"},
+                       services={"db": {"image": "x:1", "environment": {"URL": "{slot_url}api", "NAME": "{slot}",
+                                                                         "H": "{slot_host}", "L": "{{x}}"}}},
+                       database=GONE, seed=False)
+        slot = self.supervisor.request("alpha", "T-1", "a")
+        env = slot["deploy"]["env"]
+        self.assertEqual((env["PUBLIC_URL"], env["WHO"], env["LIT"]),
+                         ("https://alpha-1.slots.test/", "alpha-1 on alpha-1.slots.test", "{slot}"))
+        db = self.runtime.projects["alpha-1"]["compose"]["services"]["db"]["environment"]
+        self.assertEqual(db, {"URL": "https://alpha-1.slots.test/api", "NAME": "alpha-1",
+                              "H": "alpha-1.slots.test", "L": "{x}"})
+
+    def test_awkward_values_reach_the_compose_file_exactly(self):
+        value = self.AWKWARD
+        write_template(self.templates, "alpha", env={"X": value},
+                       services={"db": {"image": "x:1", "environment": {"E": value}}}, database=GONE, seed=False)
+        self.supervisor.request("alpha", "T-1", "a")
+        compose = self.runtime.projects["alpha-1"]["compose"]
+        text = render_compose(compose)
+        wrote = yaml.safe_load(text)["services"]["db"]["environment"]["E"]
+        # compose reads "$$" as "$"; read it that way and the value is the one the template wrote.
+        self.assertEqual(wrote.replace("$$", "$"), value.replace("{{b}}", "{b}"))
+        self.assertIn("\U0001F600", text)  # written as the character, not as a surrogate pair
+        self.assertNotIn("\\ud83d", text)
+        self.assertEqual(self.supervisor.check("alpha-1")["deploy"]["env"]["X"], value.replace("{{b}}", "{b}"))
