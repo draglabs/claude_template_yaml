@@ -9,10 +9,11 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
-from . import comments, presses as press_rules, statuses
+from . import comments, presses as press_rules, pressed as pressed_rules, statuses
 from .appsite import DEV
 from .board import api_base, issue_url
-from .waiting import Snapshot, how_long, snapshot_of
+from .planning import PlanningTicket
+from .waiting import Snapshot, Ticket, how_long, snapshot_of
 
 if TYPE_CHECKING:       # only for the types of what is handed in: this module reaches for neither
     from .registry import Registration
@@ -73,7 +74,8 @@ def _app(name: str, seen: statuses.Seen, today) -> Dict[str, Any]:
             "flags": [{"name": f.name, "ticket": f.ticket, "age": flag_age((today - f.added).days)} for f in flags]}
 
 
-def _waiting(registration: "Registration", kept: Optional["KeptList"], snapshot: Optional[Snapshot], now: float) -> Dict[str, Any]:
+def _waiting(registration: "Registration", kept: Optional["KeptList"], snapshot: Optional[Snapshot], now: float,
+             left: Sequence["PressRow"] = ()) -> Dict[str, Any]:
     board = registration.board
     problem = kept.problem if kept else ""
     problem_ago = how_long(now - kept.tried_at) if kept and kept.tried_at is not None else ""
@@ -85,7 +87,16 @@ def _waiting(registration: "Registration", kept: Optional["KeptList"], snapshot:
     for ticket in snapshot.tickets:
         tickets.append({
             "ticket": ticket, "url": issue_url(board.base_url, board.ticket_prefix, ticket.identifier),
-            "waited": how_long(now - ticket.waiting_since) if ticket.waiting_since is not None else ""})
+            "waited": how_long(now - ticket.waiting_since) if ticket.waiting_since is not None else "", "since": ticket.waiting_since,
+            "pressed_only": False})
+    for one in left:       # pressed, and gone from the labelled lists: still here, in its place, until its next check is ready
+        if one.round != PLANNING_ROUND:
+            tickets.append({
+                "ticket": Ticket(id=one.ticket, identifier=one.identifier, title=one.title or one.identifier, round=one.round,
+                                 project=one.project, summary=one.summary),
+                "url": issue_url(board.base_url, board.ticket_prefix, one.identifier), "waited": "", "since": one.since or None,
+                "pressed_only": True})
+    tickets.sort(key=lambda entry: (not entry["since"], entry["since"] or 0.0, entry["ticket"].identifier))
     unreadable = ""
     if snapshot.unreadable:
         unreadable = ("%d ticket%s carrying one of the two labels could not be shown: the board's answer for %s carried no "
@@ -107,6 +118,7 @@ class Viewer:
     posted: Sequence["Posted"] = ()                                                        # what Notify the team posted lately
     now: float = 0.0
     said: Mapping[str, str] = field(default_factory=dict)                                  # section key -> a sentence to show in it
+    runs: Optional["KeptList"] = None                                                      # the board's runs as last kept, for where a pressed ticket is
 
 
 def key_of(identifier: str) -> str:
@@ -128,9 +140,26 @@ def commits_of(registration: "Registration", rows: Mapping[Tuple[str, str, str],
     return found
 
 
+BEING_READ = "Where it is now is being read."
+READ_FAILED = "Where it is could not be read just now: %s"
+
+
+def place_of(press: "PressRow", viewer: Viewer, agents: Mapping[str, str]) -> Dict[str, Any]:
+    """Where a pressed ticket is, shown late: from the runs as last kept, with how old that read is. Before a read made
+    after the press has arrived it says it is being read; a read that failed is one sentence."""
+    kept = viewer.runs
+    read = pressed_rules.RunsRead.from_json(kept.body) if kept and kept.body else None
+    failed = READ_FAILED % kept.problem if kept and kept.problem and (kept.tried_at or 0) >= press.pressed_at else ""
+    if read is None or kept.read_at is None or kept.read_at < press.pressed_at:
+        return {"state": "pending", "sentence": failed or BEING_READ, "age": "", "pending": not failed, "problem": ""}
+    place = pressed_rules.where_is(read.runs, press.ticket, press.pressed_at, agents, viewer.now)
+    return {"state": place.state, "sentence": place.sentence, "age": "as of %s ago" % how_long(viewer.now - kept.read_at),
+            "pending": False, "problem": failed if kept.problem and (kept.tried_at or 0) > kept.read_at else ""}
+
+
 def acts(key: str, kind: str, ticket_id: str, identifier: str, round_: str, since: float, viewer: Viewer, url: str = "",
          sent: Sequence[Mapping[str, Any]] = (), button: Optional[Mapping[str, str]] = None,
-         said: str = "") -> Dict[str, Any]:
+         said: str = "", agents: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
     """One section's block of notes and buttons. It is drawn the same whether it is part of the page or the answer to a press."""
     mine = [one for one in viewer.drafts if (one.ticket, one.round) == (ticket_id, round_)] if viewer.may_press else []
     stay, live = viewer.presses.get((ticket_id, round_), (0, None)) if ticket_id else (0, None)
@@ -149,37 +178,65 @@ def acts(key: str, kind: str, ticket_id: str, identifier: str, round_: str, sinc
                   "when": when_words(pressed.pressed_at), "unconfirmed": pressed.state == "unconfirmed",
                   "hold": press_rules.hold_left(pressed.pressed_at, viewer.now) if pressed.state == "unconfirmed" else 0} if pressed else None,
         "button": button, "keep_flag": bool(button and button["kind"] == "accept"),
+        "place": place_of(pressed, viewer, agents or {}) if pressed is not None and pressed.state == "done" else None,
     }
+
+
+def standing_presses(snapshot: Optional[Snapshot], viewer: Viewer) -> List["PressRow"]:
+    """The pressed tickets that have left the lists and keep their section, one for each ticket (the latest press), in
+    the order they began waiting."""
+    if snapshot is None or snapshot.refusal:
+        return []
+    read = pressed_rules.RunsRead.from_json(viewer.runs.body) if viewer.runs and viewer.runs.body else None
+    live = [one for _, one in viewer.presses.values() if one is not None]
+    latest: Dict[str, "PressRow"] = {}
+    for one in sorted(pressed_rules.standing(live, snapshot, viewer.now, read.closed if read else ()), key=lambda p: p.pressed_at):
+        latest[one.ticket] = one
+    return sorted((one for one in latest.values() if not pressed_rules.listed(snapshot, one.ticket)),
+                  key=lambda p: (p.since == 0.0, p.since, p.identifier))
 
 
 def all_acts(snapshot: Optional[Snapshot], viewer: Viewer, registration: "Registration") -> Dict[str, Dict[str, Any]]:
     """Every section's block, by key, for a list that was read; {} when none was. The top of the page is always there."""
-    found: Dict[str, Dict[str, Any]] = {TOP_KEY: {"key": TOP_KEY, "kind": TOP_KEY, "said": viewer.said.get(TOP_KEY, "")}}
+    found: Dict[str, Dict[str, Any]] = {TOP_KEY: {"key": TOP_KEY, "kind": TOP_KEY, "said": viewer.said.get(TOP_KEY, ""), "place": None}}
     if snapshot is None or snapshot.refusal:
         return found
     board = registration.board
+    agents = {agent_id: name for name, agent_id in snapshot.agents.items()}
     for ticket in snapshot.tickets:
         button = ({"kind": "accept", "label": "Accept"} if ticket.is_second else {"kind": "complete", "label": "QA complete"})
         found[key_of(ticket.identifier)] = acts(
             key_of(ticket.identifier), "waiting", ticket.id, ticket.identifier, ticket.round, ticket.waiting_since or 0.0, viewer,
-            issue_url(board.base_url, board.ticket_prefix, ticket.identifier), ticket.sent_notes, button)
+            issue_url(board.base_url, board.ticket_prefix, ticket.identifier), ticket.sent_notes, button, agents=agents)
     for one in snapshot.planning:
         button = {"kind": "cut", "label": "Cut the ticket"} if one.written else {"kind": "write", "label": "Write the ticket"}
         found[key_of(one.identifier)] = acts(
             key_of(one.identifier), "planning", one.id, one.identifier, PLANNING_ROUND, one.since, viewer,
-            issue_url(board.base_url, board.ticket_prefix, one.identifier), (), button)
+            issue_url(board.base_url, board.ticket_prefix, one.identifier), (), button, agents=agents)
+    for one in standing_presses(snapshot, viewer):
+        found[key_of(one.identifier)] = acts(
+            key_of(one.identifier), "planning" if one.round == PLANNING_ROUND else "waiting", one.ticket, one.identifier, one.round,
+            one.since, viewer, issue_url(board.base_url, board.ticket_prefix, one.identifier), (), None, agents=agents)
     found[NEW_KEY] = acts(NEW_KEY, "new", "", "", NEW_ROUND, 0.0, viewer)
     return found
 
 
-def _planning(registration: "Registration", snapshot: Optional[Snapshot], sections: Mapping[str, Dict[str, Any]], now: float) -> Dict[str, Any]:
+def _planning(registration: "Registration", snapshot: Optional[Snapshot], sections: Mapping[str, Dict[str, Any]], now: float,
+              left: Sequence["PressRow"] = ()) -> Dict[str, Any]:
     """Section 6. With no list, or a refused key, section 3's sentence stands for both."""
     if snapshot is None or snapshot.refusal:
         return {"state": "down"}
     board = registration.board
     tickets = [{"ticket": one, "url": issue_url(board.base_url, board.ticket_prefix, one.identifier),
-                "acts": sections[key_of(one.identifier)], "waited": how_long(now - one.since) if one.since else ""}
+                "acts": sections[key_of(one.identifier)], "waited": how_long(now - one.since) if one.since else "", "pressed_only": False}
                for one in snapshot.planning]
+    for one in left:
+        if one.round == PLANNING_ROUND:
+            tickets.append({"ticket": PlanningTicket(id=one.ticket, identifier=one.identifier, title=one.title or one.identifier,
+                                                     since=one.since),
+                            "url": issue_url(board.base_url, board.ticket_prefix, one.identifier), "waited": "",
+                            "acts": sections[key_of(one.identifier)], "pressed_only": True})
+    tickets.sort(key=lambda entry: (not entry["ticket"].since, entry["ticket"].since, entry["ticket"].identifier))
     return {"state": "list", "tickets": tickets, "new": sections[NEW_KEY], "problem": snapshot.planning_problem,
             "empty": NOTHING_PLANNING, "board_base": api_base(board.base_url)}
 
@@ -192,10 +249,11 @@ def build(registration: "Registration", kept: Optional["KeptList"], rows: Mappin
     snapshot = snapshot_of(kept.body if kept else None)
     viewer = viewer or Viewer()
     sections = all_acts(snapshot, viewer, registration)
-    waiting = _waiting(registration, kept, snapshot, now)
+    left = standing_presses(snapshot, viewer)
+    waiting = _waiting(registration, kept, snapshot, now, left)
     for entry in waiting.get("tickets", ()):
         entry["acts"] = sections[key_of(entry["ticket"].identifier)]
-    planning = _planning(registration, snapshot, sections, now)
+    planning = _planning(registration, snapshot, sections, now, left)
     footer = ""
     if waiting["state"] == "list":
         footer = framework_words(snapshot.framework_commit, snapshot.framework_problem, framework_commit,

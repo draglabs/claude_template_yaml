@@ -6,10 +6,10 @@ redirect back to that section where it does not. A refusal of the person (not a 
 from __future__ import annotations
 
 import threading
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from typing import Dict, List, Optional, Tuple
 
-from .. import comments, pages, presses, view
+from .. import comments, pages, presses, pressed as pressed_module, view
 from ..answer import Deadline
 from ..board import Board, issue_url
 from ..waiting import Snapshot, Ticket, snapshot_of
@@ -36,9 +36,17 @@ def snapshot(request: Request) -> Optional[Snapshot]:
     return None if found is None or found.refusal else found
 
 
-def locate(found: Optional[Snapshot], ticket_id: str, round_: str):
-    """(kind, ticket) of the section a post names: a waiting ticket in the round it is in, a planning ticket, or the
-    New Ticket box; None when the list does not hold it."""
+@dataclass(frozen=True)
+class PressedHead:
+    """A pressed ticket that has left the lists: what its section is drawn from."""
+    id: str
+    identifier: str
+
+
+def locate(found: Optional[Snapshot], ticket_id: str, round_: str, store=None):
+    """(kind, ticket) of the section a post names: a waiting ticket in the round it is in, a planning ticket, the
+    New Ticket box, or, given the store, a ticket this service pressed that has left the lists ("pressed");
+    None when none holds it."""
     if found is None:
         return None
     if not ticket_id:
@@ -49,11 +57,23 @@ def locate(found: Optional[Snapshot], ticket_id: str, round_: str):
     for one in found.planning:
         if one.id == ticket_id and round_ == view.PLANNING_ROUND:
             return "planning", one
+    live = store.live_press(ticket_id, round_) if store is not None else None
+    if live is not None and live.state in pressed_module.STANDING and live.identifier:
+        return "pressed", PressedHead(live.ticket, live.identifier)
     return None
 
 
 def key_for(kind: str, ticket) -> str:
     return view.NEW_KEY if kind == "new" else view.key_of(ticket.identifier)
+
+
+def forget_ids(request: Request) -> None:
+    """The board refused an update over an id it may no longer know: drop the label and agent ids kept from it, and the
+    time the labels were asked, so the next press looks them up and the next refresh asks for the labels again."""
+    kept = request.store.load_list()
+    found = snapshot(request)
+    if found is not None and kept is not None and kept.read_at is not None:
+        request.store.save_list(kept.read_at, replace(found, labels={}, labels_at=0.0, agents={}).to_json())
 
 
 def viewer_for(request: Request, said: Optional[Dict[str, str]] = None) -> view.Viewer:
@@ -66,7 +86,7 @@ def viewer_for(request: Request, said: Optional[Dict[str, str]] = None) -> view.
                                             one if one.state != "superseded" else live)
     return view.Viewer(
         user=request.user or "", may_press=mine, drafts=request.store.drafts_of(request.user) if mine and request.user else (),
-        presses=pressed, posted=request.store.posted_all(), said=said or {}, now=request.now)
+        presses=pressed, posted=request.store.posted_all(), said=said or {}, now=request.now, runs=request.store.load_runs())
 
 
 def answer(request: Request, key: str, sentence: str) -> Response:

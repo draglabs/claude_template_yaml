@@ -46,6 +46,7 @@ class SectionStaysTest(PressedCase):
 
     def test_the_page_never_reads_the_runs_in_the_request(self):
         self.press()
+        self.fake.run_behind()           # what the earlier page loads scheduled
         self.board.calls.clear()
         self.page()
         self.assertEqual(self.board.count("runs"), 0)
@@ -154,12 +155,13 @@ class DraftWayOutTest(PressedCase):
         return late
 
     def test_a_note_typed_with_a_press_refused_as_stale_is_shown_under_the_pressed_section_with_the_reason(self):
-        self.assertIn("out of date", self.late_note().text)
+        self.assertIn("already been pressed", self.late_note().text)
         words = self.place(self.refresh())
         self.assertIn("a late thought", words)
         self.assertIn("already pressed", words)
         self.assertIn("Notify the team (1)", words)
-        self.assertNotIn('name="note"', section(self.page(), "t-ACM-1"))
+        self.assertNotIn("A note on ACM-1", section(self.page(), "t-ACM-1"))         # no new note box: only what was left over
+        self.assertNotIn("Save note", section(self.page(), "t-ACM-1"))
 
     def test_it_can_be_sent_as_a_qa_notes_comment_on_that_ticket(self):
         self.late_note()

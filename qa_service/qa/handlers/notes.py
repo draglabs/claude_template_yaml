@@ -28,7 +28,7 @@ def note(request: Request) -> Response:
     if refused:
         return refused
     form, user, store = request.form, request.user, request.store
-    found = section.locate(section.snapshot(request), form.get("ticket", "").strip(), form.get("round", "").strip())
+    found = section.locate(section.snapshot(request), form.get("ticket", "").strip(), form.get("round", "").strip(), store)
     if found is None:
         return section.answer(request, "", section.LEFT_THE_LIST)
     kind, ticket = found
@@ -62,7 +62,7 @@ def notify(request: Request) -> Response:
         return refused
     user, store = request.user, request.store
     round_ = request.form.get("round", "").strip()
-    found = section.locate(section.snapshot(request), request.form.get("ticket", "").strip(), round_)
+    found = section.locate(section.snapshot(request), request.form.get("ticket", "").strip(), round_, store)
     if found is None:
         return section.answer(request, "", section.LEFT_THE_LIST)
     kind, ticket = found

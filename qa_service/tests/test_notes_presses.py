@@ -736,7 +736,7 @@ class LostAnswerTest(Case):
         self.assertNotIn('name="kind"', section(self.page(), "t-ACM-1"))            # held: no button yet
         self.board.answer_lost.clear()
         again = self.post("/press", ticket="id-1", kind="complete", inplace=True)
-        self.assertIn("30 more seconds", again.text)                                  # still held, and nothing is sent
+        self.assertIn("in 30 seconds", again.text)                                  # still held, and nothing is sent
         self.assertEqual(len(self.writes()), 1)
         self.clock.forward(31)
         self.assertIn('name="kind" value="complete"', section(self.page(), "t-ACM-1"))
