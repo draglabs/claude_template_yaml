@@ -85,7 +85,8 @@ not grow a branch for it.
 ## The bubble
 
 The service serves the script and the markup; a project writes neither. The bubble is
-the guide's: 44 px, bottom left, above everything. Where the page's site and the QA
+the guide's, in the place and at the size [`qa-view-build.md`](qa-view-build.md) §"The
+bubble" gives. Where the page's site and the QA
 address share a registrable domain, it opens the view as an overlay in a frame;
 elsewhere it opens the view as a page. The service allows framing by the project's
 `dev_origins` only and by no other origin.
