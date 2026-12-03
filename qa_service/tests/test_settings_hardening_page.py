@@ -11,7 +11,6 @@ from qa.handlers import settings as handler
 from qa.store import Store
 from settings_case import ALPHA, GOOD, SHA, SettingsCase
 from test_registry_hardening import nested
-from test_settings_page import SecretTriesTest
 
 STORED_APP = helpers.SECRET_VALUES["app_token"]
 STORED_BOARD = helpers.SECRET_VALUES["board_key"]
@@ -25,6 +24,12 @@ class Case(SettingsCase):
     def setUp(self):
         super().setUp()
         self.sign_in()
+
+    def status_of(self, **changes):
+        from qa.appsite import Status
+        fields = dict(app="app", environment="dev", commit=SHA, committed_at="2026-12-02T21:14:00Z", deployed_at="2026-12-03T06:40:00Z")
+        fields.update(changes)
+        return Answer(value=Status(**fields))
 
     def nothing_sent(self, before):
         self.assertEqual(self.fake.built, [])
@@ -113,7 +118,7 @@ class StatusSentencesTest(Case):
         for answer, expected in ((Answer(problem="the dev status of app answered HTTP 503", status=503), "it did not answer"),
                                  (Answer(problem="the dev status of app did not answer in time"), "it did not answer"),
                                  (Answer(problem="the dev status of app: its answer was not JSON", status=200), "it answered, but not in the status shape"),
-                                 (SecretTriesTest.status_of(self, app="other"), "it answered, but not in the status shape")):
+                                 (self.status_of(app="other"), "it answered, but not in the status shape")):
             self.site.statuses[("app", "dev")] = answer
             text = self.act("app/edit", form).text
             self.assertIn("The dev status address of app was not kept: %s." % expected, text)
