@@ -8,7 +8,7 @@ def get(request: Request) -> Response:
     if not request.user:
         return Response.redirect("/signin" + request.frame_suffix)
     app, project = request.app, request.project
-    app.refresher.on_open(project, with_git=False)       # this page never reaches the git host
+    app.refresher.on_open(project, with_git=False, with_pulls=True)       # the git host is read behind this page, never in its request
     kept = project.store.load_list()
     said = project.store.take_results(request.session_token, request.now)       # what a press without script came back with
     page = view.build(project.registration, kept, project.store.load_statuses(), request.now, app.framework_commit,

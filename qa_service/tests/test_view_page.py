@@ -133,15 +133,20 @@ class WaitingTest(PageCase):
         self.assertIn("reaches more than one company", text)
         self.assertNotIn("ACM-1", text)
 
-    def test_opening_the_view_never_reaches_the_git_host_even_with_both_commits_known(self):
+    def test_the_view_request_never_reaches_the_git_host_and_the_read_behind_it_asks_only_for_pull_requests(self):
         self.site.set("app", SHA)
         self.site.set("app", SHA2, environment="production")
         git = self.fake.githost("alpha")
+
+        def asked():
+            return (git.calls, git.read_calls, git.release_calls, git.pull_calls)
         self.page()
+        self.assertEqual(asked(), ([], [], [], []))
         self.fake.run_behind()
         self.page()
+        self.assertEqual(asked(), ([], [], [], []))          # the open that schedules the read makes no call itself
         self.assertEqual(self.fake.run_behind(), 1)          # the read behind the page did run
-        self.assertEqual(git.calls, [])
+        self.assertEqual(asked(), ([], [], [], ["app"]))     # the pull requests: no commit count, no tag, no pipeline
 
     def test_a_kept_list_in_a_format_this_code_does_not_know_is_read_again_not_a_500(self):
         self.board.rows_by_label = {"label-1": [row(1)]}

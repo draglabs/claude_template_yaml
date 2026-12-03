@@ -46,12 +46,14 @@ BRANCH_KEPT_S = AHEAD_KEPT_S
 BRANCH_RETRY_S = AHEAD_RETRY_S
 BRANCH_MAX = 200
 # What a page's read does. The "runs" step reads the board's runs only while a pressed ticket has a section; with none
-# it makes no call. The status page adds the accepted tickets and the git host; the view reaches neither. A first
+# it makes no call. The status page adds the accepted tickets and the git host's commit counts; the view adds the pull requests, behind
+# its page. No page's request reaches the git host. A first
 # open, which a person waits on, reads only the board and the apps in the request: the runs are read behind it.
 FIRST_OPEN_STEPS = ("board", "apps")
-# The view alone adds "pulls": the pull requests of each ticket, read behind the page and never in its request.
-PAGE_STEPS = ("board", "runs", "apps", "pulls")
-STATUS_PAGE_STEPS = ("board", "runs", "apps", "accepted", "git")
+PAGE_STEPS = ("board", "runs", "apps")
+# The view alone adds "pulls": the pull requests of each ticket, read behind its page and never in its request.
+VIEW_STEPS = PAGE_STEPS + ("pulls",)
+STATUS_PAGE_STEPS = PAGE_STEPS + ("accepted", "git")
 # The Release Manager's steps: what the git host says about each tab ("release") and where a release in flight has got to ("follow").
 # Neither is in a step list of the view or the status page, which never reach them.
 RELEASE_PAGE_STEPS = ("board", "apps", "accepted", "release", "follow")
@@ -468,7 +470,8 @@ class Refresher:
                 for name, answer in zip(todo, answers):
                     store.keep_pulls(name, self._clock(), pulls.to_json(answer.value) if answer.ok else None, answer.problem)
         # A branch is asked for only when some repo has a pull request to match it with.
-        lists = [pulls.from_json(row.body) for row in store.load_pulls().values()]
+        registered = {repo.name for repo in project.registration.repos}
+        lists = [pulls.from_json(row.body) for name, row in store.load_pulls().items() if name in registered]
         tickets = [one.id for one in snapshot.tickets] + [one.id for one in snapshot.planning]
         with self._held(project) as current:
             if current:
@@ -677,7 +680,7 @@ class Refresher:
         latest = self._current(project) if self._current is not None else project
         return self.read_behind(latest, tuple(step for step in ALL_STEPS if step in queued))
 
-    def on_open(self, project: Project, with_git: bool) -> None:
+    def on_open(self, project: Project, with_git: bool, with_pulls: bool = False) -> None:
         """What opening a page does. With no usable list kept, read the board and the apps now; the accepted
         tickets and the git host are never read in the request. Otherwise read everything behind the page."""
         kept = project.store.load_list()
@@ -688,7 +691,7 @@ class Refresher:
             if behind:
                 self.read_behind(project, behind)
         else:
-            self.read_behind(project, STATUS_PAGE_STEPS if with_git else PAGE_STEPS)
+            self.read_behind(project, STATUS_PAGE_STEPS if with_git else VIEW_STEPS if with_pulls else PAGE_STEPS)
 
     def on_open_release(self, project: Project) -> None:
         """What opening the Release Manager does. With no release registered nothing is read at all. Otherwise the board and the

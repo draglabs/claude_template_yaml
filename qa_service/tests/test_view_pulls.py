@@ -115,6 +115,30 @@ class NoCallInTheRequestTest(PullsCase):
         self.assertEqual(self.git.pull_calls, [])
 
 
+    def test_the_harness_page_does_not_read_the_pull_requests(self):
+        self.page()
+        self.git.set_pulls("app", pr(7, "ACM-1-a"))
+        self.client.get("/harness/", HOST)
+        self.fake.run_behind()
+        self.assertEqual(self.git.pull_calls, [])
+        self.assertEqual(self.board.count("issue"), 0)
+
+
+class LeftoverTest(PullsCase):
+    def test_a_list_kept_for_a_repo_no_longer_registered_does_not_bring_board_reads(self):
+        self.page()
+        self.git.set_pulls("app")                                   # the registered repo has none
+        self.registry_project().store.keep_pulls("gone", self.clock(), pulls_body(), "")
+        self.page()
+        self.fake.run_behind()
+        self.assertEqual(self.board.count("issue"), 0)
+
+
+def pulls_body():
+    from qa import pulls
+    return pulls.to_json([pr(1, "ACM-1-x", repo="gone")])
+
+
 class BoardReadsTest(PullsCase):
     def test_the_board_is_asked_for_a_ticket_branch_once_per_ticket_behind_the_page_and_not_again_inside_ten_minutes(self):
         self.board.rows_by_label = {"label-1": [row(1), row(2)]}
