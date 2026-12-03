@@ -7,6 +7,7 @@ from qa import pressed, refresh, waiting
 from qa.answer import Answer
 from qa.board import Identity
 from qa.fakes.services import FakeServices
+from qa.times import parse_time
 from qa.refresh import Refresher
 from qa.waiting import Snapshot
 
@@ -509,7 +510,24 @@ class PressedRunsTest(RefreshCase):
         self.refresh()
         kept = self.runs()[1].runs
         self.assertNotIn("run-900", [one["id"] for one in kept])
-        self.assertEqual(pressed.where_is(kept, "id-9", self.clock.now - 2 * pressed.NOBODY_AFTER_S, {}, self.clock.now).state, pressed.NOBODY)
+        read = self.runs()[1]
+        self.assertEqual(pressed.where_is(kept, "id-9", self.clock.now - 2 * pressed.NOBODY_AFTER_S, {}, self.clock.now, read.window).state, pressed.NOBODY)
+
+    def test_what_the_read_reached_back_to_is_kept_with_the_runs_that_matter(self):
+        self.refresher.read_first(self.project)
+        self.press(at=self.clock.now - 100)
+        self.board.issues["id-9"] = {"id": "id-9", "status": "in_progress"}
+        stamps = ["2026-12-03T%02d:%02d:00Z" % (n // 60, n % 60) for n in range(300)]
+        self.board.run_rows = [run_row(n, "id-5", status="succeeded", created=stamps[n]) for n in range(300)]
+        self.refresh()
+        window = self.runs()[1].window
+        self.assertEqual((window.count, window.oldest), (pressed.RUNS_LIMIT, parse_time(stamps[100])))      # the newest 200 of 300
+        self.board.run_rows = self.board.run_rows[:5] + [run_row(901, "id-9", created="2026-12-03T00:00:00Z")]
+        self.clock.forward(30)
+        self.refresh()
+        window = self.runs()[1].window
+        self.assertEqual((window.count, window.oldest), (6, parse_time("2026-12-03T00:00:00Z")))
+        self.assertTrue(window.reaches(self.clock.now - 100))
 
     def test_a_ticket_that_cannot_be_read_stays_and_is_not_called_closed(self):
         self.refresher.read_first(self.project)

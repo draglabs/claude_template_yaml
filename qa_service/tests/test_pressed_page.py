@@ -95,6 +95,21 @@ class SectionStaysTest(PressedCase):
         self.assertIn("something has gone wrong", words)
         self.assertIn('href="https://board.example.test/ACM/issues/ACM-1"', section(self.page(), "t-ACM-1"))
 
+    def test_a_busy_board_whose_recent_runs_do_not_reach_the_press_says_not_known_with_the_link_never_nobody(self):
+        self.press()
+        self.applied()
+        stamp = lambda n: iso(self.clock.now + 30 + n)      # noqa: E731  (all newer than the press)
+        self.board.run_rows = [self.run_row(n, "id-other", status="succeeded", created=stamp(n)) for n in range(pressed.RUNS_LIMIT + 20)]
+        words = self.place(self.refresh(pressed.NOBODY_AFTER_S))
+        self.assertIn("do not reach back to when this was pressed", words)
+        self.assertIn("cannot be told", words)
+        self.assertNotIn("Nobody is working", words)
+        self.assertNotIn("something has gone wrong", words)
+        self.assertIn('href="https://board.example.test/ACM/issues/ACM-1"', section(self.page(), "t-ACM-1"))
+        # the same press with the whole history in the read is nobody
+        self.board.run_rows = self.board.run_rows[:5]
+        self.assertIn("Nobody is working on this ticket", self.place(self.refresh(30)))
+
     def test_a_read_that_failed_is_one_sentence_in_the_section_and_the_rest_of_the_page_is_there(self):
         self.press()
         self.applied()
