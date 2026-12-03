@@ -68,9 +68,9 @@ class NoSecretTest(SettingsCase):
                     ("secret", {"kind": "app_token", "value": submitted["app"]}),
                     ("secret", {"kind": "webhook_secret", "subject": "deploy", "value": submitted["hook"]}),
                     ("app", self.good_app(git_token=submitted["newapp"])),
-                    ("user", {"username": "dana", "password": passwords[0], "presser": "1"}),
-                    ("password", {"username": "bob", "password": passwords[1]}),
-                    ("user", {"username": "erin", "password": passwords[2]}),
+                    ("user", {"username": "dana", "password": passwords[0], "confirm": passwords[0], "presser": "1"}),
+                    ("password", {"username": "bob", "password": passwords[1], "confirm": passwords[1]}),
+                    ("user", {"username": "erin", "password": passwords[2], "confirm": passwords[2]}),
                     ("secret", {"kind": "app_token", "value": "bad value " + submitted["refused"]}),
                     ("links", {"label_0": "X", "url_0": "https://evil.example.test/" + submitted["refused"]})):
                 responses.append(self.act(*form_action))

@@ -28,7 +28,7 @@ class AccessTest(SettingsCase):
         self.assertIn("You may not use this page.", page.text)
         self.assertNotIn("Board key", page.text)
         for action in ACTIONS:
-            response = self.act(action, {"kind": "board_key", "value": GOOD, "username": "bob", "password": "x" * 20})
+            response = self.act(action, {"kind": "board_key", "value": GOOD, "username": "bob", "password": "x" * 20, "confirm": "x" * 20})
             self.assertEqual(response.status, 403, action)
             self.assertNotIn(GOOD, response.text)
         self.assertEqual(self.files(), before)
@@ -312,12 +312,12 @@ class UsersTest(SettingsCase):
             return conn.execute("select count(*) from sessions where username = ?", (name,)).fetchone()[0]
 
     def test_a_user_is_added_and_signs_in_with_the_password(self):
-        self.assertEqual(self.act("user", {"username": "dana", "password": "dana long password!", "presser": "1"}).status, 200)
+        self.assertEqual(self.act("user", {"username": "dana", "password": "dana long password!", "confirm": "dana long password!", "presser": "1"}).status, 200)
         self.assertEqual(self.files()[0]["pressers"], ["alice", "dana"])
         self.assertIn("dana", self.files()[1]["users"])
         self.sign_in("dana", "dana long password!")
         self.assertEqual(self.client.get("/settings", ALPHA).status, 200)
-        self.assertEqual(self.act("user", {"username": "dana", "password": "short"}).status, 400)
+        self.assertEqual(self.act("user", {"username": "dana", "password": "short", "confirm": "short"}).status, 400)
 
     def test_removing_a_user_ends_that_users_sessions_at_once(self):
         self.bob_in()
@@ -330,7 +330,7 @@ class UsersTest(SettingsCase):
 
     def test_setting_a_password_ends_that_users_sessions_and_the_new_password_works(self):
         self.bob_in()
-        self.assertEqual(self.act("password", {"username": "bob", "password": "bob has another password"}).status, 200)
+        self.assertEqual(self.act("password", {"username": "bob", "password": "bob has another password", "confirm": "bob has another password"}).status, 200)
         self.assertEqual(self.sessions_of("bob"), 0)
         self.assertEqual(self.other.get("/", ALPHA).status, 303)
         self.assertEqual(self.bob_in().status, 401)
@@ -341,7 +341,7 @@ class UsersTest(SettingsCase):
         self.assertEqual(ok.status, 303)
 
     def test_changing_your_own_password_signs_you_out_and_clears_the_cookie(self):
-        response = self.act("password", {"username": "alice", "password": "alice has another password"})
+        response = self.act("password", {"username": "alice", "password": "alice has another password", "confirm": "alice has another password"})
         self.assertEqual((response.status, response.header("Location")), (303, "/signin"))
         self.assertIn(COOKIE + "=;", response.header("Set-Cookie"))
         self.assertEqual(self.client.get("/settings", ALPHA).status, 303)
@@ -359,7 +359,7 @@ class UsersTest(SettingsCase):
     def test_no_change_leaves_the_project_without_a_presser_who_can_sign_in(self):
         self.act("presser", {"username": "carol"})                  # carol has no password
         self.assertEqual(self.act("presser/remove", {"username": "alice"}).status, 400)
-        self.act("user", {"username": "dana", "password": "dana long password!", "presser": "1"})
+        self.act("user", {"username": "dana", "password": "dana long password!", "confirm": "dana long password!", "presser": "1"})
         self.assertEqual(self.act("presser/remove", {"username": "alice"}).status, 200)     # dana can sign in
         self.assertEqual(self.client.get("/settings", ALPHA).status, 403)                   # and alice may not press now
 

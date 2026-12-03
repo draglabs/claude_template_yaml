@@ -196,30 +196,30 @@ class FactsTest(unittest.TestCase):
 
 class UsersTest(unittest.TestCase):
     def test_a_user_is_added_with_a_hash_and_may_be_made_a_presser(self):
-        change = rules.add_user(base(), {"username": " Dana ", "password": PW, "presser": "1"})
+        change = rules.add_user(base(), {"username": " Dana ", "password": PW, "confirm": PW, "presser": "1"})
         self.assertEqual(sorted(change.secrets["users"]), ["alice", "dana"])
         signin.parse_hash(change.secrets["users"]["dana"], helpers.TEST_MIN_N)
         self.assertTrue(signin.verify_password(change.secrets["users"]["dana"], PW))
         self.assertEqual(change.registration["pressers"], ["alice", "dana"])
         self.assertEqual(change.records, (("user added: dana", None), ("presser added: dana", None)))
         self.assertNotIn(PW, repr(change.records))
-        self.assertIsNone(rules.add_user(base(), {"username": "dana", "password": PW}).registration)
+        self.assertIsNone(rules.add_user(base(), {"username": "dana", "password": PW, "confirm": PW}).registration)
 
     def test_a_bad_username_a_short_password_and_an_existing_user_are_refused_without_quoting_the_password(self):
-        for form in ({"username": "Bad Name!", "password": PW}, {"username": "dana", "password": "short"},
-                     {"username": "alice", "password": PW}, {"username": "dana", "password": "x" * 1025}):
+        for form in ({"username": "Bad Name!", "password": PW, "confirm": PW}, {"username": "dana", "password": "short", "confirm": "short"},
+                     {"username": "alice", "password": PW, "confirm": PW}, {"username": "dana", "password": "x" * 1025, "confirm": "x" * 1025}):
             said = refusal(self, rules.add_user, base(), form)
             self.assertNotIn(form["password"], said)
 
     def test_a_password_is_set_and_that_users_sessions_end(self):
         b = base(users=("alice", "bob"))
-        change = rules.set_password(b, {"username": "bob", "password": "another long password"})
+        change = rules.set_password(b, {"username": "bob", "password": "another long password", "confirm": "another long password"})
         self.assertTrue(signin.verify_password(change.secrets["users"]["bob"], "another long password"))
         self.assertNotEqual(change.secrets["users"]["bob"], b.secrets["users"]["bob"])
         self.assertEqual(change.ends_sessions_of, ("bob",))
         self.assertEqual(change.records, (("password set: bob", None),))
-        self.assertEqual(rules.set_password(b, {"username": "alice", "password": "another long password"}).ends_sessions_of, ("alice",))
-        refusal(self, rules.set_password, b, {"username": "nobody", "password": "another long password"})
+        self.assertEqual(rules.set_password(b, {"username": "alice", "password": "another long password", "confirm": "another long password"}).ends_sessions_of, ("alice",))
+        refusal(self, rules.set_password, b, {"username": "nobody", "password": "another long password", "confirm": "another long password"})
 
     def test_a_user_is_removed_and_the_sessions_end(self):
         b = base(users=("alice", "bob"))
