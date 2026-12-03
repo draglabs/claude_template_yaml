@@ -33,7 +33,7 @@
 | W-id | Title | Effort | Markers | Status | Branch | Blocked by |
 |------|-------|--------|---------|--------|--------|------------|
 | W-A1 | [What carries over from ThankMu's view, and the layout](w-a1.md) | S | 🔍 | done | w-a1/thankmu-carryover-layout | — |
-| W-A2 | [The service's frame: routing, registration, sign-in, store](w-a2.md) | M | ⚠️ | in_progress | w-a2/service-frame | W-A1 |
+| W-A2 | [The service's frame: routing, registration, sign-in, store](w-a2.md) | M | ⚠️ | done | w-a2/service-frame | W-A1 |
 | W-B1 | [The view, read-only](w-b1.md) | M | — | pending | — | W-A2 |
 | W-B2 | [Notes and the presses](w-b2.md) | L | ⚠️ | pending | — | W-B1 |
 | W-B3 | [Where a pressed ticket is, and three things from ThankMu's view](w-b3.md) | M | — | pending | — | W-B2 |
@@ -48,6 +48,16 @@
 
 ### W-A2 — 2026-12-03
 Claimed by Orchestrator.
+Reviewer: ship-with-concerns after one retry (a secrets-file value reached the log through a chained traceback; fixed). QA: pass. Concerns carried to W-B1, which touches the same code:
+1. A flood of made-up usernames can evict an unlocked failure row, resetting a real user's partial count; never a lock (`qa/store.py`). Document or change.
+2. `signin.parse_hash` defaults `min_n` to 2; make it a required argument.
+3. An unknown username spends the first user's scrypt cost; spend the highest among the project's users.
+4. Pass `threads=` to waitress explicitly (`qa/cli.py`); a sign-in uses about 128 MiB.
+5. Log the message of a `ConfigError` at request time (its text quotes no value), so an operator sees which file to fix.
+6. POST handlers other than `/signout` must require `request.user`, not `request.session`.
+7. Leftovers: a dead `if False else` in `qa/registry.py`, a duplicate import and unused `Attempt` in `qa/signin.py`, unused `Store.lock_state`, one stale README sentence.
+8. Signing in again leaves the previous session row until it expires.
+For W-E1: the front door must rate-limit `POST /signin`; the README lacks a registration example, the required keys `dev_origins` and `pressers`, that the data and secrets directories must exist at mode 700, and how to install the pins.
 
 ### W-A1 — 2026-12-03
 Claimed by Orchestrator; run as a spike by the Orchestrator itself. Result: `qa_service/README.md`.
