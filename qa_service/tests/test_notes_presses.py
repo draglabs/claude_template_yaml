@@ -147,8 +147,9 @@ class DraftsTest(Case):
         self.page()
         self.assertEqual(self.save(note="   ", inplace=True).status, 200)
         self.save(note="x" * 20000)
-        self.save(ticket="id-nope")
         self.assertEqual(self.drafts(), [])
+        self.save(ticket="id-nope")          # not in the list: nothing is sent, but what he typed is kept, and shown to him
+        self.assertEqual([(d.ticket, d.body) for d in self.drafts()], [("id-nope", "a note")])
 
     def test_markup_in_a_note_is_escaped_when_shown_and_sent_as_written(self):
         self.page()
