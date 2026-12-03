@@ -20,8 +20,10 @@ if TYPE_CHECKING:
 PRESSED_KEPT_S = 86400
 # No run for the ticket for this long after the press (or after its last run ended) is "nobody on it".
 NOBODY_AFTER_S = 300
-# How many of the board's newest runs one read asks for: enough to hold every queued and running run of a busy board.
-RUNS_LIMIT = 1000
+# How many of the board's newest runs one read asks for. The board answers newest first and a row is about 4.4 kB, so
+# 200 stay well under the 4 MB a read takes. "N ahead" is counted within them; a ticket whose latest run is older than
+# the window has no run in it, and reads as nobody on it only by the time rule below.
+RUNS_LIMIT = 200
 # The ticket statuses that end a pressed section.
 CLOSED_STATUSES = ("done", "cancelled")
 STANDING = ("done", "unconfirmed")
@@ -43,7 +45,11 @@ class RunsRead:
     """What one read of the runs kept: the runs that matter (as the board sent them, the few fields used) and the
     pressed tickets found closed or cancelled."""
     runs: Tuple[Dict[str, Any], ...] = ()
-    closed: Tuple[str, ...] = ()
+    closed: Tuple[Tuple[str, float], ...] = ()      # (ticket id, when it was found closed)
+
+    @property
+    def closed_at(self) -> Dict[str, float]:
+        return dict(self.closed)
 
     def to_json(self) -> str:
         return json.dumps(asdict(self))
@@ -52,7 +58,7 @@ class RunsRead:
     def from_json(cls, body: Optional[str]) -> Optional["RunsRead"]:
         try:
             data = json.loads(body or "")
-            return cls(tuple(dict(one) for one in data["runs"]), tuple(data["closed"]))
+            return cls(tuple(dict(one) for one in data["runs"]), tuple((str(one[0]), float(one[1])) for one in data["closed"]))
         except (ValueError, RecursionError, TypeError, KeyError, AttributeError):
             return None
 
@@ -60,8 +66,14 @@ class RunsRead:
 RUN_FIELDS = ("id", "agentId", "issueId", "status", "createdAt", "startedAt", "finishedAt")
 
 
+def _str(value: Any) -> str:
+    """A field only when it is a string: an id or a status of any other kind is not one, and is never a key."""
+    return value if isinstance(value, str) else ""
+
+
 def slim(run: Mapping[str, Any]) -> Dict[str, Any]:
-    return {name: run.get(name) for name in RUN_FIELDS}
+    """The fields used, strings only; anything else is kept as None."""
+    return {name: (run.get(name) if isinstance(run.get(name), str) else None) for name in RUN_FIELDS}
 
 
 def _runs(runs: Iterable[Any]) -> List[Mapping[str, Any]]:
@@ -71,10 +83,10 @@ def _runs(runs: Iterable[Any]) -> List[Mapping[str, Any]]:
 def where_is(runs: Iterable[Any], ticket_id: str, pressed_at: float, agents: Mapping[str, str], now: float) -> Place:
     """Where a ticket pressed at `pressed_at` is, from the board's runs. `agents` is agent id to name."""
     rows = _runs(runs)
-    mine = [one for one in rows if one.get("issueId") == ticket_id]
+    mine = [one for one in rows if _str(one.get("issueId")) == ticket_id]
 
     def agent(one: Mapping[str, Any]) -> str:
-        return agents.get(one.get("agentId") or "", UNKNOWN_AGENT)
+        return agents.get(_str(one.get("agentId")), UNKNOWN_AGENT)
 
     running = [(parse_time(one.get("startedAt")) or parse_time(one.get("createdAt")), one) for one in mine if one.get("status") == "running"]
     running = [(at, one) for at, one in running if at is not None]
@@ -85,7 +97,7 @@ def where_is(runs: Iterable[Any], ticket_id: str, pressed_at: float, agents: Map
     queued = [(at, one) for at, one in queued if at is not None]
     if queued:
         at, one = min(queued, key=lambda pair: pair[0])
-        ahead = sum(1 for other in rows if other is not one and other.get("agentId") == one.get("agentId") and (
+        ahead = sum(1 for other in rows if other is not one and _str(other.get("agentId")) == _str(one.get("agentId")) and (
             other.get("status") == "running" or (other.get("status") == "queued" and (parse_time(other.get("createdAt")) or at) < at)))
         words = "next in line" if ahead == 0 else "%d run%s ahead" % (ahead, "" if ahead == 1 else "s")
         return Place(QUEUED, "Waiting for %s, %s." % (agent(one), words))
@@ -111,8 +123,9 @@ def _still_shown_as_pressed(snapshot: Snapshot, press: "PressRow") -> bool:
     return any(one.id == press.ticket and one.round == press.round and (one.waiting_since or 0.0) == press.since for one in snapshot.tickets)
 
 
-def standing(presses: Sequence["PressRow"], snapshot: Snapshot, now: float, closed: Sequence[str]) -> List["PressRow"]:
+def standing(presses: Sequence["PressRow"], snapshot: Snapshot, now: float, closed: Mapping[str, float]) -> List["PressRow"]:
     """The presses whose sections are kept: pressed by this service (done, or not known to have landed), not older than
-    PRESSED_KEPT_S, not closed, not back in a waiting list, and with a kept head to draw."""
+    PRESSED_KEPT_S, not closed since the press (`closed` is ticket id to when it was found closed), not back in a waiting
+    list, and with a kept head to draw."""
     return [one for one in presses if one.state in STANDING and now - one.pressed_at < PRESSED_KEPT_S and one.identifier
-            and one.ticket not in closed and _still_shown_as_pressed(snapshot, one)]
+            and closed.get(one.ticket, float("-inf")) < one.pressed_at and _still_shown_as_pressed(snapshot, one)]

@@ -61,7 +61,9 @@ class FakeBoard(Board):
         return self._note("issues_with_status", status) or Answer(value=list(self.rows_by_status.get(status, [])))
 
     def runs(self, limit):
-        return self._note("runs", limit) or Answer(value=[dict(one) for one in self.run_rows][:limit])
+        # The board answers the newest runs first, cut at the limit; so does the fake, whatever order a test wrote them in.
+        newest = sorted((dict(one) for one in self.run_rows), key=lambda one: -(parse_time(one.get("createdAt")) or float("-inf")))
+        return self._note("runs", limit) or Answer(value=newest[:limit])
 
     def comments(self, issue_id, newest=None):
         failed = self._note("comments", issue_id, newest)

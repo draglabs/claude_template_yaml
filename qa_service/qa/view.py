@@ -220,7 +220,7 @@ def standing_presses(snapshot: Optional[Snapshot], viewer: Viewer) -> List["Pres
     read = pressed_rules.RunsRead.from_json(viewer.runs.body) if viewer.runs and viewer.runs.body else None
     live = [one for _, one in viewer.presses.values() if one is not None]
     latest: Dict[str, "PressRow"] = {}
-    for one in sorted(pressed_rules.standing(live, snapshot, viewer.now, read.closed if read else ()), key=lambda p: p.pressed_at):
+    for one in sorted(pressed_rules.standing(live, snapshot, viewer.now, read.closed_at if read else {}), key=lambda p: p.pressed_at):
         latest[one.ticket] = one
     return sorted((one for one in latest.values() if not pressed_rules.listed(snapshot, one.ticket)),
                   key=lambda p: (p.since == 0.0, p.since, p.identifier))

@@ -296,8 +296,12 @@ class Refresher:
             return
         before = store.load_runs()
         earlier = pressed.RunsRead.from_json(before.body) if before and before.body else None
-        closed = earlier.closed if earlier else ()
-        standing = pressed.standing(store.all_presses(), snapshot, self._clock(), closed)
+        now = self._clock()
+        # A closed entry is dropped when the ticket is in a list again, or when it is older than a press is kept: a ticket
+        # reopened and pressed again then gets its section.
+        closed = {ticket: at for ticket, at in (earlier.closed_at if earlier else {}).items()
+                  if now - at < pressed.PRESSED_KEPT_S and not pressed.listed(snapshot, ticket)}
+        standing = pressed.standing(store.all_presses(), snapshot, now, closed)
         if not standing:
             return
         board, began = self._services.board_for(project, deadline), self._clock()
@@ -314,9 +318,12 @@ class Refresher:
             return
         ids = {one.ticket for one in standing}
         found = tuple(pressed.slim(one) for one in answer.value if isinstance(one, Mapping)
-                      and (one.get("status") in ("queued", "running") or one.get("issueId") in ids))
-        newly = tuple(ticket for ticket, read in reads.items() if read.ok and read.value.get("status") in pressed.CLOSED_STATUSES)
-        store.save_runs(began, pressed.RunsRead(found, tuple(closed) + newly).to_json())
+                      and (one.get("status") in ("queued", "running")
+                           or (isinstance(one.get("issueId"), str) and one.get("issueId") in ids)))
+        for ticket, read in reads.items():
+            if read.ok and read.value.get("status") in pressed.CLOSED_STATUSES:
+                closed[ticket] = began
+        store.save_runs(began, pressed.RunsRead(found, tuple(closed.items())).to_json())
 
     def _keep_accepted(self, project: Project, deadline: Deadline) -> None:
         """The accepted tickets, from the kept list's label ids and project names. With no usable list there is

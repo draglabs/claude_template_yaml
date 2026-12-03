@@ -493,9 +493,9 @@ class PressedRunsTest(RefreshCase):
         self.refresher.read_first(self.project)
         self.press()
         self.board.issues["id-9"] = {"id": "id-9", "status": "in_progress"}
-        self.board.run_rows = [dict(run_row(1, "id-9"), agentId={"a": 1}), dict(run_row(2, ["id-9"])), "junk", run_row(3, "id-9")]
+        self.board.run_rows = [dict(run_row(1, "id-9"), agentId={"a": 1}), dict(run_row(2, "id-9"), issueId=["id-9"]), run_row(3, "id-9")]
         self.refresh()
-        self.assertEqual(sorted(one["id"] for one in self.runs()[1].runs), ["run-1", "run-3"])
+        self.assertEqual(sorted(one["id"] for one in self.runs()[1].runs), ["run-1", "run-2", "run-3"])
         self.assertIsNone([one for one in self.runs()[1].runs if one["id"] == "run-1"][0]["agentId"])
 
     def test_the_runs_are_asked_for_by_a_limit_and_come_newest_first_and_a_ticket_older_than_the_window_is_nobody_by_the_time_rule(self):
