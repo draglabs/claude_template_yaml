@@ -127,10 +127,14 @@ follows, and the two dependencies. Installing and running it are written by W-E1
   waiting label again (it is then an ordinary section for the new round), when the board shows it `done` or `cancelled`, or
   `pressed.PRESSED_KEPT_S` (one day) after the press; an ended section is no longer drawn, and the list shows only what
   carries a label. A ticket still in the list the page was drawn from, with the press's round and stay, is shown pressed.
-- **Where a pressed ticket is** is one read of the board's runs: `GET <base>/api/companies/<id>/heartbeat-runs?limit=1000`
-  (`pressed.RUNS_LIMIT`), scoped to the registration's company, added to `Board` as `runs(limit)`. The fields used are `issueId`,
-  `agentId`, `status` (`queued`, `running`, and anything else as ended), `createdAt`, `startedAt` and `finishedAt`, as the board
-  meter reads them; that the row names its ticket in `issueId` is taken from the meter, not confirmed on a board. One deciding
+- **Where a pressed ticket is** is one read of the board's runs: `GET <base>/api/companies/<id>/heartbeat-runs?limit=200`
+  (`pressed.RUNS_LIMIT`), scoped to the registration's company, added to `Board` as `runs(limit)`. The board answers the newest
+  runs first, a row is about 4.4 kB, so the read is the newest 200 runs of the whole company, well under the 4 MB a read takes.
+  "N ahead" is counted within them, and a ticket whose latest run is older than the window has no run in it: it reads as nobody
+  on it by the time rule below and no other. The fields used, confirmed on a board, are the top-level `issueId`, `agentId`,
+  `status` (`queued`, `running`, and any other as ended), `createdAt`, `startedAt` and `finishedAt` (null while running). A row
+  is read defensively: a field that is not a string, or a time that does not read, makes that row count for nothing; it never
+  fails a page. One deciding
   function (`pressed.where_is`: the runs, the ticket's id, the press time, the agents and `now`) answers one of three, in words:
   - **Queued:** "Waiting for <agent>, N runs ahead" (or "next in line"). N is that agent's runs that are running or were queued
     earlier, whatever ticket they are for.
@@ -144,15 +148,23 @@ follows, and the two dependencies. Installing and running it are written by W-E1
   the read began. A page is drawn at once from what is kept and says how old that is ("as of 5 minutes ago"), or, before a
   read made after the press has arrived, that it is being read; a read that failed is one sentence in the section and the rest of
   the page is unaffected. A first open never makes the read in the request: it queues it behind the page. With script,
-  `view.js` fetches the page again 4, 12 and 30 seconds after load (or after a press) while a section is marked
-  `data-qa-pending`, and swaps in the sections that now say where the ticket is, never one he has the focus in; without
-  script the next load shows it.
+  `view.js` asks again 4, 12 and 30 seconds after load, restarting from the first delay at each press, while a section is
+  marked `data-qa-pending`. It asks for that section alone, `GET /section?key=<key>` (keeping `?frame=1`), which answers one
+  section's HTML from what is kept and starts no board refresh; the runs step is queued behind it. It swaps in the section,
+  never one he has the focus in or whose boxes hold text that differs from what they started with; without script the next
+  load shows it.
 - **Calls for this:** none when no pressed ticket has a section. With one: one read of the runs, and one read of each pressed
   ticket that has left the lists (to see that it was closed). A ticket found closed is remembered with the runs and not read
   again.
-- **Pressed and not sent.** A note typed with a press that is refused as stale is a draft on a round already pressed. It is
-  shown under the pressed section with one sentence saying so, and can be sent as a `QA notes` comment on that ticket
-  (Notify the team) or deleted.
+- **Nothing he typed is dropped.** What is typed in a note box is saved as a draft before anything else is decided, so no
+  refusal loses it: the ticket is in no list, it was already pressed, the page is stale, the lock could not be had, a label or
+  an agent is missing. A post for a ticket no list holds saves it under the ticket's id (the form names its identifier, kept
+  only when it is one of this board's).
+- **His drafts follow the ticket.** His unsent drafts for a ticket are shown wherever the ticket is: in its section when it is
+  waiting in another round, pressed, or a planning ticket, under a sentence naming the round they were written in, each with
+  delete, and one Notify the team (one `QA notes` comment on that ticket) for the drafts of a round. When the ticket is
+  shown nowhere (closed, cancelled, gone), they are listed under "Notes on tickets that are no longer waiting", beside the New
+  Ticket box, with the ticket's identifier and link, delete and Notify the team. A draft is never left with no place.
 - **The notes already sent** are the ticket's `QA notes` comments among its newest 20, oldest first, in round two only
   those after its newest `QA complete`, shown as he wrote them (the quote marks the service added are taken off) and escaped.
 - **In place.** Every action is an ordinary form post. Without script the answer is a redirect back to the view at
@@ -169,7 +181,8 @@ follows, and the two dependencies. Installing and running it are written by W-E1
 - **Nothing a person typed is logged.** A request is logged by host, method, path and status only.
 - **Calls:** a press is two board calls (the fresh read and the update), plus one read of the labels or agents when a
   name is missing; Notify the team is one; New Ticket is one, plus one lookup when a name is not kept. A refresh queued before a board key or address changed, or begun with the earlier one, writes nothing when it ends (the
-  project object it took up is no longer the registry's) and queues a fresh read. Planning tickets add
+  project object it took up is no longer the registry's) and queues a fresh read; the check and the write are made under the
+  project's lock in the registry, which a swap is made under, so no swap comes between them. Planning tickets add
   to the refresh one more ticket list (side by side with the two waiting ones) and one comment read for each planning ticket
   (in the same wave when the kept list knows the Planning project and the Strategist, else right after it). A board with
   no `fdr_question` label has none of these.
@@ -479,7 +492,7 @@ them, and does not list a secrets file's keys. They are:
   then (the last good status, labelled), and what the latest ask came to.
 - **The refresh** (one at a time per project; a page is drawn from what is kept and reads behind
   it) has five steps, in this order: the board, the board's runs (only while a pressed ticket has a section), every status address
-  side by side, the accepted tickets, the git host. The view's read is the first three. The status page's read is all four, and
+  side by side, the accepted tickets, the git host. The view's read is the first three. The status page's read is all five, and
   its last two are never read in the request: a first open reads the board and the status addresses and queues the rest.
   Steps asked for while a read holds the lock are queued and run when it ends. A board that just
   failed is not read again within 10 seconds of an open. An ask that raises is that app's problem

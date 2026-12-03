@@ -10,10 +10,11 @@ from __future__ import annotations
 import logging
 import os
 import threading
+from contextlib import contextmanager, nullcontext
 from concurrent.futures import ThreadPoolExecutor
 import json
 from dataclasses import asdict, replace
-from typing import Callable, Collection, Dict, Mapping, Optional, Set, Tuple
+from typing import Callable, Collection, ContextManager, Dict, Iterator, Mapping, Optional, Set, Tuple
 
 from . import accepted, planning, presses, pressed, waiting
 from .appsite import DEV, PRODUCTION
@@ -232,10 +233,12 @@ def _one_ask(ask: Callable[[], Answer], what: str) -> Answer:
 
 class Refresher:
     def __init__(self, services: Services, clock: Callable[[], float],
-                 current: Optional[Callable[[Project], Project]] = None):
+                 current: Optional[Callable[[Project], Project]] = None,
+                 hold: Optional[Callable[[Project], ContextManager]] = None):
         """`current` gives the project as the registry holds it now: a read that began with an earlier object (a key or
-        an address was changed since) writes nothing and queues a fresh read. None: nothing is ever swapped."""
-        self._services, self._clock, self._current = services, clock, current
+        an address was changed since) writes nothing and queues a fresh read. `hold` gives the lock a swap is made under:
+        the check and the write are made under it, so a swap cannot come between them. None: nothing is ever swapped."""
+        self._services, self._clock, self._current, self._hold = services, clock, current, hold
         self._locks: Dict[str, threading.Lock] = {}
         self._queued: Dict[str, Set[str]] = {}       # steps asked for while a read held the lock
         self._guard = threading.Lock()
@@ -248,6 +251,13 @@ class Refresher:
         """Whether the project was replaced after this read took it up: its results are of the old key and address."""
         return self._current is not None and self._current(project) is not project
 
+    @contextmanager
+    def _held(self, project: Project) -> Iterator[bool]:
+        """Yields whether the project is still the registry's, with the lock a swap is made under held: what is written
+        inside is written for the project as it is, and a swap waits for it."""
+        with (self._hold(project) if self._hold is not None else nullcontext()):
+            yield not self._swapped(project)
+
     def _keep_board(self, project: Project, deadline: Deadline) -> None:
         board = self._services.board_for(project, deadline)
         began = self._clock()
@@ -255,13 +265,14 @@ class Refresher:
         previous = waiting.snapshot_of(kept.body if kept else None)
         registered = project.registration.board
         answer = read_board(board, registered.company, registered.ticket_prefix, previous, self._clock(), registered.planning_project)
-        if self._swapped(project):
-            return
-        if answer.ok:
-            project.store.save_list(self._clock(), answer.value.to_json())
-            self._settle_presses(project, answer.value, began)
-        else:
-            project.store.save_problem(self._clock(), answer.problem)
+        with self._held(project) as current:
+            if not current:
+                return
+            if answer.ok:
+                project.store.save_list(self._clock(), answer.value.to_json())
+                self._settle_presses(project, answer.value, began)
+            else:
+                project.store.save_problem(self._clock(), answer.problem)
 
     def _settle_presses(self, project: Project, snapshot: Snapshot, began: float) -> None:
         """A press the board did not answer, or one a crash left in flight, is settled by this read: the ticket no
@@ -311,10 +322,10 @@ class Refresher:
         if answer.ok and absent:
             with ThreadPoolExecutor(max_workers=min(AT_ONCE, len(absent))) as pool:
                 reads = dict(zip(absent, pool.map(lambda ticket: _one_ask(lambda: board.issue(ticket), "reading a pressed ticket"), absent)))
-        if self._swapped(project):
-            return
         if not answer.ok:
-            store.save_runs_problem(began, answer.problem)
+            with self._held(project) as current:
+                if current:
+                    store.save_runs_problem(began, answer.problem)
             return
         ids = {one.ticket for one in standing}
         found = tuple(pressed.slim(one) for one in answer.value if isinstance(one, Mapping)
@@ -323,7 +334,9 @@ class Refresher:
         for ticket, read in reads.items():
             if read.ok and read.value.get("status") in pressed.CLOSED_STATUSES:
                 closed[ticket] = began
-        store.save_runs(began, pressed.RunsRead(found, tuple(closed.items())).to_json())
+        with self._held(project) as current:
+            if current:
+                store.save_runs(began, pressed.RunsRead(found, tuple(closed.items())).to_json())
 
     def _keep_accepted(self, project: Project, deadline: Deadline) -> None:
         """The accepted tickets, from the kept list's label ids and project names. With no usable list there is
@@ -336,12 +349,13 @@ class Refresher:
         snapshot = self._ask_for_lead_review(project, board, kept, snapshot)
         answer = read_accepted(board, project.registration.board.ticket_prefix, snapshot,
                                {repo.board_project for repo in project.registration.repos})
-        if self._swapped(project):
-            return
-        if answer.ok:
-            project.store.save_accepted(self._clock(), json.dumps([asdict(one) for one in answer.value]))
-        else:
-            project.store.save_accepted_problem(self._clock(), answer.problem)
+        with self._held(project) as current:
+            if not current:
+                return
+            if answer.ok:
+                project.store.save_accepted(self._clock(), json.dumps([asdict(one) for one in answer.value]))
+            else:
+                project.store.save_accepted_problem(self._clock(), answer.problem)
 
     def _ask_for_lead_review(self, project: Project, board: Board, kept, snapshot: Snapshot) -> Snapshot:
         """The label ids were read without lead_review, so the board has none, or made one since. Ask again at most
@@ -367,10 +381,11 @@ class Refresher:
         with ThreadPoolExecutor(max_workers=min(AT_ONCE, len(jobs))) as pool:
             answers = list(pool.map(lambda job: _one_ask(lambda: sites.status(*job),
                                                           "the %s status of %s" % (job[1], job[0])), jobs))
-        if self._swapped(project):
-            return
-        for (app, environment), answer in zip(jobs, answers):
-            project.store.keep_asked(app, environment, self._clock(), answer.value.to_json() if answer.ok else None, answer.problem)
+        with self._held(project) as current:
+            if not current:
+                return
+            for (app, environment), answer in zip(jobs, answers):
+                project.store.keep_asked(app, environment, self._clock(), answer.value.to_json() if answer.ok else None, answer.problem)
 
     def _keep_aheads(self, project: Project, deadline: Deadline) -> None:
         """One git host read per app whose dev and live commits are both known and differ, unless the count kept
@@ -394,11 +409,12 @@ class Refresher:
         with ThreadPoolExecutor(max_workers=min(AT_ONCE, len(todo))) as pool:
             answers = list(pool.map(lambda job: _one_ask(lambda: host.commits_ahead(*job),
                                                           "counting the commits of %s" % job[0]), todo))
-        if self._swapped(project):
-            return
-        for (app, live, dev), answer in zip(todo, answers):
-            project.store.keep_ahead(app, live, dev, self._clock(), answer.value.count if answer.ok else None,
-                                     answer.ok and answer.value.capped, answer.problem)
+        with self._held(project) as current:
+            if not current:
+                return
+            for (app, live, dev), answer in zip(todo, answers):
+                project.store.keep_ahead(app, live, dev, self._clock(), answer.value.count if answer.ok else None,
+                                         answer.ok and answer.value.capped, answer.problem)
 
     def _read_and_keep(self, project: Project, budget_s: float, steps: Tuple[str, ...]) -> None:
         """The steps asked for, in the order board, apps, accepted, git: each kept as it arrives, one failing alone."""

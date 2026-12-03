@@ -54,7 +54,8 @@ class App:
         self.registry = registry
         self.clock = clock
         self.services = services
-        self.refresher = Refresher(services, clock, current=lambda one: registry.current(one.registration.project))
+        self.refresher = Refresher(services, clock, current=lambda one: registry.current(one.registration.project),
+                                    hold=lambda one: registry.lock(one.registration.project))
         self.framework_commit = framework_commit      # QA_FRAMEWORK_COMMIT; None when it is not set
         # Signs the sign-in forms. Random for each start: a form open across a restart is asked for again.
         self.signing_key = signing_key if signing_key is not None else os.urandom(32)

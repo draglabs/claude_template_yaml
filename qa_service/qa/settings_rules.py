@@ -155,8 +155,9 @@ def _finish(base: Base, registration: Dict[str, Any], secrets: Dict[str, Any], r
         raise Refused("Nothing was changed: the values sent are the ones already kept.")
     _validate(base, registration, secrets)
     _presser_rule(base, registration, secrets)
-    return Change(registration if reg_changed else None, secrets if sec_changed else None, tuple(records),
-                  tuple(tries), tuple(ends), shown, done, tuple(forgets), tuple(drafts))
+    return Change(registration=registration if reg_changed else None, secrets=secrets if sec_changed else None,
+                  records=tuple(records), tries=tuple(tries), ends_sessions_of=tuple(ends), shown_once=shown, done=done,
+                  forgets=tuple(forgets), drops_drafts_of=tuple(drafts))
 
 
 def _can_sign_in(registration: Mapping[str, Any], secrets: Mapping[str, Any]) -> set:

@@ -556,6 +556,22 @@ class SettleTimingTest(RefreshCase):
 
 
 class SwappedProjectTest(RefreshCase):
+    def test_the_check_and_the_write_are_made_under_the_lock_a_swap_is_made_under(self):
+        import contextlib
+        events = []
+
+        @contextlib.contextmanager
+        def hold(project):
+            events.append("lock")
+            yield
+            events.append("unlock")
+        self.refresher = Refresher(self.fake.services, self.clock, current=lambda one: one, hold=hold)
+        real = self.project.store.save_list
+        self.project.store.save_list = lambda *a: (events.append("write"), real(*a))[1]
+        self.refresher.read_behind(self.project, ("board",))
+        self.fake.run_behind()
+        self.assertEqual(events, ["lock", "write", "unlock"])
+
     def test_a_read_begun_before_the_project_was_swapped_writes_nothing_and_a_fresh_one_is_queued(self):
         import dataclasses
         swapped = {"project": self.project}
