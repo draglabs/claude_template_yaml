@@ -43,13 +43,20 @@
 | W-D1 | [Harness runs](w-d1.md) | M | — | done | w-d1/harness-runs | W-A2 |
 | W-E1 | [Install files and the README](w-e1.md) | S | — | done | w-e1/install | W-A2 |
 | W-E2 | [CI for `qa_service/`](w-e2.md) | XS | — | pending (on hold: the user, 2026-12-03) | — | W-A2 |
-| W-F1 | [The Release Manager](w-f1.md) | L | ⚠️ | in_progress | w-f1/release-manager | W-B4, W-B5 |
+| W-F1 | [The Release Manager](w-f1.md) | L | ⚠️ | done | w-f1/release-manager | W-B4, W-B5 |
 | W-G1 | [A second project with no code of its own](w-g1.md) | S | — | pending | — | W-B2, W-F1 |
 
 ## Notes
 
 ### W-F1 — 2026-12-03
-Claimed by Orchestrator.
+Claimed by Orchestrator. Reviewer: ship-with-concerns after one retry (a failed read of `main`'s head let a press through unasked; a held tab had no way out). QA: pass, 16 of 16, driving the release pages against a GitLab-shaped fake behind the real git client. **Creating a tag (`POST repository/tags`) has never been made against a real git host by this service: the first release from dev is its first proof.** Rules fixed here, for the Template Developer to adopt or change: "the next version" is exactly the next patch, minor or major after the highest tag of the tab's form; an app with no dev status address is released from its posted status, and a post older than 24 hours asks for confirmation; "must release before" is not built. Concerns carried to W-G1:
+1. A 4xx on the create followed by a failed tag read is recorded "nothing was made", though the tag may exist; record `unconfirmed` so the recheck can settle it.
+2. A tag that appears after a release was given up deploys unfollowed; let a tag read at the approved commit move a given-up row to `tagged`, and say so in the README.
+3. A raise during a press's reads leaves an `approved` row showing "in flight" until the next press or presser open; mark it refused at once.
+4. The settings guard reads the in-flight rows before the change is applied, and `git_project` and `git_api_url` can still change under a release in flight.
+5. A git host's refusal words are redacted of the press's release token and the read tokens only, not of the project's other secrets.
+6. After a failed release on a commit dev still runs, the tab offers a button that is always refused ("already released as…") with no hint to retry the pipeline; the held-tab sentence says "held until the tag shows" and omits the recheck; the confirm button says the version while the sentence says the tag name; the comment keeps the old name when the version is changed.
+7. The one-write test misses an aliased or `getattr` call; README step 4 says the head is read only when the tab names `dev_behind_main` (it is always read); tests-first was not kept on four slices of the first cycle.
 
 ### W-E1 — 2026-12-03
 Claimed by Orchestrator. Reviewer: ship-with-concerns after one retry (the README's first-install order did not work as written). The image was built and run from the README by the Executor and twice by the Reviewer. No QA (tier S). Concerns carried to W-G1:
