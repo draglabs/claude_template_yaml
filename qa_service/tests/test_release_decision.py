@@ -94,8 +94,20 @@ class DecisionTest(unittest.TestCase):
         bare = releases.Release("W", "app", "v{version}", "tag", ())
         self.assertEqual(unsettled_now(bare, None, DEV, HEAD), ())
 
-    def test_a_head_that_is_not_known_is_not_called_behind(self):
+    def test_a_head_that_is_not_known_is_not_called_behind_by_the_page_but_a_press_refuses_without_it(self):
         self.assertEqual(unsettled_now(REL, {"failed": 0, "skipped": 0}, DEV, None), ())
+        got = decide(facts(failed_reads=("the head of main",)))
+        self.assertEqual(got.verdict, REFUSE)
+        self.assertIn("could not be read", got.sentence)
+        self.assertIn("the head of main", got.sentence)
+        self.assertIsNone(got.tag)
+
+    def test_an_old_post_of_dev_is_unsettled_whatever_the_tabs_set_says(self):
+        bare = releases.Release("W", "app", "v{version}", "tag", ())
+        self.assertEqual(unsettled_now(bare, None, DEV, HEAD, posted_age=2 * 86400)[0][0], "dev_status_old")
+        self.assertIn("posted 2 days ago", unsettled_now(bare, None, DEV, HEAD, posted_age=2 * 86400)[0][1])
+        self.assertEqual(unsettled_now(bare, None, DEV, HEAD, posted_age=3600), ())
+        self.assertEqual(unsettled_now(bare, None, DEV, HEAD, posted_age=None), ())
 
 
 if __name__ == "__main__":

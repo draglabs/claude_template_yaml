@@ -12,9 +12,9 @@ from . import statuses
 from .answer import Answer
 from .githost import Pipeline, TagRead
 
-APPROVED, SENDING, TAGGED, DEPLOYING, LIVE, FAILED, UNCONFIRMED, REFUSED, NOT_KNOWN = (
-    "approved", "sending", "tagged", "deploying", "live", "failed", "unconfirmed", "refused", "not_known")
-STATES = (APPROVED, SENDING, TAGGED, DEPLOYING, LIVE, FAILED, UNCONFIRMED, REFUSED, NOT_KNOWN)
+APPROVED, SENDING, TAGGED, DEPLOYING, LIVE, FAILED, UNCONFIRMED, REFUSED, NOT_KNOWN, ASKED = (
+    "approved", "sending", "tagged", "deploying", "live", "failed", "unconfirmed", "refused", "not_known", "asked")
+STATES = (APPROVED, SENDING, TAGGED, DEPLOYING, LIVE, FAILED, UNCONFIRMED, REFUSED, NOT_KNOWN, ASKED)
 # In flight: no other release of the tab may start, and the git host is read for it.
 IN_FLIGHT = (APPROVED, SENDING, TAGGED, DEPLOYING, UNCONFIRMED)
 FOLLOW_MAX_S = 2 * 3600

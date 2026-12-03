@@ -166,7 +166,7 @@ create table if not exists release_approvals (
     comment   text not null,
     unsettled text not null default '[]',    -- the names unsettled when it was pressed
     overridden text not null default '[]',   -- and which of those he pressed through
-    state     text not null check (state in ('approved', 'sending', 'tagged', 'deploying', 'live', 'failed', 'unconfirmed', 'refused', 'not_known')),
+    state     text not null check (state in ('approved', 'sending', 'tagged', 'deploying', 'live', 'failed', 'unconfirmed', 'refused', 'not_known', 'asked')),
     reason    text not null default '',
     pipeline_url text not null default '',
     tagged_at real,
@@ -827,6 +827,20 @@ class Store:
             rows = conn.execute("select %s from release_approvals where state in (%s) order by id" % (RELEASE_COLUMNS, ", ".join("?" * len(RELEASE_IN_FLIGHT))),
                                 RELEASE_IN_FLIGHT).fetchall()
         return [_release(row) for row in rows]
+
+    def set_release_facts(self, approval_id: int, unsettled: Sequence[str], overridden: Sequence[str]) -> None:
+        """What was unsettled when the fresh reads were made, and which of it he confirmed."""
+        with closing(self._connect()) as conn:
+            conn.execute("update release_approvals set unsettled = ?, overridden = ? where id = ?",
+                         (json.dumps(list(unsettled)), json.dumps(list(overridden)), approval_id))
+
+    def find_ask(self, tab: str, username: str, commit: str, version: str, names: Sequence[str], since: float) -> Optional[ReleaseRow]:
+        """The newest `asked` row of this user for this tab, commit and version, made at or after `since`, that listed exactly these names."""
+        with closing(self._connect()) as conn:
+            rows = conn.execute("select %s from release_approvals where tab = ? and username = ? and commit_sha = ? and version = ? "
+                                "and state = 'asked' and approved_at >= ? order by id desc" % RELEASE_COLUMNS,
+                                (tab, username, commit, version, since)).fetchall()
+        return next((row for row in map(_release, rows) if sorted(row.unsettled) == sorted(names)), None)
 
     def keep_release_facts(self, tab: str, now: float, body: str) -> None:
         with closing(self._connect()) as conn:

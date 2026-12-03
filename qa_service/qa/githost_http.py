@@ -10,9 +10,10 @@ from __future__ import annotations
 import json
 import re
 from typing import Any, Mapping, Optional, Sequence, Tuple
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote
 
 from .answer import Answer, Deadline
+from .hostlink import own_link
 from .githost import Ahead, GitHost, Pipeline, Tag, TagRead
 from .registry import Repo
 from .transport import Transport, TransportError, over_cap
@@ -211,19 +212,8 @@ class HttpGitHost(GitHost):
             if not (isinstance(one, dict) and isinstance(one.get("id"), int) and isinstance(one.get("sha"), str)
                     and isinstance(one.get("status"), str)):
                 return Answer(problem="%s: a pipeline in the git host's answer was not whole" % what)
-            found.append(Pipeline(one["id"], one["sha"], one["status"], self._own_link(one.get("web_url"))))
+            found.append(Pipeline(one["id"], one["sha"], one["status"], own_link(one.get("web_url"), self._api)))
         return Answer(value=tuple(found))
-
-    def _own_link(self, url: Any) -> str:
-        """A link the host supplied, kept only when it is https on the origin of the API address: anything else is not shown."""
-        try:
-            mine, theirs = urlsplit(self._api), urlsplit(url) if isinstance(url, str) else None
-            if theirs is not None and theirs.scheme == "https" and (theirs.scheme, theirs.netloc.lower()) == (mine.scheme, mine.netloc.lower()) \
-                    and not any(c.isspace() or ord(c) < 32 for c in url):
-                return url
-        except ValueError:
-            pass
-        return ""
 
     def create_tag(self, repo: str, name: str, commit: str, message: str, token: str) -> Answer[Tag]:
         """The one write. POST <project>/repository/tags with tag_name, ref and message (a message makes the tag annotated),
