@@ -43,10 +43,13 @@
 | W-D1 | [Harness runs](w-d1.md) | M | — | done | w-d1/harness-runs | W-A2 |
 | W-E1 | [Install files and the README](w-e1.md) | S | — | done | w-e1/install | W-A2 |
 | W-E2 | [CI for `qa_service/`](w-e2.md) | XS | — | pending (on hold: the user, 2026-12-03) | — | W-A2 |
-| W-F1 | [The Release Manager](w-f1.md) | L | ⚠️ | pending | — | W-B4, W-B5 |
+| W-F1 | [The Release Manager](w-f1.md) | L | ⚠️ | in_progress | w-f1/release-manager | W-B4, W-B5 |
 | W-G1 | [A second project with no code of its own](w-g1.md) | S | — | pending | — | W-B2, W-F1 |
 
 ## Notes
+
+### W-F1 — 2026-12-03
+Claimed by Orchestrator.
 
 ### W-E1 — 2026-12-03
 Claimed by Orchestrator. Reviewer: ship-with-concerns after one retry (the README's first-install order did not work as written). The image was built and run from the README by the Executor and twice by the Reviewer. No QA (tier S). Concerns carried to W-G1:
