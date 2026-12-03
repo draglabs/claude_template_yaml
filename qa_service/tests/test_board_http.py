@@ -87,5 +87,68 @@ class BoardHttpTest(unittest.TestCase):
         self.assertEqual(self.transport.calls[0][2], 2)
 
 
+class BoardWritesTest(unittest.TestCase):
+    setUp = BoardHttpTest.setUp
+    url = BoardHttpTest.url
+
+    def sent(self):
+        method, url, headers, body, _ = self.transport.writes[-1]
+        return method, url, headers, json.loads(body)
+
+    def test_a_comment_is_a_post_of_its_body_to_the_ticket_s_comments(self):
+        self.transport.write_replies[("POST", self.url("issues/i%201/comments"))] = Reply(201, json.dumps({"id": "c1"}))
+        answer = self.board.add_comment("i 1", "hello")
+        self.assertTrue(answer.ok)
+        method, url, headers, body = self.sent()
+        self.assertEqual((method, url, body), ("POST", self.url("issues/i%201/comments"), {"body": "hello"}))
+        self.assertEqual(headers["Authorization"], "Bearer " + KEY)
+        self.assertEqual(headers["Content-Type"], "application/json")
+
+    def test_an_update_is_one_patch_with_the_comment_and_only_the_fields_given(self):
+        self.transport.write_replies[("PATCH", self.url("issues/i1"))] = ok({"id": "i1"})
+        self.board.update_issue("i1", comment="c", label_ids=["a", "b"], assignee_agent_id="ag", status="in_progress")
+        self.assertEqual(self.sent()[3], {"comment": "c", "labelIds": ["a", "b"], "assigneeAgentId": "ag", "status": "in_progress"})
+        self.board.update_issue("i1", comment="c", label_ids=[], status="in_progress")
+        self.assertEqual(self.sent()[3], {"comment": "c", "labelIds": [], "status": "in_progress"})
+        self.assertEqual(len(self.transport.writes), 2)
+
+    def test_an_update_to_a_status_the_service_does_not_set_is_refused_before_anything_is_sent(self):
+        for status in ("blocked", "done", "in_review"):
+            answer = self.board.update_issue("i1", comment="c", status=status)
+            self.assertFalse(answer.ok)
+        self.assertEqual(self.transport.writes, [])
+
+    def test_a_new_ticket_is_a_post_to_the_company_with_its_project_and_assignee(self):
+        self.transport.write_replies[("POST", self.url("companies/acme/issues"))] = Reply(201, json.dumps({"identifier": "ACM-9"}))
+        answer = self.board.create_issue(title="t", description="d", assignee_agent_id="ag", project_id="p1")
+        self.assertEqual(answer.value["identifier"], "ACM-9")
+        self.assertEqual(self.sent()[3], {"title": "t", "description": "d", "assigneeAgentId": "ag", "projectId": "p1",
+                                          "parentId": None, "status": "todo"})
+
+    def test_one_ticket_is_read_by_its_id(self):
+        self.transport.replies[self.url("issues/i1")] = ok({"id": "i1"})
+        self.assertEqual(self.board.issue("i1").value, {"id": "i1"})
+
+    def test_a_refused_write_says_what_the_board_answered_and_not_the_key(self):
+        path = ("PATCH", self.url("issues/i1"))
+        cases = {"HTTP 422": Reply(422, json.dumps({"error": "blocked needs a reason"})), "blocked needs a reason": Reply(422, json.dumps({"error": "blocked needs a reason"})),
+                 "refused this project's key": Reply(403, "denied " + KEY), "empty": Reply(200, " "), "not JSON": Reply(200, "<html>"),
+                 "within 5 seconds": TransportError(True, "timeout"), "ConnectionRefusedError": TransportError(False, "ConnectionRefusedError")}
+        for expected, canned in cases.items():
+            self.transport.write_replies[path] = canned
+            answer = self.board.update_issue("i1", comment="c", status="in_progress")
+            self.assertFalse(answer.ok, expected)
+            self.assertIn(expected, answer.problem)
+            self.assertNotIn(KEY, answer.problem)
+
+    def test_a_long_board_message_is_cut_and_a_spent_budget_sends_nothing(self):
+        self.transport.write_replies[("POST", self.url("issues/i1/comments"))] = Reply(400, json.dumps({"error": "x" * 5000}))
+        self.assertLess(len(self.board.add_comment("i1", "b").problem), 600)
+        self.clock.forward(11)
+        before = len(self.transport.writes)
+        self.assertFalse(self.board.add_comment("i1", "b").ok)
+        self.assertEqual(len(self.transport.writes), before)
+
+
 if __name__ == "__main__":
     unittest.main()
