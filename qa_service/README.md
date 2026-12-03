@@ -136,7 +136,7 @@ that a change to your own password or your own user ends your session and answer
     and nothing is changed. The page says the same beside each field.
 - **Addresses that are not public names are refused,** by the loader and so by the page: a `board.base_url`,
   `git_api_url`, status address or `harness_webhook` whose host is an IP address (v4 or v6), `localhost`, a name
-  with no dot or a name ending in a number. A status address that is refused says only that it did not answer, or
+  with no dot, a name ending in a number, and any host that is not plain letters, digits, dots and hyphens (a `%` escape, a backslash, an underscore) or any address with port 0. The rule reads the address as written: a public-looking name that resolves to an internal address is not caught, because the service makes no lookup when it validates. A status address that is refused says only that it did not answer, or
   that it answered but not in the status shape: no status code, no timing.
 - **`look` and `releases` are bounded:** plain JSON no deeper than 8 levels and under 16,000 characters, with no `NaN`
   or `Infinity`. The loader checks it too, so a file that holds more is refused at start with a sentence.

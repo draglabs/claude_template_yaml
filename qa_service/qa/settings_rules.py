@@ -182,7 +182,7 @@ def _copy(base: Base) -> Tuple[Dict[str, Any], Dict[str, Any]]:
 def origin_of(url: str) -> str:
     """scheme://host:port of an address already checked to be https, with the default port made plain."""
     parts = urlsplit(url)
-    return "%s://%s:%d" % (parts.scheme, (parts.hostname or "").lower(), parts.port or 443)
+    return "%s://%s:%d" % (parts.scheme, (parts.hostname or "").lower(), parts.port if parts.port is not None else 443)
 
 
 def _again(secret: str, why: str) -> Refused:

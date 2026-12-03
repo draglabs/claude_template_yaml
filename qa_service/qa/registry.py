@@ -151,6 +151,15 @@ def _string_list(value: Any, where: str) -> List[str]:
     return [_string(item, "%s entry" % where) for item in value]
 
 
+_PLAIN_HOST = re.compile(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*")
+
+
+def _is_plain_name(host: str) -> bool:
+    """Letters, digits, dots and hyphens in labels of 1 to 63 characters, the whole at most 253, one trailing dot allowed."""
+    host = host[:-1] if host.endswith(".") else host
+    return len(host) <= 253 and _PLAIN_HOST.fullmatch(host) is not None
+
+
 def _is_internal(host: str) -> bool:
     """An IP literal, localhost, or a name with no dot: somewhere a key must not be sent on a typed address."""
     host = host.rstrip(".").lower()
@@ -175,8 +184,11 @@ def https_url(value: Any, where: str) -> str:
     if (parts is None or parts.scheme != "https" or not parts.hostname or parts.username is not None
             or parts.password is not None or not text.isascii() or any(c.isspace() or ord(c) < 32 for c in text)):
         raise ConfigError("%s must be an https address with a host and no user name or password" % where)
-    if _is_internal(parts.hostname):
-        raise ConfigError("%s must name a host with a dot in its name, not an IP address, localhost or a single-word name" % where)
+    if "%" in parts.netloc or not _is_plain_name(parts.hostname) or _is_internal(parts.hostname):
+        raise ConfigError("%s must name a host with a dot in its name, made of letters, digits, dots and hyphens only: "
+                          "not an IP address, localhost or a single-word name" % where)
+    if parts.port == 0:
+        raise ConfigError("%s must not use port 0" % where)
     return text
 
 

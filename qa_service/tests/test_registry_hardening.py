@@ -33,10 +33,14 @@ class InternalAddressTest(helpers.Workspace):
     def test_a_host_that_hides_an_ip_address_behind_an_escape_or_odd_characters_is_refused(self):
         for host in ("127.0.0%2e1", "169.254.169%2e254", "10.0.0%2e5", "127.0.0%2E1", "127.0.0%252e1", "127.0.0.1%2e", "a\\.example.test",
                      "under_score.example.test", "-bad.example.test", "bad-.example.test", "a..example.test", "x" * 64 + ".example.test",
-                     "caf\u00e9.example.test", ("a" * 60 + ".") * 5 + "test"):
+                     ("a" * 60 + ".") * 5 + "test"):
             with self.assertRaises(ConfigError, msg=host) as caught:
                 parse(git_api_url="https://%s/x" % host)
             self.assertIn("not an IP address, localhost or a single-word name", str(caught.exception), host)
+
+    def test_a_non_ascii_host_is_refused(self):
+        with self.assertRaises(ConfigError):
+            parse(git_api_url="https://caf\u00e9.example.test/x")
 
     def test_port_zero_is_refused(self):
         with self.assertRaises(ConfigError):
