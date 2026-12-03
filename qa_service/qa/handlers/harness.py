@@ -10,7 +10,8 @@ from datetime import datetime, timezone
 from typing import Any, Dict, Mapping, Optional
 from urllib.parse import urlencode
 
-from .. import harness, pages, view
+from .. import harness, pages, tabs, view
+from . import section
 from ..webhook import Ask
 from ..web import Request, Response
 
@@ -117,12 +118,17 @@ def _asked_run(query: str):
     return (int(text) if text.isascii() and text.isdigit() and len(text) < 18 else None,)
 
 
+def tab_ids(request: Request):
+    """The tabs the view has, which is all a posted tab may select among."""
+    return view.tab_ids(view.all_acts(section.snapshot(request), section.viewer_for(request), request.project.registration))
+
+
 def _answer(request: Request, app: str, back: str, sentence: str) -> Response:
     """The sentence, shown in the place of the button on the page the press was made from."""
     request.store.put_result(request.session_token, RESULT_KEY + app, sentence, request.now)
     if back == "harness":
         return Response.redirect("/harness/" + request.frame_suffix)
-    return Response.redirect("/%s#harness-%s" % (request.frame_suffix, app))
+    return Response.redirect(tabs.address(tabs.chosen(request.form.get("tab", ""), tab_ids(request), ""), bool(request.frame_suffix), "harness-" + app))
 
 
 def again(request: Request) -> Response:

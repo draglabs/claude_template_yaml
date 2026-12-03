@@ -47,6 +47,13 @@ body { max-width: none; margin: 0; padding: 0; }
 .qa-keep { display: block; font-size: .9rem; margin-top: .4rem; }
 .qa-ticket-new { border-left-color: #6b4ea1; }
 .qa-ticket-planning { border-left-color: #8a6100; }
+.qa-tabs ul { list-style: none; margin: 1rem 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: .25rem .5rem; border-bottom: 2px solid rgba(128,128,128,.35); }
+.qa-tabs a { display: inline-block; padding: .45rem .8rem; min-height: 1.6rem; border: 1px solid transparent; border-radius: .4rem .4rem 0 0; font: 600 .95rem/1.4 system-ui, sans-serif; text-decoration: none; color: inherit; }
+.qa-tabs a:focus-visible { outline: 3px solid #a33f00; outline-offset: 2px; }
+.qa-tabs a[aria-current="page"] { border-color: rgba(128,128,128,.55); border-bottom-color: transparent; box-shadow: inset 0 -3px 0 #1d4e89; }
+.qa-count { display: inline-block; min-width: 1.4em; padding: 0 .35em; border-radius: 1em; background: #4a4a4a; color: #fff; font-size: .8rem; text-align: center; }
+.qa-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.qa-panel[hidden] { display: none; }
 .qa-footer { margin-top: 3rem; font-size: .8rem; opacity: .7; }
 @media (max-width: 34rem) { .qa dl { grid-template-columns: minmax(0, 1fr); } .qa dd { margin-bottom: .4rem; } }
 </style>
@@ -85,45 +92,88 @@ body { max-width: none; margin: 0; padding: 0; }
       {% if waiting.problem %}The board could not be read {{ waiting.problem_ago }} ago, so this is the last list it gave: {{ waiting.problem }}{% endif %}</p>
     {% if waiting.unreadable %}<p class="qa-problem">{{ waiting.unreadable }}</p>{% endif %}
     {% if not waiting.tickets and not waiting.unreadable %}<p class="qa-empty">{{ waiting.empty }}</p>{% endif %}
-    {% for entry in waiting.tickets %}{% set t = entry.ticket %}
-    <article class="qa-ticket qa-ticket-{{ t.round }}">
-      <h3>
-        <a href="{{ entry.url }}" target="_blank" rel="noopener noreferrer">{{ t.identifier }}</a>
-        <span class="qa-tag qa-project">{{ t.project_words }}</span>
-        {{ t.title }}
-      </h3>
-      {% if entry.pressed_only %}
-      <p class="qa-sub">{{ t.round_words }}, pressed. Its next check is not ready yet.</p>
-      {% if t.summary %}<p class="qa-summary">{{ t.summary }}</p>{% endif %}
-      {% else %}
-      <p class="qa-sub">{{ t.round_words }}.{% if entry.waited %} Waiting {{ entry.waited }}.{% endif %}</p>
-      {% if t.both_labels %}<p class="qa-problem">This ticket carries both <code>fdr_qa_1</code> and <code>fdr_qa_2</code>, which it should not. It is shown as the final accept, the later of the two.</p>{% endif %}
-      {% if t.summary %}<p class="qa-summary">{{ t.summary }}</p>{% endif %}
-      <details class="qa-more">
-        <summary>What to try on {{ t.identifier }}</summary>
-        {% if t.comments_problem %}
-          <p class="qa-problem">{{ t.comments_problem }}</p>
-        {% elif t.what_to_try %}
-          <div class="qa-try">{{ t.what_to_try|comment_links(waiting.board_base) }}</div>
-        {% elif t.older_unread %}
-          <p class="qa-empty">There is no <code>## What to try</code> comment among this ticket's newest comments. There may be an older one: open the ticket.</p>
+  {% endif %}
+
+  <nav class="qa-tabs" aria-label="Board projects" data-qa-default="{{ page.default_tab }}"><ul>
+    {% for tab in page.tabs %}<li><a href="{{ tab.href }}" data-qa-tab="{{ tab.id }}"{% if tab.current %} aria-current="page"{% endif %}>{{ tab.label }} <span class="qa-count">{{ tab.count }}<span class="qa-sr"> waiting</span></span></a></li>
+    {% endfor %}
+  </ul></nav>
+  {% set planning = page.planning %}
+  {% for tab in page.tabs %}
+  <div class="qa-panel" id="qa-tab-{{ tab.index }}" data-qa-panel="{{ tab.id }}"{% if not tab.current %} hidden{% endif %}>
+  {% if waiting.state == "list" %}
+      {% for entry in waiting.tickets if entry.tab == tab.id %}{% set t = entry.ticket %}
+      <article class="qa-ticket qa-ticket-{{ t.round }}">
+        <h3>
+          <a href="{{ entry.url }}" target="_blank" rel="noopener noreferrer">{{ t.identifier }}</a>
+          <span class="qa-tag qa-project">{{ t.project_words }}</span>
+          {{ t.title }}
+        </h3>
+        {% if entry.pressed_only %}
+        <p class="qa-sub">{{ t.round_words }}, pressed. Its next check is not ready yet.</p>
+        {% if t.summary %}<p class="qa-summary">{{ t.summary }}</p>{% endif %}
         {% else %}
-          <p class="qa-empty">Nobody has written a <code>## What to try</code> comment on this ticket yet. Open the ticket.</p>
-        {% endif %}
-        {% if t.is_second %}
+        <p class="qa-sub">{{ t.round_words }}.{% if entry.waited %} Waiting {{ entry.waited }}.{% endif %}</p>
+        {% if t.both_labels %}<p class="qa-problem">This ticket carries both <code>fdr_qa_1</code> and <code>fdr_qa_2</code>, which it should not. It is shown as the final accept, the later of the two.</p>{% endif %}
+        {% if t.summary %}<p class="qa-summary">{{ t.summary }}</p>{% endif %}
         <details class="qa-more">
-          <summary>The review of {{ t.identifier }}</summary>
-          {% if t.review %}<div class="qa-try">{{ t.review|comment_links(waiting.board_base) }}</div>
-          {% else %}<p class="qa-empty">No <code>## Review</code> comment was found on this ticket.</p>{% endif %}
+          <summary>What to try on {{ t.identifier }}</summary>
+          {% if t.comments_problem %}
+            <p class="qa-problem">{{ t.comments_problem }}</p>
+          {% elif t.what_to_try %}
+            <div class="qa-try">{{ t.what_to_try|comment_links(waiting.board_base) }}</div>
+          {% elif t.older_unread %}
+            <p class="qa-empty">There is no <code>## What to try</code> comment among this ticket's newest comments. There may be an older one: open the ticket.</p>
+          {% else %}
+            <p class="qa-empty">Nobody has written a <code>## What to try</code> comment on this ticket yet. Open the ticket.</p>
+          {% endif %}
+          {% if t.is_second %}
+          <details class="qa-more">
+            <summary>The review of {{ t.identifier }}</summary>
+            {% if t.review %}<div class="qa-try">{{ t.review|comment_links(waiting.board_base) }}</div>
+            {% else %}<p class="qa-empty">No <code>## Review</code> comment was found on this ticket.</p>{% endif %}
+          </details>
+          {% endif %}
         </details>
         {% endif %}
-      </details>
-      {% endif %}
-      {% with pulls = entry.pulls %}{% include "_pulls.html" %}{% endwith %}
-      {% with acts = entry.acts %}{% include "_acts.html" %}{% endwith %}
-    </article>
-    {% endfor %}
+        {% with pulls = entry.pulls %}{% include "_pulls.html" %}{% endwith %}
+        {% with acts = entry.acts %}{% include "_acts.html" %}{% endwith %}
+      </article>
+      {% endfor %}
+
   {% endif %}
+  {% if tab.id == "planning" %}
+  <h2>New ticket, and planning tickets</h2>
+    {% if planning.state == "down" %}
+      <p class="qa-problem">{{ waiting.sentence }}</p>
+    {% else %}
+      <p class="qa-sub">A note here that belongs to no waiting ticket opens one new ticket in the Planning project.</p>
+      <article class="qa-ticket qa-ticket-new">
+        <h3>New Ticket</h3>
+        {% with acts = planning.new %}{% include "_acts.html" %}{% endwith %}
+      </article>
+      {% with acts = planning.orphans %}{% include "_acts.html" %}{% endwith %}
+      {% if planning.problem %}<p class="qa-problem">{{ planning.problem }}</p>{% endif %}
+      {% if not planning.tickets and not planning.problem %}<p class="qa-empty">{{ planning.empty }}</p>{% endif %}
+      {% for entry in planning.tickets %}{% set t = entry.ticket %}
+      <article class="qa-ticket qa-ticket-planning">
+        <h3><a href="{{ entry.url }}" target="_blank" rel="noopener noreferrer">{{ t.identifier }}</a> {{ t.title }}</h3>
+        {% if entry.pressed_only %}
+        <p class="qa-sub">Pressed. Its next check is not ready yet.</p>
+        {% else %}
+        <p class="qa-sub">{{ t.stage_words }}.{% if entry.waited %} Waiting {{ entry.waited }}.{% endif %}</p>
+        {% if t.comments_problem %}<p class="qa-problem">{{ t.comments_problem }}</p>
+        {% elif t.strategist_last %}<div class="qa-try">{{ t.strategist_last|comment_links(planning.board_base) }}</div>
+        {% else %}<p class="qa-empty">The Strategist has not written on this ticket yet. Open the ticket.</p>{% endif %}
+        {% endif %}
+        {% with pulls = entry.pulls %}{% include "_pulls.html" %}{% endwith %}
+        {% with acts = entry.acts %}{% include "_acts.html" %}{% endwith %}
+      </article>
+      {% endfor %}
+    {% endif %}
+  {% endif %}
+  </div>
+  {% endfor %}
 
   <h2>What was tested</h2>
   {% for app in page.apps %}
@@ -142,7 +192,7 @@ body { max-width: none; margin: 0; padding: 0; }
     {% else %}
       <p class="qa-empty"><span class="qa-tag">no result</span> {{ t.sentence }}</p>
     {% endif %}
-    {% with rerun=page.rerun, rerun_app=app.name, back="view", said=page.harness_said.get(app.name, "") %}{% include "_rerun.html" %}{% endwith %}
+    {% with rerun=page.rerun, rerun_app=app.name, back="view", tab=page.tab, said=page.harness_said.get(app.name, "") %}{% include "_rerun.html" %}{% endwith %}
   {% endfor %}
   <p class="qa-sub"><a href="/harness/{{ qa.suffix }}">Every harness run</a></p>
 
@@ -163,36 +213,6 @@ body { max-width: none; margin: 0; padding: 0; }
   {% if page.release_url %}
   <h2>Release</h2>
   <p class="qa-sub"><a href="{{ page.release_url }}" target="_top">Open the Release Manager</a>: what is live, what a press would ship, and the release itself.</p>
-  {% endif %}
-
-  {% set planning = page.planning %}
-  <h2>New ticket, and planning tickets</h2>
-  {% if planning.state == "down" %}
-    <p class="qa-problem">{{ waiting.sentence }}</p>
-  {% else %}
-    <p class="qa-sub">A note here that belongs to no waiting ticket opens one new ticket in the Planning project.</p>
-    <article class="qa-ticket qa-ticket-new">
-      <h3>New Ticket</h3>
-      {% with acts = planning.new %}{% include "_acts.html" %}{% endwith %}
-    </article>
-    {% with acts = planning.orphans %}{% include "_acts.html" %}{% endwith %}
-    {% if planning.problem %}<p class="qa-problem">{{ planning.problem }}</p>{% endif %}
-    {% if not planning.tickets and not planning.problem %}<p class="qa-empty">{{ planning.empty }}</p>{% endif %}
-    {% for entry in planning.tickets %}{% set t = entry.ticket %}
-    <article class="qa-ticket qa-ticket-planning">
-      <h3><a href="{{ entry.url }}" target="_blank" rel="noopener noreferrer">{{ t.identifier }}</a> {{ t.title }}</h3>
-      {% if entry.pressed_only %}
-      <p class="qa-sub">Pressed. Its next check is not ready yet.</p>
-      {% else %}
-      <p class="qa-sub">{{ t.stage_words }}.{% if entry.waited %} Waiting {{ entry.waited }}.{% endif %}</p>
-      {% if t.comments_problem %}<p class="qa-problem">{{ t.comments_problem }}</p>
-      {% elif t.strategist_last %}<div class="qa-try">{{ t.strategist_last|comment_links(planning.board_base) }}</div>
-      {% else %}<p class="qa-empty">The Strategist has not written on this ticket yet. Open the ticket.</p>{% endif %}
-      {% endif %}
-      {% with pulls = entry.pulls %}{% include "_pulls.html" %}{% endwith %}
-      {% with acts = entry.acts %}{% include "_acts.html" %}{% endwith %}
-    </article>
-    {% endfor %}
   {% endif %}
 
   {% if page.footer %}<p class="qa-footer">{{ page.footer }}</p>{% endif %}

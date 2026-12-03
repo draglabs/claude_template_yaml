@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
-from . import comments, presses as press_rules, pressed as pressed_rules, pulls as pull_rules, statuses
+from . import comments, presses as press_rules, pressed as pressed_rules, pulls as pull_rules, statuses, tabs as tab_rules
 from .appsite import DEV
 from .board import api_base, issue_url
 from .planning import PlanningTicket
@@ -74,6 +74,11 @@ def _app(name: str, seen: statuses.Seen, today) -> Dict[str, Any]:
             "flags": [{"name": f.name, "ticket": f.ticket, "age": flag_age((today - f.added).days)} for f in flags]}
 
 
+def press_tab(one: "PressRow", snapshot: Snapshot) -> str:
+    """The tab a pressed ticket that has left the lists keeps its section in."""
+    return tab_rules.tab_of_press(one.project_id, one.project, one.round == PLANNING_ROUND, snapshot.projects, snapshot.planning_project_id)
+
+
 def _waiting(registration: "Registration", kept: Optional["KeptList"], snapshot: Optional[Snapshot], now: float,
              left: Sequence["PressRow"] = ()) -> Dict[str, Any]:
     board = registration.board
@@ -88,14 +93,16 @@ def _waiting(registration: "Registration", kept: Optional["KeptList"], snapshot:
         tickets.append({
             "ticket": ticket, "url": issue_url(board.base_url, board.ticket_prefix, ticket.identifier),
             "waited": how_long(now - ticket.waiting_since) if ticket.waiting_since is not None else "", "since": ticket.waiting_since,
-            "pressed_only": False})
+            "pressed_only": False,
+            "tab": tab_rules.tab_of(ticket.project_id, ticket.project or snapshot.projects.get(ticket.project_id, ""),
+                                    snapshot.planning_project_id)})
     for one in left:       # pressed, and gone from the labelled lists: still here, in its place, until its next check is ready
         if one.round != PLANNING_ROUND:
             tickets.append({
                 "ticket": Ticket(id=one.ticket, identifier=one.identifier, title=one.title or one.identifier, round=one.round,
-                                 project=one.project, summary=one.summary),
+                                 project_id=one.project_id, project=one.project, summary=one.summary),
                 "url": issue_url(board.base_url, board.ticket_prefix, one.identifier), "waited": "", "since": one.since or None,
-                "pressed_only": True})
+                "pressed_only": True, "tab": press_tab(one, snapshot)})
     tickets.sort(key=lambda entry: (not entry["since"], entry["since"] or 0.0, entry["ticket"].identifier))
     unreadable = ""
     if snapshot.unreadable:
@@ -183,13 +190,13 @@ def orphans(snapshot: Snapshot, viewer: Viewer, registration: "Registration", sh
                "url": issue_url(board.base_url, board.ticket_prefix, mine[0].identifier)
                if mine[0].identifier and all(one.verified for one in mine) else "",
                "rounds": _round_groups(mine)} for ticket_id, mine in by_ticket.items()]
-    return {"key": ORPHANS_KEY, "kind": ORPHANS_KEY, "said": viewer.said.get(ORPHANS_KEY, ""), "place": None, "groups": groups,
+    return {"key": ORPHANS_KEY, "kind": ORPHANS_KEY, "tab": tab_rules.PLANNING_TAB, "said": viewer.said.get(ORPHANS_KEY, ""), "place": None, "groups": groups,
             "may_press": viewer.may_press}
 
 
 def acts(key: str, kind: str, ticket_id: str, identifier: str, round_: str, since: float, viewer: Viewer, url: str = "",
          sent: Sequence[Mapping[str, Any]] = (), button: Optional[Mapping[str, str]] = None,
-         said: str = "", agents: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
+         said: str = "", agents: Optional[Mapping[str, str]] = None, tab: str = "") -> Dict[str, Any]:
     """One section's block of notes and buttons. It is drawn the same whether it is part of the page or the answer to a press."""
     mine = [one for one in viewer.drafts if (one.ticket, one.round) == (ticket_id, round_)] if viewer.may_press else []
     # His drafts for this ticket from another round follow the ticket: shown here, under the round they were written in.
@@ -203,7 +210,7 @@ def acts(key: str, kind: str, ticket_id: str, identifier: str, round_: str, sinc
     shown += [{"text": one.text, "when": when_words(one.at)} for one in viewer.posted
               if (one.ticket, one.round) == (ticket_id, round_) and one.text not in known]
     return {
-        "key": key, "kind": kind, "ticket_id": ticket_id, "identifier": identifier, "round": round_, "url": url, "stay": stay,
+        "key": key, "kind": kind, "tab": tab, "ticket_id": ticket_id, "identifier": identifier, "round": round_, "url": url, "stay": stay,
         "may_press": viewer.may_press, "said": said or viewer.said.get(key, ""), "sent": shown,
         "drafts": [{"id": one.id, "body": one.body} for one in mine if not one.held],
         "held": [{"id": one.id, "body": one.body} for one in mine if one.held],
@@ -231,7 +238,7 @@ def standing_presses(snapshot: Optional[Snapshot], viewer: Viewer) -> List["Pres
 
 def all_acts(snapshot: Optional[Snapshot], viewer: Viewer, registration: "Registration") -> Dict[str, Dict[str, Any]]:
     """Every section's block, by key, for a list that was read; {} when none was. The top of the page is always there."""
-    found: Dict[str, Dict[str, Any]] = {TOP_KEY: {"key": TOP_KEY, "kind": TOP_KEY, "said": viewer.said.get(TOP_KEY, ""), "place": None, "carried": []}}
+    found: Dict[str, Dict[str, Any]] = {TOP_KEY: {"key": TOP_KEY, "kind": TOP_KEY, "tab": "", "said": viewer.said.get(TOP_KEY, ""), "place": None, "carried": []}}
     if snapshot is None or snapshot.refusal:
         return found
     board = registration.board
@@ -240,17 +247,19 @@ def all_acts(snapshot: Optional[Snapshot], viewer: Viewer, registration: "Regist
         button = ({"kind": "accept", "label": "Accept"} if ticket.is_second else {"kind": "complete", "label": "QA complete"})
         found[key_of(ticket.identifier)] = acts(
             key_of(ticket.identifier), "waiting", ticket.id, ticket.identifier, ticket.round, ticket.waiting_since or 0.0, viewer,
-            issue_url(board.base_url, board.ticket_prefix, ticket.identifier), ticket.sent_notes, button, agents=agents)
+            issue_url(board.base_url, board.ticket_prefix, ticket.identifier), ticket.sent_notes, button, agents=agents,
+            tab=tab_rules.tab_of(ticket.project_id, ticket.project or snapshot.projects.get(ticket.project_id, ""), snapshot.planning_project_id))
     for one in snapshot.planning:
         button = {"kind": "cut", "label": "Cut the ticket"} if one.written else {"kind": "write", "label": "Write the ticket"}
         found[key_of(one.identifier)] = acts(
             key_of(one.identifier), "planning", one.id, one.identifier, PLANNING_ROUND, one.since, viewer,
-            issue_url(board.base_url, board.ticket_prefix, one.identifier), (), button, agents=agents)
+            issue_url(board.base_url, board.ticket_prefix, one.identifier), (), button, agents=agents, tab=tab_rules.PLANNING_TAB)
     for one in standing_presses(snapshot, viewer):
         found[key_of(one.identifier)] = acts(
             key_of(one.identifier), "planning" if one.round == PLANNING_ROUND else "waiting", one.ticket, one.identifier, one.round,
-            one.since, viewer, issue_url(board.base_url, board.ticket_prefix, one.identifier), (), None, agents=agents)
-    found[NEW_KEY] = acts(NEW_KEY, "new", "", "", NEW_ROUND, 0.0, viewer)
+            one.since, viewer, issue_url(board.base_url, board.ticket_prefix, one.identifier), (), None, agents=agents,
+            tab=press_tab(one, snapshot))
+    found[NEW_KEY] = acts(NEW_KEY, "new", "", "", NEW_ROUND, 0.0, viewer, tab=tab_rules.PLANNING_TAB)
     shown = {t.id for t in snapshot.tickets} | {p.id for p in snapshot.planning} | {p.ticket for p in standing_presses(snapshot, viewer)}
     found[ORPHANS_KEY] = orphans(snapshot, viewer, registration, shown)
     return found
@@ -263,23 +272,66 @@ def _planning(registration: "Registration", snapshot: Optional[Snapshot], sectio
         return {"state": "down"}
     board = registration.board
     tickets = [{"ticket": one, "url": issue_url(board.base_url, board.ticket_prefix, one.identifier),
-                "acts": sections[key_of(one.identifier)], "waited": how_long(now - one.since) if one.since else "", "pressed_only": False}
+                "acts": sections[key_of(one.identifier)], "waited": how_long(now - one.since) if one.since else "", "pressed_only": False,
+                "tab": tab_rules.PLANNING_TAB}
                for one in snapshot.planning]
     for one in left:
         if one.round == PLANNING_ROUND:
             tickets.append({"ticket": PlanningTicket(id=one.ticket, identifier=one.identifier, title=one.title or one.identifier,
                                                      since=one.since),
                             "url": issue_url(board.base_url, board.ticket_prefix, one.identifier), "waited": "",
-                            "acts": sections[key_of(one.identifier)], "pressed_only": True})
+                            "acts": sections[key_of(one.identifier)], "pressed_only": True, "tab": tab_rules.PLANNING_TAB})
     tickets.sort(key=lambda entry: (not entry["ticket"].since, entry["ticket"].since, entry["ticket"].identifier))
     return {"state": "list", "tickets": tickets, "new": sections[NEW_KEY], "orphans": sections[ORPHANS_KEY], "problem": snapshot.planning_problem,
             "empty": NOTHING_PLANNING, "board_base": api_base(board.base_url)}
 
 
+def tab_ids(sections: Mapping[str, Dict[str, Any]]) -> List[str]:
+    """The tab ids this page has, from its sections: what a posted tab may select among. Planning is always one."""
+    return sorted({one["tab"] for one in sections.values() if one.get("tab")} | {tab_rules.PLANNING_TAB})
+
+
+def _longest_waiting(entries: Sequence[Dict[str, Any]]) -> str:
+    """The tab of the ticket that has waited longest; a ticket whose time is not known comes after those that are known.
+    A pressed one that has left the lists is not waiting, so it never decides. "" when nothing waits."""
+    waiting = [(not since, since or 0.0, entry["ticket"].identifier, entry["tab"])
+               for entry in entries for since in [entry["since"] if "since" in entry else entry["ticket"].since]
+               if not entry["pressed_only"]]
+    return min(waiting)[3] if waiting else ""
+
+
+def _tabs(registration: "Registration", snapshot: Optional[Snapshot], waiting: Dict[str, Any], planning: Dict[str, Any],
+          asked: str, framed: bool) -> Dict[str, Any]:
+    """The row of tabs: each project that has a ticket on the page, and Planning last. A tab counts the tickets waiting in it
+    (a pressed ticket that has left the lists keeps its section and its tab, and is not counted)."""
+    entries = list(waiting.get("tickets", [])) + list(planning.get("tickets", []))
+    names = dict(snapshot.projects) if snapshot is not None else {}
+    found: Dict[str, Dict[str, Any]] = {tab_rules.PLANNING_TAB: {"id": tab_rules.PLANNING_TAB, "count": 0,
+                                         "label": registration.board.planning_project or tab_rules.PLANNING_WORDS}}
+    for entry in entries:
+        ident = entry["tab"]
+        if ident == tab_rules.UNKNOWN_TAB:
+            label = tab_rules.UNKNOWN_WORDS
+        elif ident == tab_rules.PLANNING_TAB:
+            label = found[ident]["label"]
+        else:
+            label = names.get(ident[len(tab_rules.PROJECT_PREFIX):], "") or entry["ticket"].project
+        tab = found.setdefault(ident, {"id": ident, "count": 0, "label": label})
+        tab["count"] += 0 if entry["pressed_only"] else 1
+    ordered = tab_rules.order(found.values())
+    ids = [tab["id"] for tab in ordered]
+    default = _longest_waiting(entries) or tab_rules.PLANNING_TAB
+    current = tab_rules.chosen(asked, ids, default)
+    for index, tab in enumerate(ordered):
+        tab.update(href=tab_rules.address(tab["id"], framed), current=tab["id"] == current, index=index)
+    return {"tabs": ordered, "tab": current, "default_tab": default}
+
+
 def build(registration: "Registration", kept: Optional["KeptList"], rows: Mapping[Tuple[str, str, str], "StatusRow"],
           now: float, framework_commit: Optional[str], viewer: Optional[Viewer] = None,
           tested: Optional[Mapping[str, Dict[str, Any]]] = None, rerun: Optional[Dict[str, str]] = None,
-          harness_said: Optional[Mapping[str, str]] = None, held: Optional[pull_rules.Held] = None) -> Dict[str, Any]:
+          harness_said: Optional[Mapping[str, str]] = None, held: Optional[pull_rules.Held] = None,
+          tab: str = "", framed: bool = False) -> Dict[str, Any]:
     """The page. Each app's header and flags come from the status the service keeps (statuses.py), the same
     one the status page reads. `tested` is each app's harness words by name (harness.tested), `rerun` whether
     "Run it again" is drawn, `harness_said` the sentence a press of it came back with, by app."""
@@ -306,4 +358,5 @@ def build(registration: "Registration", kept: Optional["KeptList"], rows: Mappin
     return {"apps": apps, "waiting": waiting, "footer": footer, "planning": planning, "top": sections[TOP_KEY],
             "site_url": registration.dev_origins[0] if registration.dev_origins else "",
             "release_url": "https://%s/release" % registration.qa_host if registration.releases else "",
-            "no_result": NO_RESULT, "rerun": rerun or {"state": "absent"}, "harness_said": harness_said or {}}
+            "no_result": NO_RESULT, "rerun": rerun or {"state": "absent"}, "harness_said": harness_said or {},
+            **_tabs(registration, snapshot, waiting, planning, tab, framed)}

@@ -132,7 +132,8 @@ def _press_locked(request: Request, kind: presses.Kind, where: str, ticket) -> s
         recorded = store.record_press(ticket=ticket.id, round=kind.round, since=plan.since, kind=kind.name, username=user,
                                       now=request.now, commit=" ".join(sha for _, sha in commits if sha),
                                       draft_ids=[one.id for one in drafts], identifier=ticket.identifier, title=ticket.title,
-                                      project=getattr(ticket, "project_words", ""), summary=getattr(ticket, "summary", ""))
+                                      project=getattr(ticket, "project_words", ""), summary=getattr(ticket, "summary", ""),
+                                      project_id=getattr(ticket, "project_id", ""))
         if recorded is None:
             settled = True
             store.release_claim(token)
