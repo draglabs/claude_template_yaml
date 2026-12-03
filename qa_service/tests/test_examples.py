@@ -66,7 +66,8 @@ class ExampleFilesTest(unittest.TestCase):
 
     # The fixed words the format needs: a project's name, a ticket prefix, the Planning project's name, a repo's name and its
     # board project, and a link's label. None is a credential or an address.
-    FIXED_WORDS = {"example", "EXA", "Planning", "website", "Website", "Test harness"}
+    FIXED_WORDS = {"example", "EXA", "Planning", "website", "Website", "Test harness", "v{version}", "tag",
+                   "harness_not_passed", "no_harness_result", "dev_behind_main"}
 
     def test_every_value_is_plainly_a_placeholder(self):
         def values(item):
