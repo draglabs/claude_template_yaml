@@ -19,6 +19,7 @@ from urllib.parse import urlsplit
 
 from . import signin
 from .errors import ConfigError
+from .webhook import HARNESS_WEBHOOK_SECRET
 from .registry import (JSON_MAX_DEPTH, REGISTRATION_WHERE, SECRETS_WHERE, https_url, parse_registration,
                        parse_secrets)
 
@@ -370,8 +371,10 @@ def set_git_api_url(base: Base, form: Mapping[str, str]) -> Change:
 
 
 def set_harness_webhook(base: Base, form: Mapping[str, str]) -> Change:
+    """The address "Run it again" calls. The secret that signs the call goes where the address goes: an address on a new
+    origin needs the harness webhook secret typed again in the same form, and what is typed is the one kept."""
     reg, sec = _copy(base)
-    address = _field(form, "harness_webhook")
+    old, address = reg.get("harness_webhook"), _field(form, "harness_webhook")
     if address:
         try:
             reg["harness_webhook"] = https_url(address, REGISTRATION_WHERE + " harness_webhook")
@@ -379,7 +382,15 @@ def set_harness_webhook(base: Base, form: Mapping[str, str]) -> Change:
             raise Refused("%s. Nothing was changed." % str(error).rstrip(".")) from None
     else:
         reg.pop("harness_webhook", None)
-    return _finish(base, reg, sec, [("harness webhook address", None)], done="The harness webhook address is saved.")
+    records = [("harness webhook address", None)] if reg.get("harness_webhook") != old else []
+    entered = _field(form, "webhook_secret")
+    if entered:
+        sec["webhook_secrets"][HARNESS_WEBHOOK_SECRET] = check_secret_text(entered, "harness webhook secret")
+        name = mark_name(kind_of("webhook_secret"), HARNESS_WEBHOOK_SECRET)
+        records.append((name, name))
+    elif address and HARNESS_WEBHOOK_SECRET in sec["webhook_secrets"] and (old is None or origin_of(address) != origin_of(old)):
+        raise _again("The harness webhook secret", "the address now points to a different host")
+    return _finish(base, reg, sec, records, force=bool(entered), done="The harness webhook address is saved.")
 
 
 def set_links(base: Base, form: Mapping[str, str]) -> Change:

@@ -62,6 +62,7 @@ code { word-break: break-all; }
 </table>
 <form method="post" action="/settings/secret" class="stack">{{ token(csrf) }}
 <input type="hidden" name="kind" value="webhook_secret">
+<p class="note">The secret named <code>harness</code> signs "Run it again". Its address is under "What run it again calls" below.</p>
 <label>Add a webhook secret: its name <input name="subject" pattern="[a-z0-9][a-z0-9_-]*" value="{{ v('/settings/secret', 'subject', '') }}" required></label>
 <label>Its value <input type="password" name="value" autocomplete="new-password" required></label>
 <button type="submit">Add</button></form>
@@ -106,6 +107,7 @@ code { word-break: break-all; }
 <button type="submit">Save</button></form>
 <form method="post" action="/settings/harness-webhook" class="stack">{{ token(csrf) }}
 <label>What "run it again" calls (empty for none) <input name="harness_webhook" value="{{ v('/settings/harness-webhook', 'harness_webhook', page.harness_webhook) }}"></label>
+<label>The harness webhook secret, typed again (needed only when the address is on a new host; the one kept is never sent to a new host. It is the webhook secret named harness) <input type="password" name="webhook_secret" autocomplete="new-password"></label>
 <button type="submit">Save</button></form>
 
 <h2>The bubble's links</h2>
