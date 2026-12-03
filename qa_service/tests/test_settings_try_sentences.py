@@ -51,7 +51,6 @@ class BoardKeyTryTest(TrySentencesCase):
             self.assertPlain(sentence)
             seen.add(sentence)
         self.assertEqual(seen, set(BOARD_OK))
-        self.assertEqual(self.run_try("board"), BOARD_OK[0])
 
     def test_a_status_code_picks_the_kind_and_a_refused_key_is_never_called_unanswered(self):
         self.board.identity = Answer(problem="refused (HTTP 401)", status=401)

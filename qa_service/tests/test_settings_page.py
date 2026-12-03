@@ -154,17 +154,17 @@ class SecretTriesTest(SettingsCase):
             self.assertEqual(self.registry.by_host(ALPHA).secrets.board_key, helpers.SECRET_VALUES["board_key"])
 
     def test_a_board_that_does_not_answer_refuses_the_key_with_its_sentence(self):
-        self.fake.board("alpha").problems["who_am_i"] = "asking the board whose key this is could not be done: the board refused this project's key (HTTP 401)"
+        self.fake.board("alpha").identity = Answer(problem="refused (HTTP 401)", status=401)
         response = self.act("secret", {"kind": "board_key", "value": GOOD})
         self.assertEqual(response.status, 400)
-        self.assertIn("refused this project", response.text)
+        self.assertIn("answered, but refused the key", response.text)
         self.assertEqual(self.files()[1]["board_key"], helpers.SECRET_VALUES["board_key"])
 
     def test_a_git_token_is_kept_only_if_it_reads_its_repo(self):
-        self.git.reads["app"] = Answer(problem="reading the project of app: the git host refused the token (HTTP 401)")
+        self.git.reads["app"] = Answer(problem="reading the project of app: the git host refused the token (HTTP 401)", status=401)
         response = self.act("secret", {"kind": "repo_token", "subject": "app", "value": GOOD})
         self.assertEqual(response.status, 400)
-        self.assertIn("refused the token", response.text)
+        self.assertIn("answered, but the token cannot read", response.text)
         self.assertEqual(self.files()[1]["repo_tokens"], {"app": helpers.SECRET_VALUES["repo_token"]})
         self.git.reads["app"] = Answer(value=True)
         self.assertEqual(self.act("secret", {"kind": "repo_token", "subject": "app", "value": GOOD}).status, 200)
