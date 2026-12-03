@@ -34,7 +34,7 @@
 |------|-------|--------|---------|--------|--------|------------|
 | W-A1 | [What carries over from ThankMu's view, and the layout](w-a1.md) | S | 🔍 | done | w-a1/thankmu-carryover-layout | — |
 | W-A2 | [The service's frame: routing, registration, sign-in, store](w-a2.md) | M | ⚠️ | done | w-a2/service-frame | W-A1 |
-| W-B1 | [The view, read-only](w-b1.md) | M | — | pending | — | W-A2 |
+| W-B1 | [The view, read-only](w-b1.md) | M | — | in_progress | w-b1/view-read-only | W-A2 |
 | W-B2 | [Notes and the presses](w-b2.md) | L | ⚠️ | pending | — | W-B1 |
 | W-B3 | [Where a pressed ticket is, and three things from ThankMu's view](w-b3.md) | M | — | pending | — | W-B2 |
 | W-C1 | [The bubble](w-c1.md) | S | — | pending | — | W-B1 |
@@ -45,6 +45,9 @@
 | W-G1 | [A second project with no code of its own](w-g1.md) | S | — | pending | — | W-B2, W-F1 |
 
 ## Notes
+
+### W-B1 — 2026-12-03
+Claimed by Orchestrator.
 
 ### W-A2 — 2026-12-03
 Claimed by Orchestrator.
