@@ -110,6 +110,7 @@ class TabRowTest(TabsCase):
         self.waiting(project(1, "p1"), project(3, "p2"))
         self.page()
         self.post("/press", ticket="id-1", kind="complete", inplace=True)
+        self.assertEqual(self.registry_store().live_press("id-1", "1").project_id, "p1")      # the press keeps the id, not only the name
         self.board.rows_by_label["label-1"] = [r for r in self.board.rows_by_label["label-1"] if r["id"] != "id-1"]
         self.clock.forward(30)
         self.page()
