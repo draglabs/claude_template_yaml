@@ -13,7 +13,7 @@ from __future__ import annotations
 import copy
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 from urllib.parse import urlsplit
 
@@ -84,6 +84,7 @@ class Base:
     hash_n: int             # the cost of a new password hash
     salt: bytes
     token: str              # a fresh project token, used only if one is asked for
+    releases_in_flight: Mapping[str, str] = field(default_factory=dict)    # tab name -> its state, for each tab with a release in flight
 
 
 @dataclass(frozen=True)
@@ -466,6 +467,10 @@ def _json_text(text: str, what: str) -> Any:
         raise Refused("The %s is not valid JSON. Check the commas, quotes and brackets and send it again. Nothing was changed." % what) from None
 
 
+def reg_old_releases(base: Base) -> List[Dict[str, Any]]:
+    return [one for one in base.registration.get("releases", []) if isinstance(one, dict) and isinstance(one.get("name"), str)]
+
+
 def set_releases(base: Base, form: Mapping[str, str]) -> Change:
     """The release tabs, from a row for each: its name, app, tag form, recipe, the things that count as unsettled (a checkbox each)
     and whether the target has feature flags. A row marked for removal, or left empty, is left out of the file."""
@@ -480,6 +485,15 @@ def set_releases(base: Base, form: Mapping[str, str]) -> Change:
         if form.get("remove_%d" % row) or not (entry["name"] or entry["tag_form"]):
             continue
         found.append(entry)
+    by_name = {one["name"]: one for one in found}
+    for old in reg_old_releases(base):
+        state = base.releases_in_flight.get(old["name"])
+        if state is None:
+            continue
+        new = by_name.get(old["name"])
+        if new is None or any(new[key] != old[key] for key in ("repo", "tag_form", "recipe")):
+            raise Refused("The release %s has a release in flight (%s): its name, app, tag form and recipe cannot be changed and it cannot be removed "
+                          "until that is live, failed or no longer followed. Nothing was changed." % (old["name"], state.replace("_", " ")))
     reg["releases"] = found
     return _finish(base, reg, sec, [("release buttons", None)], done="The release buttons are saved.")
 

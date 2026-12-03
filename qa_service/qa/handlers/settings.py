@@ -87,7 +87,8 @@ def get(request: Request) -> Response:
 def _base(request: Request) -> rules.Base:
     registry = request.registry
     registration, secrets = registry.read_files(request.project.registration.project)
-    return rules.Base(registration, secrets, request.user, registry.min_n, registry.hash_n, signin.new_salt(), signin.new_token())
+    flying = {row.tab: row.state for row in request.store.releases_in_flight()}
+    return rules.Base(registration, secrets, request.user, registry.min_n, registry.hash_n, signin.new_salt(), signin.new_token(), flying)
 
 
 def _finish_up(request: Request, store, change: rules.Change) -> list:
