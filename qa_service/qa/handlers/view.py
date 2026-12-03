@@ -1,5 +1,5 @@
 """The signed-in page: the kept list at once, the board and the apps read again behind it."""
-from .. import pages, view
+from .. import pages, pulls, view
 from . import harness as harness_runs, section
 from ..web import Request, Response
 
@@ -12,9 +12,16 @@ def get(request: Request) -> Response:
     kept = project.store.load_list()
     said = project.store.take_results(request.session_token, request.now)       # what a press without script came back with
     page = view.build(project.registration, kept, project.store.load_statuses(), request.now, app.framework_commit,
-                      section.viewer_for(request, said), **harness_runs.parts_for_view(request, said))
+                      section.viewer_for(request, said), held=_held(project), **harness_runs.parts_for_view(request, said))
     return Response.html(pages.render_for(request, "view.html", nav=True, project=project.registration.project, user=request.user,
                                       host=request.host, csrf=request.session.csrf, page=page))
+
+
+def _held(project) -> pulls.Held:
+    """The pull requests and branches the store keeps, as the pure rules read them."""
+    lists = {repo: (found, row.read_at) for repo, row in project.store.load_pulls().items()
+             if row.read_at is not None and (found := pulls.from_json(row.body)) is not None}
+    return pulls.Held(lists, {ticket: row.branch for ticket, row in project.store.load_branches().items() if row.branch})
 
 
 def one_section(request: Request) -> Response:

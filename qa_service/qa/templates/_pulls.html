@@ -1,0 +1,11 @@
+{% if pulls.links %}
+<div class="qa-pulls">
+  <ul class="qa-list">
+    {% for link in pulls.links %}
+    <li><a href="{{ link.url }}" target="_blank" rel="noopener noreferrer">{% if pulls.several %}{{ link.repo }} {% endif %}Pull request {{ link.number }}, {{ link.state }}: the diff</a>
+      <span class="qa-from">{{ link.title }}{% if link.branch %} &middot; {{ link.branch }}{% endif %}</span></li>
+    {% endfor %}
+  </ul>
+  <p class="qa-age">{{ pulls.age }}</p>
+</div>
+{% endif %}
