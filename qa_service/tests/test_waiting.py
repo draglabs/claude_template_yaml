@@ -154,3 +154,14 @@ class FrameworkCommitTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SnapshotTest(unittest.TestCase):
+    def test_a_snapshot_survives_the_store(self):
+        tickets, _ = build([row("ACM-1", (L2,), projectId="p1")], {"id-ACM-1": [comment("## What to try\na")]}, {"p1": "App"})
+        snap = waiting.Snapshot({"fdr_qa_1": "l1"}, {"p1": "App"}, tuple(tickets), 2, "abc", "", "")
+        self.assertEqual(waiting.Snapshot.from_json(snap.to_json()), snap)
+
+    def test_rows_are_wanted_once_and_only_inside_the_prefix(self):
+        rows = [row("ACM-1"), row("ACM-1"), row("OTH-2"), row("ACM-3", labels=())]
+        self.assertEqual([r["identifier"] for r in waiting.wanted_rows(rows, "ACM")], ["ACM-1"])

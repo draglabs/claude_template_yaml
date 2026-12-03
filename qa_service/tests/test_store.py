@@ -93,3 +93,31 @@ class StoreTest(helpers.Workspace):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class KeptListTest(unittest.TestCase):
+    def setUp(self):
+        import tempfile, shutil
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir)
+        self.path = os.path.join(self.dir, "p.sqlite3")
+        self.store = Store(self.path)
+
+    def test_nothing_is_kept_until_something_is_read(self):
+        self.assertIsNone(self.store.load_list())
+
+    def test_a_list_is_kept_with_when_it_was_read_and_outlives_a_restart(self):
+        self.store.save_list(1000.0, '{"a": 1}')
+        self.assertEqual(Store(self.path).load_list(), (1000.0, '{"a": 1}', "", 1000.0))
+
+    def test_a_failed_read_is_kept_beside_the_list_and_does_not_replace_it(self):
+        self.store.save_list(1000.0, "body")
+        self.store.save_problem(1500.0, "the board did not answer")
+        self.assertEqual(self.store.load_list(), (1000.0, "body", "the board did not answer", 1500.0))
+        self.store.save_list(2000.0, "newer")
+        self.assertEqual(self.store.load_list(), (2000.0, "newer", "", 2000.0))
+
+    def test_a_failure_before_any_list_leaves_no_list_but_says_why(self):
+        self.store.save_problem(1500.0, "down")
+        kept = self.store.load_list()
+        self.assertEqual((kept.body, kept.read_at, kept.problem), (None, None, "down"))

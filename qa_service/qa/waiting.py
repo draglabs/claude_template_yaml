@@ -5,6 +5,7 @@ Decides only: no request, no file, no clock. Times are epoch seconds and `now` i
 from __future__ import annotations
 
 import calendar
+import json
 import re
 from dataclasses import asdict, dataclass
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
@@ -156,6 +157,18 @@ def review(comments: Sequence[Mapping[str, Any]]) -> str:
     return _latest(comments, lambda line: _REVIEW.fullmatch(line) is not None)
 
 
+def wanted_rows(rows: Sequence[Mapping[str, Any]], prefix: str) -> List[Mapping[str, Any]]:
+    """The rows tickets_from would make a section of, once each: what to read comments and projects for."""
+    found, seen = [], set()
+    for row in rows:
+        identifier, issue_id = _text(row.get("identifier")), _text(row.get("id"))
+        carried = any(name in LABELS for name in _label_names(row))
+        if carried and identifier.startswith(prefix + "-") and issue_id and issue_id not in seen:
+            seen.add(issue_id)
+            found.append(row)
+    return found
+
+
 def tickets_from(rows: Sequence[Mapping[str, Any]], comments: Mapping[str, Answer],
                  project_names: Mapping[str, str], prefix: str) -> Tuple[List[Ticket], int]:
     """(tickets, rows that could not be one), longest-waiting first.
@@ -207,3 +220,27 @@ def oldest_framework_commit(agents: Sequence[Any]) -> str:
     if not carrying:
         return ""
     return min(carrying)[2]
+
+
+@dataclass(frozen=True)
+class Snapshot:
+    """What one read of the board found, as the store keeps it: the last list, with the label ids and
+    project names it was read with."""
+    labels: Mapping[str, str]                 # fdr_qa_1 / fdr_qa_2 -> label id
+    projects: Mapping[str, str]               # project id -> name
+    tickets: Tuple[Ticket, ...] = ()
+    unreadable: int = 0
+    framework_commit: str = ""
+    framework_problem: str = ""
+    refusal: str = ""                         # why the key is not used; then nothing else was read
+
+    def to_json(self) -> str:
+        data = asdict(self)
+        data["tickets"] = [ticket.to_dict() for ticket in self.tickets]
+        return json.dumps(data)
+
+    @classmethod
+    def from_json(cls, text: str) -> "Snapshot":
+        data = json.loads(text)
+        data["tickets"] = tuple(Ticket.from_dict(one) for one in data["tickets"])
+        return cls(**data)

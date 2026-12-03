@@ -1,0 +1,45 @@
+"""What the service touches, handed to the app whole: the board, the app site, a clock for budgets and
+a way to run a read behind a page. The real ones are made here; tests make them from the fakes."""
+from __future__ import annotations
+
+import threading
+import time
+from dataclasses import dataclass
+from typing import Callable
+
+from .answer import Deadline
+from .appsite import AppSite
+from .appsite_http import HttpAppSite
+from .board import Board
+from .board_http import HttpBoard
+from .registry import Project
+from .transport import Transport, UrllibTransport
+
+# One read of the board or an app is given this long, whatever is left of the budget.
+BOARD_TIMEOUT_S = 5
+APP_TIMEOUT_S = 5
+
+
+@dataclass(frozen=True)
+class Services:
+    board_for: Callable[[Project, Deadline], Board]
+    appsite_for: Callable[[Project, Deadline], AppSite]
+    monotonic: Callable[[], float]
+    behind: Callable[[Callable[[], None]], None]      # runs a read off the request
+
+
+def _in_a_thread(task: Callable[[], None]) -> None:
+    threading.Thread(target=task, daemon=True, name="qa-refresh").start()
+
+
+def real(transport: Transport = None) -> Services:
+    shared = transport or UrllibTransport()
+
+    def board_for(project: Project, deadline: Deadline) -> Board:
+        board = project.registration.board
+        return HttpBoard(board.base_url, board.company, project.secrets.board_key, shared, deadline, BOARD_TIMEOUT_S)
+
+    def appsite_for(project: Project, deadline: Deadline) -> AppSite:
+        return HttpAppSite(project.registration.repos, project.secrets.app_token, shared, deadline, APP_TIMEOUT_S)
+
+    return Services(board_for, appsite_for, time.monotonic, _in_a_thread)

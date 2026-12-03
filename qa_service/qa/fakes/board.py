@@ -33,8 +33,7 @@ class FakeBoard(Board):
         return None
 
     def who_am_i(self):
-        self._note("who_am_i")
-        return self.identity
+        return self._note("who_am_i") or self.identity
 
     def labels(self):
         return self._note("labels") or Answer(value=dict(self.label_ids))
