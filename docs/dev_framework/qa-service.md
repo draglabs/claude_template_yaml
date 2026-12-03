@@ -168,7 +168,9 @@ bubble.
 ## The board
 
 The service reads and writes the project's Paperclip board with that project's key, as
-the guide's "What the view asks the board" says. **The key must reach that one company
+the guide's "What the view asks the board" says. **The key is a person-type user's,
+never an agent's:** a comment posted with an agent's key reads as an agent's, and the
+view could then not tell the stakeholder's presses from the team's replies. **The key must reach that one company
 and no other:** a key that reports more than one company, or an instance admin, is not
 used, and the view says so in one sentence
 ([runbook](runbooks/paperclip-service-account.md)). It keeps the last list it read: the
@@ -276,6 +278,12 @@ restart, a file edit or a server login.
   company and no other (§"The board"); a git token must read its repo; a status
   address must answer in the status shape. A value that fails is refused with the
   reason, and the old one stays.
+- **A stored secret is never sent to an address its holder did not type it for.**
+  Moving the board, the git host or a status address to another origin needs the
+  matching secret typed again in the same form, and the try uses the typed one. So a
+  stolen session or a mistyped host cannot carry a stored key away.
+- **An address is a public https name:** never an IP address, `localhost` or a
+  single-label name, on the page and in a registration file alike.
 - **Facts are edited in place:** the apps and their status addresses, the bubble's
   links, the release buttons, who may press, the look. The two host names are not: a
   host name is also a front-door entry, made by whoever administers the service.
