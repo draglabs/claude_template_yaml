@@ -50,3 +50,113 @@ test("an answer is a section when it opens with one block that has an id", () =>
   assert.equal(api.sectionId(""), "");
   assert.equal(api.sectionId(null), "");
 });
+
+// --- the in-place submit, run against small stand-ins for the form, FormData, fetch and the document ---
+
+class FakeFormData {
+  constructor(form) { this.items = form.entries.map((one) => one.slice()); }
+  append(name, value) { this.items.push([name, value]); }
+  [Symbol.iterator]() { return this.items[Symbol.iterator](); }
+}
+
+function node(id) {
+  const made = { id, replaced: null, focused: null, children: [], attrs: {} };
+  made.replaceWith = (other) => { made.replaced = other; };
+  made.focus = (options) => { made.focused = options; };
+  made.setAttribute = (name, value) => { made.attrs[name] = value; };
+  made.querySelector = (selector) => (selector === ".qa-result" ? made.result || null : null);
+  made.removeFailure = () => {};
+  return made;
+}
+
+function setup(options = {}) {
+  const old = node("acts-t-ACM-1");
+  const fresh = node("acts-t-ACM-1");
+  fresh.result = node("result");
+  const section = { prepended: [], prepend(one) { this.prepended.push(one); }, querySelector: () => null };
+  const form = {
+    // An input named `action` shadows the form's `action` property, as in the real markup.
+    action: { name: "action" },
+    attrs: { action: "/press?frame=1" },
+    getAttribute(name) { return this.attrs[name]; },
+    entries: [["csrf_token", "tok"], ["note", "what he typed"], ["ticket", "id-1"], ["do", "save"]],
+    matches: (selector) => selector === "form[data-qa-inplace]",
+    closest: () => section,
+  };
+  const calls = [];
+  const doc = {
+    getElementById: (id) => (id === "acts-t-ACM-1" && !options.gone ? old : null),
+    importNode: (one) => one,
+    createElement: () => ({ textContent: "", attrs: {}, setAttribute(name, value) { this.attrs[name] = value; } }),
+  };
+  const deps = {
+    FormData: FakeFormData, URLSearchParams, doc,
+    DOMParser: class { parseFromString() { return { body: { firstElementChild: options.noFresh ? null : fresh } }; } },
+    fetch: (url, init) => {
+      calls.push([url, init]);
+      if (options.throws) return Promise.reject(new Error("network"));
+      return Promise.resolve({ ok: options.ok !== false, text: () => Promise.resolve(options.html || '<div class="qa-acts" id="acts-t-ACM-1"></div>') });
+    },
+  };
+  return { form, deps, calls, old, fresh, section };
+}
+
+test("the request carries the pressed button and goes to the form's action attribute, not an input named action", async () => {
+  const { form, deps, calls } = setup();
+  await api.submitInPlace(form, { name: "kind", value: "complete", getAttribute: () => null }, deps);
+  assert.equal(calls.length, 1);
+  const [url, init] = calls[0];
+  assert.equal(url, "/press?frame=1");
+  assert.equal(init.method, "POST");
+  assert.equal(init.headers["X-Qa-Block"], "1");
+  assert.equal(init.headers["Content-Type"], "application/x-www-form-urlencoded");
+  const sent = new URLSearchParams(init.body);
+  assert.equal(sent.get("kind"), "complete");
+  assert.equal(sent.get("note"), "what he typed");
+  assert.equal(sent.get("csrf_token"), "tok");
+});
+
+test("a button with a formaction sends the form there", async () => {
+  const { form, deps, calls } = setup();
+  await api.submitInPlace(form, { name: "", value: "", getAttribute: (name) => (name === "formaction" ? "/notify?frame=1" : null) }, deps);
+  assert.equal(calls[0][0], "/notify?frame=1");
+  assert.equal(new URLSearchParams(calls[0][1].body).has(""), false);
+});
+
+test("a form with no pressed button still posts its own fields", async () => {
+  const { form, deps, calls } = setup();
+  await api.submitInPlace(form, null, deps);
+  assert.equal(new URLSearchParams(calls[0][1].body).get("do"), "save");
+});
+
+test("an answer that is one section replaces that section only and focus goes to its result sentence", async () => {
+  const { form, deps, old, fresh } = setup();
+  await api.submitInPlace(form, null, deps);
+  assert.equal(old.replaced, fresh);
+  assert.deepEqual(fresh.result.focused, { preventScroll: true });
+  assert.equal(fresh.result.attrs.tabindex, "-1");
+});
+
+test("with no result sentence the section itself takes focus", async () => {
+  const { form, deps, old, fresh } = setup();
+  fresh.result = null;
+  await api.submitInPlace(form, null, deps);
+  assert.equal(old.replaced, fresh);
+  assert.deepEqual(fresh.focused, { preventScroll: true });
+  assert.equal(fresh.attrs.tabindex, "-1");
+});
+
+for (const [name, options] of [["a refusal status", { ok: false }], ["a thrown fetch", { throws: true }],
+                               ["an answer that is not a section", { html: "<!doctype html><html></html>" }],
+                               ["a section the page does not have", { gone: true }], ["an answer that parses to nothing", { noFresh: true }]]) {
+  test(name + " leaves what he typed in place, says so in the section, and posts nothing again", async () => {
+    const { form, deps, calls, old, section } = setup(options);
+    await api.submitInPlace(form, { name: "kind", value: "complete", getAttribute: () => null }, deps);
+    assert.equal(calls.length, 1);
+    assert.equal(old.replaced, null);
+    assert.equal(form.entries[1][1], "what he typed");
+    assert.equal(section.prepended.length, 1);
+    assert.match(section.prepended[0].textContent, /still here/);
+    assert.equal(section.prepended[0].attrs.role, "alert");
+  });
+}
