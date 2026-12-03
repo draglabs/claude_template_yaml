@@ -38,7 +38,7 @@ running where, `POST /api/status` takes a build's status and `POST /api/harness`
 | `https://qa.<domain>/settings` | The project's keys, tokens, facts and users, for its pressers |
 | `https://qa.<domain>/bubble.js` | The bubble a project includes |
 | `/healthz` on any registered name | `{"ok": true}`, no sign-in |
-| `https://release.<domain>/` | The Release Manager (see "The Release Manager") |
+| `https://qa.<domain>/release` | The Release Manager (see "The Release Manager") |
 
 An unregistered host name gets a 404 with no body, for every address including `/healthz`.
 
@@ -162,11 +162,11 @@ A hand edit of a registration file is read only when the service starts: `docker
 
 ### 5. The front door
 
-Each registered project gets one site block in the front door's Caddyfile, for its two names. The service writes no
+Each registered project gets one site block in the front door's Caddyfile, for its one name. The service writes no
 front-door file: adding a project is adding its block by hand and reloading Caddy. [`examples/Caddyfile.site`](examples/Caddyfile.site):
 
 ```
-qa.example.test, release.example.test {
+qa.example.test {
 	reverse_proxy qa-service:8080
 }
 ```
@@ -177,7 +177,7 @@ qa.example.test, release.example.test {
 - The service picks the project from the Host header and from nothing else. Caddy passes the Host header as the client sent
   it. Do not add `header_up Host`, a rewrite, a `handle_path` or a path prefix.
 - `qa-service` is the container's name, reached on the shared network.
-- DNS for both names must point at the server before Caddy can get their certificates.
+- DNS for the name must point at the server before Caddy can get its certificate. The Release Manager is at `/release` on that same name: it has no record or block of its own.
 - Reload Caddy the way that install does, for instance `docker exec <the Caddy container> caddy reload --config /etc/caddy/Caddyfile`.
 - This Caddy has no rate-limit module. See "Limits and what is not built" for what limits sign-in tries instead and what does not.
 
@@ -223,7 +223,7 @@ yet (it is read at start) makes the check fail until the restart.
 
 ## Register a project
 
-A project is two files, named for it, and two names in the front door.
+A project is two files, named for it, and one name in the front door.
 
 1. Copy the two examples to working files, from the root of the checkout, and edit them. Replace every `example.test` name and
    every `REPLACE-...` value. The file name is the project name, lower case, and the registration's `project` key must be the same.
@@ -245,7 +245,7 @@ A project is two files, named for it, and two names in the front door.
    rm project.json secrets.json
    ```
 
-3. Add the project's site block to the front door and point DNS for `qa.<domain>` and `release.<domain>` at the server
+3. Add the project's site block to the front door and point DNS for `qa.<domain>` at the server
    (Install, step 5). A Caddyfile mounted into the Caddy container as one file is written in place, never replaced by a rename.
 4. Start the service (Install, step 4) or, if it is running, restart it: `docker restart qa-service`.
    **A hand edit of a registration or secrets file is read only when the service starts.** The settings page, and the `user`
@@ -257,12 +257,14 @@ A project is two files, named for it, and two names in the front door.
 ### The registration file
 
 `<QA_PROJECTS_DIR>/<project>.json`: facts and no code. The example file holds every key. An unknown key is refused, a missing
-required key is refused, and a fault names the file and the key and quotes no value.
+required key is refused, and a fault names the file and the key and quotes no value. One exception: the key that
+earlier versions used for a separate Release Manager host name still loads. It is ignored, and one line in the log at load says so;
+the name it held is not registered and answers 404 like any other. Take the key out of the file when convenient.
 
 | Key | Required | What it is |
 |---|---|---|
 | `project` | yes | The lower-case name, the same as the file name: a letter or digit, then letters, digits and `-`, 63 characters at most |
-| `qa_host`, `release_host` | yes | The two host names: lower case, no port, and different. No other project may claim either |
+| `qa_host` | yes | The project's one host name: lower case, no port. No other project may claim it. The Release Manager is the path `/release` on it |
 | `dev_origins` | yes | A list of the project's dev addresses that may frame the view and whose pages carry the bubble. Each is `https://host` or `https://host:port`; they go into the `frame-ancestors` policy as written. May be empty, and then nothing may frame the view |
 | `board` | yes | An object with `base_url`, `company`, `ticket_prefix`, `planning_project` and no other key |
 | `git_api_url` | yes | The git host's API root, `https` (for GitLab, `https://<host>/api/v4`) |
@@ -321,7 +323,7 @@ parameters are in each hash.
 **The public-name rule** is in the list above: every address the service sends a key to must be a public-style name.
 A project on local dev slots, whose names are IP addresses, `localhost` or single words, cannot register a status address.
 
-**What the settings page can do instead of a hand edit:** change every key above except `project`, `qa_host`, `release_host`,
+**What the settings page can do instead of a hand edit:** change every key above except `project`, `qa_host`,
 `board.company` and `dev_origins` (see "The settings page"), and all of the secrets, which it never shows.
 
 ## Add a user
@@ -472,7 +474,7 @@ posts them to `/api/harness`.
 
 ### 6. DNS, and the release tag
 
-DNS: `qa.<domain>` and `release.<domain>` point at the dev server. The specification also lists CI that deploys on a release tag
+DNS: `qa.<domain>` points at the dev server. The specification also lists CI that deploys on a release tag
 and protected release tags that only the service's release token may create. What the Release Manager needs on the git host is under "The Release Manager".
 
 ## How it behaves
@@ -779,7 +781,7 @@ and protected release tags that only the service's release token may create. Wha
 ### The settings page
 
 `https://qa.<domain>/settings`, for a signed-in user who is in the project's `pressers`. Signed out goes to
-the sign-in; any other user gets 403 and one sentence; on `release_host` there is no such address. Each
+the sign-in; any other user gets 403 and one sentence. Each
 change is a form post to its own address under `/settings/` (`secret`, `token`, `webhook-secret/remove`, `app`,
 `app/edit`, `app/remove`, `board`, `git-api`, `harness-webhook`, `links`, `releases`, `look`, `user`,
 `user/remove`, `password`, `presser`, `presser/remove`) and passes the same gate as every post: the form
@@ -864,7 +866,7 @@ that a change to your own password or your own user ends your session and answer
   field, still checked only as a list of objects), `look` (a JSON object in one field), `harness_webhook`, the
   board's `base_url`, `ticket_prefix` and `planning_project`, the `pressers`, and the users. Each is checked by the
   loader's functions and refused with the loader's sentence, naming the field. **Shown and not edited:**
-  `qa_host`, `release_host` (a host name is also a front-door entry), the project's name, `board.company` and
+  `qa_host` (a host name is also a front-door entry), the project's name, `board.company` and
   `dev_origins` (also the framing policy). A new app name is lower-case letters, digits and `-`.
 - **Users.** Add one (username and a password of at least 12 characters, optionally a presser), remove one, set a
   password. Passwords are hashed with `signin.hash_password` and never echoed. Removing a user or setting a password
@@ -903,8 +905,8 @@ that a change to your own password or your own user ends your session and answer
   that holds an expiry and a nonce; it is good for 30 minutes and for one host. A
   restart asks for the form again.
 - The session cookie is `__Host-qa_session`, so a browser keeps it to the host it
-  came from. A session row is also kept for its host, so the cookie of `qa_host`
-  does not work on `release_host`. A host is its name without a port, in lower
+  came from. A session row is also kept for its host, so a session made on any other
+  name (the separate release host of an earlier version) signs no one in; those rows are deleted when the service starts. A host is its name without a port, in lower
   case: `Host: name:443` is the project `name`, and the origin check accepts
   `https://name` and the Host header's own form.
 - The five-tries rule charges each try before the password is checked and clears
@@ -916,9 +918,9 @@ that a change to your own password or your own user ends your session and answer
 
 ### The Release Manager
 
-At `https://<release_host>/`, signed in on that host (a session is per host, so sign in there too). One tab for each entry of `releases`. The
-page and its one post are served on the release host only; the view, the status page, the settings and the harness stay on the QA host. Its
-pages answer `frame-ancestors 'none'`: the bubble's second button is a link, and the Release Manager is never framed.
+At `https://<qa_host>/release`, under the QA host's own session: one sign-in, no second cookie. One tab for each entry of `releases`. The
+page and its posts (`/release/press`, `/release/recheck`) are paths of the QA host like the view, the status page, the settings and the harness. Every path under `/release`
+answers `frame-ancestors 'none'`: the bubble's second button is a link, and the Release Manager is never framed.
 
 **A release in the registration.** Every key is checked by `qa/releases.py`, at load and on the settings page:
 
@@ -954,7 +956,7 @@ reads strictly (leading zeros, extra parts) is not a release of the tab.
 
 **A press, in order, inside the request, under one lock for the tab:**
 
-1. The browser post gate (form token tied to the session, `Origin`, `request.user`), then the presser check, on the release host only. A
+1. The browser post gate (form token tied to the session, `Origin`, `request.user`), then the presser check. A
    non-presser is a 403 and nothing else happens.
 2. No release token for the repo: refused at once, no call of any kind, kept as refused. There is no button for it.
 3. An approval left `approved` or `sending` by a crash is settled. Then **the approval is recorded first**, in state `approved`, with what the form carried: who,
@@ -992,7 +994,7 @@ reads strictly (leading zeros, extra parts) is not a release of the tab.
 **A held tab.** `unconfirmed` means the git host never gave a usable answer, the tag was not there when it was read, and nothing will be sent again for that approval. The tab has no
 button, and following does not ask about it off any page after two hours. The tab says both ways it ends from the start: the tag shows, or a presser checks it again after ten minutes. (1) Any read of the tag finds it: opening the page, or the follow, settles it as `tagged` or,
 at another commit, `refused`. (2) A presser uses **Check this release again, or give it up**, offered ten minutes (`RECHECK_AFTER_S`) after the press: one post, behind the same gate and
-presser check, on the release host, that reads the tag by name with the read-only token and **never writes**. Found at the approved commit it becomes `tagged` and is followed; found at another commit
+presser check, that reads the tag by name with the read-only token and **never writes**. Found at the approved commit it becomes `tagged` and is followed; found at another commit
 it is `refused`; absent it is `refused` with "given up by <user>: the tag was absent at <time>", recorded, and the tab is free. If the read itself fails nothing changes. An administrator who
 sees a held tab should look on the git host for the tag by that name first: if it is there, the check will find it; if it is not, giving it up is safe.
 
@@ -1047,7 +1049,7 @@ A project's dev page includes one line: `<script src="https://qa.<domain>/bubble
 - **`bubble.js` is answered per host:** `(` the one static body (`qa/static/bubble.js`, the same
   bytes for every project, no name, address, key or token) `)(` that project's `{dev_origins,
   release_url}` as JSON `);`. The JSON is `json.dumps` with `<`, `>`, `&`, U+2028 and U+2029
-  escaped. No global is left on the page. `release_url` is `https://<release_host>/` when the project has a release registered and `null` otherwise; with it the second button, `Rel`, is a plain link that opens in the top window.
+  escaped. No global is left on the page. `release_url` is `https://<qa_host>/release` when the project has a release registered and `null` otherwise; with it the second button, `Rel`, is a plain link that opens in the top window.
 - **The page draws nothing** unless `location.origin` is in `dev_origins`. The bubble is a fixed
   44 px circle, 16 px from the top and left, labelled `QA`, a real link to `https://qa.<domain>/`.
 - **Frame or page:** the two hosts are treated as one site when they share their last two labels.

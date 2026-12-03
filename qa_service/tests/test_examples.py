@@ -3,6 +3,7 @@ Dockerfile, run script and front-door block are as described (one test reads the
 
 These are text assertions on the files, which is right here: the files are the artefacts. No network.
 """
+import dataclasses
 import json
 import os
 import re
@@ -54,9 +55,9 @@ class ExampleFilesTest(unittest.TestCase):
         registry = Registry.load(self.projects, self.secrets, self.data)
         project = registry.current("example")
         self.assertEqual(project.registration.qa_host, "qa.example.test")
-        self.assertEqual(project.registration.release_host, "release.example.test")
         self.assertEqual(project.secrets.users, {})
-        self.assertIs(registry.by_host("release.example.test"), registry.by_host("qa.example.test"))
+        self.assertIsNone(registry.by_host("release.example.test"))
+        self.assertNotIn("release_host", json.dumps(dataclasses.asdict(project.registration)))
 
     def test_the_example_registration_has_every_required_and_optional_key(self):
         from qa.registry import REGISTRATION_OPTIONAL, REGISTRATION_REQUIRED
@@ -214,14 +215,30 @@ class RunScriptTest(unittest.TestCase):
         self.assertNotIn("docker.sock", self.code)
 
 
+class NoReleaseHostTest(unittest.TestCase):
+    def test_the_release_host_key_is_in_no_file_of_the_service_but_the_one_line_that_ignores_it(self):
+        root = HERE
+        found = []
+        for folder, dirs, names in os.walk(root):
+            dirs[:] = [d for d in dirs if d not in ("tests", "__pycache__", ".git", "node_modules")]
+            for name in names:
+                if name.endswith((".pyc", ".sqlite3")):
+                    continue
+                path = os.path.join(folder, name)
+                with open(path, encoding="utf-8", errors="replace") as handle:
+                    if "release_host" in handle.read():
+                        found.append(os.path.relpath(path, root))
+        self.assertEqual(found, [os.path.join("qa", "registry.py")])
+
+
 class CaddyBlockTest(unittest.TestCase):
     def setUp(self):
         text = read("examples", "Caddyfile.site")
         self.code = "\n".join(line for line in text.splitlines() if not line.strip().startswith("#"))
 
-    def test_one_block_for_two_names_proxying_to_the_service(self):
+    def test_one_block_for_one_name_proxying_to_the_service(self):
         head = self.code.split("{", 1)[0]
-        self.assertEqual(sorted(name.strip() for name in head.split(",")), ["qa.example.test", "release.example.test"])
+        self.assertEqual(sorted(name.strip() for name in head.split(",")), ["qa.example.test"])
         self.assertIn("reverse_proxy qa-service:8080", self.code)
 
     def test_nothing_changes_the_host_or_the_path(self):
