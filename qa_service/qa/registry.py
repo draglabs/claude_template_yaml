@@ -9,6 +9,7 @@ from __future__ import annotations
 import dataclasses
 import ipaddress
 import json
+import logging
 import os
 import re
 import secrets as randomness
@@ -23,12 +24,16 @@ from . import releases as release_rules, signin
 from .errors import ConfigError
 from .store import Store
 
+log = logging.getLogger("qa")
+
 _NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")
 _HOST = re.compile(r"[a-z0-9]([a-z0-9.-]*[a-z0-9])?")
 # An origin as it goes into a Content-Security-Policy header: nothing in it may change the policy.
 _ORIGIN = re.compile(r"https://[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]{1,5})?")
 
-REGISTRATION_REQUIRED = ("project", "qa_host", "release_host", "dev_origins", "board", "git_api_url", "repos", "pressers", "releases")
+REGISTRATION_REQUIRED = ("project", "qa_host", "dev_origins", "board", "git_api_url", "repos", "pressers", "releases")
+# A key an earlier version required. A file that still has it loads, the key ignored; it is the one key that may be present and unknown.
+LEGACY_KEYS = ("release_host",)
 REGISTRATION_OPTIONAL = ("harness_webhook", "look", "links")
 BOARD_KEYS = ("base_url", "company", "ticket_prefix", "planning_project")
 REPO_KEYS = ("name", "git_project", "board_project")
@@ -83,7 +88,6 @@ class Link:
 class Registration:
     project: str
     qa_host: str
-    release_host: str
     dev_origins: List[str]
     board: Board
     git_api_url: str                    # the git host's API root; every repo's compare read goes under it
@@ -258,6 +262,7 @@ def _links(value: Any, dev_origins: List[str], where: str) -> List[Link]:
 
 
 def parse_registration(data: Mapping[str, Any], name: str, where: str) -> Registration:
+    data = {key: value for key, value in data.items() if key not in LEGACY_KEYS}
     _check_keys(data, REGISTRATION_REQUIRED, REGISTRATION_OPTIONAL, where)
     if data["project"] != name or not _NAME.fullmatch(name):
         raise ConfigError('%s: "project" must be the lower-case file name %r' % (where, name))
@@ -289,12 +294,10 @@ def parse_registration(data: Mapping[str, Any], name: str, where: str) -> Regist
         raise ConfigError("%s: look must be an object" % where)
     check_plain_json(look, where + ": look")
     webhook = data.get("harness_webhook")
-    qa_host, release_host = _host(data["qa_host"], where + " qa_host"), _host(data["release_host"], where + " release_host")
-    if qa_host == release_host:
-        raise ConfigError("%s: qa_host and release_host must differ" % where)
+    qa_host = _host(data["qa_host"], where + " qa_host")
     origins = _origins(data["dev_origins"], where + " dev_origins")
     return Registration(
-        project=name, qa_host=qa_host, release_host=release_host,
+        project=name, qa_host=qa_host,
         dev_origins=origins,
         board=Board(**dict({key: _string(board[key], "%s board %s" % (where, key)) for key in BOARD_KEYS},
                        base_url=https_url(board["base_url"], where + " board base_url"))),
@@ -405,11 +408,13 @@ class Registry:
         self._locks = {name: threading.RLock() for name in projects}
         self._by_host: Dict[str, Project] = {}
         for project in projects.values():
-            for host in (project.registration.qa_host, project.registration.release_host):
-                if host in self._by_host:
-                    raise ConfigError("host name %s is claimed by two projects: %s and %s" % (
-                        host, self._by_host[host].registration.project, project.registration.project))
-                self._by_host[host] = project
+            host = project.registration.qa_host
+            if host in self._by_host:
+                raise ConfigError("host name %s is claimed by two projects: %s and %s" % (
+                    host, self._by_host[host].registration.project, project.registration.project))
+            self._by_host[host] = project
+            # A session is kept for the host it was made on. One made on any other name (a release host of an earlier version) is gone.
+            project.store.delete_sessions_not_on(host)
 
     @classmethod
     def load(cls, projects_dir: str, secrets_dir: str, data_dir: str,
@@ -427,7 +432,11 @@ class Registry:
             remove_stale_temps(projects_dir, name)
             remove_stale_temps(secrets_dir, name)
             path = os.path.join(projects_dir, name + ".json")
-            registration = parse_registration(_read_json(path, "registration"), name, path)
+            raw = _read_json(path, "registration")
+            ignored = [key for key in LEGACY_KEYS if key in raw]
+            if ignored:
+                log.warning("registration %s: the key %s is no longer used and is ignored", name, ", ".join(ignored))
+            registration = parse_registration(raw, name, path)
             secrets_path = os.path.join(secrets_dir, name + ".json")
             check_private(secrets_path, "secrets file", False)
             secrets = parse_secrets(_read_json(secrets_path, "secrets file"), registration, secrets_path, min_n)
@@ -490,12 +499,13 @@ class Registry:
             check_private(self._secrets_dir, "secrets directory", True)
             check_private(sec_path, "secrets file", False)
             current = self._projects[project]
+            if registration is not None:
+                registration = {key: value for key, value in registration.items() if key not in LEGACY_KEYS}     # a file written is a clean one
             reg_data = registration if registration is not None else _read_json(reg_path, "registration")
             sec_data = secrets if secrets is not None else _read_json(sec_path, "secrets file")
             new_registration = parse_registration(reg_data, project, REGISTRATION_WHERE)
-            for key in ("qa_host", "release_host"):
-                if getattr(new_registration, key) != getattr(current.registration, key):
-                    raise ConfigError("%s: %s is not changed here: it is also a front-door entry" % (REGISTRATION_WHERE, key))
+            if new_registration.qa_host != current.registration.qa_host:
+                raise ConfigError("%s: qa_host is not changed here: it is also a front-door entry" % REGISTRATION_WHERE)
             new_secrets = parse_secrets(sec_data, new_registration, SECRETS_WHERE, self._min_n)
             remove_stale_temps(os.path.dirname(reg_path), project)
             remove_stale_temps(self._secrets_dir, project)
@@ -523,8 +533,7 @@ class Registry:
                         os.remove(temp)
             updated = dataclasses.replace(current, registration=new_registration, secrets=new_secrets)
             self._projects[project] = updated
-            for host in (new_registration.qa_host, new_registration.release_host):
-                self._by_host[host] = updated
+            self._by_host[new_registration.qa_host] = updated
             return updated
 
     @staticmethod

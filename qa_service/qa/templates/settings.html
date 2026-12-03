@@ -35,7 +35,7 @@ code { word-break: break-all; }
 <p>These are the front door's and the project's own. An administrator changes them in the files.</p>
 <table>
 <tr><th>QA address</th><td>{{ page.hosts.qa }}</td></tr>
-<tr><th>Release address</th><td>{{ page.hosts.release }}</td></tr>
+<tr><th>Release Manager</th><td>{{ page.hosts.release }}</td></tr>
 <tr><th>Board company</th><td>{{ page.company }}</td></tr>
 <tr><th>Dev addresses that may frame the view</th><td>{% for origin in page.dev_origins %}{{ origin }}{% if not loop.last %}, {% endif %}{% else %}none{% endfor %}</td></tr>
 </table>

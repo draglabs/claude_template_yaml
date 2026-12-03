@@ -5,7 +5,7 @@ import threading
 import helpers  # noqa: F401
 from qa.answer import Answer
 from qa.githost import Pipeline, Tag, TagRead
-from release_case import DEV, HEAD, OLD, QA, READ_TOKEN, RELEASE, RELEASE_TOKEN, TAB, PW_BOB, ReleaseCase
+from release_case import DEV, HEAD, OLD, OLD_RELEASE_HOST, QA, READ_TOKEN, RELEASE, RELEASE_TOKEN, TAB, PW_BOB, ReleaseCase
 
 
 class PressTest(ReleaseCase):
@@ -122,15 +122,35 @@ class PressTest(ReleaseCase):
         self.assertEqual(response.status, 403)
         self.assertEqual(self.git.release_calls, [])
 
-    def test_the_press_is_not_served_on_the_qa_host_and_the_view_is_not_served_on_the_release_host(self):
-        self.sign_in(host=QA)
-        token = re.search(r'name="csrf_token" value="([^"]+)"', self.client.get("/", QA).text).group(1)
+    def test_the_press_is_a_post_of_the_release_path_and_the_old_release_name_is_not_served(self):
         self.quiet()
-        response = self.client.post("/release/press", QA, {"tab": "App", "version": "0.1.1", "comment": "x", "commit": DEV, "csrf_token": token})
-        self.assertEqual(response.status, 404)
+        for path in ("/release/press", "/release/recheck"):
+            self.assertEqual(self.client.get(path, QA).status, 405, path)      # a post only
+        self.assertEqual(self.client.get("/release/other", QA).status, 404)
+        self.assertEqual(self.client.get("/releases", QA).status, 404)
+        for path in ("/", "/release", "/healthz", "/signin"):
+            self.assertEqual(self.client.get(path, OLD_RELEASE_HOST).status, 404, path)
+            self.assertEqual(self.client.get(path, OLD_RELEASE_HOST).body, b"", path)
+        self.assertEqual(self.client.post("/release/press", OLD_RELEASE_HOST, {"tab": "App", "csrf_token": "x"}).status, 404)
         self.assertEqual((self.git.release_calls, self.rows()), ([], []))
-        for path in ("/press", "/note", "/status", "/settings", "/harness/"):
-            self.assertEqual(self.client.get(path, RELEASE).status, 404, path)
+
+    def test_one_sign_in_on_the_qa_host_serves_the_view_and_the_release_manager(self):
+        jar_before = dict(self.client.jars.get(QA, {}))
+        self.assertEqual(self.client.get("/release", QA).status, 200)
+        self.assertEqual(self.client.get("/", QA).status, 200)
+        self.assertEqual(dict(self.client.jars.get(QA, {})), jar_before)     # no second cookie was set on the way
+        self.assertEqual(len(jar_before), 1)
+        token = self.csrf()
+        self.assertEqual(self.client.post("/release/press", QA, {"tab": "App", "version": "0.1.1", "comment": "x", "commit": DEV, "csrf_token": token}).status, 303)
+        self.assertEqual(len(self.rows()), 1)
+        self.client.jars.pop(QA)
+        self.assertEqual(self.client.get("/release", QA).status, 303)      # signed out: to the sign-in
+        self.assertEqual(self.client.get("/release", QA).header("Location"), "/signin")
+
+    def test_a_press_redirects_back_to_the_release_page(self):
+        response = self.press()
+        self.assertEqual(response.status, 303)
+        self.assertTrue(response.header("Location").startswith("/release#"), response.header("Location"))
 
     def test_a_second_press_while_one_is_in_flight_is_refused_and_kept_as_refused(self):
         self.press()
@@ -163,7 +183,7 @@ class NoTokenTest(ReleaseCase):
     tokens = None
 
     def test_there_is_no_button_and_the_sentence_says_so_and_a_forged_post_makes_no_call(self):
-        text = self.client.get("/", RELEASE).text
+        text = self.client.get("/release", RELEASE).text
         self.assertIn("No release token is set", text)
         self.assertNotIn("Create the release tag", text)
         self.quiet()
@@ -295,7 +315,7 @@ class HeldTooLongTest(ReleaseCase):
         self.fake.run_later()
         self.assertEqual(self.fake.delayed, [])
         self.assertEqual(self.rows()[0].state, "unconfirmed")
-        self.client.get("/", RELEASE)                       # opening the page still settles it
+        self.client.get("/release", RELEASE)                       # opening the page still settles it
         self.git.tag_table["app"]["v0.1.1"] = Tag("v0.1.1", DEV)
         self.fake.run_behind()
         self.assertEqual(self.rows()[0].state, "tagged")

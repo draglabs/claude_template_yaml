@@ -37,7 +37,6 @@ class Flows(TwinCase):
         super().setUp()
         for spec in SPECS:
             self.assertEqual(self.sign_in(spec).status, 303)
-            self.assertEqual(self.sign_in(spec, host=spec.release).status, 303)
         self.said = {spec.name: [] for spec in SPECS}      # words each project's people typed, to look for on the other's pages
 
     # --- looking at the other project ---
@@ -51,7 +50,7 @@ class Flows(TwinCase):
         other = other_of(spec)
         words, ticket = self.needles(spec)
         for host, path in ((other.qa, "/"), (other.qa, "/status"), (other.qa, "/harness/"), (other.qa, "/settings"), (other.qa, "/bubble.js"),
-                           (other.release, "/")):
+                           (other.qa, "/release")):
             text = self.client.get(path, host).text
             for word in words:
                 self.assertNotIn(word, text, "%s%s shows %r of %s" % (host, path, word, spec.name))
@@ -171,7 +170,7 @@ class Flows(TwinCase):
         other = other_of(spec)
         text = self.client.get("/bubble.js", spec.qa).text
         preamble = json.loads(re.search(r"\)\((\{.*\})\);$", text).group(1))
-        self.assertEqual(preamble, {"dev_origins": [spec.origin], "release_url": "https://%s/" % spec.release})
+        self.assertEqual(preamble, {"dev_origins": [spec.origin], "release_url": "https://%s/release" % spec.release})
         for word in (other.origin, other.release, other.qa, other.name):
             self.assertNotIn(word, text)
         return text
@@ -206,11 +205,11 @@ class Flows(TwinCase):
 
     # --- the Release Manager ---
     def release_press(self, spec, tab, version, comment=None, dev=None):
-        host = spec.release
+        host = spec.qa
         release = next(r for r in spec.registration()["releases"] if r["name"] == tab)
         app = next(a for a in spec.apps if a["name"] == release["repo"])
         commit = dev or app["dev"]
-        self.client.get("/", host)
+        self.client.get("/release", host)
         self.drain()
         form = {"tab": tab, "version": version, "comment": comment or "Fixes of %s." % spec.name, "commit": commit}
         return self.post(spec, "/release/press", host=host, **form), commit
@@ -222,7 +221,7 @@ class Flows(TwinCase):
         git, site = self.fake.githost(spec.name), self.fake.appsite(spec.name)
         git.set_pipelines(app_name, tag, Pipeline(1, commit, "success", "https://git.%s.example.test/p/1" % spec.name))
         site.set(app_name, commit, environment="production", version=version_word or tag)
-        self.client.get("/", spec.release)           # a presser opens the page: the follow runs
+        self.client.get("/release", spec.release)           # a presser opens the page: the follow runs
         self.drain()
         self.assertEqual(self.rows(spec, tab)[0].state, "live")
 
@@ -231,7 +230,7 @@ class Flows(TwinCase):
 
     def recheck(self, spec, tab):
         self.post(spec, "/release/recheck", host=spec.release, tab=tab)
-        text = self.client.get("/", spec.release).text
+        text = self.client.get("/release", spec.release).text
         return re.sub(r"\s+", " ", text)
 
 
@@ -314,7 +313,7 @@ class FlowsTest(Flows):
         for spec in SPECS:
             self.assert_other_shows_nothing_of(spec)
         # each tab is on its own project's page only
-        alpha_page, beta_page = (self.client.get("/", spec.release).text for spec in SPECS)
+        alpha_page, beta_page = (self.client.get("/release", spec.release).text for spec in SPECS)
         self.assertIn("Release Manager of alpha", alpha_page)
         self.assertEqual(re.findall(r"<h2>([^<]*)</h2>", alpha_page), ["Web"])
         self.assertEqual(re.findall(r"<h2>([^<]*)</h2>", beta_page), ["Api", "Api SDK", "Docs"])
@@ -411,7 +410,8 @@ class MoreFlowsTest(Flows):
                 answer = self.client.get("/", spec.qa)
                 self.assertEqual((answer.status, answer.header("Location")), (303, "/signin"))
             self.assertEqual(self.client.get("/", other.qa).status, 200)                  # the other's session is untouched
-            self.assertEqual(self.client.get("/", spec.release).status, 200)             # and so is this project's other host
+            self.assertEqual(self.client.get("/release", spec.qa).status, 303)                  # the Release Manager is of the one session, so it is signed out too
+            self.assertEqual(self.client.get("/release", other.qa).status, 200)
             self.sign_in(spec)
 
     def test_a_section_asked_for_with_the_other_projects_key(self):

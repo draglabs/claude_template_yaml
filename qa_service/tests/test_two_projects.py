@@ -32,17 +32,20 @@ class RegistrationTest(TwinCase):
         # different boards, companies, prefixes, git hosts and hosts
         self.assertNotEqual((alpha.board.base_url, alpha.board.company, alpha.board.ticket_prefix, alpha.git_api_url),
                             (beta.board.base_url, beta.board.company, beta.board.ticket_prefix, beta.git_api_url))
-        for host, spec in ((ALPHA.qa, "alpha"), (ALPHA.release, "alpha"), (BETA.qa, "beta"), (BETA.release, "beta")):
+        for host, spec in ((ALPHA.qa, "alpha"), (BETA.qa, "beta")):
             self.assertEqual(self.registry.by_host(host).registration.project, spec)
         # one App object answers both
         self.assertEqual(self.client.get("/healthz", ALPHA.qa).status, 200)
-        self.assertEqual(self.client.get("/healthz", BETA.release).status, 200)
+        self.assertEqual(self.client.get("/healthz", BETA.qa).status, 200)
+        for retired in (ALPHA.retired, BETA.retired):
+            self.assertIsNone(self.registry.by_host(retired))
+            self.assertEqual(self.client.get("/healthz", retired).status, 404)
 
     def test_a_registration_that_names_a_host_the_other_already_has_is_refused_at_load(self):
-        for key in ("qa_host", "release_host"):
+        for key in ("qa_host",):
             data = BETA.registration()
-            data.update(project="gamma", qa_host="qa.gamma.example.test", release_host="release.gamma.example.test")
-            data[key] = ALPHA.qa if key == "qa_host" else ALPHA.release
+            data.update(project="gamma", qa_host="qa.gamma.example.test")
+            data[key] = ALPHA.qa
             helpers.write_json(os.path.join(self.projects, "gamma.json"), data, 0o644)
             helpers.write_json(os.path.join(self.secrets, "gamma.json"), dict(BETA.secrets_file()))
             with self.assertRaises(ConfigError) as raised:
@@ -70,12 +73,11 @@ class SignInTest(TwinCase):
         self.assertNotIn(COOKIE, self.client.jars.get(BETA.qa, {}))
 
     def test_a_session_cookie_is_refused_on_every_host_but_the_one_it_was_given_on(self):
-        hosts = [ALPHA.qa, ALPHA.release, BETA.qa, BETA.release]
+        hosts = [ALPHA.qa, BETA.qa]
         for spec in (ALPHA, BETA):
             self.sign_in(spec)
-            self.sign_in(spec, host=spec.release)
         cookies = {host: self.client.jars[host][COOKIE] for host in hosts}
-        self.assertEqual(len(set(cookies.values())), 4)
+        self.assertEqual(len(set(cookies.values())), 2)
         for given, cookie in cookies.items():
             for target in hosts:
                 if target == given:

@@ -43,8 +43,13 @@ class Spec:
         return "qa.%s.example.test" % self.name
 
     @property
-    def release(self):
+    def retired(self):
+        """The release name an earlier registration held. It is registered to no one now."""
         return "release.%s.example.test" % self.name
+
+    @property
+    def release(self):
+        return self.qa      # the Release Manager is the path /release of the project's one host
 
     @property
     def origin(self):
@@ -81,7 +86,7 @@ class Spec:
             if app["prod_status"]:
                 repo["prod_status_url"] = "https://%s.example.test/%s/qa/status" % (self.name, app["name"])
             repos.append(repo)
-        return {"project": self.name, "qa_host": self.qa, "release_host": self.release, "dev_origins": [self.origin],
+        return {"project": self.name, "qa_host": self.qa, "dev_origins": [self.origin],
                 "board": {"base_url": self.board_url, "company": self.company, "ticket_prefix": self.prefix, "planning_project": self.planning},
                 "git_api_url": self.git_url, "repos": repos, "pressers": list(self.pressers), "releases": [dict(one) for one in self.releases],
                 "harness_webhook": self.hook_url}

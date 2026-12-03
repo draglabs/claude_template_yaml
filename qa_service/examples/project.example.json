@@ -1,7 +1,6 @@
 {
   "project": "example",
   "qa_host": "qa.example.test",
-  "release_host": "release.example.test",
   "dev_origins": ["https://dev.example.test"],
   "board": {
     "base_url": "https://board.example.test",

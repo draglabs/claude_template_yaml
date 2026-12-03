@@ -305,5 +305,5 @@ def build(registration: "Registration", kept: Optional["KeptList"], rows: Mappin
         app["tested"] = (tested or {}).get(app["name"]) or {"state": "none", "sentence": NO_RESULT}
     return {"apps": apps, "waiting": waiting, "footer": footer, "planning": planning, "top": sections[TOP_KEY],
             "site_url": registration.dev_origins[0] if registration.dev_origins else "",
-            "release_url": "https://%s/" % registration.release_host if registration.releases else "",
+            "release_url": "https://%s/release" % registration.qa_host if registration.releases else "",
             "no_result": NO_RESULT, "rerun": rerun or {"state": "absent"}, "harness_said": harness_said or {}}

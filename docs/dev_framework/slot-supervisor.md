@@ -43,20 +43,47 @@ A **reaper** on a timer stops every slot past its expiry.
 
 ## What a project provides
 
-- **A slot template:** the compose file for a blank runtime, the seed command and a
-  prepared dump (every start seeds, so it must be fast), a health path, and a cap on how
-  many of its slots may run at once.
-- **A token** that reaches only that project's slots, an `env.yaml` entry routed to the
-  `paperclip` place ([FWADR-041](adrs/fwadr-041-env-yaml.md)).
+- **Its slot template, one file in the framework's format:** `deploy/slot/slot.yaml` in
+  its code repo, with the dump its slots are seeded from beside it in `deploy/slot/seed/`.
+  The project writes it, changes it by its own tickets, and installs it itself.
 - **A deploy script that can target a slot,** and an app whose allowed hosts, CORS and
   sign-in redirects accept the slot's host name.
 - A line in the project's Paperclip section naming the slot server.
 
-**Who installs what, today, by hand.** The template's source lives in the project's code
-repo (`deploy/slot/`). Whoever administers the slot server copies it to
-`<SLOTS_TEMPLATES_DIR>/<project>/`, adds the project's token to the tokens file and
-restarts the supervisor; running slots are not affected. No script does either yet, and
-`configure_paperclip.sh` does not touch the slot server.
+The steps in order, who does each and how each is checked:
+[`runbooks/slot-onboarding.md`](runbooks/slot-onboarding.md).
+
+## Who owns what
+
+The user (2026-12-03): "you are the code manager, and [the project's Strategist] is the
+consumer... he should be given a key to access slots, and with that key he should
+manage his own template... but you should dictate the structure and convention of that
+in YAML... each project owns its own template and you own the contract and access to
+the service."
+
+- **The Template Developer owns access.** It gives a project its token and its
+  ceiling: the most slots that project may ever run at once. Both are in the
+  supervisor's projects file on the server, an `env.yaml` entry on the project's side
+  routed to the `paperclip` place ([FWADR-041](adrs/fwadr-041-env-yaml.md)).
+- **The Template Developer owns the format.** `slot.yaml` says what a blank slot is and
+  nothing about the server: how many slots (at most the ceiling), the app's port and
+  health path, and each service with its image, environment, the port it publishes,
+  its health check, the paths whose data dies with the slot, and how it is seeded. The
+  exact keys are in [`slot_supervisor/README.md`](../../slot_supervisor/README.md)
+  §"A project template". An unknown key is refused.
+- **The project owns its template.** It uploads `deploy/slot/` with its own token;
+  the supervisor checks it whole and either installs it or refuses it and says why,
+  keeping the one installed before. Running slots are not touched; the next slot
+  started uses the new template. The project can read back what is installed and when.
+
+**The supervisor writes the compose file, never the project.** A template cannot name a
+path on the server, a network, a privilege or a command run on the server: the format
+has no key for them. The seed runs inside the slot's own service. There is one format;
+a template in any other shape is not read.
+
+**What this does not wall off.** A builder still deploys its branch into a slot with
+docker on the slot server, so projects there are separated by convention and not by
+the system. The format prevents accidents and keeps every template the same shape.
 
 ## Scale
 

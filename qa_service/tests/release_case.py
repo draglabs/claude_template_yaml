@@ -7,7 +7,10 @@ from qa.fakes.services import FakeServices
 from qa.githost import Tag
 from qa.wsgi import App
 
-QA, RELEASE = "qa.alpha.example.test", "release.alpha.example.test"
+QA = "qa.alpha.example.test"
+RELEASE = QA      # the Release Manager has no host of its own: it is a path (PAGE) of the QA host
+PAGE = "/release"
+OLD_RELEASE_HOST = "release.alpha.example.test"      # what a registration of an earlier version named; it is not registered now
 DEV, HEAD, OLD = "d" * 40, "d" * 40, "a" * 40
 PW_ALICE, PW_BOB = "alice has a long password", "bob has a long password"
 RELEASE_TOKEN = "fake-release-token-zzz999"
@@ -47,7 +50,7 @@ class ReleaseCase(helpers.Workspace):
         return self.client.post("/signin", host, {"username": username, "password": password, "csrf_token": token})
 
     def csrf(self, host=RELEASE):
-        return re.search(r'name="csrf_token" value="([^"]+)"', self.client.get("/", host).text).group(1)
+        return re.search(r'name="csrf_token" value="([^"]+)"', self.client.get(PAGE, host).text).group(1)
 
     def press(self, host=RELEASE, **over):
         form = {"tab": "App", "version": "0.1.1", "comment": "Fixes.", "commit": DEV}
@@ -61,7 +64,7 @@ class ReleaseCase(helpers.Workspace):
 
     def say(self):
         """The page a press without script goes back to."""
-        return self.client.get("/", RELEASE).text
+        return self.client.get(PAGE, RELEASE).text
 
     def quiet(self):
         self.git.release_calls.clear()

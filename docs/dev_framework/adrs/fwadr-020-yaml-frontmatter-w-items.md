@@ -69,7 +69,7 @@ The "Execution notes" section header retires — every field that lived under it
 |---|---|---|---|
 | `parallel-safe` | bool | Yes (defaults to `false` if omitted) | Gates Orchestrator batch-mode dispatch (FWADR-016). |
 | `parallel-safe-considered` | list of strings | Required when `parallel-safe: true`; omit otherwise | Names the shared surfaces the Strategist evaluated. |
-| `touches` | list of strings | Yes | File paths the item is permitted to modify. Reviewer scope check reads from here. |
+| `touches` | list of strings | Yes | File paths the item is permitted to modify; an entry ending in `/` is a directory and covers every file under it. Reviewer scope check reads from here. |
 | `references` | list of objects | Optional | Each entry: `path` (required), `lines` (optional, e.g. `"120-280"`), `purpose` (optional, short string). Read-only orientation material; modifying a References file is scope creep. |
 | `target-repo` | string | Optional | Multi-repo split layout only. Names the code subdirectory for this W-item. Defaults to `DEFAULT_CODE_SUBDIR` from `$PROJECT_DIR/.env` when unset. Added by [FWADR-021](fwadr-021-split-layout.md); `check-touches.sh` ignores it (orthogonal to the touches scope check). |
 
@@ -82,7 +82,7 @@ Fields the W-item file does NOT carry (and the reasons):
 
 ### Mechanical consumer (ships with the ADR)
 
-`scripts/check-touches.sh` is a Reviewer-side mechanical scope check. Inputs: a W-item file path and a base ref (typically `origin/dev`). It parses the `touches` list from the file's YAML frontmatter, runs `git diff --name-only <base-ref>`, and emits any modified file that is not in `touches`. Exit codes:
+`scripts/check-touches.sh` is a Reviewer-side mechanical scope check. Inputs: a W-item file path and a base ref (typically `origin/dev`). It parses the `touches` list from the file's YAML frontmatter, runs `git diff --name-only` against the point where the branch left the base ref, and emits any modified file that is not in `touches`. Exit codes:
 
 - `0` — every modified file is within `touches`.
 - `1` — at least one modified file is out of scope. Out-of-scope files are written to stdout, one per line.

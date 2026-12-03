@@ -20,7 +20,7 @@ form.inline { display: inline; }
 <nav class="qa-nav" aria-label="Release Manager"><ul>
 <li><a href="{{ page.qa_url }}">QA view</a></li>
 <li><a href="{{ page.qa_url }}status">What is running where</a></li>
-<li><a href="/">Release Manager</a></li>
+<li><a href="/release">Release Manager</a></li>
 <li><form method="post" action="/signout" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit">Sign out</button></form></li>
 </ul></nav>
 <h1>Release Manager of {{ project }}</h1>
