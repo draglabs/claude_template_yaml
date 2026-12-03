@@ -4,11 +4,12 @@ import unittest
 
 import helpers
 from qa.errors import ConfigError
-from qa.registry import Registry
+from qa import signin
+from qa.registry import Registry, write_user
 
 
 def load(ws):
-    return Registry.load(ws.projects, ws.secrets, ws.data)
+    return Registry.load(ws.projects, ws.secrets, ws.data, min_n=helpers.TEST_MIN_N)
 
 
 class RegistryTest(helpers.Workspace):
@@ -184,6 +185,55 @@ class RegistryTest(helpers.Workspace):
             self.assertNotIn(value, shown)
         self.assertNotIn("scrypt$", shown)
 
+    def test_a_stored_hash_below_the_floor_stops_the_service_without_quoting_it(self):
+        weak = helpers.hash_for(helpers.PASSWORD)
+        self.add_project("alpha", users={"alice": weak})
+        with self.assertRaises(ConfigError) as caught:
+            Registry.load(self.projects, self.secrets, self.data)   # the service's own floor
+        self.assertIn("alice", str(caught.exception))
+        self.assertNotIn(weak.split("$")[5], str(caught.exception))
+
+    def test_a_secret_value_in_a_bad_entry_is_not_in_any_part_of_the_error(self):
+        import traceback
+        self.add_project("alpha", users={"alice": "scrypt$SUPERSECRETPIECE$8$1$AAAA$AAAA"})
+        try:
+            load(self)
+        except ConfigError as exc:
+            text = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
+        self.assertNotIn("SUPERSECRETPIECE", text)
+        with open(os.path.join(self.secrets, "alpha.json"), "w") as handle:
+            handle.write('{"board_key": "SUPERSECRETPIECE" oops')
+        try:
+            load(self)
+        except ConfigError as exc:
+            text = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
+        self.assertNotIn("SUPERSECRETPIECE", text)
+
+    def test_dev_origins_must_be_plain_https_origins(self):
+        for bad in ("https://a.example.test; script-src *", "https://a.example.test x", "http://a.example.test",
+                    "https://a.example.test/path", "*", "https://", "https://a.example.test:99999x",
+                    "https://a.example.test\n"):
+            self.add_project("alpha", dev_origins=[bad])
+            with self.assertRaises(ConfigError, msg=bad) as caught:
+                load(self)
+            self.assertIn("dev_origins", str(caught.exception))
+        self.add_project("alpha", dev_origins=["https://a.example.test", "https://b.example.test:8443"])
+        load(self)
+
+    def test_the_secrets_directory_is_checked_again_when_users_are_read(self):
+        self.add_project("alpha")
+        registry = load(self)
+        os.chmod(self.secrets, 0o755)
+        with self.assertRaises(ConfigError):
+            registry.users("alpha")
+
+    def test_a_host_port_must_be_ascii_digits(self):
+        self.add_project("alpha")
+        registry = load(self)
+        self.assertIsNone(registry.by_host("qa.alpha.example.test:\u00b2"))
+        self.assertIsNone(registry.by_host("qa.alpha.example.test:\u0663"))
+        self.assertIsNotNone(registry.by_host("qa.alpha.example.test:8443"))
+
     def test_each_project_gets_its_own_store_file(self):
         self.add_project("alpha")
         self.add_project("beta")
@@ -198,6 +248,32 @@ class RegistryTest(helpers.Workspace):
         helpers.write_json(os.path.join(self.secrets, "alpha.json"),
                            helpers.secrets_for(users={"alice": helpers.hash_for(helpers.PASSWORD)}))
         self.assertEqual(list(registry.users("alpha")), ["alice"])
+
+
+class WriteUserTest(helpers.Workspace):
+    def call(self, project="alpha", username="alice", stored=None):
+        write_user(self.projects, self.secrets, project, username, stored or helpers.hash_for(helpers.PASSWORD),
+                   min_n=helpers.TEST_MIN_N)
+
+    def test_a_project_name_is_checked_before_any_file_is_opened(self):
+        self.add_project("alpha")
+        for bad in ("../secrets/alpha", "..", "Alpha", "a/b", ""):
+            with self.assertRaises(ConfigError) as caught:
+                self.call(project=bad)
+            self.assertNotIn("alice", str(caught.exception))
+
+    def test_a_stale_temporary_file_is_a_named_error_not_a_traceback(self):
+        self.add_project("alpha")
+        stale = os.path.join(self.secrets, "alpha.json.new")
+        open(stale, "w").close()
+        with self.assertRaises(ConfigError) as caught:
+            self.call()
+        self.assertIn("alpha.json.new", str(caught.exception))
+
+    def test_it_writes_the_user(self):
+        self.add_project("alpha")
+        self.call()
+        self.assertIn("alice", load(self).by_host("qa.alpha.example.test").secrets.users)
 
 
 if __name__ == "__main__":

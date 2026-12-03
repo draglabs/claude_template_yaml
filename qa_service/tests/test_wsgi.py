@@ -14,6 +14,7 @@ from qa.wsgi import App
 
 ALPHA, ALPHA_RELEASE, BETA = "qa.alpha.example.test", "release.alpha.example.test", "qa.beta.example.test"
 COOKIE = "__Host-qa_session"
+FORM_COOKIE = "__Host-qa_signin"
 PW_A, PW_B = "alpha password one", "beta password two!"
 
 
@@ -23,7 +24,7 @@ class AppCase(helpers.Workspace):
         self.add_project("alpha", users={"alice": helpers.hash_for(PW_A), "bob": helpers.hash_for(PW_B)})
         self.add_project("beta", users={"alice": helpers.hash_for(PW_B)})
         self.clock = helpers.Clock()
-        self.registry = Registry.load(self.projects, self.secrets, self.data)
+        self.registry = self.load_registry()
         self.client = helpers.Client(App(self.registry, self.clock))
 
     def token_from(self, response):
@@ -92,7 +93,7 @@ class SignInTest(AppCase):
         self.assertIn('type="password"', response.text)
         self.assertIn("alpha", response.text)
         cookie = response.header("Set-Cookie")
-        self.assertTrue(cookie.startswith(COOKIE + "="))
+        self.assertTrue(cookie.startswith(FORM_COOKIE + "="))
         for attribute in ("Secure", "HttpOnly", "SameSite=Lax", "Path=/"):
             self.assertIn(attribute, cookie)
         self.assertNotIn("Domain", cookie)
@@ -113,11 +114,58 @@ class SignInTest(AppCase):
         response = self.client.get("/", ALPHA)
         self.assertEqual((response.status, response.header("Location")), (303, "/signin"))
 
-    def test_the_session_changes_at_sign_in(self):
+    def test_there_is_no_session_before_sign_in_and_one_after(self):
         before = self.client.get("/signin", ALPHA)
-        anonymous = self.client.jars[ALPHA][COOKIE]
+        self.assertNotIn(COOKIE, self.client.jars[ALPHA])
         self.client.post("/signin", ALPHA, {"username": "alice", "password": PW_A, "csrf_token": self.token_from(before)})
-        self.assertNotEqual(self.client.jars[ALPHA][COOKIE], anonymous)
+        self.assertIn(COOKIE, self.client.jars[ALPHA])
+        self.assertNotIn(FORM_COOKIE, self.client.jars[ALPHA])
+
+    def test_a_visit_to_the_sign_in_page_writes_nothing(self):
+        for _ in range(3):
+            helpers.Client(self.client.app).get("/signin", ALPHA)
+        conn = sqlite3.connect(os.path.join(self.data, "alpha.sqlite3"))
+        self.assertEqual(conn.execute("select count(*) from sessions").fetchone()[0], 0)
+        conn.close()
+
+    def test_a_port_in_the_host_header_does_not_break_sign_in(self):
+        host = ALPHA + ":443"
+        page = self.client.get("/signin", host)
+        form = {"username": "alice", "password": PW_A, "csrf_token": self.token_from(page)}
+        response = self.client.post("/signin", host, form, origin="https://" + ALPHA)   # what a browser sends
+        self.assertEqual(response.status, 303)
+        self.assertEqual(self.client.get("/", host).status, 200)
+
+    def test_a_form_that_has_waited_too_long_is_refused(self):
+        page = self.client.get("/signin", ALPHA)
+        self.clock.forward(signin.SIGNIN_FORM_SECONDS + 1)
+        form = {"username": "alice", "password": PW_A, "csrf_token": self.token_from(page)}
+        self.assertEqual(self.client.post("/signin", ALPHA, form).status, 403)
+
+    def test_a_removed_user_loses_the_session(self):
+        self.sign_in()
+        self.assertEqual(self.client.get("/", ALPHA).status, 200)
+        helpers.write_json(os.path.join(self.secrets, "alpha.json"),
+                           helpers.secrets_for(users={"bob": helpers.hash_for(PW_B)}))
+        self.assertEqual(self.client.get("/", ALPHA).status, 303)
+
+    def test_a_changed_password_ends_that_users_sessions_only(self):
+        self.sign_in(ALPHA, "alice", PW_A)
+        alice = dict(self.client.jars[ALPHA])
+        self.sign_in(ALPHA, "bob", PW_B)
+        bob = dict(self.client.jars[ALPHA])
+        helpers.write_json(os.path.join(self.secrets, "alpha.json"), helpers.secrets_for(users={
+            "alice": helpers.hash_for("a brand new passphrase"), "bob": helpers.hash_for(PW_B)}))
+        self.client.jars[ALPHA] = alice
+        self.assertEqual(self.client.get("/", ALPHA).status, 303)
+        self.client.jars[ALPHA] = bob
+        self.assertEqual(self.client.get("/", ALPHA).status, 200)
+
+    def test_loosening_the_secrets_directory_after_start_stops_sign_in(self):
+        self.sign_in()
+        os.chmod(self.secrets, 0o755)
+        self.addCleanup(os.chmod, self.secrets, 0o700)
+        self.assertEqual(self.client.get("/", ALPHA).status, 500)
 
     def test_a_wrong_password_and_an_unknown_user_get_the_same_answer(self):
         wrong = self.sign_in(password="not the password")
@@ -355,9 +403,19 @@ class SecretsNeverShowTest(AppCase):
             crashed = self.sign_in(ALPHA_RELEASE)
         self.assertEqual(crashed.status, 500)
         self.assertNotIn("boom", crashed.text)
+        path = os.path.join(self.secrets, "alpha.json")
+        for broken in (helpers.secrets_for(users={"alice": "scrypt$SUPERSECRETPIECE$8$1$AAAA$AAAA"}),
+                       '{"board_key": "SUPERSECRETPIECE" oops'):
+            if isinstance(broken, dict):
+                helpers.write_json(path, broken)
+            else:
+                with open(path, "w") as handle:
+                    handle.write(broken)
+            self.assertEqual(self.sign_in(ALPHA_RELEASE).status, 500)
+            seen.append(client.get("/", ALPHA).text)
         everything = "\n".join(seen) + stream.getvalue()
         self.assertTrue(stream.getvalue())  # the access log did write something
-        for needle in self.needles():
+        for needle in self.needles() + ["SUPERSECRETPIECE"]:
             self.assertNotIn(needle, everything)
 
     def test_the_access_log_has_no_query_string_and_no_cookie(self):

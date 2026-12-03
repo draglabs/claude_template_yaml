@@ -18,6 +18,9 @@ from qa import signin  # noqa: E402
 
 # Cheap scrypt parameters so the tests are fast; one test checks the real defaults.
 FAST = {"n": 16, "r": 8, "p": 1}
+# The floor for stored hashes, lowered here so the cheap fixtures above load. The service itself
+# defaults to signin.MIN_SCRYPT_N; a test that checks the floor uses that.
+TEST_MIN_N = 2
 
 PASSWORD = "correct horse battery staple"
 SECRET_VALUES = {
@@ -97,6 +100,10 @@ class Workspace(unittest.TestCase):
     def add_project(self, name, users=None, **changes):
         write_json(os.path.join(self.projects, name + ".json"), registration(name, **changes), 0o644)
         write_json(os.path.join(self.secrets, name + ".json"), secrets_for(users))
+
+    def load_registry(self):
+        from qa.registry import Registry
+        return Registry.load(self.projects, self.secrets, self.data, min_n=TEST_MIN_N)
 
     def env(self, **changes):
         env = {"QA_LISTEN": "127.0.0.1:3077", "QA_PROJECTS_DIR": self.projects,

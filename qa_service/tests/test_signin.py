@@ -21,7 +21,7 @@ class HashTest(unittest.TestCase):
 
     def test_the_defaults_are_the_slow_ones(self):
         stored = signin.hash_password("same password here", b"a" * 16)
-        self.assertTrue(stored.startswith("scrypt$16384$8$1$"), stored)
+        self.assertTrue(stored.startswith("scrypt$131072$8$1$"), stored)
 
     def test_verification_reads_the_parameters_from_the_stored_string(self):
         stored = signin.hash_password("pw pw pw pw pw pw", b"c" * 16, n=32, r=8, p=1)
@@ -36,6 +36,52 @@ class HashTest(unittest.TestCase):
     def test_a_new_hash_uses_a_fresh_salt(self):
         self.assertNotEqual(signin.new_salt(), signin.new_salt())
         self.assertEqual(len(signin.new_salt()), 16)
+
+
+class StrengthTest(unittest.TestCase):
+    def test_a_stored_hash_below_the_floor_is_refused_without_quoting_it(self):
+        stored = helpers.hash_for("pw pw pw pw pw pw")
+        with self.assertRaises(ValueError) as caught:
+            signin.parse_hash(stored, min_n=signin.MIN_SCRYPT_N)
+        self.assertNotIn(stored.split("$")[5], str(caught.exception))
+        signin.parse_hash(stored, min_n=16)
+
+    def test_the_floor_is_no_higher_than_the_default(self):
+        self.assertLessEqual(signin.MIN_SCRYPT_N, signin.SCRYPT_N)
+
+    def test_absurd_parameters_are_refused(self):
+        for n, r, p in ((2 ** 30, 8, 1), (2 ** 14, 1000, 1), (2 ** 14, 8, 1000)):
+            stored = "scrypt$%d$%d$%d$AAAA$AAAA" % (n, r, p)
+            with self.assertRaises(ValueError):
+                signin.parse_hash(stored)
+
+
+class FingerprintTest(unittest.TestCase):
+    def test_a_fingerprint_follows_the_hash_and_does_not_contain_it(self):
+        a, b = helpers.hash_for("pw pw pw pw pw pw"), helpers.hash_for("pw pw pw pw pw pw", b"another salt!!!!")
+        self.assertEqual(signin.fingerprint(a), signin.fingerprint(a))
+        self.assertNotEqual(signin.fingerprint(a), signin.fingerprint(b))
+        self.assertNotIn(a.split("$")[5], signin.fingerprint(a))
+
+
+class FormTokenTest(unittest.TestCase):
+    key = b"k" * 32
+
+    def test_a_token_is_good_for_its_host_and_cookie_until_it_expires(self):
+        cookie, token = signin.issue_form_token(self.key, "qa.a.test", 1000.0, "nonce1")
+        self.assertEqual(signin.form_token_for(self.key, "qa.a.test", cookie, 1000.0 + 60), token)
+        self.assertIsNone(signin.form_token_for(self.key, "qa.b.test", cookie, 1000.0 + 60))
+        self.assertIsNone(signin.form_token_for(self.key, "qa.a.test", cookie, 1000.0 + signin.SIGNIN_FORM_SECONDS))
+        self.assertIsNone(signin.form_token_for(b"j" * 32, "qa.a.test", cookie, 1000.0 + 60))
+
+    def test_a_missing_or_mangled_cookie_has_no_token(self):
+        for bad in (None, "", "x", "abc.def", "1.", ".x", "99999999999.n"):
+            self.assertIsNone(signin.form_token_for(self.key, "h", bad, 1000.0), bad)
+
+    def test_two_cookies_give_two_tokens(self):
+        a = signin.issue_form_token(self.key, "h", 1000.0, "n1")[1]
+        b = signin.issue_form_token(self.key, "h", 1000.0, "n2")[1]
+        self.assertNotEqual(a, b)
 
 
 class LockoutTest(unittest.TestCase):
@@ -65,6 +111,12 @@ class LockoutTest(unittest.TestCase):
             state = signin.after_failure(state, 1000.0)
         state = signin.after_failure(state, 1000.0 + 15 * 60 + 1)
         self.assertEqual(state.count, 1)
+
+
+class VerifyNothingTest(unittest.TestCase):
+    def test_it_runs_with_and_without_a_real_hash_to_match(self):
+        signin.verify_nothing("whatever", helpers.hash_for("pw pw pw pw pw pw"))
+        signin.verify_nothing("whatever", None)
 
 
 class UsernameTest(unittest.TestCase):

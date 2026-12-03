@@ -28,7 +28,7 @@ class SettingsTest(unittest.TestCase):
         self.assertIn("QA_DATA_DIR", str(caught.exception))
 
     def test_listen_must_be_host_and_port(self):
-        for bad in ("3077", "host:", ":3077", "host:abc", "host:0"):
+        for bad in ("3077", "host:", ":3077", "host:abc", "host:0", "host:\u00b2", "host:\u0663"):
             with self.assertRaises(ConfigError) as caught:
                 Settings.from_env(dict(FULL, QA_LISTEN=bad))
             self.assertIn("QA_LISTEN", str(caught.exception))

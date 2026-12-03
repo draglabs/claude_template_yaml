@@ -16,11 +16,12 @@ LONG_PASSWORD = "an entirely made-up passphrase"
 
 
 class Run:
-    def __init__(self, argv, env, stdin=""):
+    def __init__(self, argv, env, stdin="", weak_ok=True):
         self.out, self.err = io.StringIO(), io.StringIO()
         self.served = []
         self.code = main(argv, env, io.StringIO(stdin), self.out, self.err,
-                         serve_fn=lambda app, host, port: self.served.append((app, host, port)))
+                         serve_fn=lambda app, host, port: self.served.append((app, host, port)),
+                         min_n=helpers.TEST_MIN_N if weak_ok else signin.MIN_SCRYPT_N)
 
     @property
     def shown(self):
@@ -42,7 +43,7 @@ class UserCommandTest(helpers.Workspace):
         self.assertEqual(run.code, 0, run.shown)
         stored = self.users()["alice"]
         self.assertTrue(signin.verify_password(stored, LONG_PASSWORD))
-        self.assertTrue(stored.startswith("scrypt$16384$8$1$"))
+        self.assertTrue(stored.startswith("scrypt$131072$8$1$"))
         self.assertIn("alice", run.out.getvalue())
 
     def test_never_prints_the_password_or_its_hash(self):
@@ -78,7 +79,7 @@ class UserCommandTest(helpers.Workspace):
         self.assertEqual(os.listdir(self.secrets), ["alpha.json"])
 
     def test_a_running_service_sees_the_new_user_without_a_restart(self):
-        registry = Registry.load(self.projects, self.secrets, self.data)
+        registry = self.load_registry()
         Run(["user", "alpha", "alice"], self.env(), LONG_PASSWORD + "\n")
         self.assertIn("alice", registry.users("alpha"))
 
@@ -100,6 +101,23 @@ class UserCommandTest(helpers.Workspace):
         run = Run(["user", "alpha", "alice"], self.env(), LONG_PASSWORD + "\n")
         self.assertEqual(run.code, 2)
         self.assertIn("alpha.json", run.err.getvalue())
+
+    def test_refuses_a_user_the_service_would_not_load(self):
+        run = Run(["user", "alpha", "alice"], self.env(), LONG_PASSWORD + "\n", weak_ok=False)   # bob's hash is cheap
+        self.assertEqual(run.code, 2)
+        self.assertNotIn("alice", self.users())
+
+    def test_a_path_in_place_of_a_project_is_refused_before_it_is_opened(self):
+        run = Run(["user", "../secrets/alpha", "bob"], self.env(), LONG_PASSWORD + "\n")
+        self.assertEqual(run.code, 2)
+        self.assertNotIn("board_key", run.shown)
+
+    def test_a_stale_temporary_file_is_named(self):
+        open(self.secrets_path + ".new", "w").close()
+        run = Run(["user", "alpha", "alice"], self.env(), LONG_PASSWORD + "\n")
+        self.assertEqual(run.code, 2)
+        self.assertIn("alpha.json.new", run.err.getvalue())
+        self.assertNotIn("Traceback", run.shown)
 
     def test_a_missing_secrets_file_is_not_made_up(self):
         os.remove(self.secrets_path)
