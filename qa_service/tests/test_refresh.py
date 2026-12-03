@@ -523,7 +523,8 @@ class SwappedProjectTest(RefreshCase):
         real = self.board.issues_with_label
 
         def during(label_id):
-            swapped["project"] = dataclasses.replace(self.project, secrets=self.project.secrets)      # a key or address was changed
+            if swapped["project"] is self.project:
+                swapped["project"] = dataclasses.replace(self.project, secrets=self.project.secrets)      # a key or address was changed
             return real(label_id)
         self.board.issues_with_label = during
         self.refresher.read_behind(self.project)
@@ -542,7 +543,8 @@ class SwappedProjectTest(RefreshCase):
         real = self.board.issues_with_label
 
         def during(label_id):
-            swapped["project"] = dataclasses.replace(self.project, secrets=self.project.secrets)
+            if swapped["project"] is self.project:
+                swapped["project"] = dataclasses.replace(self.project, secrets=self.project.secrets)
             return real(label_id)
         self.board.issues_with_label = during
         self.refresher.read_behind(self.project)

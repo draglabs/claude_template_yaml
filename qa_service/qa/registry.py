@@ -418,6 +418,10 @@ class Registry:
     def names(self) -> List[str]:
         return list(self._projects)
 
+    def current(self, project: str) -> Project:
+        """The project as the registry holds it now: a change on the settings page replaces it."""
+        return self._projects[project]
+
     def by_host(self, host: Optional[str]) -> Optional[Project]:
         name = normalise_host(host)
         return self._by_host.get(name) if name else None

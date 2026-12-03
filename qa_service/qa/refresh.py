@@ -13,9 +13,9 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 import json
 from dataclasses import asdict, replace
-from typing import Callable, Collection, Dict, Optional, Set, Tuple
+from typing import Callable, Collection, Dict, Mapping, Optional, Set, Tuple
 
-from . import accepted, planning, presses, waiting
+from . import accepted, planning, presses, pressed, waiting
 from .appsite import DEV, PRODUCTION
 from .answer import Answer, Deadline
 from .board import Board, Identity
@@ -38,8 +38,11 @@ LABELS_RECHECK_S = 3600
 # A commit count is kept this long (the specification: ten minutes), and a failed read is not repeated sooner than the retry.
 AHEAD_KEPT_S = 600
 AHEAD_RETRY_S = 60
-# What a page's read does. The status page adds the accepted tickets and the git host; the view reaches neither.
-PAGE_STEPS = ("board", "apps")
+# What a page's read does. The "runs" step reads the board's runs only while a pressed ticket has a section; with none
+# it makes no call. The status page adds the accepted tickets and the git host; the view reaches neither. A first
+# open, which a person waits on, reads only the board and the apps in the request: the runs are read behind it.
+FIRST_OPEN_STEPS = ("board", "apps")
+PAGE_STEPS = ("board", "runs", "apps")
 STATUS_PAGE_STEPS = PAGE_STEPS + ("accepted", "git")
 
 NOT_ONE_COMPANY = ("The board key for this project reaches more than one company, so the view does not use it "
@@ -228,8 +231,11 @@ def _one_ask(ask: Callable[[], Answer], what: str) -> Answer:
 
 
 class Refresher:
-    def __init__(self, services: Services, clock: Callable[[], float]):
-        self._services, self._clock = services, clock
+    def __init__(self, services: Services, clock: Callable[[], float],
+                 current: Optional[Callable[[Project], Project]] = None):
+        """`current` gives the project as the registry holds it now: a read that began with an earlier object (a key or
+        an address was changed since) writes nothing and queues a fresh read. None: nothing is ever swapped."""
+        self._services, self._clock, self._current = services, clock, current
         self._locks: Dict[str, threading.Lock] = {}
         self._queued: Dict[str, Set[str]] = {}       # steps asked for while a read held the lock
         self._guard = threading.Lock()
@@ -238,22 +244,31 @@ class Refresher:
         with self._guard:
             return self._locks.setdefault(project.registration.project, threading.Lock())
 
+    def _swapped(self, project: Project) -> bool:
+        """Whether the project was replaced after this read took it up: its results are of the old key and address."""
+        return self._current is not None and self._current(project) is not project
+
     def _keep_board(self, project: Project, deadline: Deadline) -> None:
         board = self._services.board_for(project, deadline)
+        began = self._clock()
         kept = project.store.load_list()
         previous = waiting.snapshot_of(kept.body if kept else None)
         registered = project.registration.board
         answer = read_board(board, registered.company, registered.ticket_prefix, previous, self._clock(), registered.planning_project)
+        if self._swapped(project):
+            return
         if answer.ok:
             project.store.save_list(self._clock(), answer.value.to_json())
-            self._settle_presses(project, answer.value)
+            self._settle_presses(project, answer.value, began)
         else:
             project.store.save_problem(self._clock(), answer.problem)
 
-    def _settle_presses(self, project: Project, snapshot: Snapshot) -> None:
+    def _settle_presses(self, project: Project, snapshot: Snapshot, began: float) -> None:
         """A press the board did not answer, or one a crash left in flight, is settled by this read: the ticket no
         longer carrying the round's label means it landed (the record stands, its drafts go); carrying it, once the hold
-        for a slow board has passed, means it did not (the record is taken back). A round this read cannot speak for is left."""
+        for a slow board has passed, means it did not (the record is taken back). The list is as of when the read began, not
+        when it ended, so a press is settled only by a read that began after it, and "did not land" only by one that began
+        LANDING_HOLD_S after it. A round this read cannot speak for is left."""
         if snapshot.refusal:
             return
         now, store = self._clock(), project.store
@@ -261,14 +276,47 @@ class Refresher:
             if one.state not in ("inflight", "unconfirmed") or (one.state == "inflight" and now - one.pressed_at <= presses.PRESS_BUDGET_S + 5):
                 continue
             carries = _carries(snapshot, one.ticket, one.round)
-            if carries is None:
+            if carries is None or began < one.pressed_at:
                 continue
-            outcome = presses.settle(one.pressed_at, carries, now)
+            outcome = presses.settle(one.pressed_at, carries, began)
             if outcome == presses.LANDED:
                 store.finish_press(one.id, one.answer or "settled by a read of the board: the ticket no longer carried the label")
                 store.delete_drafts(one.username, one.draft_ids)
             elif outcome == presses.NOT_LANDED:
                 store.take_back_press(one.id)
+
+    def _keep_runs(self, project: Project, deadline: Deadline) -> None:
+        """Where the pressed tickets are: one read of the board's runs, and one read of each pressed ticket that has left
+        the lists (to learn that it was closed). Only while a pressed ticket has a section; with none, no call is made.
+        What is kept is as of when the read began."""
+        store = project.store
+        kept = store.load_list()
+        snapshot = waiting.snapshot_of(kept.body if kept else None)
+        if snapshot is None or snapshot.refusal:
+            return
+        before = store.load_runs()
+        earlier = pressed.RunsRead.from_json(before.body) if before and before.body else None
+        closed = earlier.closed if earlier else ()
+        standing = pressed.standing(store.all_presses(), snapshot, self._clock(), closed)
+        if not standing:
+            return
+        board, began = self._services.board_for(project, deadline), self._clock()
+        answer = _one_ask(lambda: board.runs(pressed.RUNS_LIMIT), "reading the board's runs")
+        absent = [one.ticket for one in standing if not pressed.listed(snapshot, one.ticket)]
+        reads = {}
+        if answer.ok and absent:
+            with ThreadPoolExecutor(max_workers=min(AT_ONCE, len(absent))) as pool:
+                reads = dict(zip(absent, pool.map(lambda ticket: _one_ask(lambda: board.issue(ticket), "reading a pressed ticket"), absent)))
+        if self._swapped(project):
+            return
+        if not answer.ok:
+            store.save_runs_problem(began, answer.problem)
+            return
+        ids = {one.ticket for one in standing}
+        found = tuple(pressed.slim(one) for one in answer.value if isinstance(one, Mapping)
+                      and (one.get("status") in ("queued", "running") or one.get("issueId") in ids))
+        newly = tuple(ticket for ticket, read in reads.items() if read.ok and read.value.get("status") in pressed.CLOSED_STATUSES)
+        store.save_runs(began, pressed.RunsRead(found, tuple(closed) + newly).to_json())
 
     def _keep_accepted(self, project: Project, deadline: Deadline) -> None:
         """The accepted tickets, from the kept list's label ids and project names. With no usable list there is
@@ -281,6 +329,8 @@ class Refresher:
         snapshot = self._ask_for_lead_review(project, board, kept, snapshot)
         answer = read_accepted(board, project.registration.board.ticket_prefix, snapshot,
                                {repo.board_project for repo in project.registration.repos})
+        if self._swapped(project):
+            return
         if answer.ok:
             project.store.save_accepted(self._clock(), json.dumps([asdict(one) for one in answer.value]))
         else:
@@ -310,6 +360,8 @@ class Refresher:
         with ThreadPoolExecutor(max_workers=min(AT_ONCE, len(jobs))) as pool:
             answers = list(pool.map(lambda job: _one_ask(lambda: sites.status(*job),
                                                           "the %s status of %s" % (job[1], job[0])), jobs))
+        if self._swapped(project):
+            return
         for (app, environment), answer in zip(jobs, answers):
             project.store.keep_asked(app, environment, self._clock(), answer.value.to_json() if answer.ok else None, answer.problem)
 
@@ -335,6 +387,8 @@ class Refresher:
         with ThreadPoolExecutor(max_workers=min(AT_ONCE, len(todo))) as pool:
             answers = list(pool.map(lambda job: _one_ask(lambda: host.commits_ahead(*job),
                                                           "counting the commits of %s" % job[0]), todo))
+        if self._swapped(project):
+            return
         for (app, live, dev), answer in zip(todo, answers):
             project.store.keep_ahead(app, live, dev, self._clock(), answer.value.count if answer.ok else None,
                                      answer.ok and answer.value.capped, answer.problem)
@@ -342,13 +396,17 @@ class Refresher:
     def _read_and_keep(self, project: Project, budget_s: float, steps: Tuple[str, ...]) -> None:
         """The steps asked for, in the order board, apps, accepted, git: each kept as it arrives, one failing alone."""
         deadline = Deadline(budget_s, self._services.monotonic)
-        for name, step in (("board", self._keep_board), ("apps", self._keep_statuses),
+        for name, step in (("board", self._keep_board), ("runs", self._keep_runs), ("apps", self._keep_statuses),
                            ("accepted", self._keep_accepted), ("git", self._keep_aheads)):
             if name in steps:
                 try:
                     step(project, deadline)
                 except Exception as failure:
                     _logged(failure)
+        if self._swapped(project):
+            # What was read was read with the old key and address and was not kept: read again with the new ones.
+            with self._guard:
+                self._queued.setdefault(project.registration.project, set()).update(steps)
 
     def read_first(self, project: Project, steps: Tuple[str, ...] = PAGE_STEPS) -> None:
         """No list is kept: read in the request, once even when opens overlap, within the first-open budget.
@@ -404,15 +462,18 @@ class Refresher:
             queued = self._queued.pop(project.registration.project, None)
         if not queued:
             return False
-        return self.read_behind(project, tuple(step for step in STATUS_PAGE_STEPS if step in queued))
+        latest = self._current(project) if self._current is not None else project
+        return self.read_behind(latest, tuple(step for step in STATUS_PAGE_STEPS if step in queued))
 
     def on_open(self, project: Project, with_git: bool) -> None:
         """What opening a page does. With no usable list kept, read the board and the apps now; the accepted
         tickets and the git host are never read in the request. Otherwise read everything behind the page."""
         kept = project.store.load_list()
         if waiting.snapshot_of(kept.body if kept else None) is None:
-            self.read_first(project, PAGE_STEPS)
-            if with_git:
-                self.read_behind(project, ("accepted", "git"))
+            self.read_first(project, FIRST_OPEN_STEPS)
+            behind = (("runs",) if any(one.state in pressed.STANDING for one in project.store.all_presses()) else ()) \
+                + (("accepted", "git") if with_git else ())
+            if behind:
+                self.read_behind(project, behind)
         else:
             self.read_behind(project, STATUS_PAGE_STEPS if with_git else PAGE_STEPS)
