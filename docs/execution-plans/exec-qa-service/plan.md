@@ -36,7 +36,7 @@
 | W-A2 | [The service's frame: routing, registration, sign-in, store](w-a2.md) | M | ⚠️ | done | w-a2/service-frame | W-A1 |
 | W-B1 | [The view, read-only](w-b1.md) | M | — | done | w-b1/view-read-only | W-A2 |
 | W-B2 | [Notes and the presses](w-b2.md) | L | ⚠️ | done | w-b2/notes-presses | W-B1 |
-| W-B3 | [Where a pressed ticket is, and three things from ThankMu's view](w-b3.md) | M | — | in_progress | w-b3/pressed-state | W-B2 |
+| W-B3 | [Where a pressed ticket is, and three things from ThankMu's view](w-b3.md) | M | — | done | w-b3/pressed-state | W-B2 |
 | W-B4 | [What is running where: the status call, the post, the status page](w-b4.md) | M | — | done | w-b4/status | W-A2 |
 | W-B5 | [The settings page](w-b5.md) | M | ⚠️ | done | w-b5/settings | W-B4 |
 | W-C1 | [The bubble](w-c1.md) | S | — | done | w-c1/bubble | W-B1 |
@@ -49,7 +49,11 @@
 ## Notes
 
 ### W-B3 — 2026-12-03
-Claimed by Orchestrator; W-B3 and W-D1 dispatched side by side.
+Claimed by Orchestrator; dispatched beside W-D1 and merged after it. Reviewer: ship-with-concerns after two retries (a note typed with a refused press could still be dropped; then a Notify could reach a ticket the view never showed). No QA (tier M). Rule added on review: the service never writes to a ticket it has not read from this project's board and found to be this project's. Also in this item: the ten concerns carried from W-B2 and W-B5, the footer by the agents stamped last, two sentences for a refused git-token try, the runs read cut to the newest 200. Concerns carried to W-E1 or the next item that touches the view:
+1. On a busy board a ticket whose queued or running run is older than the newest 200 runs reads "Nobody is working on this ticket" after five minutes: a false alarm. Stated in the README.
+2. Without script, the 51st unconfirmed draft is not saved and the page then says the text is still in the box, which is false after the reload. The bound is checked only on the first draft for an unlisted ticket.
+3. Hand-made posts with an unknown `kind` or `do`, or a round outside the three, still drop a typed note; no page form sends them.
+For the Template Developer: a refused board-key try gives five sentences (the three one-company reasons are kept), not the two of the added line; the per-ticket `board.issue` read for a pressed ticket that left the lists is not in the specification's "What the view asks the board"; a 500 answered to a press is held and re-read, not called a refusal.
 
 ### W-D1 — 2026-12-03
 Claimed by Orchestrator; dispatched beside W-B3 and merged before it. Reviewer: ship-with-concerns after one retry (a huge integer `seconds` was a 500). No QA (tier M). One addition to the specification's post format, for the Template Developer to adopt or change: an optional `"app"`, required when a project has several apps. Concerns carried to W-E1 or the next item that touches the harness:
