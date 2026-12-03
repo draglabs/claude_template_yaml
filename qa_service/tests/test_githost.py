@@ -77,9 +77,10 @@ class HttpGitHostTest(unittest.TestCase):
         self.assertFalse(self.host.commits_ahead("app", LIVE, DEV).ok)
         self.assertEqual(self.transport.calls, [])
 
-    def test_the_interface_reads_and_nothing_else(self):
+    def test_the_interface_reads_and_has_one_write(self):
         from qa.githost import GitHost
-        self.assertEqual([n for n in dir(GitHost) if not n.startswith("_")], ["commits_ahead", "reads_repo"])
+        self.assertEqual([n for n in dir(GitHost) if not n.startswith("_")],
+                         ["branch_head", "commits_ahead", "create_tag", "on_branch", "pipelines", "reads_repo", "tag", "tags"])
 
 
 class FakeGitHostTest(unittest.TestCase):
