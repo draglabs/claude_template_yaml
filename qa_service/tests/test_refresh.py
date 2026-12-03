@@ -2,7 +2,7 @@ import threading
 import unittest
 
 import helpers
-from qa import refresh, waiting
+from qa import pressed, refresh, waiting
 from qa.answer import Answer
 from qa.board import Identity
 from qa.fakes.services import FakeServices
@@ -391,6 +391,165 @@ class OverlapTest(RefreshCase):
         for thread in threads:
             thread.join()
         self.assertEqual(self.board.count("who_am_i"), 1)
+
+
+def run_row(n, issue, status="queued", agent="a-ref", created="2026-12-03T09:00:00Z"):
+    return {"id": "run-%d" % n, "issueId": issue, "agentId": agent, "status": status, "createdAt": created,
+            "startedAt": None, "finishedAt": None, "costUsd": 1.5, "resultJson": {"big": "x"}}
+
+
+class PressedRunsTest(RefreshCase):
+    def press(self, ticket="id-9", identifier="ACM-9", since=1.0, state="done", at=None):
+        store = self.project.store
+        pid = store.record_press(ticket=ticket, round="1", since=since, kind="complete", username="alice",
+                                 now=self.clock.now - 60 if at is None else at, commit="", identifier=identifier,
+                                 title="Nine", project="App", summary="")
+        if state == "done":
+            store.finish_press(pid, "ok")
+        else:
+            store.mark_unconfirmed(pid)
+        return pid
+
+    def refresh(self, steps=refresh.PAGE_STEPS):
+        self.board.calls.clear()
+        self.refresher.read_behind(self.project, steps)
+        self.fake.run_behind()
+
+    def runs(self):
+        kept = self.project.store.load_runs()
+        return kept, (pressed.RunsRead.from_json(kept.body) if kept and kept.body else None)
+
+    def test_with_no_pressed_ticket_the_runs_are_not_read_and_the_count_is_as_before(self):
+        self.refresher.read_first(self.project)
+        self.refresh()
+        self.assertEqual((self.board.count("runs"), len(self.board.calls)), (0, 7))
+        self.assertIsNone(self.project.store.load_runs())
+
+    def test_a_pressed_ticket_adds_one_read_of_the_runs_and_one_read_of_that_ticket(self):
+        self.refresher.read_first(self.project)
+        self.press()
+        self.board.issues["id-9"] = {"id": "id-9", "status": "in_progress"}
+        self.board.run_rows = [run_row(1, "id-9"), run_row(2, "id-5", status="running"), run_row(3, "id-5", status="succeeded")]
+        self.refresh()
+        self.assertEqual((self.board.count("runs"), self.board.count("issue"), len(self.board.calls)), (1, 1, 9))
+        self.assertEqual(self.board.calls[[name for name, _ in self.board.calls].index("runs")][1], (pressed.RUNS_LIMIT,))
+        kept, read = self.runs()
+        self.assertEqual(kept.read_at, self.clock.now)
+        self.assertEqual(sorted(one["id"] for one in read.runs), ["run-1", "run-2"])      # the finished run of another ticket is dropped
+        self.assertNotIn("costUsd", read.runs[0])
+        self.assertEqual(read.closed, ())
+
+    def test_a_pressed_ticket_still_in_the_list_costs_the_runs_read_only(self):
+        self.refresher.read_first(self.project)
+        self.press(ticket="id-1", identifier="ACM-1", since=waiting.since_of(ticket_row(1)))
+        self.refresh()
+        self.assertEqual((self.board.count("runs"), self.board.count("issue")), (1, 0))
+
+    def test_a_failed_read_is_kept_as_one_sentence_beside_the_last_good_one(self):
+        self.refresher.read_first(self.project)
+        self.press()
+        self.board.issues["id-9"] = {"id": "id-9", "status": "in_progress"}
+        self.refresh()
+        self.board.problems["runs"] = "reading the board's runs could not be done: HTTP 500"
+        self.clock.forward(30)
+        self.refresh()
+        kept, read = self.runs()
+        self.assertIn("HTTP 500", kept.problem)
+        self.assertIsNotNone(read)
+
+    def test_a_ticket_found_closed_ends_its_section_and_is_not_read_again(self):
+        self.refresher.read_first(self.project)
+        self.press()
+        self.board.issues["id-9"] = {"id": "id-9", "status": "done"}
+        self.refresh()
+        self.assertEqual(self.runs()[1].closed, ("id-9",))
+        self.refresh()
+        self.assertEqual((self.board.count("runs"), self.board.count("issue")), (0, 0))
+        self.assertEqual(self.runs()[1].closed, ("id-9",))
+
+    def test_a_ticket_that_cannot_be_read_stays_and_is_not_called_closed(self):
+        self.refresher.read_first(self.project)
+        self.press()
+        self.board.problems["issue"] = "reading the ticket could not be done: HTTP 500"
+        self.refresh()
+        self.assertEqual(self.runs()[1].closed, ())
+
+    def test_the_first_open_never_reads_the_runs_in_the_request_but_queues_them(self):
+        self.press()
+        self.refresher.on_open(self.project, with_git=False)
+        self.assertEqual(self.board.count("runs"), 0)
+        self.assertEqual(self.fake.run_behind(), 1)
+        self.assertEqual(self.board.count("runs"), 1)
+
+
+class SettleTimingTest(RefreshCase):
+    def test_a_slow_read_does_not_take_back_a_press_that_may_have_landed_while_it_ran(self):
+        store = self.project.store
+        pid = store.record_press(ticket="id-1", round="1", since=1.0, kind="complete", username="alice", now=self.clock.now - 5, commit="")
+        store.mark_unconfirmed(pid)
+        slow, real = self.board.issues_with_label, self.board.issues_with_label
+
+        def late(label_id):
+            answer = real(label_id)
+            self.clock.forward(40)        # the read takes 40 seconds: the answer is as of its start
+            return answer
+        self.board.issues_with_label = late
+        self.refresher.read_behind(self.project)
+        self.fake.run_behind()
+        self.assertEqual(store.live_press("id-1", "1").state, "unconfirmed")
+        self.board.issues_with_label = slow
+        self.refresher.read_behind(self.project)          # a read that began 30 s after the press may say it did not land
+        self.fake.run_behind()
+        self.assertIsNone(store.live_press("id-1", "1"))
+
+    def test_a_read_that_began_before_the_press_says_nothing_about_it(self):
+        store = self.project.store
+        pid = store.record_press(ticket="id-1", round="1", since=1.0, kind="complete", username="alice", now=self.clock.now + 100, commit="")
+        store.mark_unconfirmed(pid)
+        self.board.rows_by_label = {"label-1": [], "label-2": []}        # the ticket does not carry it
+        self.refresher.read_behind(self.project)
+        self.fake.run_behind()
+        self.assertEqual(store.live_press("id-1", "1").state, "unconfirmed")
+
+
+class SwappedProjectTest(RefreshCase):
+    def test_a_read_begun_before_the_project_was_swapped_writes_nothing_and_a_fresh_one_is_queued(self):
+        import dataclasses
+        swapped = {"project": self.project}
+        self.refresher = Refresher(self.fake.services, self.clock, current=lambda one: swapped["project"])
+        store = self.project.store
+        pid = store.record_press(ticket="id-1", round="1", since=1.0, kind="complete", username="alice", now=self.clock.now - 100, commit="")
+        store.mark_unconfirmed(pid)
+        real = self.board.issues_with_label
+
+        def during(label_id):
+            swapped["project"] = dataclasses.replace(self.project, secrets=self.project.secrets)      # a key or address was changed
+            return real(label_id)
+        self.board.issues_with_label = during
+        self.refresher.read_behind(self.project)
+        self.assertEqual(self.fake.run_behind(), 2)             # the read, and the fresh one it queued
+        self.assertEqual(self.fake.built[-1][1], swapped["project"])
+        self.assertIsNotNone(store.load_list())                 # the fresh read kept its list
+        self.assertIsNone(store.live_press("id-1", "1"))        # and settled from that read, not the old one
+
+    def test_nothing_of_the_old_read_is_kept_or_settled(self):
+        import dataclasses
+        swapped = {"project": self.project}
+        self.refresher = Refresher(self.fake.services, self.clock, current=lambda one: swapped["project"])
+        store = self.project.store
+        pid = store.record_press(ticket="id-1", round="1", since=1.0, kind="complete", username="alice", now=self.clock.now - 100, commit="")
+        store.mark_unconfirmed(pid)
+        real = self.board.issues_with_label
+
+        def during(label_id):
+            swapped["project"] = dataclasses.replace(self.project, secrets=self.project.secrets)
+            return real(label_id)
+        self.board.issues_with_label = during
+        self.refresher.read_behind(self.project)
+        self.fake.tasks.pop(0)()                                # only the old read; the fresh one is left queued
+        self.assertIsNone(store.load_list())
+        self.assertEqual(store.live_press("id-1", "1").state, "unconfirmed")
+        self.assertEqual(len(self.fake.tasks), 1)
 
 
 if __name__ == "__main__":
