@@ -459,7 +459,9 @@ class Refresher:
         if not lock.acquire(blocking=False):
             return
         try:
-            row = release_follow.revived(project.store.release_approvals(release.name, 50), tags)
+            store = project.store
+            row = release_follow.revived(store.given_up_releases(release.name), store.release_in_flight(release.name),
+                                         store.latest_tagged_release_id(release.name), tags)
             if row is not None:
                 now = self._clock()
                 with self._held(project) as current:

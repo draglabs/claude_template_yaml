@@ -30,8 +30,8 @@ GATEWAY_ERRORS = (502, 503, 504, 520, 521, 522, 523, 524)
 BOARD_WORDS_MAX = 200
 
 
-def _board_words(text: str) -> str:
-    """What a refused write's answer says for itself (`error` or `message`), cut short; "" when it says nothing usable."""
+def _board_words(text: str, secrets: Sequence[str]) -> str:
+    """What a refused write's answer says for itself (`error` or `message`), redacted and then cut short; "" when it says nothing usable."""
     try:
         decoded = json.loads(text)
     except (ValueError, RecursionError):
@@ -39,8 +39,7 @@ def _board_words(text: str) -> str:
     for key in ("error", "message"):
         found = decoded.get(key) if isinstance(decoded, dict) else None
         if isinstance(found, str) and found.strip():
-            one = " ".join(found.split())
-            return one if len(one) <= BOARD_WORDS_MAX else one[:BOARD_WORDS_MAX] + "..."
+            return redact.shorten(found, secrets, BOARD_WORDS_MAX)
     return ""
 
 
@@ -88,7 +87,7 @@ class HttpBoard(Board):
         if reply.status == 404:
             return Answer(problem=_problem(what, "the board has no such thing (HTTP 404)"), status=404)
         if reply.status >= 300:
-            words = _board_words(reply.text) if write else ""
+            words = _board_words(reply.text, self._secrets + (self._key,)) if write else ""
             return Answer(problem=_problem(what, "the board answered HTTP %d%s" % (reply.status, ": " + words if words else "")),
                           status=reply.status, unknown=write and reply.status in GATEWAY_ERRORS)
         # From here the board said 2xx: a write it answered badly was done, as far as anyone can tell, so it is "not known".

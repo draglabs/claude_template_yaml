@@ -10,12 +10,23 @@ import re
 from typing import Iterable, Optional
 
 REMOVED = "[removed]"
+# A secret shorter than this is not used: it would turn ordinary words into noise. It is not protected by redaction; the loader still
+# accepts one (a registration made before this was written must keep loading).
+MIN_SECRET = 8
 _BEARER = re.compile(r"(Bearer\s+)\S+", re.IGNORECASE)
 _PRIVATE = re.compile(r"(PRIVATE-TOKEN\W{0,3})[^\s\"',;]+", re.IGNORECASE)
 
 
 def redact(text: str, secrets: Iterable[Optional[str]]) -> str:
-    for secret in sorted({one for one in secrets if one}, key=len, reverse=True):
+    for secret in sorted({one for one in secrets if one and len(one) >= MIN_SECRET}, key=len, reverse=True):
         text = text.replace(secret, REMOVED)
     text = _BEARER.sub(lambda found: found.group(1) + REMOVED, text)
     return _PRIVATE.sub(lambda found: found.group(1) + REMOVED, text)
+
+
+def shorten(text: str, secrets: Iterable[Optional[str]], limit: int) -> str:
+    """A host's text as one short line: redacted FIRST, then its white space made single spaces, then cut at `limit` characters with
+    "...". Redacting after a cut would leave a piece of a secret the cut went through. Every place the real sides quote a host's text
+    shortens it here, and nowhere else."""
+    one = " ".join(redact(text, secrets).split())
+    return one if len(one) <= limit else one[:limit] + "..."

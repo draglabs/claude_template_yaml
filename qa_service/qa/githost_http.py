@@ -266,5 +266,4 @@ class HttpGitHost(GitHost):
             said = said if isinstance(said, str) else json.dumps(said) if said else ""
         except (ValueError, RecursionError):
             said = ""
-        said = redact.redact(said, secrets)         # before the cut, so a secret is never left half there
-        return " ".join(said.split())[:WORDS_MAX] or "it gave no reason"
+        return redact.shorten(said, secrets, WORDS_MAX) or "it gave no reason"

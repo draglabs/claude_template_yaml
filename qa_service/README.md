@@ -630,7 +630,7 @@ and protected release tags that only the service's release token may create. Wha
 - **Where a pressed ticket is** is one read of the board's runs: `GET <base>/api/companies/<id>/heartbeat-runs?limit=200`
   (`pressed.RUNS_LIMIT`), scoped to the registration's company, added to `Board` as `runs(limit)`. The board answers the newest
   runs first, a row is about 4.4 kB, so the read is the newest 200 runs of the whole company, well under the 4 MB a read takes.
-  "N ahead" is counted within them. A ticket whose latest run is older than the window has no run in it: the read keeps how many
+  "N ahead" is counted within them. The read asks for 200; that fewer than 200 coming back means the board's whole history is an assumption not yet confirmed on a real board. A ticket whose latest run is older than the window has no run in it: the read keeps how many
   runs came back and the time of the oldest, and a read that does not reach back to the press leaves where the ticket is "not
   known" (below), never "nobody". The fields used, confirmed on a board, are the top-level `issueId`, `agentId`,
   `status` (`queued`, `running`, and any other as ended), `createdAt`, `startedAt` and `finishedAt` (null while running). A row
@@ -996,9 +996,7 @@ presser check, on the release host, that reads the tag by name with the read-onl
 it is `refused`; absent it is `refused` with "given up by <user>: the tag was absent at <time>", recorded, and the tab is free. If the read itself fails nothing changes. An administrator who
 sees a held tab should look on the git host for the tag by that name first: if it is there, the check will find it; if it is not, giving it up is safe.
 
-**A tag that shows after a release was given up.** A given-up release is a `refused` row whose reason begins "Given up by". When a presser opens the Release Manager and the read of the tags finds, for the tab,
-the tag of such a row at the commit that row approved, that row moves to `tagged` and is followed to production from there. This never happens for a tag at another commit, for a row
-refused for any other reason, while another release of the tab is in flight, or when this service made that tag for a later approval. A non-presser's opening reads nothing and moves nothing.
+**A tag that shows after a release was given up.** A presser's check that finds the tag absent gives the release up and marks the row in its own column (`given_up_at`, added to an existing file when it is opened). When a presser opens the Release Manager and the read of the tags finds the tag of such a row at the commit that row approved, that row moves to `tagged` and is followed to production from there. All of these must hold: the row has the mark; its tag name is not empty; the tag is at the approved commit (never another); no release of the tab is in flight (asked of the store directly); and no later approval of the tab reached `tagged` or beyond. Otherwise the row stays as it is. A row given up before the column existed has no mark and is never revived. A non-presser's opening reads nothing and moves nothing.
 
 **The states.** `approved` and `sending` are inside a press; `tagged` is the tag made; `deploying` is a pipeline of the tag running, or finished
 while production does not yet answer with the commit; `live` is production's present answer carrying the tagged commit and the tag (or its bare version);
@@ -1007,7 +1005,7 @@ while production does not yet answer with the commit; `live` is production's pre
 button and a posted press is refused. Following is a step of the refresher (`apps` then `follow`): it runs when the page is opened and, while a release is in flight, again every
 30 seconds off any page, with at most one waiting for a project, and only while a release in flight is younger than the two hours (a release held as `unconfirmed` for longer is not asked about off any page; opening the page still settles it). Following does not resume after a restart until someone opens the Release Manager. A page with a release in flight reloads itself every 30 seconds.
 
-**What a host says.** A git host's, a board's, an app site's or a webhook's own words are shown, logged or stored only with every secret of the project taken out (`qa/redact.py`): every token and key of its secrets file, and any value after `Bearer` or `PRIVATE-TOKEN`. Each real side is given the whole list when it is built (`services.real`).
+**What a host says.** A git host's, a board's, an app site's or a webhook's own words are shown, logged or stored only with every secret of the project taken out (`qa/redact.py`): every token and key of its secrets file, and any value after `Bearer` or `PRIVATE-TOKEN`. Each real side is given the whole list when it is built (`services.real`). The text is redacted before it is cut, quoted or joined into a sentence, and the one function that does it (`redact.shorten`) is the only place those modules shorten a host's text, so a cut never leaves a piece of a secret. A secret shorter than 8 characters (`redact.MIN_SECRET`) is not used for redaction, because it would turn ordinary words into noise: such a secret is not protected by it. The loader still accepts one.
 
 **The two tokens.** The read-only token is the only one a read can use; the release token is the only one `create_tag` can use, and it is handed to
 `create_tag` by the press and held by no read; `create_tag` answers "not asked", with no request, when it is handed a token the client holds for reading, or none. `GitHost` has exactly one write, `create_tag`, which can only POST to `<project>/repository/tags`: tests assert it
@@ -1019,7 +1017,9 @@ another origin needs every app's release token typed again or cleared in the sam
 While any release of the project is in flight, no app's git project and not the git host's address can be changed either (the same kind of sentence). The check is made again under the lock the change is committed under, and a press records its approval under that lock.
 
 **After `failed` or `not_known`** the same commit cannot be released again, so while dev still runs that commit the tab has no button. It says that the commit is already released as the tag, that the tag's pipeline can be retried on the
-git host, and that a new release needs a new commit on dev. A release that went `live` keeps its button.
+git host, and that a new release needs a new commit on dev. A release that went `live` on the commit dev still runs says the same kind of thing: this commit is live as the tag, and a new release needs a new commit on dev.
+
+**A press or a recheck that names a tab that is not there** answers "There is no release by that name. Nothing was sent." at the top of the page, and keeps nothing under a key made of what was typed.
 
 **A signed-in user who is not a presser** sees each tab's state and record, with what was last kept and its age, but no form, no button and no confirmation, and their opening the page starts no read of the git host.
 

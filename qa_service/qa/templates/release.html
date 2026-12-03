@@ -25,6 +25,7 @@ form.inline { display: inline; }
 </ul></nav>
 <h1>Release Manager of {{ project }}</h1>
 <p class="note">Signed in as {{ user }}. A release is a tag on main. This service creates the tag and follows it to production; the project's own CI deploys on the tag.</p>
+{% if page.top %}<p class="ok" role="status">{{ page.top }}</p>{% endif %}
 {% if not page.tabs %}<p>No release is registered for this project. Add one on the settings page of the QA view.</p>{% endif %}
 {% if page.tabs|length > 1 %}<ul class="tabs">{% for tab in page.tabs %}<li><a href="#{{ tab.key }}">{{ tab.name }}</a></li>{% endfor %}</ul>{% endif %}
 {% for tab in page.tabs %}
@@ -72,6 +73,7 @@ form.inline { display: inline; }
 {% if tab.button == "no token" %}<p class="message">{{ tab.no_token }}</p>
 {% elif tab.button == "in flight" %}<p>A release of this tab is on its way, so there is no button until it is live, failed or no longer followed.</p>
 {% elif tab.button == "no dev" %}<p class="message">{{ tab.no_dev }}</p>
+{% elif tab.button == "released" and tab.released.state == "live" %}<p class="message">This commit is live as <strong>{{ tab.released.tag }}</strong>. A new release needs a new commit on dev, so there is no button.</p>
 {% elif tab.button == "released" %}<p class="message">This commit is already released as <strong>{{ tab.released.tag }}</strong>, and the tag's pipeline {% if tab.released.state == "failed" %}ended without deploying it{% else %}is no longer followed{% endif %}. The tag's pipeline can be retried on the git host. A new release needs a new commit on dev, so there is no button.</p>
 {% endif %}
 {% if not tab.may_press %}<p class="note">Only a presser can release. You can see where things are, and nothing else here.</p>{% endif %}

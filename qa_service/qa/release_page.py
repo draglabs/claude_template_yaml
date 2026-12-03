@@ -31,6 +31,8 @@ UNPROTECTED = ("The tags of this form are not protected on the git host: the git
                "This changes nothing here; it is the project's to set up.")
 PROTECTED = "The git host protects this tab's release tags."
 LIVE_STATES = (follow.LIVE, follow.FAILED, follow.NOT_KNOWN)
+# The key a sentence is kept under when it belongs to no tab (a press naming a tab that is not there): drawn at the top of the page.
+TOP_KEY = "release-top"
 # The comment a tab arrives with when no ticket gives it lines.
 DEFAULT_COMMENT = "Release %s."
 
@@ -100,7 +102,7 @@ def _tab(registration: "Registration", release: releases.Release, has_token: boo
                                        now - dev.at if by_post and dev.at is not None else None)
     api = registration.git_api_url
     released = None
-    if finished is not None and flying is None and finished.state in (follow.FAILED, follow.NOT_KNOWN) and dev_commit and finished.commit == dev_commit:
+    if finished is not None and flying is None and finished.state in (follow.FAILED, follow.NOT_KNOWN, follow.LIVE) and dev_commit and finished.commit == dev_commit:
         # The same commit cannot be released twice, so a button here could only be refused: it says what to do instead.
         released = {"tag": finished.tag_name, "state": finished.state.replace("_", " ")}
     if not may_press:
@@ -157,5 +159,5 @@ def build(registration: "Registration", release_tokens: Mapping[str, str], kept:
         tab = _tab(registration, release, bool(release_tokens.get(release.repo)), kept.get(release.name), rows, snapshot, kept_accepted,
                    runs.get(release.repo), approvals.get(release.name, []), now, said.get(key_of(release.name), ""), may_press)
         tabs.append(tab)
-    return {"tabs": tabs, "qa_url": "https://%s/" % registration.qa_host,
+    return {"tabs": tabs, "top": said.get(TOP_KEY, ""), "qa_url": "https://%s/" % registration.qa_host,
             "following": any(tab["flying"] for tab in tabs)}

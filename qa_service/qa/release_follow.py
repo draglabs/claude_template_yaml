@@ -20,8 +20,8 @@ IN_FLIGHT = (APPROVED, SENDING, TAGGED, DEPLOYING, UNCONFIRMED)
 FOLLOW_MAX_S = 2 * 3600
 # A held release may be checked, or given up, by a presser this long after the press.
 RECHECK_AFTER_S = 10 * 60
-# What a release given up by a presser's check begins with in its reason: the mark of a given-up row (it is a `refused` row, and the
-# store's states are fixed in its schema).
+# What a release given up by a presser's check begins with in its reason. The mark that the row was given up is its own column
+# (`given_up_at`); this is only words.
 GIVEN_UP = "Given up by "
 REVIVED = "The tag appeared on the git host at the approved commit after this release was given up, so it is followed from here."
 
@@ -50,17 +50,18 @@ class Move:
     url: str = ""
 
 
-def revived(rows: Sequence[Any], tags: Iterable[Any]) -> Optional[Any]:
-    """The approval a tag that has shown since moves back to `tagged`, or None. `rows` are a tab's approvals, newest first; `tags` the
-    tab's repo's tags (name, commit). Only a row a presser gave up, only when the tag of its name is at the commit it approved, never
-    while any release of the tab is in flight and never when the service made that tag for a later approval."""
-    if any(row.state in IN_FLIGHT for row in rows):
+def revived(given_up: Sequence[Any], flying: Optional[Any], latest_tagged_id: int, tags: Iterable[Any]) -> Optional[Any]:
+    """The approval a tag that has shown since moves back to `tagged`, or None. `given_up` are the tab's releases a presser's check
+    marked as given up, newest first; `flying` the tab's release in flight, if any; `latest_tagged_id` the id of the tab's newest
+    approval that reached `tagged` or beyond (0 for none); `tags` the repo's tags (name, commit). Revived only: a marked row, with a
+    tag name, whose tag is at the commit it approved, while nothing of the tab is in flight and no later approval of the tab was
+    tagged. A row made before the mark existed has none and is never revived."""
+    if flying is not None:
         return None
     at = {tag.name: tag.commit for tag in tags}
-    for row in rows:
-        if row.state == REFUSED and row.reason.startswith(GIVEN_UP) and at.get(row.tag_name) == row.commit:
-            made = any(other.tag_name == row.tag_name and other.state in (TAGGED, DEPLOYING, LIVE, FAILED, NOT_KNOWN) for other in rows)
-            return None if made else row
+    for row in given_up:
+        if row.given_up_at is not None and row.tag_name and at.get(row.tag_name) == row.commit and latest_tagged_id < row.id:
+            return row
     return None
 
 

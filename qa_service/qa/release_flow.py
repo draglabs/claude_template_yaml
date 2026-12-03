@@ -267,7 +267,7 @@ def recheck(request, tab: str) -> Outcome:
             store.set_release_state(row.id, follow.REFUSED, reason, request.now)
             return Outcome("refused", reason)
         reason = "%s%s: the tag was absent at %s. Nothing was sent by this check." % (follow.GIVEN_UP, request.user, when_words(request.now))
-        store.set_release_state(row.id, follow.REFUSED, reason, request.now)
+        store.give_up_release(row.id, reason, request.now)
         return Outcome("refused", reason)
     finally:
         lock.release()

@@ -163,12 +163,12 @@ class RevivalConditionsTest(GivenUpBase):
         for _ in range(60):
             self.press()                                          # each is kept as refused: a release is in flight
         self.fake.run_behind()
-        self.git.tag_table["app"][TAG] = Tag(TAG, OLD)            # not at the approved commit: the held row is not settled either
+        self.git.tag_table["app"][TAG] = Tag(TAG, DEV)            # it shows: the given-up row's tag is there, and the held row's too
         moved = self.watch()
         self.open_release()
-        self.assertNotIn(row.id, moved)
+        self.assertNotIn(row.id, moved)                           # the revival saw the held row, which the newest fifty rows do not hold
         self.assertEqual(self.store().release_approval(row.id).state, "refused")
-        self.assertEqual([one.id for one in self.store().releases_in_flight()], [held.id])
+        self.assertEqual([(one.id, one.state) for one in self.store().releases_in_flight()], [(held.id, "tagged")])
 
     def test_a_later_approval_that_reached_tagged_or_beyond_stops_it_whatever_state_it_is_in_now(self):
         for state in ("tagged", "deploying", "live", "failed", "not_known"):

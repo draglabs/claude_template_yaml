@@ -54,7 +54,7 @@ class HttpAppSite(AppSite):
             return Answer(problem="%s answered HTTP %d" % (what, reply.status), status=reply.status)
         if over_cap(reply):
             return Answer(problem="%s is larger than this service reads" % what)
-        parsed = parse_status(reply.text, app, environment)
+        parsed = parse_status(reply.text, app, environment, secrets=self._secrets)
         if not parsed.ok:
             return Answer(problem="%s: %s" % (what, parsed.problem), status=reply.status)    # it answered; the shape was wrong
         return parsed
