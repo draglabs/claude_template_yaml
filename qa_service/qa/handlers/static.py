@@ -47,10 +47,14 @@ def _answer(request: Request, body: bytes) -> Response:
     return Response(200, body, [("Content-Type", JS_TYPE)] + headers)
 
 
+def release_url(registration) -> Optional[str]:
+    """The Release Manager's address for the bubble's second button: its host, when the project has a release registered."""
+    return "https://%s/" % registration.release_host if registration.releases else None
+
+
 def bubble_js(request: Request) -> Response:
     registration = request.project.registration
-    # No Release Manager entry yet: W-F1 gives the address.
-    return _answer(request, bubble_script(registration.dev_origins, None).encode("utf-8"))
+    return _answer(request, bubble_script(registration.dev_origins, release_url(registration)).encode("utf-8"))
 
 
 def view_js(request: Request) -> Response:

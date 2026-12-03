@@ -133,7 +133,11 @@ function (config) {
     var bubble = link("b q", "QA", "Open the QA view", origin + "/");
     root.appendChild(bubble);
     var release = releaseUrl(cfg);
-    if (release) root.appendChild(link("b r", "Rel", "Open the Release Manager", release));
+    if (release) {
+      var second = link("b r", "Rel", "Open the Release Manager", release);
+      second.target = "_top";     // a plain link: the Release Manager is a page of its own and is never framed
+      root.appendChild(second);
+    }
 
     var canFrame = sameSite(win.location.hostname, new URL(origin).hostname);
     var dim = null, panel = null, frame = null;
