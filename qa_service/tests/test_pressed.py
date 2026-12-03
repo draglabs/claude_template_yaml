@@ -84,8 +84,8 @@ def ticket(round_="1", since=1.0, id_="id-1"):
 
 
 class StandingTest(unittest.TestCase):
-    def stand(self, presses, snap, now=NOW, closed=()):
-        return [one.id for one in pressed.standing(presses, snap, now, closed)]
+    def stand(self, presses, snap, now=NOW, closed=None):
+        return [one.id for one in pressed.standing(presses, snap, now, closed or {})]
 
     def test_a_press_that_stands_and_whose_ticket_left_the_list_keeps_its_section(self):
         self.assertEqual(self.stand([press()], snapshot()), [1])
@@ -100,17 +100,42 @@ class StandingTest(unittest.TestCase):
 
     def test_it_ends_after_the_bound_when_closed_and_when_not_a_standing_state(self):
         self.assertEqual(self.stand([press(pressed_at=NOW - pressed.PRESSED_KEPT_S)], snapshot()), [])
-        self.assertEqual(self.stand([press()], snapshot(), closed=("id-1",)), [])
+        self.assertEqual(self.stand([press()], snapshot(), closed={"id-1": NOW - 10}), [])
         self.assertEqual(self.stand([press(state="superseded")], snapshot()), [])
         self.assertEqual(self.stand([press(state="inflight")], snapshot()), [])
+
+    def test_a_closing_found_before_a_later_press_of_the_same_ticket_does_not_end_that_press(self):
+        self.assertEqual(self.stand([press(pressed_at=NOW - 100)], snapshot(), closed={"id-1": NOW - 500}), [1])
+        self.assertEqual(self.stand([press(pressed_at=NOW - 100)], snapshot(), closed={"id-1": NOW - 50}), [])
 
     def test_a_press_with_no_kept_head_cannot_be_drawn(self):
         self.assertEqual(self.stand([press(identifier="")], snapshot()), [])
 
 
+class DefensiveTest(unittest.TestCase):
+    def test_a_run_row_with_odd_fields_is_skipped_and_never_raises(self):
+        odd = [{"id": "r", "issueId": ["id-1"], "agentId": {"a": 1}, "status": "queued", "createdAt": iso(NOW - 10)},
+               {"id": "r2", "issueId": "id-1", "agentId": ["x"], "status": ["running"], "createdAt": 5, "startedAt": {"x": 1}},
+               {"id": "r3", "issueId": "id-1", "agentId": None, "status": 7, "createdAt": "garbage", "finishedAt": [1]},
+               {"issueId": {}, "agentId": 3}, None, 5, "text"]
+        for rows in (odd, odd + [run(9)]):
+            place = where(rows, pressed_at=NOW - 10)
+            self.assertIn(place.state, (pressed.HANDED_ON, pressed.QUEUED))
+        self.assertEqual(where(odd, pressed_at=NOW - 10).state, pressed.HANDED_ON)
+
+    def test_slim_keeps_strings_only(self):
+        self.assertEqual(pressed.slim({"id": "r", "agentId": {"a": 1}, "issueId": "i", "status": 3})["agentId"], None)
+        self.assertEqual(pressed.slim({"issueId": "i"})["issueId"], "i")
+
+
+class LimitTest(unittest.TestCase):
+    def test_the_read_is_the_newest_200_runs(self):
+        self.assertEqual(pressed.RUNS_LIMIT, 200)
+
+
 class RunsReadTest(unittest.TestCase):
     def test_it_survives_the_store(self):
-        kept = pressed.RunsRead(runs=(run(1),), closed=("id-3",))
+        kept = pressed.RunsRead(runs=(run(1),), closed=(("id-3", NOW),))
         self.assertEqual(pressed.RunsRead.from_json(kept.to_json()), kept)
         self.assertIsNone(pressed.RunsRead.from_json("not json"))
 
@@ -161,3 +186,12 @@ class KeptRunsTest(StoreKeepsTheHeadTest):
         kept = store.load_runs()
         self.assertEqual((kept.read_at, kept.problem, kept.tried_at), (NOW, "the board did not answer", NOW + 5))
         self.assertEqual(len(pressed.RunsRead.from_json(kept.body).runs), 1)
+
+
+class FakeBoardRunsTest(unittest.TestCase):
+    def test_the_fake_answers_the_newest_runs_first_and_cuts_at_the_limit(self):
+        from qa.fakes.board import FakeBoard
+        board = FakeBoard()
+        board.run_rows = [run(1, created=NOW - 300), run(2, created=NOW - 100), run(3, created=NOW - 200)]
+        self.assertEqual([r["id"] for r in board.runs(10).value], ["run-2", "run-3", "run-1"])
+        self.assertEqual([r["id"] for r in board.runs(2).value], ["run-2", "run-3"])

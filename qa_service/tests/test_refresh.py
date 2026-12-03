@@ -437,7 +437,7 @@ class PressedRunsTest(RefreshCase):
         self.assertEqual(kept.read_at, self.clock.now)
         self.assertEqual(sorted(one["id"] for one in read.runs), ["run-1", "run-2"])      # the finished run of another ticket is dropped
         self.assertNotIn("costUsd", read.runs[0])
-        self.assertEqual(read.closed, ())
+        self.assertEqual(read.closed_at, {})
 
     def test_a_pressed_ticket_still_in_the_list_costs_the_runs_read_only(self):
         self.refresher.read_first(self.project)
@@ -462,17 +462,60 @@ class PressedRunsTest(RefreshCase):
         self.press()
         self.board.issues["id-9"] = {"id": "id-9", "status": "done"}
         self.refresh()
-        self.assertEqual(self.runs()[1].closed, ("id-9",))
+        self.assertEqual(list(self.runs()[1].closed_at), ["id-9"])
         self.refresh()
         self.assertEqual((self.board.count("runs"), self.board.count("issue")), (0, 0))
-        self.assertEqual(self.runs()[1].closed, ("id-9",))
+        self.assertEqual(list(self.runs()[1].closed_at), ["id-9"])
+
+    def test_a_closed_entry_is_dropped_when_the_ticket_is_in_a_list_again_or_after_the_bound_so_a_reopened_ticket_can_be_pressed_again(self):
+        self.refresher.read_first(self.project)
+        self.press()
+        self.board.issues["id-9"] = {"id": "id-9", "status": "done"}
+        self.refresh()
+        self.assertEqual(list(self.runs()[1].closed_at), ["id-9"])
+        self.board.rows_by_label["label-1"].append(ticket_row(9))          # reopened: it carries a label again
+        self.board.comments_by_issue["id-9"] = []
+        self.press(ticket="id-8", identifier="ACM-8")                     # something else keeps the step going
+        self.clock.forward(30)
+        self.refresh()
+        self.assertNotIn("id-9", self.runs()[1].closed_at)
+        self.board.rows_by_label["label-1"].pop()
+        self.board.issues["id-8"] = {"id": "id-8", "status": "done"}
+        self.refresh()
+        self.assertIn("id-8", self.runs()[1].closed_at)
+        self.clock.forward(pressed.PRESSED_KEPT_S + 10)
+        self.press(ticket="id-7", identifier="ACM-7", at=self.clock.now - 5)
+        self.board.issues["id-7"] = {"id": "id-7", "status": "in_progress"}
+        self.refresh()
+        self.assertNotIn("id-8", self.runs()[1].closed_at)
+
+    def test_a_run_row_with_odd_fields_does_not_stop_the_read_and_only_strings_are_kept(self):
+        self.refresher.read_first(self.project)
+        self.press()
+        self.board.issues["id-9"] = {"id": "id-9", "status": "in_progress"}
+        self.board.run_rows = [dict(run_row(1, "id-9"), agentId={"a": 1}), dict(run_row(2, ["id-9"])), "junk", run_row(3, "id-9")]
+        self.refresh()
+        self.assertEqual(sorted(one["id"] for one in self.runs()[1].runs), ["run-1", "run-3"])
+        self.assertIsNone([one for one in self.runs()[1].runs if one["id"] == "run-1"][0]["agentId"])
+
+    def test_the_runs_are_asked_for_by_a_limit_and_come_newest_first_and_a_ticket_older_than_the_window_is_nobody_by_the_time_rule(self):
+        self.refresher.read_first(self.project)
+        self.press(at=self.clock.now - 2 * pressed.NOBODY_AFTER_S)
+        self.board.issues["id-9"] = {"id": "id-9", "status": "in_progress"}
+        rows = [run_row(n, "id-5", status="succeeded", created="2026-12-03T%02d:%02d:00Z" % (n // 60, n % 60)) for n in range(300)]
+        rows.append(run_row(900, "id-9", created="2026-12-01T00:00:00Z"))          # the ticket's own run is older than the window
+        self.board.run_rows = rows
+        self.refresh()
+        kept = self.runs()[1].runs
+        self.assertNotIn("run-900", [one["id"] for one in kept])
+        self.assertEqual(pressed.where_is(kept, "id-9", self.clock.now - 2 * pressed.NOBODY_AFTER_S, {}, self.clock.now).state, pressed.NOBODY)
 
     def test_a_ticket_that_cannot_be_read_stays_and_is_not_called_closed(self):
         self.refresher.read_first(self.project)
         self.press()
         self.board.problems["issue"] = "reading the ticket could not be done: HTTP 500"
         self.refresh()
-        self.assertEqual(self.runs()[1].closed, ())
+        self.assertEqual(self.runs()[1].closed_at, {})
 
     def test_the_first_open_never_reads_the_runs_in_the_request_but_queues_them(self):
         self.press()

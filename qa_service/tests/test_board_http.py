@@ -46,8 +46,8 @@ class BoardHttpTest(unittest.TestCase):
             self.assertNotIn(KEY, url)
 
     def test_the_runs_are_one_read_scoped_to_the_company_with_a_limit(self):
-        self.transport.replies[self.url("companies/acme/heartbeat-runs?limit=1000")] = ok([{"id": "r1", "status": "queued"}, "junk"])
-        self.assertEqual(self.board.runs(1000).value, [{"id": "r1", "status": "queued"}])
+        self.transport.replies[self.url("companies/acme/heartbeat-runs?limit=200")] = ok([{"id": "r1", "status": "queued"}, "junk"])
+        self.assertEqual(self.board.runs(200).value, [{"id": "r1", "status": "queued"}])
         self.assertEqual(len(self.transport.calls), 1)
         self.assertEqual(self.transport.calls[0][1]["Authorization"], "Bearer " + KEY)
 
