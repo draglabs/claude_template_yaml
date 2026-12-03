@@ -37,7 +37,11 @@ project at draglabs."
    password.
 4. **It runs on the dev server,** not on the slot server. The user: "it runs on the dev
    server, not the ephemeral server with slot supervisor."
-5. **It starts from ThankMu's view code, corrected against the guide.**
+5. **It is not built on Django.** ThankMu's view is the reference for what it does. The
+   user: "there will be an api configuration and new agreements used to render the
+   interface so thankmu can still have its overlay, you do not need to build on
+   django." A project keeps its overlay through the service's contract, not by
+   keeping its own view.
 6. **No project's code goes into the service.** A project supplies facts (a settings
    file), two small read endpoints on its dev site, its harness result in a fixed
    format, and webhooks for what only it can do: run its tests, carry out a release.
@@ -69,8 +73,8 @@ project at draglabs."
   dev, and a slot runs a branch.
 - **The Template Developer's wording, not the user's:** the directory name, the Release
   Manager's address form (`release.<domain>`), registration by a file on the server,
-  the build order, a few pinned dependencies and no web framework, and the release
-  job's call back to the service.
+  the build order, which dependencies, and the release job's call back to the
+  service.
 - **The largest thing the framework runs.** Until it has run for two projects, each
   project's own view stays as it is.
 

@@ -134,8 +134,12 @@ a ticket, and what to look at is the builder's own words on it. Top to bottom:
 3. **Waiting for you.** One section per ticket carrying `fdr_qa_1` or `fdr_qa_2`, read
    from the board, the longest-waiting first. No ticket waiting is said in words. A
    section holds:
-   - the ticket's id and title, linked to the board, and its round: "First look" or
-     "Final accept";
+   - the ticket's id, the board project it belongs to and its title, linked to the
+     board, and its round: "First look" or "Final accept". The user: "i just need to
+     know what codebase the ticket touched";
+   - a one-paragraph summary under the title: the `**What:**` paragraph that opens the
+     planned item. The user: "below that should be a brief one paragraph summary of the
+     ticket";
    - **what to try:** the latest comment on the ticket whose first line is
      `## What to try` (§"The comments on a ticket"). In the second round, the refactor
      developer's `## Review` comment under it, folded. Neither found is said in words,
@@ -155,6 +159,22 @@ a ticket, and what to look at is the builder's own words on it. Top to bottom:
      swaps `fdr_qa_2` for `lead_review` and assigns the ticket, `in_progress`, to
      `FW_Paperclip_Lead`. Without that update the press wakes whoever holds the
      ticket, and waits behind that agent's other runs.
+
+   **A section starts collapsed, and only the long comment is inside the fold.** The
+   notes, the note box and the buttons are always in view. The user: "I should not have
+   to click the arrow to open the ticket, to write into the ticket and make a note,
+   click QA complete etc. The expansion is specifically for hiding the verbose last
+   message coming from paperclip."
+
+   **A pressed ticket keeps its section until its next check is ready,** and says where
+   it is, from one read of the board's runs:
+   - **Queued:** "waiting for <agent>, N ahead".
+   - **Running:** "being worked on for N minutes".
+   - **Nobody on it:** no run for the ticket for more than a few minutes. Said in plain
+     words: it means something has gone wrong.
+
+   That read is shown when it arrives and never holds the page. On 2026-12-02 four
+   presses were cancelled behind the page and it showed nothing.
 
    Every comment the view posts ends with who pressed and the deployed commit. A draft
    is deleted when its comment is accepted by the board and kept when it is not, so
@@ -357,7 +377,8 @@ dev environment only ([FWADR-041](adrs/fwadr-041-env-yaml.md)).
 ### What the view asks the board
 
 Per load: the open tickets carrying `fdr_qa_1` or `fdr_qa_2`, the Planning project's
-open tickets carrying `fdr_question`, and the comments of each.
+open tickets carrying `fdr_question`, the comments of each, and, when a ticket has
+been pressed, the board's runs once.
 Per press: one comment; for QA complete, Accept and the two planning presses, one ticket
 update; for New Ticket, one new ticket. The tickets' comments are read side by side, never one after another.
 
@@ -384,7 +405,9 @@ Strategist's last comment; its button is Write the ticket until a comment of his
 so, then Cut the ticket; a new ticket lands in the Planning project; a press from a shared account is
 refused; a slow board shows the last list with its age; the board unreachable shows
 the sentence; opening the view makes no call to the git host; a press changes its own
-section, shows its result there, and the page neither navigates nor scrolls; Approve
+section, shows its result there, and the page neither navigates nor scrolls; a pressed
+ticket stays listed as queued, running or nobody on it; a collapsed section still shows
+its note box and buttons; Approve
 release is greyed with its reason when there is no release job; the release name and
 comment arrive filled in. The release job's checks
 (`dev-environment.md` §"Release by approval", step 3) get their own cases, one per check.

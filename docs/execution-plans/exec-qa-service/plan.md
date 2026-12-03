@@ -36,7 +36,7 @@
 | W-A2 | [The service's frame: routing, registration, sign-in, store](w-a2.md) | M | ⚠️ | pending | — | W-A1 |
 | W-B1 | [The view, read-only](w-b1.md) | M | — | pending | — | W-A2 |
 | W-B2 | [Notes and the presses](w-b2.md) | L | ⚠️ | pending | — | W-B1 |
-| W-B3 | [Where a pressed ticket is, and three things from ThankMu's view](w-b3.md) | M | — | held | — | W-B2 |
+| W-B3 | [Where a pressed ticket is, and three things from ThankMu's view](w-b3.md) | M | — | pending | — | W-B2 |
 | W-C1 | [The bubble](w-c1.md) | S | — | pending | — | W-B1 |
 | W-D1 | [Harness runs](w-d1.md) | M | — | pending | — | W-A2 |
 | W-E1 | [Install files and the README](w-e1.md) | S | — | pending | — | W-A2 |
@@ -47,4 +47,4 @@
 ## Notes
 
 ### W-B3 — 2026-12-03
-Held: the press status and the three view items were put to the user by the ThankMu Strategist and are not yet confirmed by him in the Template Developer's session.
+Released by the user ("yes include them"); the items are in `qa-view-build.md` section 3.
