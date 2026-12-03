@@ -203,39 +203,137 @@ class DraftsTest(helpers.Workspace):
         self.assertEqual(len(self.store.drafts_for("bob", "t1", "1")), 1)
 
 
+class ClaimsTest(helpers.Workspace):
+    def setUp(self):
+        super().setUp()
+        self.store = Store(os.path.join(self.data, "alpha.sqlite3"))
+        for body in ("one", "two"):
+            self.store.save_draft("alice", "t1", "1", body, 10.0)
+        self.store.save_draft("alice", "t2", "1", "other ticket", 11.0)
+        self.store.save_draft("bob", "t1", "1", "his", 12.0)
+
+    def test_a_second_claim_finds_nothing_so_nothing_is_sent_twice(self):
+        first = self.store.claim_drafts("alice", "t1", "1", "token-a")
+        self.assertEqual([d.body for d in first], ["one", "two"])
+        self.assertEqual(self.store.claim_drafts("alice", "t1", "1", "token-b"), [])
+
+    def test_only_the_users_own_drafts_of_that_section_are_claimed(self):
+        self.store.claim_drafts("alice", "t1", "1", "token-a")
+        self.assertEqual([d.body for d in self.store.drafts_for("bob", "t1", "1")], ["his"])
+        self.assertEqual([d.body for d in self.store.drafts_for("alice", "t2", "1")], ["other ticket"])
+
+    def test_a_claimed_draft_is_not_shown_and_comes_back_when_released(self):
+        self.store.claim_drafts("alice", "t1", "1", "token-a")
+        self.assertEqual(self.store.drafts_for("alice", "t1", "1"), [])
+        self.store.release_claim("token-a")
+        self.assertEqual([d.body for d in self.store.drafts_for("alice", "t1", "1")], ["one", "two"])
+        self.assertEqual(len(self.store.claim_drafts("alice", "t1", "1", "token-c")), 2)
+
+    def test_what_was_sent_is_deleted_by_its_claim_and_nothing_else(self):
+        self.store.claim_drafts("alice", "t1", "1", "token-a")
+        self.assertEqual(self.store.delete_claimed("token-a"), 2)
+        self.assertEqual(self.store.drafts_for("alice", "t1", "1"), [])
+        self.assertEqual(len(self.store.drafts_for("alice", "t2", "1")), 1)
+        self.assertEqual(len(self.store.drafts_for("bob", "t1", "1")), 1)
+
+    def test_a_draft_that_may_have_been_sent_is_held_back_until_he_chooses(self):
+        self.store.claim_drafts("alice", "t1", "1", "token-a")
+        self.store.hold_claim("token-a")
+        held = self.store.drafts_for("alice", "t1", "1")
+        self.assertEqual([(d.body, d.held) for d in held], [("one", True), ("two", True)])
+        self.assertEqual(self.store.claim_drafts("alice", "t1", "1", "token-b"), [])          # never resent blindly
+        again = self.store.claim_drafts("alice", "t1", "1", "token-c", include_held=True)       # his explicit choice
+        self.assertEqual(len(again), 2)
+        self.assertEqual(self.store.discard_held("alice", "t2", "1"), 0)
+        self.store.release_claim("token-c")
+        self.assertEqual(self.store.discard_held("alice", "t1", "1"), 0)         # released drafts are no longer held
+
+    def test_he_can_discard_the_drafts_that_may_have_been_sent_and_only_those(self):
+        self.store.claim_drafts("alice", "t1", "1", "token-a")
+        self.store.hold_claim("token-a")
+        self.store.save_draft("alice", "t1", "1", "fresh", 20.0)
+        self.assertEqual(self.store.discard_held("alice", "t1", "1"), 2)
+        self.assertEqual([d.body for d in self.store.drafts_for("alice", "t1", "1")], ["fresh"])
+
+
+class PostedTest(helpers.Workspace):
+    def test_what_was_posted_is_kept_so_it_can_be_shown_at_once_and_old_ones_go(self):
+        store = Store(os.path.join(self.data, "alpha.sqlite3"))
+        store.add_posted("t1", "1", "words", 100.0)
+        self.assertEqual([(p.ticket, p.round, p.text, p.at) for p in store.posted_all()], [("t1", "1", "words", 100.0)])
+        store.add_posted("t2", "1", "later", 100.0 + 2 * 86400)
+        self.assertEqual([p.text for p in store.posted_all()], ["later"])
+
+
 class PressRecordTest(helpers.Workspace):
     def setUp(self):
         super().setUp()
         self.store = Store(os.path.join(self.data, "alpha.sqlite3"))
 
     def record(self, since=5.0, **changes):
-        fields = dict(ticket="t1", round="1", since=since, kind="complete", username="alice", now=100.0, commit="abc")
+        fields = dict(ticket="t1", round="1", since=since, kind="complete", username="alice", now=100.0, commit="abc", draft_ids=[1, 2])
         fields.update(changes)
         return self.store.record_press(**fields)
 
-    def test_one_press_per_ticket_per_round_and_stay(self):
+    def test_one_live_press_per_ticket_and_round_whatever_the_stay_says(self):
+        self.assertIsNotNone(self.record())
+        self.assertIsNone(self.record(username="bob"))
+        self.assertIsNone(self.record(since=9.0))                       # the time a ticket began waiting can move inside a round
+        self.assertIsNotNone(self.record(round="2"))
+        self.assertIsNotNone(self.record(ticket="t2"))
+
+    def test_a_press_is_in_flight_until_the_board_answers_and_then_it_stands(self):
         first = self.record()
-        self.assertIsNotNone(first)
-        self.assertIsNone(self.record(username="bob"))                  # the same round of the same stay
-        self.assertIsNotNone(self.record(round="2"))                    # another round
-        self.assertIsNotNone(self.record(ticket="t2"))                  # another ticket
-        self.assertIsNotNone(self.record(since=9.0))                    # the ticket came back into the round later
+        self.assertEqual(self.store.live_press("t1", "1").state, "inflight")
+        self.store.finish_press(first, '{"ok": 1}')
+        found = self.store.live_press("t1", "1")
+        self.assertEqual((found.state, found.username, found.pressed_at, found.commit, found.kind, found.answer, found.since),
+                         ("done", "alice", 100.0, "abc", "complete", '{"ok": 1}', 5.0))
+        self.assertEqual(found.draft_ids, [1, 2])
 
     def test_a_press_taken_back_can_be_made_again(self):
         first = self.record()
         self.store.take_back_press(first)
+        self.assertIsNone(self.store.live_press("t1", "1"))
         self.assertIsNotNone(self.record())
 
-    def test_what_the_board_answered_is_kept_with_who_when_and_the_commit(self):
+    def test_a_standing_press_that_is_superseded_lets_the_ticket_be_pressed_again_and_is_still_counted(self):
         first = self.record()
-        self.store.keep_answer(first, '{"ok": 1}')
-        found = self.store.press_for("t1", "1", 5.0)
-        self.assertEqual((found.username, found.pressed_at, found.commit, found.kind, found.answer), ("alice", 100.0, "abc", "complete", '{"ok": 1}'))
-        self.assertIsNone(self.store.press_for("t1", "1", 6.0))
+        self.store.finish_press(first, "a")
+        self.assertEqual(self.store.stay_count("t1", "1"), 1)
+        self.store.supersede_press(first)
+        self.assertIsNone(self.store.live_press("t1", "1"))
+        second = self.record(since=9.0)
+        self.assertIsNotNone(second)
+        self.assertEqual(self.store.live_press("t1", "1").since, 9.0)
+        self.assertEqual(self.store.stay_count("t1", "1"), 1)        # the new one is still in flight
+        self.store.finish_press(second, "b")
+        self.assertEqual(self.store.stay_count("t1", "1"), 2)
+
+    def test_a_press_whose_answer_was_lost_is_kept_unconfirmed_and_counts(self):
+        first = self.record()
+        self.store.mark_unconfirmed(first)
+        self.assertEqual(self.store.live_press("t1", "1").state, "unconfirmed")
+        self.assertEqual(self.store.stay_count("t1", "1"), 1)
 
     def test_a_press_with_no_known_commit_is_recorded_with_an_empty_one(self):
         self.record(commit="")
-        self.assertEqual(self.store.press_for("t1", "1", 5.0).commit, "")
+        self.assertEqual(self.store.live_press("t1", "1").commit, "")
+
+    def test_two_presses_at_once_for_a_ticket_leave_one_record(self):
+        import threading
+        results = []
+        gate = threading.Barrier(8)
+
+        def go(n):
+            gate.wait()
+            results.append(self.record(since=float(n)))
+        threads = [threading.Thread(target=go, args=(n,)) for n in range(8)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertEqual(len([r for r in results if r is not None]), 1)
 
 
 class ResultsTest(helpers.Workspace):
