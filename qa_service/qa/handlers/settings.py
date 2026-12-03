@@ -15,6 +15,7 @@ ACTIONS = {
     "/settings/secret": rules.set_secret,
     "/settings/token": rules.make_project_token,
     "/settings/webhook-secret/remove": rules.remove_webhook_secret,
+    "/settings/release-token/remove": rules.remove_release_token,
     "/settings/app": rules.add_app,
     "/settings/app/edit": rules.edit_app,
     "/settings/app/remove": rules.remove_app,
@@ -53,7 +54,7 @@ log = logging.getLogger("qa")
 def _typed(request: Request) -> dict:
     """What was typed into a form that was refused, to draw it again: never a secret or a password field."""
     form = request.form
-    kept = {key: value for key, value in form.items() if key not in SECRET_FIELDS and not key.startswith("token_")}
+    kept = {key: value for key, value in form.items() if key not in SECRET_FIELDS and not key.startswith(("token_", "release_token_"))}
     return {"action": request.path, "name": form.get("name", ""), "fields": kept}
 
 

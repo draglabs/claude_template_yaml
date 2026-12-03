@@ -53,8 +53,7 @@ class InternalAddressTest(helpers.Workspace):
 class JsonBoundsTest(helpers.Workspace):
     def test_look_and_releases_are_bounded_in_depth_size_and_kind_of_number(self):
         parse(look={"a": nested(6)})
-        for key, ok in (("look", {"a": nested(7)}), ("releases", [{"a": nested(6)}])):
-            parse(**{key: ok})
+        parse(look={"a": nested(7)})
         for key, bad in (("look", {"a": nested(8)}), ("releases", [{"a": nested(7)}]), ("look", {"a": "x" * 20000}),
                          ("look", {"a": float("nan")}), ("releases", [{"a": float("inf")}])):
             with self.assertRaises(ConfigError, msg=key) as caught:

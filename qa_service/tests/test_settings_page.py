@@ -102,7 +102,8 @@ class PageTest(SettingsCase):
         self.act("secret", {"kind": "app_token", "value": GOOD})
         text = self.client.get("/settings", ALPHA).text
         self.assertIn("Changed 2027-01-15 09:00 UTC by alice", text)
-        self.assertNotIn("Not set", text)
+        self.assertEqual(text.count("Not set."), 1)         # the release token: this project has none
+        self.assertIn("Release token", text)
 
     def test_a_secret_that_is_not_set_says_so(self):
         reg, sec = self.registry.read_files("alpha")
@@ -266,7 +267,7 @@ class FactsTest(SettingsCase):
         for action, form, field in (("board", {"base_url": "http://board.example.test", "ticket_prefix": "ACM", "planning_project": "P"}, "base_url"),
                                     ("git-api", {"git_api_url": "nope"}, "git_api_url"),
                                     ("links", {"label_0": "X", "url_0": "https://evil.example.test/"}, "dev_origins"),
-                                    ("releases", {"releases": "{"}, "not valid JSON"),
+                                    ("releases", {"name_0": "Web", "repo_0": "app", "tag_form_0": "v"}, "tag_form"),
                                     ("look", {"look": "[1]"}, "object"),
                                     ("harness-webhook", {"harness_webhook": "http://hook.example.test"}, "harness_webhook")):
             response = self.act(action, form)
@@ -276,7 +277,8 @@ class FactsTest(SettingsCase):
 
     def test_facts_are_edited_in_place_the_file_loads_and_the_next_request_sees_them(self):
         self.assertEqual(self.act("links", {"label_0": "Harness", "url_0": "https://dev.alpha.example.test/qa"}).status, 200)
-        self.assertEqual(self.act("releases", {"releases": '[{"tab": "web"}]'}).status, 200)
+        self.assertEqual(self.act("releases", {"name_0": "Web", "repo_0": "app", "tag_form_0": "v{version}", "recipe_0": "tag",
+                                               "unsettled_0_dev_behind_main": "1", "flags_0": "1"}).status, 200)
         self.assertEqual(self.act("look", {"look": '{"accent": "#336699"}'}).status, 200)
         self.assertEqual(self.act("board", {"base_url": "https://board2.example.test", "ticket_prefix": "ACM",
                                             "planning_project": "Plan", "board_key": GOOD}).status, 200)
@@ -284,7 +286,7 @@ class FactsTest(SettingsCase):
         self.assertEqual(self.act("git-api", {"git_api_url": "https://git2.example.test/api/v4", "token_app": GOOD}).status, 200)
         fresh = Registry.load(self.projects, self.secrets, self.data, min_n=helpers.TEST_MIN_N).by_host(ALPHA).registration
         self.assertEqual((fresh.links[0].label, fresh.releases, fresh.look, fresh.board.base_url, fresh.board.company),
-                         ("Harness", [{"tab": "web"}], {"accent": "#336699"}, "https://board2.example.test", "acme"))
+                         ("Harness", [{"name": "Web", "repo": "app", "tag_form": "v{version}", "recipe": "tag", "unsettled": ["dev_behind_main"], "flags": True}], {"accent": "#336699"}, "https://board2.example.test", "acme"))
         self.assertEqual(fresh.harness_webhook, "https://hook.example.test/run")
         self.assertIn('href="https://dev.alpha.example.test/qa"', self.client.get("/", ALPHA).text)
         self.assertEqual(stat.S_IMODE(os.stat(os.path.join(self.secrets, "alpha.json")).st_mode), 0o600)

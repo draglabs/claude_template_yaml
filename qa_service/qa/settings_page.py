@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
-from . import settings_rules as rules
+from . import releases as release_rules, settings_rules as rules
 from . import signin
 from .registry import Registration, Secrets
 from .store import ChangeRow
@@ -49,8 +49,19 @@ def secret_rows(registration: Registration, secrets: Secrets, last: Mapping[str,
                     _row(rules.kind_of("app_token"), "", secrets.app_token, last),
                     _row(rules.kind_of("harness_token"), "", secrets.harness_token, last)],
         "repos": [_row(rules.kind_of("repo_token"), repo.name, secrets.repo_tokens.get(repo.name), last) for repo in registration.repos],
+        "release": [_row(rules.kind_of("release_token"), repo.name, secrets.release_tokens.get(repo.name), last) for repo in registration.repos],
         "webhooks": [_row(rules.kind_of("webhook_secret"), name, value, last) for name, value in sorted(secrets.webhook_secrets.items())],
     }
+
+
+def _release_rows(registration: Registration) -> List[Dict[str, Any]]:
+    """A row for each release, and one blank row to add another: the form the page draws."""
+    rows = [{"index": i, "name": one.name, "repo": one.repo, "tag_form": one.tag_form, "recipe": one.recipe, "flags": one.flags,
+             "unsettled": {name: name in one.unsettled for name in release_rules.UNSETTLED}, "removable": True}
+            for i, one in enumerate(release_rules.parse(registration.releases, [repo.name for repo in registration.repos], "the registration"))]
+    rows.append({"index": len(rows), "name": "", "repo": "", "tag_form": "", "recipe": release_rules.RECIPE_TAG, "flags": True,
+                 "unsettled": {name: False for name in release_rules.UNSETTLED}, "removable": False})
+    return rows
 
 
 def build(registration: Registration, secrets: Secrets, users: Sequence[str], last: Mapping[str, Tuple[float, str]],
@@ -75,7 +86,10 @@ def build(registration: Registration, secrets: Secrets, users: Sequence[str], la
         "git_api_url": registration.git_api_url,
         "harness_webhook": registration.harness_webhook or "",
         "links": links,
-        "releases": json.dumps(registration.releases, indent=2),
+        "releases": _release_rows(registration),
+        "release_apps": [repo.name for repo in registration.repos],
+        "unsettled_names": [{"name": name, "words": words} for name, words in release_rules.UNSETTLED.items()],
+        "release_tokens_set": sorted(name for name in secrets.release_tokens),
         "look": json.dumps(registration.look, indent=2) if registration.look is not None else "",
         "users": [{"name": name, "presser": name in registration.pressers} for name in sorted(users)],
         "pressers": [{"name": name, "can_sign_in": name in can_sign_in} for name in registration.pressers],

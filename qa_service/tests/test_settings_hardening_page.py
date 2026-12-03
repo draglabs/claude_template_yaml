@@ -151,7 +151,7 @@ class DepthTest(Case):
 
     def test_too_deep_or_not_plain_json_is_a_sentence(self):
         before = self.files()
-        for action, form in (("look", {"look": json.dumps({"a": nested(8)})}), ("releases", {"releases": json.dumps([{"a": nested(30)}])}),
+        for action, form in (("look", {"look": json.dumps({"a": nested(8)})}), 
                              ("look", {"look": "[" * 3000}), ("look", {"look": '{"a": NaN}'})):
             self.assertEqual(self.act(action, form).status, 400)
         self.assertEqual(self.files(), before)

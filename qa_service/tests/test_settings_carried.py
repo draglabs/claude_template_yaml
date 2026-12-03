@@ -29,7 +29,7 @@ class LinksFormTest(SettingsCase):
         return self.client.get("/settings", ALPHA).text
 
     def rows(self, text):
-        links = text[text.index("The bubble's links"):text.index("Release buttons and look")]
+        links = text[text.index("The bubble's links"):text.index(">Releases<")]
         return (sorted(set(re.findall(r'name="label_(\d+)"', links))), sorted(set(re.findall(r'name="remove_(\d+)"', links))))
 
     def test_one_row_for_each_link_and_one_empty_row_to_add_each_existing_row_with_a_remove_control(self):

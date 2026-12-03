@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 from urllib.parse import urlsplit
 
-from . import signin
+from . import releases as release_rules, signin
 from .errors import ConfigError
 from .webhook import HARNESS_WEBHOOK_SECRET, SECRET_MIN
 from .registry import (JSON_MAX_DEPTH, REGISTRATION_WHERE, SECRETS_WHERE, https_url, parse_registration,
@@ -50,6 +50,9 @@ KINDS = (
                "Tried first: it must reach this project's company and no other.", "board key"),
     SecretKind("repo_token", "Git token (read only)", "repo",
                "Tried first: it must read the repo.", "git token of %s"),
+    SecretKind("release_token", "Release token", "repo",
+               "Kept when it is well formed. It cannot be tried without making a tag. It may only be used to create a release tag.",
+               "release token of %s"),
     SecretKind("app_token", "App token", "project",
                "Kept when it is well formed. It cannot be tried against anything certain; it is used the next time an app is asked.",
                "app token"),
@@ -215,6 +218,10 @@ def set_secret(base: Base, form: Mapping[str, str]) -> Change:
         sec["board_key"], tries = value, (Try("board"),)
     elif kind.key == "app_token":
         sec["app_token"] = value
+    elif kind.key == "release_token":
+        if subject not in sec["repo_tokens"]:
+            raise Refused("There is no app called %s here." % subject if _APP_NAME.fullmatch(subject) else "There is no such app here.")
+        sec.setdefault("release_tokens", {})[subject] = value
     elif kind.key == "repo_token":
         if subject not in sec["repo_tokens"]:
             raise Refused("There is no app called %s here." % subject if _APP_NAME.fullmatch(subject) else "There is no such app here.")
@@ -235,6 +242,15 @@ def remove_webhook_secret(base: Base, form: Mapping[str, str]) -> Change:
         raise Refused("There is no webhook secret by that name.")
     del sec["webhook_secrets"][subject]
     return _finish(base, reg, sec, [("webhook secret removed: %s" % subject, None)], done="The webhook secret was removed.")
+
+
+def remove_release_token(base: Base, form: Mapping[str, str]) -> Change:
+    subject = _field(form, "subject")
+    reg, sec = _copy(base)
+    if subject not in sec.get("release_tokens", {}):
+        raise Refused("There is no release token for that app.")
+    del sec["release_tokens"][subject]
+    return _finish(base, reg, sec, [("release token removed: %s" % subject, None)], done="The release token of %s is removed." % subject)
 
 
 def make_project_token(base: Base, form: Mapping[str, str]) -> Change:
@@ -333,10 +349,14 @@ def remove_app(base: Base, form: Mapping[str, str]) -> Change:
     reg, sec = _copy(base)
     if not any(repo.get("name") == name for repo in reg["repos"]):
         raise Refused("There is no app called %s here." % name if _APP_NAME.fullmatch(name) else "There is no such app here.")
+    using = [one.get("name") for one in reg["releases"] if isinstance(one, dict) and one.get("repo") == name]
+    if using:
+        raise Refused("The release %s is for the app %s. Remove that release first. Nothing was changed." % (using[0], name))
     reg["repos"] = [repo for repo in reg["repos"] if repo.get("name") != name]
     sec["repo_tokens"].pop(name, None)
+    sec.get("release_tokens", {}).pop(name, None)
     return _finish(base, reg, sec, [("app removed: %s" % name, None)], forgets=(name,),
-                   done="The app %s and its git token are removed." % name)
+                   done="The app %s and its tokens are removed." % name)
 
 
 # --- the other facts ---
@@ -375,10 +395,27 @@ def set_git_api_url(base: Base, form: Mapping[str, str]) -> Change:
             tries.append(Try("git", name))
         else:
             missing.append(name)
-    if missing and origin_of(reg["git_api_url"]) != origin_of(old_url):
+    moved = origin_of(reg["git_api_url"]) != origin_of(old_url)
+    typed_release = False
+    unanswered = []
+    for name in list(sec.get("release_tokens", {})):
+        entered = _field(form, "release_token_" + name)
+        if entered:
+            sec["release_tokens"][name] = check_secret_text(entered, "release token for " + name)
+            records.append((mark_name(kind_of("release_token"), name),) * 2)
+            typed_release = True
+        elif form.get("clear_release_" + name):
+            del sec["release_tokens"][name]
+            records.append(("release token removed: %s" % name, None))
+        else:
+            unanswered.append(name)
+    if missing and moved:
         raise _again("A git token for every app (still missing: %s)" % ", ".join(missing),
                      "the git host's address now points to a different host")
-    return _finish(base, reg, sec, records, tries=tries, force=bool(tries), done="The git host's address is saved.")
+    if unanswered and moved:
+        raise _again("A release token for every app that has one, or cleared (still missing: %s)" % ", ".join(unanswered),
+                     "the git host's address now points to a different host")
+    return _finish(base, reg, sec, records, tries=tries, force=bool(tries) or typed_release, done="The git host's address is saved.")
 
 
 def set_harness_webhook(base: Base, form: Mapping[str, str]) -> Change:
@@ -430,8 +467,20 @@ def _json_text(text: str, what: str) -> Any:
 
 
 def set_releases(base: Base, form: Mapping[str, str]) -> Change:
+    """The release tabs, from a row for each: its name, app, tag form, recipe, the things that count as unsettled (a checkbox each)
+    and whether the target has feature flags. A row marked for removal, or left empty, is left out of the file."""
     reg, sec = _copy(base)
-    reg["releases"] = _json_text(_field(form, "releases") or "[]", "release buttons")
+    rows = sorted({int(m.group(1)) for key in form for m in [re.fullmatch(r"(?:name|repo|tag_form|recipe)_([0-9]{1,3})", key)] if m})
+    found = []
+    for row in rows[:release_rules.RELEASES_MAX + 1]:
+        entry = {"name": _field(form, "name_%d" % row), "repo": _field(form, "repo_%d" % row), "tag_form": _field(form, "tag_form_%d" % row),
+                 "recipe": _field(form, "recipe_%d" % row) or release_rules.RECIPE_TAG,
+                 "unsettled": [one for one in release_rules.UNSETTLED if form.get("unsettled_%d_%s" % (row, one))],
+                 "flags": bool(form.get("flags_%d" % row))}
+        if form.get("remove_%d" % row) or not (entry["name"] or entry["tag_form"]):
+            continue
+        found.append(entry)
+    reg["releases"] = found
     return _finish(base, reg, sec, [("release buttons", None)], done="The release buttons are saved.")
 
 
