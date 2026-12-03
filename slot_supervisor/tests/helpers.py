@@ -1,4 +1,5 @@
 """Shared test setup: temp templates on disk, the fake runtime, a clock we can move."""
+import copy
 import os
 import shutil
 import sys
@@ -45,10 +46,13 @@ class Clock:
         self.now += timedelta(**kwargs)
 
 
+GONE = object()  # in write_template: remove this top-level key
+
+
 def write_template(root, project, seed=True, **changes):
-    """A template on disk: TEMPLATE with `changes` laid over the top level (None removes a key)."""
-    data = dict(TEMPLATE, **changes)
-    return write_raw(root, project, yaml.safe_dump({k: v for k, v in data.items() if v is not None}), seed)
+    """A template on disk: TEMPLATE with `changes` laid over the top level (GONE removes a key)."""
+    data = {k: v for k, v in dict(TEMPLATE, **changes).items() if v is not GONE}
+    return write_raw(root, project, yaml.safe_dump(copy.deepcopy(data)), seed)
 
 
 def write_raw(root, project, text, seed=True):

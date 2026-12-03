@@ -136,7 +136,7 @@ def parse_template(data: bytes, project: str, directory: str, seed_dir, source: 
     """
     problems: List[str] = []
     top = _read_yaml(data, problems)
-    if top is not None:
+    if not problems:
         _Checker(problems, seed_dir).top(top)
     if problems:
         raise TemplateInvalid(source, problems)

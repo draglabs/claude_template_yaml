@@ -4,7 +4,7 @@ import os
 
 import yaml
 
-from helpers import SupervisorCase, write_template
+from helpers import GONE, SupervisorCase, write_template
 from slots.docker_runtime import DockerRuntime, render_route
 from slots.errors import ConfigError, RuntimeFailed
 from slots.supervisor import Supervisor
@@ -120,7 +120,7 @@ class DockerRuntimeTests(SupervisorCase):
         self.start()
         before = {name: open(os.path.join(self.slot_dir, name)).read()
                   for name in ("compose.yaml", ".env", "compose.labels.json", "seed/app.sql")}
-        write_template(self.templates, "alpha", services={"cache": {"image": "redis:7"}}, env=None)
+        write_template(self.templates, "alpha", services={"cache": {"image": "redis:7"}}, env=GONE)
         with open(os.path.join(self.templates, "alpha", "seed", "app.sql"), "w") as handle:
             handle.write("drop table x;\n")
         after = {name: open(os.path.join(self.slot_dir, name)).read() for name in before}
@@ -129,7 +129,7 @@ class DockerRuntimeTests(SupervisorCase):
     def test_reset_uses_the_template_as_it_is_now(self):
         self.start()
         write_template(self.templates, "alpha", services={"cache": {"image": "redis:7", "port": 6379}},
-                       app={"internal_port": 4000, "health_path": "/up"}, env={"FLAG": "1"}, database=None)
+                       app={"internal_port": 4000, "health_path": "/up"}, env={"FLAG": "1"}, database=GONE)
         result = self.supervisor.reset("alpha-1")
         with open(os.path.join(self.slot_dir, "compose.yaml")) as handle:
             data = yaml.safe_load(handle.read())

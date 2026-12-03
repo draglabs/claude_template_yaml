@@ -1,6 +1,6 @@
 import os
 
-from helpers import SupervisorCase, write_template
+from helpers import GONE, SupervisorCase, write_template
 from slots.errors import Forbidden, Invalid, NotFound, ProjectCapReached, RuntimeFailed, ServerLimitReached
 from slots.supervisor import Supervisor
 
@@ -75,7 +75,7 @@ class RequestTests(SupervisorCase):
 
     def test_no_free_port_refuses(self):
         services = {"p%d" % n: {"image": "busybox:1", "port": 80 + n} for n in range(10)}
-        write_template(self.templates, "alpha", services=services, database=None)
+        write_template(self.templates, "alpha", services=services, database=GONE)
         with self.assertRaises(ServerLimitReached):
             self.supervisor.request("alpha", "T-1", "a")
         self.assertEqual(self.runtime.projects, {})
