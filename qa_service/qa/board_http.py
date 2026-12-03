@@ -48,7 +48,7 @@ class HttpBoard(Board):
             return Answer(problem=_problem(what, "the board's answer was empty"))
         try:
             decoded = json.loads(reply.text)
-        except ValueError:
+        except (ValueError, RecursionError):
             return Answer(problem=_problem(what, "the board's answer was not JSON"))
         if not isinstance(decoded, expect):
             return Answer(problem=_problem(what, "the board's answer was not %s" % ("a list" if expect is list else "an object")))

@@ -91,6 +91,16 @@ class ParseStatusTest(unittest.TestCase):
         self.assertFalse(appsite.parse_status(json.dumps(dev(environment="staging")), None, None).ok)
         self.assertFalse(appsite.parse_status(json.dumps(dev(app="")), None, None).ok)
 
+    def test_a_deeply_nested_answer_is_the_same_fault_as_one_that_is_not_json(self):
+        nested = "[" * 100000
+        answer = appsite.parse_status(nested, "app", "dev")
+        self.assertFalse(answer.ok)
+        self.assertEqual(answer.problem, appsite.parse_status("{", "app", "dev").problem)
+        self.assertIsNone(Status.from_json(nested))
+
+    def test_fields_beyond_the_fixed_shape_are_ignored(self):
+        self.assertTrue(self.parse(dev(extra={"a": 1}, build="x")).ok)
+
     def test_a_status_survives_being_kept(self):
         status = self.parse(dev()).value
         self.assertEqual(Status.from_json(status.to_json()), status)
@@ -139,6 +149,12 @@ class HttpAppSiteTest(unittest.TestCase):
             self.assertIn(expected, answer.problem)
             self.assertIn("api", answer.problem)
             self.assertNotIn(TOKEN, answer.problem)
+
+    def test_a_deeply_nested_reply_is_a_sentence_and_not_an_exception(self):
+        self.transport.replies[REPOS[1].dev_status_url] = Reply(200, "[" * 100000)
+        answer = self.site.status("api", "dev")
+        self.assertFalse(answer.ok)
+        self.assertIn("not JSON", answer.problem)
 
     def test_an_app_with_no_address_for_the_environment_is_not_asked(self):
         for app, env in (("other", "dev"), ("api", "production"), ("plugin", "dev"), ("app", "staging")):

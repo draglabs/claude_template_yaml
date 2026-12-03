@@ -40,16 +40,16 @@ class RefreshCase(helpers.Workspace):
 
 
 class CallCountTest(RefreshCase):
-    def test_a_cold_read_of_three_tickets_is_eleven_calls_and_a_warm_one_is_nine(self):
+    def test_a_cold_read_of_three_tickets_is_nine_calls_and_a_warm_one_is_seven_and_none_is_for_accepted_tickets(self):
         self.refresher.read_first(self.project)
         self.assertEqual({m: self.board.count(m) for m in ("who_am_i", "labels", "issues_with_label", "issues_with_status", "comments", "projects", "agents")},
-                         {"who_am_i": 1, "labels": 1, "issues_with_label": 3, "issues_with_status": 1, "comments": 3, "projects": 1, "agents": 1})
-        self.assertEqual(len(self.board.calls), 11)
+                         {"who_am_i": 1, "labels": 1, "issues_with_label": 2, "issues_with_status": 0, "comments": 3, "projects": 1, "agents": 1})
+        self.assertEqual(len(self.board.calls), 9)
         self.assertEqual(sorted(t.identifier for t in self.kept().tickets), ["ACM-1", "ACM-2", "ACM-3"])
         self.board.calls.clear()
         self.assertTrue(self.refresher.read_behind(self.project))
         self.assertEqual(self.fake.run_behind(), 1)
-        self.assertEqual(len(self.board.calls), 9)       # the label ids and the project names come from the store
+        self.assertEqual(len(self.board.calls), 7)       # the label ids and the project names come from the store
         self.assertEqual(self.board.count("labels"), 0)
         self.assertEqual(self.board.count("projects"), 0)
 
@@ -97,29 +97,58 @@ class CallCountTest(RefreshCase):
 
 
 class AcceptedReadTest(RefreshCase):
+    LEAD = [{"id": "label-3", "name": "lead_review"}]
+
     def setUp(self):
         super().setUp()
-        self.board.rows_by_label["label-3"] = [ticket_row(10, labels=[{"id": "label-3", "name": "lead_review"}], projectId="p2")]
-        self.board.rows_by_status = {"done": [ticket_row(11, projectId="p1"), ticket_row(12, identifier="OTH-12")]}
-        self.board.project_names = {"p1": "App", "p2": "Plugin"}
+        self.board.rows_by_label["label-3"] = [ticket_row(10, labels=self.LEAD, projectId="p2", status="todo")]
+        self.board.rows_by_status = {"done": [ticket_row(11, projectId="p1", status="done"), ticket_row(12, identifier="OTH-12", status="done"),
+                                              ticket_row(13, projectId="p1", status="in_progress")]}
+        self.board.project_names = {"p1": "App", "p2": "Plugin", "p3": "Elsewhere"}
+        self.board.rows_by_status["done"].append(ticket_row(14, projectId="p3", status="done"))
 
-    def test_the_tickets_with_the_label_or_the_status_are_kept_with_their_project_names(self):
+    def read(self):
+        self.refresher.read_first(self.project)       # the list the accepted read goes by
+        self.board.calls.clear()
+        self.refresher.read_behind(self.project, refresh.STATUS_PAGE_STEPS)
+        self.fake.run_behind()
+
+    def accepted(self):
+        import json
+        return json.loads(self.project.store.load_accepted().body)
+
+    def test_the_view_read_never_reads_them_and_the_status_pages_read_does(self):
         self.refresher.read_first(self.project)
-        self.assertEqual(sorted((one.identifier, one.project) for one in self.kept().accepted), [("ACM-10", "Plugin"), ("ACM-11", "App")])
+        self.refresher.read_behind(self.project)
+        self.fake.run_behind()
+        self.assertEqual(self.board.count("issues_with_status"), 0)
+        self.assertIsNone(self.project.store.load_accepted())
+        self.read()
         self.assertEqual(self.board.count("issues_with_status"), 1)
-        self.assertEqual(self.board.calls[[name for name, _ in self.board.calls].index("issues_with_status")][1], ("done",))
 
-    def test_a_read_that_cannot_get_them_still_keeps_the_waiting_list_and_says_why(self):
+    def test_only_what_the_page_lists_is_kept_for_the_registered_board_projects_and_only_rows_that_are_accepted(self):
+        self.read()
+        self.assertEqual(sorted((one["identifier"], one["project"]) for one in self.accepted()), [("ACM-11", "App")])      # Plugin and Elsewhere are no registered board project
+        self.assertEqual(sorted(self.accepted()[0]), ["identifier", "project", "title", "updated_at"])
+
+    def test_a_read_that_cannot_get_them_keeps_the_last_good_list_and_says_why(self):
+        self.read()
         self.board.problems["issues_with_status"] = "reading the tickets in one status could not be done: HTTP 500"
-        self.refresher.read_first(self.project)
+        self.read()
+        kept = self.project.store.load_accepted()
+        self.assertIn("HTTP 500", kept.problem)
+        self.assertEqual(len(self.accepted()), 1)
         self.assertEqual(len(self.kept().tickets), 3)
-        self.assertEqual(self.kept().accepted, ())
-        self.assertIn("HTTP 500", self.kept().accepted_problem)
 
     def test_a_board_with_no_lead_review_label_still_reads_the_done_tickets(self):
         self.board.label_ids = {"fdr_qa_1": "label-1", "fdr_qa_2": "label-2"}
-        self.refresher.read_first(self.project)
-        self.assertEqual([one.identifier for one in self.kept().accepted], ["ACM-11"])
+        self.read()
+        self.assertEqual([one["identifier"] for one in self.accepted()], ["ACM-11"])
+
+    def test_with_no_list_of_the_board_nothing_is_read_for_them(self):
+        self.board.problems["who_am_i"] = "unreachable"
+        self.refresher.read_first(self.project, refresh.STATUS_PAGE_STEPS)
+        self.assertEqual(self.board.count("issues_with_status"), 0)
 
 
 class TicketsTest(RefreshCase):

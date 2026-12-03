@@ -120,11 +120,20 @@ class ThreeAppsTest(StatusCase):
     def test_the_latest_harness_result_for_the_dev_commit_says_there_is_none_until_the_harness_item_supplies_one(self):
         self.assertIn("There is no harness result for this commit.", self.status())
         project = self.registry_project()
-        page = statuspage.build(project.registration, project.store.load_list(), project.store.load_statuses(),
+        page = statuspage.build(project.registration, project.store.load_list(), project.store.load_accepted(), project.store.load_statuses(),
                                 project.store.load_aheads(), self.clock(), {("web", SHA): "passed 12, failed 0"})
         by_name = {app["name"]: app for app in page["apps"]}
         self.assertEqual(by_name["web"]["harness"], "passed 12, failed 0")
         self.assertIn("no harness result", by_name["api"]["harness"].lower())
+
+    def test_framed_the_page_keeps_the_frame_marker_in_its_links_and_the_view_lists_the_status_page(self):
+        text = html.unescape(self.client.get("/status?frame=1", HOST).text)
+        self.assertIn('data-qa-framed="1"', text)
+        self.assertIn('<a href="/status?frame=1">What is running where</a>', text)
+        self.assertIn('action="/signout?frame=1"', text)
+        self.assertIn('target="_top" rel="noopener">Back to the site', text)
+        self.assertIn('<a href="/status">What is running where</a>', html.unescape(self.client.get("/", HOST).text))
+        self.assertEqual(helpers.Client(self.client.app).get("/status?frame=1", HOST).header("Location"), "/signin?frame=1")
 
     def test_the_page_needs_a_sign_in_and_belongs_to_the_qa_host(self):
         self.assertEqual(helpers.Client(self.client.app).get("/status", HOST).status, 303)
@@ -143,6 +152,37 @@ class ThreeAppsTest(StatusCase):
         self.assertIn("&lt;script&gt;", raw)
         for value in helpers.SECRET_VALUES.values():
             self.assertNotIn(value, raw)
+
+
+class OneAskRaisesTest(StatusCase):
+    def test_one_apps_ask_that_raises_is_that_apps_problem_and_no_other_apps_status_is_dropped(self):
+        self.site.set("web", SHA, flags=[])
+        self.site.set("web", SHA2, environment="production")
+        self.site.set("api", SHA3, flags=[])
+        self.status()
+        self.fake.run_behind()
+        self.assertIn(SHA3, self.status())
+        newer = "2" * 40
+        self.site.set("web", newer, flags=[])
+        real = self.site.status
+
+        def status(app, environment):
+            if app == "api":
+                raise RuntimeError("SECRET text")
+            return real(app, environment)
+
+        self.site.status = status
+        self.clock.forward(60)
+        with self.assertLogs("qa", "ERROR") as logged:
+            self.status()
+            self.fake.run_behind()
+        self.assertNotIn("SECRET", "".join(logged.output))
+        text = self.status()
+        self.assertIn(newer, text)                                 # web's new answer was kept
+        api = text[text.index("<h2>api</h2>"):text.index("<h2>plugin</h2>")]
+        self.assertIn("not answering", api)
+        self.assertIn("failed unexpectedly (RuntimeError)", api)
+        self.assertIn(SHA3, api)                                   # api's last answer, labelled as old
 
 
 class AheadTest(StatusCase):
@@ -187,6 +227,25 @@ class AheadTest(StatusCase):
         self.assertIn("Dev and live are on the same commit.", self.open_and_refresh())
         self.assertEqual(self.git.calls, [])
 
+    def test_a_count_of_zero_for_different_commits_says_dev_may_be_behind(self):
+        self.git.ahead["web"] = Answer(value=Ahead(0, False))
+        text = self.open_and_refresh()
+        self.assertIn("Dev has no commit that live lacks, so dev may be behind live.", text)
+        self.assertNotIn("0 commits ahead", text)
+
+    def test_a_status_page_opened_while_the_views_read_runs_still_gets_its_count_behind_it(self):
+        self.status()                      # the first open: the board and apps in the request, the rest queued
+        self.fake.run_behind()
+        self.client.get("/", HOST)         # the view's read is scheduled and holds the lock until it is run
+        self.git.calls.clear()
+        self.git.ahead["web"] = Answer(value=Ahead(2, False))
+        self.clock.forward(11 * 60)
+        self.assertIn("Read 11 minutes ago.", self.status())     # the count is asked again behind the page, queued behind the other read
+        self.assertEqual(self.git.calls, [])
+        self.fake.run_behind()                             # the view's read ends and runs the queued step
+        self.assertEqual(len(self.git.calls), 1)
+        self.assertIn("Dev is 2 commits ahead of live.", self.status())
+
     def test_a_count_the_git_host_capped_says_so(self):
         self.git.ahead["web"] = Answer(value=Ahead(100, True))
         text = self.open_and_refresh()
@@ -215,8 +274,9 @@ class AcceptedTest(StatusCase):
         self.site.set("web", SHA2, environment="production", deployed_at="2026-12-01T12:00:00Z")
         self.board.project_names = {"p1": "Web", "p2": "Api"}
         self.board.rows_by_label = {"label-3": [tv.row(1, labels=[{"id": "label-3", "name": "lead_review"}], updatedAt="2026-12-02T10:00:00Z", title="Newly accepted")]}
-        self.board.rows_by_status = {"done": [tv.row(2, updatedAt="2026-11-20T10:00:00Z", title="Shipped long ago"),
-                                              tv.row(3, projectId="p2", updatedAt="2026-12-02T10:00:00Z", title="Accepted for the api")]}
+        self.board.rows_by_status = {"done": [tv.row(2, updatedAt="2026-11-20T10:00:00Z", title="Shipped long ago", status="done"),
+                                              tv.row(3, projectId="p2", updatedAt="2026-12-02T10:00:00Z", title="Accepted for the api", status="done"),
+                                              tv.row(4, updatedAt="2026-12-02T10:00:00Z", title="Not done at all", status="in_progress")]}
 
     def test_accepted_tickets_changed_after_the_live_deploy_are_listed_under_the_apps_board_project(self):
         text = self.open_and_refresh()
@@ -226,6 +286,7 @@ class AcceptedTest(StatusCase):
         self.assertNotIn("Shipped long ago", web)
         self.assertNotIn("Accepted for the api", web)
         self.assertIn("Accepted for the api", api)
+        self.assertNotIn("Not done at all", text)         # a row the board sent that is not done is not accepted
         self.assertIn("goes by the board's dates", text)
         self.assertIn('href="https://board.example.test/ACM/issues/ACM-1"', text)
 
@@ -249,6 +310,12 @@ class AcceptedTest(StatusCase):
         text = self.open_and_refresh()
         self.assertIn("the tickets accepted for a release could not be read", text)
         self.assertIn("<h2>web</h2>", text)
+
+    def test_a_list_too_large_to_read_says_so_on_the_page_and_not_that_nothing_is_waiting(self):
+        self.board.problems["issues_with_status"] = "reading the tickets in one status could not be done: its answer is larger than the 4000 kB this page reads"
+        text = self.open_and_refresh()
+        self.assertIn("larger than the 4000 kB", text)
+        self.assertNotIn("is waiting for a release.", text)
 
 
 if __name__ == "__main__":

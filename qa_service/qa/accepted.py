@@ -7,7 +7,7 @@ It goes by the board's dates: a ticket changed after the deploy for another reas
 """
 from __future__ import annotations
 
-from typing import Any, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Collection, List, Mapping, Optional, Sequence, Tuple
 
 from .waiting import Accepted, _text, parse_time
 
@@ -15,20 +15,38 @@ LABEL = "lead_review"
 STATUS = "done"
 
 
+def _is_accepted(row: Mapping[str, Any]) -> bool:
+    """The row's own word, whatever filter it was asked for: the board may ignore one."""
+    labels = row.get("labels")
+    names = [_text(one.get("name")) for one in labels if isinstance(one, Mapping)] if isinstance(labels, list) else []
+    return _text(row.get("status")) == STATUS or LABEL in names
+
+
 def candidates(label_rows: Sequence[Mapping[str, Any]], status_rows: Sequence[Mapping[str, Any]], prefix: str,
-               project_names: Mapping[str, str]) -> Tuple[Accepted, ...]:
-    """Every ticket of the registered prefix that carries the label or has the status, once, with its project's name."""
+               project_names: Mapping[str, str], wanted_projects: Optional[Collection[str]] = None) -> Tuple[Accepted, ...]:
+    """Every ticket of the registered prefix that is done or carries the label, once, with its project's name.
+    A row that is neither is dropped however it arrived. With `wanted_projects`, only tickets of those board
+    projects are kept: what is stored is only what the page can list."""
     found, seen = [], set()
     for row in list(label_rows) + list(status_rows):
         identifier, issue_id = _text(row.get("identifier")), _text(row.get("id"))
-        if not issue_id or not identifier.startswith(prefix + "-") or issue_id in seen:
+        if not issue_id or not identifier.startswith(prefix + "-") or issue_id in seen or not _is_accepted(row):
             continue
         seen.add(issue_id)
         project_id = _text(row.get("projectId"))
-        found.append(Accepted(id=issue_id, identifier=identifier, title=_text(row.get("title")) or identifier,
-                              project_id=project_id, project=project_names.get(project_id, "") if project_id else "",
+        project = project_names.get(project_id, "") if project_id else ""
+        if wanted_projects is not None and project not in wanted_projects:
+            continue
+        found.append(Accepted(identifier=identifier, title=_text(row.get("title")) or identifier, project=project,
                               updated_at=parse_time(row.get("updatedAt"))))
     return tuple(found)
+
+
+def project_ids(label_rows: Sequence[Mapping[str, Any]], status_rows: Sequence[Mapping[str, Any]], prefix: str) -> set:
+    """The board projects the accepted rows name: what the names are to be asked for."""
+    return {_text(row.get("projectId")) for row in list(label_rows) + list(status_rows)
+            if _text(row.get("id")) and _text(row.get("identifier")).startswith(prefix + "-") and _is_accepted(row)
+            and _text(row.get("projectId"))}
 
 
 def waiting_for_release(found: Sequence[Accepted], board_project: str, live_deployed_at: Optional[float]

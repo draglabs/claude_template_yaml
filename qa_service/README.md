@@ -7,15 +7,15 @@ Manager. What it does is specified in
 §"On a Paperclip board: by ticket"; why it exists is
 [FWADR-048](../docs/dev_framework/adrs/fwadr-048-central-qa-service.md).
 
-**Built so far:** W-A2 made the frame: the service reads its settings, loads each
-project's registration and secrets, picks the project from the host name, signs a
-user in and keeps one SQLite file per project. W-B1 adds the signed-in view,
-read-only: the header with the deployed commit, the tickets waiting for the
-stakeholder (each with its round, the latest `## What to try` and, in round two,
-the `## Review` folded under it), what was tested (always "no result" until the
-harness item), the flags, and a footer. It has no notes, buttons or presses, no
-section 6 and no Release row. W-B4 adds what is running where: the status call to each app,
-`POST /api/status`, and the status page at `/status`; the view's header and flags read the same status. The sections from "What carries over" on are the
+**What it does today:** the service reads its settings, loads each project's registration
+and secrets, picks the project from the host name, signs a user in and keeps one SQLite file
+per project. The signed-in view is read-only: the header with the deployed commit, the tickets
+waiting for the stakeholder (each with its round, the latest `## What to try` and, in round
+two, the `## Review` folded under it), what was tested (always "no result" until the harness
+exists), the flags, and a footer. It has no notes, buttons or presses, no section 6 and no
+Release row. The status page at `/status` shows what is running where (below), and
+`POST /api/status` takes a build's status. The view's header and flags read the same status.
+The sections from "What carries over" on are the
 result of W-A1: what carries over from ThankMu's view, the layout the build
 follows, and the two dependencies. Installing and running it are written by W-E1.
 
@@ -85,11 +85,10 @@ A project's dev page includes one line: `<script src="https://qa.<domain>/bubble
 - **As few calls as the board allows.** One refresh is: who the key is; the three
   labels' ids (`fdr_qa_1`, `fdr_qa_2`, `lead_review`; not asked for when the store has them,
   and asked again only after an hour when nothing was found with the kept ids or one is
-  missing); the tickets carrying each label and the tickets with status `done`, side by
+  missing); the tickets carrying each of the two waiting labels, side by
   side; then in one wave every waiting ticket's newest 20 comments, the project names (only
-  when a ticket names one not yet known) and the agents. Three tickets cold: 11 calls; warm: 9.
-  The `done` read is company-wide and not paged: a very long board will one day pass the body
-  cap, and the page then says the accepted tickets could not be read.
+  when a ticket names one not yet known) and the agents. Three tickets cold: 9 calls; warm: 7.
+  The reads for accepted tickets are not part of it (see "What is running where").
 - **The key is checked on every refresh, before anything else is read.** A key that
   reports more than one company, a company other than the registration's `board.company`
   (the company's id, as in the board's paths), or an instance admin is not used: the
@@ -104,7 +103,8 @@ A project's dev page includes one line: `<script src="https://qa.<domain>/bubble
   (`metadata.stamped_at`, a commit with no stamp counting as the oldest). The footer shows it
   beside `QA_FRAMEWORK_COMMIT` when they differ and refuses nothing; with no agent carrying
   one, the footer says nothing about it.
-- **The apps** are asked in the refresh behind the page, not in the request: one GET of each
+- **The apps** are asked in the refresh behind the page. With no list of the board kept, the
+  first open asks them in the request, within the same 12 seconds as the board. One GET of each
   registered `dev_status_url` and `prod_status_url`, with the app token. What an app
   answered, or why it did not, is kept in the project's SQLite file. The view's header and its
   flags section read that kept status, the same one the status page reads. An app that is not
@@ -199,21 +199,26 @@ them, and does not list a secrets file's keys. They are:
   The project is the host's, so another project's token is refused. An app that is not registered
   is refused (404); a body that is not the shape is refused (400); a body over 64 kB is refused
   (413). Every answer is JSON, `{"error": "..."}` on a refusal, and the token is never in one.
-  The latest status per app and environment is kept.
+  The latest status per app and environment is kept. Fields beyond the fixed shape are ignored. A
+  body nested too deeply to read is "not JSON", like any other, in every JSON read the service makes.
 - **An app with a status address is asked and its answer is all that counts.** What was posted
   for it is kept and never shown as current, not even while the app does not answer. An app with
   no address shows what its build posted, with when.
 - **An app that does not answer** shows as not answering, with when it last did and what it said
   then (the last good status, labelled), and what the latest ask came to.
 - **The refresh** (one at a time per project; a page is drawn from what is kept and reads behind
-  it) reads the board, then every status address side by side, then, behind the status page only,
-  the git host. A board that just failed is not read again within 10 seconds of an open.
+  it) has four steps, in this order: the board, every status address side by side, the accepted
+  tickets, the git host. The view's read is the first two. The status page's read is all four, and
+  its last two are never read in the request: a first open reads the first two and queues the rest.
+  Steps asked for while a read holds the lock are queued and run when it ends. A board that just
+  failed is not read again within 10 seconds of an open. An ask that raises is that app's problem
+  and leaves every other app's kept status as it was.
 - **Dev ahead of live** is one git host read per app, `GitHost.commits_ahead(repo, live, dev)`, for
   GitLab `GET <git_api_url>/projects/<quoted git_project>/repository/compare?from=<live>&to=<dev>`
   with the repo's read-only token (`repo_tokens[<repo name>]`) in `PRIVATE-TOKEN`, counting `commits`.
   It is read only when both commits are the apps' present word and differ, kept 10 minutes for
   that pair of commits (a new commit is counted at once) and shown with its age. A failed read is
-  not repeated within a minute. A count of 0 can mean dev is behind live, not only level.
+  not repeated within a minute. A count of 0 for two different commits can mean dev is behind live, and the page says so.
   GitLab sets `compare_timeout` when the diff part of the compare gave up; the count is then
   shown as "at least". A compare larger than the body cap is said, not parsed.
 - **Accepted tickets waiting for a release,** per app, grouped by its `board_project`. The rule,
@@ -221,7 +226,14 @@ them, and does not list a secrets file's keys. They are:
   accepted and waiting when it is in the app's board project, carries the label `lead_review` or
   has status `done`, and was last changed after the live build's `deployed_at`. With no live
   status, every such ticket counts. It goes by the board's dates, and the page says so. A ticket
-  whose change time cannot be read is said, not counted either way.
+  whose change time cannot be read is said, not counted either way. Each row is checked on its own
+  word (`status` is `done`, or its labels include `lead_review`), whatever query it came in. The read
+  is two calls, the tickets with `lead_review` (`?labelId=`) and the tickets with `?status=done`,
+  both company-wide, with no `limit` and no project filter, plus the project names when one is not
+  yet known. It runs in the status page's read only. What is kept is only what the page lists
+  (identifier, title, board project, change time) of tickets in a registered `board_project`. When
+  the answer is larger than the 4 MB a read takes, or the board refuses, the page says the accepted
+  tickets could not be read and why; it never says that none are waiting.
 - **The latest harness result for the dev commit** is a parameter of `statuspage.build`; until the
   harness item supplies one, the page says what the view says: no result, which is not a pass.
 

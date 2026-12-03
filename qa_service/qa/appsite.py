@@ -52,7 +52,7 @@ class Status:
             return cls(app=data["app"], environment=data["environment"], commit=data["commit"],
                        committed_at=data["committed_at"], deployed_at=data["deployed_at"], version=data["version"],
                        flags=tuple(Flag(f["name"], f["ticket"], date.fromisoformat(f["added"])) for f in data["flags"]))
-        except (ValueError, TypeError, KeyError):
+        except (ValueError, RecursionError, TypeError, KeyError):
             return None
 
 
@@ -90,7 +90,7 @@ def parse_status(text: str, app: Optional[str], environment: Optional[str], subj
     status. A posted status gives neither: the caller checks the names against the registration."""
     try:
         data = json.loads(text)
-    except ValueError:
+    except (ValueError, RecursionError):
         return Answer(problem="%s was not JSON" % subject)
     if not isinstance(data, dict):
         return Answer(problem="%s was not a JSON object" % subject)

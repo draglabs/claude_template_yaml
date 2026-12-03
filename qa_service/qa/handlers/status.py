@@ -11,7 +11,8 @@ def get(request: Request) -> Response:
                                               detail="There is nothing at this address."), 404)
     app, project = request.app, request.project
     app.refresher.on_open(project, with_git=True)
-    page = statuspage.build(project.registration, project.store.load_list(), project.store.load_statuses(),
+    page = statuspage.build(project.registration, project.store.load_list(), project.store.load_accepted(),
+                            project.store.load_statuses(),
                             project.store.load_aheads(), request.now)
     return Response.html(pages.render_for(request, "status.html", nav=True, project=project.registration.project, user=request.user,
                                       host=request.host, csrf=request.session.csrf, page=page))

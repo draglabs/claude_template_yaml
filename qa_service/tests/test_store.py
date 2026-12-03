@@ -66,6 +66,16 @@ class StoreTest(helpers.Workspace):
         self.store.keep_ahead("app", "live1", "dev2", 300.0, None, False, "failed again")      # other commits: the old count is not kept
         self.assertIsNone(self.store.load_aheads()["app"].count)
 
+    def test_the_accepted_tickets_are_kept_apart_from_the_waiting_list_and_a_failure_keeps_the_last_good_one(self):
+        self.assertIsNone(self.store.load_accepted())
+        self.store.save_accepted(100.0, "BODY")
+        self.store.save_accepted_problem(200.0, "the board said no")
+        kept = self.store.load_accepted()
+        self.assertEqual((kept.body, kept.read_at, kept.problem, kept.tried_at), ("BODY", 100.0, "the board said no", 200.0))
+        self.store.save_accepted(300.0, "NEW")
+        self.assertEqual(self.store.load_accepted().problem, "")
+        self.assertIsNone(self.store.load_list())
+
     def test_deleting_a_session_ends_it(self):
         token, _ = self.store.create_session("h", "alice", 1000.0, 600, "fp")
         self.store.delete_session(token)

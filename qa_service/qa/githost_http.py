@@ -55,7 +55,7 @@ class HttpGitHost(GitHost):
             return Answer(problem="%s: the answer is larger than this service reads, so the commits were not counted" % what)
         try:
             data = json.loads(reply.text)
-        except ValueError:
+        except (ValueError, RecursionError):
             return Answer(problem="%s: the git host's answer was not JSON" % what)
         commits = data.get("commits") if isinstance(data, dict) else None
         if not isinstance(commits, list):

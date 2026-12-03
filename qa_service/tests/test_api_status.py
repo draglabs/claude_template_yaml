@@ -86,6 +86,12 @@ class PostStatusTest(ApiCase):
             self.assertIn("error", json.loads(response.body))
         self.assertEqual(self.kept(), {})
 
+    def test_a_deeply_nested_body_is_refused_with_400_like_any_body_that_is_not_json(self):
+        response = self.post(b"[" * 30000)
+        self.assertEqual(response.status, 400)
+        self.assertIn("error", json.loads(response.body))
+        self.assertEqual(self.kept(), {})
+
     def test_a_body_that_is_too_large_is_refused_with_json(self):
         response = self.post(b"{" + b" " * 70_000 + b"}")
         self.assertEqual(response.status, 413)

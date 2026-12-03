@@ -8,7 +8,8 @@ DEPLOYED = parse_time("2026-12-01T12:00:00Z")
 
 
 def row(n, updated="2026-12-02T10:00:00Z", project="p1", **extra):
-    data = {"id": "id-%d" % n, "identifier": "ACM-%d" % n, "title": "Ticket %d" % n, "projectId": project, "updatedAt": updated}
+    data = {"id": "id-%d" % n, "identifier": "ACM-%d" % n, "title": "Ticket %d" % n, "projectId": project, "updatedAt": updated,
+            "status": "done", "labels": []}
     data.update(extra)
     return data
 
@@ -16,9 +17,27 @@ def row(n, updated="2026-12-02T10:00:00Z", project="p1", **extra):
 NAMES = {"p1": "App", "p2": "Plugin"}
 
 
+LEAD = [{"id": "l3", "name": "lead_review"}]
+
+
 class CandidatesTest(unittest.TestCase):
+    def test_a_row_is_kept_only_if_its_own_status_is_done_or_its_own_labels_include_lead_review(self):
+        # The board may ignore a filter that was asked for: every row is checked, whichever answer it came in.
+        rows = [row(1, status="in_progress"), row(2, status="todo", labels=LEAD), row(3, status="done"), row(4, status="blocked", labels=[{"name": "fdr_qa_1"}]),
+                row(5, status=None), {k: v for k, v in row(6).items() if k not in ("status", "labels")}]
+        found = accepted.candidates(rows[:3], rows[3:], "ACM", NAMES)
+        self.assertEqual(sorted(one.identifier for one in found), ["ACM-2", "ACM-3"])
+
+    def test_only_tickets_of_a_wanted_board_project_are_kept(self):
+        found = accepted.candidates([row(1), row(2, project="p2"), row(3, project="p9")], [], "ACM", NAMES, wanted_projects={"Plugin"})
+        self.assertEqual([one.identifier for one in found], ["ACM-2"])
+
+    def test_what_is_kept_is_only_what_the_page_lists(self):
+        one, = accepted.candidates([row(1)], [], "ACM", NAMES)
+        self.assertEqual(sorted(one.__dict__), ["identifier", "project", "title", "updated_at"])
+
     def test_a_ticket_with_the_label_or_the_status_is_a_candidate_once(self):
-        found = accepted.candidates([row(1), row(2)], [row(2), row(3)], "ACM", NAMES)
+        found = accepted.candidates([row(1, labels=LEAD), row(2)], [row(2), row(3)], "ACM", NAMES)
         self.assertEqual(sorted(one.identifier for one in found), ["ACM-1", "ACM-2", "ACM-3"])
 
     def test_a_ticket_outside_the_registered_prefix_or_without_an_id_is_not_one(self):
@@ -56,21 +75,20 @@ class WaitingForReleaseTest(unittest.TestCase):
         self.assertEqual(accepted.waiting_for_release(self.candidates(), "Nothing", DEPLOYED), ([], []))
 
     def test_a_ticket_changed_at_the_moment_of_the_deploy_is_not_after_it(self):
-        one = Accepted("i", "ACM-1", "t", "p1", "App", DEPLOYED)
+        one = Accepted("ACM-1", "t", "App", DEPLOYED)
         self.assertEqual(accepted.waiting_for_release([one], "App", DEPLOYED), ([], []))
 
     def test_the_longest_waiting_come_first(self):
-        found = [Accepted("b", "ACM-2", "t", "p1", "App", DEPLOYED + 20), Accepted("a", "ACM-1", "t", "p1", "App", DEPLOYED + 10)]
+        found = [Accepted("ACM-2", "t", "App", DEPLOYED + 20), Accepted("ACM-1", "t", "App", DEPLOYED + 10)]
         self.assertEqual([one.identifier for one in accepted.waiting_for_release(found, "App", DEPLOYED)[0]], ["ACM-1", "ACM-2"])
 
 
-class SnapshotKeepsThemTest(unittest.TestCase):
-    def test_what_is_kept_comes_back_whole_and_an_older_kept_list_without_them_still_reads(self):
-        one = Accepted("i", "ACM-1", "t", "p1", "App", 5.0)
-        snap = waiting.Snapshot(labels={}, projects={}, accepted=(one,), accepted_problem="x", labels_at=7.0)
+class SnapshotTest(unittest.TestCase):
+    def test_what_is_kept_comes_back_whole_and_an_older_kept_list_still_reads(self):
+        snap = waiting.Snapshot(labels={}, projects={}, labels_at=7.0)
         self.assertEqual(waiting.Snapshot.from_json(snap.to_json()), snap)
         older = '{"labels": {}, "projects": {}, "tickets": [], "unreadable": 0, "framework_commit": "", "framework_problem": "", "refusal": ""}'
-        self.assertEqual(waiting.Snapshot.from_json(older).accepted, ())
+        self.assertEqual(waiting.Snapshot.from_json(older).labels_at, 0.0)
 
     def test_a_kept_list_in_a_format_this_code_does_not_know_is_no_list(self):
         for body in ("{", "[]", "null", '{"labels": {}}', '{"labels": {}, "projects": {}, "tickets": [{"nope": 1}]}',

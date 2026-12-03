@@ -73,7 +73,8 @@ body { max-width: none; margin: 0; padding: 0; }
   {% set acc = app.accepted %}
   {% if acc.state == "unknown" %}<p class="qa-problem">{{ acc.sentence }}</p>
   {% else %}
-    <p class="qa-sub">{{ acc.note }}</p>
+    <p class="qa-sub">{{ acc.note }} {{ acc.age }}</p>
+    {% if acc.problem %}<p class="qa-problem">{{ acc.problem }}</p>{% endif %}
     {% if acc.no_live %}<p class="qa-sub">{{ acc.no_live }}</p>{% endif %}
     {% if acc.undated %}<p class="qa-problem">{{ acc.undated }}</p>{% endif %}
     {% if acc.tickets %}

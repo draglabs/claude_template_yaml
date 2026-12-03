@@ -224,11 +224,9 @@ def oldest_framework_commit(agents: Sequence[Any]) -> str:
 
 @dataclass(frozen=True)
 class Accepted:
-    """A ticket the board shows as accepted (see accepted.py), as the store keeps it."""
-    id: str
+    """A ticket the board shows as accepted (see accepted.py), as the store keeps it: what the status page lists."""
     identifier: str
     title: str
-    project_id: str
     project: str                          # the board project's name; "" when it is not known
     updated_at: Optional[float]           # the board's last-change time; None when it could not be read
 
@@ -244,21 +242,17 @@ class Snapshot:
     framework_commit: str = ""
     framework_problem: str = ""
     refusal: str = ""                         # why the key is not used; then nothing else was read
-    accepted: Tuple[Accepted, ...] = ()       # tickets with `lead_review` or status `done`, for the status page
-    accepted_problem: str = ""                # why they could not be read; the list above is still good
     labels_at: float = 0.0                    # when `labels` was last asked of the board
 
     def to_json(self) -> str:
         data = asdict(self)
         data["tickets"] = [ticket.to_dict() for ticket in self.tickets]
-        data["accepted"] = [asdict(one) for one in self.accepted]
         return json.dumps(data)
 
     @classmethod
     def from_json(cls, text: str) -> "Snapshot":
         data = json.loads(text)
         data["tickets"] = tuple(Ticket.from_dict(one) for one in data["tickets"])
-        data["accepted"] = tuple(Accepted(**one) for one in data.get("accepted", ()))
         return cls(**data)
 
 
@@ -269,5 +263,5 @@ def snapshot_of(body: Optional[str]) -> Optional[Snapshot]:
         return None
     try:
         return Snapshot.from_json(body)
-    except (ValueError, TypeError, KeyError, AttributeError):
+    except (ValueError, RecursionError, TypeError, KeyError, AttributeError):
         return None

@@ -6,13 +6,14 @@ waits for a read: the refresh behind the page keeps it up to date.
 """
 from __future__ import annotations
 
+import json
 from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional, Tuple
 
 from . import accepted, statuses
 from .appsite import DEV, PRODUCTION
 from .board import issue_url
 from .view import BOARD_DOWN, NO_RESULT, not_current_words
-from .waiting import how_long, parse_time, snapshot_of
+from .waiting import Accepted, how_long, parse_time, snapshot_of
 
 if TYPE_CHECKING:
     from .registry import Registration, Repo
@@ -55,23 +56,31 @@ def _ahead(dev: statuses.Seen, live: statuses.Seen, row: Optional["AheadRow"], n
     problem = ("The latest read failed %s ago: %s" % (how_long(now - row.tried_at), row.problem)) if row.problem and row.tried_at is not None else ""
     if row.count is None:
         return {"sentence": "Not known.", "age": "", "problem": problem}
+    if row.count == 0:
+        return {"sentence": "Dev has no commit that live lacks, so dev may be behind live.", "age": "Read %s ago." % how_long(now - row.read_at),
+                "problem": problem}
     words = "Dev is %s%d commit%s ahead of live." % ("at least " if row.capped else "", row.count, "" if row.count == 1 else "s")
     if row.capped:
         words += " The git host cut its comparison short, so the count may be short."
     return {"sentence": words, "age": "Read %s ago." % how_long(now - row.read_at), "problem": problem}
 
 
-def _accepted(registration: "Registration", repo: "Repo", snapshot, live: statuses.Seen, now: float) -> Dict[str, Any]:
+def _accepted(registration: "Registration", repo: "Repo", snapshot, kept_accepted: Optional["KeptList"],
+              live: statuses.Seen, now: float) -> Dict[str, Any]:
     if snapshot is None:
         return {"state": "unknown", "sentence": BOARD_DOWN}
     if snapshot.refusal:
         return {"state": "unknown", "sentence": snapshot.refusal}
-    if snapshot.accepted_problem:
-        return {"state": "unknown", "sentence": snapshot.accepted_problem}
+    found = _kept_accepted(kept_accepted)
+    problem = ("The latest read failed %s ago: %s" % (how_long(now - kept_accepted.tried_at), kept_accepted.problem)
+               if kept_accepted and kept_accepted.problem and kept_accepted.tried_at is not None else "")
+    if found is None:
+        return {"state": "unknown", "sentence": problem or "Not read yet: the board is asked for these tickets behind this page."}
     deployed = parse_time(live.status.deployed_at) if live.status is not None else None
-    waiting, undated = accepted.waiting_for_release(snapshot.accepted, repo.board_project, deployed)
+    waiting, undated = accepted.waiting_for_release(found, repo.board_project, deployed)
     board = registration.board
-    return {"state": "list", "note": BY_THE_BOARDS_DATES, "no_live": NO_LIVE if deployed is None else "",
+    return {"state": "list", "note": BY_THE_BOARDS_DATES, "no_live": NO_LIVE if deployed is None else "", "problem": problem,
+            "age": "Read %s ago." % how_long(now - kept_accepted.read_at),
             "empty": "No accepted ticket of %s is waiting for a release." % repo.board_project,
             "tickets": [{"identifier": one.identifier, "title": one.title, "url": issue_url(board.base_url, board.ticket_prefix, one.identifier),
                          "waited": how_long(now - one.updated_at) if one.updated_at is not None else ""} for one in waiting],
@@ -79,8 +88,18 @@ def _accepted(registration: "Registration", repo: "Repo", snapshot, live: status
                         % (len(undated), "" if len(undated) == 1 else "s")) if undated else ""}
 
 
-def build(registration: "Registration", kept: Optional["KeptList"], rows: Mapping[Tuple[str, str, str], "StatusRow"],
-          aheads: Mapping[str, "AheadRow"], now: float, harness: Optional[Mapping[Tuple[str, str], str]] = None) -> Dict[str, Any]:
+def _kept_accepted(kept: Optional["KeptList"]) -> Optional[List[Accepted]]:
+    """The kept accepted tickets, or None when none are kept or what is kept is not a list this code reads."""
+    if kept is None or kept.body is None:
+        return None
+    try:
+        return [Accepted(**one) for one in json.loads(kept.body)]
+    except (ValueError, RecursionError, TypeError):
+        return None
+
+
+def build(registration: "Registration", kept: Optional["KeptList"], kept_accepted: Optional["KeptList"],
+          rows: Mapping[Tuple[str, str, str], "StatusRow"], aheads: Mapping[str, "AheadRow"], now: float, harness: Optional[Mapping[Tuple[str, str], str]] = None) -> Dict[str, Any]:
     """`harness` maps (app, commit) to the words for the latest harness result for that commit; the harness
     item fills it. A commit with none says what the view says: no result, which is not a pass."""
     snapshot = snapshot_of(kept.body if kept else None)
@@ -93,5 +112,5 @@ def build(registration: "Registration", kept: Optional["KeptList"], rows: Mappin
         apps.append({"name": repo.name, "board_project": repo.board_project,
                      "dev": _env(DEV, dev, repo.name, now), "live": _env(PRODUCTION, live, repo.name, now),
                      "harness": result, "ahead": _ahead(dev, live, aheads.get(repo.name), now),
-                     "accepted": _accepted(registration, repo, snapshot, live, now)})
+                     "accepted": _accepted(registration, repo, snapshot, kept_accepted, live, now)})
     return {"apps": apps, "site_url": registration.dev_origins[0] if registration.dev_origins else ""}

@@ -8,10 +8,12 @@ current. An app with no address shows what its build posted.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Mapping, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Mapping, Optional, Tuple
 
 from .appsite import DEV, Status
-from .store import StatusRow
+
+if TYPE_CHECKING:
+    from .store import StatusRow
 
 ANSWERING, NOT_ANSWERING, NOT_ASKED, POSTED, NOTHING_POSTED = "answering", "not answering", "not asked", "posted", "nothing posted"
 UNREADABLE = "the status kept for it could not be read"

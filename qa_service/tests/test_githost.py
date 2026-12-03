@@ -51,6 +51,10 @@ class HttpGitHostTest(unittest.TestCase):
         self.assertIn("larger than", answer.problem)
         self.assertNotIn("JSON", answer.problem)
 
+    def test_a_deeply_nested_answer_is_not_json_and_not_an_exception(self):
+        self.transport.replies[URL] = Reply(200, "[" * 100000)
+        self.assertIn("not JSON", self.host.commits_ahead("app", LIVE, DEV).problem)
+
     def test_every_way_to_fail_is_one_sentence_with_no_token_in_it(self):
         cases = {"refused the read-only token (HTTP 401)": Reply(401, TOKEN), "no such commit": Reply(404, ""), "HTTP 503": Reply(503, ""),
                  "not JSON": Reply(200, "<html>"), "did not carry a list of commits": Reply(200, "{}"),

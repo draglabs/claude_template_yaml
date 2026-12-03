@@ -30,6 +30,13 @@ create table if not exists board_list (
     problem   text not null default '',   -- why the latest try failed; empty after a good read
     tried_at  real
 );
+create table if not exists accepted_list (
+    id        integer primary key check (id = 1),
+    read_at   real,               -- when the list in `body` was read
+    body      text,               -- the accepted tickets as JSON (a list of waiting.Accepted)
+    problem   text not null default '',
+    tried_at  real
+);
 create table if not exists app_status (
     app       text not null,
     environment text not null,
@@ -152,6 +159,24 @@ class Store:
             conn.execute("begin immediate")
             conn.execute("insert or ignore into board_list (id) values (1)")
             conn.execute("update board_list set problem = ?, tried_at = ? where id = 1", (problem, tried_at))
+            conn.execute("commit")
+
+    # --- the accepted tickets (the status page only) ---
+
+    def load_accepted(self) -> Optional[KeptList]:
+        with closing(self._connect()) as conn:
+            row = conn.execute("select read_at, body, problem, tried_at from accepted_list where id = 1").fetchone()
+        return KeptList(*row) if row else None
+
+    def save_accepted(self, read_at: float, body: str) -> None:
+        with closing(self._connect()) as conn:
+            conn.execute("insert or replace into accepted_list values (1, ?, ?, '', ?)", (read_at, body, read_at))
+
+    def save_accepted_problem(self, tried_at: float, problem: str) -> None:
+        with closing(self._connect()) as conn:
+            conn.execute("begin immediate")
+            conn.execute("insert or ignore into accepted_list (id) values (1)")
+            conn.execute("update accepted_list set problem = ?, tried_at = ? where id = 1", (problem, tried_at))
             conn.execute("commit")
 
     # --- what is running where ---

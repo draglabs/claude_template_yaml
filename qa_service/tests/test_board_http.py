@@ -70,6 +70,10 @@ class BoardHttpTest(unittest.TestCase):
             self.assertNotIn(KEY, answer.problem)
             self.assertNotIn(BASE, answer.problem)
 
+    def test_a_deeply_nested_answer_is_not_json_and_not_an_exception(self):
+        self.transport.replies[self.url("companies/acme/projects")] = Reply(200, "[" * 100000)
+        self.assertIn("not JSON", self.board.projects().problem)
+
     def test_a_spent_budget_sends_nothing(self):
         self.clock.forward(11)
         answer = self.board.labels()
