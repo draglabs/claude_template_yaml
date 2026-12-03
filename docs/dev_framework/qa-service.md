@@ -119,7 +119,10 @@ asked is asked; what it answers wins over anything posted.
   for that commit.
 - **Live:** the version, its commit, when it was published.
 - **Between them:** how many commits dev is ahead, and the accepted tickets waiting for
-  a release. The commit count is one read of the git host with the repo's read-only
+  a release: tickets in the app's board project that carry `lead_review` or are `done`,
+  last changed after the live build's `deployed_at`. The board's dates decide; a
+  comment on an old ticket can list it again, and the page says the list is by the
+  board's dates. The commit count is one read of the git host with the repo's read-only
   token, kept for ten minutes; the page shows the count's age.
 - **An app that does not answer** is shown as not answering, with when it last did and
   what it said then. Never a guessed value.
