@@ -70,3 +70,31 @@ class NextVersionTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StricterRulesTest(unittest.TestCase):
+    def test_every_path_component_follows_gits_ref_rules(self):
+        for form in ("a/.b{version}", "a.lock/{version}", ".v{version}", "a//{version}", "v{version}‮", "vé{version}",
+                     "v{version}.", "a/{version}.lock", "v@{{version}", "v\\{version}"):
+            self.assertTrue(releases.form_problem(form), form)
+        for form in ("release/v{version}", "a.b/c-d_{version}", "v{version}"):
+            self.assertEqual(releases.form_problem(form), "", form)
+
+    def test_two_releases_may_not_share_a_repo_and_a_tag_form(self):
+        with self.assertRaises(ConfigError) as caught:
+            parse(GOOD, dict(GOOD, name="Other"))
+        self.assertIn("tag_form", str(caught.exception))
+        parse(GOOD, dict(GOOD, name="Other", tag_form="plugin-v{version}"))
+
+    def test_forms_on_one_repo_whose_tags_could_match_each_other_are_refused_and_the_ordinary_ones_are_not(self):
+        for first, second in (("v{version}", "pv{version}"), ("v{version}", "{version}"), ("a-{version}", "b-{version}")):
+            parse(dict(GOOD, tag_form=first), dict(GOOD, name="Other", tag_form=second))
+        for first, second in (("v{version}", "v{version}"),):
+            with self.assertRaises(ConfigError):
+                parse(dict(GOOD, tag_form=first), dict(GOOD, name="Other", tag_form=second))
+        # a tag of one form that the other form would read as a version
+        self.assertIsNone(releases.version_of("v{version}", "pv1.2.3"))
+        self.assertIsNone(releases.version_of("{version}", "v1.2.3"))
+        self.assertTrue(releases.ambiguous("v{version}", "v{version}"))
+        self.assertTrue(releases.ambiguous("{version}", "{version}"))
+        self.assertFalse(releases.ambiguous("v{version}", "pv{version}"))
