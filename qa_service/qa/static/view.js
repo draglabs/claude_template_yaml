@@ -14,6 +14,15 @@
     return event.data === CLOSE && event.source === parent && origins.indexOf(event.origin) !== -1;
   }
 
+  // The one named origin that is framing this page, when the browser says which (the ancestor
+  // origins, else the referrer); the named origins all, when it does not. Never one that is not named.
+  function targetOrigins(ancestor, referrer, origins) {
+    var fromReferrer = null;
+    try { fromReferrer = referrer ? new URL(referrer).origin : null; } catch (e) { fromReferrer = null; }
+    var known = [ancestor, fromReferrer].filter(function (o) { return o && origins.indexOf(o) !== -1; });
+    return known.length ? [known[0]] : origins;
+  }
+
   // targetOrigin is always one named origin, never "*": a different parent never receives it.
   function post(parent, message, origins) {
     origins.forEach(function (origin) { parent.postMessage(message, origin); });
@@ -23,14 +32,18 @@
     var body = doc.body;
     if (body.getAttribute("data-qa-framed") !== "1" || win.parent === win) return;
     var origins = parseOrigins(body.getAttribute("data-qa-origins"));
+    var ancestors = win.location.ancestorOrigins;
+    var targets = targetOrigins(ancestors && ancestors.length ? ancestors[0] : null, doc.referrer, origins);
     doc.addEventListener("keydown", function (event) {
-      if (event.key === "Escape") post(win.parent, CLOSE, origins);
+      if (event.key === "Escape") post(win.parent, CLOSE, targets);
     });
     win.addEventListener("message", function (event) {
       // The page is closing the panel; no field keeps focus in a frame that is going away.
       if (isClose(event, origins, win.parent) && doc.activeElement) doc.activeElement.blur();
     });
-    post(win.parent, READY, origins);
+    post(win.parent, READY, targets);
+    var field = doc.querySelector("input:not([type=hidden])");      // the sign-in's first field; Chrome ignores autofocus in a frame
+    if (field) field.focus();
   }
 
   if (typeof document !== "undefined") {
@@ -38,6 +51,6 @@
     else window.addEventListener("load", function () { start(window, document); });
   }
   if (typeof module === "object" && module.exports) {
-    module.exports = { parseOrigins: parseOrigins, isClose: isClose, post: post };
+    module.exports = { parseOrigins: parseOrigins, isClose: isClose, post: post, targetOrigins: targetOrigins };
   }
 })(this);

@@ -39,7 +39,9 @@ def bubble_script(dev_origins: List[str], release_url: Optional[str]) -> str:
 def _answer(request: Request, body: bytes) -> Response:
     etag = '"%s"' % hashlib.sha256(body).hexdigest()[:32]
     headers = [("ETag", etag), ("Cache-Control", "public, max-age=%d" % CACHE_SECONDS)]
-    sent = [t.strip() for t in request.environ.get("HTTP_IF_NONE_MATCH", "").split(",")]
+    # A cache may hand a validator back as weak (W/"..."); the bytes are what is compared.
+    sent = [t.strip()[2:] if t.strip().startswith("W/") else t.strip()
+            for t in request.environ.get("HTTP_IF_NONE_MATCH", "").split(",")]
     if etag in sent or "*" in sent:
         return Response(304, b"", headers)
     return Response(200, body, [("Content-Type", JS_TYPE)] + headers)

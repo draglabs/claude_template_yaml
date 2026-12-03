@@ -3,13 +3,20 @@ function (config) {
      (body)(config), where config is that project's own {dev_origins, release_url}; this file
      holds no project name, address, key or token. It finds the service from its own src.
 
-     Same site is "the last two labels agree". That is a stated simplification: it is wrong for
-     suffixes such as co.uk, and the fallback there is the plain page, which is safe.
+     Same site is "the last two labels agree". That is a stated simplification. Under a multi-label
+     public suffix (co.uk, say) it can wrongly call two different registrable domains one site and
+     frame the view; the browser then withholds the session cookie from the frame and sign-in in
+     it fails. A project in that position must open the view as a page.
+
+     No style element and no style attribute is written to the page: a host with a strict style-src would
+     leave the bubble bare. The look is a constructable stylesheet; where that is missing, the same
+     rules are set one property at a time from script.
 
      The decisions below are plain functions and are tested under Node. The DOM part (the panel,
      focus, the dimmed area) is not unit tested. */
   "use strict";
   var READY = "qa:ready", CLOSE = "qa:close";
+  var CLOSE_DELAY_MS = 100;     // the panel is hidden at once and removed after the close message has gone
 
   function inList(origin, list) {
     return Array.isArray(list) && list.indexOf(origin) !== -1;
@@ -42,36 +49,91 @@ function (config) {
     return event.data === READY || event.data === CLOSE ? event.data : null;
   }
 
-  var CSS = ".b{position:fixed;left:16px;width:44px;height:44px;border-radius:50%;box-sizing:border-box;" +
-    "display:flex;align-items:center;justify-content:center;background:#1d3557;color:#fff;" +
-    "font:700 15px/1 system-ui,sans-serif;text-decoration:none;z-index:2147483647;" +
-    "box-shadow:0 1px 4px rgba(0,0,0,.4);cursor:pointer}" +
-    ".b:focus-visible{outline:3px solid #ffbf47;outline-offset:2px}" +
-    ".q{top:16px}.r{top:68px;font-size:11px}" +
-    ".dim{position:fixed;top:0;right:0;bottom:0;left:0;background:rgba(0,0,0,.5);z-index:2147483645}" +
-    ".panel{position:fixed;top:0;left:0;bottom:0;width:42rem;max-width:100vw;background:#fff;z-index:2147483646}" +
-    "@media (max-width:600px){.panel{width:100vw}}" +
-    "iframe{border:0;width:100%;height:100%;display:block}";
+  // Focus that lands outside our own host element (the target of an event from inside a shadow
+  // root is the host) has left the bubble and its panel.
+  function focusEscaped(target, host) {
+    return target !== host;
+  }
 
-  function link(doc, cls, text, label, href) {
-    var a = doc.createElement("a");
-    a.className = "b " + cls;
-    a.href = href;
-    a.textContent = text;
-    a.setAttribute("aria-label", label);
-    return a;
+  var RULES = {
+    b: { position: "fixed", left: "16px", width: "44px", height: "44px", "border-radius": "50%",
+         "box-sizing": "border-box", display: "flex", "align-items": "center", "justify-content": "center",
+         background: "#1d3557", color: "#fff", font: "700 15px/1 system-ui,sans-serif",
+         "text-decoration": "none", "z-index": "2147483647", "box-shadow": "0 1px 4px rgba(0,0,0,.4)",
+         cursor: "pointer" },
+    q: { top: "16px" },
+    r: { top: "68px", "font-size": "11px" },
+    dim: { position: "fixed", top: "0", right: "0", bottom: "0", left: "0", background: "rgba(0,0,0,.5)",
+           "z-index": "2147483645" },
+    panel: { position: "fixed", top: "0", left: "0", bottom: "0", width: "672px", "max-width": "100vw",
+             background: "#fff", "z-index": "2147483646" },
+    frame: { border: "0", width: "100%", height: "100%", display: "block" },
+    x: { position: "absolute", top: "16px", right: "12px", width: "44px", height: "44px",
+         "box-sizing": "border-box", border: "0", "border-radius": "50%", background: "#1d3557",
+         color: "#fff", font: "700 22px/1 system-ui,sans-serif", cursor: "pointer" }
+  };
+  var RING = { outline: "3px solid #ffbf47", "outline-offset": "2px" };
+  var PHONE = 600;
+
+  function sheetText() {
+    var css = "";
+    Object.keys(RULES).forEach(function (name) {
+      css += "." + name + "{" + Object.keys(RULES[name]).map(function (p) { return p + ":" + RULES[name][p]; }).join(";") + "}";
+    });
+    return css + ".b:focus-visible,.x:focus-visible{outline:3px solid #ffbf47;outline-offset:2px}" +
+      "@media (max-width:" + PHONE + "px){.panel{width:100vw}}";
+  }
+
+  // True when the rules were adopted as a sheet; false when each element must carry its own.
+  function adopt(win, root) {
+    try {
+      if (typeof win.CSSStyleSheet !== "function" || !("adoptedStyleSheets" in root)) return false;
+      var sheet = new win.CSSStyleSheet();
+      sheet.replaceSync(sheetText());
+      root.adoptedStyleSheets = [sheet];
+      return true;
+    } catch (e) {
+      return false;
+    }
   }
 
   function draw(doc, win, origin, cfg) {
     var host = doc.createElement("div");
+    host.setAttribute("data-qa-bubble", "");
     var root = host.attachShadow({ mode: "open" });
-    var style = doc.createElement("style");
-    style.textContent = CSS;
-    root.appendChild(style);
-    var bubble = link(doc, "q", "QA", "Open the QA view", origin + "/");
+    var sheeted = adopt(win, root);
+
+    function make(tag, names) {
+      var el = doc.createElement(tag);
+      el.className = names;
+      if (!sheeted) {
+        names.split(" ").forEach(function (name) {
+          Object.keys(RULES[name]).forEach(function (p) { el.style.setProperty(p, RULES[name][p]); });
+        });
+        if (names.split(" ")[0] === "b" || names === "x") {
+          el.addEventListener("focus", function () {
+            Object.keys(RING).forEach(function (p) { el.style.setProperty(p, RING[p]); });
+          });
+          el.addEventListener("blur", function () {
+            Object.keys(RING).forEach(function (p) { el.style.removeProperty(p); });
+          });
+        }
+      }
+      return el;
+    }
+
+    function link(names, text, label, href) {
+      var a = make("a", names);
+      a.href = href;
+      a.textContent = text;
+      a.setAttribute("aria-label", label);
+      return a;
+    }
+
+    var bubble = link("b q", "QA", "Open the QA view", origin + "/");
     root.appendChild(bubble);
     var release = releaseUrl(cfg);
-    if (release) root.appendChild(link(doc, "r", "Rel", "Open the Release Manager", release));
+    if (release) root.appendChild(link("b r", "Rel", "Open the Release Manager", release));
 
     var canFrame = sameSite(win.location.hostname, new URL(origin).hostname);
     var dim = null, panel = null, frame = null;
@@ -82,32 +144,44 @@ function (config) {
       else if (kind === READY) frame.focus();
     }
     function onKey(event) { if (event.key === "Escape") close(); }
+    function onFocusIn(event) { if (frame && focusEscaped(event.target, host)) frame.focus(); }
 
     function open() {
-      dim = doc.createElement("div");
-      dim.className = "dim";
+      dim = make("div", "dim");
       dim.addEventListener("click", close);
-      panel = doc.createElement("div");
-      panel.className = "panel";
-      frame = doc.createElement("iframe");
+      panel = make("div", "panel");
+      panel.setAttribute("role", "dialog");
+      panel.setAttribute("aria-label", "QA view");
+      panel.setAttribute("aria-modal", "true");
+      frame = make("iframe", "frame");
       frame.title = "QA view";
       frame.src = origin + "/?frame=1";
+      var x = make("button", "x");
+      x.type = "button";
+      x.textContent = "×";
+      x.setAttribute("aria-label", "Close the QA view");
+      x.addEventListener("click", close);
+      if (!sheeted && win.innerWidth <= PHONE) panel.style.setProperty("width", "100vw");
       panel.appendChild(frame);
+      panel.appendChild(x);
       root.insertBefore(dim, bubble);
       root.insertBefore(panel, bubble);
       win.addEventListener("message", onMessage);
       doc.addEventListener("keydown", onKey);
+      doc.addEventListener("focusin", onFocusIn);
       frame.focus();
     }
 
     function close() {
       if (!frame) return;
-      frame.contentWindow.postMessage(CLOSE, origin);      // the view is told; the page removes it
+      var gone = [dim, panel];
+      frame.contentWindow.postMessage(CLOSE, origin);     // the view hears it before the frame goes
       win.removeEventListener("message", onMessage);
       doc.removeEventListener("keydown", onKey);
-      root.removeChild(dim);
-      root.removeChild(panel);
+      doc.removeEventListener("focusin", onFocusIn);
+      gone.forEach(function (el) { el.style.setProperty("display", "none"); });
       dim = panel = frame = null;
+      win.setTimeout(function () { gone.forEach(function (el) { root.removeChild(el); }); }, CLOSE_DELAY_MS);
       bubble.focus();
     }
 
@@ -122,12 +196,21 @@ function (config) {
     doc.body.appendChild(host);
   }
 
-  function start() {
-    var origin = serviceOrigin(document.currentScript.src);
-    if (origin && shouldDraw(window.location.origin, config)) draw(document, window, origin, config);
+  // The script's own address is read now: document.currentScript is null once the page has moved on.
+  function start(doc, win, script, cfg, drawFn) {
+    var origin = serviceOrigin(script && script.src);
+    if (!origin || !shouldDraw(win.location.origin, cfg)) return false;
+    function go() {
+      if (doc.querySelector("[data-qa-bubble]")) return;      // included twice: one bubble
+      drawFn(doc, win, origin, cfg);
+    }
+    if (doc.body) go(); else doc.addEventListener("DOMContentLoaded", go);
+    return true;
   }
 
-  if (typeof document !== "undefined" && document.currentScript && config) start();
+  if (typeof document !== "undefined" && document.currentScript && config) {
+    start(document, window, document.currentScript, config, draw);
+  }
   return { inList: inList, shouldDraw: shouldDraw, sameSite: sameSite, serviceOrigin: serviceOrigin,
-           releaseUrl: releaseUrl, messageKind: messageKind };
+           releaseUrl: releaseUrl, messageKind: messageKind, focusEscaped: focusEscaped, start: start };
 }
