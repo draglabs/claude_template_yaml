@@ -34,10 +34,18 @@ class Services:
     monotonic: Callable[[], float]
     behind: Callable[[Callable[[], None]], None]      # runs a read off the request
     webhook_for: Callable[[Project], Webhook]
+    later: Callable[[float, Callable[[], None]], None]     # runs a task off the request after this many seconds
 
 
 def _in_a_thread(task: Callable[[], None]) -> None:
     threading.Thread(target=task, daemon=True, name="qa-refresh").start()
+
+
+def _after_a_while(seconds: float, task: Callable[[], None]) -> None:
+    timer = threading.Timer(seconds, task)
+    timer.daemon = True
+    timer.name = "qa-follow"
+    timer.start()
 
 
 def real(transport: Transport = None) -> Services:
@@ -59,4 +67,4 @@ def real(transport: Transport = None) -> Services:
         return HttpWebhook(project.registration.harness_webhook, project.secrets.webhook_secrets[HARNESS_WEBHOOK_SECRET],
                            shared, WEBHOOK_TIMEOUT_S)
 
-    return Services(board_for, appsite_for, githost_for, time.monotonic, _in_a_thread, webhook_for)
+    return Services(board_for, appsite_for, githost_for, time.monotonic, _in_a_thread, webhook_for, _after_a_while)

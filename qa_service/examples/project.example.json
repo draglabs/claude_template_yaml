@@ -20,7 +20,10 @@
     }
   ],
   "pressers": ["REPLACE-WITH-A-USERNAME"],
-  "releases": [],
+  "releases": [
+    {"name": "Website", "repo": "website", "tag_form": "v{version}", "recipe": "tag",
+     "unsettled": ["harness_not_passed", "no_harness_result", "dev_behind_main"], "flags": true}
+  ],
   "harness_webhook": "https://ci.example.test/hooks/qa-harness",
   "links": [
     {"label": "Test harness", "url": "https://dev.example.test/harness"}

@@ -28,9 +28,9 @@ def refusal(test, fn, b, form):
 
 class SecretsTest(unittest.TestCase):
     def test_the_kinds_are_one_table_each_with_how_it_is_tried(self):
-        self.assertEqual([k.key for k in rules.KINDS], ["board_key", "repo_token", "app_token", "harness_token", "webhook_secret"])
+        self.assertEqual([k.key for k in rules.KINDS], ["board_key", "repo_token", "release_token", "app_token", "harness_token", "webhook_secret"])
         self.assertEqual({k.key: k.scope for k in rules.KINDS},
-                         {"board_key": "project", "repo_token": "repo", "app_token": "project",
+                         {"board_key": "project", "repo_token": "repo", "release_token": "repo", "app_token": "project",
                           "harness_token": "project", "webhook_secret": "webhook"})
         for kind in rules.KINDS:
             self.assertTrue(kind.label and kind.tried)
@@ -182,12 +182,7 @@ class FactsTest(unittest.TestCase):
         self.assertIn("dev_origins", said)
         self.assertIn("label", refusal(self, rules.set_links, base(), {"label_0": "", "url_0": "https://dev.alpha.example.test/x"}))
 
-    def test_releases_and_look_are_json_text_with_a_sentence_when_it_does_not_parse(self):
-        change = rules.set_releases(base(), {"releases": '[{"tab": "web"}]'})
-        self.assertEqual(change.registration["releases"], [{"tab": "web"}])
-        self.assertIn("not valid JSON", refusal(self, rules.set_releases, base(), {"releases": "[{"}))
-        self.assertIn("list of objects", refusal(self, rules.set_releases, base(), {"releases": '["x"]'}))
-        self.assertIn("not valid JSON", refusal(self, rules.set_releases, base(), {"releases": "[" * 100000}))
+    def test_look_is_json_text_with_a_sentence_when_it_does_not_parse(self):
         change = rules.set_look(base(), {"look": '{"accent": "#336699"}'})
         self.assertEqual(change.registration["look"], {"accent": "#336699"})
         self.assertIn("object", refusal(self, rules.set_look, base(), {"look": "[1]"}))

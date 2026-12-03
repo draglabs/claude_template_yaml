@@ -11,7 +11,7 @@ import os
 from typing import Callable, Dict, Optional, Tuple
 
 from . import pages, signin
-from .handlers import api, healthz, notes, settings, static, status, view
+from .handlers import api, healthz, notes, release, settings, static, status, view
 from .handlers import harness as harness_page
 from .handlers import presses as press_handlers
 from .handlers import signin as signin_page
@@ -38,6 +38,16 @@ ROUTES: Dict[str, Dict[str, Callable[[Request], Response]]] = {
     "/harness/again": {"POST": harness_page.again},
     "/bubble.js": {"GET": static.bubble_js},
     "/view.js": {"GET": static.view_js},
+}
+
+# What the release host serves, and nothing else: the Release Manager and the sign-in it needs. A session is per host.
+RELEASE_ROUTES: Dict[str, Dict[str, Callable[[Request], Response]]] = {
+    "/healthz": {"GET": healthz.get},
+    "/signin": {"GET": signin_page.get, "POST": signin_page.post},
+    "/signout": {"POST": signin_page.signout},
+    "/": {"GET": release.get},
+    "/release/press": {"POST": release.press},
+    "/release/recheck": {"POST": release.recheck},
 }
 
 # The settings page: its one page and a post for each change.
@@ -123,7 +133,8 @@ class App:
     def _dispatch(self, request: Request) -> Response:
         if request.path in API_ROUTES:
             return self._dispatch_api(request)
-        methods = ROUTES.get(request.path)
+        table = RELEASE_ROUTES if request.host == request.project.registration.release_host else ROUTES
+        methods = table.get(request.path)
         if methods is None:
             return self._error(404, "There is nothing at this address.", request)
         handler = methods.get(request.method)
@@ -163,6 +174,8 @@ class App:
     @staticmethod
     def _add_policy(response: Response, request: Request) -> None:
         origins = " ".join(request.project.registration.dev_origins) or "'none'"
+        if request.host == request.project.registration.release_host:
+            origins = "'none'"      # the Release Manager is never framed: the bubble's second button is a link
         if request.path.startswith("/settings") and not (request.method == "GET" and request.path == "/settings" and request.frame_suffix):
             origins = "'none'"      # the settings page and its changes are never framed; the framed form only links to them
         if not any(name.lower() == "cache-control" for name, _ in response.headers):

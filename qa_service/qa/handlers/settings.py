@@ -15,6 +15,7 @@ ACTIONS = {
     "/settings/secret": rules.set_secret,
     "/settings/token": rules.make_project_token,
     "/settings/webhook-secret/remove": rules.remove_webhook_secret,
+    "/settings/release-token/remove": rules.remove_release_token,
     "/settings/app": rules.add_app,
     "/settings/app/edit": rules.edit_app,
     "/settings/app/remove": rules.remove_app,
@@ -53,7 +54,7 @@ log = logging.getLogger("qa")
 def _typed(request: Request) -> dict:
     """What was typed into a form that was refused, to draw it again: never a secret or a password field."""
     form = request.form
-    kept = {key: value for key, value in form.items() if key not in SECRET_FIELDS and not key.startswith("token_")}
+    kept = {key: value for key, value in form.items() if key not in SECRET_FIELDS and not key.startswith(("token_", "release_token_"))}
     return {"action": request.path, "name": form.get("name", ""), "fields": kept}
 
 
@@ -86,7 +87,8 @@ def get(request: Request) -> Response:
 def _base(request: Request) -> rules.Base:
     registry = request.registry
     registration, secrets = registry.read_files(request.project.registration.project)
-    return rules.Base(registration, secrets, request.user, registry.min_n, registry.hash_n, signin.new_salt(), signin.new_token())
+    flying = {row.tab: row.state for row in request.store.releases_in_flight()}
+    return rules.Base(registration, secrets, request.user, registry.min_n, registry.hash_n, signin.new_salt(), signin.new_token(), flying)
 
 
 def _finish_up(request: Request, store, change: rules.Change) -> list:

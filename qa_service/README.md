@@ -24,8 +24,8 @@ waiting for the stakeholder (each with its identifier, its board project's name,
 of its description; its round; the latest `## What to try`, in round two the `## Review` with it, both inside one fold that
 starts closed; the notes already sent, his drafts, the note box and the buttons, all outside the fold), the tickets he has
 pressed that have not come back (below), what was tested (the latest harness
-run for the deployed commit), the flags, the New Ticket box and the planning tickets, and a footer. It has no
-Release row: the Release Manager is not built. A signed-in user whose username is in `pressers` writes drafts, sends them, presses QA complete, Accept,
+run for the deployed commit), the flags, the New Ticket box and the planning tickets, and a footer. Its Release
+row is a link to the Release Manager (see "The Release Manager"). A signed-in user whose username is in `pressers` writes drafts, sends them, presses QA complete, Accept,
 Write the ticket and Cut the ticket, and opens a new planning ticket (below). The status page at `/status` shows what is
 running where, `POST /api/status` takes a build's status and `POST /api/harness` a harness run (below). The view's header and flags read the same status.
 `/settings` is the page where a project's pressers change its keys, tokens, facts and users (below).
@@ -38,7 +38,7 @@ running where, `POST /api/status` takes a build's status and `POST /api/harness`
 | `https://qa.<domain>/settings` | The project's keys, tokens, facts and users, for its pressers |
 | `https://qa.<domain>/bubble.js` | The bubble a project includes |
 | `/healthz` on any registered name | `{"ok": true}`, no sign-in |
-| `https://release.<domain>/` | Registered and routed to the project; the Release Manager is not built |
+| `https://release.<domain>/` | The Release Manager (see "The Release Manager") |
 
 An unregistered host name gets a 404 with no body, for every address including `/healthz`.
 
@@ -260,7 +260,7 @@ required key is refused, and a fault names the file and the key and quotes no va
 | `git_api_url` | yes | The git host's API root, `https` (for GitLab, `https://<host>/api/v4`) |
 | `repos` | yes | A list of at least one repo (below) |
 | `pressers` | yes | The list of usernames that may press and open the settings page. May be empty, and then no one can |
-| `releases` | yes | A list of objects. `[]` for now: the Release Manager is not built and nothing reads it |
+| `releases` | yes | A list of release objects, one tab each (see "The Release Manager"). `[]` for none |
 | `harness_webhook` | no | What Run it again calls (below) |
 | `links` | no | The bubble's slots; see "The bubble" |
 | `look` | no | A JSON object. Kept; no page reads it yet |
@@ -278,7 +278,7 @@ The formats inside:
   its build posts instead. Any other key is refused.
 - Every address a key is sent to is `https` with a host and no user name or password in it:
   `board.base_url`, `git_api_url`, `dev_status_url`, `prod_status_url`. Plain `http` is refused at load.
-- `releases`: a list of objects, not looked into yet: no page reads it, and nothing fixes what is inside.
+- `releases`: a list of at most 20 objects, each `name`, `repo`, `tag_form`, `recipe`, `unsettled` and optionally `flags` (see "The Release Manager"). An unknown key, an unknown recipe, an unknown unsettled name, a repo that is not registered and a tag form that does not make a valid git tag name are each refused, at load and on the settings page, with the same sentence.
 - `dev_origins` entries must be `https://host` or `https://host:port`; they go
   into the `frame-ancestors` policy as written.
 - **Addresses that are not public names are refused,** by the loader and so by the settings page: a `board.base_url`,
@@ -291,7 +291,7 @@ The formats inside:
 ### The secrets file
 
 `<QA_SECRETS_DIR>/<project>.json`, owned by 10001, mode 600. Nothing in it is logged, shown on a page or returned by a call.
-Every key is required.
+Every key is required except `release_tokens`.
 
 | Key | What it is |
 |---|---|
@@ -299,6 +299,7 @@ Every key is required.
 | `repo_tokens` | An object: one read-only git token for each repo's `name`, and no other name |
 | `app_token` | The token the service sends to the app's two status addresses |
 | `harness_token` | The project's token: its build and its harness job call `POST /api/status` and `POST /api/harness` with it. Make one with `python3 -c 'import secrets; print(secrets.token_urlsafe(32))'`, or let the settings page make a new one (shown once) |
+| `release_tokens` | Optional. An object: the release token of a repo's `name`, and no other name. It may create that repo's release tag and do nothing else; the service never uses it to read. A repo with none has no release button |
 | `webhook_secrets` | An object, name to secret. `harness` signs Run it again's call; a secret of fewer than 16 characters (`SECRET_MIN`) is never used |
 | `users` | An object, username to password hash. Start with `{}` and add users with the command: the example ships no hash |
 
@@ -464,7 +465,7 @@ posts them to `/api/harness`.
 ### 6. DNS, and the release tag
 
 DNS: `qa.<domain>` and `release.<domain>` point at the dev server. The specification also lists CI that deploys on a release tag
-and protected release tags that only the service's release token may create; the Release Manager that would use them is not built.
+and protected release tags that only the service's release token may create. What the Release Manager needs on the git host is under "The Release Manager".
 
 ## How it behaves
 
@@ -898,6 +899,109 @@ that a change to your own password or your own user ends your session and answer
   out an unlocked row and reset a real user's partial count; it can never undo a lock.
   A flood of requests is not slowed by the service; see "Limits and what is not built".
 
+### The Release Manager
+
+At `https://<release_host>/`, signed in on that host (a session is per host, so sign in there too). One tab for each entry of `releases`. The
+page and its one post are served on the release host only; the view, the status page, the settings and the harness stay on the QA host. Its
+pages answer `frame-ancestors 'none'`: the bubble's second button is a link, and the Release Manager is never framed.
+
+**A release in the registration.** Every key is checked by `qa/releases.py`, at load and on the settings page:
+
+| Key | Meaning |
+|---|---|
+| `name` | The tab's name: 1 to 60 letters, digits, spaces, `.`, `_` or `-`, and unique |
+| `repo` | The `name` of a registered app |
+| `tag_form` | Text with exactly one `{version}`, for example `v{version}`, `V{version}` or `plugin-v{version}`. The tag name it makes must be a valid git tag name: no space or control character, no `..`, `~`, `^`, `:`, `?`, `*`, `[`, `\`, `@{`, `//`, no leading `-`, `/` or `.`, no part (between `/`) that starts with `.` or ends with `.lock`, no trailing `/` or `.`, ASCII only |
+| `recipe` | A named value with one member, `tag`: this service creates the tag and the project's CI deploys on it. Any other value is refused with a sentence |
+| `unsettled` | A list drawn from `harness_not_passed` (a harness suite failed or was skipped), `no_harness_result` (none for the commit) and `dev_behind_main` (dev is not main's head). It may be empty |
+| `flags` | Optional, true or false, true when left out: whether the target has feature flags (below) |
+
+The release name shown and filled in is the tag name made from `tag_form`; the notation is the project's (`V{version}` for a plugin gives `V1.2.3`).
+The version itself is `MAJOR.MINOR.PATCH`, digits, no leading zeros. The default branch is `main`; another name is a later change and has no key.
+
+Two releases of one app may not share a `tag_form`, nor have forms whose tags could be read as each other's (`v{version}` and `pv{version}` do not; two equal forms do). A pipeline's link, or any address the git host supplies, is shown only when it is https on the origin of `git_api_url`.
+
+**What a tab shows.** What is live (production's status: version, commit, when, or that it does not answer); the commit dev runs, which is
+always the commit a press tags; whether it is on `main`; how far dev is behind `main`; the last release (its commit and how many commits
+dev has since); the tickets accepted since the last release (the status page's rule, for the app's board project); the tickets still waiting
+for the stakeholder, each with what it means; the release name and comment, both filled in and changeable (the comment has one line for each
+accepted ticket and one for each waiting ticket that ships switched off); the state of a release in flight and the last one that finished;
+and the record of approvals, newest first (who, when, version, commit, what was overridden, the state and its reason). A ticket
+still waiting **never blocks**. With `flags` true a waiting ticket is "ships switched off" when dev's flag list names it (or dev's list is not known) and "ships live" when it
+does not; with `flags` false every waiting ticket is "ships live" and the tab says so plainly above the button. Whether the last release tag is protected on the
+git host is shown as information (the tag's own `protected` field); when it is not, the tab says the git host is not restricting who can
+create a release tag. That refuses nothing. The protected-tag list itself is never read.
+
+**The next version.** The highest version among the repo's tags that match `tag_form` is the last release; with none, the first release is
+`0.0.1`. The field arrives filled with the next patch. A press accepts exactly the next patch (`x.y.z+1`), the next minor (`x.y+1.0`) or the
+next major (`x+1.0.0`) after the last release: never a version at or below it, never a skipped one. A tag of the form with a version this
+reads strictly (leading zeros, extra parts) is not a release of the tab.
+
+**A press, in order, inside the request, under one lock for the tab:**
+
+1. The browser post gate (form token tied to the session, `Origin`, `request.user`), then the presser check, on the release host only. A
+   non-presser is a 403 and nothing else happens.
+2. No release token for the repo: refused at once, no call of any kind, kept as refused. There is no button for it.
+3. An approval left `approved` or `sending` by a crash is settled. Then **the approval is recorded first**, in state `approved`, with what the form carried: who,
+   when, tab, the commit the page was drawn for, version, tag name and comment. A second approval of a tab with one in flight cannot stand (a unique index over the
+   non-final states): it is kept as refused and makes no read at all.
+4. Fresh reads, each a value or a refusal. The app's dev and production status are asked in the request (with the app token) and only a fresh answer counts, for
+   an app with a dev status address. **An app with no dev status address cannot be asked:** its dev status is what its build last posted, the tab says so and shows when it was
+   posted, the commit must still be on `main`, and a post older than 24 hours (`STALE_POST_S`) is an unsettled thing that always applies to such a tab ("the dev
+   status was posted N days ago"): it asks for the confirmation and is recorded as overridden. With the repo's read-only token: the head of `main` (when the tab's `unsettled` names `dev_behind_main`), whether the commit dev
+   runs is on `main`, the tags, and the tag of the asked name. **A read that fails refuses the press, by name** ("the git host could not be read just now (the head of main)"):
+   it is never taken as "fine" and never hides an unsettled thing. The page, when opened, may still say "not known".
+5. The checks, all in `qa/release_decision.py`, which has no request, file or clock: nothing in flight; the commit is the one dev runs now and the one the page was drawn
+   for; it is on `main`; the version is the tab's next; no tag of that name exists; the commit carries no release tag of this form already; the comment is text. A failure is
+   one sentence, nothing is sent, and the approval is kept as refused with it.
+6. Unsettled things do not block. When any thing in the tab's `unsettled` set (or an old post) is true, the first press answers a confirmation that lists exactly what, and
+   its approval row is kept in its own state, `asked`. Only a second post carrying `confirm=yes` and `confirmed` (the names listed) goes on, and only when the store holds an
+   `asked` row of the same user, tab, commit and version that listed exactly those names, made in the last 15 minutes (`ASK_VALID_S`); otherwise it is asked again. A thing
+   unsettled at the second post that was not among the names asks again. The approval records only what he confirmed.
+7. The state becomes `sending` (a durable mark), then `create_tag` is called with the release token: an annotated tag at the full commit, its message the release comment, a blank line,
+   and "Approved by <user> in the QA service."
+8. **The answer may be lost, or refused.** A failure that proves nothing was sent (name resolution failed, connection refused before any byte was written) is a refusal, "nothing was sent".
+   A refusal the host's own application made (a 4xx) and an answer that is not known (a timeout, another transport error, a redirect, a 5xx, a 2xx whose body is not that tag) are
+   both settled by reading the tag by name with the read-only token: at the approved commit it is `tagged`; at another commit `refused`, said loudly; absent, a 4xx is `refused` with
+   the host's words (every token taken out) and an unknown answer is `unconfirmed`. A tag is never created twice for one approval and never when one of that name exists.
+
+**A held tab.** `unconfirmed` means the git host never gave a usable answer, the tag was not there when it was read, and nothing will be sent again for that approval. The tab has no
+button, and following does not ask about it off any page after two hours. It ends in one of two ways. (1) Any read of the tag finds it: opening the page, or the follow, settles it as `tagged` or,
+at another commit, `refused`. (2) A presser uses **Check this release again, or give it up**, offered ten minutes (`RECHECK_AFTER_S`) after the press: one post, behind the same gate and
+presser check, on the release host, that reads the tag by name with the read-only token and **never writes**. Found at the approved commit it becomes `tagged` and is followed; found at another commit
+it is `refused`; absent it is `refused` with "given up by <user>: the tag was absent at <time>", recorded, and the tab is free. If the read itself fails nothing changes. An administrator who
+sees a held tab should look on the git host for the tag by that name first: if it is there, the check will find it; if it is not, giving it up is safe.
+
+**The states.** `approved` and `sending` are inside a press; `tagged` is the tag made; `deploying` is a pipeline of the tag running, or finished
+while production does not yet answer with the commit; `live` is production's present answer carrying the tagged commit and the tag (or its bare version);
+`failed` is the tag's newest pipeline (by id, for the tagged commit only) failed, cancelled or skipped, with its link; `not_known` is following stopped after two hours
+("look at the pipeline"); `unconfirmed` and `refused` are above. `tagged`, `deploying`, `unconfirmed` (and `approved` and `sending`) are in flight: the tab has no
+button and a posted press is refused. Following is a step of the refresher (`apps` then `follow`): it runs when the page is opened and, while a release is in flight, again every
+30 seconds off any page, with at most one waiting for a project, and only while a release in flight is younger than the two hours (a release held as `unconfirmed` for longer is not asked about off any page; opening the page still settles it). Following does not resume after a restart until someone opens the Release Manager. A page with a release in flight reloads itself every 30 seconds.
+
+**The two tokens.** The read-only token is the only one a read can use; the release token is the only one `create_tag` can use, and it is handed to
+`create_tag` by the press and held by no read; `create_tag` answers "not asked", with no request, when it is handed a token the client holds for reading, or none. `GitHost` has exactly one write, `create_tag`, which can only POST to `<project>/repository/tags`: tests assert it
+on the interface and on every call site of the transport in the real side's module, and tests record the token each call carried. The release token is set on the settings page (write-only, shown
+as set or not set, when and by whom), **kept when it is well formed, not tried** (a try would make a tag), and under the destination rule: changing `git_api_url` to
+another origin needs every app's release token typed again or cleared in the same form.
+
+**A release in flight** cannot be renamed, moved to another app, given another tag form or recipe, or removed on the settings page (one sentence names the release and its state); its `unsettled` and `flags` may change.
+
+**After `failed` or `not_known`** the same commit cannot be released again ("already released as ..."): retry the tag's pipeline on the git host, or land a new commit on `main` and release that.
+
+**A signed-in user who is not a presser** sees each tab's state and record, with what was last kept and its age, but no form, no button and no confirmation, and their opening the page starts no read of the git host.
+
+**Reads of the git host** happen only when the Release Manager is opened, at a press, and while a release is in flight; the view, the status page and their refreshes
+never make them, and a project with no release registered makes none at all. Opening: head of `main`, the tags (paged to the end, at most 20 pages: a list still going is not known, never partial), whether
+the commit is on `main`, up to two comparisons; a press: head, on-branch, tags, the tag by name, and the write; following: the tag's pipelines.
+
+**What a project sets up on its git host.** Protected release tags that only the release token's identity may create (a tag form such as `v*`), a release token for that identity
+with the permission to create tags on that repo, and CI that deploys on a release tag (the tag's pipeline is what is followed). The service cannot check who may create a tag
+(a read-only token cannot read the protected-tag list); it can only show the tag's own `protected` field.
+
+**GitLab first.** The real side of `GitHost` is GitLab's REST API: `branches/<branch>`, `commits/<sha>/refs?type=branch&per_page=100` (is the commit on `main`: `main` is among the
+branches that contain it; a full page without `main` is not known), `tags` and `tags/<name>`, `pipelines?ref=<tag>`, and `POST tags` with `tag_name`, `ref` and `message`. Another host is another real side of `GitHost`.
+
 ### The bubble
 
 A project's dev page includes one line: `<script src="https://qa.<domain>/bubble.js" defer></script>`.
@@ -911,7 +1015,7 @@ A project's dev page includes one line: `<script src="https://qa.<domain>/bubble
 - **`bubble.js` is answered per host:** `(` the one static body (`qa/static/bubble.js`, the same
   bytes for every project, no name, address, key or token) `)(` that project's `{dev_origins,
   release_url}` as JSON `);`. The JSON is `json.dumps` with `<`, `>`, `&`, U+2028 and U+2029
-  escaped. No global is left on the page. `release_url` is always `null`: the Release Manager is not built.
+  escaped. No global is left on the page. `release_url` is `https://<release_host>/` when the project has a release registered and `null` otherwise; with it the second button, `Rel`, is a plain link that opens in the top window.
 - **The page draws nothing** unless `location.origin` is in `dev_origins`. The bubble is a fixed
   44 px circle, 16 px from the top and left, labelled `QA`, a real link to `https://qa.<domain>/`.
 - **Frame or page:** the two hosts are treated as one site when they share their last two labels.
@@ -980,8 +1084,7 @@ Every stated limit, in one list.
   - `POST /api/status` and `POST /api/harness` beyond their body caps (64 kB and 1 MiB). Both need the project's token.
   - Run it again beyond its per-app interval of 30 seconds (`ASK_AGAIN_S`); only a presser can press it.
 - **No CI.** The install is made by hand. Nothing builds or deploys the image on a push.
-- **Not built.** The Release Manager: `release_host` is registered and routed, `releases` is kept and read by nothing, and there is
-  no release row. Secrets are not encrypted at rest (they are in files only the service's user can read). One server only.
+- **Not built.** Store submissions (a recipe other than `tag`), a default branch other than `main`, ordering between releases ("must release before"). Secrets are not encrypted at rest (they are in files only the service's user can read). One server only.
 - **Not read yet.** The `look` key is kept and no page reads it.
 
 ## Developing
@@ -1138,10 +1241,10 @@ that builds its part.
 | `cache.py` | 125 | Dropped | It keeps commit comments in the process for the checklist shape. The service's memory is the last list, in SQLite, which outlives a restart |
 | `history.py` | 272 | Dropped | Which checklist items show and which marks count: checklist shape only |
 | `repos.py` | 204 | Rewritten | The list of repos in code, a token per repo from the environment and three ways to find the deployed commit become the `repos` of a registration file and one way: the app's status address (`dev_status_url`, `prod_status_url`) |
-| `release.py` | 490 | Rewritten | Its decision is made from comments on the commit and is shared with ThankMu's release job. Here the approval and the harness result are the service's own records, and the job checks them by calling back. Kept in spirit: one module with no I/O that says what is unsettled and what the next version is |
-| `manager.py` | 781 | Rewritten | Kept: a tab is a declaration and never a template, a tab with nothing to press shows no button, what a press would ship is said in the founder's three kinds. Changed: the tabs come from a project's `releases` and not from a list in code; where a release has got to is what the job reported, not a read of GitLab pipelines |
+| `release.py` | 490 | Rewritten | Its decision is made from comments on the commit and is shared with ThankMu's release job. Here the approval and the harness result are the service's own records, and the job checks them by calling back. Kept in spirit: one module with no I/O that says what is unsettled and what the next version is Superseded by the Release Manager's own table at the end of this part. |
+| `manager.py` | 781 | Rewritten | Kept: a tab is a declaration and never a template, a tab with nothing to press shows no button, what a press would ship is said in the founder's three kinds. Changed: the tabs come from a project's `releases` and not from a list in code; where a release has got to is what the job reported, not a read of GitLab pipelines Superseded by the Release Manager's own table at the end of this part. |
 | `views.py` | 1,595 | Rewritten | Django views, decorators, sessions and URL reversing. Kept as behaviour: a press redraws its own block and shows its result there; a post answers with a redirect where script does not run; a refused press is a sentence and never a login page; nothing is cached. The older checklist section and its two posts (`qa_mark`, `qa_send`) are dropped |
-| `manager_views.py` | 988 | Rewritten | The same, for the Release Manager. Approve no longer writes a comment on a commit: it records the approval and calls the tab's webhook |
+| `manager_views.py` | 988 | Rewritten | The same, for the Release Manager. Approve no longer writes a comment on a commit: it records the approval and calls the tab's webhook Superseded by the Release Manager's own table at the end of this part. |
 | `templates/qa/*.html` | 1,426 | Rewritten | Django template syntax to Jinja2, tag for tag; the wording and the markup are the reference. Changed: sections in the guide's order (ThankMu's is Tested, Waiting, Anything else, Flags, Release); `{% url %}`, `{% csrf_token %}` and `{% static %}` have no counterpart and are replaced by the service's own; colours and type come from the project's `look` |
 | `templatetags/qa_text.py` | 183 | Ported | Two filters that make an address or a Markdown link in shown text pressable. Regular expressions and escaping; Django's `format_html` becomes `markupsafe` |
 | `checklist.py` | 144 | Dropped | `qa/checklist.yaml`: checklist shape only |
@@ -1164,3 +1267,18 @@ The known faults of ThankMu's view, none of which the service repeats:
 - The notes comment not starting `QA notes`.
 - No New Ticket section.
 - The checklist and the commit comments of the first version.
+
+### History: what carries over from ThankMu's Release Manager
+
+Read from the reference copy of ThankMu's `src/thankmu/qa`: `manager.py`, `manager_views.py`, `release.py`, `gitlab.py` (for the git host's API shapes only) and the two templates.
+ThankMu's console wrote an approval comment on a commit for a project-side job to act on; this service cuts the tag itself, so the decisions and the wording are carried and that mechanism is not.
+
+| ThankMu module | Mark | What carried, what did not |
+|---|---|---|
+| `release.py` (the decision) | Rewritten | Carried: one module with no I/O that decides; the checks (the commit is on the branch, the version is not taken, the commit carries no release tag already, what is unsettled is three things and a waiting ticket is not one); the next version; the sentence for each refusal. Not carried: every check about a comment (its author, the bot user, a harness result posted after it, overrides named in it): the approval is the service's own record, so there is no comment to forge or to go stale. The decision now answers the exact tag to create |
+| `manager.py` (the tab) | Rewritten | Carried: a tab is a declaration and never a template; what is live comes from the target's own status and never from a tag; where the release is is read from the host and not remembered as a guess; what a press would ship, in the stakeholder's kinds. Not carried: the tab list in code (it is `releases` in the registration), the unbuilt tabs, the two ways of reading production (there is one: the status call), the window of commits read to name tickets (tickets come from the board by the status page's accepted rule) |
+| `manager_views.py` (the console) | Rewritten | Carried: the press redraws with its sentence, a confirmation that lists exactly what is unsettled, a tab with nothing to press shows no button, the pipeline's words. Not carried: Django views, the approval comment on a commit, the project-side job: the press creates the tag with the release token |
+| `gitlab.py` | Ported (shapes only) | Carried: the tags read, the branches that hold a commit, the pipelines of a ref, `PRIVATE-TOKEN`, one `Answer` for everything. Not carried: commit comments, files at a commit, merge requests, its transport and its single write (a commit comment). The write is now creating a tag |
+| `templates/qa/manager.html`, `_target_tab.html` | Rewritten | Carried: the wording ("what production is running", "ships switched off", "goes out live"), the order of a tab. Not carried: Django syntax, the unbuilt tabs, the per-target template fields (a tab's difference is `flags` and `tag_form`) |
+
+Not carried over: ThankMu's history notes, names, addresses and ticket numbers; and an ordering between releases ("must release before"): no key for it was specified, so a tab does not warn about one.

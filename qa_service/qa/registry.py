@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 from urllib.parse import urlsplit
 
-from . import signin
+from . import releases as release_rules, signin
 from .errors import ConfigError
 from .store import Store
 
@@ -41,6 +41,7 @@ JSON_MAX_DEPTH, JSON_MAX_CHARS = 8, 16_000
 # A temporary file older than this belongs to a writer that died.
 STALE_TEMP_SECONDS = 300
 SECRETS_KEYS = ("board_key", "repo_tokens", "app_token", "harness_token", "webhook_secrets", "users")
+SECRETS_OPTIONAL = ("release_tokens",)
 
 
 def normalise_host(raw: Optional[str]) -> Optional[str]:
@@ -88,7 +89,7 @@ class Registration:
     git_api_url: str                    # the git host's API root; every repo's compare read goes under it
     repos: List[Repo]
     pressers: List[str]
-    releases: List[Dict[str, Any]]      # one tab each; their inner shape is fixed by the Release Manager item
+    releases: List[Dict[str, Any]]      # one tab each, checked by releases.parse; releases.of() gives them as values
     harness_webhook: Optional[str] = None
     look: Optional[Dict[str, Any]] = None
     links: List[Link] = field(default_factory=list)   # the bubble's slots, in the order written
@@ -102,6 +103,7 @@ class Secrets:
     harness_token: str
     webhook_secrets: Dict[str, str]
     users: Dict[str, str]
+    release_tokens: Dict[str, str] = field(default_factory=dict)    # repo name -> the token that may create its release tag
 
     def __repr__(self) -> str:
         return "<Secrets: not shown>"
@@ -274,6 +276,7 @@ def parse_registration(data: Mapping[str, Any], name: str, where: str) -> Regist
     if not isinstance(data["releases"], list) or not all(isinstance(item, dict) for item in data["releases"]):
         raise ConfigError("%s: releases must be a list of objects" % where)
     check_plain_json(data["releases"], where + ": releases")
+    release_rules.parse(data["releases"], [repo.name for repo in parsed_repos], where)
     look = data.get("look")
     if look is not None and not isinstance(look, dict):
         raise ConfigError("%s: look must be an object" % where)
@@ -297,6 +300,11 @@ def parse_registration(data: Mapping[str, Any], name: str, where: str) -> Regist
     )
 
 
+def releases_of(registration: "Registration") -> List[release_rules.Release]:
+    """The registration's releases as values; they were checked when it was loaded."""
+    return release_rules.parse(registration.releases, [repo.name for repo in registration.repos], "the registration")
+
+
 def _string_map(value: Any, where: str) -> Dict[str, str]:
     if not isinstance(value, dict):
         raise ConfigError("%s must be an object" % where)
@@ -304,7 +312,10 @@ def _string_map(value: Any, where: str) -> Dict[str, str]:
 
 
 def parse_secrets(data: Mapping[str, Any], registration: Registration, where: str, min_n: int) -> Secrets:
-    _check_keys(data, SECRETS_KEYS, (), where)
+    _check_keys(data, SECRETS_KEYS, SECRETS_OPTIONAL, where)
+    release_tokens = _string_map(data.get("release_tokens", {}), where + " release_tokens")
+    if not set(release_tokens) <= {repo.name for repo in registration.repos}:
+        raise ConfigError("%s: release_tokens names an app that is not registered" % where)
     repo_tokens = _string_map(data["repo_tokens"], where + " repo_tokens")
     if set(repo_tokens) != {repo.name for repo in registration.repos}:
         raise ConfigError("%s: repo_tokens must have one token for each registered repo" % where)
@@ -322,6 +333,7 @@ def parse_secrets(data: Mapping[str, Any], registration: Registration, where: st
         app_token=_string(data["app_token"], where + " app_token"),
         harness_token=_string(data["harness_token"], where + " harness_token"),
         webhook_secrets=_string_map(data["webhook_secrets"], where + " webhook_secrets"), users=users,
+        release_tokens=release_tokens,
     )
 
 

@@ -159,6 +159,11 @@ body { max-width: none; margin: 0; padding: 0; }
     {% else %}<p class="qa-empty">Nothing is behind a flag at this commit.</p>{% endif %}
   {% endfor %}
 
+  {% if page.release_url %}
+  <h2>Release</h2>
+  <p class="qa-sub"><a href="{{ page.release_url }}" target="_top">Open the Release Manager</a>: what is live, what a press would ship, and the release itself.</p>
+  {% endif %}
+
   {% set planning = page.planning %}
   <h2>New ticket, and planning tickets</h2>
   {% if planning.state == "down" %}

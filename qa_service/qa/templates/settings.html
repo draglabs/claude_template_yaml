@@ -52,6 +52,10 @@ code { word-break: break-all; }
 {% for row in page.secrets.repos %}
 <tr><td>{{ row.heading }}<br><span class="note">{{ row.tried }}</span></td><td>{{ state(row) }}</td><td>{{ secret_form(row, csrf) }}</td></tr>
 {% endfor %}
+{% for row in page.secrets.release %}
+<tr><td>{{ row.heading }}<br><span class="note">{{ row.tried }}</span></td><td>{{ state(row) }}</td><td>{{ secret_form(row, csrf) }}
+{% if row.is_set %}<form method="post" action="/settings/release-token/remove" class="inline">{{ token(csrf) }}<input type="hidden" name="subject" value="{{ row.subject }}"><button type="submit">Remove</button></form>{% endif %}</td></tr>
+{% endfor %}
 {% for row in page.secrets.webhooks %}
 <tr><td>{{ row.heading }}<br><span class="note">{{ row.tried }}</span></td><td>{{ state(row) }}</td>
 <td>{{ secret_form(row, csrf) }}
@@ -104,6 +108,9 @@ code { word-break: break-all; }
 <p class="note">On a new host every app's git token must be typed again; the ones kept are never sent to a new host.</p>
 {% for app in page.apps %}<label>Git token for {{ app.name }} <input type="password" name="token_{{ app.name }}" autocomplete="new-password"></label>
 {% endfor %}
+{% for name in page.release_tokens_set %}<label>Release token for {{ name }}, typed again <input type="password" name="release_token_{{ name }}" autocomplete="new-password"></label>
+<label><input type="checkbox" name="clear_release_{{ name }}" value="yes" style="width:auto"> Remove the release token of {{ name }} instead</label>
+{% endfor %}
 <button type="submit">Save</button></form>
 <form method="post" action="/settings/harness-webhook" class="stack">{{ token(csrf) }}
 <label>What "run it again" calls (empty for none) <input name="harness_webhook" value="{{ v('/settings/harness-webhook', 'harness_webhook', page.harness_webhook) }}"></label>
@@ -118,10 +125,24 @@ code { word-break: break-all; }
 {% endfor %}
 <button type="submit">Save the links</button></form>
 
-<h2>Release buttons and look</h2>
+<h2>Releases</h2>
+<p class="note">Each row is a tab of the Release Manager: the app it releases, the form of its tag (<code>{version}</code> stands for three numbers, for example <code>v{version}</code>), what counts as unsettled for it, and whether the target has feature flags. The recipe is <code>tag</code>: this service creates the tag, the project's CI deploys on it. A release token for the app is set under "Keys and tokens". A release token is kept when it is well formed: it cannot be tried without making a tag.</p>
 <form method="post" action="/settings/releases" class="stack">{{ token(csrf) }}
-<label>Release buttons, as a JSON list <textarea name="releases">{{ v('/settings/releases', 'releases', page.releases) }}</textarea></label>
-<button type="submit">Save the release buttons</button></form>
+{% for row in page.releases %}<fieldset><legend>{{ row.name or 'Add a release' }}</legend>
+<label>Name <input name="name_{{ row.index }}" value="{{ v('/settings/releases', 'name_' ~ row.index, row.name) }}"></label>
+<label>App <select name="repo_{{ row.index }}">{% for app in page.release_apps %}<option value="{{ app }}"{% if v('/settings/releases', 'repo_' ~ row.index, row.repo)|trim == app %} selected{% endif %}>{{ app }}</option>{% endfor %}</select></label>
+<label>Tag form <input name="tag_form_{{ row.index }}" value="{{ v('/settings/releases', 'tag_form_' ~ row.index, row.tag_form) }}"></label>
+<label>Recipe <input name="recipe_{{ row.index }}" value="tag" readonly></label>
+<p>Unsettled for this release:</p>
+{% for one in page.unsettled_names %}<label><input type="checkbox" name="unsettled_{{ row.index }}_{{ one.name }}" value="1" style="width:auto"{% if row.unsettled[one.name] %} checked{% endif %}> {{ one.words }}</label>
+{% endfor %}
+<label><input type="checkbox" name="flags_{{ row.index }}" value="1" style="width:auto"{% if row.flags %} checked{% endif %}> The target has feature flags (work not yet accepted ships switched off; without them it ships live)</label>
+{% if row.removable %}<label><input type="checkbox" name="remove_{{ row.index }}" value="yes" style="width:auto"> Remove this release when I save</label>{% endif %}
+</fieldset>
+{% endfor %}
+<button type="submit">Save the releases</button></form>
+
+<h2>Look</h2>
 <form method="post" action="/settings/look" class="stack">{{ token(csrf) }}
 <label>Look, as a JSON object (empty for none) <textarea name="look">{{ v('/settings/look', 'look', page.look) }}</textarea></label>
 <button type="submit">Save the look</button></form>
