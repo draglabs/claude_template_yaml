@@ -1,0 +1,16 @@
+# One site block for one project's two names. Add it to the front door's Caddyfile by hand, then
+# reload Caddy. The service never writes a front-door file.
+#
+# DNS for both names must point at this server before Caddy can get their certificates.
+#
+# The service picks the project from the Host header and from nothing else. Caddy's reverse_proxy
+# passes the Host header as the client sent it; leave it so. Do not add header_up Host, a rewrite,
+# a handle_path or a path prefix: any of them would change what the service sees.
+#
+# qa-service is the container's name, reached on the network Caddy shares with it.
+#
+# This Caddy has no rate-limit module. What limits sign-in tries is the service's own lockout.
+# See "Limits and what is not built" in the README.
+qa.example.test, release.example.test {
+	reverse_proxy qa-service:8080
+}

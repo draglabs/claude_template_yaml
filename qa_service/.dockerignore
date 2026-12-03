@@ -1,0 +1,8 @@
+# The build context is this directory. The image takes only qa/, bin/ and requirements.txt.
+tests/
+examples/
+README.md
+Dockerfile
+.dockerignore
+**/__pycache__/
+**/*.pyc

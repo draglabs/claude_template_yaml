@@ -7,6 +7,16 @@ Manager. What it does is specified in
 §"On a Paperclip board: by ticket"; why it exists is
 [FWADR-048](../docs/dev_framework/adrs/fwadr-048-central-qa-service.md).
 
+One process serves every registered project. It picks the project from the host
+name of the request and from nothing else, signs a user in, and keeps one SQLite
+file per project. It runs in one Docker container on the dev server, behind the
+front door (Caddy), which has one site block per registered name.
+
+This file is for two readers. The person who installs the service reads
+**Install**, **Register a project** and **Add a user**. The person who builds a
+project's side of it reads **What a project does on its side**. The rest says how
+the service behaves, where it stops, and how it is built.
+
 **What it does today:** the service reads its settings, loads each project's registration
 and secrets, picks the project from the host name, signs a user in and keeps one SQLite file
 per project. The signed-in view shows the header with the deployed commit, the tickets
@@ -15,13 +25,494 @@ of its description; its round; the latest `## What to try`, in round two the `##
 starts closed; the notes already sent, his drafts, the note box and the buttons, all outside the fold), the tickets he has
 pressed that have not come back (below), what was tested (the latest harness
 run for the deployed commit), the flags, the New Ticket box and the planning tickets, and a footer. It has no
-Release row. A signed-in user whose username is in `pressers` writes drafts, sends them, presses QA complete, Accept,
+Release row: the Release Manager is not built. A signed-in user whose username is in `pressers` writes drafts, sends them, presses QA complete, Accept,
 Write the ticket and Cut the ticket, and opens a new planning ticket (below). The status page at `/status` shows what is
 running where, `POST /api/status` takes a build's status and `POST /api/harness` a harness run (below). The view's header and flags read the same status.
 `/settings` is the page where a project's pressers change its keys, tokens, facts and users (below).
-The sections from "What carries over" on are the
-result of W-A1: what carries over from ThankMu's view, the layout the build
-follows, and the two dependencies. Installing and running it are written by W-E1.
+
+| Address | What is there |
+|---|---|
+| `https://qa.<domain>/` | The QA view |
+| `https://qa.<domain>/status` | What is on dev and what is live, per app |
+| `https://qa.<domain>/harness/` | Every harness run for the project |
+| `https://qa.<domain>/settings` | The project's keys, tokens, facts and users, for its pressers |
+| `https://qa.<domain>/bubble.js` | The bubble a project includes |
+| `/healthz` on any registered name | `{"ok": true}`, no sign-in |
+| `https://release.<domain>/` | Registered and routed to the project; the Release Manager is not built |
+
+An unregistered host name gets a 404 with no body, for every address including `/healthz`.
+
+## Install
+
+The service is installed by hand, by working on the server directly and running it in
+Docker. Nothing runs from a laptop and no CI does it (see "Limits and what is not built").
+
+Needs: Docker on the server, the front door (a Caddy container) on a Docker network, and a
+checkout of this repository. Nothing else is installed on the host.
+
+The files this section uses are in this directory:
+
+| File | What it is |
+|---|---|
+| [`Dockerfile`](Dockerfile) | The image: Python, the three pinned packages, the service, its own non-root user |
+| [`.dockerignore`](.dockerignore) | Keeps `tests/`, `examples/` and this file out of the image |
+| [`examples/docker-run.sh`](examples/docker-run.sh) | The run command |
+| [`examples/project.example.json`](examples/project.example.json) | A complete registration, placeholders only |
+| [`examples/secrets.example.json`](examples/secrets.example.json) | A complete secrets file, placeholders only |
+| [`examples/Caddyfile.site`](examples/Caddyfile.site) | The front door's site block for one project |
+
+### 1. Build the image
+
+From the root of the checkout, on the server:
+
+```
+docker build --build-arg QA_FRAMEWORK_COMMIT="$(git rev-parse HEAD)" -t qa-service:latest qa_service
+```
+
+The last word, `qa_service`, is the build context. `QA_FRAMEWORK_COMMIT` is the template commit the image was built
+from; it is optional, and the view's footer shows it beside the commit the board's agents were stamped with.
+
+- The base image is `python:3.12-slim`, pinned by tag. To pin it by digest, run
+  `docker buildx imagetools inspect python:3.12-slim`, copy the `Digest:` line, and write
+  `FROM python:3.12-slim@sha256:<digest>` in the `Dockerfile`.
+- The three packages are the pins in [`requirements.txt`](requirements.txt), installed with `--no-cache-dir`.
+- The image holds the `qa/` package and the `qa-service` and `qa-healthcheck` commands. It holds no secret, no
+  registration and no data.
+- The service runs as user `qa`, numeric id 10001 (`USER 10001:10001`), never as root.
+- The image sets `QA_LISTEN=0.0.0.0:8080`, `QA_PROJECTS_DIR=/etc/qa-service/projects`,
+  `QA_SECRETS_DIR=/etc/qa-service/secrets` and `QA_DATA_DIR=/var/lib/qa-service` (the settings of
+  [`docs/dev_framework/qa-service.md`](../docs/dev_framework/qa-service.md) §"Settings"), so `docker run` needs no `-e`.
+  Python output is unbuffered, so the log reaches `docker logs`.
+
+To update the service: pull the new checkout, build again, remove the container and run it again (step 4). Nothing is lost:
+the data is in the mounted directories. Read "Running it" first.
+
+### 2. Prepare the host directories
+
+The service uses three directories on the host. They must exist before the first start: it makes none of them.
+All three are owned by id 10001, because the settings page rewrites the registration and the secrets files and the
+service writes its SQLite files.
+
+```
+sudo mkdir -p /etc/qa-service/projects /etc/qa-service/secrets /var/lib/qa-service
+sudo chown 10001:10001 /etc/qa-service/projects /etc/qa-service/secrets /var/lib/qa-service
+sudo chmod 755 /etc/qa-service/projects
+sudo chmod 700 /etc/qa-service/secrets /var/lib/qa-service
+```
+
+What the loader (`registry.check_private`, `Registry.load`) requires, and when:
+
+| Path | Required |
+|---|---|
+| `QA_SECRETS_DIR` | A directory, owned by the service's user, with no group or other permission bit: mode 700 |
+| `QA_DATA_DIR` | The same: a directory, owned by the service's user, mode 700 |
+| each `<QA_SECRETS_DIR>/<project>.json` | A file, owned by the service's user, with no group or other permission bit: mode 600 |
+| `QA_PROJECTS_DIR` | Readable by the service's user and holding at least one `*.json`. No mode is checked. It must be writable by that user: the settings page writes a temporary file beside the registration |
+| each `<QA_PROJECTS_DIR>/<project>.json` | Readable by the service's user. No mode is checked; a change on the settings page keeps its mode |
+
+The service refuses to start, with a sentence that names the path, when one of these is wrong or when no registration
+file is there. It checks the secrets directory and file again on every request that reads a project's users, so
+a `chmod` made later stops sign-in until it is put right.
+
+### 3. Register the first project
+
+The service does not start with no registration. Do steps 1 to 3 of "Register a project" below (the two files and the front
+door), then come back and run it. The user is added after it runs (see "Add a user"); it starts with `"users": {}`.
+
+### 4. Run it
+
+```
+FRONT_DOOR_NETWORK=<the front door's network> ./qa_service/examples/docker-run.sh
+```
+
+[`examples/docker-run.sh`](examples/docker-run.sh) is this command, with the network as the one thing to set:
+
+```
+docker run --detach \
+  --name qa-service \
+  --restart unless-stopped \
+  --network "$FRONT_DOOR_NETWORK" \
+  --memory 1g \
+  --init \
+  --user 10001:10001 \
+  --read-only --tmpfs /tmp \
+  --cap-drop ALL \
+  --security-opt no-new-privileges \
+  -v /etc/qa-service/projects:/etc/qa-service/projects \
+  -v /etc/qa-service/secrets:/etc/qa-service/secrets \
+  -v /var/lib/qa-service:/var/lib/qa-service \
+  qa-service:latest
+```
+
+- `--restart unless-stopped`: Docker starts it again after a crash or a reboot, and not after you stop it.
+- `--network`: the network the front door is on, so Caddy reaches the container by the name `qa-service`. To find it:
+  `docker inspect <the Caddy container> --format '{{json .NetworkSettings.Networks}}'`. There is **no `-p`**: no port of
+  the host is open for the service.
+- `--memory 1g`: a sign-in uses about 128 MiB for the password hash (scrypt n=2^17), and the server runs four requests at
+  once (`THREADS = 4` in `qa/cli.py`).
+- `--init`: a small init is PID 1 and passes the stop signal on. The service sets no signal handler; without `--init`,
+  `docker stop` took about 3 seconds in the check made for this file, with it 0.1 second.
+- `--read-only`, `--tmpfs /tmp`: the service writes only to its three directories. It was run this way and worked: it
+  serves, signs in, and the `user` command writes its file. The image sets `PYTHONDONTWRITEBYTECODE`, so no bytecode is
+  written either.
+- `--cap-drop ALL`, `--security-opt no-new-privileges`: nothing the service does needs a capability.
+- The three `-v` mounts are all of the host the container sees.
+
+A hand edit of a registration file is read only when the service starts: `docker restart qa-service`.
+
+### 5. The front door
+
+Each registered project gets one site block in the front door's Caddyfile, for its two names. The service writes no
+front-door file: adding a project is adding its block by hand and reloading Caddy. [`examples/Caddyfile.site`](examples/Caddyfile.site):
+
+```
+qa.example.test, release.example.test {
+	reverse_proxy qa-service:8080
+}
+```
+
+- The service picks the project from the Host header and from nothing else. Caddy passes the Host header as the client sent
+  it. Do not add `header_up Host`, a rewrite, a `handle_path` or a path prefix.
+- `qa-service` is the container's name, reached on the shared network.
+- DNS for both names must point at the server before Caddy can get their certificates.
+- Reload Caddy the way that install does, for instance `docker exec <the Caddy container> caddy reload --config /etc/caddy/Caddyfile`.
+- This Caddy has no rate-limit module. See "Limits and what is not built" for what limits sign-in tries instead and what does not.
+
+### 6. Check it
+
+From a second container on the same network (no port is published, so the host cannot reach it):
+
+```
+docker run --rm --network <the front door's network> curlimages/curl -s -i -H 'Host: qa.<domain>' http://qa-service:8080/healthz
+```
+
+- That answers `200` and `{"ok": true}`. The same call with a host name that is not registered answers an empty `404`.
+- `docker inspect qa-service --format '{{.State.Health.Status}}'` says `healthy` after the first check (the check runs
+  every 30 seconds; it reads `starting` until the first answer, which came about 7 seconds after start in the check made for
+  this file).
+- `docker exec qa-service id` says `uid=10001(qa)`.
+- `docker logs qa-service` shows the `waitress` start line and one line for each request to a registered host name: host, method, path and status.
+  A request to an unregistered name is not logged. Nothing a person typed is in it.
+- Through the front door: `curl -s https://qa.<domain>/healthz`.
+
+**The health check** is `qa-healthcheck` (`bin/qa-healthcheck`). The service answers a host name it does not know with an empty
+404, `/healthz` included, so a check that sends no registered name would always fail. The command reads each `qa_host` from the
+registration files and asks `/healthz` as that name, and is healthy when one answers 200. The service does not start with no
+registration, so there is no state where it runs with no name to ask. A hand-edited `qa_host` that the service has not read
+yet (it is read at start) makes the check fail until the restart.
+
+## Running it
+
+- **A file the loader refuses stops the whole service.** One bad registration or secrets file, a wrong owner or mode, or a
+  missing directory stops every project. With `--restart unless-stopped` Docker then starts it again and again. Read why with
+  `docker logs qa-service`: the last line names the path.
+- **Edit as the service's user.** A file made or replaced by root (a hand edit with an editor that replaces the file) is owned by
+  root, and the service refuses it. After a hand edit run `sudo chown 10001:10001 <file>` and `sudo chmod 600` on a secrets file
+  (644 on a registration), then `docker restart qa-service`.
+- **The store migrates itself.** The SQLite file of each project gets new columns when it is opened (`store.py`), so an image
+  update needs no step of yours. Copy the data directory before one, because a migration is not undone.
+- **Backup.** Stop the container and copy the three directories, or, with it running, copy each project's `.sqlite3` file with its
+  `-wal` and `-shm` files (the store is in WAL mode); a copy of the `.sqlite3` file alone can miss recent changes.
+- **The log.** The health check calls `/healthz` every 30 seconds, so there is a log line every 30 seconds for it.
+- **The framework commit** is the checkout's `HEAD` at build, whether or not the checkout has uncommitted changes. Build from a
+  clean checkout.
+
+## Register a project
+
+A project is two files, named for it, and two names in the front door.
+
+1. Copy the two examples to working files, from the root of the checkout, and edit them. Replace every `example.test` name and
+   every `REPLACE-...` value. The file name is the project name, lower case, and the registration's `project` key must be the same.
+
+   ```
+   cp qa_service/examples/project.example.json project.json
+   cp qa_service/examples/secrets.example.json secrets.json
+   ```
+
+2. Install them with the owner and mode the loader needs, then delete the working copy of the secrets:
+
+   ```
+   sudo install -o 10001 -g 10001 -m 644 project.json /etc/qa-service/projects/<project>.json
+   sudo install -o 10001 -g 10001 -m 600 secrets.json /etc/qa-service/secrets/<project>.json
+   rm project.json secrets.json
+   ```
+
+3. Add the project's site block to the front door and point DNS for `qa.<domain>` and `release.<domain>` at the server
+   (Install, step 5).
+4. Start the service (Install, step 4) or, if it is running, restart it: `docker restart qa-service`.
+   **A hand edit of a registration or secrets file is read only when the service starts.** The settings page, and the `user`
+   command, take effect on the next request, with no restart. (The service reads each project's users from its secrets file
+   on every request that needs them.)
+5. Add a user (next section). The container must be running for the command, and no restart follows it.
+6. Give the project its side (the section after next).
+
+### The registration file
+
+`<QA_PROJECTS_DIR>/<project>.json`: facts and no code. The example file holds every key. An unknown key is refused, a missing
+required key is refused, and a fault names the file and the key and quotes no value.
+
+| Key | Required | What it is |
+|---|---|---|
+| `project` | yes | The lower-case name, the same as the file name: a letter or digit, then letters, digits and `-`, 63 characters at most |
+| `qa_host`, `release_host` | yes | The two host names: lower case, no port, and different. No other project may claim either |
+| `dev_origins` | yes | A list of the project's dev addresses that may frame the view and whose pages carry the bubble. Each is `https://host` or `https://host:port`; they go into the `frame-ancestors` policy as written. May be empty, and then nothing may frame the view |
+| `board` | yes | An object with `base_url`, `company`, `ticket_prefix`, `planning_project` and no other key |
+| `git_api_url` | yes | The git host's API root, `https` (for GitLab, `https://<host>/api/v4`) |
+| `repos` | yes | A list of at least one repo (below) |
+| `pressers` | yes | The list of usernames that may press and open the settings page. May be empty, and then no one can |
+| `releases` | yes | A list of objects. `[]` for now: the Release Manager is not built and nothing reads it |
+| `harness_webhook` | no | What Run it again calls (below) |
+| `links` | no | The bubble's slots; see "The bubble" |
+| `look` | no | A JSON object. Kept; no page reads it yet |
+
+The formats inside:
+
+- `board`: `base_url`, `company`, `ticket_prefix`, `planning_project`.
+- `board.company` is the company's id: it is the one in the board's paths and the one
+  the key must reach.
+- `git_api_url`: the git host's API root, `https` (for GitLab, `https://<host>/api/v4`).
+  Required: any repo can be compared once its dev and live commits are known.
+- `repos`: a list of at least one, each `name`, `git_project`, `board_project` (the name of the
+  board project its tickets are in), and optionally `dev_status_url` and `prod_status_url`.
+  Two repos may not share a name. A thing with no running site leaves its addresses out and
+  its build posts instead. Any other key is refused.
+- Every address a key is sent to is `https` with a host and no user name or password in it:
+  `board.base_url`, `git_api_url`, `dev_status_url`, `prod_status_url`. Plain `http` is refused at load.
+- `releases`: a list of objects, not looked into yet: no page reads it, and nothing fixes what is inside.
+- `dev_origins` entries must be `https://host` or `https://host:port`; they go
+  into the `frame-ancestors` policy as written.
+- **Addresses that are not public names are refused,** by the loader and so by the settings page: a `board.base_url`,
+  `git_api_url`, status address or `harness_webhook` whose host is an IP address (v4 or v6), `localhost`, a name
+  with no dot, a name ending in a number, and any host that is not plain letters, digits, dots and hyphens (a `%` escape, a bracket, a backslash, an underscore) or any address with port 0. The rule reads the address as written: a public-looking name that resolves to an internal address is not caught, because the service makes no lookup when it validates. A status address that is refused says only that it did not answer, or
+  that it answered but not in the status shape: no status code, no timing.
+- **`look` and `releases` are bounded:** plain JSON no deeper than 8 levels and under 16,000 characters, with no `NaN`
+  or `Infinity`. The loader checks it too, so a file that holds more is refused at start with a sentence.
+
+### The secrets file
+
+`<QA_SECRETS_DIR>/<project>.json`, owned by 10001, mode 600. Nothing in it is logged, shown on a page or returned by a call.
+Every key is required.
+
+| Key | What it is |
+|---|---|
+| `board_key` | The key the service reads and writes the board with. A person's key, a user made for the view, never an agent's (see "Notes and presses") |
+| `repo_tokens` | An object: one read-only git token for each repo's `name`, and no other name |
+| `app_token` | The token the service sends to the app's two status addresses |
+| `harness_token` | The project's token: its build and its harness job call `POST /api/status` and `POST /api/harness` with it. Make one with `python3 -c 'import secrets; print(secrets.token_urlsafe(32))'`, or let the settings page make a new one (shown once) |
+| `webhook_secrets` | An object, name to secret. `harness` signs Run it again's call; a secret of fewer than 16 characters (`SECRET_MIN`) is never used |
+| `users` | An object, username to password hash. Start with `{}` and add users with the command: the example ships no hash |
+
+The hash reads `scrypt$n$r$p$<salt>$<digest>`, both base64. New hashes use n=2^17, r=8, p=1
+(128 MiB and a fraction of a second a try; four sign-ins at once need about
+half a gigabyte). The service refuses to start, and the user command refuses to
+write, when any stored hash has n below 2^14, and refuses any above the ceilings
+(n 2^20, r 32, p 16). Raising the default later needs no migration: the
+parameters are in each hash.
+
+**The public-name rule** is in the list above: every address the service sends a key to must be a public-style name.
+A project on local dev slots, whose names are IP addresses, `localhost` or single words, cannot register a status address.
+
+**What the settings page can do instead of a hand edit:** change every key above except `project`, `qa_host`, `release_host`,
+`board.company` and `dev_origins` (see "The settings page"), and all of the secrets, which it never shows.
+
+## Add a user
+
+A user belongs to one project: the same username on another project is another user. Run the command in the container, as
+the container's own user, so the file keeps its owner and mode:
+
+```
+docker exec -it qa-service qa-service user <project> <username>
+```
+
+At a terminal it asks for the password twice, without echo. To give it on standard input instead (one line, never an argument):
+
+```
+printf '%s\n' "$PASSWORD" | docker exec -i qa-service qa-service user <project> <username>
+```
+
+- The username is up to 64 letters, digits and the characters `.` `_` `@` `+` `-`, and it is lower-cased. The password is at least
+  12 characters (`signin.MIN_PASSWORD_LENGTH`). The command prints `Set the password of <username> on <project>.` and never the
+  password.
+- It adds the user, or sets a new password for one that exists. It rewrites `<QA_SECRETS_DIR>/<project>.json` whole and keeps it
+  mode 600. The running service reads a project's users from that file on every request that needs a user, so a change needs no
+  restart. Changing a password, or removing a user, ends that user's sessions at the next request.
+- A stale `<project>.json.new` left by a killed run is named in an error and has to be removed by hand. Two runs at once can lose
+  one of the two changes, so run it one at a time (it does not take the settings page's lock either).
+- **Pressers.** A username that may press must be in the registration's `pressers`. Put the first presser's username there when
+  you register the project, then run the command for that name. A presser who is already a user can add and remove users, set
+  passwords and change `pressers` on the settings page.
+- Five wrong passwords for a username lock it for fifteen minutes (`LOCK_AFTER_FAILURES`, `LOCK_SECONDS`). A session lasts 30 days.
+
+**Recovery when the only presser is locked out.** If the only presser can no longer sign in, the server administrator runs
+`qa-service user <project> <username>` in the container (adds the user or sets a password); the running service reads that on the
+next request. If the username is not in `pressers`, the administrator adds it to `pressers` in
+`<QA_PROJECTS_DIR>/<project>.json` and restarts the service: the registration is read only when the service
+starts, so a hand edit of that file (this one, or any other fact) is not seen until the restart.
+
+The two commands of the image:
+
+```
+qa-service serve                      # bind QA_LISTEN and serve every registered project (the container does this)
+qa-service user <project> <username>  # add a user or change a password
+```
+
+## What a project does on its side
+
+The specification's list ([`docs/dev_framework/qa-service.md`](../docs/dev_framework/qa-service.md) §"What a project provides"),
+each with its contract.
+
+### 1. The bubble include
+
+One line in the app's outermost layout, rendered only when `QA_VIEW` is `on`:
+
+```
+<script src="https://qa.<domain>/bubble.js" defer></script>
+```
+
+Without script the layout renders a plain link to `https://qa.<domain>/`. The page draws the bubble only when `location.origin` is
+in the registration's `dev_origins`. What the bubble does is under "The bubble".
+
+### 2. Its content-security policy, where it has one
+
+The dev site may load script from and frame the QA address, on dev only: `script-src` and `frame-src` for
+`https://qa.<domain>`, nothing else. No `connect-src` is needed: the script fetches nothing.
+
+### 3. One status per app and environment
+
+Either the app answers a status call, or, for a thing with no running site, its build posts the same JSON.
+
+**The status call.** The service does a `GET` of the app's `dev_status_url` or `prod_status_url` with
+`Authorization: Bearer <the app token>`. On dev the login lets this one path through with that token; production answers behind
+the same token. The answer is the status shape below.
+
+- **The status shape** is the specification's: `app`, `environment`, `commit` (a full sha),
+  `committed_at` and `deployed_at` (times), `version` (a tag on production, null on dev) and
+  `flags` (a list on dev, null or absent on production). An answer that names another `app` or
+  `environment` than was asked is a fault shown in words, not a status. A time that cannot be
+  read is a fault, so the rule for accepted tickets (see "What is running where") never meets one.
+- **`POST /api/status`** is called by a project's build, not a browser. It is on `qa_host` only.
+  It takes the same JSON with `Authorization: Bearer <the project's harness_token>` and is exempt
+  from the browser's Origin and form-token check; that exemption is the named set `API_ROUTES`
+  in `wsgi.py`, and each path in it is refused without the token (401, `WWW-Authenticate: Bearer`).
+  The project is the host's, so another project's token is refused. An app that is not registered
+  is refused (404); a body that is not the shape is refused (400); a body over 64 kB is refused
+  (413). Every answer is JSON, `{"error": "..."}` on a refusal, and the token is never in one.
+  The latest status per app and environment is kept. Fields beyond the fixed shape are ignored. A
+  body nested too deeply to read is "not JSON", like any other, in every JSON read the service makes.
+
+**Posting it.** An app with no site leaves its two addresses out of the registration and its build posts the status to
+`POST https://qa.<domain>/api/status` with `Authorization: Bearer <the project's harness_token>` as above.
+
+### 4. Its harness result, posted after every dev deploy
+
+The project's job posts to `https://qa.<domain>/api/harness` with `Authorization: Bearer <the project's harness_token>`.
+
+- **`POST /api/harness`** is called by a project's job, not a browser. It is in `API_ROUTES` beside
+  `/api/status` and is handled the same way: on `qa_host` only, the project is the host's, `Authorization:
+  Bearer <the project's harness_token>` is checked in constant time before the body is read (401 with
+  `WWW-Authenticate: Bearer`; another project's token is refused), and every answer is JSON,
+  `{"error": "..."}` on a refusal, with no token in it. A body over 1 MiB is 413; a body that is not JSON, is
+  nested too deeply to read or is the wrong shape is 400 with the reason in `error`; a GET is 405.
+- **The format** is the specification's, with one addition, an optional `app`:
+
+  ```json
+  {"app": "web", "commit": "<full sha, lower case>", "run_url": "https://...", "started": "2026-12-03T07:00:00Z",
+   "seconds": 212, "suites": [{"title": "Sign in", "cases": [
+     {"title": "A wrong password is refused", "result": "passed"},
+     {"title": "A right password signs in", "result": "failed", "reason": "the page stayed blank"},
+     {"title": "A locked account says so", "result": "skipped", "reason": "no mail server on dev"}]}]}
+  ```
+
+  `commit` is a full id (40 or 64 hex digits, lower case). `run_url` is an https address with a public host
+  name; it is kept as text, shown as a link that opens in a new tab with `rel="noopener noreferrer"` and never
+  fetched. `started` is a time that exists (UTC when it has no offset; 31 February, 25 o'clock and an offset past +23:59 are
+  refused) and not more than 5 minutes ahead of the service's clock (`START_SLACK_S`); `seconds` is a number from 0 to 30
+  days. There is at least one suite; each suite has a non-empty title and at least one case; each case a
+  non-empty title and a `result` that is exactly `passed`, `failed` or `skipped`. A `skipped` case must carry a
+  non-empty `reason`; any other may. Titles and reasons are one line with no control character. The caps, as
+  constants in `harness.py`: 100 suites, 1000 cases in all, 200 characters in a title, 500 in a reason, 2000 in
+  `run_url`; a refusal says which was exceeded. The caps count characters and the body cap counts bytes, so a run
+  of non-ASCII text can reach the 1 MiB body cap (413) before it reaches the case cap. Fields beyond these are ignored.
+- **`app`** names a registered repo. It may be left out when the project has one app. With several, a missing
+  `app` is a 400 that lists the names and an unknown one is a 404. The specification's format has no such field;
+  this is the one addition to it.
+
+### 5. Run it again: the webhook
+
+An optional `harness_webhook` (an https address with a public name) in the registration and a webhook secret named `harness`
+(16 characters or more) on the settings page make the Run it again button work. The project's job answers it, runs the tests and
+posts them to `/api/harness`.
+
+- **What the webhook is sent,** and what a project does on its side:
+
+  ```
+  POST <harness_webhook>
+  Content-Type: application/json
+  X-QA-Timestamp: <whole seconds since 1970, decimal digits>
+  X-QA-Signature: sha256=<hex>
+
+  {"project":"<project>","app":"<app>","commit":"<the deployed commit, or null>","asked_by":"<username>","asked_at":"2026-12-03T07:00:00Z"}
+  ```
+
+  The signature is `hex(HMAC-SHA256(secret, timestamp + "." + body))`, where `body` is the exact bytes received
+  and `timestamp` is the `X-QA-Timestamp` value; the secret is the project's webhook secret named `harness`
+  (settings page; every webhook secret is at least 16 characters). To verify, a project recomputes it over what it received, compares in constant time and
+  refuses a timestamp older than a few minutes, so a captured call cannot be replayed later. The secret is in no
+  body, address, log line or sentence. Any 2xx answer is "asked"; anything else is one sentence with the status
+  number and no part of the response.
+
+### 6. DNS, and the release tag
+
+DNS: `qa.<domain>` and `release.<domain>` point at the dev server. The specification also lists CI that deploys on a release tag
+and protected release tags that only the service's release token may create; the Release Manager that would use them is not built.
+
+## How it behaves
+
+### How the view reads
+
+- **From the kept list, with a read behind it.** The board's last list is kept in
+  the project's SQLite file (`board_list`: the list as JSON, when it was read, and
+  why the latest try failed, if it did). Opening the view draws the page from that
+  list, says its age in words ("Read 5 minutes ago."), and schedules one read of
+  the board off the request (a thread). One read at a time per project: an open
+  while one is running schedules nothing. The list, the label ids and the project
+  names it was read with outlive a restart. With no list kept, the first open reads
+  the board in the request within 12 seconds, and if that fails shows the guide's
+  sentence: the board cannot be reached, and a comment on the ticket itself still
+  works. A read that fails behind a page leaves the list as it was and says, under
+  the age, when it failed and what the board answered.
+- **As few calls as the board allows.** One refresh is: who the key is; the labels' ids
+  (`fdr_qa_1`, `fdr_qa_2`, `lead_review`, `fdr_question`; not asked for when the store has them,
+  and asked again only after an hour when nothing was found with the kept ids or one is
+  missing; `lead_review`, which this read does not need, is asked for by the status page's read at most once an
+  hour); the tickets carrying each of the waiting labels and the planning label, side by
+  side; then in one wave every waiting ticket's and every planning ticket's newest 20 comments, the project names (only
+  when a ticket names one not yet known, or the Planning project's id is not) and the agents (kept by name, with their ids).
+  Three tickets cold: 9 calls; warm: 7 on a board with no `fdr_question` label. With the label and one planning ticket: 11 cold, 9 warm.
+  The reads for accepted tickets are not part of it (see "What is running where").
+- **The key is checked on every refresh, before anything else is read.** A key that
+  reports more than one company, a company other than the registration's `board.company`
+  (the company's id, as in the board's paths), or an instance admin is not used: the
+  view says so in one sentence and the refresh stops after that one call. The refusal
+  replaces any list kept before it.
+- **Tickets are found by label, and the comments on them by a first line.** The one place that looks at a
+  comment's author is the planning stage (see "Notes and presses"). A ticket whose identifier does not
+  start with the registration's `board.ticket_prefix` and a dash is not shown.
+- **The board's framework commit** is the commit of the agents stamped last (`metadata.stamped_at`) among those that carry
+  one (`metadata.framework_commit`). Agents stamped within `waiting.SYNC_WINDOW_S` (60 seconds) of the latest stamp are the
+  sync; an agent with an earlier stamp, or with a commit and no stamp while another is stamped, was not in it: the footer names
+  it as not in the last sync and does not count it. With no stamp on any, all count. Within the sync the commit is the one of
+  the agent stamped last, by name among equals. An agent with no framework commit (not framework-managed, empty `metadata`) is
+  ignored, and is no fault. The footer shows the commit beside `QA_FRAMEWORK_COMMIT`, both shortened, with "the board's agents
+  may be behind this view", when they differ; it refuses nothing, and with no agent carrying one it says nothing about it.
+- **The apps** are asked in the refresh behind the page. With no list of the board kept, the
+  first open asks them in the request, within the same 12 seconds as the board. One GET of each
+  registered `dev_status_url` and `prod_status_url`, with the app token. What an app
+  answered, or why it did not, is kept in the project's SQLite file. The view's header and its
+  flags section read that kept status, the same one the status page reads. An app that is not
+  answering shows its commit as "not known" and says why; it never shows a guessed value.
+- **The view reaches no git host.** Only the status page's refresh does (below).
+- **The link back to the site** is the first of the registration's `dev_origins`.
 
 ### Notes and presses
 
@@ -196,55 +687,78 @@ follows, and the two dependencies. Installing and running it are written by W-E1
   (in the same wave when the kept list knows the Planning project and the Strategist, else right after it). A board with
   no `fdr_question` label has none of these.
 
-### The bubble
+### What is running where
 
-A project's dev page includes one line: `<script src="https://qa.<domain>/bubble.js" defer></script>`.
+- **Environments** are named `dev` and `production` in the status shape. The registration's
+  `prod_status_url` is the address of `production`.
+- **An app with a status address is asked and its answer is all that counts.** What was posted
+  for it is kept and never shown as current, not even while the app does not answer. An app with
+  no address shows what its build posted, with when.
+- **An app that does not answer** shows as not answering, with when it last did and what it said
+  then (the last good status, labelled), and what the latest ask came to.
+- **The refresh** (one at a time per project; a page is drawn from what is kept and reads behind
+  it) has five steps, in this order: the board, the board's runs (only while a pressed ticket has a section), every status address
+  side by side, the accepted tickets, the git host. The view's read is the first three. The status page's read is all five, and
+  its last two are never read in the request: a first open reads the board and the status addresses and queues the rest.
+  Steps asked for while a read holds the lock are queued and run when it ends. A board that just
+  failed is not read again within 10 seconds of an open. An ask that raises is that app's problem
+  and leaves every other app's kept status as it was.
+- **Dev ahead of live** is one git host read per app, `GitHost.commits_ahead(repo, live, dev)`, for
+  GitLab `GET <git_api_url>/projects/<quoted git_project>/repository/compare?from=<live>&to=<dev>`
+  with the repo's read-only token (`repo_tokens[<repo name>]`) in `PRIVATE-TOKEN`, counting `commits`.
+  It is read only when both commits are the apps' present word and differ, kept 10 minutes for
+  that pair of commits (a new commit is counted at once) and shown with its age. A failed read is
+  not repeated within a minute. A count of 0 for two different commits can mean dev is behind live, and the page says so.
+  GitLab sets `compare_timeout` when the diff part of the compare gave up; the count is then
+  shown as "at least". A compare larger than the body cap is said, not parsed.
+- **Accepted tickets waiting for a release,** per app, grouped by its `board_project`. The rule,
+  confirmed against a real board, is one function (`accepted.waiting_for_release`): a ticket is
+  accepted and waiting when it is in the app's board project, carries the label `lead_review` or
+  has status `done`, and was last changed after the live build's `deployed_at`. With no live
+  status, every such ticket counts. It goes by the board's dates, and the page says so. A ticket
+  whose change time cannot be read is said, not counted either way. Each row is checked on its own
+  word (`status` is `done`, or its labels include `lead_review`), whatever query it came in. The read
+  is two calls, the tickets with `lead_review` (`?labelId=`) and the tickets with `?status=done`,
+  both company-wide, with no `limit` and no project filter, plus the project names when one is not
+  yet known. It runs in the status page's read only. What is kept is only what the page lists
+  (identifier, title, board project, change time) of tickets in a registered `board_project`. When
+  the answer is larger than the 4 MB a read takes, or the board refuses, the page says the accepted
+  tickets could not be read and why; it never says that none are waiting.
+- **The latest harness result for the dev commit** is a parameter of `statuspage.build` (`harness`: app to the words and the link); the status handler fills it from the kept runs by the same function the view
+  uses (`harness.tested`). A commit with no run says what the view says: no result, which is not a pass.
 
-- **Addresses added:** `GET /bubble.js` and `GET /view.js` (no sign-in, `nosniff`, a JavaScript
-  type, `Cache-Control: public, max-age=300` from one constant, an `ETag` from the bytes and a 304
-  for `If-None-Match`), and the framed form of any page: `/?frame=1`, `/signin?frame=1`; a framed error page carries the frame shell too. An
-  unregistered host still gets the empty 404 for all of them. There is no JSON endpoint and no CORS.
-- **What a project puts in its content-security policy:** `script-src` and `frame-src` for the QA
-  address, nothing else (no `connect-src`: the script fetches nothing).
-- **`bubble.js` is answered per host:** `(` the one static body (`qa/static/bubble.js`, the same
-  bytes for every project, no name, address, key or token) `)(` that project's `{dev_origins,
-  release_url}` as JSON `);`. The JSON is `json.dumps` with `<`, `>`, `&`, U+2028 and U+2029
-  escaped. No global is left on the page. `release_url` is `null` until the Release Manager item.
-- **The page draws nothing** unless `location.origin` is in `dev_origins`. The bubble is a fixed
-  44 px circle, 16 px from the top and left, labelled `QA`, a real link to `https://qa.<domain>/`.
-- **Frame or page:** the two hosts are treated as one site when they share their last two labels.
-  This is a stated simplification. Under a multi-label public suffix (`co.uk`, say) it can wrongly
-  frame two different registrable domains; the browser then withholds the session cookie from the
-  frame and sign-in in it fails, so a project in that position must open the view as a page. There
-  is no public-suffix list. Same site: an overlay in an `<iframe>` of `/?frame=1`. Otherwise the
-  link opens the page.
-- **No style element is written.** The bubble's look is a constructable stylesheet on its shadow
-  root, and where that is missing the same rules are set one property at a time from script, so a
-  host policy without `'unsafe-inline'` in `style-src` does not leave it bare.
-- **The panel** is a `role="dialog"` named "QA view" with a visible button labelled "Close the QA
-  view". While it is open, focus that leaves the bubble's host is moved back into the frame. In the
-  frame, `view.js` focuses the sign-in's first field. A second include of the script draws no second
-  bubble, and a script run before `<body>` exists waits for `DOMContentLoaded`.
-- **Three messages,** plain strings, each posted with an explicit `targetOrigin` and believed only
-  by exact `event.origin`: `qa:ready` and `qa:close` from the view (`view.js`) to the page; `qa:close`
-  from the page to the frame. The view posts to the one named origin the browser says is framing it
-  (`location.ancestorOrigins`, else the referrer's origin), and to each named origin only when it
-  says neither. On close the page hides the panel, removes it 100 ms later so the view has the
-  message, and returns focus to the bubble. Escape, the dimmed area, the close button and the bubble
-  close it.
-- **Framing:** every response of a registered host carries `Content-Security-Policy:
-  frame-ancestors <dev_origins>; script-src 'self'` (`frame-ancestors 'none'` with no origins).
-  No page has an inline script.
-- **The window** is the signed-in page with a list at the top: the QA view, then the project's
-  `links`. A slot is a plain link with `target="_top"`; the service never fetches or frames it.
-  The frame marker stays through sign-in, sign-out and their redirects.
-- **`links`** in a registration: optional, a list of `{"label", "url"}` and no other key. The label
-  is 1 to 60 characters. The address is `https`, has no spaces, and its origin is in `dev_origins`.
-  A fault names the file and the key and quotes nothing.
-- **Tested:** the served scripts, the policy, links, the window's markup, and the decision
-  functions of both scripts under `node --test` (run from one Python test; `QA_NODE` or `node` on the path;
-  skipped with a reason when neither is found). **Not tested:** the DOM behaviour (the panel, focus, the dimmed area,
-  real framing and cookies in a browser).
+### Harness runs
+
+- **Every run is kept** in the project's SQLite file with its suites and cases: two posts for one commit are two
+  runs, and none replaces another. The newest 200 runs of each app are kept (`MAX_RUNS_PER_APP` in `store.py`,
+  by arrival), and always the newest run for the commit the app has deployed, so a flood of runs for other commits
+  cannot remove the one the view shows; an older one goes with its suites and cases. A run is at most about
+  850 KB, so the worst case is about 170 MB of runs for an app. Removing an app on the settings page drops its runs.
+- **What is shown as current** is the latest run for the commit an app's present dev status reports: the latest
+  to arrive, whatever `started` the build reported (`started` is shown as reported, and a clock that is wrong
+  cannot hide a later run). The harness page lists runs newest first by arrival too. A run for another commit is kept and listed on the harness page,
+  and is nowhere shown as current. The view's "What was tested" (per app: totals, how long ago, the link, each
+  suite and case by title with a skip's or failure's reason) and the status page's line read the same
+  `harness.tested`. With no run for the commit the old sentence stands; with the commit not known, the view says no
+  result can be matched. Neither is ever drawn as a pass.
+- **`/harness/`** is signed in for any user of the project, in the window's navigation, and keeps the frame
+  marker. It lists runs newest first (when, app, commit short with the full id in a `title`, totals, whether it
+  is the run the view shows, the link) and filters by `commit` (a full id or its start), `suite` and `case`
+  (parts of a title, without regard to the case of ASCII letters only: `É` and `é` are different) as plain GET parameters of a form that needs
+  no script. Filters combine; a suite and a case together are one case in one suite. `?run=<id>` opens a run to
+  its suites and cases. At most 100 runs are listed, with a sentence when more match. Everything a build posted is escaped.
+- **Run it again** is a form on the view and on the harness page. It is drawn only when the registration has a
+  `harness_webhook` and only to a signed-in `presser`; with no webhook secret named `harness`, or one shorter than 16 characters (`SECRET_MIN`), it is drawn
+  disabled with a sentence, and nothing is ever called unsigned. It posts to `/harness/again` behind the same
+  origin and form-token check as every form (it is not in `API_ROUTES`), then the presser check (403 and no call
+  for anyone else). It makes one POST to `harness_webhook` with a 5 second timeout, never following a redirect,
+  and answers in one sentence in the place of the button. The result is not waited for: the project's own job
+  runs the tests and posts them to `/api/harness`. A second press for the same app within 30 seconds calls
+  nothing and says how long ago it was asked; a call that failed gives the claim back.
+- **The destination rule.** On the settings page the harness webhook's address and its secret go together:
+  changing the address to another origin while a harness secret is kept needs the secret typed again in the same
+  form (the field `webhook_secret`), and what is typed is the one kept. Without it nothing is sent and nothing
+  changes.
 
 ### The settings page
 
@@ -359,98 +873,8 @@ that a change to your own password or your own user ends your session and answer
   once, users and their sessions, the last-presser rule, the record, and a search of every response, template
   context, log line and stored row for every stored and submitted secret.
 
-### How the view reads
+### Sign-in and sessions
 
-- **From the kept list, with a read behind it.** The board's last list is kept in
-  the project's SQLite file (`board_list`: the list as JSON, when it was read, and
-  why the latest try failed, if it did). Opening the view draws the page from that
-  list, says its age in words ("Read 5 minutes ago."), and schedules one read of
-  the board off the request (a thread). One read at a time per project: an open
-  while one is running schedules nothing. The list, the label ids and the project
-  names it was read with outlive a restart. With no list kept, the first open reads
-  the board in the request within 12 seconds, and if that fails shows the guide's
-  sentence: the board cannot be reached, and a comment on the ticket itself still
-  works. A read that fails behind a page leaves the list as it was and says, under
-  the age, when it failed and what the board answered.
-- **As few calls as the board allows.** One refresh is: who the key is; the labels' ids
-  (`fdr_qa_1`, `fdr_qa_2`, `lead_review`, `fdr_question`; not asked for when the store has them,
-  and asked again only after an hour when nothing was found with the kept ids or one is
-  missing; `lead_review`, which this read does not need, is asked for by the status page's read at most once an
-  hour); the tickets carrying each of the waiting labels and the planning label, side by
-  side; then in one wave every waiting ticket's and every planning ticket's newest 20 comments, the project names (only
-  when a ticket names one not yet known, or the Planning project's id is not) and the agents (kept by name, with their ids).
-  Three tickets cold: 9 calls; warm: 7 on a board with no `fdr_question` label. With the label and one planning ticket: 11 cold, 9 warm.
-  The reads for accepted tickets are not part of it (see "What is running where").
-- **The key is checked on every refresh, before anything else is read.** A key that
-  reports more than one company, a company other than the registration's `board.company`
-  (the company's id, as in the board's paths), or an instance admin is not used: the
-  view says so in one sentence and the refresh stops after that one call. The refusal
-  replaces any list kept before it.
-- **Tickets are found by label, and the comments on them by a first line.** The one place that looks at a
-  comment's author is the planning stage (see "Notes and presses"). A ticket whose identifier does not
-  start with the registration's `board.ticket_prefix` and a dash is not shown.
-- **The board's framework commit** is the commit of the agents stamped last (`metadata.stamped_at`) among those that carry
-  one (`metadata.framework_commit`). Agents stamped within `waiting.SYNC_WINDOW_S` (60 seconds) of the latest stamp are the
-  sync; an agent with an earlier stamp, or with a commit and no stamp while another is stamped, was not in it: the footer names
-  it as not in the last sync and does not count it. With no stamp on any, all count. Within the sync the commit is the one of
-  the agent stamped last, by name among equals. An agent with no framework commit (not framework-managed, empty `metadata`) is
-  ignored, and is no fault. The footer shows the commit beside `QA_FRAMEWORK_COMMIT`, both shortened, with "the board's agents
-  may be behind this view", when they differ; it refuses nothing, and with no agent carrying one it says nothing about it.
-- **The apps** are asked in the refresh behind the page. With no list of the board kept, the
-  first open asks them in the request, within the same 12 seconds as the board. One GET of each
-  registered `dev_status_url` and `prod_status_url`, with the app token. What an app
-  answered, or why it did not, is kept in the project's SQLite file. The view's header and its
-  flags section read that kept status, the same one the status page reads. An app that is not
-  answering shows its commit as "not known" and says why; it never shows a guessed value.
-- **The view reaches no git host.** Only the status page's refresh does (below).
-- **The link back to the site** is the first of the registration's `dev_origins`.
-
-## Running what exists
-
-```
-qa-service serve                      # bind QA_LISTEN and serve every registered project
-qa-service user <project> <username>  # add a user or change a password
-```
-
-`user` reads the password from standard input (one line, at least 12 characters;
-at a terminal it asks twice without echo) and never from an argument, and never
-prints it. A stale `<project>.json.new` left by a killed run is named in an
-error and has to be removed by hand; two runs at once can lose one of the two
-changes, so run it one at a time (it does not take the settings page's lock either). It rewrites `<QA_SECRETS_DIR>/<project>.json` whole and keeps it mode
-600. The running service reads a project's users from that file on every request that
-needs a user, so a change needs no restart. Settings are the `QA_*` variables of
-[`docs/dev_framework/qa-service.md`](../docs/dev_framework/qa-service.md) §"Settings".
-
-Tests: `python3 -m unittest discover -s qa_service/tests` with the pins installed.
-
-### The formats this item fixed
-
-The specification names the keys of a registration but not what is inside some of
-them, and does not list a secrets file's keys. They are:
-
-- `board`: `base_url`, `company`, `ticket_prefix`, `planning_project`.
-- `board.company` is the company's id: it is the one in the board's paths and the one
-  the key must reach.
-- `git_api_url`: the git host's API root, `https` (for GitLab, `https://<host>/api/v4`).
-  Required: any repo can be compared once its dev and live commits are known.
-- `repos`: a list of at least one, each `name`, `git_project`, `board_project` (the name of the
-  board project its tickets are in), and optionally `dev_status_url` and `prod_status_url`.
-  Two repos may not share a name. A thing with no running site leaves its addresses out and
-  its build posts instead. Any other key is refused.
-- Every address a key is sent to is `https` with a host and no user name or password in it:
-  `board.base_url`, `git_api_url`, `dev_status_url`, `prod_status_url`. Plain `http` is refused at load.
-- `links`: optional; see "The bubble".
-- `releases`: a list of objects, not looked into yet; the Release Manager item
-  fixes what is inside.
-- A secrets file has exactly `board_key`, `repo_tokens` (a token for each repo's
-  `name`, no more), `app_token`, `harness_token`, `webhook_secrets` (name to
-  secret) and `users` (username to hash). The hash reads
-  `scrypt$n$r$p$<salt>$<digest>`, both base64. New hashes use n=2^17, r=8, p=1
-  (128 MiB and a fraction of a second a try; four sign-ins at once need about
-  half a gigabyte). The service refuses to start, and the user command refuses to
-  write, when any stored hash has n below 2^14, and refuses any above the ceilings
-  (n 2^20, r 32, p 16). Raising the default later needs no migration: the
-  parameters are in each hash.
 - Sessions last 30 days from sign-in. A failure is forgotten after 15 minutes without another.
 - A session ends when its user leaves the secrets file or the user's hash
   changes: the session row holds a fingerprint of the hash it was issued under,
@@ -467,163 +891,128 @@ them, and does not list a secrets file's keys. They are:
   does not work on `release_host`. A host is its name without a port, in lower
   case: `Host: name:443` is the project `name`, and the origin check accepts
   `https://name` and the Host header's own form.
-- `dev_origins` entries must be `https://host` or `https://host:port`; they go
-  into the `frame-ancestors` policy as written.
 - The five-tries rule charges each try before the password is checked and clears
   it when the password is right, in one transaction, so parallel tries do not get
   more than five. The failure table is capped at 10,000 names; a full table drops
   the oldest names that are not locked. A flood of made-up names can therefore push
   out an unlocked row and reset a real user's partial count; it can never undo a lock.
-  Rate-limiting that flood is the front door's work (below).
+  A flood of requests is not slowed by the service; see "Limits and what is not built".
 
-### What is running where
+### The bubble
 
-- **Environments** are named `dev` and `production` in the status shape. The registration's
-  `prod_status_url` is the address of `production`.
-- **The status shape** is the specification's: `app`, `environment`, `commit` (a full sha),
-  `committed_at` and `deployed_at` (times), `version` (a tag on production, null on dev) and
-  `flags` (a list on dev, null or absent on production). An answer that names another `app` or
-  `environment` than was asked is a fault shown in words, not a status. A time that cannot be
-  read is a fault, so the accepted rule below never meets one.
-- **`POST /api/status`** is called by a project's build, not a browser. It is on `qa_host` only.
-  It takes the same JSON with `Authorization: Bearer <the project's harness_token>` and is exempt
-  from the browser's Origin and form-token check; that exemption is the named set `API_ROUTES`
-  in `wsgi.py`, and each path in it is refused without the token (401, `WWW-Authenticate: Bearer`).
-  The project is the host's, so another project's token is refused. An app that is not registered
-  is refused (404); a body that is not the shape is refused (400); a body over 64 kB is refused
-  (413). Every answer is JSON, `{"error": "..."}` on a refusal, and the token is never in one.
-  The latest status per app and environment is kept. Fields beyond the fixed shape are ignored. A
-  body nested too deeply to read is "not JSON", like any other, in every JSON read the service makes.
-- **An app with a status address is asked and its answer is all that counts.** What was posted
-  for it is kept and never shown as current, not even while the app does not answer. An app with
-  no address shows what its build posted, with when.
-- **An app that does not answer** shows as not answering, with when it last did and what it said
-  then (the last good status, labelled), and what the latest ask came to.
-- **The refresh** (one at a time per project; a page is drawn from what is kept and reads behind
-  it) has five steps, in this order: the board, the board's runs (only while a pressed ticket has a section), every status address
-  side by side, the accepted tickets, the git host. The view's read is the first three. The status page's read is all five, and
-  its last two are never read in the request: a first open reads the board and the status addresses and queues the rest.
-  Steps asked for while a read holds the lock are queued and run when it ends. A board that just
-  failed is not read again within 10 seconds of an open. An ask that raises is that app's problem
-  and leaves every other app's kept status as it was.
-- **Dev ahead of live** is one git host read per app, `GitHost.commits_ahead(repo, live, dev)`, for
-  GitLab `GET <git_api_url>/projects/<quoted git_project>/repository/compare?from=<live>&to=<dev>`
-  with the repo's read-only token (`repo_tokens[<repo name>]`) in `PRIVATE-TOKEN`, counting `commits`.
-  It is read only when both commits are the apps' present word and differ, kept 10 minutes for
-  that pair of commits (a new commit is counted at once) and shown with its age. A failed read is
-  not repeated within a minute. A count of 0 for two different commits can mean dev is behind live, and the page says so.
-  GitLab sets `compare_timeout` when the diff part of the compare gave up; the count is then
-  shown as "at least". A compare larger than the body cap is said, not parsed.
-- **Accepted tickets waiting for a release,** per app, grouped by its `board_project`. The rule,
-  confirmed against a real board, is one function (`accepted.waiting_for_release`): a ticket is
-  accepted and waiting when it is in the app's board project, carries the label `lead_review` or
-  has status `done`, and was last changed after the live build's `deployed_at`. With no live
-  status, every such ticket counts. It goes by the board's dates, and the page says so. A ticket
-  whose change time cannot be read is said, not counted either way. Each row is checked on its own
-  word (`status` is `done`, or its labels include `lead_review`), whatever query it came in. The read
-  is two calls, the tickets with `lead_review` (`?labelId=`) and the tickets with `?status=done`,
-  both company-wide, with no `limit` and no project filter, plus the project names when one is not
-  yet known. It runs in the status page's read only. What is kept is only what the page lists
-  (identifier, title, board project, change time) of tickets in a registered `board_project`. When
-  the answer is larger than the 4 MB a read takes, or the board refuses, the page says the accepted
-  tickets could not be read and why; it never says that none are waiting.
-- **The latest harness result for the dev commit** is a parameter of `statuspage.build` (`harness`: app to the words and the link); the status handler fills it from the kept runs by the same function the view
-  uses (`harness.tested`). A commit with no run says what the view says: no result, which is not a pass.
+A project's dev page includes one line: `<script src="https://qa.<domain>/bubble.js" defer></script>`.
 
-### Harness runs
+- **Addresses added:** `GET /bubble.js` and `GET /view.js` (no sign-in, `nosniff`, a JavaScript
+  type, `Cache-Control: public, max-age=300` from one constant, an `ETag` from the bytes and a 304
+  for `If-None-Match`), and the framed form of any page: `/?frame=1`, `/signin?frame=1`; a framed error page carries the frame shell too. An
+  unregistered host still gets the empty 404 for all of them. There is no JSON endpoint and no CORS.
+- **What a project puts in its content-security policy:** `script-src` and `frame-src` for the QA
+  address, nothing else (no `connect-src`: the script fetches nothing).
+- **`bubble.js` is answered per host:** `(` the one static body (`qa/static/bubble.js`, the same
+  bytes for every project, no name, address, key or token) `)(` that project's `{dev_origins,
+  release_url}` as JSON `);`. The JSON is `json.dumps` with `<`, `>`, `&`, U+2028 and U+2029
+  escaped. No global is left on the page. `release_url` is always `null`: the Release Manager is not built.
+- **The page draws nothing** unless `location.origin` is in `dev_origins`. The bubble is a fixed
+  44 px circle, 16 px from the top and left, labelled `QA`, a real link to `https://qa.<domain>/`.
+- **Frame or page:** the two hosts are treated as one site when they share their last two labels.
+  This is a stated simplification. Under a multi-label public suffix (`co.uk`, say) it can wrongly
+  frame two different registrable domains; the browser then withholds the session cookie from the
+  frame and sign-in in it fails, so a project in that position must open the view as a page. There
+  is no public-suffix list. Same site: an overlay in an `<iframe>` of `/?frame=1`. Otherwise the
+  link opens the page.
+- **No style element is written.** The bubble's look is a constructable stylesheet on its shadow
+  root, and where that is missing the same rules are set one property at a time from script, so a
+  host policy without `'unsafe-inline'` in `style-src` does not leave it bare.
+- **The panel** is a `role="dialog"` named "QA view" with a visible button labelled "Close the QA
+  view". While it is open, focus that leaves the bubble's host is moved back into the frame. In the
+  frame, `view.js` focuses the sign-in's first field. A second include of the script draws no second
+  bubble, and a script run before `<body>` exists waits for `DOMContentLoaded`.
+- **Three messages,** plain strings, each posted with an explicit `targetOrigin` and believed only
+  by exact `event.origin`: `qa:ready` and `qa:close` from the view (`view.js`) to the page; `qa:close`
+  from the page to the frame. The view posts to the one named origin the browser says is framing it
+  (`location.ancestorOrigins`, else the referrer's origin), and to each named origin only when it
+  says neither. On close the page hides the panel, removes it 100 ms later so the view has the
+  message, and returns focus to the bubble. Escape, the dimmed area, the close button and the bubble
+  close it.
+- **Framing:** every response of a registered host carries `Content-Security-Policy:
+  frame-ancestors <dev_origins>; script-src 'self'` (`frame-ancestors 'none'` with no origins).
+  No page has an inline script.
+- **The window** is the signed-in page with a list at the top: the QA view, then the project's
+  `links`. A slot is a plain link with `target="_top"`; the service never fetches or frames it.
+  The frame marker stays through sign-in, sign-out and their redirects.
+- **`links`** in a registration: optional, a list of `{"label", "url"}` and no other key. The label
+  is 1 to 60 characters. The address is `https`, has no spaces, and its origin is in `dev_origins`.
+  A fault names the file and the key and quotes nothing.
+- **Tested:** the served scripts, the policy, links, the window's markup, and the decision
+  functions of both scripts under `node --test` (run from one Python test; `QA_NODE` or `node` on the path;
+  skipped with a reason when neither is found). **Not tested:** the DOM behaviour (the panel, focus, the dimmed area,
+  real framing and cookies in a browser).
+## Limits and what is not built
 
-- **`POST /api/harness`** is called by a project's job, not a browser. It is in `API_ROUTES` beside
-  `/api/status` and is handled the same way: on `qa_host` only, the project is the host's, `Authorization:
-  Bearer <the project's harness_token>` is checked in constant time before the body is read (401 with
-  `WWW-Authenticate: Bearer`; another project's token is refused), and every answer is JSON,
-  `{"error": "..."}` on a refusal, with no token in it. A body over 1 MiB is 413; a body that is not JSON, is
-  nested too deeply to read or is the wrong shape is 400 with the reason in `error`; a GET is 405.
-- **The format** is the specification's, with one addition, an optional `app`:
+Every stated limit, in one list.
 
-  ```json
-  {"app": "web", "commit": "<full sha, lower case>", "run_url": "https://...", "started": "2026-12-03T07:00:00Z",
-   "seconds": 212, "suites": [{"title": "Sign in", "cases": [
-     {"title": "A wrong password is refused", "result": "passed"},
-     {"title": "A right password signs in", "result": "failed", "reason": "the page stayed blank"},
-     {"title": "A locked account says so", "result": "skipped", "reason": "no mail server on dev"}]}]}
-  ```
+- **Busy board, false alarm.** A ticket whose queued or running run is older than the newest 200 runs of the whole company
+  (`pressed.RUNS_LIMIT`) reads "Nobody is working on this ticket, and no run is waiting for it" after five minutes
+  (`pressed.NOBODY_AFTER_S`). That is a false alarm on a busy board; "N ahead" is counted within those 200.
+- **Pruning and the harness run for what is deployed.** The newest 200 runs of each app are kept (`MAX_RUNS_PER_APP`), and always
+  the newest run for the commit the app has deployed, as known when a run is posted. With the dev status not known when runs
+  arrive, or a deploy landing after more than 200 later posts, the view says "no result" until the harness runs again. It never
+  shows a wrong result.
+- **"Ran N ago" trusts the build.** The time shown is the `started` the build reported, not when the run arrived.
+- **One process per data directory.** The lock that serialises changes to a project's files is in the process. A second service
+  process on the same directories, and the `user` command, do not take it (see "The settings page" and "Add a user").
+- **The public-name rule is syntactic.** It reads the address as written. A public-looking name that resolves to an internal
+  address is not caught, because the service makes no lookup when it validates.
+- **The bubble and the in-place script are not tested in a real browser.** The served scripts, the policy, the links and the decision
+  functions are tested; the DOM behaviour (the panel, focus, the dimmed area, real framing and cookies) is not. The first real
+  check is on dev.
+- **Framing by name.** Two hosts are one site when they share their last two labels; there is no public-suffix list (see "The bubble").
+- **What the front door does not rate-limit.** The Caddy build in use has no rate-limit module, and the service does not slow a
+  flood down. What limits sign-in tries is the service's own lockout: five wrong passwords for a username lock it for fifteen
+  minutes (`LOCK_AFTER_FAILURES`, `LOCK_SECONDS`), charged before the password is checked, so parallel tries do not get more than five.
+  Beside it, the server handles four requests at once (`THREADS`). What nothing limits:
+  - Sign-in tries by address. The lock is by username, so a person who knows a username can lock it for fifteen minutes, and
+    someone trying many usernames is not stopped. A sign-in costs about 0.3 s and 128 MiB of the server, whoever sends it, and four
+    at once use about half a gigabyte, so a flood can slow the pages for everyone.
+  - A flood of made-up usernames can push an unlocked row out of the failure table (10,000 names) and reset a real user's partial
+    count. It can never undo a lock.
+  - Requests to the sign-in page (it writes nothing), and to the public scripts.
+  - `POST /api/status` and `POST /api/harness` beyond their body caps (64 kB and 1 MiB). Both need the project's token.
+  - Run it again beyond its per-app interval of 30 seconds (`ASK_AGAIN_S`); only a presser can press it.
+- **No CI.** The install is made by hand. Nothing builds or deploys the image on a push.
+- **Not built.** The Release Manager: `release_host` is registered and routed, `releases` is kept and read by nothing, and there is
+  no release row. Secrets are not encrypted at rest (they are in files only the service's user can read). One server only.
+- **Not read yet.** The `look` key is kept and no page reads it.
 
-  `commit` is a full id (40 or 64 hex digits, lower case). `run_url` is an https address with a public host
-  name; it is kept as text, shown as a link that opens in a new tab with `rel="noopener noreferrer"` and never
-  fetched. `started` is a time that exists (UTC when it has no offset; 31 February, 25 o'clock and an offset past +23:59 are
-  refused) and not more than 5 minutes ahead of the service's clock (`START_SLACK_S`); `seconds` is a number from 0 to 30
-  days. There is at least one suite; each suite has a non-empty title and at least one case; each case a
-  non-empty title and a `result` that is exactly `passed`, `failed` or `skipped`. A `skipped` case must carry a
-  non-empty `reason`; any other may. Titles and reasons are one line with no control character. The caps, as
-  constants in `harness.py`: 100 suites, 1000 cases in all, 200 characters in a title, 500 in a reason, 2000 in
-  `run_url`; a refusal says which was exceeded. The caps count characters and the body cap counts bytes, so a run
-  of non-ASCII text can reach the 1 MiB body cap (413) before it reaches the case cap. Fields beyond these are ignored.
-- **`app`** names a registered repo. It may be left out when the project has one app. With several, a missing
-  `app` is a 400 that lists the names and an unknown one is a 404. The specification's format has no such field;
-  this is the one addition to it.
-- **Every run is kept** in the project's SQLite file with its suites and cases: two posts for one commit are two
-  runs, and none replaces another. The newest 200 runs of each app are kept (`MAX_RUNS_PER_APP` in `store.py`,
-  by arrival), and always the newest run for the commit the app has deployed, so a flood of runs for other commits
-  cannot remove the one the view shows; an older one goes with its suites and cases. A run is at most about
-  850 KB, so the worst case is about 170 MB of runs for an app. Removing an app on the settings page drops its runs.
-- **What is shown as current** is the latest run for the commit an app's present dev status reports: the latest
-  to arrive, whatever `started` the build reported (`started` is shown as reported, and a clock that is wrong
-  cannot hide a later run). The harness page lists runs newest first by arrival too. A run for another commit is kept and listed on the harness page,
-  and is nowhere shown as current. The view's "What was tested" (per app: totals, how long ago, the link, each
-  suite and case by title with a skip's or failure's reason) and the status page's line read the same
-  `harness.tested`. With no run for the commit the old sentence stands; with the commit not known, the view says no
-  result can be matched. Neither is ever drawn as a pass.
-- **`/harness/`** is signed in for any user of the project, in the window's navigation, and keeps the frame
-  marker. It lists runs newest first (when, app, commit short with the full id in a `title`, totals, whether it
-  is the run the view shows, the link) and filters by `commit` (a full id or its start), `suite` and `case`
-  (parts of a title, without regard to the case of ASCII letters only: `É` and `é` are different) as plain GET parameters of a form that needs
-  no script. Filters combine; a suite and a case together are one case in one suite. `?run=<id>` opens a run to
-  its suites and cases. At most 100 runs are listed, with a sentence when more match. Everything a build posted is escaped.
-- **Run it again** is a form on the view and on the harness page. It is drawn only when the registration has a
-  `harness_webhook` and only to a signed-in `presser`; with no webhook secret named `harness`, or one shorter than 16 characters (`SECRET_MIN`), it is drawn
-  disabled with a sentence, and nothing is ever called unsigned. It posts to `/harness/again` behind the same
-  origin and form-token check as every form (it is not in `API_ROUTES`), then the presser check (403 and no call
-  for anyone else). It makes one POST to `harness_webhook` with a 5 second timeout, never following a redirect,
-  and answers in one sentence in the place of the button. The result is not waited for: the project's own job
-  runs the tests and posts them to `/api/harness`. A second press for the same app within 30 seconds calls
-  nothing and says how long ago it was asked; a call that failed gives the claim back.
-- **What the webhook is sent,** and what a project does on its side:
+## Developing
 
-  ```
-  POST <harness_webhook>
-  Content-Type: application/json
-  X-QA-Timestamp: <whole seconds since 1970, decimal digits>
-  X-QA-Signature: sha256=<hex>
+### Without Docker
 
-  {"project":"<project>","app":"<app>","commit":"<the deployed commit, or null>","asked_by":"<username>","asked_at":"2026-12-03T07:00:00Z"}
-  ```
+Python 3.9 or newer. Install the pinned packages into a virtual environment:
 
-  The signature is `hex(HMAC-SHA256(secret, timestamp + "." + body))`, where `body` is the exact bytes received
-  and `timestamp` is the `X-QA-Timestamp` value; the secret is the project's webhook secret named `harness`
-  (settings page; every webhook secret is at least 16 characters). To verify, a project recomputes it over what it received, compares in constant time and
-  refuses a timestamp older than a few minutes, so a captured call cannot be replayed later. The secret is in no
-  body, address, log line or sentence. Any 2xx answer is "asked"; anything else is one sentence with the status
-  number and no part of the response.
-- **The destination rule.** On the settings page the harness webhook's address and its secret go together:
-  changing the address to another origin while a harness secret is kept needs the secret typed again in the same
-  form (the field `webhook_secret`), and what is typed is the one kept. Without it nothing is sent and nothing
-  changes.
+```
+python3 -m venv .venv
+.venv/bin/pip install -r qa_service/requirements.txt
+```
 
-### Tests
+Run the tests from the root of the checkout:
+
+```
+.venv/bin/python -m unittest discover -s qa_service/tests
+```
 
 Everything under `qa_service/tests/` is Tier 1: no network, no server and no database server
-(SQLite on a temporary file only). Run with `python3 -m unittest discover -s qa_service/tests`.
+(SQLite on a temporary file only).
+They include the file checks on the install files (`tests/test_examples.py`): the examples load through the real loader and hold
+placeholders only, and the `Dockerfile`, the run script and the Caddy block say what this file says. The script tests need
+Node (`QA_NODE`, or `node` on the path); without it they are skipped with a reason.
 
-### What the front door must rate-limit
+To run the service by hand, set the four `QA_*` variables to a directory tree prepared as in Install step 2 (owned by your own
+user), register a project, and run `bin/qa-service serve`.
 
-The service bounds what a flood can write (the failure table above; the sign-in
-page writes nothing) but does not slow one down. A sign-in costs about 0.3 s and
-128 MiB of the server, whoever sends it. The front door limits requests per
-address for `POST /signin` and the sign-in page. W-E1 writes the setting.
+### Dependencies
 
-## Dependencies
-
-Two, pinned. Everything else is the standard library (Python 3.9 or newer, as the slot supervisor).
+Three, pinned (Jinja2 brings MarkupSafe). Everything else is the standard library (Python 3.9 or newer, as the slot supervisor).
 
 | What | Package | Why this one |
 |---|---|---|
@@ -645,7 +1034,7 @@ Deliberately not dependencies:
 - **No database driver or ORM.** `sqlite3`.
 - **No test runner.** `python3 -m unittest discover -s qa_service/tests`.
 
-## Layout
+### Layout
 
 As in the slot supervisor: what the service decides is kept apart from what it
 touches. A module in the first group makes no request, opens no file and reads
@@ -654,9 +1043,12 @@ no clock; it is given what it needs and answers with a value.
 ```
 qa_service/
   README.md
+  Dockerfile                the image
+  .dockerignore             what the build leaves out
   requirements.txt          the pins above
   bin/qa-service            the command: serve, user
-  systemd/                  unit and settings example (W-E1)
+  bin/qa-healthcheck        the container's health check
+  examples/                 the run command, a registration, a secrets file and a front-door block, placeholders only
   qa/
     --- decides; no side effects ---
     answer.py               Answer (a value, or one sentence why there is none) and Deadline (given its clock)
@@ -673,7 +1065,6 @@ qa_service/
     presses.py              what each press sends and changes; what makes a press refusable
     runs.py                 a run as kept: Run, Suite, Case and the rows the store returns
     harness.py              the run format and its caps: checking a posted run; the words for the latest run for a commit
-    release.py              unsettled, the next version, the approval and its states
     text.py                 addresses and Markdown links in shown text, escaped
     view.py                 the sections of a page, assembled from the above
 
@@ -704,9 +1095,9 @@ qa_service/
     pages.py                the one Jinja2 Environment (autoescape on)
     cli.py                  serve, and user (the password comes from standard input)
     handlers/               one module per address: healthz, signin, view, notes, presses,
-                            harness, release, api, static; section.py is what notes and presses share
+                            harness, api, static; section.py is what notes and presses share
     templates/              Jinja2 pages and the blocks a press redraws
-    static/bubble.js        the bubble and the overlay, served at /bubble.js (W-C1)
+    static/bubble.js        the bubble and the overlay, served at /bubble.js
     static/view.js          inside the view: a press redraws its own block; the frame messages
   tests/
 ```
@@ -723,7 +1114,7 @@ What each interface is for, and the whole of what it may ask:
 A test builds the service with the fakes and a store on a temporary file.
 No test opens a connection.
 
-## What carries over from ThankMu's view
+### History: what carries over from ThankMu's view
 
 Read from ThankMu's `origin/main` at `5e4a882` (`src/thankmu/qa`, 11,522 lines,
 and its tests, 10,144 lines counting their helpers). **Ported** means the module's logic is carried
@@ -761,7 +1152,7 @@ Two modules the view depends on are outside what was read: `thankmu.web.qa_bubbl
 and `thankmu.web.qa_inplace` (the bubble, and the script that redraws a block in
 place). The bubble and the in-place script are written from the specification.
 
-## Not carried over
+#### Not carried over
 
 The known faults of ThankMu's view, none of which the service repeats:
 
