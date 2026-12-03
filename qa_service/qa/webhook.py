@@ -20,6 +20,8 @@ from .answer import Answer
 
 # The name, among a project's webhook secrets, of the one that signs the harness webhook's calls.
 HARNESS_WEBHOOK_SECRET = "harness"
+# The shortest secret that signs a call: a shorter one is never used.
+SECRET_MIN = 16
 SIGNATURE_HEADER, TIMESTAMP_HEADER = "X-QA-Signature", "X-QA-Timestamp"
 
 

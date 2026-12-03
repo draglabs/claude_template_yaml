@@ -19,7 +19,7 @@ from urllib.parse import urlsplit
 
 from . import signin
 from .errors import ConfigError
-from .webhook import HARNESS_WEBHOOK_SECRET
+from .webhook import HARNESS_WEBHOOK_SECRET, SECRET_MIN
 from .registry import (JSON_MAX_DEPTH, REGISTRATION_WHERE, SECRETS_WHERE, https_url, parse_registration,
                        parse_secrets)
 
@@ -120,6 +120,14 @@ def check_secret_text(value: str, what: str) -> str:
     return value
 
 
+def check_webhook_secret(value: str, what: str) -> str:
+    """A webhook secret as typed: a secret (check_secret_text) of at least SECRET_MIN characters, as a shorter one is never used."""
+    value = check_secret_text(value, what)
+    if len(value) < SECRET_MIN:
+        raise Refused("The %s must be at least %d characters, so it is not kept." % (what, SECRET_MIN))
+    return value
+
+
 def _password(form: Mapping[str, str]) -> str:
     password = form.get("password", "")
     if not isinstance(password, str) or len(password) < signin.MIN_PASSWORD_LENGTH:
@@ -198,7 +206,8 @@ def set_secret(base: Base, form: Mapping[str, str]) -> Change:
         raise Refused("The %s is made by the service: use its own button." % kind.label.lower())
     reg, sec = _copy(base)
     subject = _field(form, "subject")
-    value = check_secret_text(form.get("value", "") if isinstance(form.get("value", ""), str) else "", "new " + kind.label.lower())
+    check = check_webhook_secret if kind.key == "webhook_secret" else check_secret_text
+    value = check(form.get("value", "") if isinstance(form.get("value", ""), str) else "", "new " + kind.label.lower())
     tries: Tuple[Try, ...] = ()
     if kind.key == "board_key":
         sec["board_key"], tries = value, (Try("board"),)
@@ -385,7 +394,7 @@ def set_harness_webhook(base: Base, form: Mapping[str, str]) -> Change:
     records = [("harness webhook address", None)] if reg.get("harness_webhook") != old else []
     entered = _field(form, "webhook_secret")
     if entered:
-        sec["webhook_secrets"][HARNESS_WEBHOOK_SECRET] = check_secret_text(entered, "harness webhook secret")
+        sec["webhook_secrets"][HARNESS_WEBHOOK_SECRET] = check_webhook_secret(entered, "harness webhook secret")
         name = mark_name(kind_of("webhook_secret"), HARNESS_WEBHOOK_SECRET)
         records.append((name, name))
     elif address and HARNESS_WEBHOOK_SECRET in sec["webhook_secrets"] and (old is None or origin_of(address) != origin_of(old)):

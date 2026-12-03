@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import calendar
 import re
+from datetime import datetime
 from typing import Any, Optional
 
 
@@ -21,10 +22,14 @@ def parse_time(raw: Any) -> Optional[float]:
         return None
     year, month, day, hour, minute, second, fraction, zone = found.groups()
     try:
-        moment = calendar.timegm((int(year), int(month), int(day), int(hour), int(minute), int(second or 0), 0, 0, 0))
-        if not (1 <= int(month) <= 12 and 1 <= int(day) <= 31 and int(hour) < 24 and int(minute) < 60 and int(second or 0) < 61):
+        # The date must exist (a 60th second is allowed), so 31 February and 25 o'clock are not times.
+        datetime(int(year), int(month), int(day), int(hour), int(minute), min(int(second or 0), 59))
+        if int(second or 0) > 60:
             return None
+        moment = calendar.timegm((int(year), int(month), int(day), int(hour), int(minute), int(second or 0), 0, 0, 0))
     except (ValueError, OverflowError):
+        return None
+    if zone and zone != "Z" and (int(zone[1:].replace(":", "")[:2]) > 23 or int(zone[1:].replace(":", "")[2:]) > 59):
         return None
     offset = 0
     if zone and zone != "Z":

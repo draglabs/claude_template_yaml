@@ -16,7 +16,7 @@ from .registry import https_url
 from .runs import FAILED, PASSED, RESULTS, SKIPPED, Case, Run, RunDetail, Suite
 from .times import parse_time
 from .view import NO_RESULT
-from .webhook import HARNESS_WEBHOOK_SECRET
+from .webhook import HARNESS_WEBHOOK_SECRET, SECRET_MIN
 from .waiting import how_long
 
 # The caps on one post. A refusal names the one that was exceeded.
@@ -27,6 +27,8 @@ MAX_REASON = 500
 MAX_URL = 2000
 MAX_SECONDS = 30 * 86400
 BODY_MAX_BYTES = 1024 * 1024
+# A run may say it started this many seconds ahead of the service's clock, for a build's clock a little fast.
+START_SLACK_S = 300
 
 _COMMIT = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
@@ -100,7 +102,7 @@ def _app(data: Mapping[str, Any], app_names: Sequence[str]) -> Answer[str]:
     return Answer(value=named)
 
 
-def parse_run(text: str, app_names: Sequence[str]) -> Answer[Run]:
+def parse_run(text: str, app_names: Sequence[str], now: float) -> Answer[Run]:
     """The posted run, checked against the fixed format. The problem is a clause that follows "The run was refused:".
 
     `status` is 404 for an app that is not registered; every other fault is a 400. Fields beyond the format are ignored."""
@@ -125,9 +127,12 @@ def parse_run(text: str, app_names: Sequence[str]) -> Answer[Run]:
         return Answer(problem="\"run_url\" must be an https address with a public host name and no user name or password")
     started = parse_time(data.get("started"))
     if started is None:
-        return Answer(problem="\"started\" must be a time, such as 2026-12-03T07:00:00Z")
+        return Answer(problem="\"started\" must be a time that exists, such as 2026-12-03T07:00:00Z")
+    if started > now + START_SLACK_S:
+        return Answer(problem="\"started\" is more than %d minutes ahead of this service's clock" % (START_SLACK_S // 60))
     seconds = data.get("seconds")
-    if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or not math.isfinite(seconds) or seconds < 0 or seconds > MAX_SECONDS:
+    if (isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or (isinstance(seconds, float) and not math.isfinite(seconds))
+            or not 0 <= seconds <= MAX_SECONDS):
         return Answer(problem="\"seconds\" must be a number from 0 to %d" % MAX_SECONDS)
     suites = data.get("suites")
     if not isinstance(suites, list) or not suites:
@@ -149,7 +154,8 @@ def parse_run(text: str, app_names: Sequence[str]) -> Answer[Run]:
 
 # "Run it again" is not sent twice for one app within this many seconds.
 ASK_AGAIN_S = 30
-HARNESS_WEBHOOK_SECRET_WORDS = "A webhook secret named harness must be set on the settings page before this can be asked: nothing is sent unsigned."
+HARNESS_WEBHOOK_SECRET_WORDS = ("A webhook secret named harness of at least %d characters must be set on the settings page before this can be asked: "
+                                "nothing is sent unsigned." % SECRET_MIN)
 
 
 def counts_words(passed: int, failed: int, skipped: int) -> str:
@@ -180,12 +186,12 @@ def tested(commit: Optional[str], found: Optional[RunDetail], now: float) -> Dic
                                                        for case in suite.cases]} for suite in found.suites]}
 
 
-def status_line(summary: Dict[str, Any]) -> Dict[str, str]:
+def status_line(summary: Dict[str, Any], suffix: str = "") -> Dict[str, str]:
     """The status page's words, link and link text for a `tested`: the run's totals, or the sentence the view says."""
     if summary["state"] == "run":
         return {"words": "%s %s" % (summary["totals"], summary["ago"]), "url": summary["url"], "label": "The run"}
     if summary["state"] == "unknown":
-        return {"words": summary["sentence"], "url": "/harness/", "label": "Every harness run"}
+        return {"words": summary["sentence"], "url": "/harness/" + suffix, "label": "Every harness run"}
     return {"words": summary["sentence"], "url": "", "label": ""}
 
 
@@ -194,7 +200,7 @@ def rerun_state(registration: Any, secrets: Any, is_presser: bool) -> Dict[str, 
     secret to sign with, else ready. Never ready without the secret: nothing is called unsigned."""
     if not registration.harness_webhook or not is_presser:
         return {"state": "absent"}
-    if HARNESS_WEBHOOK_SECRET not in secrets.webhook_secrets:
+    if len(secrets.webhook_secrets.get(HARNESS_WEBHOOK_SECRET, "")) < SECRET_MIN:
         return {"state": "disabled", "sentence": HARNESS_WEBHOOK_SECRET_WORDS}
     return {"state": "ready"}
 

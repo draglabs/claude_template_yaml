@@ -155,8 +155,9 @@ create table if not exists failures (
 # made-up names is the front door's rate limit to stop; this only keeps the table from growing for ever.
 MAX_FAILURE_ROWS = 10_000
 
-# Harness runs kept for each app. Past it, the oldest posts (by arrival) go with their suites and cases.
-MAX_RUNS_PER_APP = 500
+# Harness runs kept for each app. Past it, the oldest posts (by arrival) go with their suites and cases, except the
+# newest run of the commit the app has deployed.
+MAX_RUNS_PER_APP = 200
 
 
 class KeptList(NamedTuple):
@@ -240,6 +241,11 @@ class Session(NamedTuple):
     fingerprint: str
 
 
+def _ascii_lower(text: str) -> str:
+    """Lower case for ASCII letters only, as SQLite's lower() does, so a title and a filter fold the same way."""
+    return "".join(char.lower() if char.isascii() else char for char in text)
+
+
 def _hash(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
@@ -314,8 +320,9 @@ class Store:
         conn.execute("delete from harness_suites where run in " + picked, args)
         conn.execute("delete from harness_runs where " + where, args)
 
-    def keep_run(self, run: "Run", now: float) -> int:
-        """Keeps a run whole, as one more run: nothing is overwritten. Then the app's oldest runs past the bound go."""
+    def keep_run(self, run: "Run", now: float, deployed: Optional[str] = None) -> int:
+        """Keeps a run whole, as one more run: nothing is overwritten. Then the app's oldest runs past the bound go, but never
+        the newest run for `deployed`, the commit the app has deployed (None when it is not known): the view shows that one."""
         with closing(self._connect()) as conn:
             conn.execute("begin immediate")
             run_id = conn.execute("insert into harness_runs (app, commit_sha, run_url, started, seconds, arrived, passed, failed, skipped) "
@@ -327,15 +334,16 @@ class Store:
                                         (run_id, position, suite.title)).lastrowid
                 conn.executemany("insert into harness_cases (run, suite, position, title, result, reason) values (?, ?, ?, ?, ?, ?)",
                                  [(run_id, suite_id, at, case.title, case.result, case.reason) for at, case in enumerate(suite.cases)])
-            self._drop_runs(conn, "app = ? and id not in (select id from harness_runs where app = ? order by id desc limit ?)",
-                            (run.app, run.app, self.max_runs_per_app))
+            self._drop_runs(conn, "app = ? and id not in (select id from harness_runs where app = ? order by id desc limit ?) "
+                                  "and id is not (select max(id) from harness_runs where app = ? and commit_sha = ?)",
+                            (run.app, run.app, self.max_runs_per_app, run.app, deployed))
             conn.execute("commit")
         return run_id
 
     _RUN_COLUMNS = "id, app, commit_sha, run_url, started, seconds, arrived, passed, failed, skipped"
 
     def load_runs(self, commit: str = "", suite: str = "", case: str = "", limit: int = 100) -> Tuple[List[RunRow], int]:
-        """Runs newest first (by when they started, ties by arrival), at most `limit`, and how many match in all.
+        """Runs newest first (by arrival), at most `limit`, and how many match in all.
 
         `commit` is a full id or the start of one; `suite` and `case` are parts of a title, matched without regard to
         the case of ASCII letters. Together they all hold; a suite and a case given together are one case in one suite."""
@@ -346,17 +354,17 @@ class Store:
         if suite and case:
             where.append("exists (select 1 from harness_cases c join harness_suites s on s.id = c.suite where c.run = r.id "
                          "and instr(lower(s.title), ?) > 0 and instr(lower(c.title), ?) > 0)")
-            args += [suite.lower(), case.lower()]
+            args += [_ascii_lower(suite), _ascii_lower(case)]
         elif suite:
             where.append("exists (select 1 from harness_suites s where s.run = r.id and instr(lower(s.title), ?) > 0)")
-            args.append(suite.lower())
+            args.append(_ascii_lower(suite))
         elif case:
             where.append("exists (select 1 from harness_cases c where c.run = r.id and instr(lower(c.title), ?) > 0)")
-            args.append(case.lower())
+            args.append(_ascii_lower(case))
         condition = " and ".join(where)
         with closing(self._connect()) as conn:
             total = conn.execute("select count(*) from harness_runs r where " + condition, args).fetchone()[0]
-            rows = conn.execute("select %s from harness_runs r where %s order by started desc, id desc limit ?" % (self._RUN_COLUMNS, condition),
+            rows = conn.execute("select %s from harness_runs r where %s order by id desc limit ?" % (self._RUN_COLUMNS, condition),
                                 args + [limit]).fetchall()
         return [RunRow(*row) for row in rows], total
 
@@ -366,9 +374,9 @@ class Store:
             return self._detail(conn, row) if row else None
 
     def latest_run(self, app: str, commit: str) -> Optional[RunDetail]:
-        """The run for this app and exactly this commit that started last, ties by arrival; None when there is none."""
+        """The run for this app and exactly this commit that arrived last; None when there is none."""
         with closing(self._connect()) as conn:
-            row = conn.execute("select %s from harness_runs where app = ? and commit_sha = ? order by started desc, id desc limit 1"
+            row = conn.execute("select %s from harness_runs where app = ? and commit_sha = ? order by id desc limit 1"
                                % self._RUN_COLUMNS, (app, commit)).fetchone()
             return self._detail(conn, row) if row else None
 

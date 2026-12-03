@@ -49,7 +49,7 @@ def parts_for_view(request: Request, said: Mapping[str, str]) -> Dict[str, Any]:
 
 def status_lines(request: Request) -> Dict[str, Dict[str, str]]:
     """app -> the status page's harness words and link, from the same `tested` the view uses."""
-    return {name: harness.status_line(summary) for name, summary in _tested(request).items()}
+    return {name: harness.status_line(summary, request.frame_suffix) for name, summary in _tested(request).items()}
 
 
 def _not_found(request: Request) -> Response:

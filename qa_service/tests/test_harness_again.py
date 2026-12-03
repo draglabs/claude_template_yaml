@@ -106,7 +106,7 @@ class NoSecretTest(AgainCase):
         self.assertIn("disabled", text)
         self.assertIn("A webhook secret named harness of at least 16 characters must be set on the settings page", text)
         self.assertNotIn('action="/harness/again"', text)
-        self.assertIn("A webhook secret named harness must be set", self.said(self.press()))
+        self.assertIn("A webhook secret named harness of at least 16 characters must be set", self.said(self.press()))
         self.assertEqual(self.hook.asks, [])
 
 

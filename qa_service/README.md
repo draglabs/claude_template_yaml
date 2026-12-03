@@ -456,8 +456,7 @@ them, and does not list a secrets file's keys. They are:
   (identifier, title, board project, change time) of tickets in a registered `board_project`. When
   the answer is larger than the 4 MB a read takes, or the board refuses, the page says the accepted
   tickets could not be read and why; it never says that none are waiting.
-- **The latest harness result for the dev commit** is a parameter of `statuspage.build` (`harness`: (app, commit)
-  to the words and the link); the status handler fills it from the kept runs by the same function the view
+- **The latest harness result for the dev commit** is a parameter of `statuspage.build` (`harness`: app to the words and the link); the status handler fills it from the kept runs by the same function the view
   uses (`harness.tested`). A commit with no run says what the view says: no result, which is not a pass.
 
 ### Harness runs
@@ -480,20 +479,25 @@ them, and does not list a secrets file's keys. They are:
 
   `commit` is a full id (40 or 64 hex digits, lower case). `run_url` is an https address with a public host
   name; it is kept as text, shown as a link that opens in a new tab with `rel="noopener noreferrer"` and never
-  fetched. `started` is a time that parses (UTC when it has no offset); `seconds` is a number from 0 to 30
+  fetched. `started` is a time that exists (UTC when it has no offset; 31 February, 25 o'clock and an offset past +23:59 are
+  refused) and not more than 5 minutes ahead of the service's clock (`START_SLACK_S`); `seconds` is a number from 0 to 30
   days. There is at least one suite; each suite has a non-empty title and at least one case; each case a
   non-empty title and a `result` that is exactly `passed`, `failed` or `skipped`. A `skipped` case must carry a
   non-empty `reason`; any other may. Titles and reasons are one line with no control character. The caps, as
   constants in `harness.py`: 100 suites, 1000 cases in all, 200 characters in a title, 500 in a reason, 2000 in
-  `run_url`; a refusal says which was exceeded. Fields beyond these are ignored.
+  `run_url`; a refusal says which was exceeded. The caps count characters and the body cap counts bytes, so a run
+  of non-ASCII text can reach the 1 MiB body cap (413) before it reaches the case cap. Fields beyond these are ignored.
 - **`app`** names a registered repo. It may be left out when the project has one app. With several, a missing
   `app` is a 400 that lists the names and an unknown one is a 404. The specification's format has no such field;
   this is the one addition to it.
 - **Every run is kept** in the project's SQLite file with its suites and cases: two posts for one commit are two
-  runs, and none replaces another. The newest 500 runs of each app are kept (`MAX_RUNS_PER_APP` in `store.py`,
-  by arrival); an older one goes with its suites and cases. Removing an app on the settings page drops its runs.
+  runs, and none replaces another. The newest 200 runs of each app are kept (`MAX_RUNS_PER_APP` in `store.py`,
+  by arrival), and always the newest run for the commit the app has deployed, so a flood of runs for other commits
+  cannot remove the one the view shows; an older one goes with its suites and cases. A run is at most about
+  850 KB, so the worst case is about 170 MB of runs for an app. Removing an app on the settings page drops its runs.
 - **What is shown as current** is the latest run for the commit an app's present dev status reports: the latest
-  by `started`, a tie going to the later arrival. A run for another commit is kept and listed on the harness page,
+  to arrive, whatever `started` the build reported (`started` is shown as reported, and a clock that is wrong
+  cannot hide a later run). The harness page lists runs newest first by arrival too. A run for another commit is kept and listed on the harness page,
   and is nowhere shown as current. The view's "What was tested" (per app: totals, how long ago, the link, each
   suite and case by title with a skip's or failure's reason) and the status page's line read the same
   `harness.tested`. With no run for the commit the old sentence stands; with the commit not known, the view says no
@@ -501,11 +505,11 @@ them, and does not list a secrets file's keys. They are:
 - **`/harness/`** is signed in for any user of the project, in the window's navigation, and keeps the frame
   marker. It lists runs newest first (when, app, commit short with the full id in a `title`, totals, whether it
   is the run the view shows, the link) and filters by `commit` (a full id or its start), `suite` and `case`
-  (parts of a title, without regard to the case of ASCII letters) as plain GET parameters of a form that needs
+  (parts of a title, without regard to the case of ASCII letters only: `É` and `é` are different) as plain GET parameters of a form that needs
   no script. Filters combine; a suite and a case together are one case in one suite. `?run=<id>` opens a run to
   its suites and cases. At most 100 runs are listed, with a sentence when more match. Everything a build posted is escaped.
 - **Run it again** is a form on the view and on the harness page. It is drawn only when the registration has a
-  `harness_webhook` and only to a signed-in `presser`; with no webhook secret named `harness` it is drawn
+  `harness_webhook` and only to a signed-in `presser`; with no webhook secret named `harness`, or one shorter than 16 characters (`SECRET_MIN`), it is drawn
   disabled with a sentence, and nothing is ever called unsigned. It posts to `/harness/again` behind the same
   origin and form-token check as every form (it is not in `API_ROUTES`), then the presser check (403 and no call
   for anyone else). It makes one POST to `harness_webhook` with a 5 second timeout, never following a redirect,
@@ -525,7 +529,7 @@ them, and does not list a secrets file's keys. They are:
 
   The signature is `hex(HMAC-SHA256(secret, timestamp + "." + body))`, where `body` is the exact bytes received
   and `timestamp` is the `X-QA-Timestamp` value; the secret is the project's webhook secret named `harness`
-  (settings page). To verify, a project recomputes it over what it received, compares in constant time and
+  (settings page; every webhook secret is at least 16 characters). To verify, a project recomputes it over what it received, compares in constant time and
   refuses a timestamp older than a few minutes, so a captured call cannot be replayed later. The secret is in no
   body, address, log line or sentence. Any 2xx answer is "asked"; anything else is one sentence with the status
   number and no part of the response.

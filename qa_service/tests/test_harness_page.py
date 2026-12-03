@@ -117,7 +117,7 @@ class FilterTest(HarnessPageCase):
         self.post_run(commit=SHA, suites=[suite("Café ÉCOLE", "Un élève entre")])
         self.assertEqual(self.commits_listed(self.listing("?suite=%C3%89COLE")), [SHA])
         self.assertEqual(self.commits_listed(self.listing("?case=%C3%89L%C3%88VE")), [])       # only ASCII letters ignore case
-        self.assertEqual(self.commits_listed(self.listing("?suite=CAF%C3%89")), [SHA])
+        self.assertEqual(self.commits_listed(self.listing("?suite=CAF%C3%A9")), [SHA])
 
     def test_filters_combine(self):
         self.assertEqual(self.commits_listed(self.listing("?suite=sign+in&case=locked")), [SHA3])
