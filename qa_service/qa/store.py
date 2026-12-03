@@ -88,6 +88,9 @@ class Store:
         """Applies the rule to the stored state in one transaction, so threads cannot lose a failure."""
         with closing(self._connect()) as conn:
             conn.execute("begin immediate")
+            # Forget names whose failures are old, so a flood of made-up names cannot grow the table for ever.
+            conn.execute("delete from failures where (locked_until is null or locked_until <= ?) and last_failure <= ?",
+                         (now, now - signin.FAILURE_WINDOW_SECONDS))
             row = conn.execute("select count, last_failure, locked_until from failures where username = ?",
                                (username,)).fetchone()
             state = rule(LockState(*row) if row else LockState(0, None, None), now)

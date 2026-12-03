@@ -30,6 +30,7 @@ class AppCase(helpers.Workspace):
         return re.search(r'name="csrf_token" value="([^"]+)"', response.text).group(1)
 
     def sign_in(self, host=ALPHA, username="alice", password=PW_A):
+        self.client.jars.pop(host, None)   # a fresh browser each time
         page = self.client.get("/signin", host)
         return self.client.post("/signin", host, {"username": username, "password": password,
                                                   "csrf_token": self.token_from(page)})

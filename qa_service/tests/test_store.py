@@ -57,6 +57,14 @@ class StoreTest(helpers.Workspace):
         self.store.clear_failures("alice")
         self.assertEqual(self.store.lock_state("alice"), LockState(0, None, None))
 
+    def test_old_failures_are_dropped_when_a_new_one_is_recorded(self):
+        self.store.record_failure("old-name", 1000.0, signin.after_failure)
+        self.store.record_failure("new-name", 1000.0 + signin.FAILURE_WINDOW_SECONDS + 1, signin.after_failure)
+        conn = sqlite3.connect(self.path)
+        names = [row[0] for row in conn.execute("select username from failures")]
+        conn.close()
+        self.assertEqual(names, ["new-name"])
+
     def test_another_store_is_another_file(self):
         other = Store(os.path.join(self.data, "beta.sqlite3"))
         token, _ = self.store.create_session("h", "alice", 1000.0, 600)
