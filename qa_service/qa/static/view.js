@@ -97,6 +97,7 @@
         if (!fresh) return failed();
         var imported = doc.importNode(fresh, true);
         old.replaceWith(imported);
+        if (deps.watch && imported.hasAttribute && imported.hasAttribute("data-qa-pending")) deps.watch();
         // Focus goes to what the press said, so a keyboard or screen-reader user is not dropped at the top of the page.
         var target = imported.querySelector(".qa-result") || imported;
         target.setAttribute("tabindex", "-1");
@@ -105,14 +106,69 @@
     }).catch(failed).then(done, done);
   }
 
+  // Where a pressed ticket is arrives late: the page is drawn at once, saying that it is being read, and a section marked
+  // data-qa-pending is fetched again a few seconds later. It is replaced by what the page then says, unless he has the
+  // focus in it. A small, fixed number of tries, then it is left for the next page load.
+  var PENDING_DELAYS_MS = [4000, 12000, 30000];
+
+  function pendingSections(doc) {
+    return Array.prototype.slice.call(doc.querySelectorAll("[data-qa-pending]"));
+  }
+
+  // Fetches the page once and swaps in each pending section's new HTML; the number still pending afterwards.
+  function refreshPressed(deps) {
+    var doc = deps.doc;
+    var waiting = pendingSections(doc);
+    if (!waiting.length) return Promise.resolve(0);
+    return deps.fetch(deps.url, { method: "GET", credentials: "same-origin" }).then(function (response) {
+      if (!response.ok) return waiting.length;
+      return response.text().then(function (html) {
+        var page = new deps.DOMParser().parseFromString(html, "text/html");
+        var left = 0;
+        waiting.forEach(function (old) {
+          var fresh = page.getElementById(old.id);
+          if (!fresh) return;
+          if (doc.activeElement && old.contains(doc.activeElement)) { left += 1; return; }
+          var imported = doc.importNode(fresh, true);
+          old.replaceWith(imported);
+          if (imported.hasAttribute("data-qa-pending")) left += 1;
+        });
+        return left;
+      });
+    }).catch(function () { return waiting.length; });
+  }
+
+  // One try after each delay while something is pending; `later` is setTimeout, passed in. `done` is called when the
+  // watch has run its course, so a later press can start another.
+  function watchPressed(deps, delays, later, done) {
+    var step = function (index) {
+      if (index >= delays.length || !pendingSections(deps.doc).length) {
+        if (done) done();
+        return;
+      }
+      later(function () {
+        refreshPressed(deps).then(function (left) { step(left ? index + 1 : delays.length); });
+      }, delays[index]);
+    };
+    step(0);
+  }
+
   function inPlace(win, doc) {
+    var watching = false;
+    var watch = function () {
+      if (watching || !win.fetch) return;
+      watching = true;
+      var deps = { doc: doc, url: win.location.pathname + win.location.search, DOMParser: win.DOMParser, fetch: win.fetch.bind(win) };
+      watchPressed(deps, PENDING_DELAYS_MS, function (task, ms) { win.setTimeout(task, ms); }, function () { watching = false; });
+    };
+    watch();
     doc.addEventListener("submit", function (event) {
       var form = event.target;
       if (!form.matches || !form.matches("form[data-qa-inplace]") || !win.fetch) return;
       event.preventDefault();
       submitInPlace(form, event.submitter || null, {
         FormData: win.FormData, URLSearchParams: win.URLSearchParams, DOMParser: win.DOMParser, doc: doc,
-        fetch: win.fetch.bind(win)
+        fetch: win.fetch.bind(win), watch: watch
       });
     });
   }
@@ -142,6 +198,7 @@
     else window.addEventListener("load", function () { start(window, document); });
   }
   if (typeof module === "object" && module.exports) {
-    module.exports = { parseOrigins: parseOrigins, isClose: isClose, post: post, targetOrigins: targetOrigins, sectionId: sectionId, submitInPlace: submitInPlace };
+    module.exports = { parseOrigins: parseOrigins, isClose: isClose, post: post, targetOrigins: targetOrigins, sectionId: sectionId, submitInPlace: submitInPlace,
+                       refreshPressed: refreshPressed, watchPressed: watchPressed };
   }
 })(this);

@@ -208,3 +208,121 @@ test("a refusal with 403 also offers a sign-in link that opens in a new tab", as
   assert.equal(link.attrs.target, "_blank");
   assert.match(link.attrs.rel, /noopener/);
 });
+
+// --- where a pressed ticket is: shown late, fetched again a few times at most, never over what he is typing in ---
+
+function pendingNode(id, options = {}) {
+  const made = { id, replaced: null, pending: options.pending !== false, focusInside: options.focusInside || false };
+  made.replaceWith = (other) => { made.replaced = other; };
+  made.contains = (one) => Boolean(one) && one === made.focusInside;
+  made.hasAttribute = (name) => name === "data-qa-pending" && made.pending;
+  return made;
+}
+
+function pendingSetup(options = {}) {
+  const olds = (options.olds || ["acts-t-ACM-1"]).map((id) => pendingNode(id, { focusInside: options.typing ? "box" : false }));
+  const fresh = {};
+  for (const id of options.fresh || ["acts-t-ACM-1"]) fresh[id] = pendingNode(id, { pending: options.stillPending === true });
+  const calls = [];
+  const live = olds.slice();           // what is on the page: a replaced section's place is taken by its replacement
+  for (const one of olds) one.replaceWith = (other) => { one.replaced = other; live[live.indexOf(one)] = other; };
+  const doc = {
+    activeElement: options.typing ? "box" : null,
+    querySelectorAll: (selector) => (selector === "[data-qa-pending]" ? live.filter((one) => one.pending) : []),
+    importNode: (one) => pendingNode(one.id, { pending: one.pending }),
+  };
+  for (const one of Object.values(fresh)) one.replaceWith = () => {};
+  const deps = {
+    doc, url: "/?frame=1",
+    DOMParser: class { parseFromString() { return { getElementById: (id) => fresh[id] || null }; } },
+    fetch: (url, init) => {
+      calls.push([url, init]);
+      if (options.throws) return Promise.reject(new Error("network"));
+      return Promise.resolve({ ok: options.ok !== false, text: () => Promise.resolve("<html></html>") });
+    },
+  };
+  return { deps, calls, olds, fresh };
+}
+
+test("a section that is still being read is replaced by what the page now says, and nothing is left pending", async () => {
+  const { deps, calls, olds, fresh } = pendingSetup();
+  assert.equal(await api.refreshPressed(deps), 0);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][0], "/?frame=1");
+  assert.equal(calls[0][1].method, "GET");
+  assert.equal(olds[0].replaced.id, "acts-t-ACM-1");
+  assert.equal(olds[0].replaced.pending, false);
+});
+
+test("with nothing pending nothing is fetched", async () => {
+  const { deps, calls } = pendingSetup({ olds: [] });
+  assert.equal(await api.refreshPressed(deps), 0);
+  assert.equal(calls.length, 0);
+});
+
+test("a section that is still pending after the swap is counted, so the next try is made", async () => {
+  const { deps } = pendingSetup({ stillPending: true });
+  assert.equal(await api.refreshPressed(deps), 1);
+});
+
+test("a section he has focus in is not replaced under him, and a section the page no longer has is left as it is", async () => {
+  const typing = pendingSetup({ typing: true });
+  assert.equal(await api.refreshPressed(typing.deps), 1);
+  assert.equal(typing.olds[0].replaced, null);
+  const gone = pendingSetup({ fresh: [] });
+  assert.equal(await api.refreshPressed(gone.deps), 0);
+  assert.equal(gone.olds[0].replaced, null);
+});
+
+test("a refusal or a lost connection leaves the page as it was and keeps it pending", async () => {
+  for (const options of [{ ok: false }, { throws: true }]) {
+    const { deps, olds } = pendingSetup(options);
+    assert.equal(await api.refreshPressed(deps), 1);
+    assert.equal(olds[0].replaced, null);
+  }
+});
+
+test("the watch tries a small bounded number of times, each after its delay, and stops when nothing is pending", async () => {
+  const { deps, calls } = pendingSetup({ stillPending: true });
+  const waited = [];
+  const queue = [];
+  api.watchPressed(deps, [10, 20, 30], (task, ms) => { waited.push(ms); queue.push(task); });
+  for (let round = 0; round < 6 && queue.length; round += 1) {
+    queue.shift()();
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  assert.deepEqual(waited, [10, 20, 30]);
+  assert.equal(calls.length, 3);
+  const settled = pendingSetup();
+  const again = [];
+  api.watchPressed(settled.deps, [10, 20, 30], (task) => again.push(task));
+  again.shift()();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(again.length, 0);
+  assert.equal(settled.calls.length, 1);
+});
+
+test("an in-place answer that is still pending starts the watch, and one that is not does not", async () => {
+  const { form, deps, fresh } = setup();
+  const watched = [];
+  deps.watch = () => watched.push(1);
+  fresh.hasAttribute = (name) => name === "data-qa-pending";
+  await api.submitInPlace(form, null, deps);
+  assert.equal(watched.length, 1);
+  const other = setup();
+  other.deps.watch = () => watched.push(1);
+  other.fresh.hasAttribute = () => false;
+  await api.submitInPlace(other.form, null, other.deps);
+  assert.equal(watched.length, 1);
+});
+
+test("the watch says when it has run its course", async () => {
+  const { deps } = pendingSetup();
+  let done = 0;
+  const queue = [];
+  api.watchPressed(deps, [10, 20], (task) => queue.push(task), () => { done += 1; });
+  queue.shift()();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(done, 1);
+  assert.equal(queue.length, 0);
+});
