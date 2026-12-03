@@ -1,0 +1,105 @@
+"""Host routing, the routes, the origin and token check, the frame policy.
+
+The project is picked from the Host header and from nothing else. SERVER_NAME, the
+forwarding headers, the path, a cookie and the query are never consulted for it.
+"""
+from __future__ import annotations
+
+import hmac
+import logging
+import os
+from typing import Callable, Dict, Optional, Tuple
+
+from . import pages, signin
+from .handlers import healthz, view
+from .handlers import signin as signin_page
+from .registry import Registry, normalise_host
+from .web import BodyTooLarge, Request, Response, SIGNIN_FORM_COOKIE, STATUS
+
+log = logging.getLogger("qa")
+
+ROUTES: Dict[str, Dict[str, Callable[[Request], Response]]] = {
+    "/healthz": {"GET": healthz.get},
+    "/signin": {"GET": signin_page.get, "POST": signin_page.post},
+    "/signout": {"POST": signin_page.signout},
+    "/": {"GET": view.get},
+}
+
+
+class App:
+    def __init__(self, registry: Registry, clock: Callable[[], float], signing_key: Optional[bytes] = None):
+        self.registry = registry
+        self.clock = clock
+        # Signs the sign-in forms. Random for each start: a form open across a restart is asked for again.
+        self.signing_key = signing_key if signing_key is not None else os.urandom(32)
+
+    def __call__(self, environ, start_response):
+        response = self._respond(environ)
+        start_response("%d %s" % (response.status, STATUS[response.status]),
+                       response.headers + [("Content-Length", str(len(response.body)))])
+        return [response.body]
+
+    def _respond(self, environ) -> Response:
+        path = environ.get("PATH_INFO", "")
+        host = environ.get("HTTP_HOST")
+        project = self.registry.by_host(host) if path.startswith("/") else None
+        if project is None:
+            return Response(404)          # no body, no cookie, nothing that says what is registered
+        request = Request(environ, self.registry, project, normalise_host(host), self.clock(), self.signing_key)
+        try:
+            response = self._dispatch(request)
+        except BodyTooLarge:
+            response = self._error(413, "That request is too large.")
+        except Exception as exc:
+            # The type and where it was raised, not the message and not a chained traceback: an
+            # error's text can hold a piece of a secrets file.
+            frame = exc.__traceback__
+            while frame.tb_next:
+                frame = frame.tb_next
+            log.error("request failed: %s at %s:%d", type(exc).__name__,
+                      os.path.basename(frame.tb_frame.f_code.co_filename), frame.tb_lineno)
+            response = self._error(500, "Something went wrong. Nothing was changed by this request.")
+        self._add_policy(response, request)
+        log.info("%s %s %s %d", request.host, request.method, ascii(request.path), response.status)
+        return response
+
+    def _dispatch(self, request: Request) -> Response:
+        methods = ROUTES.get(request.path)
+        if methods is None:
+            return self._error(404, "There is nothing at this address.")
+        handler = methods.get(request.method)
+        if handler is None:
+            return self._error(405, "That method is not allowed here.")
+        if request.method == "POST":
+            refused = self._refuse_post(request)
+            if refused:
+                return refused
+        return handler(request)
+
+    def _refuse_post(self, request: Request):
+        """Every form post: from this origin, with the token of the session it was sent from."""
+        if not request.same_origin():
+            return self._error(403, "That request did not come from this site.")
+        sent = request.form.get("csrf_token", "")
+        if request.path == "/signin":
+            # No session yet: the token is the form's own, bound to this browser by its cookie.
+            expected = signin.form_token_for(request.signing_key, request.host,
+                                             request.cookies.get(SIGNIN_FORM_COOKIE), request.now)
+        else:
+            expected = request.session.csrf if request.session else None
+        if expected is None or not hmac.compare_digest(expected.encode(), sent.encode()):
+            return self._error(403, "That form is out of date. Go back, reload it and try again.")
+        return None
+
+    def _error(self, status: int, detail: str) -> Response:
+        return Response.html(pages.render("error.html", project="QA", heading=STATUS[status], detail=detail), status)
+
+    @staticmethod
+    def _add_policy(response: Response, request: Request) -> None:
+        origins = " ".join(request.project.registration.dev_origins) or "'none'"
+        response.headers += [
+            ("Cache-Control", "no-store"),
+            ("X-Content-Type-Options", "nosniff"),
+            ("Referrer-Policy", "same-origin"),
+            ("Content-Security-Policy", "frame-ancestors " + origins),   # the dev origins may frame; no one else
+        ]

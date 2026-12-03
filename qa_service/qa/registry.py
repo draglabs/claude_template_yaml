@@ -1,0 +1,311 @@
+"""A project's registration and its secrets file; host name -> project.
+
+Refuses to load when the secrets or data directory, or a secrets file, can be read by
+another user. An error names the file and the key and never quotes a value: a secrets
+file holds secrets.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import stat
+from dataclasses import dataclass, field
+from typing import Any, Dict, List, Mapping, Optional
+
+from . import signin
+from .errors import ConfigError
+from .store import Store
+
+_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")
+_HOST = re.compile(r"[a-z0-9]([a-z0-9.-]*[a-z0-9])?")
+# An origin as it goes into a Content-Security-Policy header: nothing in it may change the policy.
+_ORIGIN = re.compile(r"https://[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]{1,5})?")
+
+REGISTRATION_REQUIRED = ("project", "qa_host", "release_host", "dev_origins", "board", "repos", "pressers", "releases")
+REGISTRATION_OPTIONAL = ("harness_webhook", "look")
+BOARD_KEYS = ("base_url", "company", "ticket_prefix", "planning_project")
+REPO_KEYS = ("name", "git_project", "version_url", "flags_url")
+SECRETS_KEYS = ("board_key", "repo_tokens", "app_token", "harness_token", "webhook_secrets", "users")
+
+
+def normalise_host(raw: Optional[str]) -> Optional[str]:
+    """A Host header's name, lower-cased and without its port; None when it cannot be a name."""
+    if not isinstance(raw, str):
+        return None
+    host = raw.strip().lower()
+    name, sep, port = host.rpartition(":")
+    if sep and port.isascii() and port.isdigit():
+        host = name
+    host = host.rstrip(".")
+    return host if _HOST.fullmatch(host) else None
+
+
+@dataclass(frozen=True)
+class Board:
+    base_url: str
+    company: str
+    ticket_prefix: str
+    planning_project: str
+
+
+@dataclass(frozen=True)
+class Repo:
+    name: str
+    git_project: str
+    version_url: str
+    flags_url: str
+
+
+@dataclass(frozen=True)
+class Registration:
+    project: str
+    qa_host: str
+    release_host: str
+    dev_origins: List[str]
+    board: Board
+    repos: List[Repo]
+    pressers: List[str]
+    releases: List[Dict[str, Any]]      # one tab each; their inner shape is fixed by the Release Manager item
+    harness_webhook: Optional[str] = None
+    look: Optional[Dict[str, Any]] = None
+
+
+@dataclass(frozen=True)
+class Secrets:
+    board_key: str
+    repo_tokens: Dict[str, str]
+    app_token: str
+    harness_token: str
+    webhook_secrets: Dict[str, str]
+    users: Dict[str, str]
+
+    def __repr__(self) -> str:
+        return "<Secrets: not shown>"
+
+    __str__ = __repr__
+
+
+@dataclass(frozen=True)
+class Project:
+    registration: Registration
+    secrets: Secrets
+    store: Store = field(repr=False)
+
+
+def _read_json(path: str, what: str) -> Mapping[str, Any]:
+    try:
+        with open(path, encoding="utf-8") as handle:
+            data = json.load(handle)
+    except OSError as exc:
+        raise ConfigError("cannot read %s %s: %s" % (what, path, exc.strerror)) from None
+    except ValueError:
+        # No quote, and `from None`: the original error is dropped so it cannot reach a log.
+        raise ConfigError("%s %s is not valid JSON" % (what, path)) from None
+    if not isinstance(data, dict):
+        raise ConfigError("%s %s must hold a JSON object" % (what, path))
+    return data
+
+
+def _check_keys(data: Mapping[str, Any], required, optional, where: str) -> None:
+    unknown = sorted(set(data) - set(required) - set(optional))
+    if unknown:
+        raise ConfigError("%s has an unknown key: %s" % (where, ", ".join(unknown)))
+    missing = [key for key in required if key not in data]
+    if missing:
+        raise ConfigError("%s is missing: %s" % (where, ", ".join(missing)))
+
+
+def _string(value: Any, where: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ConfigError("%s must be a non-empty string" % where)
+    return value
+
+
+def _string_list(value: Any, where: str) -> List[str]:
+    if not isinstance(value, list):
+        raise ConfigError("%s must be a list" % where)
+    return [_string(item, "%s entry" % where) for item in value]
+
+
+def _origins(value: Any, where: str) -> List[str]:
+    origins = _string_list(value, where)
+    for origin in origins:
+        if not _ORIGIN.fullmatch(origin, re.ASCII) if False else not (origin.isascii() and _ORIGIN.fullmatch(origin)):
+            raise ConfigError("%s entries must look like https://host or https://host:port, got %r" % (where, origin))
+    return origins
+
+
+def _host(value: Any, where: str) -> str:
+    host = normalise_host(value) if isinstance(value, str) else None
+    if host is None or host != value:
+        raise ConfigError("%s must be a lower-case host name without a port" % where)
+    return host
+
+
+def parse_registration(data: Mapping[str, Any], name: str, where: str) -> Registration:
+    _check_keys(data, REGISTRATION_REQUIRED, REGISTRATION_OPTIONAL, where)
+    if data["project"] != name or not _NAME.fullmatch(name):
+        raise ConfigError('%s: "project" must be the lower-case file name %r' % (where, name))
+    board = data["board"]
+    if not isinstance(board, dict):
+        raise ConfigError("%s: board must be an object" % where)
+    _check_keys(board, BOARD_KEYS, (), where + " board")
+    repos = data["repos"]
+    if not isinstance(repos, list) or not repos:
+        raise ConfigError("%s: repos must be a list of at least one repo" % where)
+    parsed_repos = []
+    for repo in repos:
+        if not isinstance(repo, dict):
+            raise ConfigError("%s: each repo must be an object" % where)
+        _check_keys(repo, REPO_KEYS, (), where + " repo")
+        parsed_repos.append(Repo(**{key: _string(repo[key], "%s repo %s" % (where, key)) for key in REPO_KEYS}))
+    if len({repo.name for repo in parsed_repos}) != len(parsed_repos):
+        raise ConfigError("%s: two repos share a name" % where)
+    if not isinstance(data["releases"], list) or not all(isinstance(item, dict) for item in data["releases"]):
+        raise ConfigError("%s: releases must be a list of objects" % where)
+    look = data.get("look")
+    if look is not None and not isinstance(look, dict):
+        raise ConfigError("%s: look must be an object" % where)
+    webhook = data.get("harness_webhook")
+    qa_host, release_host = _host(data["qa_host"], where + " qa_host"), _host(data["release_host"], where + " release_host")
+    if qa_host == release_host:
+        raise ConfigError("%s: qa_host and release_host must differ" % where)
+    return Registration(
+        project=name, qa_host=qa_host, release_host=release_host,
+        dev_origins=_origins(data["dev_origins"], where + " dev_origins"),
+        board=Board(**{key: _string(board[key], "%s board %s" % (where, key)) for key in BOARD_KEYS}),
+        repos=parsed_repos, pressers=_string_list(data["pressers"], where + " pressers"),
+        releases=list(data["releases"]),
+        harness_webhook=_string(webhook, where + " harness_webhook") if webhook is not None else None,
+        look=look,
+    )
+
+
+def _string_map(value: Any, where: str) -> Dict[str, str]:
+    if not isinstance(value, dict):
+        raise ConfigError("%s must be an object" % where)
+    return {_string(k, where + " key"): _string(v, "%s %s" % (where, k)) for k, v in value.items()}
+
+
+def parse_secrets(data: Mapping[str, Any], registration: Registration, where: str, min_n: int) -> Secrets:
+    _check_keys(data, SECRETS_KEYS, (), where)
+    repo_tokens = _string_map(data["repo_tokens"], where + " repo_tokens")
+    if set(repo_tokens) != {repo.name for repo in registration.repos}:
+        raise ConfigError("%s: repo_tokens must have one token for each registered repo" % where)
+    users = _string_map(data["users"], where + " users")
+    for username, stored in users.items():
+        if signin.normalise_username(username) != username:
+            raise ConfigError("%s: user %r is not a lower-case username" % (where, username))
+        try:
+            signin.parse_hash(stored, min_n)
+        except ValueError as exc:
+            # Say which user and what kind of fault; never the hash, and `from None` so nothing chains.
+            raise ConfigError("%s: the password hash of user %r is refused: %s" % (where, username, exc)) from None
+    return Secrets(
+        board_key=_string(data["board_key"], where + " board_key"), repo_tokens=repo_tokens,
+        app_token=_string(data["app_token"], where + " app_token"),
+        harness_token=_string(data["harness_token"], where + " harness_token"),
+        webhook_secrets=_string_map(data["webhook_secrets"], where + " webhook_secrets"), users=users,
+    )
+
+
+def check_private(path: str, what: str, directory: bool) -> None:
+    try:
+        info = os.stat(path)
+    except OSError as exc:
+        raise ConfigError("cannot read %s %s: %s" % (what, path, exc.strerror))
+    if directory != stat.S_ISDIR(info.st_mode):
+        raise ConfigError("%s %s is not a %s" % (what, path, "directory" if directory else "file"))
+    if info.st_mode & (stat.S_IRWXG | stat.S_IRWXO):
+        raise ConfigError("%s %s can be read by another user (chmod %s)" % (what, path, "700" if directory else "600"))
+    if info.st_uid != os.getuid():
+        raise ConfigError("%s %s is not owned by the service's user" % (what, path))
+
+
+class Registry:
+    def __init__(self, projects: Dict[str, Project], secrets_dir: str, min_n: int):
+        self._projects = projects
+        self._secrets_dir = secrets_dir
+        self._min_n = min_n
+        self._by_host: Dict[str, Project] = {}
+        for project in projects.values():
+            for host in (project.registration.qa_host, project.registration.release_host):
+                if host in self._by_host:
+                    raise ConfigError("host name %s is claimed by two projects: %s and %s" % (
+                        host, self._by_host[host].registration.project, project.registration.project))
+                self._by_host[host] = project
+
+    @classmethod
+    def load(cls, projects_dir: str, secrets_dir: str, data_dir: str,
+             min_n: int = signin.MIN_SCRYPT_N) -> "Registry":
+        check_private(secrets_dir, "secrets directory", True)
+        check_private(data_dir, "data directory", True)
+        try:
+            names = sorted(f[:-5] for f in os.listdir(projects_dir) if f.endswith(".json"))
+        except OSError as exc:
+            raise ConfigError("cannot read projects directory %s: %s" % (projects_dir, exc.strerror))
+        if not names:
+            raise ConfigError("no registration files in %s" % projects_dir)
+        projects = {}
+        for name in names:
+            path = os.path.join(projects_dir, name + ".json")
+            registration = parse_registration(_read_json(path, "registration"), name, path)
+            secrets_path = os.path.join(secrets_dir, name + ".json")
+            check_private(secrets_path, "secrets file", False)
+            secrets = parse_secrets(_read_json(secrets_path, "secrets file"), registration, secrets_path, min_n)
+            projects[name] = Project(registration, secrets, Store(os.path.join(data_dir, name + ".sqlite3")))
+        return cls(projects, secrets_dir, min_n)
+
+    def names(self) -> List[str]:
+        return list(self._projects)
+
+    def by_host(self, host: Optional[str]) -> Optional[Project]:
+        name = normalise_host(host)
+        return self._by_host.get(name) if name else None
+
+    def users(self, project: str) -> Dict[str, str]:
+        """The project's users, read from its secrets file each time, so a change by the
+        user command applies without a restart."""
+        path = os.path.join(self._secrets_dir, project + ".json")
+        check_private(self._secrets_dir, "secrets directory", True)
+        check_private(path, "secrets file", False)
+        registration = self._projects[project].registration
+        return parse_secrets(_read_json(path, "secrets file"), registration, path, self._min_n).users
+
+
+def write_user(settings_projects_dir: str, secrets_dir: str, project: str, username: str, stored_hash: str,
+               min_n: int = signin.MIN_SCRYPT_N) -> None:
+    """Adds or changes one user in a project's secrets file. The file is replaced whole, still private.
+
+    Two runs at once can lose one of the two changes; run it one at a time. A user taken out of the file
+    by hand is gone at the next request, and so are that user's sessions.
+    """
+    if not _NAME.fullmatch(project):          # before any path is built from it
+        raise ConfigError("%r is not a project name: use lower-case letters, digits and -" % project)
+    reg_path = os.path.join(settings_projects_dir, project + ".json")
+    if not os.path.exists(reg_path):
+        raise ConfigError("%s is not a registered project: no %s" % (project, reg_path))
+    registration = parse_registration(_read_json(reg_path, "registration"), project, reg_path)
+    check_private(secrets_dir, "secrets directory", True)
+    path = os.path.join(secrets_dir, project + ".json")
+    check_private(path, "secrets file", False)
+    data = dict(_read_json(path, "secrets file"))
+    parse_secrets(data, registration, path, min_n)          # refuse to rewrite a file that is already wrong
+    data["users"] = dict(data["users"], **{username: stored_hash})
+    temp = path + ".new"
+    try:
+        fd = os.open(temp, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    except FileExistsError:
+        raise ConfigError("%s is left from an earlier run; check that no other run is going, then remove it" % temp) from None
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(data, handle, indent=2)
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temp, path)
+    except BaseException:
+        if os.path.exists(temp):
+            os.remove(temp)
+        raise

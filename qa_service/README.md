@@ -7,9 +7,80 @@ Manager. What it does is specified in
 §"On a Paperclip board: by ticket"; why it exists is
 [FWADR-048](../docs/dev_framework/adrs/fwadr-048-central-qa-service.md).
 
-**Nothing is built yet.** This file is the result of W-A1: what carries over
-from ThankMu's view, the layout the build follows, and the two dependencies.
+**Built so far (W-A2):** the frame. The service reads its settings, loads each
+project's registration and secrets, picks the project from the host name, signs a
+user in and keeps one SQLite file per project. The page after sign-in only names
+the project; the view, the board and the rest are later items. The sections below
+from "What carries over" on are the result of W-A1: what carries over from
+ThankMu's view, the layout the build follows, and the two dependencies.
 Installing and running it are written by W-E1.
+
+## Running what exists
+
+```
+qa-service serve                      # bind QA_LISTEN and serve every registered project
+qa-service user <project> <username>  # add a user or change a password
+```
+
+`user` reads the password from standard input (one line, at least 12 characters;
+at a terminal it asks twice without echo) and never from an argument, and never
+prints it. A stale `<project>.json.new` left by a killed run is named in an
+error and has to be removed by hand; two runs at once can lose one of the two
+changes, so run it one at a time. It rewrites `<QA_SECRETS_DIR>/<project>.json` whole and keeps it mode
+600. The running service reads a project's users from that file at each sign-in,
+so a change needs no restart. Settings are the `QA_*` variables of
+[`docs/dev_framework/qa-service.md`](../docs/dev_framework/qa-service.md) §"Settings".
+
+Tests: `python3 -m unittest discover -s qa_service/tests` with the pins installed.
+
+### The formats this item fixed
+
+The specification names the keys of a registration but not what is inside some of
+them, and does not list a secrets file's keys. They are:
+
+- `board`: `base_url`, `company`, `ticket_prefix`, `planning_project`.
+- `repos`: a list of at least one, each `name`, `git_project`, `version_url`,
+  `flags_url`. Two repos may not share a name.
+- `releases`: a list of objects, not looked into yet; the Release Manager item
+  fixes what is inside.
+- A secrets file has exactly `board_key`, `repo_tokens` (a token for each repo's
+  `name`, no more), `app_token`, `harness_token`, `webhook_secrets` (name to
+  secret) and `users` (username to hash). The hash reads
+  `scrypt$n$r$p$<salt>$<digest>`, both base64. New hashes use n=2^17, r=8, p=1
+  (128 MiB and a fraction of a second a try; four sign-ins at once need about
+  half a gigabyte). The service refuses to start, and the user command refuses to
+  write, when any stored hash has n below 2^14, and refuses any above the ceilings
+  (n 2^20, r 32, p 16). Raising the default later needs no migration: the
+  parameters are in each hash.
+- Sessions last 12 hours. A failure is forgotten after 15 minutes without another.
+- A session ends when its user leaves the secrets file or the user's hash
+  changes: the session row holds a fingerprint of the hash it was issued under,
+  and each request compares it with the file. So removing a user, or running the
+  `user` command for them, ends their sessions at the next request. The file is
+  read on every request that needs a user, and its directory and mode are checked
+  each time, not only at start.
+- Nothing is written for a visit to the sign-in page. The form's token is a MAC
+  (keyed with a random key made at each start) of a cookie, `__Host-qa_signin`,
+  that holds an expiry and a nonce; it is good for 30 minutes and for one host. A
+  restart asks for the form again.
+- The session cookie is `__Host-qa_session`, so a browser keeps it to the host it
+  came from. A session row is also kept for its host, so the cookie of `qa_host`
+  does not work on `release_host`. A host is its name without a port, in lower
+  case: `Host: name:443` is the project `name`, and the origin check accepts
+  `https://name` and the Host header's own form.
+- `dev_origins` entries must be `https://host` or `https://host:port`; they go
+  into the `frame-ancestors` policy as written.
+- The five-tries rule charges each try before the password is checked and clears
+  it when the password is right, in one transaction, so parallel tries do not get
+  more than five. The failure table is capped at 10,000 names; a full table drops
+  the oldest names that are not locked.
+
+### What the front door must rate-limit
+
+The service bounds what a flood can write (the failure table above; the sign-in
+page writes nothing) but does not slow one down. A sign-in costs about 0.3 s and
+128 MiB of the server, whoever sends it. The front door limits requests per
+address for `POST /signin` and the sign-in page. W-E1 writes the setting.
 
 ## Dependencies
 
@@ -45,7 +116,7 @@ no clock; it is given what it needs and answers with a value.
 qa_service/
   README.md
   requirements.txt          the pins above
-  bin/qa-service            the command: serve
+  bin/qa-service            the command: serve, user
   systemd/                  unit and settings example (W-E1)
   qa/
     --- decides; no side effects ---
@@ -68,6 +139,7 @@ qa_service/
     transport.py            the one place a connection is opened (urllib); the four real sides use it
 
     --- the service's own ---
+    errors.py               ConfigError: the one refusal that stops the service from starting
     config.py               the settings; a missing one stops the service by name
     registry.py             a project's registration and its secrets file; host name -> project;
                             refuses a secrets or data directory another user can read
@@ -75,7 +147,10 @@ qa_service/
                             the only place the reads go out side by side
     store.py                SQLite, one file per project: every read and write, and the rules
     signin.py               users, the password hash, the lockout, sessions
-    wsgi.py                 host routing, the routes, the origin check, the frame policy
+    wsgi.py                 host routing, the routes, the origin and token check, the frame policy
+    web.py                  Request and Response, the session cookie, form parsing
+    pages.py                the one Jinja2 Environment (autoescape on)
+    cli.py                  serve, and user (the password comes from standard input)
     handlers/               one module per address: healthz, signin, view, notes, presses,
                             harness, release, api, static
     templates/              Jinja2 pages and the blocks a press redraws
