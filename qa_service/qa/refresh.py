@@ -191,9 +191,10 @@ def _labels(board: Board) -> Answer:
 
 
 def _merged(kept: Dict[str, str], found: Dict[str, str]) -> Dict[str, str]:
-    """The kept ids with the answer's put over them: a label the answer carries is updated or added, one it does not carry
-    keeps its kept id (a press refused for a bad id forgets ids by its own path)."""
-    return {**kept, **found}
+    """A complete answer (it carries every waiting label) replaces the kept ids, so a label deleted on the board is forgotten.
+    An incomplete one is merged over them: a label it carries is updated or added, one it lacks keeps its kept id (a press
+    refused for a bad id forgets ids by its own path)."""
+    return dict(found) if all(n in found for n in waiting.LABELS) else {**kept, **found}
 
 
 def _rows(board: Board, labels: Dict[str, str]) -> Answer:

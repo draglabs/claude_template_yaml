@@ -321,6 +321,23 @@ class WantedLabelRecheckTest(PlanningBoardCase):
         self.assertEqual(self.board.calls, [])
 
 
+    def test_a_complete_answer_replaces_the_map_so_a_deleted_label_is_forgotten_and_an_incomplete_one_still_merges(self):
+        self.board.rows_by_label = {}                       # nothing waiting
+        self.refresher.read_first(self.project)
+        self.assertEqual(self.kept().labels["lead_review"], "label-3")
+        del self.board.label_ids["lead_review"]             # deleted on the board and not made again
+        self.clock.forward(refresh.LABELS_RECHECK_S)
+        self.behind(refresh.STATUS_PAGE_STEPS)
+        self.assertNotIn("lead_review", self.kept().labels)
+        self.assertEqual(self.project.store.load_accepted().problem, "")
+        good = dict(self.board.label_ids)
+        for incomplete in ({}, {"fdr_question": "label-4"}):          # empty, or only the new label: merged, kept ids stay
+            self.board.label_ids = incomplete
+            self.clock.forward(refresh.LABELS_RECHECK_S)
+            self.behind()
+            self.assertEqual({n: self.kept().labels[n] for n in ("fdr_qa_1", "fdr_qa_2")}, {"fdr_qa_1": "label-1", "fdr_qa_2": "label-2"})
+        self.assertEqual(good, {"fdr_qa_1": "label-1", "fdr_qa_2": "label-2", "fdr_question": "label-4"})
+
     def test_a_failed_ask_with_no_usable_kept_map_still_fails_the_read_and_the_status_page_asks_once(self):
         del self.board.label_ids["fdr_qa_2"]
         del self.board.label_ids["lead_review"]
