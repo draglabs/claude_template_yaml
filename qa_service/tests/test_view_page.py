@@ -227,7 +227,15 @@ class FooterTest(PageCase):
         self.board.agent_rows = [{"name": "a", "metadata": {"framework_commit": "2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "stamped_at": "2026-12-01T10:00Z"}},
                                  {"name": "b", "metadata": {"framework_commit": "3333333cccccccccccccccccccccccccccccccc", "stamped_at": "2026-12-02T10:00Z"}}]
         text = html.unescape(self.page())
-        self.assertIn("The board's framework commit is 2222222 and this view's is 1111111: the board's agents may be behind this view.", text)
+        self.assertIn("The board's framework commit is 3333333 and this view's is 1111111: the board's agents may be behind this view.", text)
+        self.assertIn("Not in the last sync, and not counted: a.", text)
+
+    def test_an_earlier_agent_is_named_even_when_the_commits_agree(self):
+        self.board.agent_rows = [{"name": "a", "metadata": {"framework_commit": self.framework_commit, "stamped_at": "2026-12-02T10:00Z"}},
+                                 {"name": "retired", "metadata": {"framework_commit": "9999999", "stamped_at": "2026-10-02T10:00Z"}}]
+        text = html.unescape(self.page())
+        self.assertNotIn("may be behind", text)
+        self.assertIn("Not in the last sync, and not counted: retired.", text)
 
     def test_nothing_is_said_when_they_agree(self):
         self.board.agent_rows = [{"name": "a", "metadata": {"framework_commit": self.framework_commit}}]
@@ -252,6 +260,8 @@ class FooterWordsTest(helpers.unittest.TestCase):
         self.assertIn("is abcdef1", words("abcdef1234", "", None))
         self.assertEqual(words("", "", "abc"), "")                  # no agent carries one: nothing is said
         self.assertIn("could not be read: boom", words("", "boom", "abc"))
+        self.assertEqual(words("", "", "abc", ("x",)), "")
+        self.assertIn("Not in the last sync, and not counted: x, y.", words("abcdef1234", "", "abcdef1234", ("x", "y")))
 
 
 class SecretsTest(PageCase):

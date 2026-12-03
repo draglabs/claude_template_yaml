@@ -268,7 +268,7 @@ class TicketsTest(RefreshCase):
                                  {"name": "old", "metadata": {"framework_commit": "old111", "stamped_at": "2026-11-01T10:00:00Z"}},
                                  {"name": "new", "metadata": {"framework_commit": "new222", "stamped_at": "2026-12-01T10:00:00Z"}}]
         self.refresher.read_first(self.project)
-        self.assertEqual((self.kept().framework_commit, self.kept().framework_problem), ("old111", ""))
+        self.assertEqual((self.kept().framework_commit, self.kept().framework_late, self.kept().framework_problem), ("new222", ("old",), ""))
 
     def test_the_framework_commit_is_kept_with_the_list(self):
         self.refresher.read_first(self.project)

@@ -137,19 +137,27 @@ class FrameworkCommitTest(unittest.TestCase):
             meta["stamped_at"] = stamped
         return {"name": name, "metadata": meta}
 
-    def test_agreeing_agents_give_their_commit(self):
-        self.assertEqual(waiting.oldest_framework_commit([self.agent("abc"), self.agent("abc")]), "abc")
+    def test_agreeing_agents_give_their_commit_and_none_is_late(self):
+        self.assertEqual(waiting.framework_of([self.agent("abc"), self.agent("abc")]), ("abc", ()))
 
-    def test_when_they_differ_it_is_the_one_stamped_earliest(self):
-        agents = [self.agent("new", "2026-12-02T10:00Z"), self.agent("old", "2026-11-20T10:00Z")]
-        self.assertEqual(waiting.oldest_framework_commit(agents), "old")
+    def test_it_is_the_commit_of_the_agents_stamped_last_and_an_earlier_one_is_named_and_not_counted(self):
+        agents = [self.agent("new", "2026-12-02T10:00Z", "alpha"), self.agent("old", "2026-11-20T10:00Z", "retired")]
+        self.assertEqual(waiting.framework_of(agents), ("new", ("retired",)))
 
-    def test_an_unstamped_agent_counts_as_the_oldest(self):
-        agents = [self.agent("new", "2026-12-02T10:00Z"), self.agent("unknown")]
-        self.assertEqual(waiting.oldest_framework_commit(agents), "unknown")
+    def test_agents_stamped_within_the_window_are_one_sync(self):
+        window = waiting.SYNC_WINDOW_S
+        agents = [self.agent("c1", "2026-12-02T10:00:00Z", "a"), self.agent("c1", "2026-12-02T10:00:%02dZ" % (window - 1), "b"),
+                  self.agent("c0", "2026-12-02T09:59:00Z", "c")]
+        self.assertEqual(waiting.framework_of(agents), ("c1", ()))
+        agents = [self.agent("c1", "2026-12-02T10:00:00Z", "a"), self.agent("c0", "2026-12-02T09:57:00Z", "c")]
+        self.assertEqual(waiting.framework_of(agents), ("c1", ("c",)))
+
+    def test_an_agent_with_no_stamp_is_late_when_another_has_one_and_all_count_when_none_has(self):
+        self.assertEqual(waiting.framework_of([self.agent("new", "2026-12-02T10:00Z", "a"), self.agent("x", None, "u")]), ("new", ("u",)))
+        self.assertEqual(waiting.framework_of([self.agent("one", None, "a"), self.agent("one", None, "b")]), ("one", ()))
 
     def test_none_carrying_a_commit_is_empty(self):
-        self.assertEqual(waiting.oldest_framework_commit([{"name": "a"}, {"metadata": None}, "x"]), "")
+        self.assertEqual(waiting.framework_of([{"name": "a"}, {"metadata": None}, "x", {"name": "b", "metadata": {}}]), ("", ()))
 
 
 if __name__ == "__main__":
