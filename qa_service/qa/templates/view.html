@@ -30,6 +30,21 @@ body { max-width: none; margin: 0; padding: 0; }
 .qa-signed-in { display: flex; flex-wrap: wrap; align-items: baseline; gap: .5rem; margin: .75rem 0; font-size: .9rem; }
 .qa-signed-in form { display: inline; margin: 0; }
 .qa-linkish { margin: 0; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; font: 600 .85rem/1.5 system-ui, sans-serif; text-decoration: underline; width: auto; }
+.qa-acts { margin-top: .75rem; }
+.qa-result { border-left: 3px solid #0a6b3d; margin: .5rem 0; padding: .4rem .75rem; font-size: .95rem; }
+.qa-pressed { margin: .5rem 0; font-size: .95rem; }
+.qa-note { border-top: 1px solid rgba(128,128,128,.3); padding: .5rem 0; }
+.qa-who { font-size: .8rem; opacity: .7; }
+.qa-body { margin: .2rem 0 .4rem; white-space: pre-wrap; }
+.qa-form { margin: .5rem 0; }
+.qa-label { display: block; font-size: .9rem; margin-bottom: .2rem; }
+.qa-form textarea { width: 100%; box-sizing: border-box; font: inherit; padding: .4rem; }
+.qa-buttons { margin: .4rem 0; }
+.qa-btn { font: 600 .95rem/1.4 system-ui, sans-serif; padding: .45rem 1rem; min-height: 2.5rem; cursor: pointer; }
+.qa-btn-go { background: #0a6b3d; color: #fff; border: 1px solid #0a6b3d; border-radius: .3rem; }
+.qa-keep { display: block; font-size: .9rem; margin-top: .4rem; }
+.qa-ticket-new { border-left-color: #6b4ea1; }
+.qa-ticket-planning { border-left-color: #8a6100; }
 .qa-footer { margin-top: 3rem; font-size: .8rem; opacity: .7; }
 @media (max-width: 34rem) { .qa dl { grid-template-columns: minmax(0, 1fr); } .qa dd { margin-bottom: .4rem; } }
 </style>
@@ -53,6 +68,8 @@ body { max-width: none; margin: 0; padding: 0; }
       <button class="qa-linkish" type="submit">Sign out</button>
     </form>
   </div>
+
+  {% with acts = page.top %}{% include "_acts.html" %}{% endwith %}
 
   {% set waiting = page.waiting %}
   <h2>Waiting for you</h2>
@@ -95,6 +112,7 @@ body { max-width: none; margin: 0; padding: 0; }
         </details>
         {% endif %}
       </details>
+      {% with acts = entry.acts %}{% include "_acts.html" %}{% endwith %}
     </article>
     {% endfor %}
   {% endif %}
@@ -118,6 +136,30 @@ body { max-width: none; margin: 0; padding: 0; }
       </ul>
     {% else %}<p class="qa-empty">Nothing is behind a flag at this commit.</p>{% endif %}
   {% endfor %}
+
+  {% set planning = page.planning %}
+  <h2>New ticket, and planning tickets</h2>
+  {% if planning.state == "down" %}
+    <p class="qa-problem">{{ waiting.sentence }}</p>
+  {% else %}
+    <p class="qa-sub">A note here that belongs to no waiting ticket opens one new ticket in the Planning project.</p>
+    <article class="qa-ticket qa-ticket-new">
+      <h3>New Ticket</h3>
+      {% with acts = planning.new %}{% include "_acts.html" %}{% endwith %}
+    </article>
+    {% if planning.problem %}<p class="qa-problem">{{ planning.problem }}</p>{% endif %}
+    {% if not planning.tickets and not planning.problem %}<p class="qa-empty">{{ planning.empty }}</p>{% endif %}
+    {% for entry in planning.tickets %}{% set t = entry.ticket %}
+    <article class="qa-ticket qa-ticket-planning">
+      <h3><a href="{{ entry.url }}" target="_blank" rel="noopener noreferrer">{{ t.identifier }}</a> {{ t.title }}</h3>
+      <p class="qa-sub">{{ t.stage_words }}.{% if entry.waited %} Waiting {{ entry.waited }}.{% endif %}</p>
+      {% if t.comments_problem %}<p class="qa-problem">{{ t.comments_problem }}</p>
+      {% elif t.strategist_last %}<div class="qa-try">{{ t.strategist_last|comment_links(planning.board_base) }}</div>
+      {% else %}<p class="qa-empty">The Strategist has not written on this ticket yet. Open the ticket.</p>{% endif %}
+      {% with acts = entry.acts %}{% include "_acts.html" %}{% endwith %}
+    </article>
+    {% endfor %}
+  {% endif %}
 
   {% if page.footer %}<p class="qa-footer">{{ page.footer }}</p>{% endif %}
 </main>

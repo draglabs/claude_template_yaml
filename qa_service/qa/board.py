@@ -6,7 +6,7 @@ answer. The real side is board_http.py, the fake is fakes/board.py.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from .answer import Answer
 
@@ -27,6 +27,12 @@ def api_base(base_url: str) -> str:
 def issue_url(base_url: str, prefix: str, identifier: str) -> str:
     """Where a person reads a ticket; the board's links carry the ticket prefix."""
     return "%s/%s/issues/%s" % (api_base(base_url), prefix, identifier)
+
+
+# The only statuses the service sets on a ticket it updates. `blocked` is not one: the board refuses it
+# without an unblock descriptor. A new ticket is `todo`: ready, and nobody has picked it up.
+SETTABLE_STATUSES = ("in_progress",)
+NEW_ISSUE_STATUS = "todo"
 
 
 class Board:
@@ -54,4 +60,23 @@ class Board:
 
     def comments(self, issue_id: str, newest: Optional[int] = None) -> Answer[List[Dict[str, Any]]]:
         """A ticket's comments, the newest `newest` of them."""
+        raise NotImplementedError
+
+    def issue(self, issue_id: str) -> Answer[Dict[str, Any]]:
+        """One ticket, read fresh, by its id."""
+        raise NotImplementedError
+
+    def add_comment(self, issue_id: str, body: str) -> Answer[Dict[str, Any]]:
+        """One comment on one ticket."""
+        raise NotImplementedError
+
+    def update_issue(self, issue_id: str, *, comment: str, label_ids: Optional[Sequence[str]] = None,
+                     assignee_agent_id: str = "", status: str = "") -> Answer[Dict[str, Any]]:
+        """One update that carries the comment with the labels, the assignee and the status, so a press that
+        reassigns wakes only the new holder. `label_ids` is the whole set the ticket should carry; None leaves
+        them alone. Four fields and no more."""
+        raise NotImplementedError
+
+    def create_issue(self, *, title: str, description: str, assignee_agent_id: str, project_id: str) -> Answer[Dict[str, Any]]:
+        """One top-level ticket in one project, assigned to one agent."""
         raise NotImplementedError

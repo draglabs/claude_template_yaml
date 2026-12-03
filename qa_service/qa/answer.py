@@ -17,6 +17,9 @@ class Answer(Generic[T]):
     # The host's own status where there was one, so a caller can tell "no such thing" from "a bad minute"
     # without reading the sentence.
     status: int = 0
+    # A write that got no usable answer (a timeout, a connection lost, an answer that was empty or not JSON): the board
+    # may or may not have done it. Not the same as a refusal, which says it did not.
+    unknown: bool = False
 
     @property
     def ok(self) -> bool:

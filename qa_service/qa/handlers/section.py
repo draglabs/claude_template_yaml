@@ -1,0 +1,155 @@
+"""What the note, notify and press handlers share: who may act, which section a post is for, and how it is answered.
+
+An answer is one sentence shown in the section the post was made in: the section's own HTML where script runs, a
+redirect back to that section where it does not. A refusal of the person (not a presser) is the one 403.
+"""
+from __future__ import annotations
+
+import threading
+from dataclasses import replace
+from typing import Dict, List, Optional, Tuple
+
+from .. import comments, pages, presses, view
+from ..answer import Deadline
+from ..board import Board, issue_url
+from ..waiting import Snapshot, Ticket, snapshot_of
+from ..web import Request, Response
+
+# A request that cannot get a ticket's lock in this long says so, rather than holding a server thread for the press budget.
+LOCK_WAIT_S = 5
+BUSY = "Another press of this ticket is in progress. Nothing was sent. Try again in a moment."
+IN_PLACE_HEADER = "HTTP_X_QA_BLOCK"
+NOT_A_PRESSER = "Only a person this project names as a presser can write notes or press. Nothing was done."
+LEFT_THE_LIST = "That ticket is not in the list this page was drawn from. Nothing was done. Reload to see where it got to."
+
+
+def gate(request: Request) -> Optional[Response]:
+    """Only a signed-in username in the registration's `pressers`. Anyone else is refused whatever they send."""
+    if request.user is None or request.user not in request.project.registration.pressers:
+        return Response.html(pages.render_for(request, "error.html", project="QA", heading="Forbidden", detail=NOT_A_PRESSER), 403)
+    return None
+
+
+def snapshot(request: Request) -> Optional[Snapshot]:
+    kept = request.store.load_list()
+    found = snapshot_of(kept.body if kept else None)
+    return None if found is None or found.refusal else found
+
+
+def locate(found: Optional[Snapshot], ticket_id: str, round_: str):
+    """(kind, ticket) of the section a post names: a waiting ticket in the round it is in, a planning ticket, or the
+    New Ticket box; None when the list does not hold it."""
+    if found is None:
+        return None
+    if not ticket_id:
+        return ("new", None) if round_ == view.NEW_ROUND else None
+    for ticket in found.tickets:
+        if ticket.id == ticket_id and ticket.round == round_:
+            return "waiting", ticket
+    for one in found.planning:
+        if one.id == ticket_id and round_ == view.PLANNING_ROUND:
+            return "planning", one
+    return None
+
+
+def key_for(kind: str, ticket) -> str:
+    return view.NEW_KEY if kind == "new" else view.key_of(ticket.identifier)
+
+
+def viewer_for(request: Request, said: Optional[Dict[str, str]] = None) -> view.Viewer:
+    registration = request.project.registration
+    mine = request.user in registration.pressers
+    pressed: Dict[Tuple[str, str], Tuple[int, object]] = {}
+    for one in request.store.all_presses():
+        count, live = pressed.get((one.ticket, one.round), (0, None))
+        pressed[(one.ticket, one.round)] = (count + (one.state in ("done", "unconfirmed", "superseded")),
+                                            one if one.state != "superseded" else live)
+    return view.Viewer(
+        user=request.user or "", may_press=mine, drafts=request.store.drafts_of(request.user) if mine and request.user else (),
+        presses=pressed, posted=request.store.posted_all(), said=said or {}, now=request.now)
+
+
+def answer(request: Request, key: str, sentence: str) -> Response:
+    """The sentence, shown in the place of the button. With script: that one section's HTML. Without: back to it.
+    A section the list no longer holds is answered at the top of the page."""
+    sections = view.all_acts(snapshot(request), viewer_for(request), request.project.registration)
+    target = key if key in sections else view.TOP_KEY
+    if request.environ.get(IN_PLACE_HEADER) == "1":
+        return Response.html(pages.render_for(request, "_acts.html", acts=dict(sections[target], said=sentence), csrf=request.session.csrf))
+    request.store.put_result(request.session_token, target, sentence, request.now)
+    return Response.redirect("/%s#acts-%s" % (request.frame_suffix, target))
+
+
+# One press at a time per ticket, from the fresh read to the record: the service is one process.
+_LOCKS: Dict[Tuple[str, str], threading.Lock] = {}
+_LOCKS_GUARD = threading.Lock()
+
+
+def ticket_lock(request: Request, ticket_id: str) -> threading.Lock:
+    with _LOCKS_GUARD:
+        return _LOCKS.setdefault((request.project.registration.project, ticket_id), threading.Lock())
+
+
+def typed_note(request: Request, ticket_id: str, round_: str):
+    """What is typed in the section's note box, kept as a draft before anything else is done, so no press or refusal
+    loses it. Returns a sentence when it cannot be kept (too long), else None."""
+    body = request.form.get("note", "").replace("\r\n", "\n").replace("\r", "\n").strip()
+    if not body:
+        return None
+    if len(body) > comments.MAX_NOTE:
+        return "That note is %d characters and the most is %d. Nothing was sent or saved." % (len(body), comments.MAX_NOTE)
+    if body not in [one.body for one in request.store.drafts_for(request.user, ticket_id, round_) if not one.held]:
+        request.store.save_draft(request.user, ticket_id, round_, body, request.now)      # the same words saved already are not sent twice
+    return None
+
+
+def ticket_url(request: Request, identifier: str) -> str:
+    board = request.project.registration.board
+    return issue_url(board.base_url, board.ticket_prefix, identifier)
+
+
+def commits(request: Request) -> List[Tuple[str, Optional[str]]]:
+    return view.commits_of(request.project.registration, request.store.load_statuses())
+
+
+def board_for_press(request: Request) -> Board:
+    services = request.app.services
+    return services.board_for(request.project, Deadline(presses.PRESS_BUDGET_S, services.monotonic))
+
+
+def with_names(request: Request, board: Board, found: Snapshot, labels: Tuple[str, ...], agents: Tuple[str, ...],
+               project: str = "") -> Snapshot:
+    """The kept list with any label, agent or project this press needs that it does not hold: asked of the board once,
+    and kept with the list. A name still missing after that is the board's to fix (presses.behind)."""
+    wanted_labels = tuple(name for name in labels if name and name not in found.labels)
+    wanted_agents = tuple(name for name in agents if name and name not in found.agents)
+    need_project = bool(project) and not found.planning_project_id
+    if not (wanted_labels or wanted_agents or need_project):
+        return found
+    changes = {}
+    if wanted_labels:
+        asked = board.labels()
+        if asked.ok:
+            changes["labels"] = dict(found.labels, **{n: asked.value[n] for n in wanted_labels if n in asked.value})
+    if wanted_agents:
+        asked = board.agents()
+        if asked.ok:
+            ids = {}
+            for row in asked.value:
+                if isinstance(row.get("name"), str) and isinstance(row.get("id"), str) and row["name"].strip() and row["id"].strip():
+                    ids.setdefault(row["name"].strip(), row["id"].strip())
+            changes["agents"] = dict(found.agents, **ids)
+    if need_project:
+        asked = board.projects()
+        if asked.ok:
+            wanted = next((pid for pid, name in asked.value.items() if name == project), "")
+            if wanted:
+                changes["planning_project_id"] = wanted
+                changes["projects"] = dict(found.projects, **asked.value)
+    if not changes:
+        return found
+    updated = replace(found, **changes)
+    kept = request.store.load_list()
+    if kept is not None and kept.read_at is not None:
+        request.store.save_list(kept.read_at, updated.to_json())
+    return updated

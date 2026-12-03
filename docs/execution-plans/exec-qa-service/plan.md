@@ -35,7 +35,7 @@
 | W-A1 | [What carries over from ThankMu's view, and the layout](w-a1.md) | S | 🔍 | done | w-a1/thankmu-carryover-layout | — |
 | W-A2 | [The service's frame: routing, registration, sign-in, store](w-a2.md) | M | ⚠️ | done | w-a2/service-frame | W-A1 |
 | W-B1 | [The view, read-only](w-b1.md) | M | — | done | w-b1/view-read-only | W-A2 |
-| W-B2 | [Notes and the presses](w-b2.md) | L | ⚠️ | pending | — | W-B1 |
+| W-B2 | [Notes and the presses](w-b2.md) | L | ⚠️ | done | w-b2/notes-presses | W-B1 |
 | W-B3 | [Where a pressed ticket is, and three things from ThankMu's view](w-b3.md) | M | — | pending | — | W-B2 |
 | W-B4 | [What is running where: the status call, the post, the status page](w-b4.md) | M | — | done | w-b4/status | W-A2 |
 | W-B5 | [The settings page](w-b5.md) | M | ⚠️ | pending | — | W-B4 |
@@ -47,6 +47,16 @@
 | W-G1 | [A second project with no code of its own](w-g1.md) | S | — | pending | — | W-B2, W-F1 |
 
 ## Notes
+
+### W-B2 — 2026-12-03
+Claimed by Orchestrator. Reviewer: ship-with-concerns after two retries (with script on, a press did nothing and a saved note was lost; double submits; a lost answer treated as a refusal; then four paths in the press states). QA: pass, 15 of 15, driving the pages against the fake board. Stated limits, in the README, and concerns carried to W-B3:
+1. A slow refresh can take back the record of a press that landed (the list was read before a late write arrived). The board is not written again; the press has no record. Note when the read began and settle "did not land" only when that is 30 s after the press.
+2. With a null `blockedTransitionAt`, a done press is superseded on any agent comment after it. If a board accepted the update but kept the label, a deliberate second press sends a second update. Rests on the one-call update; confirm on each target board before first use.
+3. A 500 after a partial write is filed as a refusal: "Nothing was sent", though the update landed. No second write.
+4. A note typed with a press that is then refused as stale is saved as a draft on a round already pressed: it can be deleted, never sent, and nothing says why.
+5. A label or agent removed from the board after the service read it is not refused by the service; the kept id is sent.
+6. During the 30 s hold the section has no note box; the hold counts from the request's start; the held sentence repeats itself; a stray space in "Look at <ticket> .".
+7. No test drives a real `HttpBoard` through a handler for the gateway statuses.
 
 ### W-B4 — 2026-12-03
 Claimed by Orchestrator. Reviewer: ship-with-concerns, one fix cycle (accepted rows were trusted without a check; one app's raised ask dropped every app's status), main merged in after W-C1. Concerns carried to W-B2:

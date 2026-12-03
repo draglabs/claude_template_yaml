@@ -18,9 +18,11 @@ class Stub(urllib.request.HTTPSHandler):
         super().__init__()
         self.status, self.body, self.location, self.error = status, body, location, error
         self.seen = []
+        self.requests = []
 
     def https_open(self, req):
         self.seen.append(req.full_url)
+        self.requests.append((req.get_method(), req.data, dict(req.header_items())))
         if self.error:
             raise self.error
         headers = Message()
@@ -89,6 +91,40 @@ class UrllibTransportTest(unittest.TestCase):
         with self.assertRaises(TransportError) as caught:
             transport_with(stub).get("https://a.example.test/x", {}, 1)
         self.assertEqual(caught.exception.kind, "ValueError")
+
+
+class WritesTest(unittest.TestCase):
+    def test_post_and_patch_send_the_body_as_utf8_with_the_method_asked_for(self):
+        for method in ("post", "patch"):
+            stub = Stub(status=201, body=b'{"ok": 1}')
+            reply = getattr(transport_with(stub), method)("https://a.example.test/x", {"Content-Type": "application/json"},
+                                                          '{"b": "\u00e9"}', 1)
+            self.assertEqual(reply.status, 201)
+            sent_method, data, headers = stub.requests[0]
+            self.assertEqual(sent_method, method.upper())
+            self.assertEqual(data, '{"b": "\u00e9"}'.encode("utf-8"))
+            self.assertEqual(headers["Content-type"], "application/json")
+
+    def test_a_write_is_never_redirected_and_a_3xx_is_a_reply(self):
+        stub = Stub(status=307, location="https://elsewhere.example.test/x")
+        reply = transport_with(stub).post("https://a.example.test/x", {}, "{}", 1)
+        self.assertEqual(reply.status, 307)
+        self.assertEqual(stub.seen, ["https://a.example.test/x"])
+
+    def test_a_write_has_the_same_scheme_timeout_and_error_handling_as_a_read(self):
+        with self.assertRaises(TransportError) as caught:
+            UrllibTransport().patch("file:///etc/passwd", {}, "{}", 1)
+        self.assertEqual(caught.exception.kind, "UnsupportedScheme")
+        with self.assertRaises(TransportError) as caught:
+            transport_with(Stub(error=socket.timeout())).post("https://a.example.test/x", {}, "{}", 1)
+        self.assertTrue(caught.exception.timed_out)
+        with self.assertRaises(TransportError):
+            transport_with(Stub(error=ValueError("x"))).patch("https://a.example.test/x", {}, "{}", 1)
+
+    def test_a_write_reply_over_the_cap_is_marked(self):
+        with mock.patch.object(transport, "MAX_BODY_BYTES", 10):
+            reply = transport_with(Stub(body=b"x" * 50)).post("https://a.example.test/x", {}, "{}", 1)
+            self.assertTrue(over_cap(reply))
 
 
 if __name__ == "__main__":

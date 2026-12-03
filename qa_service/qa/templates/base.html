@@ -24,6 +24,6 @@ body.qa-framed { padding-top: 4rem; }  /* clears the bubble, which stays over th
 {% endfor %}</ul></nav>
 {% endif %}
 {% block body %}{% endblock %}
-{% if qa is defined and qa.framed %}<script src="/view.js" defer></script>{% endif %}
+{% if qa is defined and (qa.framed or qa.nav) %}<script src="/view.js" defer></script>{% endif %}
 </body>
 </html>

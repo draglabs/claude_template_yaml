@@ -12,10 +12,10 @@ import os
 import threading
 from concurrent.futures import ThreadPoolExecutor
 import json
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from typing import Callable, Collection, Dict, Optional, Set, Tuple
 
-from . import accepted, waiting
+from . import accepted, planning, presses, waiting
 from .appsite import DEV, PRODUCTION
 from .answer import Answer, Deadline
 from .board import Board
@@ -49,8 +49,10 @@ OTHER_COMPANY = ("The board key for this project does not reach this project's c
                  "and shows nothing from the board.")
 
 
-def read_board(board: Board, company: str, prefix: str, previous: Optional[Snapshot], now: float) -> Answer[Snapshot]:
-    """One read: who the key is, then the two labels' tickets side by side, then everything about them in one wave."""
+def read_board(board: Board, company: str, prefix: str, previous: Optional[Snapshot], now: float,
+               planning_project: str = "") -> Answer[Snapshot]:
+    """One read: who the key is, then the labels' tickets side by side, then everything about them in one wave.
+    `planning_project` is the name of the board's Planning project."""
     who = board.who_am_i()
     if not who.ok:
         return Answer(problem=who.problem, status=who.status)
@@ -70,7 +72,7 @@ def read_board(board: Board, company: str, prefix: str, previous: Optional[Snaps
             return found
         labels, labels_at, asked = found.value, now, True
     rows = _rows(board, labels)
-    if not asked and stale and rows.ok and not rows.value:
+    if not asked and stale and rows.ok and not rows.value[0]:
         # A label recreated on the board has a new id and the kept one finds nothing: ask the board again, but
         # not on every read of a board with nothing waiting.
         fresh = _labels(board)
@@ -79,53 +81,96 @@ def read_board(board: Board, company: str, prefix: str, previous: Optional[Snaps
             labels, rows = fresh.value, _rows(board, fresh.value)
     if not rows.ok:
         return Answer(problem=rows.problem, status=rows.status)
+    qa_rows, planning_rows = rows.value
 
-    wanted = waiting.wanted_rows(rows.value, prefix)
+    wanted = waiting.wanted_rows(qa_rows, prefix)
     names = dict(kept.projects) if kept else {}
+    agents_kept = dict(kept.agents) if kept else {}
+    wants_planning = planning.LABEL in labels
     unknown = {row.get("projectId") for row in wanted if isinstance(row.get("projectId"), str) and row.get("projectId") not in names}
-    with ThreadPoolExecutor(max_workers=max(1, min(AT_ONCE, len(wanted) + 2))) as pool:
+    need_projects = bool(unknown) or (wants_planning and _project_id(names, planning_project) == "")
+
+    def planned(project_names, agent_ids):
+        """The planning rows that go by the project id and the Strategist's id these names give."""
+        if not wants_planning:
+            return []
+        return planning.select(planning_rows, _project_id(project_names, planning_project), agent_ids.get(planning.STRATEGIST, ""), prefix)
+
+    early = planned(names, agents_kept)
+    with ThreadPoolExecutor(max_workers=max(1, min(AT_ONCE, len(wanted) + len(early) + 2))) as pool:
         comments = {row["id"]: pool.submit(board.comments, row["id"], waiting.COMMENTS_READ) for row in wanted}
-        later_projects = pool.submit(board.projects) if unknown else None
+        early_comments = {row["id"]: pool.submit(board.comments, row["id"], planning.COMMENTS_READ) for row in early}
+        later_projects = pool.submit(board.projects) if need_projects else None
         later_agents = pool.submit(board.agents)
         comments = {key: later.result() for key, later in comments.items()}
+        planning_comments = {key: later.result() for key, later in early_comments.items()}
         projects_answer = later_projects.result() if later_projects else None
         agents = later_agents.result()
     if projects_answer is not None and projects_answer.ok:
         names = dict(projects_answer.value)
-    tickets, unreadable = waiting.tickets_from(rows.value, comments, names, prefix)
+    agent_ids = _agent_ids(agents.value) if agents.ok else agents_kept
+    final = planned(names, agent_ids)
+    for row in final:        # the names were not known beforehand: the comments of the tickets they select, now
+        if row["id"] not in planning_comments:
+            planning_comments[row["id"]] = board.comments(row["id"], planning.COMMENTS_READ)
+    planning_problem = ""
+    if wants_planning and _project_id(names, planning_project) == "":
+        planning_problem = ("The board has no project named %s, so the planning tickets cannot be shown." % planning_project
+                            if projects_answer is None or projects_answer.ok else
+                            "The board's projects could not be read, so the planning tickets cannot be shown: %s" % projects_answer.problem)
+    tickets, unreadable = waiting.tickets_from(qa_rows, comments, names, prefix)
     return Answer(value=Snapshot(
         labels=labels, projects=names, tickets=tuple(tickets), unreadable=unreadable,
         framework_commit=waiting.oldest_framework_commit(agents.value) if agents.ok else "",
-        framework_problem="" if agents.ok else agents.problem, labels_at=labels_at))
+        framework_problem="" if agents.ok else agents.problem, labels_at=labels_at,
+        lead_asked_at=kept.lead_asked_at if kept else 0.0, agents=agent_ids,
+        planning=tuple(planning.tickets_from(final, planning_comments, agent_ids.get(planning.STRATEGIST, ""))),
+        planning_project_id=_project_id(names, planning_project), planning_problem=planning_problem))
+
+
+def _project_id(names: Dict[str, str], wanted: str) -> str:
+    """The id of the board project with this name; "" when none is known."""
+    return next((project_id for project_id, name in names.items() if name == wanted), "") if wanted else ""
+
+
+def _agent_ids(agents) -> Dict[str, str]:
+    """Agent name to id, from the rows that carry both."""
+    found: Dict[str, str] = {}
+    for row in agents:
+        name, agent_id = row.get("name"), row.get("id")
+        if isinstance(name, str) and isinstance(agent_id, str) and name.strip() and agent_id.strip():
+            found.setdefault(name.strip(), agent_id.strip())
+    return found
 
 
 def _labels(board: Board) -> Answer:
     answered = board.labels()
     if not answered.ok:
         return Answer(problem=answered.problem, status=answered.status)
-    wanted = tuple(waiting.LABELS) + (accepted.LABEL,)
+    wanted = tuple(waiting.LABELS) + (accepted.LABEL, planning.LABEL)
     return Answer(value={name: answered.value[name] for name in wanted if name in answered.value})
 
 
 def _rows(board: Board, labels: Dict[str, str]) -> Answer:
-    ids = [labels[name] for name in waiting.LABELS if name in labels]
-    if not ids:
-        return Answer(value=[])           # a board with neither label made yet has nothing waiting
-    with ThreadPoolExecutor(max_workers=len(ids)) as pool:
-        answers = list(pool.map(board.issues_with_label, ids))
+    """The tickets carrying each waiting label, and those carrying the planning label, side by side."""
+    names = [name for name in tuple(waiting.LABELS) + (planning.LABEL,) if name in labels]
+    if not names:
+        return Answer(value=([], []))           # a board with none of the labels made yet has nothing waiting
+    with ThreadPoolExecutor(max_workers=len(names)) as pool:
+        answers = list(pool.map(lambda name: board.issues_with_label(labels[name]), names))
     for one in answers:
         if not one.ok:
             return Answer(problem=one.problem, status=one.status)
-    return Answer(value=[row for one in answers for row in one.value])
+    asked = dict(zip(names, answers))
+    return Answer(value=([row for name, one in asked.items() if name != planning.LABEL for row in one.value],
+                         list(asked[planning.LABEL].value) if planning.LABEL in asked else []))
 
 
 def read_accepted(board: Board, prefix: str, snapshot: Snapshot, board_projects: Collection[str]) -> Answer[Tuple[Accepted, ...]]:
     """The tickets that are done or carry lead_review, for the status page: the two reads side by side, then the
-    names of any board project not yet known. Only tickets of the registered board projects are kept."""
+    names of any board project not yet known. Only tickets of the registered board projects are kept. A board that
+    has no lead_review label (as far as the kept list knows) has only the done tickets to read."""
     lead = snapshot.labels.get(accepted.LABEL)
-    if lead is None:
-        found = board.labels()
-        lead = found.value.get(accepted.LABEL) if found.ok else None
     with ThreadPoolExecutor(max_workers=2) as pool:
         label_job = pool.submit(board.issues_with_label, lead) if lead else None
         done_job = pool.submit(board.issues_with_status, accepted.STATUS)
@@ -137,9 +182,24 @@ def read_accepted(board: Board, prefix: str, snapshot: Snapshot, board_projects:
     names = dict(snapshot.projects)
     if accepted.project_ids(label_rows, done_answer.value, prefix) - set(names):
         projects = board.projects()
-        if projects.ok:
-            names = dict(projects.value)
+        if not projects.ok:
+            # Without the names, a ticket of a project not yet known could not be placed under an app: say so.
+            return Answer(problem="the names of the board's projects could not be read, so some accepted tickets cannot be placed: %s"
+                          % projects.problem, status=projects.status)
+        names = dict(projects.value)
     return Answer(value=accepted.candidates(label_rows, done_answer.value, prefix, names, set(board_projects)))
+
+
+def _carries(snapshot: Snapshot, ticket_id: str, round_: str) -> Optional[bool]:
+    """Whether the list shows the ticket in that round; None when this read cannot say (the labels, or the planning
+    tickets, were not read)."""
+    if round_ == presses.PLANNING_ROUND:
+        if planning.LABEL not in snapshot.labels or snapshot.planning_problem or not snapshot.planning_project_id:
+            return None
+        return any(one.id == ticket_id for one in snapshot.planning)
+    if not all(name in snapshot.labels for name in waiting.LABELS):
+        return None
+    return any(one.id == ticket_id and (one.round == round_ or (round_ == waiting.FIRST and one.both_labels)) for one in snapshot.tickets)
 
 
 def _logged(failure: Exception) -> None:
@@ -177,11 +237,32 @@ class Refresher:
         kept = project.store.load_list()
         previous = waiting.snapshot_of(kept.body if kept else None)
         registered = project.registration.board
-        answer = read_board(board, registered.company, registered.ticket_prefix, previous, self._clock())
+        answer = read_board(board, registered.company, registered.ticket_prefix, previous, self._clock(), registered.planning_project)
         if answer.ok:
             project.store.save_list(self._clock(), answer.value.to_json())
+            self._settle_presses(project, answer.value)
         else:
             project.store.save_problem(self._clock(), answer.problem)
+
+    def _settle_presses(self, project: Project, snapshot: Snapshot) -> None:
+        """A press the board did not answer, or one a crash left in flight, is settled by this read: the ticket no
+        longer carrying the round's label means it landed (the record stands, its drafts go); carrying it, once the hold
+        for a slow board has passed, means it did not (the record is taken back). A round this read cannot speak for is left."""
+        if snapshot.refusal:
+            return
+        now, store = self._clock(), project.store
+        for one in store.all_presses():
+            if one.state not in ("inflight", "unconfirmed") or (one.state == "inflight" and now - one.pressed_at <= presses.PRESS_BUDGET_S + 5):
+                continue
+            carries = _carries(snapshot, one.ticket, one.round)
+            if carries is None:
+                continue
+            outcome = presses.settle(one.pressed_at, carries, now)
+            if outcome == presses.LANDED:
+                store.finish_press(one.id, one.answer or "settled by a read of the board: the ticket no longer carried the label")
+                store.delete_drafts(one.username, one.draft_ids)
+            elif outcome == presses.NOT_LANDED:
+                store.take_back_press(one.id)
 
     def _keep_accepted(self, project: Project, deadline: Deadline) -> None:
         """The accepted tickets, from the kept list's label ids and project names. With no usable list there is
@@ -191,12 +272,27 @@ class Refresher:
         if snapshot is None or snapshot.refusal:
             return
         board = self._services.board_for(project, deadline)
+        snapshot = self._ask_for_lead_review(project, board, kept, snapshot)
         answer = read_accepted(board, project.registration.board.ticket_prefix, snapshot,
                                {repo.board_project for repo in project.registration.repos})
         if answer.ok:
             project.store.save_accepted(self._clock(), json.dumps([asdict(one) for one in answer.value]))
         else:
             project.store.save_accepted_problem(self._clock(), answer.problem)
+
+    def _ask_for_lead_review(self, project: Project, board: Board, kept, snapshot: Snapshot) -> Snapshot:
+        """The label ids were read without lead_review, so the board has none, or made one since. Ask again at most
+        once an hour, and keep that the board was asked, so the next refresh does not ask again."""
+        now = self._clock()
+        if accepted.LABEL in snapshot.labels or now - max(snapshot.labels_at, snapshot.lead_asked_at) < LABELS_RECHECK_S:
+            return snapshot
+        found = board.labels()
+        labels = dict(snapshot.labels)
+        if found.ok and accepted.LABEL in found.value:
+            labels[accepted.LABEL] = found.value[accepted.LABEL]
+        snapshot = replace(snapshot, labels=labels, lead_asked_at=now)
+        project.store.save_list(kept.read_at, snapshot.to_json())
+        return snapshot
 
     def _keep_statuses(self, project: Project, deadline: Deadline) -> None:
         """Asks every status address the registration names, side by side, and keeps each answer or failure."""
@@ -264,6 +360,7 @@ class Refresher:
             self._read_and_keep(project, FIRST_OPEN_BUDGET_S, steps)
         finally:
             lock.release()
+            self._after(project)      # steps asked for while this read held the lock
 
     def read_behind(self, project: Project, steps: Tuple[str, ...] = PAGE_STEPS) -> bool:
         """Schedules a read off the request, unless one is already going. True when one was scheduled.

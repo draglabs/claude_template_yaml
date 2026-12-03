@@ -154,13 +154,19 @@ class ScriptSourceTest(unittest.TestCase):
 
     def test_no_path_of_this_machine_is_in_the_repo(self):
         root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
-        needle = "/Us" + "ers/"
-        for folder, _, names in os.walk(root):
-            if "__pycache__" in folder:
+        try:
+            listed = subprocess.run(["git", "ls-files", "-z", "--", "."], cwd=root, capture_output=True, check=True).stdout
+        except (OSError, subprocess.CalledProcessError):
+            self.skipTest("git is not available here, so the tracked files cannot be listed")
+        names = [name for name in listed.decode("utf-8").split("\0") if name]
+        self.assertTrue(names)
+        for name in names:
+            if not os.path.isfile(os.path.join(root, name)):
                 continue
-            for name in names:
-                with open(os.path.join(folder, name), encoding="utf-8", errors="replace") as handle:
-                    self.assertNotIn(needle, handle.read(), os.path.join(folder, name))
+            with open(os.path.join(root, name), encoding="utf-8", errors="replace") as handle:
+                text = handle.read()
+            for needle in ("/Us" + "ers/", "/ho" + "me/"):
+                self.assertNotIn(needle, text, name)
 
 
 class FramePolicyTest(AppCase):
@@ -334,6 +340,14 @@ class FramedLinksTest(AppCase):
     def test_framed_no_link_that_leaves_the_qa_host_lacks_a_target(self):
         self.sign_in()
         anchors = self.leaving(self.client.get("/?frame=1", ALPHA).text)
+        self.assertTrue(anchors)
+        for tag in anchors:
+            self.assertRegex(tag, r'target="_(top|blank)"', tag)
+            self.assertIn("noopener", tag)
+
+    def test_framed_no_link_of_the_status_page_that_leaves_the_qa_host_lacks_a_target(self):
+        self.sign_in()
+        anchors = self.leaving(self.client.get("/status?frame=1", ALPHA).text)
         self.assertTrue(anchors)
         for tag in anchors:
             self.assertRegex(tag, r'target="_(top|blank)"', tag)
