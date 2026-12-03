@@ -121,7 +121,6 @@ What `request`, `check` (running) and `reset` answer with:
       "SLOT_URL": "https://thankmu-1.slots.example.com/",
       "SLOT_INTERNAL_PORT": "3000",
       "SLOT_UPSTREAM_HOST": "localhost",
-      "SLOT_TEMPLATE_DIR": "/srv/slots/templates/thankmu",
       "SLOT_DIR": "/srv/slots/work/thankmu-1",
       "SLOT_PORT_APP": "20000",
       "SLOT_PORT_DB": "20001",
@@ -206,12 +205,26 @@ On 409 the ticket waits and asks again later; nothing was started.
 
    `compose_files[0]` is the compose file the supervisor wrote from the
    project's `slot.yaml`: the services the template names, plus a service
-   called `app`, a placeholder that answers on the app port until the deploy
-   replaces it. Your file overrides `app` (an `image` or a `build`); keep its
-   `ports` as the template wrote them, `<SLOT_UPSTREAM_HOST>:<SLOT_PORT_APP>`
-   to `SLOT_INTERNAL_PORT`, or leave `ports` out. The app must be reachable on
-   `SLOT_PORT_APP`. Every other service the template names is in the file
-   already; the app reaches them by service name.
+   called `app`, a placeholder (the server's `SLOTS_PLACEHOLDER_IMAGE`) that
+   answers on the app port until the deploy replaces it. Your file overrides
+   `app`. Two rules for the override:
+
+   - **If it builds the app, name the image yourself**, for example
+     `image: ${SLOT_NAME}-app` next to `build:`. Without an `image:` the built
+     image takes the placeholder's name, on a server where every slot shares
+     one image store: it would replace the placeholder image for every other
+     slot.
+   - **Keep the app's port line exactly as the template writes it, or leave
+     `ports` out.** The template's line has the host address in it
+     (`<SLOT_UPSTREAM_HOST>:<SLOT_PORT_APP>` to `SLOT_INTERNAL_PORT`). Compose
+     adds the lists of `ports` together, and a port written without the host
+     address is published a second time, on every interface of the server.
+
+   The app must be reachable on `SLOT_PORT_APP`. Every other service the
+   template names is in the file already; the app reaches them by service name.
+   An image name is looked up in the server's own image store first, so a
+   template can name an image another project built there; projects on the
+   server are separated by convention, not by the system.
 4. Open `url`. Use `database` and `logs` to look inside.
 5. `reset` when the data is in a bad state. Reset gives back the blank seeded
    slot, so deploy again after it. It uses the template **as it is now**: a
@@ -231,6 +244,10 @@ A running slot's files (`compose.yaml`, `.env`, `compose.labels.json`, its copy
 of `seed/`) are written when the slot starts or is reset and are never
 touched again, so replacing the template changes no running slot.
 
+The names a deploy uses keep their meaning (`COMPOSE_*`, `SLOT_*`). One name
+is gone: `SLOT_TEMPLATE_DIR`. Nothing the supervisor writes uses it, and a
+builder has no business in the template directory.
+
 ## Settings
 
 All settings are environment variables. A missing required one stops the
@@ -239,7 +256,8 @@ command with an error that names it.
 | Variable | Required | Meaning |
 |---|---|---|
 | `SLOTS_HOST` | yes | Public host name of the slot server. The API is at `https://<SLOTS_HOST>/api/`; a slot is at `https://<slot>.<SLOTS_HOST>/` |
-| `SLOTS_UPSTREAM_HOST` | yes | Where the proxy and the health check reach a slot's ports, an IP address, for example `127.0.0.1`. Every port a slot publishes is published on this address only |
+| `SLOTS_UPSTREAM_HOST` | yes | Where the proxy and the health check reach a slot's ports, an IP address (checked), for example `127.0.0.1`. Every port a slot publishes is published on this address only |
+| `SLOTS_PLACEHOLDER_IMAGE` | yes | The image of every slot's `app` placeholder: a plain image reference with a tag or a digest (`traefik/whoami:v1.10.1`). It must answer 200 on the port named in its `WHOAMI_PORT_NUMBER` environment variable, and the supervisor passes the port that way and in no other way. The format has no say in it |
 | `SLOTS_DEPLOY_USER` | yes | The user a developer logs in as to deploy. Reported as `deploy.user`; the supervisor does not create it. Not a template key |
 | `SLOTS_TEMPLATES_DIR` | yes | Root of the project templates: `<project>/slot.yaml` and `<project>/seed/` |
 | `SLOTS_WORK_DIR` | yes | Root of the per-slot directories. Must exist. Holds only running slots and a lock file |
@@ -295,14 +313,19 @@ app:
   health_path: /healthz
 env:                          # optional; added to the slot's env file for the deploy
   QA_VIEW: "off"
-services:                     # everything but the app; optional
+  PUBLIC_URL: "{slot_url}"
+services:                     # everything but the app; optional; the order here is kept
   db:
-    image: postgres:18-alpine
+    image: postgres:18-alpine           # a tag or an @sha256 digest is required
+    command: ["postgres", "-c", "fsync=off"]   # optional; a list of strings
     environment: {POSTGRES_USER: app, POSTGRES_PASSWORD: app, POSTGRES_DB: app}
+    needs: []                 # optional; services that must be healthy before this one starts
+    shm_size: 256m            # optional
+    tmpfs: [/tmp]             # optional; container paths
     port: 5432                # optional; published as SLOT_PORT_DB
     healthcheck: {test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U app -d app"], interval: 2s, retries: 30}
     data: [/var/lib/postgresql/data]      # optional; dies with the slot
-    seed:                                 # optional, on at most one service
+    seed:                                 # optional; one command per service, run in the order written
       mount: /seed                        # the template's seed/ directory, read-only
       command: ["sh", "-c", "psql -U app -d app -f /seed/app.sql"]   # run inside this service
 database: "postgres://app:app@{host}:{port_db}/app"   # optional
@@ -312,19 +335,23 @@ database: "postgres://app:app@{host}:{port_db}/app"   # optional
 |---|---|
 | `version` | `1`. The only format this server reads |
 | `slots` | A whole number from 1 to 1000. Slots are numbered 1 to `slots`. Enforced by the supervisor on `request`, `check` and `reset` |
-| `app.internal_port` | 1 to 65535. Passed on as `SLOT_INTERNAL_PORT` |
+| `app.internal_port` | 1 to 65535. Passed on as `SLOT_INTERNAL_PORT`, and the port the `app` placeholder answers on |
 | `app.health_path` | Starts with `/`; letters, digits and `. _ ~ % / -` only; at most 200 characters. Asked for on the `app` port; below HTTP 400 is healthy |
-| `env` | Names and values are strings. A name is capital letters, digits and `_`, at most 64, and does not begin `SLOT_`, `COMPOSE_`, `DOCKER_` or `LD_`, nor is `PATH`, `HOME`, `SHELL`, `USER`, `IFS` or `PWD`. A value is printable ASCII, at most 4096 characters, with no `$`, quote, backslash, backtick or `#`, and no space at either end. At most 64. They go into the slot's `.env` and the deploy answer and into no command the supervisor runs |
-| `services` | Maps a name to a service; at most 16. A name is lower-case letters, digits and `_`, starting with a letter, at most 32. It is not `app` (the supervisor writes that one) |
-| `services.<n>.image` | A plain image reference with a tag or a digest: `[registry[:port]/]path[/path]:tag`, or `...@sha256:<64 hex>`, lower-case path, at most 255 characters, no space, no `$`, no leading `-` |
-| `services.<n>.environment` | Strings to strings, at most 128. A name is letters, digits and `_`; a value is one line of printable text, at most 4096 characters. A `$` is allowed and reaches the container as a literal `$` |
+| `env` | Names and values are strings; at most 64. A name is capital letters, digits and `_`, starting with a letter, at most 64, and does not begin `SLOT_`, `COMPOSE_` or `DOCKER_`. Any other name (`PATH`, `HTTP_PROXY`) is only a value in the slot's env file: no command the supervisor runs sees it. See "Values" below |
+| `services` | Maps a name to a service; at most 16. A name is lower-case letters, digits and `_`, starting with a letter, at most 32. It is not `app` (the supervisor writes that one). The order written is kept |
+| `services.<n>.image` | A plain image reference with a tag or a digest: `[registry[:port]/]path[/path]:tag`, or `...@sha256:<64 hex>`. The path is lower-case; a first part is a registry only if it has a `.` or a port, or is `localhost`; a registry port is 1 to 65535. At most 255 characters, no space, no `$`, no leading `-` |
+| `services.<n>.command` | Optional. A list of 1 to 64 strings, written into the compose file with `$` doubled; it runs in the container |
+| `services.<n>.environment` | Strings to strings, at most 128. A name is letters, digits and `_`, not starting with a digit. See "Values" below |
+| `services.<n>.needs` | Optional. A list of other services of this template that must be healthy before this one starts. Written as `depends_on` with `condition: service_healthy`. Refused: a name that is not a service, the service itself, a name twice, a circle, and **a service with no healthcheck (or `NONE`)**, because compose cannot wait for it |
+| `services.<n>.shm_size` | Optional. A whole number and `b`, `k`, `m` or `g`, such as `256m`; at most `2g` |
+| `services.<n>.tmpfs` | Optional. At most 16 container paths (the rules of `data`, no options text). They may not overlap each other, a `data` path or `seed.mount` of the service |
 | `services.<n>.port` | 1 to 65535. The port inside the container. It is published on `SLOTS_UPSTREAM_HOST` at the slot's port for this service, and the service's name becomes a port name |
-| `services.<n>.healthcheck` | Only `test`, `interval`, `timeout`, `retries`, `start_period`. `test` is required: a list of strings, `["CMD", program, args...]`, `["CMD-SHELL", "one shell line"]` or `["NONE"]`. The durations are a whole number and one unit, `ms`, `s`, `m` or `h`, such as `2s`; `retries` is 1 to 1000. It runs inside the service's container |
+| `services.<n>.healthcheck` | Only `test`, `interval`, `timeout`, `retries`, `start_period`. `test` is required: a list of strings, `["CMD", program, args...]`, `["CMD-SHELL", "one shell line"]` or `["NONE"]`. Durations are a whole number and one unit, `ms`, `s`, `m` or `h`: `interval` and `timeout` at most 60 s, `start_period` at most 300 s; `retries` is 1 to 1000; and `start_period + retries x interval` (30 s and 3 where left out) is at most 600 s. It runs inside the service's container. Every docker command the supervisor runs is also cut off at `SLOTS_COMMAND_TIMEOUT_SECONDS` |
 | `services.<n>.data` | At most 16 absolute container paths. Each is a volume of the slot, removed with it |
-| `services.<n>.seed` | `mount` and `command`, on at most one service, and only when the template has a `seed/` directory |
-| `seed.mount` | An absolute container path where the template's `seed/` is mounted read-only. Does not overlap a `data` path of the service |
+| `services.<n>.seed` | `mount` and `command`. On any number of services, one command each, and only when the template has a `seed/` directory |
+| `seed.mount` | An absolute container path where the template's `seed/` is mounted read-only. Does not overlap a `data` or `tmpfs` path of the service |
 | `seed.command` | A program and its arguments, 1 to 64 non-empty strings; the program does not begin `-` |
-| `database` | How to reach the slot's database, one string with no spaces. `{host}`, `{slot}` and `{port_<name>}` are filled in, for `app` and every service with a `port`; any other `{...}` is refused |
+| `database` | How to reach the slot's database, one string with no spaces. `{host}`, `{slot}` and `{port_<name>}` are filled in, for `app` and every service with a `port`; any other `{...}` is refused, and `{port_x}` for a service without a `port` says to add one |
 
 A **container path** is absolute and normalised: letters, digits and `. _ @ + -`
 in each part, no `..`, no `.`, no `//`, no trailing `/`, no `:` and no `$`, at
@@ -334,34 +361,88 @@ most 255 characters, not `/` itself, and nothing at or under `/proc`, `/sys` or
 **Port names** are `app` plus every service with a `port`. Each gets a host port
 from the supervisor's range and becomes `SLOT_PORT_<NAME>` in the slot's env.
 
-**The file is read as plain YAML and nothing more.** At most 64 KiB, UTF-8, one
-document, a mapping at the top, nesting at most 8 deep. Refused: anchors and
-aliases, tags, the merge key `<<`, a key twice, a key that is not a string, and
-numbers written other than in plain decimal digits. YAML reads `off`, `yes`,
-`1`, `1.5`, `null` and dates as other things than text, so a value that must be
-text is refused when it is not, and the refusal says to quote it (`"off"`).
-A `slot.yaml` or `seed/` that is a link, and a `seed/` holding a link or
-anything but files and directories, is refused.
+**Placeholders in values.** Inside any value of `env` and of a service's
+`environment`, three names are filled in when the slot starts:
 
-**Every refusal is a sentence that names its key**, and a refused template
-lists all of them, for example `services.db.healthcheck has an unknown key
-'network'`. The error is `config_error`.
+| Placeholder | Becomes | Example |
+|---|---|---|
+| `{slot}` | the slot's name | `thankmu-1` |
+| `{slot_host}` | the slot's host name, `<slot>.<SLOTS_HOST>` | `thankmu-1.slots.example.com` |
+| `{slot_url}` | the slot's address, `https://<slot_host>/` | `https://thankmu-1.slots.example.com/` |
+
+`{{` and `}}` are literal braces. Any other `{name}`, and a single `{` or `}`, is
+refused with a sentence. The substitution is a fixed one, never `str.format`. The
+`database` string has its own three placeholders (the table above), and there
+`{host}` is `SLOTS_SSH_HOST` (the host a developer logs in to, `SLOTS_HOST` when
+that is not set), not the slot's host name.
+
+**Values.** A value of `env` or `environment` is carried exactly: `#`, `$`,
+single and double quotes, a backslash, a backtick, a space and any non-ASCII
+character (including characters outside the first plane) reach the container
+and the slot's env file as written. A line break or any other control
+character is refused, in both. In the compose file every `$` is written `$$`,
+so compose does not expand it, and the file is dumped with the characters as
+they are, never as surrogate pairs. In `env` one more case is refused, because the
+env file cannot carry it: a value that ends in a backslash, or that holds a `'`
+and ends in a `"`.
+
+**The env file** (`<work>/<slot>/.env`, read by compose here and by a builder's
+`--env-file`) writes each value in the first form that fits:
+
+1. bare (`NAME=value`), when the value is non-empty and holds only letters,
+   digits and `_ . / : @ % + , -`;
+2. single quotes (`NAME='value'`), when it holds no `'` and does not end in a
+   backslash. Compose reads single quotes literally, so `$`, `#`, `"` and a
+   backslash stay as they are;
+3. double quotes, otherwise, with `\` for a backslash, `\"` for a `"` and `\$`
+   for a `$` (compose would interpolate a bare or double-quoted `$`).
+
+`tests/test_dotenv.py` checks this against a model of compose's reader for every
+string of up to four characters from an awkward alphabet. **The model is our
+reading of compose, not compose: this is unverified against real compose.**
+
+**The file is read as plain YAML and nothing more.** At most 64 KiB, UTF-8, one
+document, a mapping at the top, nesting at most 8 deep, indented with spaces.
+Refused: anchors and aliases, tags, the merge key `<<`, a key twice, a key that
+is not a string, and numbers written other than in plain decimal digits. YAML
+reads `off`, `yes`, `1`, `1.5`, `null` and dates as other things than text, so a
+value that must be text is refused when it is not, and the refusal says to quote
+it (`"off"`); and a number that is quoted (`version: "1"`) is refused with a
+sentence saying a number is written without quotes. `slot.yaml` must be a regular
+file: a link, a directory and a pipe are refused, and reading never waits. A
+`seed/` that is a link, or that holds a link or anything but files and
+directories, is refused.
+
+**Every refusal is a sentence that names its key**, and a refused template lists
+them, for example `services.db.healthcheck has an unknown key 'network'`. At most
+50 sentences of 400 characters are kept; a name or value quoted in one is cut
+short; after the 50th, checking stops and the last sentence says more were not
+shown. The error is `config_error`.
 
 **What the supervisor writes** is `<work>/<slot>/compose.yaml`, from the checked
 data and never by pasting text: one service per entry, each `port` published on
 `SLOTS_UPSTREAM_HOST` at the slot's port, each `data` path a volume of the slot,
-the slot's own read-only copy of `seed/` at `seed.mount`, and the `app`
-placeholder. It writes no host path, bind mount, network, privilege,
-capability, device, `pid`, `ipc`, `network_mode`, `extra_hosts` or
-`volumes_from`, because the format has no key for them. A `$` in any value is
-written as `$$`, so compose never expands it; the container sees the `$`.
+the slot's own read-only copy of `seed/` at each `seed.mount`, `needs` as
+`depends_on`, and the `app` placeholder. It writes no host path, bind mount
+(but the seed), network, privilege, capability, device, `pid`, `ipc`,
+`network_mode`, `extra_hosts` or `volumes_from`, because the format has no key
+for them.
 
-**The seed runs inside the service, never on the server.** After the services
-are up and healthy, the supervisor runs
-`docker compose ... exec -T -- <service> <command...>` as an argument list, with
-no shell on the server. `$` and quotes in the command are the container's to
-read. Every start and every reset seeds, so seed from a prepared dump, not from
-a script that builds the data from zero.
+**The seed runs inside each service, never on the server.** After the services
+are up and healthy, the supervisor runs, for each service that has a seed, in
+the order the services are written in `slot.yaml`,
+`docker compose ... exec -T <service> <command...>` as an argument list, with no
+shell on the server. `$` and quotes in the command are the container's to read.
+Every start and every reset seeds, so seed from a prepared dump, not from a
+script that builds the data from zero. The copy of `seed/` in the slot directory
+is plain files (mode 0644) and directories (0755), whatever the modes of the
+source, made while checking each entry: nothing but plain files and
+directories, at most 2000 of them, 8 levels deep, 256 MiB in all.
+
+**Not in the format, by decision.** `needs` plus healthchecks replace
+`depends_on`; there is no `depends_on` key. There is no health check for the
+deployed app (the builder's own compose file carries it). A service has one
+seed command: to join several steps, use one `sh -c` with the steps in it.
 
 **When it is written.** `compose.yaml`, the env file and the copy of `seed/` are
 written when a slot starts or resets and never again, so a running slot's files
@@ -457,6 +538,8 @@ slots/docker_runtime.py  the real one: docker compose, files, Caddy site blocks
 slots/fake_runtime.py    the in-memory one the tests use
 slots/templates.py       reads and checks slot.yaml; every rule and its refusal sentence
 slots/compose.py         builds the slot's compose file from a checked template
+slots/dotenv.py          writes the slot's env file so compose reads each value back exactly
+slots/seed.py            checks and copies seed/ (plain files, fixed modes, bounded)
 slots/config.py          settings and tokens
 slots/cli.py             the slot command
 slots/httpapi.py         the HTTP API
@@ -471,6 +554,10 @@ slot's Caddy site block and reloads Caddy. If any step fails, the slot is taken
 down again and the call fails. A stop runs `docker compose down --volumes` by
 project name, removes any volume still labelled with the project, deletes the
 directory and the site block, and reloads Caddy.
+
+A command's output is bounded: its stdout is thrown away unless the supervisor
+needs it (a list of containers, capped at 8 MiB), and only the last 4 KiB of
+its stderr is kept.
 
 Of a slot's env, only the `SLOT_*` and `COMPOSE_*` names reach the environment
 of a command the supervisor runs. A template's `env` is in the env file for the
@@ -491,11 +578,11 @@ python3 -m unittest discover -s slot_supervisor/tests
 
 - **The compose file the supervisor writes has not run on a real server yet.**
   The earlier, project-written shape has (Ubuntu 24.04, Docker 29, Caddy 2.6);
-  that first start found two things, both now in the example:
-  `SLOTS_UPSTREAM_HOST` must be an IP address, because compose rejects
-  `localhost` in a port mapping; and a Postgres health check must go over TCP,
-  or the seed runs while the database is still restarting after its first
-  start.
+  that first start found two things. A Postgres health check must go over
+  TCP, or the seed runs while the database is still restarting after its first
+  start: that is in the example. `SLOTS_UPSTREAM_HOST` must be an IP address,
+  because compose rejects `localhost` in a port mapping: the supervisor now
+  refuses a name there, and `systemd/env.example` says so.
 - **Host-name routing has run once,** with the example template: under a
   wildcard DNS record, Caddy 2.6 issued the slot's certificate on reload and
   the slot answered within about five seconds. Many slots starting at once,
@@ -508,11 +595,15 @@ python3 -m unittest discover -s slot_supervisor/tests
   answer. Not handled.
 - **Labels after a deploy.** See "How a developer uses a slot". Whether real
   deploy scripts keep at least one labelled container is untested.
-- **The `app` placeholder** is `traefik/whoami`, told by its environment
-  (`WHOAMI_PORT_NUMBER`) to listen on the app's `internal_port`; it answers 200
-  to every path. It has no `command`, so a deploy's compose file merges over it
-  cleanly. The image's tag and that variable, and `exec -T -- <service>`, are
-  untried against a real docker.
+- **The `app` placeholder** is the server's `SLOTS_PLACEHOLDER_IMAGE`, told by
+  its environment (`WHOAMI_PORT_NUMBER`) to listen on the app's
+  `internal_port`. It has no `command`, so a deploy's compose file merges over
+  it cleanly. That variable on that image, the long-syntax `ports` and
+  `volumes`, `depends_on` with `service_healthy`, and the env file's quoting
+  (a model of compose's reader, not compose) are untried against a real docker.
+- **The seed's form `docker compose ... exec -T <service> <command...>`** is
+  untried on real docker. The service name is a validated name and comes first,
+  and a command whose program begins with `-` is refused.
 - **Who owns the slot directory.** The supervisor and the developers are
   assumed to be one user. `SLOTS_DEPLOY_USER` is reported, not enforced.
 - **Removing volumes by project name** when the developer deployed other
