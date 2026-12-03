@@ -180,10 +180,10 @@ class KeptRunsTest(StoreKeepsTheHeadTest):
     def test_the_runs_are_kept_and_a_failed_read_leaves_them_as_they_were(self):
         from qa.store import Store
         store = Store(self.path)
-        self.assertIsNone(store.load_runs())
-        store.save_runs(NOW, pressed.RunsRead(runs=(run(1),)).to_json())
-        store.save_runs_problem(NOW + 5, "the board did not answer")
-        kept = store.load_runs()
+        self.assertIsNone(store.load_board_runs())
+        store.save_board_runs(NOW, pressed.RunsRead(runs=(run(1),)).to_json())
+        store.save_board_runs_problem(NOW + 5, "the board did not answer")
+        kept = store.load_board_runs()
         self.assertEqual((kept.read_at, kept.problem, kept.tried_at), (NOW, "the board did not answer", NOW + 5))
         self.assertEqual(len(pressed.RunsRead.from_json(kept.body).runs), 1)
 

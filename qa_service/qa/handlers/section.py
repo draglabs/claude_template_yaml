@@ -113,7 +113,7 @@ def viewer_for(request: Request, said: Optional[Dict[str, str]] = None) -> view.
                                             one if one.state != "superseded" else live)
     return view.Viewer(
         user=request.user or "", may_press=mine, drafts=request.store.drafts_of(request.user) if mine and request.user else (),
-        presses=pressed, posted=request.store.posted_all(), said=said or {}, now=request.now, runs=request.store.load_runs())
+        presses=pressed, posted=request.store.posted_all(), said=said or {}, now=request.now, runs=request.store.load_board_runs())
 
 
 def answer(request: Request, key: str, sentence: str) -> Response:

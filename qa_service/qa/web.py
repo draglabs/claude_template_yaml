@@ -129,13 +129,13 @@ class Request:
                 self._form = {key: values[0] for key, values in parse_qs(raw, keep_blank_values=True).items()}
         return self._form
 
-    def body_text(self) -> str:
-        """The request body as text, whatever its type, up to MAX_BODY_BYTES; BodyTooLarge past it."""
+    def body_text(self, limit: int = MAX_BODY_BYTES) -> str:
+        """The request body as text, whatever its type, up to `limit` bytes; BodyTooLarge past it."""
         try:
             length = int(self.environ.get("CONTENT_LENGTH") or 0)
         except ValueError:
             raise BodyTooLarge() from None
-        if length < 0 or length > MAX_BODY_BYTES:
+        if length < 0 or length > limit:
             raise BodyTooLarge()
         return self.environ["wsgi.input"].read(length).decode("utf-8", "replace")
 

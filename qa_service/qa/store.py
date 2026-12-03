@@ -9,10 +9,14 @@ import json
 import os
 import sqlite3
 from contextlib import closing
-from typing import Callable, Dict, List, NamedTuple, Optional, Sequence, Tuple
+from typing import TYPE_CHECKING, Callable, Dict, List, NamedTuple, Optional, Sequence, Tuple
 
 from . import signin
+from .runs import Case, RunDetail, RunRow, Suite
 from .signin import LockState
+
+if TYPE_CHECKING:
+    from .runs import Run
 
 SCHEMA = """
 create table if not exists sessions (
@@ -116,6 +120,40 @@ create table if not exists results (
     at        real not null,
     primary key (session_hash, key)
 );
+create table if not exists harness_runs (
+    id        integer primary key autoincrement,   -- arrival order: a later post has a larger id
+    app       text not null,
+    commit_sha text not null,
+    run_url   text not null,       -- kept as text, shown as a link, never fetched
+    started   real not null,
+    seconds   real not null,
+    arrived   real not null,
+    passed    integer not null,
+    failed    integer not null,
+    skipped   integer not null
+);
+create index if not exists harness_runs_by_commit on harness_runs (app, commit_sha);
+create table if not exists harness_suites (
+    id        integer primary key autoincrement,
+    run       integer not null,
+    position  integer not null,
+    title     text not null
+);
+create index if not exists harness_suites_by_run on harness_suites (run);
+create table if not exists harness_cases (
+    id        integer primary key autoincrement,
+    run       integer not null,
+    suite     integer not null,
+    position  integer not null,
+    title     text not null,
+    result    text not null check (result in ('passed', 'failed', 'skipped')),
+    reason    text not null default ''
+);
+create index if not exists harness_cases_by_run on harness_cases (run);
+create table if not exists harness_asks (
+    app       text primary key,
+    at        real not null       -- when "Run it again" last called the webhook for this app
+);
 create table if not exists failures (
     username     text primary key,
     count        integer not null,
@@ -128,6 +166,10 @@ create table if not exists failures (
 # Rows a project's failure table may hold. Past it, the oldest unlocked names are dropped. A flood of
 # made-up names is the front door's rate limit to stop; this only keeps the table from growing for ever.
 MAX_FAILURE_ROWS = 10_000
+
+# Harness runs kept for each app. Past it, the oldest posts (by arrival) go with their suites and cases, except the
+# newest run of the commit the app has deployed.
+MAX_RUNS_PER_APP = 200
 
 
 class KeptList(NamedTuple):
@@ -219,6 +261,11 @@ class Session(NamedTuple):
     fingerprint: str
 
 
+def _ascii_lower(text: str) -> str:
+    """Lower case for ASCII letters only, as SQLite's lower() does, so a title and a filter fold the same way."""
+    return "".join(char.lower() if char.isascii() else char for char in text)
+
+
 def _hash(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
@@ -227,6 +274,7 @@ class Store:
     def __init__(self, path: str):
         self.path = path
         self.max_failure_rows = MAX_FAILURE_ROWS
+        self.max_runs_per_app = MAX_RUNS_PER_APP
         if not os.path.exists(path):
             os.close(os.open(path, os.O_CREAT | os.O_WRONLY, 0o600))
         with closing(self._connect()) as conn, conn:
@@ -283,6 +331,114 @@ class Store:
         with closing(self._connect()) as conn:
             conn.execute("delete from app_status where app = ?", (app,))
             conn.execute("delete from git_ahead where app = ?", (app,))
+            conn.execute("begin immediate")
+            self._drop_runs(conn, "app = ?", (app,))
+            conn.execute("delete from harness_asks where app = ?", (app,))
+            conn.execute("commit")
+
+    # --- harness runs ---
+
+    @staticmethod
+    def _drop_runs(conn: sqlite3.Connection, where: str, args: Tuple) -> None:
+        """Deletes the runs the condition picks, and their suites and cases, in the caller's transaction."""
+        picked = "(select id from harness_runs where %s)" % where
+        conn.execute("delete from harness_cases where run in " + picked, args)
+        conn.execute("delete from harness_suites where run in " + picked, args)
+        conn.execute("delete from harness_runs where " + where, args)
+
+    def keep_run(self, run: "Run", now: float, deployed: Optional[str] = None) -> int:
+        """Keeps a run whole, as one more run: nothing is overwritten. Then the app's oldest runs past the bound go, but never
+        the newest run for `deployed`, the commit the app has deployed (None when it is not known): the view shows that one."""
+        with closing(self._connect()) as conn:
+            conn.execute("begin immediate")
+            run_id = conn.execute("insert into harness_runs (app, commit_sha, run_url, started, seconds, arrived, passed, failed, skipped) "
+                                  "values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                                  (run.app, run.commit, run.run_url, run.started, run.seconds, now,
+                                   run.count("passed"), run.count("failed"), run.count("skipped"))).lastrowid
+            for position, suite in enumerate(run.suites):
+                suite_id = conn.execute("insert into harness_suites (run, position, title) values (?, ?, ?)",
+                                        (run_id, position, suite.title)).lastrowid
+                conn.executemany("insert into harness_cases (run, suite, position, title, result, reason) values (?, ?, ?, ?, ?, ?)",
+                                 [(run_id, suite_id, at, case.title, case.result, case.reason) for at, case in enumerate(suite.cases)])
+            self._drop_runs(conn, "app = ? and id not in (select id from harness_runs where app = ? order by id desc limit ?) "
+                                  "and id is not (select max(id) from harness_runs where app = ? and commit_sha = ?)",
+                            (run.app, run.app, self.max_runs_per_app, run.app, deployed))
+            conn.execute("commit")
+        return run_id
+
+    _RUN_COLUMNS = "id, app, commit_sha, run_url, started, seconds, arrived, passed, failed, skipped"
+
+    def load_runs(self, commit: str = "", suite: str = "", case: str = "", limit: int = 100) -> Tuple[List[RunRow], int]:
+        """Runs newest first (by arrival), at most `limit`, and how many match in all.
+
+        `commit` is a full id or the start of one; `suite` and `case` are parts of a title, matched without regard to
+        the case of ASCII letters. Together they all hold; a suite and a case given together are one case in one suite."""
+        where, args = ["1"], []
+        if commit:
+            where.append("substr(commit_sha, 1, ?) = ?")
+            args += [len(commit), commit.lower()]
+        if suite and case:
+            where.append("exists (select 1 from harness_cases c join harness_suites s on s.id = c.suite where c.run = r.id "
+                         "and instr(lower(s.title), ?) > 0 and instr(lower(c.title), ?) > 0)")
+            args += [_ascii_lower(suite), _ascii_lower(case)]
+        elif suite:
+            where.append("exists (select 1 from harness_suites s where s.run = r.id and instr(lower(s.title), ?) > 0)")
+            args.append(_ascii_lower(suite))
+        elif case:
+            where.append("exists (select 1 from harness_cases c where c.run = r.id and instr(lower(c.title), ?) > 0)")
+            args.append(_ascii_lower(case))
+        condition = " and ".join(where)
+        with closing(self._connect()) as conn:
+            total = conn.execute("select count(*) from harness_runs r where " + condition, args).fetchone()[0]
+            rows = conn.execute("select %s from harness_runs r where %s order by id desc limit ?" % (self._RUN_COLUMNS, condition),
+                                args + [limit]).fetchall()
+        return [RunRow(*row) for row in rows], total
+
+    def load_run(self, run_id: int) -> Optional[RunDetail]:
+        with closing(self._connect()) as conn:
+            row = conn.execute("select %s from harness_runs where id = ?" % self._RUN_COLUMNS, (run_id,)).fetchone()
+            return self._detail(conn, row) if row else None
+
+    def latest_run(self, app: str, commit: str) -> Optional[RunDetail]:
+        """The run for this app and exactly this commit that arrived last; None when there is none."""
+        with closing(self._connect()) as conn:
+            row = conn.execute("select %s from harness_runs where app = ? and commit_sha = ? order by id desc limit 1"
+                               % self._RUN_COLUMNS, (app, commit)).fetchone()
+            return self._detail(conn, row) if row else None
+
+    @staticmethod
+    def _detail(conn: sqlite3.Connection, row) -> RunDetail:
+        run = RunRow(*row)
+        suites = conn.execute("select id, title from harness_suites where run = ? order by position", (run.id,)).fetchall()
+        cases = conn.execute("select suite, title, result, reason from harness_cases where run = ? order by position, id", (run.id,)).fetchall()
+        by_suite: Dict[int, List[Case]] = {}
+        for suite_id, title, result, reason in cases:
+            by_suite.setdefault(suite_id, []).append(Case(title, result, reason))
+        return RunDetail(run, [Suite(title, tuple(by_suite.get(suite_id, ()))) for suite_id, title in suites])
+
+    def count_run_children(self) -> Tuple[int, int]:
+        """(suites, cases) held in all: a check that a dropped run leaves none behind."""
+        with closing(self._connect()) as conn:
+            return (conn.execute("select count(*) from harness_suites").fetchone()[0],
+                    conn.execute("select count(*) from harness_cases").fetchone()[0])
+
+    def claim_ask(self, app: str, now: float, within: float) -> Optional[float]:
+        """Takes the right to call the webhook for this app now. None when it is taken; else when it was last called, within
+        `within` seconds, so the caller says so and sends nothing."""
+        with closing(self._connect()) as conn:
+            conn.execute("begin immediate")
+            row = conn.execute("select at from harness_asks where app = ?", (app,)).fetchone()
+            if row is not None and now - row[0] < within:
+                conn.execute("commit")
+                return row[0]
+            conn.execute("insert or replace into harness_asks (app, at) values (?, ?)", (app, now))
+            conn.execute("commit")
+        return None
+
+    def release_ask(self, app: str, at: float) -> None:
+        """The call did not go: the claim made at `at` is given back, so it can be tried again at once."""
+        with closing(self._connect()) as conn:
+            conn.execute("delete from harness_asks where app = ? and at = ?", (app, at))
 
     # --- the settings record ---
 
@@ -344,16 +500,16 @@ class Store:
 
     # --- the board's runs (read only while a pressed ticket has a section) ---
 
-    def load_runs(self) -> Optional[KeptList]:
+    def load_board_runs(self) -> Optional[KeptList]:
         with closing(self._connect()) as conn:
             row = conn.execute("select read_at, body, problem, tried_at from board_runs where id = 1").fetchone()
         return KeptList(*row) if row else None
 
-    def save_runs(self, read_at: float, body: str) -> None:
+    def save_board_runs(self, read_at: float, body: str) -> None:
         with closing(self._connect()) as conn:
             conn.execute("insert or replace into board_runs values (1, ?, ?, '', ?)", (read_at, body, read_at))
 
-    def save_runs_problem(self, tried_at: float, problem: str) -> None:
+    def save_board_runs_problem(self, tried_at: float, problem: str) -> None:
         """A failed read: the runs kept stay as they were, and the failure is kept beside them."""
         with closing(self._connect()) as conn:
             conn.execute("begin immediate")

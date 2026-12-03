@@ -45,7 +45,7 @@ def _gate(request: Request):
     return None
 
 
-SECRET_FIELDS = ("value", "password", "confirm", "git_token", "app_token", "board_key", "csrf_token")
+SECRET_FIELDS = ("value", "password", "confirm", "git_token", "app_token", "board_key", "webhook_secret", "csrf_token")
 SOMETHING_ELSE = "Something else changed this project while this was being saved. Send it again. Nothing was changed."
 log = logging.getLogger("qa")
 

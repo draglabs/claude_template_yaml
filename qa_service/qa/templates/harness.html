@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+{% block title %}Harness runs - {{ project }}{% endblock %}
+{% block style %}
+<style>
+body { max-width: none; margin: 0; padding: 0; }
+.qa { margin: 0 auto; max-width: 64rem; padding: 1.5rem 1rem 4rem; overflow-wrap: break-word; }
+.qa-eyebrow { margin: 0; font: 700 .8rem/1.4 system-ui, sans-serif; text-transform: uppercase; letter-spacing: .14em; opacity: .75; }
+.qa h1 { margin: .1rem 0 .75rem; font-size: 1.6rem; }
+.qa h2 { margin: 2rem 0 .35rem; font-size: 1.2rem; }
+.qa-sub { margin: 0 0 1rem; opacity: .75; font-size: .9rem; }
+.qa-tag { display: inline-block; border-radius: .25rem; padding: .1rem .45rem; font: 700 .75rem/1.5 system-ui, sans-serif; text-transform: uppercase; letter-spacing: .04em; background: #4a4a4a; color: #fff; }
+.qa-problem { border-left: 3px solid #8a6100; margin: .75rem 0; padding: .5rem .75rem; font-size: .95rem; }
+.qa-result { border-left: 3px solid #0a6b3d; margin: .5rem 0; padding: .4rem .75rem; font-size: .95rem; }
+.qa-empty { opacity: .8; font-size: .95rem; }
+.qa-signed-in { display: flex; flex-wrap: wrap; align-items: baseline; gap: .5rem; margin: .75rem 0; font-size: .9rem; }
+.qa-signed-in form { display: inline; margin: 0; }
+.qa-linkish { margin: 0; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; font: 600 .85rem/1.5 system-ui, sans-serif; text-decoration: underline; width: auto; }
+.qa-filter { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: flex-end; margin: 1rem 0; }
+.qa-filter label { margin: 0; font-size: .85rem; }
+.qa-filter input { width: 12rem; }
+.qa-filter button { margin: 0; }
+.qa-runs { border-collapse: collapse; width: 100%; font-size: .9rem; }
+.qa-runs th, .qa-runs td { text-align: left; padding: .4rem .5rem; border-top: 1px solid rgba(128,128,128,.35); vertical-align: top; }
+.qa-runs code { font-size: .85rem; }
+.qa-list { list-style: none; margin: .25rem 0 .5rem; padding: 0; }
+.qa-list > li { padding: .15rem 0; }
+.qa-from { font-size: .8rem; opacity: .7; }
+.qa-btn { font: 600 .95rem/1.4 system-ui, sans-serif; padding: .45rem 1rem; min-height: 2.5rem; cursor: pointer; }
+</style>
+{% endblock %}
+{% block body %}
+<main class="qa">
+  <p class="qa-eyebrow">QA</p>
+  <h1>Harness runs</h1>
+  <p class="qa-sub"><a href="/{{ qa.suffix }}">Back to what is waiting for you</a> &middot; Links to a run open in a new tab.</p>
+  <div class="qa-signed-in">
+    <span>Signed in as <strong>{{ user }}</strong> on {{ host }}.</span>
+    <form method="post" action="/signout{{ qa.suffix }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <button class="qa-linkish" type="submit">Sign out</button>
+    </form>
+  </div>
+
+  {% for app_name in page.apps %}
+    {% with rerun=page.rerun, rerun_app=app_name, back="harness", said=page.said.get(app_name, "") %}
+      {% if page.apps_many and (rerun.state != "absent") %}<p class="qa-sub">{{ app_name }}</p>{% endif %}
+      {% include "_rerun.html" %}
+    {% endwith %}
+  {% endfor %}
+
+  <form method="get" action="/harness/" class="qa-filter">
+    {% if qa.framed %}<input type="hidden" name="frame" value="1">{% endif %}
+    <label>Commit (the start of its id will do) <input name="commit" value="{{ page.filters.commit }}"></label>
+    <label>Suite title <input name="suite" value="{{ page.filters.suite }}"></label>
+    <label>Case title <input name="case" value="{{ page.filters.case }}"></label>
+    <button class="qa-btn" type="submit">Filter</button>
+    {% if page.filtered %}<a href="/harness/{{ qa.suffix }}">Clear the filters</a>{% endif %}
+  </form>
+
+  {% if page.missing_run %}<p class="qa-problem">There is no run with that number.</p>{% endif %}
+  {% if page.standalone %}
+    <h2>Run {{ page.standalone.run_id }}, which the filters above do not list</h2>
+    <p class="qa-sub">{{ page.standalone.totals }} {{ page.standalone.ago }} <a href="{{ page.standalone.url }}" target="_blank" rel="noopener noreferrer">The run</a></p>
+    {% for suite in page.standalone.suites %}
+    <h3>{{ suite.title }}</h3>
+    <ul class="qa-list">
+      {% for case in suite.cases %}
+      <li><span class="qa-tag qa-result-{{ case.result }}">{{ case.result }}</span> {{ case.title }}{% if case.reason %} <span class="qa-from">{{ case.reason }}</span>{% endif %}</li>
+      {% endfor %}
+    </ul>
+    {% endfor %}
+  {% endif %}
+  {% if not page.runs %}
+    <p class="qa-empty">{% if page.filtered %}No run matches these filters.{% else %}No harness run has been posted yet.{% endif %}</p>
+  {% else %}
+    {% if page.cap %}<p class="qa-sub">{{ page.cap }}</p>{% endif %}
+    <table class="qa-runs">
+      <thead><tr><th>Started</th><th>App</th><th>Commit</th><th>Result</th><th>Against what is deployed</th><th>The run</th></tr></thead>
+      <tbody>
+      {% for item in page.runs %}{% set row = item.row %}
+      <tr>
+        <td>{{ item.when }}</td>
+        <td>{{ row.app }}</td>
+        <td class="qa-commit"><code title="{{ row.commit }}">{{ row.commit[:7] }}</code></td>
+        <td>{{ item.totals }} <span class="qa-from">{{ item.took }}</span></td>
+        <td>{{ item.label }}</td>
+        <td><a href="{{ row.run_url }}" target="_blank" rel="noopener noreferrer">The run</a> &middot;
+          {% if item.is_open %}<a href="{{ item.close }}">Close</a>{% else %}<a href="{{ item.open }}">Open</a>{% endif %}</td>
+      </tr>
+      {% if item.is_open %}
+      <tr><td colspan="6">
+        {% for suite in item.detail.suites %}
+        <h2>{{ suite.title }}</h2>
+        <ul class="qa-list">
+          {% for case in suite.cases %}
+          <li><span class="qa-tag qa-result-{{ case.result }}">{{ case.result }}</span> {{ case.title }}{% if case.reason %} <span class="qa-from">{{ case.reason }}</span>{% endif %}</li>
+          {% endfor %}
+        </ul>
+        {% endfor %}
+      </td></tr>
+      {% endif %}
+      {% endfor %}
+      </tbody>
+    </table>
+  {% endif %}
+</main>
+{% endblock %}

@@ -305,7 +305,7 @@ class Refresher:
         snapshot = waiting.snapshot_of(kept.body if kept else None)
         if snapshot is None or snapshot.refusal:
             return
-        before = store.load_runs()
+        before = store.load_board_runs()
         earlier = pressed.RunsRead.from_json(before.body) if before and before.body else None
         now = self._clock()
         # A closed entry is dropped when the ticket is in a list again, or when it is older than a press is kept: a ticket
@@ -325,7 +325,7 @@ class Refresher:
         if not answer.ok:
             with self._held(project) as current:
                 if current:
-                    store.save_runs_problem(began, answer.problem)
+                    store.save_board_runs_problem(began, answer.problem)
             return
         ids = {one.ticket for one in standing}
         found = tuple(pressed.slim(one) for one in answer.value if isinstance(one, Mapping)
@@ -336,7 +336,7 @@ class Refresher:
                 closed[ticket] = began
         with self._held(project) as current:
             if current:
-                store.save_runs(began, pressed.RunsRead(found, tuple(closed.items())).to_json())
+                store.save_board_runs(began, pressed.RunsRead(found, tuple(closed.items())).to_json())
 
     def _keep_accepted(self, project: Project, deadline: Deadline) -> None:
         """The accepted tickets, from the kept list's label ids and project names. With no usable list there is

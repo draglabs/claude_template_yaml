@@ -1,3 +1,4 @@
+import dataclasses
 import threading
 import unittest
 
@@ -354,7 +355,7 @@ class BoardDownTwiceTest(RefreshCase):
         def broken(task):
             raise RuntimeError("SECRET text")
         real = self.fake.services
-        self.refresher._services = type(real)(real.board_for, real.appsite_for, real.githost_for, real.monotonic, broken)
+        self.refresher._services = dataclasses.replace(real, behind=broken)
         with self.assertLogs("qa", "ERROR") as logged:
             self.assertFalse(self.refresher.read_behind(self.project))
         self.assertNotIn("SECRET", logged.output[0])
@@ -416,14 +417,14 @@ class PressedRunsTest(RefreshCase):
         self.fake.run_behind()
 
     def runs(self):
-        kept = self.project.store.load_runs()
+        kept = self.project.store.load_board_runs()
         return kept, (pressed.RunsRead.from_json(kept.body) if kept and kept.body else None)
 
     def test_with_no_pressed_ticket_the_runs_are_not_read_and_the_count_is_as_before(self):
         self.refresher.read_first(self.project)
         self.refresh()
         self.assertEqual((self.board.count("runs"), len(self.board.calls)), (0, 7))
-        self.assertIsNone(self.project.store.load_runs())
+        self.assertIsNone(self.project.store.load_board_runs())
 
     def test_a_pressed_ticket_adds_one_read_of_the_runs_and_one_read_of_that_ticket(self):
         self.refresher.read_first(self.project)

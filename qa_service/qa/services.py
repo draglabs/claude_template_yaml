@@ -1,4 +1,4 @@
-"""What the service touches, handed to the app whole: the board, the app site, the git host, a clock for budgets and
+"""What the service touches, handed to the app whole: the board, the app site, the git host, the harness webhook, a clock for budgets and
 a way to run a read behind a page. The real ones are made here; tests make them from the fakes."""
 from __future__ import annotations
 
@@ -16,11 +16,14 @@ from .githost_http import HttpGitHost
 from .board_http import HttpBoard
 from .registry import Project
 from .transport import Transport, UrllibTransport
+from .webhook import HARNESS_WEBHOOK_SECRET, Webhook
+from .webhook_http import HttpWebhook
 
 # One read of the board or an app is given this long, whatever is left of the budget.
 BOARD_TIMEOUT_S = 5
 APP_TIMEOUT_S = 5
 GIT_TIMEOUT_S = 10
+WEBHOOK_TIMEOUT_S = 5
 
 
 @dataclass(frozen=True)
@@ -30,6 +33,7 @@ class Services:
     githost_for: Callable[[Project, Deadline], GitHost]
     monotonic: Callable[[], float]
     behind: Callable[[Callable[[], None]], None]      # runs a read off the request
+    webhook_for: Callable[[Project], Webhook]
 
 
 def _in_a_thread(task: Callable[[], None]) -> None:
@@ -50,4 +54,9 @@ def real(transport: Transport = None) -> Services:
         return HttpGitHost(project.registration.git_api_url, project.registration.repos, project.secrets.repo_tokens,
                            shared, deadline, GIT_TIMEOUT_S)
 
-    return Services(board_for, appsite_for, githost_for, time.monotonic, _in_a_thread)
+    def webhook_for(project: Project) -> Webhook:
+        # The caller checks that an address and a secret are set; a missing one is an error here, never an unsigned call.
+        return HttpWebhook(project.registration.harness_webhook, project.secrets.webhook_secrets[HARNESS_WEBHOOK_SECRET],
+                           shared, WEBHOOK_TIMEOUT_S)
+
+    return Services(board_for, appsite_for, githost_for, time.monotonic, _in_a_thread, webhook_for)

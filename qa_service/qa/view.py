@@ -274,9 +274,12 @@ def _planning(registration: "Registration", snapshot: Optional[Snapshot], sectio
 
 
 def build(registration: "Registration", kept: Optional["KeptList"], rows: Mapping[Tuple[str, str, str], "StatusRow"],
-          now: float, framework_commit: Optional[str], viewer: Optional[Viewer] = None) -> Dict[str, Any]:
+          now: float, framework_commit: Optional[str], viewer: Optional[Viewer] = None,
+          tested: Optional[Mapping[str, Dict[str, Any]]] = None, rerun: Optional[Dict[str, str]] = None,
+          harness_said: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
     """The page. Each app's header and flags come from the status the service keeps (statuses.py), the same
-    one the status page reads."""
+    one the status page reads. `tested` is each app's harness words by name (harness.tested), `rerun` whether
+    "Run it again" is drawn, `harness_said` the sentence a press of it came back with, by app."""
     today = datetime.fromtimestamp(now, timezone.utc).date()
     snapshot = snapshot_of(kept.body if kept else None)
     viewer = viewer or Viewer()
@@ -291,6 +294,8 @@ def build(registration: "Registration", kept: Optional["KeptList"], rows: Mappin
         footer = framework_words(snapshot.framework_commit, snapshot.framework_problem, framework_commit,
                                  snapshot.framework_late)
     apps = [_app(repo.name, statuses.for_repo(repo, DEV, rows), today) for repo in registration.repos]
+    for app in apps:
+        app["tested"] = (tested or {}).get(app["name"]) or {"state": "none", "sentence": NO_RESULT}
     return {"apps": apps, "waiting": waiting, "footer": footer, "planning": planning, "top": sections[TOP_KEY],
             "site_url": registration.dev_origins[0] if registration.dev_origins else "",
-            "no_result": NO_RESULT}
+            "no_result": NO_RESULT, "rerun": rerun or {"state": "absent"}, "harness_said": harness_said or {}}
