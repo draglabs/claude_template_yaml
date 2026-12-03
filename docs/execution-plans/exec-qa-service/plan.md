@@ -32,7 +32,7 @@
 
 | W-id | Title | Effort | Markers | Status | Branch | Blocked by |
 |------|-------|--------|---------|--------|--------|------------|
-| W-A1 | [What carries over from ThankMu's view, and the layout](w-a1.md) | S | 🔍 | pending | — | — |
+| W-A1 | [What carries over from ThankMu's view, and the layout](w-a1.md) | S | 🔍 | done | w-a1/thankmu-carryover-layout | — |
 | W-A2 | [The service's frame: routing, registration, sign-in, store](w-a2.md) | M | ⚠️ | pending | — | W-A1 |
 | W-B1 | [The view, read-only](w-b1.md) | M | — | pending | — | W-A2 |
 | W-B2 | [Notes and the presses](w-b2.md) | L | ⚠️ | pending | — | W-B1 |
@@ -45,6 +45,9 @@
 | W-G1 | [A second project with no code of its own](w-g1.md) | S | — | pending | — | W-B2, W-F1 |
 
 ## Notes
+
+### W-A1 — 2026-12-03
+Claimed by Orchestrator; run as a spike by the Orchestrator itself. Result: `qa_service/README.md`.
 
 ### W-B3 — 2026-12-03
 Released by the user ("yes include them"); the items are in `qa-view-build.md` section 3.

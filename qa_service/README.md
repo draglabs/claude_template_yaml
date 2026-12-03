@@ -1,0 +1,137 @@
+# QA service
+
+One service for every project's QA view, its harness record and its Release
+Manager. What it does is specified in
+[`docs/dev_framework/qa-service.md`](../docs/dev_framework/qa-service.md) and
+[`docs/dev_framework/qa-view-build.md`](../docs/dev_framework/qa-view-build.md)
+§"On a Paperclip board: by ticket"; why it exists is
+[FWADR-048](../docs/dev_framework/adrs/fwadr-048-central-qa-service.md).
+
+**Nothing is built yet.** This file is the result of W-A1: what carries over
+from ThankMu's view, the layout the build follows, and the two dependencies.
+Installing and running it are written by W-E1.
+
+## Dependencies
+
+Two, pinned. Everything else is the standard library (Python 3.9 or newer, as the slot supervisor).
+
+| What | Package | Why this one |
+|---|---|---|
+| Template engine | `Jinja2==3.1.6` (brings `MarkupSafe==3.0.4`, pinned with it) | Escapes by default when told to, and its syntax is close enough to the Django templates ThankMu's view is written in that the pages are rewritten tag for tag, not redesigned |
+| Production server | `waitress==3.0.2` | A threaded WSGI server in pure Python with no dependencies of its own: nothing to compile on the server, and threads suit a service whose slow work is waiting for a board to answer |
+
+Deliberately not dependencies:
+
+- **No HTTP client.** ThankMu's view uses `httpx`. Every outside call here goes
+  through one of four interfaces, and the real side of each is `urllib` from
+  the standard library.
+- **No password library.** `hashlib.scrypt` with a salt per user, compared with
+  `hmac.compare_digest`.
+- **No database driver or ORM.** `sqlite3`.
+- **No test runner.** `python3 -m unittest discover -s qa_service/tests`.
+
+## Layout
+
+As in the slot supervisor: what the service decides is kept apart from what it
+touches. A module in the first group makes no request, opens no file and reads
+no clock; it is given what it needs and answers with a value.
+
+```
+qa_service/
+  README.md
+  requirements.txt          the pins above
+  bin/qa-service            the command: serve
+  systemd/                  unit and settings example (W-E1)
+  qa/
+    --- decides; no side effects ---
+    answer.py               Answer (a value, or one sentence why there is none) and Deadline
+    comments.py             the first lines of the ticket contract, and the bodies the view posts
+    waiting.py              section 3: tickets waiting, round, what to try, the review, wait age
+    planning.py             section 6: New Ticket and the planning tickets
+    presses.py              what each press sends and changes; what makes a press refusable
+    harness.py              the run format: checking a posted run, the latest run for a commit
+    release.py              unsettled, the next version, the approval and its states
+    text.py                 addresses and Markdown links in shown text, escaped
+    view.py                 the sections of a page, assembled from the above
+
+    --- touches; one interface each, with a fake ---
+    board.py                interface Board         real: board_http.py     fake: fakes/board.py
+    githost.py              interface GitHost       real: githost_http.py   fake: fakes/githost.py
+    appsite.py              interface AppSite       real: appsite_http.py   fake: fakes/appsite.py
+    webhook.py              interface Webhook       real: webhook_http.py   fake: fakes/webhook.py
+    transport.py            the one place a connection is opened (urllib); the four real sides use it
+
+    --- the service's own ---
+    config.py               the settings; a missing one stops the service by name
+    registry.py             a project's registration and its secrets file; host name -> project
+    store.py                SQLite, one file per project: every read and write, and the rules
+    signin.py               users, the password hash, the lockout, sessions
+    wsgi.py                 host routing, the routes, the origin check, the frame policy
+    handlers/               one module per address: view, notes, presses, harness, release, api
+    templates/              Jinja2 pages and the blocks a press redraws
+    static/bubble.js        the bubble and the overlay (W-C1)
+  tests/
+```
+
+What each interface is for, and the whole of what it may ask:
+
+| Interface | Reaches | May ask |
+|---|---|---|
+| `Board` | One company on a project's Paperclip board, with that project's key | The labels and agents by name; the tickets carrying a label; a project's open tickets; one ticket; a ticket's comments; add a comment; one update of a ticket (labels, assignee, status, with its comment); create one ticket |
+| `GitHost` | One repo, with its read-only token | The head of `main`; the tags. Nothing that writes |
+| `AppSite` | One repo's dev site, with the app token | `version_url`; `flags_url` |
+| `Webhook` | A project's registered harness or release address | One signed POST |
+
+A test builds the service with the four fakes and a store on a temporary file.
+No test opens a connection.
+
+## What carries over from ThankMu's view
+
+Read from ThankMu's `origin/main` at `5e4a882` (`src/thankmu/qa`, 11,522 lines,
+and its tests, 10,144 lines). **Ported** means the module's logic is carried
+over with the changes named. **Rewritten** means the behaviour is kept and the
+code is new, because the old code depends on Django or on state this service
+keeps differently. **Dropped** means the service has no such part.
+
+No ThankMu file is in this repo. A ported module is brought in by the W-item
+that builds its part.
+
+| ThankMu module | Lines | Mark | Reason |
+|---|---|---|---|
+| `board.py` | 673 | Ported | No Django in it. Kept: a fixed list of things the board may be asked, an update built field by field so a caller cannot set a fifth, every call answering a value or one sentence, the key only ever in a header. Changed: the key is the project's own and never a person's operator key; every list is scoped to the project's company and ticket prefix; the transport is `urllib`; two reads are added (agents by name, a project's open tickets) for the refusal of a press the board is not ready for and for planning tickets |
+| `waiting.py` | 718 | Ported | The parsing is plain Python: the round from the label, the latest `## What to try`, the summary, the wait age, oldest first, a ticket listed twice shown once. Changed: label ids and project names are kept in the project's SQLite file with the last list, not in the process; the three waves of reads on open become one read behind a page drawn from the last list; flags come from the app's `flags_url`, not from an import; the second round's `## Review` comment is read, which ThankMu never did |
+| `reading.py` | 1,329 | Dropped | It is the checklist shape: the window of commits since the last release, marks on commits, merge requests. The board shape reads nothing from the git host on open |
+| `sending.py` | 605 | Ported | Half of it. Kept: the bodies a press and a notes comment are built from, his words quoted line by line, who pressed and the deployed commit at the end. Changed: the notes comment's first line is `QA notes`; "Anything else" becomes the `New ticket` description; the two planning presses are added. The other half (fingerprints, cards, one press over the whole checklist) belongs to the checklist shape and is dropped |
+| `store.py` | 196 | Rewritten | It is Django ORM calls. The rules are kept exactly: a sent note cannot be edited or deleted; one press per ticket per round, decided by a unique constraint; a press whose comment never reached the board is taken back. New: a draft belongs to the user who wrote it, where ThankMu shows every presser all drafts |
+| `models.py` | 186 | Rewritten | Three Django models on Postgres become a SQLite schema, one file per project, and grow: harness runs, an approval's state as the release job reports it, the last list read from the board, sessions |
+| `grammar.py` | 743 | Dropped | It reads and writes `qa:` comments on commits. The service writes nothing on a commit. `next_version` and the version pattern are carried into `release.py` |
+| `signin.py` | 126 | Rewritten | It is glue over Django's `authenticate` and the app's own accounts and rate limits. The service has its own users per host, its own hash and its own lockout |
+| `cache.py` | 125 | Dropped | It keeps commit comments in the process for the checklist shape. The service's memory is the last list, in SQLite, which outlives a restart |
+| `history.py` | 272 | Dropped | Which checklist items show and which marks count: checklist shape only |
+| `repos.py` | 204 | Rewritten | The list of repos in code, a token per repo from the environment and three ways to find the deployed commit become the `repos` of a registration file and one way: `version_url` |
+| `release.py` | 490 | Rewritten | Its decision is made from comments on the commit and is shared with ThankMu's release job. Here the approval and the harness result are the service's own records, and the job checks them by calling back. Kept in spirit: one module with no I/O that says what is unsettled and what the next version is |
+| `manager.py` | 781 | Rewritten | Kept: a tab is a declaration and never a template, a tab with nothing to press shows no button, what a press would ship is said in the founder's three kinds. Changed: the tabs come from a project's `releases` and not from a list in code; where a release has got to is what the job reported, not a read of GitLab pipelines |
+| `views.py` | 1,595 | Rewritten | Django views, decorators, sessions and URL reversing. Kept as behaviour: a press redraws its own block and shows its result there; a post answers with a redirect where script does not run; a refused press is a sentence and never a login page; nothing is cached. The older checklist section and its two posts (`qa_mark`, `qa_send`) are dropped |
+| `manager_views.py` | 988 | Rewritten | The same, for the Release Manager. Approve no longer writes a comment on a commit: it records the approval and calls the tab's webhook |
+| `templates/qa/*.html` | 1,426 | Rewritten | Django template syntax to Jinja2, tag for tag; the wording and the markup are the reference. Changed: sections in the guide's order (ThankMu has Tested first and Flags last); `{% url %}`, `{% csrf_token %}` and `{% static %}` have no counterpart and are replaced by the service's own; colours and type come from the project's `look` |
+| `templatetags/qa_text.py` | 183 | Ported | Two filters that make an address or a Markdown link in shown text pressable. Regular expressions and escaping; Django's `format_html` becomes `markupsafe` |
+| `checklist.py` | 144 | Dropped | `qa/checklist.yaml`: checklist shape only |
+| `gitlab.py` | 632 | Dropped | Commit comments, files at a commit, merge requests and pipelines are not read here. Two things in it are carried: `Answer` and `Deadline` (to `answer.py`) and the idea of one transport a test replaces (to `transport.py`). `GitHost` is new and small |
+| `tests/test_qa_*.py` | 10,144 | Rewritten | They are pytest cases against Django's test client and database. Their names are a list of cases worth having; the service's tests are `unittest` against the four fakes |
+
+Two modules the view depends on are outside what was read: `thankmu.web.qa_bubble`
+and `thankmu.web.qa_inplace` (the bubble, and the script that redraws a block in
+place). The bubble and the in-place script are written from the specification.
+
+## Not carried over
+
+The known faults of ThankMu's view, none of which the service repeats:
+
+- Three waves of board reads on open (12 seconds cold).
+- Project names remembered per process.
+- Requests signed with a person's operator key.
+- Tickets listed for the whole company, not scoped to the project.
+- Accept handing the ticket to the refactor developer; it goes to the Lead.
+- The notes comment not starting `QA notes`.
+- No New Ticket section.
+- The checklist and the commit comments of the first version.
