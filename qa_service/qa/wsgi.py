@@ -40,15 +40,12 @@ ROUTES: Dict[str, Dict[str, Callable[[Request], Response]]] = {
     "/view.js": {"GET": static.view_js},
 }
 
-# What the release host serves, and nothing else: the Release Manager and the sign-in it needs. A session is per host.
-RELEASE_ROUTES: Dict[str, Dict[str, Callable[[Request], Response]]] = {
-    "/healthz": {"GET": healthz.get},
-    "/signin": {"GET": signin_page.get, "POST": signin_page.post},
-    "/signout": {"POST": signin_page.signout},
-    "/": {"GET": release.get},
-    "/release/press": {"POST": release.press},
-    "/release/recheck": {"POST": release.recheck},
-}
+# The Release Manager: a page of the project's one host, with the QA host's own session. Everything it serves is under /release.
+RELEASE_PATH = "/release"
+ROUTES[RELEASE_PATH] = {"GET": release.get}
+ROUTES[RELEASE_PATH + "/"] = {"GET": release.get}
+ROUTES[RELEASE_PATH + "/press"] = {"POST": release.press}
+ROUTES[RELEASE_PATH + "/recheck"] = {"POST": release.recheck}
 
 # The settings page: its one page and a post for each change.
 ROUTES["/settings"] = {"GET": settings.get}
@@ -133,8 +130,7 @@ class App:
     def _dispatch(self, request: Request) -> Response:
         if request.path in API_ROUTES:
             return self._dispatch_api(request)
-        table = RELEASE_ROUTES if request.host == request.project.registration.release_host else ROUTES
-        methods = table.get(request.path)
+        methods = ROUTES.get(request.path)
         if methods is None:
             return self._error(404, "There is nothing at this address.", request)
         handler = methods.get(request.method)
@@ -174,8 +170,8 @@ class App:
     @staticmethod
     def _add_policy(response: Response, request: Request) -> None:
         origins = " ".join(request.project.registration.dev_origins) or "'none'"
-        if request.host == request.project.registration.release_host:
-            origins = "'none'"      # the Release Manager is never framed: the bubble's second button is a link
+        if request.path == RELEASE_PATH or request.path.startswith(RELEASE_PATH + "/"):
+            origins = "'none'"      # the Release Manager is never framed, not by a dev origin either: the bubble's second button is a link
         if request.path.startswith("/settings") and not (request.method == "GET" and request.path == "/settings" and request.frame_suffix):
             origins = "'none'"      # the settings page and its changes are never framed; the framed form only links to them
         if not any(name.lower() == "cache-control" for name, _ in response.headers):

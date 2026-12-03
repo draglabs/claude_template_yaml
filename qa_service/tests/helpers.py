@@ -47,7 +47,6 @@ def registration(name, **changes):
     data = {
         "project": name,
         "qa_host": "qa.%s.example.test" % name,
-        "release_host": "release.%s.example.test" % name,
         "dev_origins": ["https://dev.%s.example.test" % name],
         "board": {"base_url": "https://board.example.test", "company": "acme",
                   "ticket_prefix": "ACM", "planning_project": "Planning"},

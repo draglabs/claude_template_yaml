@@ -138,11 +138,9 @@ class ThreeAppsTest(StatusCase):
 
     def test_the_page_needs_a_sign_in_and_belongs_to_the_qa_host(self):
         self.assertEqual(helpers.Client(self.client.app).get("/status", HOST).status, 303)
-        release = "release.alpha.example.test"
-        page = self.client.get("/signin", release)
-        token = re.search(r'name="csrf_token" value="([^"]+)"', page.text).group(1)
-        self.client.post("/signin", release, {"username": "alice", "password": tv.PW, "csrf_token": token})
-        self.assertEqual(self.client.get("/status", release).status, 404)
+        retired = "release.alpha.example.test"       # a name an earlier registration held; it is not registered now
+        self.assertEqual(self.client.get("/status", retired).status, 404)
+        self.assertEqual(self.client.get("/signin", retired).status, 404)
 
     def test_no_key_or_token_is_on_the_page_and_markup_in_a_failure_is_escaped(self):
         self.site.fail("web", "failed " + tv.MARKUP)

@@ -45,10 +45,21 @@
 | W-E2 | [CI for `qa_service/`](w-e2.md) | XS | — | pending (on hold: the user, 2026-12-03) | — | W-A2 |
 | W-F1 | [The Release Manager](w-f1.md) | L | ⚠️ | done | w-f1/release-manager | W-B4, W-B5 |
 | W-G1 | [A second project with no code of its own](w-g1.md) | S | — | done | w-g1/second-project | W-B2, W-F1 |
-| W-H1 | [The Release Manager at `/release` on the QA address](w-h1.md) | S | ⚠️ | pending | — | W-G1 |
+| W-H1 | [The Release Manager at `/release` on the QA address](w-h1.md) | S | ⚠️ | done | Orchestrator (template orchestrator) | W-G1 |
 | W-H2 | [A ticket's pull requests, linked to their diffs](w-h2.md) | S | — | pending | — | W-G1 |
 
 ## Notes
+
+### W-H1 — 2026-12-03
+Executor: sonnet. Reviewer: `ship`, no defect, no retry (0 of 3). QA over real HTTP on localhost: no defect.
+Carried, none blocking:
+1. A signed-out user who follows `Rel` lands on the view after sign-in, not on `/release`; there is no return address on sign-in.
+2. The view's Release link opens in the top window, but no test fails when `target="_top"` is removed from `view.html`.
+3. The view and the release press now share one origin and one form token, as decision 9 has it: the view's escaping and `script-src 'self'` protect releases too.
+4. A branch in `qa/wsgi.py` `_dispatch_api` that compares the host with `qa_host` can no longer be true.
+5. README "Without Docker" does not name the four `QA_*` variables (`QA_LISTEN` among them) or say that the session cookie is `Secure` whatever the scheme.
+6. Sessions whose host is not the project's `qa_host` are deleted each time the registry loads.
+7. `scripts/check-touches.sh` matches exact paths and cannot pass for a `touches:` entry that is a directory.
 
 ### W-G1 — 2026-12-03
 Claimed by Orchestrator. Also took the concerns carried from W-E1 and W-F1 and the "not known" rule for a pressed ticket, so it touched `qa_service/qa/` as well as the tests. Reviewer: ship-with-concerns after one retry (a host's text was cut before it was redacted, leaving a piece of a secret). The Reviewer planted five cross-project faults in scratch copies; the two-project suite caught all five. No QA pass (tier S, no marker), though release code changed: it was reviewed twice by probe at the W-F1 bar. Open after the last item, none blocking:

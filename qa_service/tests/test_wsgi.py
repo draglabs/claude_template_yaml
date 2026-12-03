@@ -40,8 +40,10 @@ class AppCase(helpers.Workspace):
 
 
 class HealthTest(AppCase):
-    def test_healthz_answers_without_a_sign_in_on_both_hosts(self):
-        for host in (ALPHA, ALPHA_RELEASE, BETA):
+    def test_healthz_answers_without_a_sign_in_on_each_projects_host_and_not_on_a_retired_name(self):
+        self.assertEqual(self.client.get("/healthz", ALPHA_RELEASE).status, 404)
+        self.assertEqual(self.client.get("/healthz", ALPHA_RELEASE).body, b"")
+        for host in (ALPHA, BETA):
             response = self.client.get("/healthz", host)
             self.assertEqual(response.status, 200)
             self.assertEqual(json.loads(response.text), {"ok": True})
@@ -192,13 +194,43 @@ class SignInTest(AppCase):
     def test_a_session_works_on_its_own_host_only(self):
         self.sign_in(ALPHA)
         token = self.client.jars[ALPHA][COOKIE]
-        for other in (ALPHA_RELEASE, BETA):
-            self.client.jars[other] = {COOKIE: token}
-            self.assertEqual(self.client.get("/", other).status, 303, other)
+        self.client.jars[BETA] = {COOKIE: token}
+        self.assertEqual(self.client.get("/", BETA).status, 303)
 
-    def test_the_release_host_signs_in_to_the_same_project(self):
-        self.assertEqual(self.sign_in(ALPHA_RELEASE).status, 303)
-        self.assertIn("alpha", self.client.get("/", ALPHA_RELEASE).text)
+    def test_the_release_manager_is_a_page_of_the_same_session(self):
+        self.assertEqual(self.sign_in(ALPHA).status, 303)
+        self.assertEqual(len(self.client.jars[ALPHA]), 1)
+        self.assertEqual(self.client.get("/release", ALPHA).status, 200)
+        self.assertEqual(len(self.client.jars[ALPHA]), 1)
+        self.assertEqual(self.client.get("/release", BETA).status, 303)
+
+    def old_release_session(self):
+        """A session row as the code before this change made it on a release host: the host column holds that name."""
+        store = self.registry.by_host(ALPHA).store
+        stored = self.registry.users("alpha")["alice"]
+        token, _ = store.create_session(ALPHA_RELEASE, "alice", self.clock(), signin.SESSION_SECONDS, signin.fingerprint(stored))
+        return store, token
+
+    def test_a_session_made_on_a_release_host_before_this_change_signs_no_one_in_on_the_qa_host(self):
+        store, token = self.old_release_session()
+        self.assertIsNotNone(store.find_session(token, ALPHA_RELEASE, self.clock()))     # the row is as the old code kept it
+        for path in ("/", "/release", "/status"):
+            self.client.jars[ALPHA] = {COOKIE: token}
+            response = self.client.get(path, ALPHA)
+            self.assertEqual((response.status, response.header("Location")), (303, "/signin"), path)
+        self.client.jars[ALPHA] = {COOKIE: token}
+        self.assertEqual(self.client.get("/release", ALPHA_RELEASE).status, 404)
+        self.assertIsNone(store.find_session(token, ALPHA, self.clock()))
+
+    def test_loading_the_registry_removes_a_session_made_on_any_other_host_name_and_keeps_the_rest(self):
+        store, old = self.old_release_session()
+        self.sign_in(ALPHA)
+        kept = self.client.jars[ALPHA][COOKIE]
+        reloaded = self.load_registry()
+        self.assertIsNone(reloaded.by_host(ALPHA).store.find_session(old, ALPHA_RELEASE, self.clock()))
+        with sqlite3.connect(os.path.join(self.data, "alpha.sqlite3")) as conn:
+            self.assertEqual([row[0] for row in conn.execute("select host from sessions")], [ALPHA])
+        self.assertIsNotNone(reloaded.by_host(ALPHA).store.find_session(kept, ALPHA, self.clock()))
 
     def test_a_session_expires(self):
         self.sign_in()
@@ -358,7 +390,7 @@ class IsolationTest(AppCase):
         self.assertEqual(self.run_recording(lambda: self.client.get("/", ALPHA)), {alpha_file})
         self.assertEqual(self.run_recording(lambda: [self.sign_in(ALPHA, "alice", "wrong password!") for _ in range(6)]),
                          {alpha_file})
-        self.assertEqual(self.run_recording(lambda: self.sign_in(ALPHA_RELEASE, "bob", PW_B)), {alpha_file})
+        self.assertEqual(self.run_recording(lambda: self.sign_in(ALPHA, "bob", PW_B)), {alpha_file})
         self.assertEqual(self.run_recording(lambda: self.sign_in(BETA, "alice", PW_B)), {beta_file})
         self.assertEqual(self.run_recording(lambda: self.client.get("/", "qa.gamma.example.test")), set())
 
@@ -417,7 +449,7 @@ class SecretsNeverShowTest(AppCase):
         client.get("/nothing", ALPHA)
         client.post("/signin", ALPHA, {})
         with mock.patch.object(self.registry, "users", side_effect=RuntimeError("boom")):
-            crashed = self.sign_in(ALPHA_RELEASE)
+            crashed = self.sign_in(ALPHA)
         self.assertEqual(crashed.status, 500)
         self.assertNotIn("boom", crashed.text)
         path = os.path.join(self.secrets, "alpha.json")
@@ -428,7 +460,7 @@ class SecretsNeverShowTest(AppCase):
             else:
                 with open(path, "w") as handle:
                     handle.write(broken)
-            self.assertEqual(self.sign_in(ALPHA_RELEASE).status, 500)
+            self.assertEqual(self.sign_in(ALPHA).status, 500)
             seen.append(client.get("/", ALPHA).text)
         everything = "\n".join(seen) + stream.getvalue()
         self.assertTrue(stream.getvalue())  # the access log did write something

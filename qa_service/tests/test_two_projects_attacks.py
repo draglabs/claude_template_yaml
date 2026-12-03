@@ -23,7 +23,7 @@ class AttackTest(Flows):
         self.api(BETA, "/api/harness", run_body(BETA, "api", BETA.apps[0]["dev"], 1))
         self.release_press(ALPHA, "Web", "0.1.1")
         self.drain()
-        self.csrfs = {host: self.csrf(host) for spec in (ALPHA, BETA) for host in (spec.qa, spec.release)}
+        self.csrfs = {host: self.csrf(host) for spec in (ALPHA, BETA) for host in (spec.qa,)}
 
     def test_a_bearer_token_of_one_project_is_refused_by_the_other_on_both_api_paths(self):
         with self.nothing_changes():
@@ -35,8 +35,8 @@ class AttackTest(Flows):
                 for answer in (status, run):
                     self.assertEqual((answer.status, answer.header("WWW-Authenticate")), (401, "Bearer"))
                     self.assertNotIn(token.encode(), answer.body)
-                # nor on the other's release host, which serves no API
-                self.assertEqual(self.api(other, "/api/status", {}, token=token, host=other.release).status, 404)
+                # nor on the name the other's release once had
+                self.assertEqual(self.api(other, "/api/status", {}, token=token, host=other.retired).status, 404)
 
     def test_a_form_post_with_one_projects_session_and_token_is_refused_on_the_others_host(self):
         forms = {"/note": {"ticket": "%s", "round": "1", "note": "x", "do": "save"}, "/notify": {"ticket": "%s", "round": "1"},
@@ -45,10 +45,10 @@ class AttackTest(Flows):
         with self.nothing_changes():
             for spec in (ALPHA, BETA):
                 other = other_of(spec)
-                for target_host, given_host in ((other.qa, spec.qa), (spec.release, spec.qa), (other.release, spec.release), (spec.qa, spec.release)):
+                for target_host, given_host in ((other.qa, spec.qa),):
                     self.client.jars[target_host] = {COOKIE: self.client.jars[given_host][COOKIE]}      # the cookie of one on the Host of another
                     token = self.csrfs[given_host]
-                    paths = ("/release/press", "/release/recheck", "/signout") if target_host in (other.release, spec.release) else tuple(forms)
+                    paths = tuple(forms) + ("/release/press", "/release/recheck", "/signout")
                     for path in paths:
                         fields = {k: (v % spec.tid(1) if "%s" in v else v) for k, v in forms.get(path, {"tab": "Web", "version": "0.1.2", "comment": "x", "commit": "a" * 40}).items()}
                         answer = self.client.post(path, target_host, dict(fields, csrf_token=token))
@@ -56,7 +56,7 @@ class AttackTest(Flows):
                     self.client.jars[target_host] = {COOKIE: self.cookie_of(target_host)}
 
     def cookie_of(self, host):
-        self.sign_in(next(s for s in (ALPHA, BETA) if host in (s.qa, s.release)), host=host)
+        self.sign_in(next(s for s in (ALPHA, BETA) if host == s.qa), host=host)
         return self.client.jars[host][COOKIE]
 
     def test_a_form_token_of_the_other_project_does_not_pass_with_a_valid_session(self):
@@ -65,8 +65,8 @@ class AttackTest(Flows):
                 other = other_of(spec)
                 answer = self.client.post("/note", spec.qa, {"ticket": spec.tid(1), "round": "1", "note": "x", "do": "save", "csrf_token": self.csrfs[other.qa]})
                 self.assertEqual(answer.status, 403)
-                answer = self.client.post("/release/press", spec.release, {"tab": spec.registration()["releases"][0]["name"], "version": "9.9.9",
-                                                                           "comment": "x", "commit": "a" * 40, "csrf_token": self.csrfs[other.release]})
+                answer = self.client.post("/release/press", spec.qa, {"tab": spec.registration()["releases"][0]["name"], "version": "9.9.9",
+                                                                           "comment": "x", "commit": "a" * 40, "csrf_token": self.csrfs[other.qa]})
                 self.assertEqual(answer.status, 403)
 
     def test_an_id_of_one_project_used_on_the_other_does_nothing(self):
@@ -85,7 +85,7 @@ class AttackTest(Flows):
             # a draft id of alpha, on beta
             for do in ("delete", "update"):
                 self.post(BETA, "/note", ticket=BETA.tid(1), round="1", note="hijack", do=do, note_id=str(only_alpha), csrf_token=self.csrfs[BETA.qa])
-            # a tab name of alpha, on beta's release host, and the reverse
+            # a tab name of alpha, on beta's release path, and the reverse
             for spec, name in ((BETA, "Web"), (ALPHA, "Api"), (ALPHA, "Api SDK")):
                 answer = self.post(spec, "/release/press", host=spec.release, tab=name, version="0.9.9", comment="x", commit="a" * 40,
                                    csrf_token=self.csrfs[spec.release])

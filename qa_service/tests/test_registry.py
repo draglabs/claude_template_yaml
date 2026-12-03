@@ -28,13 +28,13 @@ class RegistryTest(helpers.Workspace):
         self.assertEqual(project.registration.pressers, ["alice"])
         self.assertEqual(project.secrets.board_key, helpers.SECRET_VALUES["board_key"])
 
-    def test_both_hosts_reach_the_project_and_nothing_else_does(self):
+    def test_the_one_host_reaches_the_project_and_nothing_else_does(self):
         self.add_project("alpha")
         self.add_project("beta")
         registry = load(self)
-        self.assertEqual(registry.by_host("release.alpha.example.test").registration.project, "alpha")
+        self.assertEqual(registry.by_host("qa.alpha.example.test").registration.project, "alpha")
         self.assertEqual(registry.by_host("QA.Alpha.Example.Test:443").registration.project, "alpha")
-        for unknown in ("qa.gamma.example.test", "", None, "alpha", "qa.alpha.example.test.evil.test"):
+        for unknown in ("release.alpha.example.test", "qa.gamma.example.test", "", None, "alpha", "qa.alpha.example.test.evil.test"):
             self.assertIsNone(registry.by_host(unknown), unknown)
 
     def test_a_registration_may_have_several_repos(self):
@@ -143,10 +143,23 @@ class RegistryTest(helpers.Workspace):
             load(self)
         self.assertIn("qa.alpha.example.test", str(caught.exception))
 
-    def test_the_two_hosts_of_a_project_differ(self):
-        self.add_project("alpha", release_host="qa.alpha.example.test")
-        with self.assertRaises(ConfigError):
+    def test_a_registration_that_still_has_release_host_loads_with_the_key_ignored_and_one_log_line(self):
+        self.add_project("alpha", release_host="release.alpha.example.test")
+        with self.assertLogs("qa", "WARNING") as logged:
+            registry = load(self)
+        self.assertEqual(len(logged.output), 1)
+        self.assertIn("release_host", logged.output[0])
+        self.assertIn("ignored", logged.output[0])
+        self.assertNotIn("release.alpha.example.test", logged.output[0])
+        self.assertIsNone(registry.by_host("release.alpha.example.test"))
+        self.assertEqual(registry.by_host("qa.alpha.example.test").registration.project, "alpha")
+        self.assertFalse(hasattr(registry.current("alpha").registration, "release_host"))
+
+    def test_every_other_unknown_key_is_still_an_error(self):
+        self.add_project("alpha", release_host="release.alpha.example.test", release_hosts="x")
+        with self.assertRaises(ConfigError) as caught:
             load(self)
+        self.assertIn("release_hosts", str(caught.exception))
 
     def test_no_registrations_is_an_error(self):
         with self.assertRaises(ConfigError) as caught:

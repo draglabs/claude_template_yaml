@@ -72,7 +72,7 @@ class GivenUpBase(ReleaseCase):
         return row
 
     def open_release(self):
-        self.client.get("/", RELEASE)
+        self.client.get("/release", RELEASE)
         self.fake.run_behind()
 
 
@@ -324,22 +324,22 @@ class UnknownTabTest(ReleaseCase):
     def test_a_press_or_a_recheck_naming_no_tab_says_so_at_the_top_of_the_page_and_stores_nothing_under_a_key_no_tab_draws(self):
         self.press(tab="Nope <b>")
         self.assertEqual([key for key in self.keys() if key.startswith("r-")], [])
-        text = self.client.get("/", RELEASE).text
+        text = self.client.get("/release", RELEASE).text
         self.assertIn("There is no release by that name. Nothing was sent.", text)
         self.assertLess(text.index("There is no release by that name"), text.index('<section id="r-App">'))
         self.assertNotIn("Nope <b>", text)
         self.client.post("/release/recheck", RELEASE, {"tab": "Nope", "csrf_token": self.csrf()})
         self.assertEqual([key for key in self.keys() if key.startswith("r-")], [])
-        self.assertIn("There is no release by that name", self.client.get("/", RELEASE).text)
+        self.assertIn("There is no release by that name", self.client.get("/release", RELEASE).text)
         self.assertEqual(self.rows(), [])
         self.assertEqual(self.git.created, [])
 
 
 class PageWordsTest(ReleaseCase):
     def open(self):
-        self.client.get("/", RELEASE)
+        self.client.get("/release", RELEASE)
         self.fake.run_behind()
-        return self.client.get("/", RELEASE).text
+        return self.client.get("/release", RELEASE).text
 
     def fail_release(self, state="failed"):
         self.press()

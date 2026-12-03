@@ -112,13 +112,15 @@ class PageTest(SettingsCase):
         self.sign_in()
         self.assertIn("No webhook secret is set.", self.client.get("/settings", ALPHA).text)
 
-    def test_the_two_host_names_the_company_and_the_dev_origins_are_shown_and_have_no_field(self):
+    def test_the_host_name_the_company_and_the_dev_origins_are_shown_and_have_no_field(self):
         self.sign_in()
         text = self.client.get("/settings", ALPHA).text
-        for shown in (ALPHA, RELEASE, "acme", "https://dev.alpha.example.test"):
+        for shown in (ALPHA, ALPHA + "/release", "acme", "https://dev.alpha.example.test"):
             self.assertIn(shown, text)
         for name in ("qa_host", "release_host", "company", "dev_origins"):
             self.assertNotIn('name="%s"' % name, text)
+        self.assertNotIn("release_host", text)
+        self.assertNotIn("release.alpha", text)
 
     def test_a_user_who_is_a_presser_with_no_password_is_noted(self):
         self.sign_in()

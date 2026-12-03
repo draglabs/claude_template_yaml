@@ -24,7 +24,7 @@ class ReadsTest(ReleaseCase):
         self.assertEqual(self.git.release_calls, [])
 
     def test_opening_the_release_manager_reads_the_head_the_tags_and_the_commit_and_nothing_else_for_a_press_free_tab(self):
-        self.client.get("/", RELEASE)
+        self.client.get("/release", RELEASE)
         self.assertEqual(git_calls(self), ([], [], []))          # the page is drawn from what is kept; the read is behind it
         self.fake.run_behind()
         self.assertEqual([call[0] for call in self.git.release_calls], ["head", "tags", "on_branch"])
@@ -32,13 +32,13 @@ class ReadsTest(ReleaseCase):
         self.assertEqual(self.fake.delayed, [])                  # nothing in flight: nothing is followed
 
     def test_each_open_reads_again_and_only_an_open_does(self):
-        self.client.get("/", RELEASE)
+        self.client.get("/release", RELEASE)
         self.fake.run_behind()
         self.git.release_calls.clear()
         self.fake.run_behind()
         self.fake.run_later()
         self.assertEqual(self.git.release_calls, [])
-        self.client.get("/", RELEASE)
+        self.client.get("/release", RELEASE)
         self.fake.run_behind()
         self.assertEqual(len(self.git.release_calls), 3)
 
@@ -62,7 +62,7 @@ class NoReleaseTest(ReleaseCase):
     def test_nothing_is_read_when_no_release_is_registered(self):
         self.board.calls.clear()
         self.site.calls.clear()
-        text = self.client.get("/", RELEASE).text
+        text = self.client.get("/release", RELEASE).text
         self.fake.run_behind()
         self.assertIn("No release is registered", text)
         self.assertEqual((git_calls(self), self.board.calls, self.site.calls, self.fake.tasks), (([], [], []), [], [], []))

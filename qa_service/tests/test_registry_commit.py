@@ -32,13 +32,12 @@ class CommitCase(helpers.Workspace):
 
 
 class CommitTest(CommitCase):
-    def test_a_change_is_written_whole_loadable_and_seen_by_both_hosts_at_once(self):
+    def test_a_change_is_written_whole_loadable_and_seen_at_once(self):
         reg, sec = self.registry.read_files("alpha")
         reg["pressers"] = ["alice", "bob"]
         before = self.registry.by_host(ALPHA)
         self.registry.commit("alpha", reg, None)
         self.assertEqual(self.registry.by_host(ALPHA).registration.pressers, ["alice", "bob"])
-        self.assertEqual(self.registry.by_host(RELEASE).registration.pressers, ["alice", "bob"])
         self.assertEqual(before.registration.pressers, ["alice"], "a request in flight keeps what it started with")
         self.assertIs(self.registry.by_host(ALPHA).store, before.store)
         fresh = self.load_registry()
@@ -85,8 +84,16 @@ class CommitTest(CommitCase):
         self.assertIn("site", self.files()[1]["repo_tokens"])
         self.assertEqual([r.name for r in self.registry.by_host(ALPHA).registration.repos], ["app", "site"])
 
+    def test_a_file_written_by_a_change_does_not_carry_the_old_release_host_key(self):
+        reg, _ = self.registry.read_files("alpha")
+        reg["release_host"] = "release.alpha.example.test"
+        reg["pressers"] = ["alice", "bob"]
+        self.registry.commit("alpha", reg, None)
+        self.assertNotIn("release_host", self.files()[0])
+        self.assertEqual(self.registry.by_host(ALPHA).registration.pressers, ["alice", "bob"])
+
     def test_the_host_names_and_the_project_name_cannot_be_changed(self):
-        for key, value in (("qa_host", "qa.other.example.test"), ("release_host", "r.other.example.test")):
+        for key, value in (("qa_host", "qa.other.example.test"),):
             reg, _ = self.registry.read_files("alpha")
             reg[key] = value
             with self.assertRaises(ConfigError) as caught:
