@@ -10,8 +10,10 @@ Manager. What it does is specified in
 **What it does today:** the service reads its settings, loads each project's registration
 and secrets, picks the project from the host name, signs a user in and keeps one SQLite file
 per project. The signed-in view shows the header with the deployed commit, the tickets
-waiting for the stakeholder (each with its round, the latest `## What to try`, in round
-two the `## Review` folded under it, the notes already sent, his drafts, the note box and the buttons), what was tested (the latest harness
+waiting for the stakeholder (each with its identifier, its board project's name, its title and the `**What:**` paragraph
+of its description; its round; the latest `## What to try`, in round two the `## Review` with it, both inside one fold that
+starts closed; the notes already sent, his drafts, the note box and the buttons, all outside the fold), the tickets he has
+pressed that have not come back (below), what was tested (the latest harness
 run for the deployed commit), the flags, the New Ticket box and the planning tickets, and a footer. It has no
 Release row. A signed-in user whose username is in `pressers` writes drafts, sends them, presses QA complete, Accept,
 Write the ticket and Cut the ticket, and opens a new planning ticket (below). The status page at `/status` shows what is
@@ -31,6 +33,8 @@ follows, and the two dependencies. Installing and running it are written by W-E1
   `pressers`, else 403 with one sentence and nothing is read or written. None is in the bearer-token set. Presses made
   inside the overlay are accepted by design: the project's `dev_origins` are trusted to frame the view, and nothing else
   may frame it.
+- **A removed user's drafts** (unsent and held) are deleted when the user is removed on the settings page, so they do not
+  come back if the name is added again.
 - **A draft** is a row in the project's SQLite file under the signed-in user, for one ticket and round (or for the
   New Ticket box). The user sees, changes, deletes and sends only their own. Saving writes nothing to the board.
   A note is at most 8000 characters.
@@ -84,10 +88,14 @@ follows, and the two dependencies. Installing and running it are written by W-E1
   422, 500) are refusals, and reads treat every error as a failure. For a press the ticket is read again at once. No longer
   carrying the label: it landed, the record stands, the drafts go. Still carrying it: it has not landed yet, the record is kept
   `unconfirmed`, and the ticket is held for 30 seconds from the press, because a slow board may still apply it; the section says
-  so and shows no button. That read fails: the record is `unconfirmed`, the section links the ticket. In both cases the drafts stay.
+  so, keeps its note box and Save note, and shows no press button until the hold has passed. A 500 to the update is treated the
+  same way, not as a refusal: it can follow a write that was part done, so the ticket is read again and the label decides. A
+  refusal with a status of 400, 404 or 422 may be about a label or agent the board no longer has: the kept ids and the time the
+  labels were asked are dropped, so the next press and the next refresh look them up again, and the refusal says so. That read fails: the record is `unconfirmed`, the section links the ticket. In both cases the drafts stay.
   An `unconfirmed` record, and an `inflight` one left by a crash (older than the 20-second press budget plus 5 seconds), is settled
   by the read behind the next page open, and by the next press attempt: no longer carrying the label means it landed; carrying
-  it after the 30 seconds means it did not, and the record is taken back. Until then the section says it is not known and
+  it after the 30 seconds means it did not, and the record is taken back. The list a read keeps is as of when the read
+  began, so a press is settled only by a read that began after it, and "did not land" only by one that began 30 seconds after it. Until then the section says it is not known and
   links the ticket, and after the hold it offers the press button again: pressing settles first, and sends an update only if
   the first did not land. Notify the team and New Ticket say it may have been sent and hold those drafts back: they stay,
   marked, and are sent again only by Send again, or deleted by Discard these notes.
@@ -110,6 +118,62 @@ follows, and the two dependencies. Installing and running it are written by W-E1
   `authorAgentId`, the newest by any agent (`authorType` `agent`); where no row says who wrote it, the newest that does not
   start with one of the service's own lines. "Newest" is by `createdAt`; a comment with no readable time is the oldest, and
   among equals the first listed (the board lists newest first) wins.
+- **A pressed ticket keeps its section** from the press until its next check is ready. A ticket this service pressed (QA
+  complete, Accept, or a planning press recorded `done` or `unconfirmed`) stays in the view, in its place by when it began
+  waiting, whether or not the board's labelled lists still hold it. The section is drawn from the press record, which keeps
+  the ticket's identifier, title, board project's name and summary as they were when it was pressed (columns of `presses`;
+  a file made before them gets the columns when opened, and a press with no kept head is not drawn). It shows the head, the
+  result of the press and where the ticket is, with no note box and no press button. It ends when the ticket carries a
+  waiting label again (it is then an ordinary section for the new round), when the board shows it `done` or `cancelled`, or
+  `pressed.PRESSED_KEPT_S` (one day) after the press; an ended section is no longer drawn, and the list shows only what
+  carries a label. A ticket still in the list the page was drawn from, with the press's round and stay, is shown pressed.
+- **Where a pressed ticket is** is one read of the board's runs: `GET <base>/api/companies/<id>/heartbeat-runs?limit=200`
+  (`pressed.RUNS_LIMIT`), scoped to the registration's company, added to `Board` as `runs(limit)`. The board answers the newest
+  runs first, a row is about 4.4 kB, so the read is the newest 200 runs of the whole company, well under the 4 MB a read takes.
+  "N ahead" is counted within them, and a ticket whose latest run is older than the window has no run in it: it reads as nobody
+  on it by the time rule below and no other. The fields used, confirmed on a board, are the top-level `issueId`, `agentId`,
+  `status` (`queued`, `running`, and any other as ended), `createdAt`, `startedAt` and `finishedAt` (null while running). A row
+  is read defensively: a field that is not a string, or a time that does not read, makes that row count for nothing; it never
+  fails a page. One deciding
+  function (`pressed.where_is`: the runs, the ticket's id, the press time, the agents and `now`) answers one of three, in words:
+  - **Queued:** "Waiting for <agent>, N runs ahead" (or "next in line"). N is that agent's runs that are running or were queued
+    earlier, whatever ticket they are for.
+  - **Running:** "Being worked on by <agent> for N minutes."
+  - **Nobody on it:** the ticket has no queued or running run and `pressed.NOBODY_AFTER_S` (5 minutes) have passed since the
+    press, or since its last run ended if that was later: "Nobody is working on this ticket, and no run is waiting for it. That
+    means something has gone wrong", with the link. Before that: "Handed on, and waiting to be picked up."
+
+  Agent names come from the kept agents (id to name); an id not kept is "an agent". The read is a step of the refresh
+  (`runs`, after the board), made only while a pressed ticket has a section, and kept in the store (`board_runs`) as of when
+  the read began. A page is drawn at once from what is kept and says how old that is ("as of 5 minutes ago"), or, before a
+  read made after the press has arrived, that it is being read; a read that failed is one sentence in the section and the rest of
+  the page is unaffected. A first open never makes the read in the request: it queues it behind the page. With script,
+  `view.js` asks again 4, 12 and 30 seconds after load, restarting from the first delay at each press, while a section is
+  marked `data-qa-pending`. It asks for that section alone, `GET /section?key=<key>` (keeping `?frame=1`), which answers one
+  section's HTML from what is kept and starts no board refresh; the runs step is queued behind it. It swaps in the section,
+  never one he has the focus in or whose boxes hold text that differs from what they started with; without script the next
+  load shows it.
+- **Calls for this:** none when no pressed ticket has a section. With one: one read of the runs, and one read of each pressed
+  ticket that has left the lists (to see that it was closed). A ticket found closed is remembered with the runs and not read
+  again.
+- **Nothing he typed is dropped.** What is typed in a note box is saved as a draft before anything else is decided, so no
+  refusal loses it: the ticket is in no list, it was already pressed, the page is stale, the lock could not be had, a label or
+  an agent is missing. A post for a ticket no list holds saves it under the ticket's id (the form names its identifier, kept
+  only when it is one of this board's).
+- **The service writes only to tickets it has itself read.** It never writes to a ticket it has not read from this project's
+  board and found to be this project's: for a Notify on a ticket no list holds, the ticket is read fresh first (the first board
+  call), and the note is sent only if the read succeeds and the row's identifier carries the registration's ticket prefix and,
+  when the row names a company, it is the registration's; else nothing is sent and the drafts stay. The identifier shown and kept
+  is the board's, never the form's (the note form carries one for display only). A draft saved for a ticket no list held is not
+  confirmed: it is listed as "a ticket this page could not confirm", with delete and Notify, never calls the board when saved,
+  and a user holds at most 50 such drafts (`MAX_UNVERIFIED_DRAFTS`), the 51st refused in a sentence with the text left in the
+  box. Drafts that may already have been sent can be deleted from another round or from the block and nothing else: a post that
+  asks to send them again is refused.
+- **His drafts follow the ticket.** His unsent drafts for a ticket are shown wherever the ticket is: in its section when it is
+  waiting in another round, pressed, or a planning ticket, under a sentence naming the round they were written in, each with
+  delete, and one Notify the team (one `QA notes` comment on that ticket) for the drafts of a round. When the ticket is
+  shown nowhere (closed, cancelled, gone), they are listed under "Notes on tickets that are no longer waiting", beside the New
+  Ticket box, with the ticket's identifier and link, delete and Notify the team. A draft is never left with no place.
 - **The notes already sent** are the ticket's `QA notes` comments among its newest 20, oldest first, in round two only
   those after its newest `QA complete`, shown as he wrote them (the quote marks the service added are taken off) and escaped.
 - **In place.** Every action is an ordinary form post. Without script the answer is a redirect back to the view at
@@ -125,7 +189,9 @@ follows, and the two dependencies. Installing and running it are written by W-E1
   arguments and is tested under `node --test` against small stand-ins for them.
 - **Nothing a person typed is logged.** A request is logged by host, method, path and status only.
 - **Calls:** a press is two board calls (the fresh read and the update), plus one read of the labels or agents when a
-  name is missing; Notify the team is one; New Ticket is one, plus one lookup when a name is not kept. Planning tickets add
+  name is missing; Notify the team is one; New Ticket is one, plus one lookup when a name is not kept. A refresh queued before a board key or address changed, or begun with the earlier one, writes nothing when it ends (the
+  project object it took up is no longer the registry's) and queues a fresh read; the check and the write are made under the
+  project's lock in the registry, which a swap is made under, so no swap comes between them. Planning tickets add
   to the refresh one more ticket list (side by side with the two waiting ones) and one comment read for each planning ticket
   (in the same wave when the kept list knows the Planning project and the Strategist, else right after it). A board with
   no `fdr_question` label has none of these.
@@ -230,6 +296,10 @@ that a change to your own password or your own user ends your session and answer
   the status shape for that app and that environment; an address that is not changed is not asked, and an empty
   one is allowed. There is no "save without checking". A value that is refused says why in one sentence that
   quotes no secret, ends with "Nothing was changed.", and leaves the old value, the file and the memory as they were.
+  A refused try of a board key or a git token says one of two things, as a status address does: the host did not answer
+  (unreachable, timed out, a gateway or server error, an answer that is not JSON), or it answered and refused (the key does
+  not reach this project's company, reaches more than one, is an instance admin's, or the token cannot read that repo). No
+  status code, exception name or timing is in it.
 - **A stored secret is never sent to a destination its holder did not type it for.** A presser can replace any
   secret and can never read one or make the service send a stored one somewhere new.
   - The board key goes with `board.base_url`: a base address on another origin (scheme, host or port) is kept only
@@ -246,7 +316,7 @@ that a change to your own password or your own user ends your session and answer
     and nothing is changed. The page says the same beside each field.
 - **Addresses that are not public names are refused,** by the loader and so by the page: a `board.base_url`,
   `git_api_url`, status address or `harness_webhook` whose host is an IP address (v4 or v6), `localhost`, a name
-  with no dot, a name ending in a number, and any host that is not plain letters, digits, dots and hyphens (a `%` escape, a backslash, an underscore) or any address with port 0. The rule reads the address as written: a public-looking name that resolves to an internal address is not caught, because the service makes no lookup when it validates. A status address that is refused says only that it did not answer, or
+  with no dot, a name ending in a number, and any host that is not plain letters, digits, dots and hyphens (a `%` escape, a bracket, a backslash, an underscore) or any address with port 0. The rule reads the address as written: a public-looking name that resolves to an internal address is not caught, because the service makes no lookup when it validates. A status address that is refused says only that it did not answer, or
   that it answered but not in the status shape: no status code, no timing.
 - **`look` and `releases` are bounded:** plain JSON no deeper than 8 levels and under 16,000 characters, with no `NaN`
   or `Infinity`. The loader checks it too, so a file that holds more is refused at start with a sentence.
@@ -260,7 +330,7 @@ that a change to your own password or your own user ends your session and answer
   Temporary files `<name>.json.<id>.new` older than five minutes are removed at start and before a write.
 - **Passwords are typed twice;** a refused form is drawn again with what was typed, except secrets and passwords.
 - **What is edited in place:** the apps (add with its git token in the same form, edit, remove with its token; the
-  name is fixed once made), the two status addresses of each app, `git_api_url`, the bubble's `links`, `releases` (a JSON list in one
+  name is fixed once made), the two status addresses of each app, `git_api_url`, the bubble's `links` (one row for each link, each with a remove tick, and one empty row to add), `releases` (a JSON list in one
   field, still checked only as a list of objects), `look` (a JSON object in one field), `harness_webhook`, the
   board's `base_url`, `ticket_prefix` and `planning_project`, the `pressers`, and the users. Each is checked by the
   loader's functions and refused with the loader's sentence, naming the field. **Shown and not edited:**
@@ -319,12 +389,13 @@ that a change to your own password or your own user ends your session and answer
 - **Tickets are found by label, and the comments on them by a first line.** The one place that looks at a
   comment's author is the planning stage (see "Notes and presses"). A ticket whose identifier does not
   start with the registration's `board.ticket_prefix` and a dash is not shown.
-- **The board's framework commit** is the commit on its agents (`metadata.framework_commit`);
-  an agent with no such commit (not framework-managed, empty `metadata`) is skipped, and is
-  no fault. When the agents that carry one differ, the one stamped earliest
-  (`metadata.stamped_at`, a commit with no stamp counting as the oldest). The footer shows it
-  beside `QA_FRAMEWORK_COMMIT` when they differ and refuses nothing; with no agent carrying
-  one, the footer says nothing about it.
+- **The board's framework commit** is the commit of the agents stamped last (`metadata.stamped_at`) among those that carry
+  one (`metadata.framework_commit`). Agents stamped within `waiting.SYNC_WINDOW_S` (60 seconds) of the latest stamp are the
+  sync; an agent with an earlier stamp, or with a commit and no stamp while another is stamped, was not in it: the footer names
+  it as not in the last sync and does not count it. With no stamp on any, all count. Within the sync the commit is the one of
+  the agent stamped last, by name among equals. An agent with no framework commit (not framework-managed, empty `metadata`) is
+  ignored, and is no fault. The footer shows the commit beside `QA_FRAMEWORK_COMMIT`, both shortened, with "the board's agents
+  may be behind this view", when they differ; it refuses nothing, and with no agent carrying one it says nothing about it.
 - **The apps** are asked in the refresh behind the page. With no list of the board kept, the
   first open asks them in the request, within the same 12 seconds as the board. One GET of each
   registered `dev_status_url` and `prod_status_url`, with the app token. What an app
@@ -429,9 +500,9 @@ them, and does not list a secrets file's keys. They are:
 - **An app that does not answer** shows as not answering, with when it last did and what it said
   then (the last good status, labelled), and what the latest ask came to.
 - **The refresh** (one at a time per project; a page is drawn from what is kept and reads behind
-  it) has four steps, in this order: the board, every status address side by side, the accepted
-  tickets, the git host. The view's read is the first two. The status page's read is all four, and
-  its last two are never read in the request: a first open reads the first two and queues the rest.
+  it) has five steps, in this order: the board, the board's runs (only while a pressed ticket has a section), every status address
+  side by side, the accepted tickets, the git host. The view's read is the first three. The status page's read is all five, and
+  its last two are never read in the request: a first open reads the board and the status addresses and queues the rest.
   Steps asked for while a read holds the lock are queued and run when it ends. A board that just
   failed is not read again within 10 seconds of an open. An ask that raises is that app's problem
   and leaves every other app's kept status as it was.
@@ -591,8 +662,8 @@ qa_service/
     answer.py               Answer (a value, or one sentence why there is none) and Deadline (given its clock)
     comments.py             the first lines of the ticket contract, the bodies the view posts, and the reading of a ticket's comments
     times.py                board timestamps as epoch seconds
-    waiting.py              section 3: tickets waiting, round, what to try, the review, wait age,
-                            and where a pressed ticket is (queued, running, nobody on it)
+    waiting.py              section 3: tickets waiting, round, what to try, the review, wait age, the summary
+    pressed.py              where a pressed ticket is (queued, running, nobody on it) and which pressed sections stand
     accepted.py             the accepted tickets waiting for a release, per board project
     statuses.py             what is running in one environment of one app: asked, posted, not answering
     statuspage.py           the status page, assembled from the above

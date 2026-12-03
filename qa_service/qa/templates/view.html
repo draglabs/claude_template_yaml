@@ -33,6 +33,8 @@ body { max-width: none; margin: 0; padding: 0; }
 .qa-acts { margin-top: .75rem; }
 .qa-result { border-left: 3px solid #0a6b3d; margin: .5rem 0; padding: .4rem .75rem; font-size: .95rem; }
 .qa-pressed { margin: .5rem 0; font-size: .95rem; }
+.qa-place { margin: .5rem 0; font-size: .95rem; border-left: 3px solid #1d4e89; padding: .3rem .75rem; }
+.qa-age { opacity: .7; font-size: .85rem; }
 .qa-note { border-top: 1px solid rgba(128,128,128,.3); padding: .5rem 0; }
 .qa-who { font-size: .8rem; opacity: .7; }
 .qa-body { margin: .2rem 0 .4rem; white-space: pre-wrap; }
@@ -90,6 +92,10 @@ body { max-width: none; margin: 0; padding: 0; }
         <span class="qa-tag qa-project">{{ t.project_words }}</span>
         {{ t.title }}
       </h3>
+      {% if entry.pressed_only %}
+      <p class="qa-sub">{{ t.round_words }}, pressed. Its next check is not ready yet.</p>
+      {% if t.summary %}<p class="qa-summary">{{ t.summary }}</p>{% endif %}
+      {% else %}
       <p class="qa-sub">{{ t.round_words }}.{% if entry.waited %} Waiting {{ entry.waited }}.{% endif %}</p>
       {% if t.both_labels %}<p class="qa-problem">This ticket carries both <code>fdr_qa_1</code> and <code>fdr_qa_2</code>, which it should not. It is shown as the final accept, the later of the two.</p>{% endif %}
       {% if t.summary %}<p class="qa-summary">{{ t.summary }}</p>{% endif %}
@@ -112,6 +118,7 @@ body { max-width: none; margin: 0; padding: 0; }
         </details>
         {% endif %}
       </details>
+      {% endif %}
       {% with acts = entry.acts %}{% include "_acts.html" %}{% endwith %}
     </article>
     {% endfor %}
@@ -162,15 +169,20 @@ body { max-width: none; margin: 0; padding: 0; }
       <h3>New Ticket</h3>
       {% with acts = planning.new %}{% include "_acts.html" %}{% endwith %}
     </article>
+    {% with acts = planning.orphans %}{% include "_acts.html" %}{% endwith %}
     {% if planning.problem %}<p class="qa-problem">{{ planning.problem }}</p>{% endif %}
     {% if not planning.tickets and not planning.problem %}<p class="qa-empty">{{ planning.empty }}</p>{% endif %}
     {% for entry in planning.tickets %}{% set t = entry.ticket %}
     <article class="qa-ticket qa-ticket-planning">
       <h3><a href="{{ entry.url }}" target="_blank" rel="noopener noreferrer">{{ t.identifier }}</a> {{ t.title }}</h3>
+      {% if entry.pressed_only %}
+      <p class="qa-sub">Pressed. Its next check is not ready yet.</p>
+      {% else %}
       <p class="qa-sub">{{ t.stage_words }}.{% if entry.waited %} Waiting {{ entry.waited }}.{% endif %}</p>
       {% if t.comments_problem %}<p class="qa-problem">{{ t.comments_problem }}</p>
       {% elif t.strategist_last %}<div class="qa-try">{{ t.strategist_last|comment_links(planning.board_base) }}</div>
       {% else %}<p class="qa-empty">The Strategist has not written on this ticket yet. Open the ticket.</p>{% endif %}
+      {% endif %}
       {% with acts = entry.acts %}{% include "_acts.html" %}{% endwith %}
     </article>
     {% endfor %}

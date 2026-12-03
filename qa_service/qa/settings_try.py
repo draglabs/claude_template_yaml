@@ -28,8 +28,13 @@ def candidate(project: Project, base: rules.Base, change: rules.Change, min_n: i
     return Project(registration, secrets, project.store)
 
 
-def _said(problem: str) -> str:
-    return problem.rstrip(". ")
+# A refused try of a key or a token says one of two things, as a status address does: the host did not answer, or it
+# answered and refused. Never a status code, an exception name or a timing. The status only picks which.
+ANSWERED_AND_REFUSED = (401, 403, 404)
+
+
+def _answered(status: int) -> bool:
+    return status in ANSWERED_AND_REFUSED or 200 <= status < 300
 
 
 def run(tries: Sequence[rules.Try], tried: Project, services: Services) -> str:
@@ -46,12 +51,17 @@ def _try(one: rules.Try, tried: Project, services: Services, deadline: Deadline)
     if one.kind == "board":
         who = services.board_for(tried, deadline).who_am_i()
         if not who.ok:
-            return "The new board key was not kept: %s." % _said(who.problem)
+            return ("The new board key was not kept: the board answered, but refused the key or does not know this project's company."
+                    if _answered(who.status) else "The new board key was not kept: the board did not answer.")
         refusal = key_refusal(who.value, tried.registration.board.company)
         return "The new board key was not kept. %s" % refusal if refusal else ""
     if one.kind == "git":
         read = services.githost_for(tried, deadline).reads_repo(one.subject)
-        return "" if read.ok else "The new git token for %s was not kept: %s." % (one.subject, _said(read.problem))
+        if read.ok:
+            return ""
+        return ("The new git token for %s was not kept: %s."
+                % (one.subject, "the git host answered, but the token cannot read that repo" if _answered(read.status)
+                   else "the git host did not answer"))
     if one.kind == "status":
         answer = services.appsite_for(tried, deadline).status(one.subject, one.environment)
         where = "The %s status address of %s was not kept" % (one.environment, one.subject)

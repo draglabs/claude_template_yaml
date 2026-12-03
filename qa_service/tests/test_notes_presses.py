@@ -147,8 +147,9 @@ class DraftsTest(Case):
         self.page()
         self.assertEqual(self.save(note="   ", inplace=True).status, 200)
         self.save(note="x" * 20000)
-        self.save(ticket="id-nope")
         self.assertEqual(self.drafts(), [])
+        self.save(ticket="id-nope")          # not in the list: nothing is sent, but what he typed is kept, and shown to him
+        self.assertEqual([(d.ticket, d.body) for d in self.drafts()], [("id-nope", "a note")])
 
     def test_markup_in_a_note_is_escaped_when_shown_and_sent_as_written(self):
         self.page()
@@ -736,7 +737,7 @@ class LostAnswerTest(Case):
         self.assertNotIn('name="kind"', section(self.page(), "t-ACM-1"))            # held: no button yet
         self.board.answer_lost.clear()
         again = self.post("/press", ticket="id-1", kind="complete", inplace=True)
-        self.assertIn("30 more seconds", again.text)                                  # still held, and nothing is sent
+        self.assertIn("in 30 seconds", again.text)                                  # still held, and nothing is sent
         self.assertEqual(len(self.writes()), 1)
         self.clock.forward(31)
         self.assertIn('name="kind" value="complete"', section(self.page(), "t-ACM-1"))

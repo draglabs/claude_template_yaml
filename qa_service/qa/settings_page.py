@@ -16,7 +16,7 @@ from .registry import Registration, Secrets
 from .store import ChangeRow
 
 RECORD_ROWS = 50
-BLANK_LINK_ROWS = 3
+BLANK_LINK_ROWS = 1
 
 
 def when_text(at: float) -> str:
@@ -57,8 +57,8 @@ def build(registration: Registration, secrets: Secrets, users: Sequence[str], la
           changes: Sequence[ChangeRow]) -> Dict[str, Any]:
     can_sign_in = set(users)
     rows = secret_rows(registration, secrets, last)
-    links = [{"index": i, "label": link.label, "url": link.url} for i, link in enumerate(registration.links)]
-    links += [{"index": len(links) + n, "label": "", "url": ""} for n in range(BLANK_LINK_ROWS)]
+    links = [{"index": i, "label": link.label, "url": link.url, "removable": True} for i, link in enumerate(registration.links)]
+    links += [{"index": len(links) + n, "label": "", "url": "", "removable": False} for n in range(BLANK_LINK_ROWS)]
     return {
         "min_password": signin.MIN_PASSWORD_LENGTH,
         "hosts": {"qa": registration.qa_host, "release": registration.release_host},

@@ -13,6 +13,8 @@ from ..web import Request, Response
 from . import section
 
 NOTHING_TO_SEND = "There is no draft here to send, so nothing was posted."
+ONLY_DELETE = ("Notes that may already have been sent can only be deleted from here: they are sent again only from the "
+               "ticket's own round, by you. Nothing was sent.")
 NOT_A_NOTE = "That is not something this page does to a note. Nothing was changed."
 MAY_HAVE_BEEN_SENT = ("The board did not answer, so this may have been sent: it is not known. Nothing was deleted: your notes are "
                       "kept below, held back. Look at the ticket, then send them again or discard them.")
@@ -28,12 +30,16 @@ def note(request: Request) -> Response:
     if refused:
         return refused
     form, user, store = request.form, request.user, request.store
-    found = section.locate(section.snapshot(request), form.get("ticket", "").strip(), form.get("round", "").strip())
+    ticket_form, round_form = form.get("ticket", "").strip(), form.get("round", "").strip()
+    found = section.locate(section.snapshot(request), ticket_form, round_form, store, user)
+    do, body = form.get("do", "").strip(), _clean(form.get("note", ""))
     if found is None:
-        return section.answer(request, "", section.LEFT_THE_LIST)
+        if do == "delete":       # his own draft can always be deleted, whatever has become of the ticket
+            gone = form.get("note_id", "").isdigit() and store.delete_draft(user, int(form["note_id"]))
+            return section.answer(request, "", "Draft deleted. Nothing had gone to the team." if gone else "That draft is not there.")
+        return section.answer(request, "", section.left_the_list(request, ticket_form, round_form) if do == "save" else section.LEFT_THE_LIST)
     kind, ticket = found
     key = section.key_for(kind, ticket)
-    do, body = form.get("do", "").strip(), _clean(form.get("note", ""))
     ticket_id, round_ = (ticket.id if ticket else ""), form.get("round", "").strip()
     if do == "delete":
         gone = form.get("note_id", "").isdigit() and store.delete_draft(user, int(form["note_id"]))
@@ -50,7 +56,8 @@ def note(request: Request) -> Response:
     if do == "update":
         changed = form.get("note_id", "").isdigit() and store.update_draft(user, int(form["note_id"]), body)
         return section.answer(request, key, "Draft changed. It has still gone nowhere." if changed else "That draft is not there.")
-    store.save_draft(user, ticket_id, round_, body, request.now)
+    store.save_draft(user, ticket_id, round_, body, request.now, ticket.identifier if ticket else "",
+                     kind != "orphan")
     return section.answer(request, key, "Note saved. It is a draft: nothing has gone to the team. Notify the team sends it, and so does a press.")
 
 
@@ -62,19 +69,33 @@ def notify(request: Request) -> Response:
         return refused
     user, store = request.user, request.store
     round_ = request.form.get("round", "").strip()
-    found = section.locate(section.snapshot(request), request.form.get("ticket", "").strip(), round_)
+    ticket_form = request.form.get("ticket", "").strip()
+    found = section.locate(section.snapshot(request), ticket_form, round_, store, user)
     if found is None:
-        return section.answer(request, "", section.LEFT_THE_LIST)
+        return section.answer(request, "", section.left_the_list(request, ticket_form, round_))
     kind, ticket = found
     key = section.key_for(kind, ticket)
     ticket_id = ticket.id if ticket else ""
-    too_long = section.typed_note(request, ticket_id, round_)          # what is typed goes with it, kept first
+    too_long = section.typed_note(request, ticket_id, round_, ticket.identifier if ticket else "",
+                                  verified=kind != "orphan")          # what is typed goes with it, kept first
+    draft_round = request.form.get("draft_round", "").strip() or round_      # drafts written in another round travel with the ticket
+    if draft_round != round_ and draft_round not in section.ROUNDS:
+        return section.answer(request, key, NOT_A_NOTE)
+    if request.form.get("resend") == "yes" and (draft_round != round_ or kind == "orphan"):
+        return section.answer(request, key, ONLY_DELETE)
+    if kind == "orphan":
+        # No list holds this ticket: it is read fresh from the board first, and written to only if it is this project's.
+        confirmed, said = section.confirm_ticket(request, section.board_for_press(request), ticket.id)
+        if confirmed is None:
+            return section.answer(request, key, said)
+        ticket = section.PressedHead(ticket.id, confirmed)
+        store.confirm_ticket(user, ticket.id, confirmed)
     if too_long:
         return section.answer(request, key, too_long)
     token = secrets.token_hex(8)
     returned = False          # the board has answered: a failure after that may be of a comment that went
     try:
-        drafts = store.claim_drafts(user, ticket_id, round_, token, include_held=request.form.get("resend") == "yes")
+        drafts = store.claim_drafts(user, ticket_id, draft_round, token, include_held=request.form.get("resend") == "yes")
         if not drafts:
             return section.answer(request, key, NOTHING_TO_SEND)
         bodies, shown = [one.body for one in drafts], section.commits(request)
@@ -85,7 +106,7 @@ def notify(request: Request) -> Response:
             posted = board.add_comment(ticket.id, comments.notes_comment(bodies, user, shown))
             result = "sent" if posted.ok else "unknown" if posted.unknown else "refused"
             sentence = ("Sent %d note%s on %s as one comment. Neither a press nor a decision was made."
-                        % (len(drafts), "" if len(drafts) == 1 else "s", ticket.identifier) if result == "sent"
+                        % (len(drafts), "" if len(drafts) == 1 else "s", ticket.identifier or "that ticket") if result == "sent"
                         else MAY_HAVE_BEEN_SENT if result == "unknown"
                         else "Nothing was sent: %s Your notes are safe here." % posted.problem)
         returned = True

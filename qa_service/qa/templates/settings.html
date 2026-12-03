@@ -114,6 +114,7 @@ code { word-break: break-all; }
 <form method="post" action="/settings/links" class="stack">{{ token(csrf) }}
 {% for link in page.links %}<label>Label <input name="label_{{ link.index }}" value="{{ v('/settings/links', 'label_' ~ link.index, link.label) }}"></label>
 <label>Address on a dev address <input name="url_{{ link.index }}" value="{{ v('/settings/links', 'url_' ~ link.index, link.url) }}"></label>
+{% if link.removable %}<label><input type="checkbox" name="remove_{{ link.index }}" value="yes"> Remove this link when I save</label>{% endif %}
 {% endfor %}
 <button type="submit">Save the links</button></form>
 

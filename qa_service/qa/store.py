@@ -77,7 +77,9 @@ create table if not exists drafts (
     body      text not null,
     created   real not null,
     claim     text not null default '',   -- the request that is sending it now; empty when none is
-    held      integer not null default 0  -- 1: it may already have been sent, so it is not sent again unless he says so
+    held      integer not null default 0, -- 1: it may already have been sent, so it is not sent again unless he says so
+    identifier text not null default '',  -- the ticket's identifier when it was written, to name the ticket once no list holds it
+    verified  integer not null default 1  -- 0: written for a ticket no list held, so the identifier is the form's and unconfirmed
 );
 create index if not exists drafts_by_writer on drafts (username, ticket, round);
 create table if not exists presses (
@@ -91,10 +93,21 @@ create table if not exists presses (
     commit_sha text not null,     -- the deployed commit; empty when it was not known
     answer    text not null default '',   -- what the board answered
     state     text not null default 'inflight' check (state in ('inflight', 'done', 'unconfirmed', 'superseded')),
-    draft_ids text not null default '[]'  -- the drafts the press carried
+    draft_ids text not null default '[]', -- the drafts the press carried
+    identifier text not null default '',  -- the ticket's head as it was pressed: what its section is drawn from once the
+    title     text not null default '',   -- ticket has left the labelled lists
+    project   text not null default '',
+    summary   text not null default ''
 );
 -- One press per ticket and round that is in flight or stands; a superseded one is history.
 create unique index if not exists presses_live on presses (ticket, round) where state != 'superseded';
+create table if not exists board_runs (
+    id        integer primary key check (id = 1),
+    read_at   real,               -- when the read of the runs began; null while none has been
+    body      text,               -- pressed.RunsRead as JSON
+    problem   text not null default '',
+    tried_at  real
+);
 create table if not exists posted_notes (
     ticket    text not null,
     round     text not null,
@@ -198,6 +211,8 @@ class Draft(NamedTuple):
     body: str
     created: float
     held: bool = False
+    identifier: str = ""
+    verified: bool = True
 
 
 class PressRow(NamedTuple):
@@ -212,6 +227,10 @@ class PressRow(NamedTuple):
     answer: str
     state: str
     draft_ids: List[int]
+    identifier: str = ""      # the ticket's head as pressed (see the presses table)
+    title: str = ""
+    project: str = ""
+    summary: str = ""
 
 
 class Posted(NamedTuple):
@@ -223,11 +242,14 @@ class Posted(NamedTuple):
 
 # What Notify the team posted is shown from here until the board has been read again, and kept no longer than this.
 POSTED_KEPT_S = 86400
-PRESS_COLUMNS = "id, ticket, round, since, kind, username, pressed_at, commit_sha, answer, state, draft_ids"
+PRESS_COLUMNS = ("id, ticket, round, since, kind, username, pressed_at, commit_sha, answer, state, draft_ids, "
+                 "identifier, title, project, summary")
+# Columns the presses table gained after it was first made; a file made before has to get them.
+PRESS_HEAD_COLUMNS = ("identifier", "title", "project", "summary")
 
 
 def _press(row) -> PressRow:
-    return PressRow(*row[:10], json.loads(row[10]))
+    return PressRow(*row[:10], json.loads(row[10]), *row[11:])
 
 
 # A sentence kept for the page a no-script press goes back to is dropped after this long, read or not.
@@ -259,6 +281,15 @@ class Store:
             os.close(os.open(path, os.O_CREAT | os.O_WRONLY, 0o600))
         with closing(self._connect()) as conn, conn:
             conn.executescript(SCHEMA)
+            have_drafts = {one[1] for one in conn.execute("pragma table_info(drafts)")}
+            if "identifier" not in have_drafts:
+                conn.execute("alter table drafts add column identifier text not null default ''")
+            if "verified" not in have_drafts:
+                conn.execute("alter table drafts add column verified integer not null default 1")
+            have = {one[1] for one in conn.execute("pragma table_info(presses)")}
+            for name in PRESS_HEAD_COLUMNS:
+                if name not in have:
+                    conn.execute("alter table presses add column %s text not null default ''" % name)
             # A claim belongs to a request. One left by an earlier process may have been sent, and no one is sending it
             # now: it is held for its owner to choose, never released as if it had not gone and never hidden.
             conn.execute("update drafts set claim = '', held = 1 where claim != ''")
@@ -472,6 +503,25 @@ class Store:
             conn.execute("update accepted_list set problem = ?, tried_at = ? where id = 1", (problem, tried_at))
             conn.execute("commit")
 
+    # --- the board's runs (read only while a pressed ticket has a section) ---
+
+    def load_board_runs(self) -> Optional[KeptList]:
+        with closing(self._connect()) as conn:
+            row = conn.execute("select read_at, body, problem, tried_at from board_runs where id = 1").fetchone()
+        return KeptList(*row) if row else None
+
+    def save_board_runs(self, read_at: float, body: str) -> None:
+        with closing(self._connect()) as conn:
+            conn.execute("insert or replace into board_runs values (1, ?, ?, '', ?)", (read_at, body, read_at))
+
+    def save_board_runs_problem(self, tried_at: float, problem: str) -> None:
+        """A failed read: the runs kept stay as they were, and the failure is kept beside them."""
+        with closing(self._connect()) as conn:
+            conn.execute("begin immediate")
+            conn.execute("insert or ignore into board_runs (id) values (1)")
+            conn.execute("update board_runs set problem = ?, tried_at = ? where id = 1", (problem, tried_at))
+            conn.execute("commit")
+
     # --- what is running where ---
 
     def keep_asked(self, app: str, environment: str, now: float, body: Optional[str], problem: str) -> None:
@@ -521,17 +571,28 @@ class Store:
 
     # --- drafts: each belongs to the signed-in user who wrote it ---
 
-    def save_draft(self, username: str, ticket: str, round_: str, body: str, now: float) -> int:
+    def save_draft(self, username: str, ticket: str, round_: str, body: str, now: float, identifier: str = "",
+                   verified: bool = True) -> int:
         with closing(self._connect()) as conn:
-            return conn.execute("insert into drafts (username, ticket, round, body, created) values (?, ?, ?, ?, ?)",
-                                (username, ticket, round_, body, now)).lastrowid
+            return conn.execute("insert into drafts (username, ticket, round, body, created, identifier, verified) values (?, ?, ?, ?, ?, ?, ?)",
+                                (username, ticket, round_, body, now, identifier, int(verified))).lastrowid
+
+    def count_unverified(self, username: str) -> int:
+        """How many of the user's drafts are for tickets no list held and the board has not confirmed."""
+        with closing(self._connect()) as conn:
+            return conn.execute("select count(*) from drafts where username = ? and verified = 0", (username,)).fetchone()[0]
+
+    def confirm_ticket(self, username: str, ticket: str, identifier: str) -> None:
+        """The board returned this ticket and it is this project's: the user's drafts for it carry the board's identifier."""
+        with closing(self._connect()) as conn:
+            conn.execute("update drafts set identifier = ?, verified = 1 where username = ? and ticket = ?", (identifier, username, ticket))
 
     def drafts_of(self, username: str) -> List[Draft]:
         """The user's drafts that no request is sending, oldest first."""
         with closing(self._connect()) as conn:
-            rows = conn.execute("select id, username, ticket, round, body, created, held from drafts where username = ? and claim = '' "
+            rows = conn.execute("select id, username, ticket, round, body, created, held, identifier, verified from drafts where username = ? and claim = '' "
                                 "order by created, id", (username,)).fetchall()
-        return [Draft(*row[:6], bool(row[6])) for row in rows]
+        return [Draft(*row[:6], bool(row[6]), row[7], bool(row[8])) for row in rows]
 
     def drafts_for(self, username: str, ticket: str, round_: str) -> List[Draft]:
         return [one for one in self.drafts_of(username) if (one.ticket, one.round) == (ticket, round_)]
@@ -578,6 +639,11 @@ class Store:
         with closing(self._connect()) as conn:
             conn.execute("update drafts set claim = '', held = 1 where claim = ?", (token,))
 
+    def delete_all_drafts_of(self, username: str) -> int:
+        """Every draft of a user who was removed: unsent, held, and any a request was sending."""
+        with closing(self._connect()) as conn:
+            return conn.execute("delete from drafts where username = ?", (username,)).rowcount
+
     def discard_held(self, username: str, ticket: str, round_: str) -> int:
         with closing(self._connect()) as conn:
             return conn.execute("delete from drafts where username = ? and ticket = ? and round = ? and held = 1 and claim = ''",
@@ -598,14 +664,16 @@ class Store:
     # --- the press record ---
 
     def record_press(self, *, ticket: str, round: str, since: float, kind: str, username: str, now: float, commit: str,
-                     draft_ids: Sequence[int] = ()) -> Optional[int]:
+                     draft_ids: Sequence[int] = (), identifier: str = "", title: str = "", project: str = "",
+                     summary: str = "") -> Optional[int]:
         """Records a press before it is sent, in flight, which is what stops a second one. None when this ticket's round
         has a press in flight or standing: the unique index decides, whatever `since` says."""
         with closing(self._connect()) as conn:
             try:
-                return conn.execute("insert into presses (ticket, round, since, kind, username, pressed_at, commit_sha, draft_ids) "
-                                    "values (?, ?, ?, ?, ?, ?, ?, ?)",
-                                    (ticket, round, since, kind, username, now, commit, json.dumps(list(draft_ids)))).lastrowid
+                return conn.execute("insert into presses (ticket, round, since, kind, username, pressed_at, commit_sha, draft_ids, "
+                                    "identifier, title, project, summary) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                                    (ticket, round, since, kind, username, now, commit, json.dumps(list(draft_ids)),
+                                     identifier, title, project, summary)).lastrowid
             except sqlite3.IntegrityError:
                 return None
 

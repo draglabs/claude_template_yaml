@@ -145,6 +145,11 @@ class Request:
         return token.strip() if scheme.lower() == "bearer" else ""
 
     @property
+    def query(self) -> Dict[str, str]:
+        """The query string's fields, the first of each."""
+        return {key: values[0] for key, values in parse_qs(self.environ.get("QUERY_STRING", ""), keep_blank_values=True).items()}
+
+    @property
     def frame_suffix(self) -> str:
         """The marker that the page is shown in the bubble's panel; it is kept through every redirect and form."""
         return FRAME_MARKER if parse_qs(self.environ.get("QUERY_STRING", "")).get("frame") == ["1"] else ""

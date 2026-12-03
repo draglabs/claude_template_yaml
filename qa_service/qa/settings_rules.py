@@ -101,6 +101,7 @@ class Change:
     shown_once: Optional[str] = None            # the one value that is shown to the person who asked, once
     done: str = "Saved."
     forgets: Tuple[str, ...] = ()               # apps removed: what is kept for them is dropped
+    drops_drafts_of: Tuple[str, ...] = ()       # users removed: their drafts, unsent and held, go with them
 
 
 def _field(form: Mapping[str, str], key: str) -> str:
@@ -156,15 +157,16 @@ def _validate(base: Base, registration: Dict[str, Any], secrets: Dict[str, Any])
 
 
 def _finish(base: Base, registration: Dict[str, Any], secrets: Dict[str, Any], records, *, tries=(), ends=(),
-            shown=None, done="Saved.", force=False, forgets=()) -> Change:
+            shown=None, done="Saved.", force=False, forgets=(), drafts=()) -> Change:
     """Checks the whole result as the loader would, then the presser rule, and returns the change."""
     reg_changed, sec_changed = registration != base.registration, secrets != base.secrets
     if not (reg_changed or sec_changed or force):
         raise Refused("Nothing was changed: the values sent are the ones already kept.")
     _validate(base, registration, secrets)
     _presser_rule(base, registration, secrets)
-    return Change(registration if reg_changed else None, secrets if sec_changed else None, tuple(records),
-                  tuple(tries), tuple(ends), shown, done, tuple(forgets))
+    return Change(registration=registration if reg_changed else None, secrets=secrets if sec_changed else None,
+                  records=tuple(records), tries=tuple(tries), ends_sessions_of=tuple(ends), shown_once=shown, done=done,
+                  forgets=tuple(forgets), drops_drafts_of=tuple(drafts))
 
 
 def _can_sign_in(registration: Mapping[str, Any], secrets: Mapping[str, Any]) -> set:
@@ -408,6 +410,8 @@ def set_links(base: Base, form: Mapping[str, str]) -> Change:
     links = []
     for row in rows[:LINK_ROWS_MAX]:
         label, url = _field(form, "label_%d" % row), _field(form, "url_%d" % row)
+        if form.get("remove_%d" % row):
+            continue                      # marked for removal: left out, so it is gone from the file
         if label or url:
             links.append({"label": label, "url": url})
     reg["links"] = links
@@ -472,7 +476,7 @@ def remove_user(base: Base, form: Mapping[str, str]) -> Change:
     if name not in sec["users"]:
         raise Refused("There is no user called %s." % name)
     del sec["users"][name]
-    return _finish(base, reg, sec, [("user removed: %s" % name, None)], ends=(name,),
+    return _finish(base, reg, sec, [("user removed: %s" % name, None)], ends=(name,), drafts=(name,),
                    done="%s is removed and their sessions have ended." % name)
 
 

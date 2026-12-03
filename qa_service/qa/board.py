@@ -58,6 +58,10 @@ class Board:
         """The company's tickets in one status (`done`)."""
         raise NotImplementedError
 
+    def runs(self, limit: int) -> Answer[List[Dict[str, Any]]]:
+        """The company's newest `limit` heartbeat runs: one read, for where a pressed ticket is."""
+        raise NotImplementedError
+
     def comments(self, issue_id: str, newest: Optional[int] = None) -> Answer[List[Dict[str, Any]]]:
         """A ticket's comments, the newest `newest` of them."""
         raise NotImplementedError

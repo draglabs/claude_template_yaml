@@ -104,6 +104,12 @@ def _finish_up(request: Request, store, change: rules.Change) -> list:
         except (sqlite3.Error, OSError) as error:
             log.error("settings: sessions were not ended: %s", type(error).__name__)
             unfinished.append("ending the sessions of %s (they end at their next request anyway)" % username)
+    for username in change.drops_drafts_of:
+        try:
+            store.delete_all_drafts_of(username)
+        except (sqlite3.Error, OSError) as error:
+            log.error("settings: drafts were not dropped: %s", type(error).__name__)
+            unfinished.append("dropping the drafts of %s" % username)
     for app in change.forgets:
         try:
             store.forget_app(app)

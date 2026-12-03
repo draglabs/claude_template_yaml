@@ -184,7 +184,7 @@ def https_url(value: Any, where: str) -> str:
     if (parts is None or parts.scheme != "https" or not parts.hostname or parts.username is not None
             or parts.password is not None or not text.isascii() or any(c.isspace() or ord(c) < 32 for c in text)):
         raise ConfigError("%s must be an https address with a host and no user name or password" % where)
-    if "%" in parts.netloc or not _is_plain_name(parts.hostname) or _is_internal(parts.hostname):
+    if "%" in parts.netloc or "[" in parts.netloc or "]" in parts.netloc or not _is_plain_name(parts.hostname) or _is_internal(parts.hostname):
         raise ConfigError("%s must name a host with a dot in its name, made of letters, digits, dots and hyphens only: "
                           "not an IP address, localhost or a single-word name" % where)
     if parts.port == 0:
@@ -417,6 +417,10 @@ class Registry:
 
     def names(self) -> List[str]:
         return list(self._projects)
+
+    def current(self, project: str) -> Project:
+        """The project as the registry holds it now: a change on the settings page replaces it."""
+        return self._projects[project]
 
     def by_host(self, host: Optional[str]) -> Optional[Project]:
         name = normalise_host(host)

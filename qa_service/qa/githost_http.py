@@ -93,5 +93,5 @@ class HttpGitHost(GitHost):
         named, number = data.get("path_with_namespace"), data.get("id")
         if not ((isinstance(named, str) and named.lower() == found.git_project.lower())
                 or (isinstance(number, int) and not isinstance(number, bool) and str(number) == found.git_project)):
-            return Answer(problem="%s: the git host answered with another project than the one registered" % what)
+            return Answer(problem="%s: the git host answered with another project than the one registered" % what, status=200)
         return Answer(value=True)
