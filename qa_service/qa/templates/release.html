@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% block title %}Release Manager of {{ project }}{% endblock %}
+{% block head %}{% if page.following and not confirming %}<meta http-equiv="refresh" content="30">{% endif %}{% endblock %}
+{% block style %}
+<style>
+body { max-width: 52rem; }
+h2 { margin-top: 2.5rem; border-bottom: 1px solid rgba(128,128,128,.35); }
+textarea { font: .9rem/1.4 ui-monospace, monospace; width: 100%; min-height: 7rem; box-sizing: border-box; }
+.note { color: #555; font-size: .9rem; }
+.ok { color: #1c6b2e; }
+.warn { border: 2px solid #8a6d00; padding: .5rem 1rem; margin: 1rem 0; }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; vertical-align: top; padding: .35rem .5rem; border-bottom: 1px solid rgba(128,128,128,.2); }
+code { word-break: break-all; }
+.tabs { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; }
+form.inline { display: inline; }
+</style>
+{% endblock %}
+{% block body %}
+<nav class="qa-nav" aria-label="Release Manager"><ul>
+<li><a href="{{ page.qa_url }}">QA view</a></li>
+<li><a href="{{ page.qa_url }}status">What is running where</a></li>
+<li><a href="/">Release Manager</a></li>
+<li><form method="post" action="/signout" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit">Sign out</button></form></li>
+</ul></nav>
+<h1>Release Manager of {{ project }}</h1>
+<p class="note">Signed in as {{ user }}. A release is a tag on main. This service creates the tag and follows it to production; the project's own CI deploys on the tag.</p>
+{% if not page.tabs %}<p>No release is registered for this project. Add one on the settings page of the QA view.</p>{% endif %}
+{% if page.tabs|length > 1 %}<ul class="tabs">{% for tab in page.tabs %}<li><a href="#{{ tab.key }}">{{ tab.name }}</a></li>{% endfor %}</ul>{% endif %}
+{% for tab in page.tabs %}
+<section id="{{ tab.key }}">
+<h2>{{ tab.name }}</h2>
+<p class="note">Releases <strong>{{ tab.repo }}</strong> as the tag <code>{{ tab.tag_form }}</code>. {{ tab.flags_words }}</p>
+{% if tab.said %}<p class="ok" role="status">{{ tab.said }}</p>{% endif %}
+
+<h3>What is live</h3>
+{% if tab.live.status %}<p>{% if tab.live.status.version %}<strong>{{ tab.live.status.version }}</strong>, {% endif %}commit <code>{{ tab.live.status.commit }}</code>, deployed {{ tab.live.status.deployed_at }}.{% if not tab.live.current %} It is not answering now.{% endif %}</p>
+{% endif %}
+{% if tab.live.problem %}<p class="message">{{ tab.live.problem }} {{ tab.live.last }}</p>{% elif not tab.live.status %}<p>Production has no status kept.</p>{% endif %}
+
+<h3>What a press would ship</h3>
+{% if tab.commit %}
+<p>The commit dev runs: <code>{{ tab.commit }}</code>. The tag is always this commit.</p>
+{% else %}<p class="message">{{ tab.no_dev }}</p>{% endif %}
+<p class="note">{{ tab.read }}</p>
+{% for problem in tab.problems %}<p class="message">{{ problem }}</p>{% endfor %}
+<ul>
+{% if tab.on_main is sameas true %}<li>That commit is on main.</li>{% elif tab.on_main is sameas false %}<li class="message">That commit is not on main, so a press is refused.</li>{% else %}<li>Whether it is on main is not known yet.</li>{% endif %}
+{% if tab.behind is not none %}<li>{% if tab.behind == 0 %}Dev is at main's head{% if tab.head %} (<code>{{ tab.head }}</code>){% endif %}.{% else %}Dev is {{ tab.behind }} commit{{ '' if tab.behind == 1 else 's' }} behind main{% if tab.capped %} (at least){% endif %}.{% endif %}</li>{% endif %}
+{% if tab.last %}<li>The last release is <strong>{{ tab.last.name }}</strong> (<code>{{ tab.last.commit }}</code>){% if tab.since is not none %}; dev has {{ tab.since }} commit{{ '' if tab.since == 1 else 's' }} since it{% endif %}.</li>
+{% elif tab.version %}<li>There is no release of this form yet: the first is 0.0.1.</li>{% endif %}
+</ul>
+{% if tab.protected %}<p class="note">{{ tab.protected }}</p>{% endif %}
+
+<h4>Accepted since the last release</h4>
+{% if not tab.tickets_known %}<p class="note">The accepted tickets have not been read yet.</p>
+{% elif tab.shipped %}<ul>{% for one in tab.shipped %}<li><a href="{{ one.url }}">{{ one.identifier }}</a> {{ one.title }}</li>{% endfor %}</ul>
+{% else %}<p>No accepted ticket of this app is waiting for a release.</p>{% endif %}
+<h4>Still waiting for the stakeholder</h4>
+<p class="note">{{ tab.waiting_note }}</p>
+{% if tab.waiting %}<ul>{% for one in tab.waiting %}<li><a href="{{ one.url }}">{{ one.identifier }}</a> {{ one.title }} <strong>{{ one.meaning }}</strong></li>{% endfor %}</ul>
+{% else %}<p>No ticket of this app is waiting for the stakeholder.</p>{% endif %}
+
+{% if tab.flying %}
+<h3>A release in flight</h3>
+<p><strong>{{ tab.flying.tag }}</strong>: {{ tab.flying.state }}. {{ tab.flying.reason }}{% if tab.flying.url %} <a href="{{ tab.flying.url }}">The pipeline</a>.{% endif %}</p>
+{% endif %}
+{% if tab.finished %}<p>The last release this service made: <strong>{{ tab.finished.tag }}</strong>, {{ tab.finished.state }}. {{ tab.finished.reason }}{% if tab.finished.url %} <a href="{{ tab.finished.url }}">The pipeline</a>.{% endif %}</p>{% endif %}
+
+<h3>Release</h3>
+{% if tab.button == "no token" %}<p class="message">{{ tab.no_token }}</p>
+{% elif tab.button == "in flight" %}<p>A release of this tab is on its way, so there is no button until it is live, failed or no longer followed.</p>
+{% elif tab.button == "no dev" %}<p class="message">{{ tab.no_dev }}</p>
+{% endif %}
+{% if tab.confirm %}<div class="warn" role="alert"><p>{{ tab.confirm.sentence }}</p>
+<form method="post" action="/release/press">
+<input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="tab" value="{{ tab.name }}">
+<input type="hidden" name="version" value="{{ tab.confirm.version }}"><input type="hidden" name="commit" value="{{ tab.confirm.commit }}">
+<input type="hidden" name="comment" value="{{ tab.confirm.comment }}"><input type="hidden" name="confirm" value="yes">
+<button type="submit">Release {{ tab.confirm.tag }} anyway</button></form></div>
+{% elif tab.button == "ready" %}
+{% if tab.unsettled %}<div class="warn"><p>Unsettled now:</p><ul>{% for one in tab.unsettled %}<li>{{ one.sentence }}</li>{% endfor %}</ul><p class="note">A press asks you to confirm these first.</p></div>{% endif %}
+<form method="post" action="/release/press">
+<input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="tab" value="{{ tab.name }}"><input type="hidden" name="commit" value="{{ tab.commit }}">
+<label>Version (three numbers; after {{ tab.last.name if tab.last else 'nothing' }} the next patch, minor or major) <input name="version" value="{{ tab.version }}" pattern="[0-9]+\.[0-9]+\.[0-9]+" required></label>
+<p class="note">The release name is the tag: <code>{{ tab.tag_form }}</code> with the version in it, for example <code>{{ tab.tag }}</code>.</p>
+<label>Release comment (the tag's message) <textarea name="comment" required>{{ tab.comment }}</textarea></label>
+<button type="submit">Create the release tag</button></form>
+{% endif %}
+
+<h3>The record</h3>
+{% if tab.record %}<table><tr><th>When</th><th>Who</th><th>Release</th><th>Commit</th><th>State</th></tr>
+{% for one in tab.record %}<tr><td>{{ one.when }}</td><td>{{ one.who }}</td><td>{{ one.tag or one.version }}</td><td><code>{{ one.commit }}</code></td>
+<td>{{ one.state }}{% if one.reason %}: {{ one.reason }}{% endif %}{% if one.overrode %} Overrode: {{ one.overrode|join(', ') }}.{% endif %}{% if one.url %} <a href="{{ one.url }}">The pipeline</a>{% endif %}</td></tr>
+{% endfor %}</table>{% else %}<p class="note">Nothing has been approved on this tab yet.</p>{% endif %}
+</section>
+{% endfor %}
+{% endblock %}
