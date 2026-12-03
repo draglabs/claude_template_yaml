@@ -42,3 +42,11 @@ test("without a usable answer it posts to each named origin, and never to one th
   assert.deepEqual(api.targetOrigins("https://evil.test", "not a url", origins), origins);
   assert.deepEqual(api.targetOrigins(null, null, []), []);
 });
+
+test("an answer is a section when it opens with one block that has an id", () => {
+  assert.equal(api.sectionId('<div class="qa-acts" id="acts-t-ACM-1">\n  <p>x</p>'), "acts-t-ACM-1");
+  assert.equal(api.sectionId('  \n<div id="acts-top" class="qa-acts">'), "acts-top");
+  assert.equal(api.sectionId("<!doctype html><html>"), "");
+  assert.equal(api.sectionId(""), "");
+  assert.equal(api.sectionId(null), "");
+});

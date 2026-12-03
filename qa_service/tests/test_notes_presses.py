@@ -528,3 +528,21 @@ class LogsTest(Case):
         with sqlite3.connect(self.registry_store().path) as conn:
             kept = conn.execute("select username, kind, commit_sha from presses").fetchall()
         self.assertNotIn(SECRET, repr(kept))
+
+
+class ScriptTest(Case):
+    def test_the_script_posts_the_form_with_the_header_that_asks_for_the_block_and_swaps_one_section_only(self):
+        text = self.client.get("/view.js", HOST).text
+        for needle in ("X-Qa-Block", "form[data-qa-inplace]", "replaceWith", "application/x-www-form-urlencoded"):
+            self.assertIn(needle, text)
+        self.assertNotIn("location.href", text)
+        self.assertNotIn(".submit()", text)          # a form is never posted a second time behind a press
+
+    def test_only_the_sign_in_form_takes_focus_when_the_view_opens(self):
+        text = self.client.get("/view.js", HOST).text
+        self.assertIn("form[action^='/signin'] input:not([type=hidden])", text)
+        self.assertNotIn('querySelector("input:not([type=hidden])")', text)
+
+    def test_the_signed_in_page_loads_the_script_framed_or_not(self):
+        for path in ("/", "/?frame=1"):
+            self.assertIn('<script src="/view.js" defer></script>', self.page(path=path))
