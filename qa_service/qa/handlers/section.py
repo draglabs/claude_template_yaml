@@ -5,17 +5,14 @@ redirect back to that section where it does not. A refusal of the person (not a 
 """
 from __future__ import annotations
 
-import logging
-from typing import Callable, Dict, List, Optional, Tuple
+from dataclasses import replace
+from typing import Dict, List, Optional, Tuple
 
-from .. import comments, pages, presses, view
-from ..answer import Answer, Deadline
+from .. import pages, view
+from ..answer import Deadline
 from ..board import Board
-from ..registry import Project
 from ..waiting import Snapshot, Ticket, snapshot_of
 from ..web import Request, Response
-
-log = logging.getLogger("qa")
 
 # A press is sent at once, in the request: its board calls share this much time.
 PRESS_BUDGET_S = 20
@@ -117,7 +114,6 @@ def with_names(request: Request, board: Board, found: Snapshot, labels: Tuple[st
                 changes["projects"] = dict(found.projects, **asked.value)
     if not changes:
         return found
-    from dataclasses import replace
     updated = replace(found, **changes)
     kept = request.store.load_list()
     if kept is not None and kept.read_at is not None:

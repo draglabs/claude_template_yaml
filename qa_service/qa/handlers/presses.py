@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 
-from .. import presses, view
+from .. import comments, presses
 from ..web import Request, Response
 from . import section
 
@@ -81,5 +81,4 @@ def press(request: Request) -> Response:
 
 
 def comments_first(kind_name: str) -> str:
-    from .. import comments
     return comments.FIRST_LINES.get(kind_name, kind_name)
