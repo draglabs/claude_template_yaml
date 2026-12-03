@@ -16,7 +16,7 @@ SIGNIN_FORM_COOKIE = "__Host-qa_signin"   # holds the nonce of a sign-in form; n
 MAX_BODY_BYTES = 64 * 1024
 FRAME_MARKER = "?frame=1"
 
-STATUS = {200: "OK", 303: "See Other", 304: "Not Modified", 403: "Forbidden", 404: "Not Found", 405: "Method Not Allowed",
+STATUS = {200: "OK", 303: "See Other", 304: "Not Modified", 400: "Bad Request", 403: "Forbidden", 404: "Not Found", 405: "Method Not Allowed",
           413: "Payload Too Large", 401: "Unauthorized", 429: "Too Many Requests", 500: "Internal Server Error"}
 
 
@@ -128,6 +128,21 @@ class Request:
                 raw = self.environ["wsgi.input"].read(length).decode("utf-8", "replace")
                 self._form = {key: values[0] for key, values in parse_qs(raw, keep_blank_values=True).items()}
         return self._form
+
+    def body_text(self) -> str:
+        """The request body as text, whatever its type, up to MAX_BODY_BYTES; BodyTooLarge past it."""
+        try:
+            length = int(self.environ.get("CONTENT_LENGTH") or 0)
+        except ValueError:
+            raise BodyTooLarge() from None
+        if length < 0 or length > MAX_BODY_BYTES:
+            raise BodyTooLarge()
+        return self.environ["wsgi.input"].read(length).decode("utf-8", "replace")
+
+    def bearer(self) -> str:
+        """The token of an `Authorization: Bearer <token>` header; "" when there is none."""
+        scheme, _, token = self.environ.get("HTTP_AUTHORIZATION", "").strip().partition(" ")
+        return token.strip() if scheme.lower() == "bearer" else ""
 
     @property
     def frame_suffix(self) -> str:

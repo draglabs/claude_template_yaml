@@ -51,9 +51,10 @@ def registration(name, **changes):
         "dev_origins": ["https://dev.%s.example.test" % name],
         "board": {"base_url": "https://board.example.test", "company": "acme",
                   "ticket_prefix": "ACM", "planning_project": "Planning"},
-        "repos": [{"name": "app", "git_project": "acme/app",
-                   "version_url": "https://dev.%s.example.test/qa/version" % name,
-                   "flags_url": "https://dev.%s.example.test/qa/flags" % name}],
+        "git_api_url": "https://git.example.test/api/v4",
+        "repos": [{"name": "app", "git_project": "acme/app", "board_project": "App",
+                   "dev_status_url": "https://dev.%s.example.test/qa/status" % name,
+                   "prod_status_url": "https://%s.example.test/qa/status" % name}],
         "pressers": ["alice"],
         "releases": [],
     }
@@ -97,12 +98,12 @@ class Workspace(unittest.TestCase):
             os.mkdir(path)
             os.chmod(path, 0o700)
 
-    def add_project(self, name, users=None, **changes):
+    def add_project(self, name, users=None, secret_changes=None, **changes):
         write_json(os.path.join(self.projects, name + ".json"), registration(name, **changes), 0o644)
         repos = changes.get("repos")
         tokens = {repo["name"]: SECRET_VALUES["repo_token"] for repo in repos} if repos else None
         write_json(os.path.join(self.secrets, name + ".json"),
-                   secrets_for(users, **({"repo_tokens": tokens} if tokens else {})))
+                   secrets_for(users, **dict({"repo_tokens": tokens} if tokens else {}, **(secret_changes or {}))))
 
     def load_registry(self):
         from qa.registry import Registry
@@ -137,8 +138,8 @@ class Client:
         self.app = app
         self.jars = {}
 
-    def request(self, method, path, host, form=None, headers=None, cookies=True, origin="same"):
-        body = urlencode(form).encode() if form is not None else b""
+    def request(self, method, path, host, form=None, headers=None, cookies=True, origin="same", raw=None):
+        body = urlencode(form).encode() if form is not None else (raw if raw is not None else b"")
         environ = {
             "REQUEST_METHOD": method, "PATH_INFO": path.split("?")[0],
             "QUERY_STRING": path.partition("?")[2], "SERVER_NAME": "internal.example.test",
@@ -149,6 +150,8 @@ class Client:
             environ["HTTP_HOST"] = host
         if form is not None:
             environ["CONTENT_TYPE"] = "application/x-www-form-urlencoded"
+        elif raw is not None:
+            environ["CONTENT_TYPE"] = "application/json"
         if method == "POST" and origin == "same":
             environ["HTTP_ORIGIN"] = "https://%s" % host
         elif method == "POST" and origin:

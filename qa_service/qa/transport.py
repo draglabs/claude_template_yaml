@@ -21,6 +21,12 @@ class Reply:
     status: int
     text: str
     headers: Mapping[str, str] = field(default_factory=dict)
+    too_large: bool = False       # more than MAX_BODY_BYTES arrived; `text` holds the first MAX_BODY_BYTES + 1 of them
+
+
+def over_cap(reply: "Reply") -> bool:
+    """True when the body is larger than a page reads. Counts what was read, not what the text re-encodes to."""
+    return reply.too_large or len(reply.text) > MAX_BODY_BYTES
 
 
 class TransportError(Exception):
@@ -45,14 +51,15 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 class UrllibTransport(Transport):
-    def __init__(self):
-        self._opener = urllib.request.build_opener(_NoRedirect)
+    def __init__(self, handlers=()):
+        # `handlers` is for a test that stands in for the network; the real service gives none.
+        self._opener = urllib.request.build_opener(_NoRedirect, *handlers)
 
     def get(self, url: str, headers: Mapping[str, str], timeout: float) -> Reply:
         if not url.lower().startswith(("http://", "https://")):
             raise TransportError(False, "UnsupportedScheme")     # urllib would open file: and ftp: too
-        request = urllib.request.Request(url, headers=dict(headers), method="GET")
         try:
+            request = urllib.request.Request(url, headers=dict(headers), method="GET")
             try:
                 with self._opener.open(request, timeout=timeout) as response:
                     return self._reply(response.status, response)
@@ -66,10 +73,10 @@ class UrllibTransport(Transport):
         except urllib.error.URLError as error:
             timed_out = isinstance(error.reason, socket.timeout)
             raise TransportError(timed_out, type(error.reason).__name__) from None
-        except (OSError, http.client.HTTPException) as error:
+        except (OSError, http.client.HTTPException, ValueError) as error:     # ValueError: a key or host that cannot be sent
             raise TransportError(False, type(error).__name__) from None
 
     @staticmethod
     def _reply(status: int, body) -> Reply:
         raw = body.read(MAX_BODY_BYTES + 1)
-        return Reply(status, raw.decode("utf-8", "replace"), dict(body.headers.items()))
+        return Reply(status, raw.decode("utf-8", "replace"), dict(body.headers.items()), too_large=len(raw) > MAX_BODY_BYTES)

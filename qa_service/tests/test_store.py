@@ -34,6 +34,48 @@ class StoreTest(helpers.Workspace):
         self.assertIsNotNone(self.store.find_session(token, "h", 1599.0))
         self.assertIsNone(self.store.find_session(token, "h", 1600.0))
 
+    def test_an_asked_status_keeps_the_last_good_answer_beside_the_latest_failure(self):
+        self.store.keep_asked("app", "dev", 100.0, "BODY1", "")
+        self.store.keep_asked("app", "dev", 200.0, None, "it did not answer")
+        row = self.store.load_statuses()[("app", "dev", "asked")]
+        self.assertEqual((row.body, row.at, row.problem, row.tried_at), ("BODY1", 100.0, "it did not answer", 200.0))
+        self.store.keep_asked("app", "dev", 300.0, "BODY2", "")
+        row = self.store.load_statuses()[("app", "dev", "asked")]
+        self.assertEqual((row.body, row.at, row.problem, row.tried_at), ("BODY2", 300.0, "", 300.0))
+
+    def test_a_failure_with_nothing_answered_before_keeps_no_body(self):
+        self.store.keep_asked("app", "dev", 200.0, None, "it did not answer")
+        row = self.store.load_statuses()[("app", "dev", "asked")]
+        self.assertEqual((row.body, row.at), (None, None))
+
+    def test_a_posted_status_is_kept_apart_and_the_latest_replaces_the_one_before(self):
+        self.store.keep_posted("plugin", "production", 100.0, "ONE")
+        self.store.keep_posted("plugin", "production", 150.0, "TWO")
+        self.store.keep_asked("plugin", "production", 160.0, "ASKED", "")
+        rows = self.store.load_statuses()
+        self.assertEqual((rows[("plugin", "production", "posted")].body, rows[("plugin", "production", "posted")].at), ("TWO", 150.0))
+        self.assertEqual(rows[("plugin", "production", "asked")].body, "ASKED")
+
+    def test_the_commit_count_is_kept_for_the_pair_of_commits_it_was_read_for(self):
+        self.store.keep_ahead("app", "live1", "dev1", 100.0, 4, False, "")
+        row = self.store.load_aheads()["app"]
+        self.assertEqual((row.live, row.dev, row.count, row.capped, row.read_at), ("live1", "dev1", 4, False, 100.0))
+        self.store.keep_ahead("app", "live1", "dev1", 200.0, None, False, "the git host refused the token")
+        row = self.store.load_aheads()["app"]
+        self.assertEqual((row.count, row.read_at, row.problem, row.tried_at), (4, 100.0, "the git host refused the token", 200.0))
+        self.store.keep_ahead("app", "live1", "dev2", 300.0, None, False, "failed again")      # other commits: the old count is not kept
+        self.assertIsNone(self.store.load_aheads()["app"].count)
+
+    def test_the_accepted_tickets_are_kept_apart_from_the_waiting_list_and_a_failure_keeps_the_last_good_one(self):
+        self.assertIsNone(self.store.load_accepted())
+        self.store.save_accepted(100.0, "BODY")
+        self.store.save_accepted_problem(200.0, "the board said no")
+        kept = self.store.load_accepted()
+        self.assertEqual((kept.body, kept.read_at, kept.problem, kept.tried_at), ("BODY", 100.0, "the board said no", 200.0))
+        self.store.save_accepted(300.0, "NEW")
+        self.assertEqual(self.store.load_accepted().problem, "")
+        self.assertIsNone(self.store.load_list())
+
     def test_deleting_a_session_ends_it(self):
         token, _ = self.store.create_session("h", "alice", 1000.0, 600, "fp")
         self.store.delete_session(token)

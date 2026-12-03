@@ -32,16 +32,22 @@ class BoardHttpTest(unittest.TestCase):
         t.replies[self.url("companies/acme/projects")] = ok([{"id": "p1", "name": "App"}])
         t.replies[self.url("companies/acme/agents")] = ok([{"name": "a", "metadata": {"framework_commit": "x"}}])
         t.replies[self.url("companies/acme/issues?labelId=l%2F1")] = ok([{"id": "i1"}])
+        t.replies[self.url("companies/acme/issues?status=done")] = ok([{"id": "i2"}, "junk"])
         t.replies[self.url("issues/i1/comments?limit=20")] = ok([{"body": "b"}])
         self.assertEqual(self.board.who_am_i().value.company_ids, ("acme",))
         self.assertEqual(self.board.labels().value, {"fdr_qa_1": "l1", "fdr_qa_2": "l2"})
         self.assertEqual(self.board.projects().value, {"p1": "App"})
         self.assertEqual(self.board.agents().value[0]["name"], "a")
         self.assertEqual(self.board.issues_with_label("l/1").value, [{"id": "i1"}])
+        self.assertEqual(self.board.issues_with_status("done").value, [{"id": "i2"}])
         self.assertEqual(self.board.comments("i1", newest=20).value, [{"body": "b"}])
         for url, headers, _ in t.calls:
             self.assertEqual(headers["Authorization"], "Bearer " + KEY)
             self.assertNotIn(KEY, url)
+
+    def test_a_status_is_quoted_into_the_query(self):
+        self.transport.replies[self.url("companies/acme/issues?status=in%26x")] = ok([])
+        self.assertTrue(self.board.issues_with_status("in&x").ok)
 
     def test_an_answer_that_does_not_say_what_the_key_is_is_a_sentence_not_a_guess(self):
         for body in ({"companyIds": ["acme"]}, {"isInstanceAdmin": False}, {"companyIds": "acme", "isInstanceAdmin": False}):
@@ -63,6 +69,10 @@ class BoardHttpTest(unittest.TestCase):
             self.assertIn(expected, answer.problem)
             self.assertNotIn(KEY, answer.problem)
             self.assertNotIn(BASE, answer.problem)
+
+    def test_a_deeply_nested_answer_is_not_json_and_not_an_exception(self):
+        self.transport.replies[self.url("companies/acme/projects")] = Reply(200, "[" * 100000)
+        self.assertIn("not JSON", self.board.projects().problem)
 
     def test_a_spent_budget_sends_nothing(self):
         self.clock.forward(11)

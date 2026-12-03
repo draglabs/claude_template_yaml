@@ -7,14 +7,15 @@ Manager. What it does is specified in
 §"On a Paperclip board: by ticket"; why it exists is
 [FWADR-048](../docs/dev_framework/adrs/fwadr-048-central-qa-service.md).
 
-**Built so far:** W-A2 made the frame: the service reads its settings, loads each
-project's registration and secrets, picks the project from the host name, signs a
-user in and keeps one SQLite file per project. W-B1 adds the signed-in view,
-read-only: the header with the deployed commit, the tickets waiting for the
-stakeholder (each with its round, the latest `## What to try` and, in round two,
-the `## Review` folded under it), what was tested (always "no result" until the
-harness item), the flags, and a footer. It has no notes, buttons or presses, no
-section 6 and no Release row. The sections from "What carries over" on are the
+**What it does today:** the service reads its settings, loads each project's registration
+and secrets, picks the project from the host name, signs a user in and keeps one SQLite file
+per project. The signed-in view is read-only: the header with the deployed commit, the tickets
+waiting for the stakeholder (each with its round, the latest `## What to try` and, in round
+two, the `## Review` folded under it), what was tested (always "no result" until the harness
+exists), the flags, and a footer. It has no notes, buttons or presses, no section 6 and no
+Release row. The status page at `/status` shows what is running where (below), and
+`POST /api/status` takes a build's status. The view's header and flags read the same status.
+The sections from "What carries over" on are the
 result of W-A1: what carries over from ThankMu's view, the layout the build
 follows, and the two dependencies. Installing and running it are written by W-E1.
 
@@ -81,11 +82,13 @@ A project's dev page includes one line: `<script src="https://qa.<domain>/bubble
   sentence: the board cannot be reached, and a comment on the ticket itself still
   works. A read that fails behind a page leaves the list as it was and says, under
   the age, when it failed and what the board answered.
-- **As few calls as the board allows.** One refresh is: who the key is; the two
-  labels' ids (not asked for when the store has them, and asked again when a kept
-  id finds nothing); the tickets carrying each label, side by side; then in one wave
-  every ticket's newest 20 comments, the project names (only when a ticket names one
-  not yet known) and the agents. Three tickets cold: 9 calls; warm: 7.
+- **As few calls as the board allows.** One refresh is: who the key is; the three
+  labels' ids (`fdr_qa_1`, `fdr_qa_2`, `lead_review`; not asked for when the store has them,
+  and asked again only after an hour when nothing was found with the kept ids or one is
+  missing); the tickets carrying each of the two waiting labels, side by
+  side; then in one wave every waiting ticket's newest 20 comments, the project names (only
+  when a ticket names one not yet known) and the agents. Three tickets cold: 9 calls; warm: 7.
+  The reads for accepted tickets are not part of it (see "What is running where").
 - **The key is checked on every refresh, before anything else is read.** A key that
   reports more than one company, a company other than the registration's `board.company`
   (the company's id, as in the board's paths), or an instance admin is not used: the
@@ -95,15 +98,18 @@ A project's dev page includes one line: `<script src="https://qa.<domain>/bubble
   stakeholder's comment from an agent's by author. A ticket whose identifier does not
   start with the registration's `board.ticket_prefix` and a dash is not shown.
 - **The board's framework commit** is the commit on its agents (`metadata.framework_commit`);
-  when they differ, the one on the agent stamped earliest (`metadata.stamped_at`, an
-  agent with no stamp counting as the oldest). The footer shows it beside
-  `QA_FRAMEWORK_COMMIT` when they differ and refuses nothing.
-- **The apps** are read in the request, one `status(app, "dev")` per registered repo, with
-  the app token: the full deployed commit and the flags. A repo that fails is said in
-  words, its commit is "not known". `appsite_http.py` is a stand-in that composes the
-  status from `version_url` and `flags_url`; W-B4 replaces it with one status address
-  per app and environment, and nothing in the view changes.
-- **No git host is reached,** and there is no git host code yet.
+  an agent with no such commit (not framework-managed, empty `metadata`) is skipped, and is
+  no fault. When the agents that carry one differ, the one stamped earliest
+  (`metadata.stamped_at`, a commit with no stamp counting as the oldest). The footer shows it
+  beside `QA_FRAMEWORK_COMMIT` when they differ and refuses nothing; with no agent carrying
+  one, the footer says nothing about it.
+- **The apps** are asked in the refresh behind the page. With no list of the board kept, the
+  first open asks them in the request, within the same 12 seconds as the board. One GET of each
+  registered `dev_status_url` and `prod_status_url`, with the app token. What an app
+  answered, or why it did not, is kept in the project's SQLite file. The view's header and its
+  flags section read that kept status, the same one the status page reads. An app that is not
+  answering shows its commit as "not known" and says why; it never shows a guessed value.
+- **The view reaches no git host.** Only the status page's refresh does (below).
 - **The link back to the site** is the first of the registration's `dev_origins`.
 
 ## Running what exists
@@ -132,8 +138,14 @@ them, and does not list a secrets file's keys. They are:
 - `board`: `base_url`, `company`, `ticket_prefix`, `planning_project`.
 - `board.company` is the company's id: it is the one in the board's paths and the one
   the key must reach.
-- `repos`: a list of at least one, each `name`, `git_project`, `version_url`,
-  `flags_url`. Two repos may not share a name.
+- `git_api_url`: the git host's API root, `https` (for GitLab, `https://<host>/api/v4`).
+  Required: any repo can be compared once its dev and live commits are known.
+- `repos`: a list of at least one, each `name`, `git_project`, `board_project` (the name of the
+  board project its tickets are in), and optionally `dev_status_url` and `prod_status_url`.
+  Two repos may not share a name. A thing with no running site leaves its addresses out and
+  its build posts instead. Any other key is refused.
+- Every address a key is sent to is `https` with a host and no user name or password in it:
+  `board.base_url`, `git_api_url`, `dev_status_url`, `prod_status_url`. Plain `http` is refused at load.
 - `links`: optional; see "The bubble".
 - `releases`: a list of objects, not looked into yet; the Release Manager item
   fixes what is inside.
@@ -146,7 +158,7 @@ them, and does not list a secrets file's keys. They are:
   write, when any stored hash has n below 2^14, and refuses any above the ceilings
   (n 2^20, r 32, p 16). Raising the default later needs no migration: the
   parameters are in each hash.
-- Sessions last 12 hours. A failure is forgotten after 15 minutes without another.
+- Sessions last 30 days from sign-in. A failure is forgotten after 15 minutes without another.
 - A session ends when its user leaves the secrets file or the user's hash
   changes: the session row holds a fingerprint of the hash it was issued under,
   and each request compares it with the file. So removing a user, or running the
@@ -170,6 +182,65 @@ them, and does not list a secrets file's keys. They are:
   the oldest names that are not locked. A flood of made-up names can therefore push
   out an unlocked row and reset a real user's partial count; it can never undo a lock.
   Rate-limiting that flood is the front door's work (below).
+
+### What is running where
+
+- **Environments** are named `dev` and `production` in the status shape. The registration's
+  `prod_status_url` is the address of `production`.
+- **The status shape** is the specification's: `app`, `environment`, `commit` (a full sha),
+  `committed_at` and `deployed_at` (times), `version` (a tag on production, null on dev) and
+  `flags` (a list on dev, null or absent on production). An answer that names another `app` or
+  `environment` than was asked is a fault shown in words, not a status. A time that cannot be
+  read is a fault, so the accepted rule below never meets one.
+- **`POST /api/status`** is called by a project's build, not a browser. It is on `qa_host` only.
+  It takes the same JSON with `Authorization: Bearer <the project's harness_token>` and is exempt
+  from the browser's Origin and form-token check; that exemption is the named set `API_ROUTES`
+  in `wsgi.py`, and each path in it is refused without the token (401, `WWW-Authenticate: Bearer`).
+  The project is the host's, so another project's token is refused. An app that is not registered
+  is refused (404); a body that is not the shape is refused (400); a body over 64 kB is refused
+  (413). Every answer is JSON, `{"error": "..."}` on a refusal, and the token is never in one.
+  The latest status per app and environment is kept. Fields beyond the fixed shape are ignored. A
+  body nested too deeply to read is "not JSON", like any other, in every JSON read the service makes.
+- **An app with a status address is asked and its answer is all that counts.** What was posted
+  for it is kept and never shown as current, not even while the app does not answer. An app with
+  no address shows what its build posted, with when.
+- **An app that does not answer** shows as not answering, with when it last did and what it said
+  then (the last good status, labelled), and what the latest ask came to.
+- **The refresh** (one at a time per project; a page is drawn from what is kept and reads behind
+  it) has four steps, in this order: the board, every status address side by side, the accepted
+  tickets, the git host. The view's read is the first two. The status page's read is all four, and
+  its last two are never read in the request: a first open reads the first two and queues the rest.
+  Steps asked for while a read holds the lock are queued and run when it ends. A board that just
+  failed is not read again within 10 seconds of an open. An ask that raises is that app's problem
+  and leaves every other app's kept status as it was.
+- **Dev ahead of live** is one git host read per app, `GitHost.commits_ahead(repo, live, dev)`, for
+  GitLab `GET <git_api_url>/projects/<quoted git_project>/repository/compare?from=<live>&to=<dev>`
+  with the repo's read-only token (`repo_tokens[<repo name>]`) in `PRIVATE-TOKEN`, counting `commits`.
+  It is read only when both commits are the apps' present word and differ, kept 10 minutes for
+  that pair of commits (a new commit is counted at once) and shown with its age. A failed read is
+  not repeated within a minute. A count of 0 for two different commits can mean dev is behind live, and the page says so.
+  GitLab sets `compare_timeout` when the diff part of the compare gave up; the count is then
+  shown as "at least". A compare larger than the body cap is said, not parsed.
+- **Accepted tickets waiting for a release,** per app, grouped by its `board_project`. The rule,
+  confirmed against a real board, is one function (`accepted.waiting_for_release`): a ticket is
+  accepted and waiting when it is in the app's board project, carries the label `lead_review` or
+  has status `done`, and was last changed after the live build's `deployed_at`. With no live
+  status, every such ticket counts. It goes by the board's dates, and the page says so. A ticket
+  whose change time cannot be read is said, not counted either way. Each row is checked on its own
+  word (`status` is `done`, or its labels include `lead_review`), whatever query it came in. The read
+  is two calls, the tickets with `lead_review` (`?labelId=`) and the tickets with `?status=done`,
+  both company-wide, with no `limit` and no project filter, plus the project names when one is not
+  yet known. It runs in the status page's read only. What is kept is only what the page lists
+  (identifier, title, board project, change time) of tickets in a registered `board_project`. When
+  the answer is larger than the 4 MB a read takes, or the board refuses, the page says the accepted
+  tickets could not be read and why; it never says that none are waiting.
+- **The latest harness result for the dev commit** is a parameter of `statuspage.build`; until the
+  harness item supplies one, the page says what the view says: no result, which is not a pass.
+
+### Tests
+
+Everything under `qa_service/tests/` is Tier 1: no network, no server and no database server
+(SQLite on a temporary file only). Run with `python3 -m unittest discover -s qa_service/tests`.
 
 ### What the front door must rate-limit
 
@@ -220,6 +291,9 @@ qa_service/
     comments.py             the first lines of the ticket contract, and the bodies the view posts
     waiting.py              section 3: tickets waiting, round, what to try, the review, wait age,
                             and where a pressed ticket is (queued, running, nobody on it)
+    accepted.py             the accepted tickets waiting for a release, per board project
+    statuses.py             what is running in one environment of one app: asked, posted, not answering
+    statuspage.py           the status page, assembled from the above
     planning.py             section 6: New Ticket and the planning tickets
     presses.py              what each press sends and changes; what makes a press refusable
     harness.py              the run format: checking a posted run, the latest run for a commit
@@ -231,12 +305,12 @@ qa_service/
     board.py                interface Board         real: board_http.py     fake: fakes/board.py
     githost.py              interface GitHost       real: githost_http.py   fake: fakes/githost.py
     appsite.py              interface AppSite       real: appsite_http.py   fake: fakes/appsite.py
-                            (one read, status(app, environment): commit, flags and the fields W-B4 fills)
+                            (one read, status(app, environment), and the parser of the status shape)
     webhook.py              interface Webhook       real: webhook_http.py   fake: fakes/webhook.py
     transport.py            the one place a connection is opened (urllib, no redirect followed, http and https
                             only); Reply, and the four real sides use it
-    services.py             the board, app site, a budget clock and "run behind a page", handed to the app whole
-    fakes/                  the fakes: board, appsite, transport, services
+    services.py             the board, app site, git host, a budget clock and "run behind a page", handed to the app whole
+    fakes/                  the fakes: board, appsite, githost, transport, services
 
     --- the service's own ---
     errors.py               ConfigError: the one refusal that stops the service from starting
@@ -263,9 +337,9 @@ What each interface is for, and the whole of what it may ask:
 
 | Interface | Reaches | May ask |
 |---|---|---|
-| `Board` | One company on a project's Paperclip board, with that project's key | The labels, the agents and the projects, each by name; the tickets carrying a label; a project's open tickets; the tickets accepted since a given time (the release comment); one ticket; a ticket's comments; the board's runs, once, when a ticket has been pressed; add a comment; one update of a ticket (labels, assignee, status, with its comment); create one ticket |
-| `GitHost` | One repo, with its read-only token | The head of `main`; the tags. Nothing that writes |
-| `AppSite` | One repo's dev site, with the app token | `version_url`; `flags_url` |
+| `Board` | One company on a project's Paperclip board, with that project's key | The labels, the agents and the projects, each by name; the tickets carrying a label; the tickets in one status (`done`); a project's open tickets; the tickets accepted since a given time (the release comment); one ticket; a ticket's comments; the board's runs, once, when a ticket has been pressed; add a comment; one update of a ticket (labels, assignee, status, with its comment); create one ticket |
+| `GitHost` | One repo, with its read-only token | How many commits one commit is ahead of another (`commits_ahead`); later, the head of `main` and the tags. Nothing that writes |
+| `AppSite` | One repo's status address per environment, with the app token | `status(app, environment)`: one GET of `dev_status_url` or `prod_status_url` |
 | `Webhook` | A project's registered harness or release address | One signed POST |
 
 A test builds the service with the four fakes and a store on a temporary file.
@@ -285,7 +359,7 @@ that builds its part.
 | ThankMu module | Lines | Mark | Reason |
 |---|---|---|---|
 | `board.py` | 673 | Ported | No Django in it. Kept: a fixed list of things the board may be asked, an update built field by field so a caller cannot set a fifth, every call answering a value or one sentence, the key only ever in a header. Changed: the key is the project's own and never a person's operator key; every list is scoped to the project's company and ticket prefix; the transport is `urllib`; two reads are added (agents by name, a project's open tickets) for the refusal of a press the board is not ready for and for planning tickets |
-| `waiting.py` | 718 | Ported | The parsing is plain Python: the round from the label, the latest `## What to try`, the summary, the wait age, oldest first, a ticket listed twice shown once. Changed: label ids and project names are kept in the project's SQLite file with the last list, not in the process; the three waves of reads on open become one read behind a page drawn from the last list; flags come from the app's `flags_url`, not from an import; the second round's `## Review` comment is read, which ThankMu never did; the clock is passed in, never read (`datetime.now`, `date.today`); time parsing that leans on Python 3.11 is written for 3.9 |
+| `waiting.py` | 718 | Ported | The parsing is plain Python: the round from the label, the latest `## What to try`, the summary, the wait age, oldest first, a ticket listed twice shown once. Changed: label ids and project names are kept in the project's SQLite file with the last list, not in the process; the three waves of reads on open become one read behind a page drawn from the last list; flags come from the app's status, not from an import; the second round's `## Review` comment is read, which ThankMu never did; the clock is passed in, never read (`datetime.now`, `date.today`); time parsing that leans on Python 3.11 is written for 3.9 |
 | `reading.py` | 1,329 | Dropped | It is the checklist shape: the window of commits since the last release, marks on commits, merge requests. The board shape reads nothing from the git host on open |
 | `sending.py` | 605 | Ported | About a quarter of it, the part written for the board shape. Kept: the bodies a press and a notes comment are built from, his words quoted line by line, who pressed and the deployed commit at the end. Changed: the notes comment's first line is `QA notes`; "Anything else" becomes the `New ticket` description; the two planning presses are added. The rest (fingerprints, cards, one press over the whole checklist) belongs to the checklist shape and is dropped |
 | `store.py` | 196 | Rewritten | It is Django ORM calls. The rules are kept exactly: a sent note cannot be edited or deleted; one press per ticket per round, decided by a unique constraint; a press whose comment never reached the board is taken back. New: a draft belongs to the user who wrote it, where ThankMu shows every presser all drafts |
@@ -294,7 +368,7 @@ that builds its part.
 | `signin.py` | 126 | Rewritten | It is glue over Django's `authenticate` and the app's own accounts and rate limits. The service has its own users per host, its own hash and its own lockout |
 | `cache.py` | 125 | Dropped | It keeps commit comments in the process for the checklist shape. The service's memory is the last list, in SQLite, which outlives a restart |
 | `history.py` | 272 | Dropped | Which checklist items show and which marks count: checklist shape only |
-| `repos.py` | 204 | Rewritten | The list of repos in code, a token per repo from the environment and three ways to find the deployed commit become the `repos` of a registration file and one way: `version_url` |
+| `repos.py` | 204 | Rewritten | The list of repos in code, a token per repo from the environment and three ways to find the deployed commit become the `repos` of a registration file and one way: the app's status address (`dev_status_url`, `prod_status_url`) |
 | `release.py` | 490 | Rewritten | Its decision is made from comments on the commit and is shared with ThankMu's release job. Here the approval and the harness result are the service's own records, and the job checks them by calling back. Kept in spirit: one module with no I/O that says what is unsettled and what the next version is |
 | `manager.py` | 781 | Rewritten | Kept: a tab is a declaration and never a template, a tab with nothing to press shows no button, what a press would ship is said in the founder's three kinds. Changed: the tabs come from a project's `releases` and not from a list in code; where a release has got to is what the job reported, not a read of GitLab pipelines |
 | `views.py` | 1,595 | Rewritten | Django views, decorators, sessions and URL reversing. Kept as behaviour: a press redraws its own block and shows its result there; a post answers with a redirect where script does not run; a refused press is a sentence and never a login page; nothing is cached. The older checklist section and its two posts (`qa_mark`, `qa_send`) are dropped |

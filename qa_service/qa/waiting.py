@@ -223,6 +223,15 @@ def oldest_framework_commit(agents: Sequence[Any]) -> str:
 
 
 @dataclass(frozen=True)
+class Accepted:
+    """A ticket the board shows as accepted (see accepted.py), as the store keeps it: what the status page lists."""
+    identifier: str
+    title: str
+    project: str                          # the board project's name; "" when it is not known
+    updated_at: Optional[float]           # the board's last-change time; None when it could not be read
+
+
+@dataclass(frozen=True)
 class Snapshot:
     """What one read of the board found, as the store keeps it: the last list, with the label ids and
     project names it was read with."""
@@ -233,6 +242,7 @@ class Snapshot:
     framework_commit: str = ""
     framework_problem: str = ""
     refusal: str = ""                         # why the key is not used; then nothing else was read
+    labels_at: float = 0.0                    # when `labels` was last asked of the board
 
     def to_json(self) -> str:
         data = asdict(self)
@@ -244,3 +254,14 @@ class Snapshot:
         data = json.loads(text)
         data["tickets"] = tuple(Ticket.from_dict(one) for one in data["tickets"])
         return cls(**data)
+
+
+def snapshot_of(body: Optional[str]) -> Optional[Snapshot]:
+    """The kept list, or None when there is none or what is kept is in a format this code does not know.
+    An unreadable list is no list: the page says the board has not been read, and the next read replaces it."""
+    if body is None:
+        return None
+    try:
+        return Snapshot.from_json(body)
+    except (ValueError, RecursionError, TypeError, KeyError, AttributeError):
+        return None

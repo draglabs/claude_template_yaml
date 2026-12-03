@@ -10,6 +10,7 @@ import json
 import os
 import re
 import stat
+from urllib.parse import urlsplit
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Mapping, Optional
 from urllib.parse import urlsplit
@@ -23,10 +24,11 @@ _HOST = re.compile(r"[a-z0-9]([a-z0-9.-]*[a-z0-9])?")
 # An origin as it goes into a Content-Security-Policy header: nothing in it may change the policy.
 _ORIGIN = re.compile(r"https://[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]{1,5})?")
 
-REGISTRATION_REQUIRED = ("project", "qa_host", "release_host", "dev_origins", "board", "repos", "pressers", "releases")
+REGISTRATION_REQUIRED = ("project", "qa_host", "release_host", "dev_origins", "board", "git_api_url", "repos", "pressers", "releases")
 REGISTRATION_OPTIONAL = ("harness_webhook", "look", "links")
 BOARD_KEYS = ("base_url", "company", "ticket_prefix", "planning_project")
-REPO_KEYS = ("name", "git_project", "version_url", "flags_url")
+REPO_KEYS = ("name", "git_project", "board_project")
+REPO_OPTIONAL = ("dev_status_url", "prod_status_url")
 LINK_KEYS = ("label", "url")
 LINK_LABEL_MAX = 60
 LINK_URL_MAX = 2000
@@ -57,8 +59,9 @@ class Board:
 class Repo:
     name: str
     git_project: str
-    version_url: str
-    flags_url: str
+    board_project: str                   # the board project this app's tickets are in
+    dev_status_url: Optional[str] = None     # left out for a thing with no running dev site: its build posts instead
+    prod_status_url: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -74,6 +77,7 @@ class Registration:
     release_host: str
     dev_origins: List[str]
     board: Board
+    git_api_url: str                    # the git host's API root; every repo's compare read goes under it
     repos: List[Repo]
     pressers: List[str]
     releases: List[Dict[str, Any]]      # one tab each; their inner shape is fixed by the Release Manager item
@@ -139,6 +143,20 @@ def _string_list(value: Any, where: str) -> List[str]:
     return [_string(item, "%s entry" % where) for item in value]
 
 
+def _https_url(value: Any, where: str) -> str:
+    """An address a key is sent to: https, with a host, and no credential in it (a registration is not a secrets file)."""
+    text = _string(value, where)
+    try:
+        parts = urlsplit(text)
+        parts.port       # raises ValueError for a port that is not a number
+    except ValueError:
+        parts = None
+    if (parts is None or parts.scheme != "https" or not parts.hostname or parts.username is not None
+            or parts.password is not None or not text.isascii() or any(c.isspace() or ord(c) < 32 for c in text)):
+        raise ConfigError("%s must be an https address with a host and no user name or password" % where)
+    return text
+
+
 def _origins(value: Any, where: str) -> List[str]:
     origins = _string_list(value, where)
     for origin in origins:
@@ -190,8 +208,12 @@ def parse_registration(data: Mapping[str, Any], name: str, where: str) -> Regist
     for repo in repos:
         if not isinstance(repo, dict):
             raise ConfigError("%s: each repo must be an object" % where)
-        _check_keys(repo, REPO_KEYS, (), where + " repo")
-        parsed_repos.append(Repo(**{key: _string(repo[key], "%s repo %s" % (where, key)) for key in REPO_KEYS}))
+        _check_keys(repo, REPO_KEYS, REPO_OPTIONAL, where + " repo")
+        fields = {key: _string(repo[key], "%s repo %s" % (where, key)) for key in REPO_KEYS}
+        for key in REPO_OPTIONAL:
+            if key in repo:
+                fields[key] = _https_url(repo[key], "%s repo %s %s" % (where, repo["name"], key))
+        parsed_repos.append(Repo(**fields))
     if len({repo.name for repo in parsed_repos}) != len(parsed_repos):
         raise ConfigError("%s: two repos share a name" % where)
     if not isinstance(data["releases"], list) or not all(isinstance(item, dict) for item in data["releases"]):
@@ -207,7 +229,9 @@ def parse_registration(data: Mapping[str, Any], name: str, where: str) -> Regist
     return Registration(
         project=name, qa_host=qa_host, release_host=release_host,
         dev_origins=origins,
-        board=Board(**{key: _string(board[key], "%s board %s" % (where, key)) for key in BOARD_KEYS}),
+        board=Board(**dict({key: _string(board[key], "%s board %s" % (where, key)) for key in BOARD_KEYS},
+                       base_url=_https_url(board["base_url"], where + " board base_url"))),
+        git_api_url=_https_url(data["git_api_url"], where + " git_api_url"),
         repos=parsed_repos, pressers=_string_list(data["pressers"], where + " pressers"),
         releases=list(data["releases"]),
         harness_webhook=_string(webhook, where + " harness_webhook") if webhook is not None else None,

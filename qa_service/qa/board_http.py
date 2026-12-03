@@ -11,7 +11,7 @@ from urllib.parse import quote
 
 from .answer import Answer, Deadline
 from .board import Board, Identity, api_base
-from .transport import MAX_BODY_BYTES, Transport, TransportError
+from .transport import MAX_BODY_BYTES, Transport, TransportError, over_cap
 
 
 def _problem(what: str, detail: str) -> str:
@@ -42,13 +42,13 @@ class HttpBoard(Board):
             return Answer(problem=_problem(what, "the board has no such thing (HTTP 404)"), status=404)
         if reply.status >= 300:
             return Answer(problem=_problem(what, "the board answered HTTP %d" % reply.status), status=reply.status)
-        if len(reply.text.encode("utf-8", "ignore")) > MAX_BODY_BYTES:
+        if over_cap(reply):
             return Answer(problem=_problem(what, "its answer is larger than the %d kB this page reads" % (MAX_BODY_BYTES // 1000)))
         if not reply.text.strip():
             return Answer(problem=_problem(what, "the board's answer was empty"))
         try:
             decoded = json.loads(reply.text)
-        except ValueError:
+        except (ValueError, RecursionError):
             return Answer(problem=_problem(what, "the board's answer was not JSON"))
         if not isinstance(decoded, expect):
             return Answer(problem=_problem(what, "the board's answer was not %s" % ("a list" if expect is list else "an object")))
@@ -98,6 +98,10 @@ class HttpBoard(Board):
     def issues_with_label(self, label_id: str) -> Answer[List[Dict[str, Any]]]:
         return self._rows("companies/%s/issues?labelId=%s" % (self._company, quote(label_id, safe="")),
                           "reading the tickets waiting for you")
+
+    def issues_with_status(self, status: str) -> Answer[List[Dict[str, Any]]]:
+        return self._rows("companies/%s/issues?status=%s" % (self._company, quote(status, safe="")),
+                          "reading the tickets in one status")
 
     def comments(self, issue_id: str, newest: Optional[int] = None) -> Answer[List[Dict[str, Any]]]:
         page = "?limit=%d" % int(newest) if newest else ""

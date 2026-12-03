@@ -205,6 +205,20 @@ class SignInTest(AppCase):
         self.clock.forward(signin.SESSION_SECONDS + 1)
         self.assertEqual(self.client.get("/", ALPHA).status, 303)
 
+    def test_a_session_lasts_thirty_days_from_sign_in(self):
+        self.sign_in()
+        day = 24 * 60 * 60
+        self.clock.forward(29 * day)
+        self.assertEqual(self.client.get("/", ALPHA).status, 200)
+        self.clock.forward(day + 1)
+        self.assertEqual(self.client.get("/", ALPHA).status, 303)
+
+    def test_the_session_cookie_lives_as_long_as_the_session(self):
+        response = self.sign_in()
+        cookie = [c for c in response.all_headers("Set-Cookie") if c.startswith(COOKIE + "=")][0]
+        self.assertIn("Max-Age=%d;" % signin.SESSION_SECONDS, cookie)
+        self.assertEqual(signin.SESSION_SECONDS, 30 * 24 * 60 * 60)
+
     def test_signing_out_ends_the_session(self):
         self.sign_in()
         token = re.search(r'name="csrf_token" value="([^"]+)"', self.client.get("/", ALPHA).text).group(1)

@@ -6,16 +6,19 @@ from typing import Callable, Dict, List
 from ..services import Services
 from .appsite import FakeAppSite
 from .board import FakeBoard
+from .githost import FakeGitHost
 
 
 class FakeServices:
     def __init__(self, monotonic: Callable[[], float]):
         self.boards: Dict[str, FakeBoard] = {}
         self.appsites: Dict[str, FakeAppSite] = {}
+        self.githosts: Dict[str, FakeGitHost] = {}
         self.tasks: List[Callable[[], None]] = []
         self.services = Services(
             board_for=lambda project, deadline: self.board(project.registration.project),
             appsite_for=lambda project, deadline: self.appsite(project.registration.project),
+            githost_for=lambda project, deadline: self.githost(project.registration.project),
             monotonic=monotonic, behind=self.tasks.append)
 
     def board(self, project: str) -> FakeBoard:
@@ -23,6 +26,9 @@ class FakeServices:
 
     def appsite(self, project: str) -> FakeAppSite:
         return self.appsites.setdefault(project, FakeAppSite())
+
+    def githost(self, project: str) -> FakeGitHost:
+        return self.githosts.setdefault(project, FakeGitHost())
 
     def run_behind(self) -> int:
         """Runs what was scheduled behind pages, one after another; how many ran."""

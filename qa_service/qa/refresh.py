@@ -1,8 +1,9 @@
-"""Reads a project's board and keeps the result as its last list.
+"""Reads a project's board, its apps and its git host, and keeps what it found.
 
 This is the only place reads go out side by side: the tickets' comments, with the project names and
-the agents, in one wave. One read at a time per project. An open page is drawn from the kept list and
-the read happens behind it; with no list kept, the first open reads in the request, under a deadline.
+the agents, in one wave; the apps' status addresses; the git host's compare reads. One read at a time per
+project. An open page is drawn from what is kept and the read happens behind it; with no list kept, the first
+open reads in the request, under a deadline. The view's read never reaches the git host; the status page's does.
 """
 from __future__ import annotations
 
@@ -10,14 +11,18 @@ import logging
 import os
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from typing import Callable, Dict, Optional
+import json
+from dataclasses import asdict
+from typing import Callable, Collection, Dict, Optional, Set, Tuple
 
-from . import waiting
+from . import accepted, waiting
+from .appsite import DEV, PRODUCTION
 from .answer import Answer, Deadline
 from .board import Board
 from .registry import Project
+from . import statuses
 from .services import Services
-from .waiting import Snapshot
+from .waiting import Accepted, Snapshot
 
 log = logging.getLogger("qa")
 
@@ -26,6 +31,16 @@ BEHIND_BUDGET_S = 30
 FIRST_OPEN_BUDGET_S = 12
 # The most reads of one wave.
 AT_ONCE = 6
+# A board failure is not tried again for this long: opens in the meantime would each hold a thread up to the first-open budget.
+RETRY_AFTER_FAILURE_S = 10
+# A label's id is asked of the board again after this long when nothing was found with the kept one, or a label is missing.
+LABELS_RECHECK_S = 3600
+# A commit count is kept this long (the specification: ten minutes), and a failed read is not repeated sooner than the retry.
+AHEAD_KEPT_S = 600
+AHEAD_RETRY_S = 60
+# What a page's read does. The status page adds the accepted tickets and the git host; the view reaches neither.
+PAGE_STEPS = ("board", "apps")
+STATUS_PAGE_STEPS = PAGE_STEPS + ("accepted", "git")
 
 NOT_ONE_COMPANY = ("The board key for this project reaches more than one company, so the view does not use it "
                    "and shows nothing from the board.")
@@ -34,8 +49,8 @@ OTHER_COMPANY = ("The board key for this project does not reach this project's c
                  "and shows nothing from the board.")
 
 
-def read_board(board: Board, company: str, prefix: str, previous: Optional[Snapshot]) -> Answer[Snapshot]:
-    """One read: who the key is, then the two labels' tickets, then everything about them in one wave."""
+def read_board(board: Board, company: str, prefix: str, previous: Optional[Snapshot], now: float) -> Answer[Snapshot]:
+    """One read: who the key is, then the two labels' tickets side by side, then everything about them in one wave."""
     who = board.who_am_i()
     if not who.ok:
         return Answer(problem=who.problem, status=who.status)
@@ -44,25 +59,29 @@ def read_board(board: Board, company: str, prefix: str, previous: Optional[Snaps
     if refusal:
         return Answer(value=Snapshot(labels={}, projects={}, refusal=refusal))
 
-    kept_labels = dict(previous.labels) if previous and not previous.refusal else {}
-    from_the_store = all(name in kept_labels for name in waiting.LABELS)
-    labels = kept_labels
-    if not from_the_store:
+    kept = previous if previous and not previous.refusal else None
+    labels = dict(kept.labels) if kept else {}
+    labels_at = kept.labels_at if kept else 0.0
+    stale = now - labels_at >= LABELS_RECHECK_S
+    asked = False
+    if kept is None or labels_at == 0.0 or (stale and not all(n in labels for n in waiting.LABELS)):
         found = _labels(board)
         if not found.ok:
             return found
-        labels = found.value
+        labels, labels_at, asked = found.value, now, True
     rows = _rows(board, labels)
-    if from_the_store and (not rows.ok or not rows.value):
-        # A label recreated on the board has a new id and the kept one finds nothing: ask the board again.
+    if not asked and stale and rows.ok and not rows.value:
+        # A label recreated on the board has a new id and the kept one finds nothing: ask the board again, but
+        # not on every read of a board with nothing waiting.
         fresh = _labels(board)
+        labels_at = now
         if fresh.ok and fresh.value != labels:
             labels, rows = fresh.value, _rows(board, fresh.value)
     if not rows.ok:
         return Answer(problem=rows.problem, status=rows.status)
 
     wanted = waiting.wanted_rows(rows.value, prefix)
-    names = dict(previous.projects) if previous and not previous.refusal else {}
+    names = dict(kept.projects) if kept else {}
     unknown = {row.get("projectId") for row in wanted if isinstance(row.get("projectId"), str) and row.get("projectId") not in names}
     with ThreadPoolExecutor(max_workers=max(1, min(AT_ONCE, len(wanted) + 2))) as pool:
         comments = {row["id"]: pool.submit(board.comments, row["id"], waiting.COMMENTS_READ) for row in wanted}
@@ -77,18 +96,19 @@ def read_board(board: Board, company: str, prefix: str, previous: Optional[Snaps
     return Answer(value=Snapshot(
         labels=labels, projects=names, tickets=tuple(tickets), unreadable=unreadable,
         framework_commit=waiting.oldest_framework_commit(agents.value) if agents.ok else "",
-        framework_problem="" if agents.ok else agents.problem))
+        framework_problem="" if agents.ok else agents.problem, labels_at=labels_at))
 
 
 def _labels(board: Board) -> Answer:
     answered = board.labels()
     if not answered.ok:
         return Answer(problem=answered.problem, status=answered.status)
-    return Answer(value={name: answered.value[name] for name in waiting.LABELS if name in answered.value})
+    wanted = tuple(waiting.LABELS) + (accepted.LABEL,)
+    return Answer(value={name: answered.value[name] for name in wanted if name in answered.value})
 
 
 def _rows(board: Board, labels: Dict[str, str]) -> Answer:
-    ids = list(labels.values())
+    ids = [labels[name] for name in waiting.LABELS if name in labels]
     if not ids:
         return Answer(value=[])           # a board with neither label made yet has nothing waiting
     with ThreadPoolExecutor(max_workers=len(ids)) as pool:
@@ -99,57 +119,197 @@ def _rows(board: Board, labels: Dict[str, str]) -> Answer:
     return Answer(value=[row for one in answers for row in one.value])
 
 
+def read_accepted(board: Board, prefix: str, snapshot: Snapshot, board_projects: Collection[str]) -> Answer[Tuple[Accepted, ...]]:
+    """The tickets that are done or carry lead_review, for the status page: the two reads side by side, then the
+    names of any board project not yet known. Only tickets of the registered board projects are kept."""
+    lead = snapshot.labels.get(accepted.LABEL)
+    if lead is None:
+        found = board.labels()
+        lead = found.value.get(accepted.LABEL) if found.ok else None
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        label_job = pool.submit(board.issues_with_label, lead) if lead else None
+        done_job = pool.submit(board.issues_with_status, accepted.STATUS)
+        label_answer, done_answer = (label_job.result() if label_job else None), done_job.result()
+    for answer in (label_answer, done_answer):
+        if answer is not None and not answer.ok:
+            return Answer(problem="the tickets accepted for a release could not be read: %s" % answer.problem, status=answer.status)
+    label_rows = list(label_answer.value) if label_answer else []
+    names = dict(snapshot.projects)
+    if accepted.project_ids(label_rows, done_answer.value, prefix) - set(names):
+        projects = board.projects()
+        if projects.ok:
+            names = dict(projects.value)
+    return Answer(value=accepted.candidates(label_rows, done_answer.value, prefix, names, set(board_projects)))
+
+
+def _logged(failure: Exception) -> None:
+    """The class and where, never the text: it can hold a secret."""
+    frame = failure.__traceback__
+    while frame.tb_next:
+        frame = frame.tb_next
+    log.error("refresh failed: %s at %s:%d", type(failure).__name__,
+              os.path.basename(frame.tb_frame.f_code.co_filename), frame.tb_lineno)
+
+
+def _one_ask(ask: Callable[[], Answer], what: str) -> Answer:
+    """One outside ask. Whatever it raises becomes that ask's problem and no other ask's: one app's failure never
+    leaves another app's answer unkept."""
+    try:
+        return ask()
+    except Exception as failure:
+        _logged(failure)
+        return Answer(problem="%s failed unexpectedly (%s)" % (what, type(failure).__name__))
+
+
 class Refresher:
     def __init__(self, services: Services, clock: Callable[[], float]):
         self._services, self._clock = services, clock
         self._locks: Dict[str, threading.Lock] = {}
+        self._queued: Dict[str, Set[str]] = {}       # steps asked for while a read held the lock
         self._guard = threading.Lock()
 
     def _lock(self, project: Project) -> threading.Lock:
         with self._guard:
             return self._locks.setdefault(project.registration.project, threading.Lock())
 
-    def _read_and_keep(self, project: Project, budget_s: float) -> None:
-        deadline = Deadline(budget_s, self._services.monotonic)
+    def _keep_board(self, project: Project, deadline: Deadline) -> None:
         board = self._services.board_for(project, deadline)
         kept = project.store.load_list()
-        previous = Snapshot.from_json(kept.body) if kept and kept.body else None
+        previous = waiting.snapshot_of(kept.body if kept else None)
         registered = project.registration.board
-        answer = read_board(board, registered.company, registered.ticket_prefix, previous)
+        answer = read_board(board, registered.company, registered.ticket_prefix, previous, self._clock())
         if answer.ok:
             project.store.save_list(self._clock(), answer.value.to_json())
         else:
             project.store.save_problem(self._clock(), answer.problem)
 
-    def read_first(self, project: Project) -> None:
-        """No list is kept: read in the request, once even when opens overlap, within the first-open budget."""
+    def _keep_accepted(self, project: Project, deadline: Deadline) -> None:
+        """The accepted tickets, from the kept list's label ids and project names. With no usable list there is
+        nothing to read them by: the page says the board has not been read."""
+        kept = project.store.load_list()
+        snapshot = waiting.snapshot_of(kept.body if kept else None)
+        if snapshot is None or snapshot.refusal:
+            return
+        board = self._services.board_for(project, deadline)
+        answer = read_accepted(board, project.registration.board.ticket_prefix, snapshot,
+                               {repo.board_project for repo in project.registration.repos})
+        if answer.ok:
+            project.store.save_accepted(self._clock(), json.dumps([asdict(one) for one in answer.value]))
+        else:
+            project.store.save_accepted_problem(self._clock(), answer.problem)
+
+    def _keep_statuses(self, project: Project, deadline: Deadline) -> None:
+        """Asks every status address the registration names, side by side, and keeps each answer or failure."""
+        sites = self._services.appsite_for(project, deadline)
+        jobs = [(repo.name, env) for repo in project.registration.repos
+                for env, address in ((DEV, repo.dev_status_url), (PRODUCTION, repo.prod_status_url)) if address]
+        if not jobs:
+            return
+        with ThreadPoolExecutor(max_workers=min(AT_ONCE, len(jobs))) as pool:
+            answers = list(pool.map(lambda job: _one_ask(lambda: sites.status(*job),
+                                                          "the %s status of %s" % (job[1], job[0])), jobs))
+        for (app, environment), answer in zip(jobs, answers):
+            project.store.keep_asked(app, environment, self._clock(), answer.value.to_json() if answer.ok else None, answer.problem)
+
+    def _keep_aheads(self, project: Project, deadline: Deadline) -> None:
+        """One git host read per app whose dev and live commits are both known and differ, unless the count kept
+        for those commits is under ten minutes old (or its last try failed under a minute ago)."""
+        rows, kept, now = project.store.load_statuses(), project.store.load_aheads(), self._clock()
+        todo = []
+        for repo in project.registration.repos:
+            dev, live = statuses.for_repo(repo, DEV, rows), statuses.for_repo(repo, PRODUCTION, rows)
+            if not (dev.current and live.current) or dev.status.commit == live.status.commit:
+                continue
+            row = kept.get(repo.name)
+            if row and (row.live, row.dev) == (live.status.commit, dev.status.commit):
+                if row.read_at is not None and now - row.read_at < AHEAD_KEPT_S:
+                    continue
+                if row.problem and row.tried_at is not None and now - row.tried_at < AHEAD_RETRY_S:
+                    continue
+            todo.append((repo.name, live.status.commit, dev.status.commit))
+        if not todo:
+            return
+        host = self._services.githost_for(project, deadline)
+        with ThreadPoolExecutor(max_workers=min(AT_ONCE, len(todo))) as pool:
+            answers = list(pool.map(lambda job: _one_ask(lambda: host.commits_ahead(*job),
+                                                          "counting the commits of %s" % job[0]), todo))
+        for (app, live, dev), answer in zip(todo, answers):
+            project.store.keep_ahead(app, live, dev, self._clock(), answer.value.count if answer.ok else None,
+                                     answer.ok and answer.value.capped, answer.problem)
+
+    def _read_and_keep(self, project: Project, budget_s: float, steps: Tuple[str, ...]) -> None:
+        """The steps asked for, in the order board, apps, accepted, git: each kept as it arrives, one failing alone."""
+        deadline = Deadline(budget_s, self._services.monotonic)
+        for name, step in (("board", self._keep_board), ("apps", self._keep_statuses),
+                           ("accepted", self._keep_accepted), ("git", self._keep_aheads)):
+            if name in steps:
+                try:
+                    step(project, deadline)
+                except Exception as failure:
+                    _logged(failure)
+
+    def read_first(self, project: Project, steps: Tuple[str, ...] = PAGE_STEPS) -> None:
+        """No list is kept: read in the request, once even when opens overlap, within the first-open budget.
+        A read that has just failed is not tried again for a few seconds, so a board that is down does not
+        hold a thread up for every open."""
         lock = self._lock(project)
         if not lock.acquire(timeout=FIRST_OPEN_BUDGET_S):
             return
         try:
             kept = project.store.load_list()
-            if kept is None or kept.body is None:
-                self._read_and_keep(project, FIRST_OPEN_BUDGET_S)
+            if waiting.snapshot_of(kept.body if kept else None) is not None:
+                return
+            if kept is not None and kept.problem and kept.tried_at is not None and self._clock() - kept.tried_at < RETRY_AFTER_FAILURE_S:
+                return
+            self._read_and_keep(project, FIRST_OPEN_BUDGET_S, steps)
         finally:
             lock.release()
 
-    def read_behind(self, project: Project) -> bool:
-        """Schedules a read off the request, unless one is already going. True when one was scheduled."""
+    def read_behind(self, project: Project, steps: Tuple[str, ...] = PAGE_STEPS) -> bool:
+        """Schedules a read off the request, unless one is already going. True when one was scheduled.
+        When one is going, the steps asked for are queued and the read that holds the lock runs them when it ends."""
+        name = project.registration.project
         lock = self._lock(project)
         if not lock.acquire(blocking=False):
+            with self._guard:
+                self._queued.setdefault(name, set()).update(steps)
+            if lock.acquire(blocking=False):      # it ended between the two: do not leave the steps queued with no one to run them
+                lock.release()
+                return self._after(project)
             return False
 
         def task() -> None:
             try:
-                self._read_and_keep(project, BEHIND_BUDGET_S)
-            except Exception as exc:       # the class and where, never the text: it can hold a secret
-                frame = exc.__traceback__
-                while frame.tb_next:
-                    frame = frame.tb_next
-                log.error("refresh failed: %s at %s:%d", type(exc).__name__,
-                          os.path.basename(frame.tb_frame.f_code.co_filename), frame.tb_lineno)
+                self._read_and_keep(project, BEHIND_BUDGET_S, steps)
+            except Exception as failure:
+                _logged(failure)
             finally:
                 lock.release()
+                self._after(project)
 
-        self._services.behind(task)
+        try:
+            self._services.behind(task)
+        except Exception as failure:      # the task never started, so it will not let the lock go
+            lock.release()
+            _logged(failure)
+            return False
         return True
+
+    def _after(self, project: Project) -> bool:
+        """Runs, behind, the steps that were asked for while a read held the lock."""
+        with self._guard:
+            queued = self._queued.pop(project.registration.project, None)
+        if not queued:
+            return False
+        return self.read_behind(project, tuple(step for step in STATUS_PAGE_STEPS if step in queued))
+
+    def on_open(self, project: Project, with_git: bool) -> None:
+        """What opening a page does. With no usable list kept, read the board and the apps now; the accepted
+        tickets and the git host are never read in the request. Otherwise read everything behind the page."""
+        kept = project.store.load_list()
+        if waiting.snapshot_of(kept.body if kept else None) is None:
+            self.read_first(project, PAGE_STEPS)
+            if with_git:
+                self.read_behind(project, ("accepted", "git"))
+        else:
+            self.read_behind(project, STATUS_PAGE_STEPS if with_git else PAGE_STEPS)

@@ -37,7 +37,7 @@
 | W-B1 | [The view, read-only](w-b1.md) | M | — | done | w-b1/view-read-only | W-A2 |
 | W-B2 | [Notes and the presses](w-b2.md) | L | ⚠️ | pending | — | W-B1 |
 | W-B3 | [Where a pressed ticket is, and three things from ThankMu's view](w-b3.md) | M | — | pending | — | W-B2 |
-| W-B4 | [What is running where: the status call, the post, the status page](w-b4.md) | M | — | pending | — | W-A2 |
+| W-B4 | [What is running where: the status call, the post, the status page](w-b4.md) | M | — | done | w-b4/status | W-A2 |
 | W-B5 | [The settings page](w-b5.md) | M | ⚠️ | pending | — | W-B4 |
 | W-C1 | [The bubble](w-c1.md) | S | — | done | w-c1/bubble | W-B1 |
 | W-D1 | [Harness runs](w-d1.md) | M | — | pending | — | W-A2 |
@@ -47,6 +47,15 @@
 | W-G1 | [A second project with no code of its own](w-g1.md) | S | — | pending | — | W-B2, W-F1 |
 
 ## Notes
+
+### W-B4 — 2026-12-03
+Claimed by Orchestrator. Reviewer: ship-with-concerns, one fix cycle (accepted rows were trusted without a check; one app's raised ask dropped every app's status), main merged in after W-C1. Concerns carried to W-B2:
+1. No test asserts that links leaving the QA host from framed `/status` carry a target; run the framed-link check on `/status?frame=1` too.
+2. With no `lead_review` label on the board, every status-page refresh asks for the labels again; the README says hourly.
+3. If the project-names read fails, tickets of a board project not yet known are dropped silently; keep that as a problem on the accepted list.
+4. `read_first` does not drain the step queue when it ends.
+5. A duplicate `urlsplit` import in `qa/registry.py`.
+6. `?status=done` on the board's issue list is unverified against a real board and unpaged (Template Developer to confirm); a wrong filter is harmless since each row is checked.
 
 ### W-C1 — 2026-12-03
 Claimed by Orchestrator; dispatched beside W-B4 (parallel-safe) and merged before it. Reviewer: ship-with-concerns after one retry (the bubble's style element was blocked by a strict host `style-src`; a machine path in a test). **The panel's behaviour in a browser has no automated test;** the first real check is on dev. Concerns carried to W-B2:

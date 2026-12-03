@@ -24,6 +24,25 @@ class AddressesTest(unittest.TestCase):
         self.assertIn("&lt;script&gt;", out)
 
 
+class TrimTest(unittest.TestCase):
+    def test_trimming_a_long_run_of_closing_brackets_counts_each_bracket_once(self):
+        calls = []
+
+        class Counting(str):
+            def count(self, *args):
+                calls.append(args)
+                return super().count(*args)
+
+        found = Counting("https://a.example.test/x" + ")" * 80_000)
+        address, punctuation = text._without_the_punctuation(found)
+        self.assertEqual((address, punctuation), ("https://a.example.test/x", ")" * 80_000))
+        self.assertLessEqual(len(calls), 6)             # a fixed number of counts, however long the run
+
+    def test_a_matched_bracket_stays_and_an_unmatched_one_goes(self):
+        self.assertEqual(text._without_the_punctuation("https://a.example.test/f(x)"), ("https://a.example.test/f(x)", ""))
+        self.assertEqual(text._without_the_punctuation("https://a.example.test/f(x))."), ("https://a.example.test/f(x)", ")."))
+
+
 class CommentLinksTest(unittest.TestCase):
     def test_a_markdown_link_to_the_board_is_resolved_against_the_boards_address(self):
         out = text.comment_links("See [ACM-7](/ACM/issues/ACM-7).", "https://board.example.test")
