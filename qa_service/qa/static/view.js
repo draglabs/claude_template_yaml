@@ -37,9 +37,50 @@
     return found ? found[1] : "";
   }
 
-  // The form as a urlencoded body: the service reads nothing else.
-  function encode(form, win) {
-    return new win.URLSearchParams(new win.FormData(form)).toString();
+  // The address and body of a form's post. The address is the attribute, never the `action` property: a form with
+  // an input named action has that input there. The pressed button is added by hand, as a form that is posted by
+  // script leaves it out; a button with a formaction sends the form to its own address.
+  function requestFor(form, submitter, deps) {
+    var data = new deps.FormData(form);
+    if (submitter && submitter.name) data.append(submitter.name, submitter.value);
+    var own = submitter && submitter.getAttribute ? submitter.getAttribute("formaction") : null;
+    return { url: own || form.getAttribute("action"), body: new deps.URLSearchParams(data).toString() };
+  }
+
+  var FAILED = "That did not go through, so nothing was changed on this page. What you typed is still here. "
+    + "Reload the page to see where things stand, then try again.";
+
+  // Posts the form with fetch and puts the one section that comes back in the old one's place. Whatever goes wrong,
+  // the form is not posted again (the press may have gone through) and nothing typed is lost: the section says so.
+  function submitInPlace(form, submitter, deps) {
+    var doc = deps.doc;
+    var failed = function () {
+      var section = form.closest(".qa-acts");
+      if (!section) return;
+      var note = doc.createElement("p");
+      note.className = "qa-result";
+      note.setAttribute("role", "alert");
+      note.textContent = FAILED;
+      section.prepend(note);
+    };
+    var request = requestFor(form, submitter, deps);
+    return deps.fetch(request.url, {
+      method: "POST", credentials: "same-origin", body: request.body,
+      headers: { "Content-Type": "application/x-www-form-urlencoded", "X-Qa-Block": "1" }
+    }).then(function (response) {
+      return response.text().then(function (html) {
+        var id = response.ok ? sectionId(html) : "";
+        var old = id ? doc.getElementById(id) : null;
+        var fresh = old ? new deps.DOMParser().parseFromString(html, "text/html").body.firstElementChild : null;
+        if (!fresh) return failed();
+        var imported = doc.importNode(fresh, true);
+        old.replaceWith(imported);
+        // Focus goes to what the press said, so a keyboard or screen-reader user is not dropped at the top of the page.
+        var target = imported.querySelector(".qa-result") || imported;
+        target.setAttribute("tabindex", "-1");
+        target.focus({ preventScroll: true });
+      });
+    }).catch(failed);
   }
 
   function inPlace(win, doc) {
@@ -47,21 +88,10 @@
       var form = event.target;
       if (!form.matches || !form.matches("form[data-qa-inplace]") || !win.fetch) return;
       event.preventDefault();
-      // Whatever goes wrong, the page is reloaded and never the form posted again: the press may have gone through.
-      var reload = function () { win.location.reload(); };
-      win.fetch(form.action, {
-        method: "POST", credentials: "same-origin", body: encode(form, win),
-        headers: { "Content-Type": "application/x-www-form-urlencoded", "X-Qa-Block": "1" }
-      }).then(function (response) {
-        return response.text().then(function (html) {
-          var id = response.ok ? sectionId(html) : "";
-          var old = id ? doc.getElementById(id) : null;
-          if (!old) return reload();
-          var fresh = new win.DOMParser().parseFromString(html, "text/html").body.firstElementChild;
-          if (!fresh) return reload();
-          old.replaceWith(doc.importNode(fresh, true));
-        });
-      }).catch(reload);
+      submitInPlace(form, event.submitter || null, {
+        FormData: win.FormData, URLSearchParams: win.URLSearchParams, DOMParser: win.DOMParser, doc: doc,
+        fetch: win.fetch.bind(win)
+      });
     });
   }
 
@@ -90,6 +120,6 @@
     else window.addEventListener("load", function () { start(window, document); });
   }
   if (typeof module === "object" && module.exports) {
-    module.exports = { parseOrigins: parseOrigins, isClose: isClose, post: post, targetOrigins: targetOrigins, sectionId: sectionId };
+    module.exports = { parseOrigins: parseOrigins, isClose: isClose, post: post, targetOrigins: targetOrigins, sectionId: sectionId, submitInPlace: submitInPlace };
   }
 })(this);

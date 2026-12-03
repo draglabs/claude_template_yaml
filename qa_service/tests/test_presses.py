@@ -106,23 +106,23 @@ class PlanningTest(unittest.TestCase):
     def test_a_ticket_shows_the_strategists_last_comment_and_the_stage_from_the_stakeholders_comments(self):
         listed = [comment("first answer", "2026-12-01T09:00:00Z"), comment("last answer", "2026-12-01T10:00:00Z"),
                   comment("QA notes\n> x", "2026-12-01T11:00:00Z", "user")]
-        one, = planning.tickets_from([prow(1)], {"id-1": Answer(value=listed)})
+        one, = planning.tickets_from([prow(1)], {"id-1": Answer(value=listed)}, "")
         self.assertEqual((one.strategist_last, one.written), ("last answer", False))
         self.assertEqual(one.stage_words, "Planning")
         listed.append(comment("Write the ticket", "2026-12-01T12:00:00Z", "user"))
-        one, = planning.tickets_from([prow(1)], {"id-1": Answer(value=listed)})
+        one, = planning.tickets_from([prow(1)], {"id-1": Answer(value=listed)}, "")
         self.assertTrue(one.written)
         self.assertEqual(one.stage_words, "Written, ready to cut")
 
     def test_the_longest_waiting_is_first_and_a_comment_that_could_not_be_read_is_said(self):
         rows = [prow(1, updatedAt="2026-12-03T10:00:00Z"), prow(2, updatedAt="2026-12-01T10:00:00Z")]
-        found = planning.tickets_from(rows, {"id-1": Answer(problem="reading the comments could not be done: HTTP 500")})
+        found = planning.tickets_from(rows, {"id-1": Answer(problem="reading the comments could not be done: HTTP 500")}, "")
         self.assertEqual([t.identifier for t in found], ["ACM-2", "ACM-1"])
         self.assertIn("HTTP 500", found[1].comments_problem)
         self.assertTrue(found[0].comments_problem)
 
     def test_a_ticket_survives_being_kept_and_read_back(self):
-        one, = planning.tickets_from([prow(1)], {"id-1": Answer(value=[comment("a", "2026-12-01T09:00:00Z")])})
+        one, = planning.tickets_from([prow(1)], {"id-1": Answer(value=[comment("a", "2026-12-01T09:00:00Z")])}, "")
         self.assertEqual(planning.PlanningTicket.from_dict(one.to_dict()), one)
 
 

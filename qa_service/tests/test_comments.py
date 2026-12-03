@@ -71,21 +71,70 @@ class ReadingTest(unittest.TestCase):
         listed = [note("old answer", "2026-12-01T09:00:00Z", "agent"), note("newest answer", "2026-12-01T10:00:00Z", "agent"),
                   note("QA notes\nsent", "2026-12-01T11:00:00Z", "agent"),       # the service's account may be an agent key
                   note("his hand-written word", "2026-12-01T12:00:00Z", "user")]
-        self.assertEqual(comments.strategists_last(listed), "newest answer")
-        self.assertEqual(comments.strategists_last([]), "")
+        self.assertEqual(comments.strategists_last(listed, ""), "newest answer")
+        self.assertEqual(comments.strategists_last([], ""), "")
 
     def test_with_no_author_field_it_is_the_newest_comment_that_is_not_one_of_the_services_lines(self):
         listed = [{"body": "answer", "createdAt": "2026-12-01T09:00:00Z"}, {"body": "Write the ticket", "createdAt": "2026-12-01T10:00:00Z"}]
-        self.assertEqual(comments.strategists_last(listed), "answer")
+        self.assertEqual(comments.strategists_last(listed, ""), "answer")
 
     def test_notes_already_sent_are_the_qa_notes_comments_oldest_first_and_in_round_two_only_after_qa_complete(self):
         listed = [note("QA notes\n\n> b", "2026-12-01T12:00:00Z"), note("QA complete\n", "2026-12-01T10:00:00Z"),
                   note("QA notes\n\n> a", "2026-12-01T09:00:00Z"), note("QA notes\n\n> c", "2026-12-01T13:00:00Z"),
                   note("something else", "2026-12-01T14:00:00Z")]
         first = comments.sent_notes(listed, "1")
-        self.assertEqual([one["text"] for one in first], ["> a", "> b", "> c"])
+        self.assertEqual([one["text"] for one in first], ["a", "b", "c"])           # as he wrote them, without the quote marks
         self.assertEqual(first[0]["at"], parse_time("2026-12-01T09:00:00Z"))
-        self.assertEqual([one["text"] for one in comments.sent_notes(listed, "2")], ["> b", "> c"])
+        self.assertEqual([one["text"] for one in comments.sent_notes(listed, "2")], ["b", "c"])
+
+    def test_his_words_are_shown_without_the_quote_marks_the_service_added(self):
+        self.assertEqual(comments.unquote("> one\n>\n> # two\nplain"), "one\n\n# two\nplain")
+        self.assertEqual(comments.unquote(">tight"), ">tight")
+
+
+def agent_note(body, at, agent_id):
+    return {"body": body, "createdAt": at, "authorType": "agent", "authorAgentId": agent_id}
+
+
+class StrategistTest(unittest.TestCase):
+    def test_the_strategists_last_comment_is_the_newest_one_by_that_agent_whatever_order_the_board_lists(self):
+        listed = [agent_note("newest by Strategist", "2026-12-01T10:00:00Z", "a-strat"),        # newest first, as the board sends them
+                  agent_note("by the builder", "2026-12-01T09:30:00Z", "a-builder"),
+                  agent_note("older by Strategist", "2026-12-01T09:00:00Z", "a-strat")]
+        self.assertEqual(comments.strategists_last(listed, "a-strat"), "newest by Strategist")
+        self.assertEqual(comments.strategists_last(list(reversed(listed)), "a-strat"), "newest by Strategist")
+        listed.insert(0, agent_note("by the builder, newer", "2026-12-01T11:00:00Z", "a-builder"))
+        self.assertEqual(comments.strategists_last(listed, "a-strat"), "newest by Strategist")
+
+    def test_a_deleted_comment_of_the_strategist_never_counts(self):
+        listed = [dict(agent_note("deleted", "2026-12-01T11:00:00Z", "a-strat"), deletedAt="2026-12-02T00:00:00Z"),
+                  agent_note("kept", "2026-12-01T10:00:00Z", "a-strat")]
+        self.assertEqual(comments.strategists_last(listed, "a-strat"), "kept")
+
+    def test_where_rows_carry_no_agent_id_any_agent_counts_and_where_they_carry_no_author_the_first_line_rule_does(self):
+        listed = [note("by an agent", "2026-12-01T10:00:00Z", "agent"), note("by a person", "2026-12-01T11:00:00Z", "user")]
+        self.assertEqual(comments.strategists_last(listed, "a-strat"), "by an agent")
+        bare = [{"body": "answer", "createdAt": "2026-12-01T09:00:00Z"}, {"body": "Write the ticket", "createdAt": "2026-12-01T10:00:00Z"}]
+        self.assertEqual(comments.strategists_last(bare, "a-strat"), "answer")
+
+    def test_a_stakeholder_comment_is_by_a_user_or_by_no_stated_author_never_by_an_agent_or_another_kind(self):
+        for author, expected in (("user", True), ("agent", False), ("system", False)):
+            self.assertEqual(comments.stakeholder_said([note("Write the ticket", "2026-12-01T10:00:00Z", author)], comments.WRITE), expected, author)
+        self.assertFalse(comments.stakeholder_said([agent_note("Write the ticket", "2026-12-01T10:00:00Z", "a-strat")], comments.WRITE))
+        self.assertTrue(comments.stakeholder_said([{"body": "Write the ticket"}], comments.WRITE))
+
+
+class NewestTest(unittest.TestCase):
+    def test_the_newest_is_by_created_at_and_a_comment_with_no_time_is_the_oldest(self):
+        rows = [{"id": "a", "createdAt": "2026-12-01T09:00:00Z"}, {"id": "b"}, {"id": "c", "createdAt": "2026-12-01T10:00:00Z"}]
+        self.assertEqual(comments.newest(rows)["id"], "c")
+        self.assertEqual(comments.newest(list(reversed(rows)))["id"], "c")
+
+    def test_with_equal_or_missing_times_the_first_listed_wins_which_is_the_boards_newest(self):
+        self.assertEqual(comments.newest([{"id": "x"}, {"id": "y"}])["id"], "x")
+        same = {"createdAt": "2026-12-01T09:00:00Z"}
+        self.assertEqual(comments.newest([dict(same, id="x"), dict(same, id="y")])["id"], "x")
+        self.assertIsNone(comments.newest([]))
 
 
 if __name__ == "__main__":

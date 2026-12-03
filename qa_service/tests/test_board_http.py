@@ -141,6 +141,36 @@ class BoardWritesTest(unittest.TestCase):
             self.assertIn(expected, answer.problem)
             self.assertNotIn(KEY, answer.problem)
 
+    def test_the_key_and_any_bearer_token_are_removed_from_the_boards_repeated_words(self):
+        path = ("PATCH", self.url("issues/i1"))
+        self.transport.write_replies[path] = Reply(422, json.dumps({"error": "bad token %s and Authorization: Bearer abc.def-123 here" % KEY}))
+        problem = self.board.update_issue("i1", comment="c", status="in_progress", assignee_agent_id="a").problem
+        self.assertNotIn(KEY, problem)
+        self.assertNotIn("abc.def-123", problem)
+        self.assertIn("HTTP 422", problem)
+
+    def test_an_in_progress_update_with_no_assignee_is_refused_with_no_request(self):
+        answer = self.board.update_issue("i1", comment="c", label_ids=[], status="in_progress")
+        self.assertFalse(answer.ok)
+        self.assertIn("assignee", answer.problem)
+        self.assertFalse(answer.unknown)
+        self.assertEqual(self.transport.writes, [])
+
+    def test_a_write_that_got_no_answer_is_not_known_and_a_refused_one_is_not(self):
+        path = ("POST", self.url("issues/i1/comments"))
+        for canned in (TransportError(True, "timeout"), TransportError(False, "ConnectionResetError"), Reply(201, ""),
+                       Reply(201, "<html>"), Reply(200, json.dumps([1]))):
+            self.transport.write_replies[path] = canned
+            answer = self.board.add_comment("i1", "b")
+            self.assertFalse(answer.ok)
+            self.assertTrue(answer.unknown, canned)
+        for canned in (Reply(422, json.dumps({"error": "no"})), Reply(403, ""), Reply(404, ""), Reply(500, "")):
+            self.transport.write_replies[path] = canned
+            self.assertFalse(self.board.add_comment("i1", "b").unknown, canned)
+        self.clock.forward(11)
+        spent = self.board.add_comment("i1", "b")
+        self.assertFalse(spent.unknown)             # nothing was sent, so nothing can have landed
+
     def test_a_long_board_message_is_cut_and_a_spent_budget_sends_nothing(self):
         self.transport.write_replies[("POST", self.url("issues/i1/comments"))] = Reply(400, json.dumps({"error": "x" * 5000}))
         self.assertLess(len(self.board.add_comment("i1", "b").problem), 600)
