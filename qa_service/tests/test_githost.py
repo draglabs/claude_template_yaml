@@ -79,7 +79,7 @@ class HttpGitHostTest(unittest.TestCase):
 
     def test_the_interface_reads_and_nothing_else(self):
         from qa.githost import GitHost
-        self.assertEqual([n for n in dir(GitHost) if not n.startswith("_")], ["commits_ahead"])
+        self.assertEqual([n for n in dir(GitHost) if not n.startswith("_")], ["commits_ahead", "reads_repo"])
 
 
 class FakeGitHostTest(unittest.TestCase):

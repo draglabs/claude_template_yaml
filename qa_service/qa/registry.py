@@ -6,13 +6,15 @@ file holds secrets.
 """
 from __future__ import annotations
 
+import dataclasses
 import json
 import os
 import re
+import secrets as randomness
 import stat
-from urllib.parse import urlsplit
+import threading
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Mapping, Optional
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 from urllib.parse import urlsplit
 
 from . import signin
@@ -281,11 +283,30 @@ def check_private(path: str, what: str, directory: bool) -> None:
         raise ConfigError("%s %s is not owned by the service's user" % (what, path))
 
 
+def _write_temp(temp: str, data: Any, mode: int) -> None:
+    """Writes `data` as JSON to a new file `temp` (never an existing one), fsynced, with exactly `mode`."""
+    fd = os.open(temp, os.O_CREAT | os.O_EXCL | os.O_WRONLY, mode)
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        os.fchmod(handle.fileno(), mode)
+        json.dump(data, handle, indent=2)
+        handle.write("\n")
+        handle.flush()
+        os.fsync(handle.fileno())
+
+
+# What a page that edits a project's files calls a file in a sentence.
+REGISTRATION_WHERE, SECRETS_WHERE = "the registration", "the secrets"
+
+
 class Registry:
-    def __init__(self, projects: Dict[str, Project], secrets_dir: str, min_n: int):
+    def __init__(self, projects: Dict[str, Project], secrets_dir: str, min_n: int,
+                 projects_dir: Optional[str] = None, hash_n: int = signin.SCRYPT_N):
         self._projects = projects
         self._secrets_dir = secrets_dir
         self._min_n = min_n
+        self._projects_dir = projects_dir     # None when not loaded from files: nothing can be written back
+        self.hash_n = hash_n                  # the cost of a password hash the service makes
+        self._locks = {name: threading.RLock() for name in projects}
         self._by_host: Dict[str, Project] = {}
         for project in projects.values():
             for host in (project.registration.qa_host, project.registration.release_host):
@@ -296,7 +317,7 @@ class Registry:
 
     @classmethod
     def load(cls, projects_dir: str, secrets_dir: str, data_dir: str,
-             min_n: int = signin.MIN_SCRYPT_N) -> "Registry":
+             min_n: int = signin.MIN_SCRYPT_N, hash_n: int = signin.SCRYPT_N) -> "Registry":
         check_private(secrets_dir, "secrets directory", True)
         check_private(data_dir, "data directory", True)
         try:
@@ -313,7 +334,7 @@ class Registry:
             check_private(secrets_path, "secrets file", False)
             secrets = parse_secrets(_read_json(secrets_path, "secrets file"), registration, secrets_path, min_n)
             projects[name] = Project(registration, secrets, Store(os.path.join(data_dir, name + ".sqlite3")))
-        return cls(projects, secrets_dir, min_n)
+        return cls(projects, secrets_dir, min_n, projects_dir, hash_n)
 
     def names(self) -> List[str]:
         return list(self._projects)
@@ -324,12 +345,74 @@ class Registry:
 
     def users(self, project: str) -> Dict[str, str]:
         """The project's users, read from its secrets file each time, so a change by the
-        user command applies without a restart."""
+        user command applies without a restart. Waits while a change to the project's files is under way."""
         path = os.path.join(self._secrets_dir, project + ".json")
-        check_private(self._secrets_dir, "secrets directory", True)
-        check_private(path, "secrets file", False)
-        registration = self._projects[project].registration
-        return parse_secrets(_read_json(path, "secrets file"), registration, path, self._min_n).users
+        with self._locks[project]:
+            check_private(self._secrets_dir, "secrets directory", True)
+            check_private(path, "secrets file", False)
+            registration = self._projects[project].registration
+            return parse_secrets(_read_json(path, "secrets file"), registration, path, self._min_n).users
+
+    def lock(self, project: str) -> "threading.RLock":
+        """The one lock of a project's files: a change reads, decides and writes while holding it."""
+        return self._locks[project]
+
+    def _paths(self, project: str) -> Tuple[str, str]:
+        if self._projects_dir is None:
+            raise ConfigError("this registry was not loaded from files, so a project's files cannot be changed")
+        return os.path.join(self._projects_dir, project + ".json"), os.path.join(self._secrets_dir, project + ".json")
+
+    def read_files(self, project: str) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+        """What the project's two files hold now, as plain data: a change starts from the files and not from
+        what the process holds, so a user the command added since the start is not lost."""
+        reg_path, sec_path = self._paths(project)
+        with self._locks[project]:
+            check_private(self._secrets_dir, "secrets directory", True)
+            check_private(sec_path, "secrets file", False)
+            return dict(_read_json(reg_path, "registration")), dict(_read_json(sec_path, "secrets file"))
+
+    def commit(self, project: str, registration: Optional[Dict[str, Any]], secrets: Optional[Dict[str, Any]]) -> Project:
+        """Writes a changed registration and/or secrets file whole, then makes the running project use them.
+
+        Both are checked by the loader's own functions first, so a file written is one that loads. A file given
+        as None is left as it is. The host names and the project's name cannot change here. The caller takes
+        `lock(project)` around its read and this call, so a change never starts from files another has replaced.
+        """
+        reg_path, sec_path = self._paths(project)
+        with self._locks[project]:
+            check_private(self._secrets_dir, "secrets directory", True)
+            check_private(sec_path, "secrets file", False)
+            current = self._projects[project]
+            reg_data = registration if registration is not None else _read_json(reg_path, "registration")
+            sec_data = secrets if secrets is not None else _read_json(sec_path, "secrets file")
+            new_registration = parse_registration(reg_data, project, REGISTRATION_WHERE)
+            for key in ("qa_host", "release_host"):
+                if getattr(new_registration, key) != getattr(current.registration, key):
+                    raise ConfigError("%s: %s is not changed here: it is also a front-door entry" % (REGISTRATION_WHERE, key))
+            new_secrets = parse_secrets(sec_data, new_registration, SECRETS_WHERE, self._min_n)
+            writes = []         # (temp, final, data, mode) in the order they are put in place
+            try:
+                if registration is not None:
+                    writes.append((self._temp(reg_path), reg_path, registration, stat.S_IMODE(os.stat(reg_path).st_mode)))
+                if secrets is not None:
+                    writes.append((self._temp(sec_path), sec_path, secrets, 0o600))
+                for temp, _, data, mode in writes:
+                    _write_temp(temp, data, mode)
+                for temp, final, _, _ in writes:
+                    os.replace(temp, final)
+            finally:
+                for temp, _, _, _ in writes:
+                    if os.path.exists(temp):
+                        os.remove(temp)
+            updated = dataclasses.replace(current, registration=new_registration, secrets=new_secrets)
+            self._projects[project] = updated
+            for host in (new_registration.qa_host, new_registration.release_host):
+                self._by_host[host] = updated
+            return updated
+
+    @staticmethod
+    def _temp(path: str) -> str:
+        return "%s.%s.new" % (path, randomness.token_hex(4))
 
 
 def write_user(settings_projects_dir: str, secrets_dir: str, project: str, username: str, stored_hash: str,
@@ -353,15 +436,14 @@ def write_user(settings_projects_dir: str, secrets_dir: str, project: str, usern
     data["users"] = dict(data["users"], **{username: stored_hash})
     temp = path + ".new"
     try:
-        fd = os.open(temp, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        _write_temp(temp, data, 0o600)
     except FileExistsError:
         raise ConfigError("%s is left from an earlier run; check that no other run is going, then remove it" % temp) from None
+    except BaseException:
+        if os.path.exists(temp):
+            os.remove(temp)
+        raise
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            json.dump(data, handle, indent=2)
-            handle.write("\n")
-            handle.flush()
-            os.fsync(handle.fileno())
         os.replace(temp, path)
     except BaseException:
         if os.path.exists(temp):

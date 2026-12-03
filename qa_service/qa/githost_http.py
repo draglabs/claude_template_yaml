@@ -61,3 +61,37 @@ class HttpGitHost(GitHost):
         if not isinstance(commits, list):
             return Answer(problem="%s: the git host's answer did not carry a list of commits" % what)
         return Answer(value=Ahead(len(commits), data.get("compare_timeout") is True))
+
+    def reads_repo(self, repo: str) -> Answer[bool]:
+        what = "reading the project of %s" % repo
+        found = self._repos.get(repo)
+        if found is None or repo not in self._tokens:
+            return Answer(problem="%s was not asked: it needs a registered repo with a token" % what)
+        left = self._deadline.remaining()
+        if left <= 0:
+            return Answer(problem="%s was not asked: the budget of %s was spent" % (what, self._deadline.spent_text))
+        url = "%s/projects/%s" % (self._api, quote(found.git_project, safe=""))
+        try:
+            reply = self._transport.get(url, {"PRIVATE-TOKEN": self._tokens[repo], "Accept": "application/json"},
+                                        min(self._timeout_s, left))
+        except TransportError as error:
+            if error.timed_out:
+                return Answer(problem="%s: the git host did not answer in time" % what)
+            return Answer(problem="%s: the git host could not be reached (%s)" % (what, error.kind))
+        if reply.status in (401, 403):
+            return Answer(problem="%s: the git host refused the token (HTTP %d)" % (what, reply.status), status=reply.status)
+        if reply.status == 404:
+            return Answer(problem="%s: there is no such project, or this token cannot see it (HTTP 404)" % what, status=404)
+        if reply.status >= 300:
+            return Answer(problem="%s: the git host answered HTTP %d" % (what, reply.status), status=reply.status)
+        try:
+            data = json.loads(reply.text)
+        except (ValueError, RecursionError):
+            return Answer(problem="%s: the git host's answer was not JSON" % what)
+        if not isinstance(data, dict):
+            return Answer(problem="%s: the git host's answer was not a project" % what)
+        named, number = data.get("path_with_namespace"), data.get("id")
+        if not ((isinstance(named, str) and named.lower() == found.git_project.lower())
+                or (isinstance(number, int) and not isinstance(number, bool) and str(number) == found.git_project)):
+            return Answer(problem="%s: the git host answered with another project than the one registered" % what)
+        return Answer(value=True)

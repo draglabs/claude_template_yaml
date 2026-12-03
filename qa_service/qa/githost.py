@@ -19,3 +19,7 @@ class GitHost:
     def commits_ahead(self, repo: str, base: str, head: str) -> Answer[Ahead]:
         """How many commits `head` has that `base` does not. `repo` is the registration's name for it."""
         raise NotImplementedError
+
+    def reads_repo(self, repo: str) -> Answer[bool]:
+        """Whether the repo's token reads that repo: one cheap read of the project itself. Used to try a new token."""
+        raise NotImplementedError

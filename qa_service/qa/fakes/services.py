@@ -1,8 +1,9 @@
 """Services for tests: a fake board and app site for every project, and a `behind` that waits to be told."""
 from __future__ import annotations
 
-from typing import Callable, Dict, List
+from typing import Callable, Dict, List, Tuple
 
+from ..registry import Project
 from ..services import Services
 from .appsite import FakeAppSite
 from .board import FakeBoard
@@ -15,11 +16,17 @@ class FakeServices:
         self.appsites: Dict[str, FakeAppSite] = {}
         self.githosts: Dict[str, FakeGitHost] = {}
         self.tasks: List[Callable[[], None]] = []
+        # The Project each interface was built for, in order: a test reads the key, token or address it was built with.
+        self.built: List[Tuple[str, Project]] = []
         self.services = Services(
-            board_for=lambda project, deadline: self.board(project.registration.project),
-            appsite_for=lambda project, deadline: self.appsite(project.registration.project),
-            githost_for=lambda project, deadline: self.githost(project.registration.project),
+            board_for=lambda project, deadline: self.board(self._note("board", project)),
+            appsite_for=lambda project, deadline: self.appsite(self._note("appsite", project)),
+            githost_for=lambda project, deadline: self.githost(self._note("githost", project)),
             monotonic=monotonic, behind=self.tasks.append)
+
+    def _note(self, kind: str, project: Project) -> str:
+        self.built.append((kind, project))
+        return project.registration.project
 
     def board(self, project: str) -> FakeBoard:
         return self.boards.setdefault(project, FakeBoard())

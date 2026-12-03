@@ -8,7 +8,7 @@ import hashlib
 import os
 import sqlite3
 from contextlib import closing
-from typing import Callable, Dict, NamedTuple, Optional, Tuple
+from typing import Callable, Dict, List, NamedTuple, Optional, Tuple
 
 from . import signin
 from .signin import LockState
@@ -57,6 +57,13 @@ create table if not exists git_ahead (
     problem   text not null default '',
     tried_at  real
 );
+create table if not exists settings_changes (
+    id        integer primary key autoincrement,
+    at        real not null,
+    username  text not null,
+    what      text not null,      -- the value's name ("board key", "presser added: dana"), never the value
+    secret    text                -- the secret's name when the change set one: its last row says when and who
+);
 create table if not exists failures (
     username     text primary key,
     count        integer not null,
@@ -93,6 +100,12 @@ class AheadRow(NamedTuple):
     read_at: Optional[float]
     problem: str
     tried_at: Optional[float]
+
+
+class ChangeRow(NamedTuple):
+    at: float
+    username: str
+    what: str
 
 
 class Session(NamedTuple):
@@ -140,6 +153,31 @@ class Store:
     def delete_session(self, token: str) -> None:
         with closing(self._connect()) as conn:
             conn.execute("delete from sessions where token_hash = ?", (_hash(token),))
+
+    def delete_sessions_for(self, username: str) -> int:
+        """Ends every session of one user at once; how many were ended."""
+        with closing(self._connect()) as conn:
+            return conn.execute("delete from sessions where username = ?", (username,)).rowcount
+
+    # --- the settings record ---
+
+    def record_change(self, at: float, username: str, what: str, secret: Optional[str] = None) -> None:
+        """One change, by name. Never given a value; `secret` names the secret it set, if it did."""
+        with closing(self._connect()) as conn:
+            conn.execute("insert into settings_changes (at, username, what, secret) values (?, ?, ?, ?)",
+                         (at, username, what, secret))
+
+    def load_changes(self, limit: int) -> List[ChangeRow]:
+        with closing(self._connect()) as conn:
+            rows = conn.execute("select at, username, what from settings_changes order by id desc limit ?", (limit,)).fetchall()
+        return [ChangeRow(*row) for row in rows]
+
+    def last_secret_changes(self) -> Dict[str, Tuple[float, str]]:
+        """Secret name -> (when, who) of the latest change that set it."""
+        with closing(self._connect()) as conn:
+            rows = conn.execute("select secret, at, username from settings_changes where id in "
+                                "(select max(id) from settings_changes where secret is not null group by secret)").fetchall()
+        return {name: (at, who) for name, at, who in rows}
 
     # --- the last list read from the board ---
 
