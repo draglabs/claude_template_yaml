@@ -7,9 +7,10 @@ services are up and seeded. An agent working a ticket asks for a slot, deploys
 its own branch onto it with the project's own deploy script, tries its work
 there, and can reset it.
 
-This is a first version. It has run on one server with the example template
-(start, reuse, reset, release, reap); no project's app has run on it yet. See
-[Not yet proven](#not-yet-proven).
+This is a first version. An earlier shape of it ran on one server with the
+example template (start, reuse, reset, release, reap); the `slot.yaml` format
+below has been tested only against the fake runtime, and no project's app has
+run on it yet. See [Not yet proven](#not-yet-proven).
 
 ## The rules it keeps
 
@@ -17,8 +18,8 @@ This is a first version. It has run on one server with the example template
 - A slot is started on request and lives a **fixed 8 hours from start**. A
   ticket that outlasts its slot asks again and gets a fresh one. Nothing on a
   slot is precious.
-- One template per project, and a cap per project. One limit on running slots
-  for the whole server.
+- One template per project, `slot.yaml`, and the most slots it may run at once
+  (its `slots`). One limit on running slots for the whole server.
 - A slot that is off reserves nothing: no port, no proxy route, no container,
   no directory.
 - The supervisor keeps **no record of its own**. Who holds a slot is written as
@@ -37,7 +38,7 @@ Six verbs. The CLI and the HTTP API call the same functions.
 
 | Verb | CLI (on the slot server) | HTTP | Does |
 |---|---|---|---|
-| request | `slot request --project P --ticket T --agent A` | `POST /api/slots` | Returns the ticket's running slot if it has one. Otherwise starts a free one from the project's template, seeds it and routes it. Refuses when the project is at its cap or the server at its limit |
+| request | `slot request --project P --ticket T --agent A` | `POST /api/slots` | Returns the ticket's running slot if it has one. Otherwise starts a free one from the project's template, seeds it and routes it. Refuses when the project is at its `slots` or the server at its limit |
 | check | `slot check <slot>` | `GET /api/slots/<slot>` | Reports one slot: running or stopped, holder, expiry, health |
 | reset | `slot reset <slot>` | `POST /api/slots/<slot>/reset` | Drops the data, reseeds, restarts. Does **not** move the expiry |
 | release | `slot release <slot>` | `DELETE /api/slots/<slot>` | Stops the slot and frees its ports, route and directory |
@@ -107,12 +108,12 @@ What `request`, `check` (running) and `reset` answer with:
     "compose_project": "thankmu-1",
     "env_file": "/srv/slots/work/thankmu-1/.env",
     "compose_files": [
-      "/srv/slots/templates/thankmu/compose.yaml",
-      "/srv/slots/work/thankmu-1/compose.slot.json"
+      "/srv/slots/work/thankmu-1/compose.yaml",
+      "/srv/slots/work/thankmu-1/compose.labels.json"
     ],
     "env": {
       "COMPOSE_PROJECT_NAME": "thankmu-1",
-      "COMPOSE_FILE": "/srv/slots/templates/thankmu/compose.yaml:/srv/slots/work/thankmu-1/compose.slot.json",
+      "COMPOSE_FILE": "/srv/slots/work/thankmu-1/compose.yaml:/srv/slots/work/thankmu-1/compose.labels.json",
       "SLOT_NAME": "thankmu-1",
       "SLOT_PROJECT": "thankmu",
       "SLOT_NUMBER": "1",
@@ -123,7 +124,8 @@ What `request`, `check` (running) and `reset` answer with:
       "SLOT_TEMPLATE_DIR": "/srv/slots/templates/thankmu",
       "SLOT_DIR": "/srv/slots/work/thankmu-1",
       "SLOT_PORT_APP": "20000",
-      "SLOT_PORT_DB": "20001"
+      "SLOT_PORT_DB": "20001",
+      "QA_VIEW": "off"
     }
   },
   "database": "postgres://app:app@slots.example.com:20001/app",
@@ -142,7 +144,7 @@ What `request`, `check` (running) and `reset` answer with:
 
 ### A stopped slot
 
-`check` on a slot that is not running (its number is within the project's cap):
+`check` on a slot that is not running (its number is within the template's `slots`):
 
 ```json
 {"slot": "thankmu-2", "project": "thankmu", "number": 2, "state": "stopped",
@@ -177,10 +179,10 @@ Every refusal is `{"error": {"code": "...", "message": "..."}}`.
 | `invalid_request` | 400 | A bad slot name, project, ticket, agent or body |
 | `unauthorized` | 401 | No token, or a token nobody has |
 | `forbidden` | 403 | A project token used on another project, or to reap |
-| `not_found` | 404 | No template for the project; a slot number above the cap; reset of a slot that is not running; an unknown route |
-| `project_cap_reached` | 409 | The project already runs its cap of slots |
+| `not_found` | 404 | No template for the project; a slot number above the template's `slots`; reset of a slot that is not running; an unknown route |
+| `project_cap_reached` | 409 | The project already runs its template's `slots` slots |
 | `server_limit_reached` | 409 | The server already runs its limit, or the port range is used up |
-| `config_error` | 500 | A missing setting or a broken template or tokens file |
+| `config_error` | 500 | A missing setting, a broken template (the message lists every rule it breaks) or a broken tokens file |
 | `runtime_failed` | 500 | Docker, the seed command or the proxy reload failed |
 | `internal_error` | 500 | A bug |
 
@@ -202,17 +204,32 @@ On 409 the ticket waits and asks again later; nothing was started.
      -f <compose_files[0]> -f <compose_files[1]> -f my-branch.compose.yaml up -d --build
    ```
 
-   The app must listen so that it is reachable on `SLOT_PORT_APP`.
+   `compose_files[0]` is the compose file the supervisor wrote from the
+   project's `slot.yaml`: the services the template names, plus a service
+   called `app`, a placeholder that answers on the app port until the deploy
+   replaces it. Your file overrides `app` (an `image` or a `build`); keep its
+   `ports` as the template wrote them, `<SLOT_UPSTREAM_HOST>:<SLOT_PORT_APP>`
+   to `SLOT_INTERNAL_PORT`, or leave `ports` out. The app must be reachable on
+   `SLOT_PORT_APP`. Every other service the template names is in the file
+   already; the app reaches them by service name.
 4. Open `url`. Use `database` and `logs` to look inside.
 5. `reset` when the data is in a bad state. Reset gives back the blank seeded
-   slot, so deploy again after it.
+   slot, so deploy again after it. It uses the template **as it is now**: a
+   slot started from one template and reset after the project replaced it
+   comes back from the new one (its ports stay, by name; a port the new
+   template adds is allocated; `reset` is refused when the new template has
+   fewer `slots` than this slot's number: release it instead).
 6. `release` when the ticket is done. If nobody does, the reaper stops the
    slot at `expires_at`.
 
 The labels are the supervisor's only record. A deploy that recreates **every**
-container without `compose.slot.json` removes them, and the supervisor no
+container without `compose.labels.json` removes them, and the supervisor no
 longer sees the slot. Containers the deploy does not touch (usually the
 database) keep theirs, and one labelled container is enough.
+
+A running slot's files (`compose.yaml`, `.env`, `compose.labels.json`, its copy
+of `seed/`) are written when the slot starts or is reset and are never
+touched again, so replacing the template changes no running slot.
 
 ## Settings
 
@@ -222,8 +239,9 @@ command with an error that names it.
 | Variable | Required | Meaning |
 |---|---|---|
 | `SLOTS_HOST` | yes | Public host name of the slot server. The API is at `https://<SLOTS_HOST>/api/`; a slot is at `https://<slot>.<SLOTS_HOST>/` |
-| `SLOTS_UPSTREAM_HOST` | yes | Where the proxy and the health check reach a slot's ports, an IP address, for example `127.0.0.1` |
-| `SLOTS_TEMPLATES_DIR` | yes | Root of the project templates |
+| `SLOTS_UPSTREAM_HOST` | yes | Where the proxy and the health check reach a slot's ports, an IP address, for example `127.0.0.1`. Every port a slot publishes is published on this address only |
+| `SLOTS_DEPLOY_USER` | yes | The user a developer logs in as to deploy. Reported as `deploy.user`; the supervisor does not create it. Not a template key |
+| `SLOTS_TEMPLATES_DIR` | yes | Root of the project templates: `<project>/slot.yaml` and `<project>/seed/` |
 | `SLOTS_WORK_DIR` | yes | Root of the per-slot directories. Must exist. Holds only running slots and a lock file |
 | `SLOTS_ROUTES_DIR` | yes | Where the per-slot Caddy site blocks go. Must exist |
 | `SLOTS_PORT_RANGE` | yes | Ports to hand out, as `low-high`, for example `20000-20999` |
@@ -233,7 +251,7 @@ command with an error that names it.
 | `SLOTS_TOKENS_FILE` | for `serve` | Path of the tokens file |
 | `SLOTS_SSH_HOST` | no | Host a developer logs in to. Default: `SLOTS_HOST` |
 | `SLOTS_TTL_HOURS` | no | Life of a slot in hours. Default: 8 |
-| `SLOTS_COMMAND_TIMEOUT_SECONDS` | no | Longest one docker or seed command may run. Default: 600 |
+| `SLOTS_COMMAND_TIMEOUT_SECONDS` | no | Longest one docker command (a seed included) may run. Default: 600 |
 
 ### The tokens file
 
@@ -255,50 +273,104 @@ The file is read once, when `slot serve` starts; restart it after a change.
 
 ## A project template
 
+A template is **one file and one directory**, written by the project and read
+by the supervisor, which checks every key and writes the slot's compose file
+itself. A project never writes a compose file for its slot, names a path on the
+server, or runs a command on the server.
+
 ```
 <SLOTS_TEMPLATES_DIR>/
   thankmu/
-    compose.yaml     the blank slot: database, other services, a placeholder app
-    slot.json        the settings below
-    seed/…           whatever the seed command needs (a prepared dump)
+    slot.yaml    what a blank slot is (format version 1)
+    seed/…       optional: files the seed command reads, mounted read-only
 ```
 
-`slot.json`:
+`slot.yaml` (the complete format; every other key, at every level, is refused):
 
-```json
-{
-  "cap": 6,
-  "ports": ["app", "db"],
-  "internal_port": 3000,
-  "health_path": "/healthz",
-  "seed_command": ["docker", "compose", "exec", "-T", "db", "sh", "-c", "pg_restore -U app -d app /seed/app.dump"],
-  "deploy_user": "deploy",
-  "database": "postgres://app:app@{host}:{port_db}/app"
-}
+```yaml
+version: 1
+slots: 2                      # most of this project's slots running at once
+app:
+  internal_port: 3110         # where the branch's app listens inside its container
+  health_path: /healthz
+env:                          # optional; added to the slot's env file for the deploy
+  QA_VIEW: "off"
+services:                     # everything but the app; optional
+  db:
+    image: postgres:18-alpine
+    environment: {POSTGRES_USER: app, POSTGRES_PASSWORD: app, POSTGRES_DB: app}
+    port: 5432                # optional; published as SLOT_PORT_DB
+    healthcheck: {test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U app -d app"], interval: 2s, retries: 30}
+    data: [/var/lib/postgresql/data]      # optional; dies with the slot
+    seed:                                 # optional, on at most one service
+      mount: /seed                        # the template's seed/ directory, read-only
+      command: ["sh", "-c", "psql -U app -d app -f /seed/app.sql"]   # run inside this service
+database: "postgres://app:app@{host}:{port_db}/app"   # optional
 ```
 
-| Key | Meaning |
+| Key | Rule |
 |---|---|
-| `cap` | Most slots of this project that may run at once. Slots are numbered 1 to `cap` |
-| `ports` | Names of the host ports a slot needs. Must include `app`, the one the proxy routes to. Each becomes `SLOT_PORT_<NAME>` |
-| `internal_port` | The port the app listens on inside its container. Passed on as `SLOT_INTERNAL_PORT` |
-| `health_path` | Path the health check asks for on the `app` port. Must start with `/` |
-| `seed_command` | Command and arguments, run in the template directory after the services are up, with the slot's env |
-| `deploy_user` | The user a developer logs in as. Reported back; the supervisor does not create it |
-| `database` | Optional. How to reach the slot's database. `{host}`, `{slot}` and `{port_<name>}` are filled in |
+| `version` | `1`. The only format this server reads |
+| `slots` | A whole number from 1 to 1000. Slots are numbered 1 to `slots`. Enforced by the supervisor on `request`, `check` and `reset` |
+| `app.internal_port` | 1 to 65535. Passed on as `SLOT_INTERNAL_PORT` |
+| `app.health_path` | Starts with `/`; letters, digits and `. _ ~ % / -` only; at most 200 characters. Asked for on the `app` port; below HTTP 400 is healthy |
+| `env` | Names and values are strings. A name is capital letters, digits and `_`, at most 64, and does not begin `SLOT_`, `COMPOSE_`, `DOCKER_` or `LD_`, nor is `PATH`, `HOME`, `SHELL`, `USER`, `IFS` or `PWD`. A value is printable ASCII, at most 4096 characters, with no `$`, quote, backslash, backtick or `#`, and no space at either end. At most 64. They go into the slot's `.env` and the deploy answer and into no command the supervisor runs |
+| `services` | Maps a name to a service; at most 16. A name is lower-case letters, digits and `_`, starting with a letter, at most 32. It is not `app` (the supervisor writes that one) |
+| `services.<n>.image` | A plain image reference with a tag or a digest: `[registry[:port]/]path[/path]:tag`, or `...@sha256:<64 hex>`, lower-case path, at most 255 characters, no space, no `$`, no leading `-` |
+| `services.<n>.environment` | Strings to strings, at most 128. A name is letters, digits and `_`; a value is one line of printable text, at most 4096 characters. A `$` is allowed and reaches the container as a literal `$` |
+| `services.<n>.port` | 1 to 65535. The port inside the container. It is published on `SLOTS_UPSTREAM_HOST` at the slot's port for this service, and the service's name becomes a port name |
+| `services.<n>.healthcheck` | Only `test`, `interval`, `timeout`, `retries`, `start_period`. `test` is required: a list of strings, `["CMD", program, args...]`, `["CMD-SHELL", "one shell line"]` or `["NONE"]`. The durations are a whole number and one unit, `ms`, `s`, `m` or `h`, such as `2s`; `retries` is 1 to 1000. It runs inside the service's container |
+| `services.<n>.data` | At most 16 absolute container paths. Each is a volume of the slot, removed with it |
+| `services.<n>.seed` | `mount` and `command`, on at most one service, and only when the template has a `seed/` directory |
+| `seed.mount` | An absolute container path where the template's `seed/` is mounted read-only. Does not overlap a `data` path of the service |
+| `seed.command` | A program and its arguments, 1 to 64 non-empty strings; the program does not begin `-` |
+| `database` | How to reach the slot's database, one string with no spaces. `{host}`, `{slot}` and `{port_<name>}` are filled in, for `app` and every service with a `port`; any other `{...}` is refused |
 
-All keys but `database` are required, and an unknown key is an error.
-Only `slot.json` is read; there is no `slot.toml` in this version.
+A **container path** is absolute and normalised: letters, digits and `. _ @ + -`
+in each part, no `..`, no `.`, no `//`, no trailing `/`, no `:` and no `$`, at
+most 255 characters, not `/` itself, and nothing at or under `/proc`, `/sys` or
+`/dev`.
 
-`compose.yaml` uses the slot's env to place itself, for example
-`"${SLOT_UPSTREAM_HOST}:${SLOT_PORT_APP}:${SLOT_INTERNAL_PORT}"` for the app's
-port. Paths in it are relative to the template directory, and
-`SLOT_TEMPLATE_DIR` names it, so a dump is mounted and never copied. Every
-start seeds, so seed from a prepared dump, not from a script that builds the
-data from zero. An example is in [`examples/demo/`](examples/demo/).
+**Port names** are `app` plus every service with a `port`. Each gets a host port
+from the supervisor's range and becomes `SLOT_PORT_<NAME>` in the slot's env.
 
-A started slot's services must come up healthy: the supervisor starts them
-with `docker compose up -d --wait` and seeds after that.
+**The file is read as plain YAML and nothing more.** At most 64 KiB, UTF-8, one
+document, a mapping at the top, nesting at most 8 deep. Refused: anchors and
+aliases, tags, the merge key `<<`, a key twice, a key that is not a string, and
+numbers written other than in plain decimal digits. YAML reads `off`, `yes`,
+`1`, `1.5`, `null` and dates as other things than text, so a value that must be
+text is refused when it is not, and the refusal says to quote it (`"off"`).
+A `slot.yaml` or `seed/` that is a link, and a `seed/` holding a link or
+anything but files and directories, is refused.
+
+**Every refusal is a sentence that names its key**, and a refused template
+lists all of them, for example `services.db.healthcheck has an unknown key
+'network'`. The error is `config_error`.
+
+**What the supervisor writes** is `<work>/<slot>/compose.yaml`, from the checked
+data and never by pasting text: one service per entry, each `port` published on
+`SLOTS_UPSTREAM_HOST` at the slot's port, each `data` path a volume of the slot,
+the slot's own read-only copy of `seed/` at `seed.mount`, and the `app`
+placeholder. It writes no host path, bind mount, network, privilege,
+capability, device, `pid`, `ipc`, `network_mode`, `extra_hosts` or
+`volumes_from`, because the format has no key for them. A `$` in any value is
+written as `$$`, so compose never expands it; the container sees the `$`.
+
+**The seed runs inside the service, never on the server.** After the services
+are up and healthy, the supervisor runs
+`docker compose ... exec -T -- <service> <command...>` as an argument list, with
+no shell on the server. `$` and quotes in the command are the container's to
+read. Every start and every reset seeds, so seed from a prepared dump, not from
+a script that builds the data from zero.
+
+**When it is written.** `compose.yaml`, the env file and the copy of `seed/` are
+written when a slot starts or resets and never again, so a running slot's files
+do not change when the template is replaced. A slot reset after the template
+changed uses the new template.
+
+A started slot's services must come up healthy: the supervisor starts them with
+`docker compose up -d --wait`. An example is in
+[`examples/demo/`](examples/demo/): a `slot.yaml` and its `seed/`.
 
 ### A host name per slot
 
@@ -309,7 +381,7 @@ carry the name.
 - **DNS.** One wildcard record, `*.<SLOTS_HOST>`, pointing at the server.
 - **Certificates.** Caddy gets one certificate per slot name by itself, on the
   first start of that name, and keeps it. Slot names are a fixed set
-  (`<project>-1` to `<project>-<cap>`), so the certificates are a fixed set too.
+  (`<project>-1` to `<project>-<slots>`), so the certificates are a fixed set too.
 - **First start of a new name.** The first request may wait a few seconds
   while the certificate is issued.
 - **Cookies and origin.** Each slot is its own origin with its own cookies.
@@ -320,8 +392,9 @@ carry the name.
 
 ## Installing on a server
 
-Needs Python 3.9 or newer, Docker with the compose plugin, and Caddy. Nothing
-to `pip install`.
+Needs Python 3.9 or newer, [PyYAML](https://pyyaml.org/) (the one dependency:
+`apt install python3-yaml`, or `pip install pyyaml`), Docker with the compose
+plugin, and Caddy.
 
 1. Copy this directory to `/opt/slot_supervisor` and link the command:
    `ln -s /opt/slot_supervisor/bin/slot /usr/local/bin/slot`.
@@ -366,8 +439,8 @@ to `pip install`.
 
    Then `systemctl daemon-reload` and
    `systemctl enable --now slot-supervisor.service slot-reaper.timer`.
-7. Add a template per project, then try `slot request` on the server before
-   giving out tokens.
+7. Add a template per project (`<templates>/<project>/slot.yaml` and `seed/`),
+   then try `slot request` on the server before giving out tokens.
 
 The reaper and the CLI work without the HTTP service. That is the first step
 of the build order: the timer and the `slot` command, then the API.
@@ -382,19 +455,26 @@ slots/supervisor.py      the six verbs; no side effects of its own
 slots/runtime.py         the one interface every side effect goes through
 slots/docker_runtime.py  the real one: docker compose, files, Caddy site blocks
 slots/fake_runtime.py    the in-memory one the tests use
-slots/templates.py       reads slot.json
+slots/templates.py       reads and checks slot.yaml; every rule and its refusal sentence
+slots/compose.py         builds the slot's compose file from a checked template
 slots/config.py          settings and tokens
 slots/cli.py             the slot command
 slots/httpapi.py         the HTTP API
 ```
 
 What the real runtime does for a start: makes `<work>/<slot>/`, writes the
-slot's `.env` and a `compose.slot.json` that puts the `slots.*` labels on every
-service, runs `docker compose up -d --wait`, runs the seed command, writes the
-slot's Caddy site block and reloads Caddy. If any step fails, the slot is taken down
-again and the call fails. A stop runs `docker compose down --volumes` by
+slot's `.env`, the `compose.yaml` the supervisor built (as JSON, which is YAML)
+and a copy of the template's `seed/`, asks compose for the service names, writes
+`compose.labels.json` that puts the `slots.*` labels on every service, runs
+`docker compose up -d --wait`, runs the seed inside its service, writes the
+slot's Caddy site block and reloads Caddy. If any step fails, the slot is taken
+down again and the call fails. A stop runs `docker compose down --volumes` by
 project name, removes any volume still labelled with the project, deletes the
 directory and the site block, and reloads Caddy.
+
+Of a slot's env, only the `SLOT_*` and `COMPOSE_*` names reach the environment
+of a command the supervisor runs. A template's `env` is in the env file for the
+deploy and nowhere else.
 
 Starts and stops run one at a time on a server (a lock file in the work
 directory), so two requests never get the same slot or port. A request waits
@@ -409,8 +489,9 @@ python3 -m unittest discover -s slot_supervisor/tests
 
 ## Not yet proven
 
-- **Only the example template has run on a real server** (Ubuntu 24.04, Docker
-  29, Caddy 2.6). That first start found two things, both now in the example:
+- **The compose file the supervisor writes has not run on a real server yet.**
+  The earlier, project-written shape has (Ubuntu 24.04, Docker 29, Caddy 2.6);
+  that first start found two things, both now in the example:
   `SLOTS_UPSTREAM_HOST` must be an IP address, because compose rejects
   `localhost` in a port mapping; and a Postgres health check must go over TCP,
   or the seed runs while the database is still restarting after its first
@@ -427,8 +508,13 @@ python3 -m unittest discover -s slot_supervisor/tests
   answer. Not handled.
 - **Labels after a deploy.** See "How a developer uses a slot". Whether real
   deploy scripts keep at least one labelled container is untested.
+- **The `app` placeholder** is `traefik/whoami`, told by its environment
+  (`WHOAMI_PORT_NUMBER`) to listen on the app's `internal_port`; it answers 200
+  to every path. It has no `command`, so a deploy's compose file merges over it
+  cleanly. The image's tag and that variable, and `exec -T -- <service>`, are
+  untried against a real docker.
 - **Who owns the slot directory.** The supervisor and the developers are
-  assumed to be one user. `deploy_user` is reported, not enforced.
+  assumed to be one user. `SLOTS_DEPLOY_USER` is reported, not enforced.
 - **Removing volumes by project name** when the developer deployed other
   compose files, and `import` of an empty routes directory in Caddy, are
   believed to work and are untested.
@@ -442,5 +528,12 @@ python3 -m unittest discover -s slot_supervisor/tests
 
 - No way to extend a slot (`touch`). Fixed 8 hours, by decision.
 - No client for the HTTP API; `curl` is enough for a launch script.
-- No `slot.toml`, no metrics, no web page.
+- No way for a template to say anything `slot.yaml` has no key for: no
+  network, host path, privilege, command on the server, or pass-through to
+  compose. A need the format cannot express goes to the framework's Template
+  Developer, not into the template.
+- No upload of a template through the API yet: a template is placed in
+  `<SLOTS_TEMPLATES_DIR>/<project>/` on the server, and the per-project ceiling
+  on `slots` is not enforced yet.
+- No metrics, no web page.
 - The supervisor does not create users, SSH keys or DNS records.

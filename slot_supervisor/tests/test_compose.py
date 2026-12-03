@@ -26,10 +26,12 @@ class ShapeTests(ComposeCase):
         self.assertEqual(list(data), ["services", "volumes"])
         self.assertEqual(list(data["services"]), ["app", "db"])
         app = data["services"]["app"]
-        self.assertEqual(app["image"], "nginx:alpine")
+        self.assertEqual(app["image"], "traefik/whoami:v1.10.1")
         self.assertEqual(app["ports"], [{"target": 3000, "published": "20000", "host_ip": "10.0.0.5",
                                          "protocol": "tcp"}])
-        self.assertIn("listen 3000;", app["command"][2])  # it answers on the app's own port
+        self.assertEqual(app["environment"], {"WHOAMI_PORT_NUMBER": "3000"})  # it answers on the app's own port
+        self.assertNotIn("command", app)      # a deploy's compose file is merged over this service
+        self.assertNotIn("entrypoint", app)
         db = data["services"]["db"]
         self.assertEqual(db["image"], "postgres:18-alpine")
         self.assertEqual(db["environment"]["POSTGRES_DB"], "app")

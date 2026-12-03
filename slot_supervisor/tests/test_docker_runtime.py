@@ -4,7 +4,7 @@ import os
 
 import yaml
 
-from helpers import GONE, SupervisorCase, write_template
+from helpers import GONE, TEMPLATE, SupervisorCase, write_template
 from slots.docker_runtime import DockerRuntime, render_route
 from slots.errors import ConfigError, RuntimeFailed
 from slots.supervisor import Supervisor
@@ -91,6 +91,16 @@ class DockerRuntimeTests(SupervisorCase):
         self.assertEqual(data["services"]["db"]["image"], "postgres:18-alpine")
         with open(os.path.join(self.slot_dir, "seed", "app.sql")) as handle:
             self.assertEqual(handle.read(), "select 1;\n")
+
+    def test_a_seed_argument_that_looks_like_an_option_stays_after_the_service(self):
+        write_template(self.templates, "alpha", services={"db": dict(
+            TEMPLATE["services"]["db"], seed={"mount": "/seed", "command": ["psql", "-u", "root", "--help"]})})
+        self.start()
+        exec_call = [call for call in self.run.calls if "exec" in call][0]
+        tail = exec_call[exec_call.index("exec"):]
+        self.assertEqual(tail, ["exec", "-T", "--", "db", "psql", "-u", "root", "--help"])
+        self.assertEqual(exec_call[0:2], ["docker", "compose"])  # run as an argument list, never a shell line
+        self.assertNotIn("sh -c", " ".join(exec_call[:exec_call.index("exec")]))
 
     def test_only_the_supervisors_own_env_reaches_a_command(self):
         # The runtime's own guard, whatever the caller hands it.
