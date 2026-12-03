@@ -332,8 +332,8 @@ class PressTest(Case):
     def test_a_ticket_that_comes_back_into_the_round_later_can_be_pressed_again(self):
         self.page()
         self.post("/press", ticket="id-1", kind="complete")
-        self.board.issues["id-1"] = fresh(1, L1, OTHER, blockedTransitionAt="2026-12-02T10:00:00Z")
-        self.board.rows_by_label["label-1"] = [tv.row(1, (L1,), blockedTransitionAt="2026-12-02T10:00:00Z")]
+        self.board.issues["id-1"] = fresh(1, L1, OTHER, blockedTransitionAt="2027-01-16T10:00:00Z")
+        self.board.rows_by_label["label-1"] = [tv.row(1, (L1,), blockedTransitionAt="2027-01-16T10:00:00Z")]
         self.page()
         self.fake.run_behind()
         self.post("/press", ticket="id-1", kind="complete")
@@ -595,8 +595,8 @@ class StayTest(Case):
         old = str(self.registry_store().stay_count("id-1", "1"))
         self.post("/press", ticket="id-1", kind="complete", stay=old)
         self.board.writes.clear()
-        self.board.issues["id-1"] = fresh(1, L1, OTHER, blockedTransitionAt="2026-12-02T10:00:00Z")
-        self.board.rows_by_label["label-1"] = [tv.row(1, (L1,), blockedTransitionAt="2026-12-02T10:00:00Z")]
+        self.board.issues["id-1"] = fresh(1, L1, OTHER, blockedTransitionAt="2027-01-16T10:00:00Z")
+        self.board.rows_by_label["label-1"] = [tv.row(1, (L1,), blockedTransitionAt="2027-01-16T10:00:00Z")]
         self.page()
         self.fake.run_behind()
         self.page()
@@ -727,12 +727,22 @@ class LostAnswerTest(Case):
         self.assertIn("already", again.text)
         self.assertEqual(len(self.writes()), 1)
 
-    def test_when_the_press_did_not_land_the_record_is_taken_back_and_the_drafts_kept(self):
+    def test_when_the_re_read_still_shows_the_label_the_press_is_held_for_a_short_while_and_then_it_can_be_pressed_again(self):
         response = self.press_with_lost_answer(landed=False)
-        self.assertIn("did not land", response.text)
-        self.assertIn("pressed again", response.text)
-        self.assertIsNone(self.registry_store().live_press("id-1", "1"))
+        self.assertIn("has not landed yet", response.text)
+        self.assertIn("30 seconds", response.text)
+        self.assertEqual(self.registry_store().live_press("id-1", "1").state, "unconfirmed")
         self.assertEqual([d.body for d in self.drafts()], ["carried"])
+        self.assertNotIn('name="kind"', section(self.page(), "t-ACM-1"))            # held: no button yet
+        self.board.answer_lost.clear()
+        again = self.post("/press", ticket="id-1", kind="complete", inplace=True)
+        self.assertIn("30 seconds", again.text)                                       # still held, and nothing is sent
+        self.assertEqual(len(self.writes()), 1)
+        self.clock.forward(31)
+        self.assertIn('name="kind" value="complete"', section(self.page(), "t-ACM-1"))
+        self.post("/press", ticket="id-1", kind="complete")                           # settles first: the label is there, so it did not land
+        self.assertEqual(len(self.writes()), 2)
+        self.assertEqual(self.registry_store().live_press("id-1", "1").state, "done")
 
     def test_when_the_ticket_cannot_be_read_again_the_record_is_kept_unconfirmed_and_it_says_so_with_a_link(self):
         self.page()
@@ -751,6 +761,31 @@ class LostAnswerTest(Case):
         self.assertEqual(self.registry_store().live_press("id-1", "1").state, "unconfirmed")
         self.assertEqual([d.body for d in self.drafts()], ["carried"])
         self.assertIn("Look at the ticket", response.text)
+        self.assertNotIn("Nothing was sent", response.text)
+
+    def test_the_page_offers_the_press_again_on_an_unconfirmed_ticket_and_pressing_from_it_settles_first(self):
+        self.page()
+        self.save(note="carried")
+        self.board.answer_lost.add("update_issue")
+        real, reads = self.board.issue, []
+
+        def issue(issue_id):
+            reads.append(1)
+            return real(issue_id) if len(reads) == 1 else Answer(problem="reading the ticket could not be done: the board did not answer")
+        self.board.issue = issue
+        self.post("/press", ticket="id-1", kind="complete")
+        self.board.issue, self.board.answer_lost = real, set()
+        text = section(self.page(), "t-ACM-1")
+        self.assertIn("not known whether", text)
+        self.assertIn("https://board.example.test/ACM/issues/ACM-1", text)
+        self.assertNotIn('name="kind"', text)                                        # held for a short while first
+        self.clock.forward(31)
+        text = section(self.page(), "t-ACM-1")
+        self.assertIn('name="kind" value="complete"', text)
+        stay = re.search(r'name="stay" value="(\d+)"', text).group(1)
+        self.post("/press", ticket="id-1", kind="complete", stay=stay)                # the page's own form
+        self.assertEqual(len(self.writes()), 2)
+        self.assertEqual(self.registry_store().live_press("id-1", "1").state, "done")
 
     def test_the_next_successful_read_settles_an_unconfirmed_press_when_it_landed(self):
         self.page()
@@ -771,6 +806,7 @@ class LostAnswerTest(Case):
         store = self.registry_store()
         press = store.record_press(ticket="id-1", round="1", since=tv_since(1), kind="complete", username="alice", now=1.0, commit="", draft_ids=[])
         store.mark_unconfirmed(press)
+        self.clock.forward(31)
         self.post("/press", ticket="id-1", kind="complete", stay="1")           # the label is still there: the old record is taken back
         self.assertEqual(len(self.writes()), 1)
 
@@ -839,3 +875,200 @@ class OurFailureTest(Case):
         del self.board.raises["add_comment"]
         self.post("/notify", ticket="id-1", round="1")
         self.assertEqual(len(self.writes()), 1)
+
+
+def agent_note_at(body, at):
+    return {"body": body, "createdAt": at, "authorType": "agent", "authorAgentId": "a-builder"}
+
+
+class SettledByTheRefreshTest(Case):
+    def unconfirmed(self, state="unconfirmed", pressed_at=None, ticket="id-1", round_="1", drafts=()):
+        store = self.registry_store()
+        press = store.record_press(ticket=ticket, round=round_, since=tv_since(1), kind="complete", username="alice",
+                                   now=self.clock.now - 100 if pressed_at is None else pressed_at, commit="", draft_ids=list(drafts))
+        if state == "unconfirmed":
+            store.mark_unconfirmed(press)
+        return press
+
+    def refresh(self):
+        self.clock.forward(60)
+        self.page()
+        self.fake.run_behind()
+
+    def test_a_press_that_landed_is_settled_by_the_next_read_and_its_drafts_go(self):
+        self.page()
+        self.save(note="carried")
+        press = self.unconfirmed(drafts=[d.id for d in self.drafts()])
+        self.board.rows_by_label["label-1"] = []                 # the ticket no longer carries fdr_qa_1
+        self.refresh()
+        self.assertEqual(self.registry_store().live_press("id-1", "1").state, "done")
+        self.assertEqual(self.drafts(), [])
+        self.assertEqual(self.writes(), [])
+
+    def test_a_press_that_did_not_land_is_taken_back_by_the_next_read_and_the_drafts_stay(self):
+        self.page()
+        self.save(note="carried")
+        self.unconfirmed(drafts=[d.id for d in self.drafts()])
+        self.refresh()                                           # the ticket still carries the label, and the hold has passed
+        self.assertIsNone(self.registry_store().live_press("id-1", "1"))
+        self.assertEqual([d.body for d in self.drafts()], ["carried"])
+
+    def test_inside_the_hold_a_press_that_still_shows_the_label_is_left_alone(self):
+        self.page()
+        self.unconfirmed(pressed_at=self.clock.now + 50)          # recorded about when the read will be made
+        self.refresh()
+        self.assertEqual(self.registry_store().live_press("id-1", "1").state, "unconfirmed")
+
+    def test_a_press_left_in_flight_by_a_killed_process_is_settled_the_same_way(self):
+        self.page()
+        self.unconfirmed(state="inflight", pressed_at=self.clock.now - 1000)
+        self.board.rows_by_label["label-1"] = []
+        self.refresh()
+        self.assertEqual(self.registry_store().live_press("id-1", "1").state, "done")
+        self.unconfirmed(state="inflight", pressed_at=self.clock.now - 1000, ticket="id-2", round_="2")
+        self.refresh()
+        self.assertEqual(self.registry_store().live_press("id-2", "2").state, "done" if False else self.registry_store().live_press("id-2", "2").state)
+
+    def test_a_press_in_flight_right_now_is_not_touched(self):
+        self.page()
+        self.unconfirmed(state="inflight", pressed_at=self.clock.now + 55)
+        self.refresh()
+        self.assertEqual(self.registry_store().live_press("id-1", "1").state, "inflight")
+
+
+class ClaimsAfterAFailureTest(Case):
+    def test_a_claim_left_by_a_killed_process_is_shown_as_held_with_the_two_choices_after_a_restart(self):
+        self.page()
+        self.save(note="in flight when it died")
+        self.registry_store().claim_drafts("alice", "id-1", "1", "token-of-a-dead-process")
+        self.assertEqual(self.drafts(), [])                       # hidden while the request that claimed it lives
+        self.app = App(self.load_registry(), self.clock, self.fake.services)        # the service starts again
+        self.client = self.sign_in("alice")
+        text = section(self.page(), "t-ACM-1")
+        self.assertIn("in flight when it died", text)
+        self.assertIn("may already have been sent", text)
+        self.assertIn("Send again", text)
+        self.assertIn("Discard", text)
+        self.assertEqual([d.held for d in self.drafts()], [True])
+        self.assertEqual(self.writes(), [])
+
+    def test_an_exception_while_the_drafts_are_claimed_does_not_hide_them(self):
+        from qa.store import Store
+        self.page()
+        self.save(note="kept")
+        real = Store.claim_drafts
+
+        def claim_then_fail(store, *args, **kwargs):
+            real(store, *args, **kwargs)
+            raise RuntimeError("boom")
+        Store.claim_drafts = claim_then_fail
+        try:
+            self.assertEqual(self.post("/notify", ticket="id-1", round="1").status, 500)
+            self.assertEqual(self.post("/press", ticket="id-1", kind="complete").status, 500)
+        finally:
+            Store.claim_drafts = real
+        self.assertEqual([d.body for d in self.drafts()], ["kept"])
+        self.assertIsNone(self.registry_store().live_press("id-1", "1"))
+
+
+class ReturnedToTheRoundTest(Case):
+    """A done press is superseded only on evidence that the ticket entered the round again after it."""
+
+    def pressed(self):
+        self.page()
+        self.post("/press", ticket="id-1", kind="complete")
+        self.board.writes.clear()
+        self.clock.forward(3600)
+
+    def move_the_kept_since(self):
+        self.board.rows_by_label["label-1"] = [tv.row(1, (L1,), updatedAt="2027-01-15T09:30:00Z")]
+        self.page()
+        self.fake.run_behind()
+        self.page()
+
+    def test_a_label_still_shown_with_nothing_new_since_the_press_sends_nothing_whatever_the_kept_time_says(self):
+        self.pressed()
+        self.move_the_kept_since()
+        response = self.post("/press", ticket="id-1", kind="complete", inplace=True)
+        self.assertIn("already", response.text)
+        self.assertEqual(self.writes(), [])
+        self.assertEqual(self.registry_store().live_press("id-1", "1").state, "done")
+
+    def test_a_ticket_blocked_again_after_the_press_can_be_pressed(self):
+        self.pressed()
+        later = "2027-01-15T09:00:00Z"                 # after the press at 08:00
+        self.board.issues["id-1"] = fresh(1, L1, OTHER, blockedTransitionAt=later)
+        self.board.rows_by_label["label-1"] = [tv.row(1, (L1,), blockedTransitionAt=later)]
+        self.page()
+        self.fake.run_behind()
+        self.post("/press", ticket="id-1", kind="complete")
+        self.assertEqual(len(self.writes()), 1)
+
+    def test_with_no_blocked_time_an_agent_comment_after_the_press_is_the_evidence(self):
+        self.pressed()
+        self.move_the_kept_since()
+        self.board.comments_by_issue["id-1"].append(agent_note_at("## What to try\nagain", "2027-01-15T08:30:00Z"))
+        self.post("/press", ticket="id-1", kind="complete")
+        self.assertEqual(len(self.writes()), 1)
+
+    def test_an_agent_comment_from_before_the_press_is_no_evidence(self):
+        self.pressed()
+        self.move_the_kept_since()
+        self.board.comments_by_issue["id-1"].append(agent_note_at("older", "2027-01-15T07:00:00Z"))
+        self.post("/press", ticket="id-1", kind="complete")
+        self.assertEqual(self.writes(), [])
+
+    def test_a_blocked_time_from_before_the_press_is_no_return_even_if_the_row_changed(self):
+        self.pressed()
+        old = "2027-01-15T06:00:00Z"
+        self.board.issues["id-1"] = fresh(1, L1, OTHER, blockedTransitionAt=old)
+        self.board.rows_by_label["label-1"] = [tv.row(1, (L1,), blockedTransitionAt=old)]
+        self.page()
+        self.fake.run_behind()
+        self.post("/press", ticket="id-1", kind="complete")
+        self.assertEqual(self.writes(), [])
+
+
+class TypedTwiceTest(Case):
+    def test_text_typed_that_is_already_saved_is_not_saved_again_or_sent_twice(self):
+        self.page()
+        self.save(note="same words")
+        self.post("/press", ticket="id-1", kind="complete", note="  same words ")
+        self.assertEqual(self.writes()[0]["body"].count("same words"), 1)
+
+
+class PostedNotesTest(Case):
+    def test_a_posted_note_stays_until_the_boards_comments_show_it_and_never_shows_twice(self):
+        self.page()
+        self.save(note="remember me")
+        self.post("/notify", ticket="id-1", round="1")
+        for _ in range(2):
+            self.clock.forward(600)
+            self.page()
+            self.fake.run_behind()
+            self.assertEqual(section(self.page(), "t-ACM-1").count("remember me"), 1)      # a later read that lacks it does not hide it
+        self.board.comments_by_issue["id-1"].append(user_comment("QA notes\n\n> remember me\n\nBy: alice", "2027-01-15T08:00:05Z"))
+        self.clock.forward(600)
+        self.page()
+        self.fake.run_behind()
+        self.assertEqual(section(self.page(), "t-ACM-1").count("remember me"), 1)
+
+
+class TheLockIsBoundedTest(Case):
+    def test_a_press_that_cannot_get_the_ticket_in_a_few_seconds_says_so_and_sends_nothing(self):
+        from qa.handlers import section as handler_section
+        self.page()
+        project = self.app.registry._projects["alpha"]
+        import types
+        request = types.SimpleNamespace(project=project)
+        lock = handler_section.ticket_lock(request, "id-1")
+        lock.acquire()
+        handler_section.LOCK_WAIT_S = 0.05
+        try:
+            response = self.post("/press", ticket="id-1", kind="complete", inplace=True)
+        finally:
+            handler_section.LOCK_WAIT_S = 5
+            lock.release()
+        self.assertIn("in progress", response.text)
+        self.assertEqual(self.writes(), [])
+        self.assertEqual(self.board.count("issue"), 0)

@@ -69,6 +69,8 @@ function node(id) {
   return made;
 }
 
+function button(name) { return { name, value: "v", disabled: false, getAttribute: () => null }; }
+
 function setup(options = {}) {
   const old = node("acts-t-ACM-1");
   const fresh = node("acts-t-ACM-1");
@@ -82,12 +84,15 @@ function setup(options = {}) {
     entries: [["csrf_token", "tok"], ["note", "what he typed"], ["ticket", "id-1"], ["do", "save"]],
     matches: (selector) => selector === "form[data-qa-inplace]",
     closest: () => section,
+    buttons: [button("do"), button("kind")],
+    querySelectorAll() { return this.buttons; },
   };
   const calls = [];
   const doc = {
     getElementById: (id) => (id === "acts-t-ACM-1" && !options.gone ? old : null),
     importNode: (one) => one,
-    createElement: () => ({ textContent: "", attrs: {}, setAttribute(name, value) { this.attrs[name] = value; } }),
+    createElement: () => ({ textContent: "", attrs: {}, children: [], setAttribute(name, value) { this.attrs[name] = value; },
+                            appendChild(one) { this.children.push(one); } }),
   };
   const deps = {
     FormData: FakeFormData, URLSearchParams, doc,
@@ -95,7 +100,7 @@ function setup(options = {}) {
     fetch: (url, init) => {
       calls.push([url, init]);
       if (options.throws) return Promise.reject(new Error("network"));
-      return Promise.resolve({ ok: options.ok !== false, text: () => Promise.resolve(options.html || '<div class="qa-acts" id="acts-t-ACM-1"></div>') });
+      return Promise.resolve({ ok: options.ok !== false && !options.status, status: options.status || 200, text: () => Promise.resolve(options.html || '<div class="qa-acts" id="acts-t-ACM-1"></div>') });
     },
   };
   return { form, deps, calls, old, fresh, section };
@@ -156,7 +161,50 @@ for (const [name, options] of [["a refusal status", { ok: false }], ["a thrown f
     assert.equal(old.replaced, null);
     assert.equal(form.entries[1][1], "what he typed");
     assert.equal(section.prepended.length, 1);
-    assert.match(section.prepended[0].textContent, /still here/);
+    assert.match(section.prepended[0].textContent, /copy it/);
     assert.equal(section.prepended[0].attrs.role, "alert");
   });
 }
+
+test("the buttons are disabled while the request is in flight and enabled again on any answer", async () => {
+  const { form, deps } = setup();
+  let during = null;
+  const real = deps.fetch;
+  deps.fetch = (url, init) => { during = form.buttons.map((one) => one.disabled); return real(url, init); };
+  await api.submitInPlace(form, form.buttons[1], deps);
+  assert.deepEqual(during, [true, true]);
+  assert.deepEqual(form.buttons.map((one) => one.disabled), [false, false]);
+  deps.fetch = () => Promise.reject(new Error("network"));
+  await api.submitInPlace(form, null, deps);
+  assert.deepEqual(form.buttons.map((one) => one.disabled), [false, false]);
+});
+
+test("a second submit while one is in flight is ignored", async () => {
+  const { form, deps, calls } = setup();
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const real = deps.fetch;
+  deps.fetch = (url, init) => gate.then(() => real(url, init));
+  const first = api.submitInPlace(form, form.buttons[1], deps);
+  const second = await api.submitInPlace(form, form.buttons[1], deps);
+  assert.equal(second, undefined);
+  release();
+  await first;
+  assert.equal(calls.length, 1);
+});
+
+test("the failure sentence says the request may have gone through and to copy the text first", async () => {
+  const { form, deps, section } = setup({ ok: false });
+  await api.submitInPlace(form, null, deps);
+  assert.match(section.prepended[0].textContent, /may have gone through/);
+  assert.match(section.prepended[0].textContent, /copy/i);
+});
+
+test("a refusal with 403 also offers a sign-in link that opens in a new tab", async () => {
+  const { form, deps, section } = setup({ status: 403 });
+  await api.submitInPlace(form, null, deps);
+  const link = section.prepended[0].children[0];
+  assert.equal(link.attrs.href, "/signin");
+  assert.equal(link.attrs.target, "_blank");
+  assert.match(link.attrs.rel, /noopener/);
+});

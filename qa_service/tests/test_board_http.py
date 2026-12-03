@@ -141,6 +141,23 @@ class BoardWritesTest(unittest.TestCase):
             self.assertIn(expected, answer.problem)
             self.assertNotIn(KEY, answer.problem)
 
+    def test_a_gateway_error_on_a_write_is_not_known_and_the_boards_own_errors_are_refusals(self):
+        for method, call, path in (("POST", lambda: self.board.add_comment("i1", "b"), "issues/i1/comments"),
+                                   ("PATCH", lambda: self.board.update_issue("i1", comment="c", assignee_agent_id="a", status="in_progress"), "issues/i1"),
+                                   ("POST", lambda: self.board.create_issue(title="t", description="d", assignee_agent_id="a", project_id="p"), "companies/acme/issues")):
+            for status in (502, 503, 504, 520, 522, 524):
+                self.transport.write_replies[(method, self.url(path))] = Reply(status, "<html>bad gateway</html>")
+                self.assertTrue(call().unknown, (method, status))
+            for status in (400, 401, 403, 404, 409, 422, 500):
+                self.transport.write_replies[(method, self.url(path))] = Reply(status, "")
+                self.assertFalse(call().unknown, (method, status))
+
+    def test_a_gateway_error_on_a_read_is_a_failure_and_never_unknown(self):
+        self.transport.replies[self.url("companies/acme/labels")] = Reply(503, "")
+        answer = self.board.labels()
+        self.assertFalse(answer.ok)
+        self.assertFalse(answer.unknown)
+
     def test_the_key_and_any_bearer_token_are_removed_from_the_boards_repeated_words(self):
         path = ("PATCH", self.url("issues/i1"))
         self.transport.write_replies[path] = Reply(422, json.dumps({"error": "bad token %s and Authorization: Bearer abc.def-123 here" % KEY}))
