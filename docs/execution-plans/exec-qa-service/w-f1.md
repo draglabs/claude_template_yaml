@@ -25,7 +25,8 @@ references:
 - [ ] A second press while a release of that tab is in flight is refused; two presses at once create one tag
 - [ ] States `tagged`, `deploying`, `live` (production's status answers with the commit), `failed` with the pipeline's link, read from the git host's pipeline for the tag and the app's production status
 - [ ] No release token set for the repo: no button, and the sentence saying so
-- [ ] Waiting tickets are listed with what they mean for the release and never block; a tab offers "everything" or "up to what is checked"; "must release before" is a warning, never a refusal
+- [ ] The commit tagged is always the commit dev runs; the form carries the commit the page was drawn for, and a press after dev has moved is refused. There is no choice of an earlier commit
+- [ ] Waiting tickets are listed with what they mean for the release and never block: for a release with flags, "ships switched off"; for one without, "ships live", said before the press. "Must release before" is a warning, never a refusal
 - [ ] Reads of the git host happen only when the Release Manager is opened or a release is in flight
 - [ ] The recipe is a named value with one member, `tag`; an unknown recipe is refused at registration
 - [ ] The README lists what carried over from ThankMu's Release Manager and what did not, as W-A1 did for the view
