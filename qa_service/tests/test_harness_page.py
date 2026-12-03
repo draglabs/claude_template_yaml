@@ -192,3 +192,30 @@ class StatusPageTest(HarnessPageCase):
         text = self.status()
         self.assertIn("There is no harness result for this commit.", text)
         self.assertNotIn("Passed 1", text)
+
+
+class StatusCommitRuleTest(HarnessPageCase):
+    """The status page asks the same question as the view: the commit that is the app's present word."""
+    repos = [{"name": "app", "git_project": "acme/app", "board_project": "App", "dev_status_url": "https://dev.example.test/s"},
+             {"name": "plugin", "git_project": "acme/plugin", "board_project": "Plugin"}]
+
+    def status(self):
+        self.client.get("/status", HOST)
+        self.fake.run_behind()
+        self.clock.forward(60)
+        return html.unescape(self.client.get("/status", HOST).text)
+
+    def test_an_app_that_stopped_answering_is_not_shown_with_a_result_for_the_commit_it_once_said(self):
+        self.post_run(app="app")
+        self.assertIn("Passed 1, failed 1, skipped 1.", self.status())
+        self.fake.appsite("alpha").fail("app", "the dev status of app answered HTTP 500")
+        text = self.status()
+        self.assertNotIn("Passed 1, failed 1, skipped 1.", text)
+        self.assertIn("The deployed commit is not known, so no harness result can be matched to it.", text)
+        self.assertIn('<a href="/harness/">Every harness run</a>', text)
+
+    def test_an_app_with_no_status_at_all_says_the_commit_is_not_known(self):
+        text = self.status()
+        plugin = text[text.index("<h2>plugin</h2>"):]
+        self.assertIn("The deployed commit is not known, so no harness result can be matched to it.", plugin)
+        self.assertNotIn("There is no harness result for this commit.", plugin)

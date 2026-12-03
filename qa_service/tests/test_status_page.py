@@ -121,9 +121,9 @@ class ThreeAppsTest(StatusCase):
         self.assertIn("There is no harness result for this commit.", self.status())
         project = self.registry_project()
         page = statuspage.build(project.registration, project.store.load_list(), project.store.load_accepted(), project.store.load_statuses(),
-                                project.store.load_aheads(), self.clock(), {("web", SHA): {"words": "passed 12, failed 0", "url": "https://ci.example.test/1"}})
+                                project.store.load_aheads(), self.clock(), {"web": {"words": "passed 12, failed 0", "url": "https://ci.example.test/1", "label": "The run"}})
         by_name = {app["name"]: app for app in page["apps"]}
-        self.assertEqual(by_name["web"]["harness"], {"words": "passed 12, failed 0", "url": "https://ci.example.test/1"})
+        self.assertEqual(by_name["web"]["harness"]["words"], "passed 12, failed 0")
         self.assertIn("no harness result", by_name["api"]["harness"]["words"].lower())
         self.assertEqual(by_name["api"]["harness"]["url"], "")
 
