@@ -101,7 +101,7 @@ class CallCountTest(RefreshCase):
 Q = {"id": "label-4", "name": "fdr_question"}
 
 
-class PlanningReadTest(RefreshCase):
+class PlanningBoardCase(RefreshCase):
     def setUp(self):
         super().setUp()
         self.board.label_ids["fdr_question"] = "label-4"
@@ -116,6 +116,8 @@ class PlanningReadTest(RefreshCase):
             {"body": "The Strategist's answer", "createdAt": "2026-12-01T09:00:00Z", "authorType": "agent"},
             {"body": "Write the ticket", "createdAt": "2026-12-01T10:00:00Z", "authorType": "user"}]
 
+
+class PlanningReadTest(PlanningBoardCase):
     def test_the_planning_tickets_are_read_with_the_rest_and_kept_with_the_list(self):
         self.refresher.read_first(self.project)
         kept = self.kept()
@@ -192,6 +194,69 @@ class LeadReviewLabelTest(RefreshCase):
         self.refresher.read_behind(self.project, refresh.STATUS_PAGE_STEPS)
         self.fake.run_behind()
         self.assertEqual(self.board.count("labels"), 2)       # the second ask is itself kept
+
+
+class WantedLabelRecheckTest(PlanningBoardCase):
+    """A wanted label the kept map lacks is asked for again once the map is stale, and not on every open."""
+
+    def behind(self, steps=refresh.PAGE_STEPS):
+        self.refresher.read_behind(self.project, steps)
+        self.fake.run_behind()
+
+    def test_a_planning_label_made_after_the_first_read_is_found_after_the_recheck_time(self):
+        del self.board.label_ids["fdr_question"]
+        self.refresher.read_first(self.project)
+        self.assertNotIn("fdr_question", self.kept().labels)
+        self.board.label_ids["fdr_question"] = "label-4"
+        self.board.calls.clear()
+        self.clock.forward(refresh.LABELS_RECHECK_S - 1)
+        self.behind()
+        self.assertEqual((self.board.count("labels"), self.kept().planning), (0, ()))
+        self.clock.forward(1)
+        self.behind()
+        self.assertEqual(self.board.count("labels"), 1)
+        self.assertEqual([t.identifier for t in self.kept().planning], ["ACM-20"])
+
+    def test_an_accepted_label_made_after_the_first_read_is_found_after_the_recheck_time(self):
+        del self.board.label_ids["lead_review"]
+        self.refresher.read_first(self.project)
+        self.board.label_ids["lead_review"] = "label-3"
+        self.board.calls.clear()
+        self.clock.forward(refresh.LABELS_RECHECK_S - 1)
+        self.behind()
+        self.assertEqual((self.board.count("labels"), "lead_review" in self.kept().labels), (0, False))
+        self.clock.forward(1)
+        self.behind()
+        self.assertEqual((self.board.count("labels"), self.kept().labels.get("lead_review")), (1, "label-3"))
+
+    def test_a_board_that_truly_lacks_the_planning_label_is_asked_once_per_recheck_period_not_per_open(self):
+        del self.board.label_ids["fdr_question"]
+        self.refresher.read_first(self.project)
+        for period in (1, 2, 3):
+            for _ in range(3):
+                self.clock.forward(60)
+                self.behind()
+            self.assertEqual(self.board.count("labels"), period)
+            self.clock.forward(refresh.LABELS_RECHECK_S)
+            self.behind()
+            self.assertEqual(self.board.count("labels"), period + 1)
+
+    def test_a_list_kept_by_an_older_version_is_completed_after_the_recheck_time(self):
+        import json
+        del self.board.label_ids["fdr_question"]
+        self.refresher.read_first(self.project)
+        old = json.loads(self.project.store.load_list().body)
+        for key in ("agents", "planning", "planning_project_id", "planning_problem", "framework_late", "lead_asked_at"):
+            old.pop(key, None)
+        self.project.store.save_list(self.clock(), json.dumps(old))
+        self.board.label_ids["fdr_question"] = "label-4"
+        self.board.calls.clear()
+        self.behind()
+        self.assertEqual((self.board.count("labels"), self.kept().planning), (0, ()))
+        self.clock.forward(refresh.LABELS_RECHECK_S)
+        self.behind()
+        self.assertEqual(self.board.count("labels"), 1)
+        self.assertEqual([t.identifier for t in self.kept().planning], ["ACM-20"])
 
 
 class AcceptedReadTest(RefreshCase):

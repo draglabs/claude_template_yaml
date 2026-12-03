@@ -50,6 +50,9 @@
 
 ## Notes
 
+### Fix: wanted labels are asked again — 2026-12-03
+The kept map of label ids was asked for again only when a waiting label was missing, so a board where `fdr_question` was made after the first read (or whose list an older version kept) never showed its planning tickets. Now any wanted label missing from the kept map (the waiting labels, `lead_review`, `fdr_question`, listed once as `WANTED_LABELS`) is a reason to ask the board again once the map is `LABELS_RECHECK_S` old, one extra call at most once per period, also on a board that truly lacks the label.
+
 ### W-H2 — 2026-12-03
 Executor: sonnet. Reviewer: `fix` (eight defects), then `ship` after one retry (1 of 2). No QA pass (size S, no marker).
 Folded in on the Template Developer's word: the note a refused post shows (403: signed out or form out of date, nothing was sent, the typed text stays), the gate's log line naming the reason, the test of the view's Release link, the README's "Without Docker" names.

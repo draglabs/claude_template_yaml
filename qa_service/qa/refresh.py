@@ -34,8 +34,10 @@ FIRST_OPEN_BUDGET_S = 12
 AT_ONCE = 6
 # A board failure is not tried again for this long: opens in the meantime would each hold a thread up to the first-open budget.
 RETRY_AFTER_FAILURE_S = 10
-# A label's id is asked of the board again after this long when nothing was found with the kept one, or a label is missing.
+# A label's id is asked of the board again after this long when nothing was found with the kept one, or a wanted label is missing.
 LABELS_RECHECK_S = 3600
+# The labels the service wants the ids of: those it asks the board for, and those whose absence from the kept map is a reason to ask again.
+WANTED_LABELS = tuple(waiting.LABELS) + (accepted.LABEL, planning.LABEL)
 # A commit count is kept this long (the specification: ten minutes), and a failed read is not repeated sooner than the retry.
 AHEAD_KEPT_S = 600
 AHEAD_RETRY_S = 60
@@ -91,7 +93,7 @@ def read_board(board: Board, company: str, prefix: str, previous: Optional[Snaps
     labels_at = kept.labels_at if kept else 0.0
     stale = now - labels_at >= LABELS_RECHECK_S
     asked = False
-    if kept is None or labels_at == 0.0 or (stale and not all(n in labels for n in waiting.LABELS)):
+    if kept is None or labels_at == 0.0 or (stale and not all(n in labels for n in WANTED_LABELS)):
         found = _labels(board)
         if not found.ok:
             return found
@@ -173,8 +175,7 @@ def _labels(board: Board) -> Answer:
     answered = board.labels()
     if not answered.ok:
         return Answer(problem=answered.problem, status=answered.status)
-    wanted = tuple(waiting.LABELS) + (accepted.LABEL, planning.LABEL)
-    return Answer(value={name: answered.value[name] for name in wanted if name in answered.value})
+    return Answer(value={name: answered.value[name] for name in WANTED_LABELS if name in answered.value})
 
 
 def _rows(board: Board, labels: Dict[str, str]) -> Answer:
