@@ -56,7 +56,7 @@ class RefusedAfterReadFoundTheTagTest(ReleaseCase):
         self.assertEqual(self.rows()[0].state, "tagged")
 
 
-class GivenUpThenTheTagShowsTest(ReleaseCase):
+class GivenUpBase(ReleaseCase):
     def give_up(self):
         self.git.create_answer = Answer(problem="no answer", unknown=True)
         self.git.create_makes_tag = False
@@ -67,6 +67,7 @@ class GivenUpThenTheTagShowsTest(ReleaseCase):
         row = self.rows()[0]
         self.assertEqual(row.state, "refused")
         self.assertTrue(row.reason.startswith(follow.GIVEN_UP), row.reason)
+        self.assertEqual(row.given_up_at, self.clock())                 # the recheck marks the give-up in its own column
         self.fake.run_behind()                # what the opens above queued is run before the tag shows
         return row
 
@@ -74,6 +75,8 @@ class GivenUpThenTheTagShowsTest(ReleaseCase):
         self.client.get("/", RELEASE)
         self.fake.run_behind()
 
+
+class GivenUpThenTheTagShowsTest(GivenUpBase):
     def test_a_tag_at_the_approved_commit_moves_the_row_to_tagged_and_it_is_followed_to_live(self):
         row = self.give_up()
         self.git.tag_table["app"][TAG] = Tag(TAG, DEV)
@@ -117,22 +120,95 @@ class GivenUpThenTheTagShowsTest(ReleaseCase):
         self.assertEqual(self.store().release_approval(row.id).state, "refused")
 
 
+class RevivalConditionsTest(GivenUpBase):
+    def watch(self):
+        """Every row a state is set on, from here on."""
+        moved = []
+        store, original = self.store(), self.store().set_release_state
+
+        def record(approval_id, *args, **kw):
+            moved.append(approval_id)
+            return original(approval_id, *args, **kw)
+        store.set_release_state = record
+        return moved
+
+    def test_the_mark_is_in_its_own_column_and_a_reason_that_only_reads_like_a_give_up_is_never_revived(self):
+        self.press(version="Given up by x")                      # a refused row whose reason is not a give-up's, whatever it begins with
+        legacy = self.store().record_approval(tab="App", username="alice", now=self.clock(), commit=DEV, version="0.1.1", tag_name=TAG, comment="c",
+                                             unsettled=[], overridden=[])
+        self.store().set_release_state(legacy.id, "refused", follow.GIVEN_UP + "alice: the tag was absent at noon.", self.clock())     # no mark: made before it
+        self.assertIsNone(self.store().release_approval(legacy.id).given_up_at)
+        self.git.tag_table["app"][TAG] = Tag(TAG, DEV)
+        moved = self.watch()
+        self.open_release()
+        self.assertEqual(self.store().release_approval(legacy.id).state, "refused")
+        self.assertNotIn(legacy.id, moved)
+
+    def test_an_empty_tag_name_is_never_revived(self):
+        made = self.store().record_approval(tab="App", username="alice", now=self.clock(), commit=DEV, version="Given up by x", tag_name="", comment="c",
+                                           unsettled=[], overridden=[])
+        self.store().give_up_release(made.id, follow.GIVEN_UP + "alice: x", self.clock())
+        self.git.tag_table["app"][""] = Tag("", DEV)
+        self.open_release()
+        self.assertEqual(self.store().release_approval(made.id).state, "refused")
+
+    def test_a_release_in_flight_older_than_the_newest_fifty_rows_still_stops_it(self):
+        row = self.give_up()
+        self.git.create_answer = Answer(problem="no answer", unknown=True)
+        self.git.create_makes_tag = False
+        self.press()                                              # held: in flight, and it did not reach `tagged`
+        held = self.rows()[0]
+        self.assertEqual(held.state, "unconfirmed")
+        self.git.create_answer = None
+        for _ in range(60):
+            self.press()                                          # each is kept as refused: a release is in flight
+        self.fake.run_behind()
+        self.git.tag_table["app"][TAG] = Tag(TAG, OLD)            # not at the approved commit: the held row is not settled either
+        moved = self.watch()
+        self.open_release()
+        self.assertNotIn(row.id, moved)
+        self.assertEqual(self.store().release_approval(row.id).state, "refused")
+        self.assertEqual([one.id for one in self.store().releases_in_flight()], [held.id])
+
+    def test_a_later_approval_that_reached_tagged_or_beyond_stops_it_whatever_state_it_is_in_now(self):
+        for state in ("tagged", "deploying", "live", "failed", "not_known"):
+            with self.subTest(state):
+                row = self.give_up()
+                self.press()                                      # the tag is absent: made, so `tagged`
+                later = self.rows()[0]
+                self.assertEqual(later.state, "tagged")
+                self.store().set_release_state(later.id, state, "x", self.clock())
+                self.fake.run_behind()
+                moved = self.watch()
+                self.open_release()
+                self.assertNotIn(row.id, moved)
+                self.assertEqual(self.store().release_approval(row.id).state, "refused")
+                self.setUp()                                      # a fresh project for the next state
+
+
 class RevivedTest(unittest.TestCase):
-    """The pure decision."""
+    """The pure decision: given-up rows (newest first), the tab's release in flight if any, the id of its latest approval that reached
+    `tagged` or beyond (0 for none), and the repo's tags."""
 
     class Row:
-        def __init__(self, id, state, reason="", commit="a" * 40, tag="v1.0.0"):
-            self.id, self.state, self.reason, self.commit, self.tag_name = id, state, reason, commit, tag
+        def __init__(self, id, tag="v1.0.0", commit="a" * 40, given_up_at=5.0):
+            self.id, self.tag_name, self.commit, self.given_up_at = id, tag, commit, given_up_at
 
-    def test_the_newest_given_up_row_whose_tag_shows_at_its_commit(self):
-        gave = follow.GIVEN_UP + "alice: the tag was absent at noon."
-        rows = [self.Row(3, "refused", gave), self.Row(2, "refused", gave), self.Row(1, "live", tag="v0.9.0")]
-        self.assertEqual(follow.revived(rows, [Tag("v1.0.0", "a" * 40)]).id, 3)
-        self.assertIsNone(follow.revived(rows, [Tag("v1.0.0", "b" * 40)]))
-        self.assertIsNone(follow.revived(rows, []))
-        self.assertIsNone(follow.revived([self.Row(2, "refused", "A tag named v1.0.0 already exists.")], [Tag("v1.0.0", "a" * 40)]))
-        self.assertIsNone(follow.revived([self.Row(4, "tagged", tag="v1.0.1")] + rows, [Tag("v1.0.0", "a" * 40)]))        # one in flight
-        self.assertIsNone(follow.revived([self.Row(4, "live")] + rows, [Tag("v1.0.0", "a" * 40)]))            # the service made that tag since
+    def revived(self, rows, tags=(Tag("v1.0.0", "a" * 40),), flying=None, tagged=0):
+        return follow.revived(rows, flying, tagged, tags)
+
+    def test_the_newest_marked_row_whose_tag_shows_at_its_commit(self):
+        rows = [self.Row(3), self.Row(2)]
+        self.assertEqual(self.revived(rows).id, 3)
+        self.assertIsNone(self.revived(rows, [Tag("v1.0.0", "b" * 40)]))
+        self.assertIsNone(self.revived(rows, []))
+
+    def test_each_condition_alone_stops_it(self):
+        self.assertIsNone(self.revived([self.Row(3, given_up_at=None)]))                      # no mark
+        self.assertIsNone(self.revived([self.Row(3, tag="")], [Tag("", "a" * 40)]))           # no tag name
+        self.assertIsNone(self.revived([self.Row(3)], flying=self.Row(4)))                    # a release in flight
+        self.assertIsNone(self.revived([self.Row(3)], tagged=4))                              # a later approval reached tagged
+        self.assertEqual(self.revived([self.Row(3)], tagged=2).id, 3)                         # an earlier one does not matter
 
 
 class ARaiseLeavesNoApprovedRowTest(ReleaseCase):
@@ -236,6 +312,29 @@ class SettingsUnderAReleaseInFlightTest(ReleaseCase):
         self.assertEqual(held, [True])
 
 
+class UnknownTabTest(ReleaseCase):
+    def keys(self):
+        import sqlite3
+        conn = sqlite3.connect(self.store().path)
+        try:
+            return [row[0] for row in conn.execute("select key from results")]
+        finally:
+            conn.close()
+
+    def test_a_press_or_a_recheck_naming_no_tab_says_so_at_the_top_of_the_page_and_stores_nothing_under_a_key_no_tab_draws(self):
+        self.press(tab="Nope <b>")
+        self.assertEqual([key for key in self.keys() if key.startswith("r-")], [])
+        text = self.client.get("/", RELEASE).text
+        self.assertIn("There is no release by that name. Nothing was sent.", text)
+        self.assertLess(text.index("There is no release by that name"), text.index('<section id="r-App">'))
+        self.assertNotIn("Nope <b>", text)
+        self.client.post("/release/recheck", RELEASE, {"tab": "Nope", "csrf_token": self.csrf()})
+        self.assertEqual([key for key in self.keys() if key.startswith("r-")], [])
+        self.assertIn("There is no release by that name", self.client.get("/", RELEASE).text)
+        self.assertEqual(self.rows(), [])
+        self.assertEqual(self.git.created, [])
+
+
 class PageWordsTest(ReleaseCase):
     def open(self):
         self.client.get("/", RELEASE)
@@ -269,8 +368,16 @@ class PageWordsTest(ReleaseCase):
         self.git.on_main[("app", new)] = Answer(value=True)
         self.assertIn("Create the release tag", self.open())
 
-    def test_a_live_release_is_not_changed_by_this(self):
+    def test_a_live_release_on_the_commit_dev_still_runs_says_so_instead_of_a_button_that_can_only_be_refused(self):
         self.fail_release("live")
+        text = re.sub(r"\s+", " ", self.open())
+        self.assertNotIn("Create the release tag", text)
+        self.assertIn("This commit is live as <strong>v0.1.1</strong>", text)
+        self.assertIn("needs a new commit on dev", text)
+        self.assertNotIn("retried", text)
+        self.site.set("app", "e" * 40, environment="dev")
+        self.git.heads["app"] = Answer(value="e" * 40)
+        self.git.on_main[("app", "e" * 40)] = Answer(value=True)
         self.assertIn("Create the release tag", self.open())
 
     def test_the_held_tab_says_both_ways_it_ends_from_the_start(self):

@@ -257,7 +257,7 @@ class FollowTest(ReleaseCase):
         self.site.set("app", DEV, environment="production", version="v0.1.1")
         self.fake.run_later()
         self.assertEqual(self.rows()[0].state, "live")
-        self.assertIn("Create the release tag", self.say())
+        self.assertIn("This commit is live as", self.say())             # dev still runs it: no button that could only be refused
 
     def test_a_failed_pipeline_is_failed_with_the_link_and_frees_the_tab(self):
         self.press()

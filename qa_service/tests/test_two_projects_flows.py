@@ -342,3 +342,90 @@ class TheChecksCatchThingsTest(Flows):
         self.fake.board("beta").calls.append(("add_comment", (ALPHA.secrets["app_token"],)))
         with self.assertRaises(AssertionError):
             self.assert_no_marker_leaks()
+
+
+class MoreFlowsTest(Flows):
+    """The flows the first suite left out, on both projects side by side with the same invisibility checks."""
+
+    def test_the_unsettled_confirmation_on_a_release(self):
+        for spec in SPECS:
+            registration, _ = self.registry.read_files(spec.name)
+            registration["releases"][0]["unsettled"] = ["no_harness_result"]
+            self.registry.commit(spec.name, registration, None)
+        for spec in SPECS:
+            tab = spec.registration()["releases"][0]["name"]
+            app = next(a for a in spec.apps if a["name"] == spec.registration()["releases"][0]["repo"])
+            with self.only(spec):
+                first, commit = self.release_press(spec, tab, "0.1.1")
+                self.assertEqual(first.status, 200)
+                self.assertIn("harness result for this commit", first.text)
+                self.assertIn("Release v0.1.1 anyway", first.text)
+                self.assertEqual(self.created(spec), [])
+                self.assertEqual(self.rows(spec, tab)[0].state, "asked")
+                second = self.post(spec, "/release/press", host=spec.release, tab=tab, version="0.1.1", comment="Fixes of %s." % spec.name,
+                                   commit=commit, confirm="yes", confirmed="no_harness_result")
+                self.assertEqual(second.status, 303)
+                (repo, name, at, message, token), = self.created(spec)
+                self.assertEqual((name, at, token), ("v0.1.1", app["dev"], spec.secrets["release_tokens"][app["name"]]))
+                self.assertEqual(self.rows(spec, tab)[0].overridden, ["no_harness_result"])
+            self.assert_other_shows_nothing_of(spec)
+        self.assert_no_marker_leaks()
+
+    def test_adding_a_user_setting_a_password_and_removing_one(self):
+        passwords = {spec.name: ("a brand new long password for " + spec.name, "another brand new long password for " + spec.name) for spec in SPECS}
+        extra = {name: list(pws) for name, pws in passwords.items()}
+
+        def settings(spec, action, **form):
+            token = self.csrf(spec.qa, "/settings")
+            return self.client.post("/settings/" + action, spec.qa, dict(form, csrf_token=token))
+
+        for spec in SPECS:
+            first, second = passwords[spec.name]
+            other = other_of(spec)
+            with self.only(spec, wiring=False):
+                self.assertEqual(settings(spec, "user", username="newbie", password=first, confirm=first, presser="").status, 200)
+                reg, sec = self.registry.read_files(spec.name)
+                self.assertIn("newbie", sec["users"])
+                self.assertEqual(settings(spec, "password", username="newbie", password=second, confirm=second).status, 200)
+            # signing in is checked outside: it writes sessions and failure counts
+            self.assertEqual(self.sign_in(spec, "newbie", password=second).status, 303)
+            self.assertEqual(self.sign_in(spec, "newbie", password=first).status, 401)          # the first password is gone
+            self.assertEqual(self.sign_in(other, "newbie", password=second).status, 401)       # and the user is nobody on the other project
+            self.assertNotIn("newbie", self.registry.read_files(other.name)[1]["users"])
+            self.sign_in(spec)
+            self.sign_in(other)                  # signing in as someone else on a host drops the session it had
+            with self.only(spec, wiring=False):
+                self.assertEqual(settings(spec, "user/remove", username="newbie").status, 200)
+                self.assertNotIn("newbie", self.registry.read_files(spec.name)[1]["users"])
+            self.assertEqual(self.sign_in(spec, "newbie", password=second).status, 401)
+            self.sign_in(spec)
+            self.assert_other_shows_nothing_of(spec)
+        self.assert_no_marker_leaks(extra)
+
+    def test_sign_out(self):
+        for spec in SPECS:
+            other = other_of(spec)
+            with self.only(spec):
+                token = self.csrf(spec.qa)
+                self.assertEqual(self.client.post("/signout", spec.qa, {"csrf_token": token}).status, 303)
+                answer = self.client.get("/", spec.qa)
+                self.assertEqual((answer.status, answer.header("Location")), (303, "/signin"))
+            self.assertEqual(self.client.get("/", other.qa).status, 200)                  # the other's session is untouched
+            self.assertEqual(self.client.get("/", spec.release).status, 200)             # and so is this project's other host
+            self.sign_in(spec)
+
+    def test_a_section_asked_for_with_the_other_projects_key(self):
+        for spec in SPECS:
+            self.client.get("/", spec.qa)
+        self.drain()
+        for spec in SPECS:
+            other = other_of(spec)
+            with self.only(spec):
+                own = self.client.get("/section?key=t-%s" % spec.ticket(1), spec.qa)
+                self.assertEqual(own.status, 200)
+                self.assertIn(spec.ticket(1), own.text)
+                foreign = self.client.get("/section?key=t-%s" % other.ticket(1), spec.qa)
+                self.assertEqual(foreign.status, 404)
+                self.assertNotIn(other.ticket(1), foreign.text)
+                self.assertNotIn(other.prefix + "-", foreign.text)
+        self.assert_no_marker_leaks()
