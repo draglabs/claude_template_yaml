@@ -18,7 +18,7 @@ from typing import Callable, Collection, Dict, Optional, Set, Tuple
 from . import accepted, waiting
 from .appsite import DEV, PRODUCTION
 from .answer import Answer, Deadline
-from .board import Board
+from .board import Board, Identity
 from .registry import Project
 from . import statuses
 from .services import Services
@@ -49,13 +49,18 @@ OTHER_COMPANY = ("The board key for this project does not reach this project's c
                  "and shows nothing from the board.")
 
 
+def key_refusal(identity: Identity, company: str) -> str:
+    """The one-company rule: why a key that says it is `identity` is not used for `company`, or "" when it may be."""
+    return (INSTANCE_ADMIN if identity.instance_admin else NOT_ONE_COMPANY if len(identity.company_ids) != 1
+            else OTHER_COMPANY if identity.company_ids[0] != company else "")
+
+
 def read_board(board: Board, company: str, prefix: str, previous: Optional[Snapshot], now: float) -> Answer[Snapshot]:
     """One read: who the key is, then the two labels' tickets side by side, then everything about them in one wave."""
     who = board.who_am_i()
     if not who.ok:
         return Answer(problem=who.problem, status=who.status)
-    refusal = (INSTANCE_ADMIN if who.value.instance_admin else NOT_ONE_COMPANY if len(who.value.company_ids) != 1
-               else OTHER_COMPANY if who.value.company_ids[0] != company else "")
+    refusal = key_refusal(who.value, company)
     if refusal:
         return Answer(value=Snapshot(labels={}, projects={}, refusal=refusal))
 

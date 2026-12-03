@@ -101,7 +101,7 @@ class PageTest(SettingsCase):
         self.clock.forward(3600)
         self.act("secret", {"kind": "app_token", "value": GOOD})
         text = self.client.get("/settings", ALPHA).text
-        self.assertIn("Changed 2027-01-15 08:00 UTC by alice", text)
+        self.assertIn("Changed 2027-01-15 09:00 UTC by alice", text)
         self.assertNotIn("Not set", text)
 
     def test_a_secret_that_is_not_set_says_so(self):
@@ -374,10 +374,11 @@ class RecordTest(SettingsCase):
         rows = self.store().load_changes(10)
         self.assertEqual([(r.username, r.what) for r in rows], [("alice", "links"), ("alice", "presser added: carol"), ("alice", "app token")])
         text = self.client.get("/settings", ALPHA).text
-        self.assertLess(text.index("links"), text.index("presser added: carol"))
-        self.assertLess(text.index("presser added: carol"), text.index("app token</td>"))
+        record = text.split("The record")[1]
+        self.assertLess(record.index("links"), record.index("presser added: carol"))
+        self.assertLess(record.index("presser added: carol"), record.index("app token</td>"))
         self.assertNotIn(GOOD, text)
-        self.assertNotIn("Harness", text.split("The record")[1])
+        self.assertNotIn("Harness", record)
 
     def test_a_refused_change_is_not_recorded(self):
         self.sign_in()

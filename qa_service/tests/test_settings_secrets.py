@@ -159,7 +159,8 @@ class TwoAtOnceTest(SettingsCase):
 
         def other():
             gate.wait()
-            results["second"] = second.post("/settings/presser", ALPHA, {"username": "dana", "csrf_token": second_csrf})
+            results["second"] = second.post("/settings/secret", ALPHA, {"kind": "webhook_secret", "subject": "deploy",
+                                                                       "value": GOOD + "-hook", "csrf_token": second_csrf})
 
         threads = [threading.Thread(target=first), threading.Thread(target=other)]
         # A change with no try would not wait at the gate: make the second one meet the first inside its own commit.
@@ -181,12 +182,14 @@ class TwoAtOnceTest(SettingsCase):
         reg, sec = self.files()
         self.assertEqual((results["first"].status, results["second"].status), (200, 200))
         self.assertEqual(sec["repo_tokens"]["app"], GOOD + "-git")
-        self.assertEqual(reg["pressers"], ["alice", "carol", "dana"])
+        self.assertEqual(sec["webhook_secrets"]["deploy"], GOOD + "-hook")
+        self.assertEqual(reg["pressers"], ["alice", "carol"])
         fresh = self.load_registry().by_host(ALPHA)
-        self.assertEqual((fresh.secrets.repo_tokens["app"], fresh.registration.pressers), (GOOD + "-git", ["alice", "carol", "dana"]))
-        self.assertEqual(self.registry.by_host(ALPHA).registration.pressers, ["alice", "carol", "dana"])
+        self.assertEqual((fresh.secrets.repo_tokens["app"], fresh.secrets.webhook_secrets["deploy"]), (GOOD + "-git", GOOD + "-hook"))
+        self.assertEqual(self.registry.by_host(ALPHA).secrets.webhook_secrets["deploy"], GOOD + "-hook")
+        self.assertEqual(self.registry.by_host(ALPHA).secrets.repo_tokens["app"], GOOD + "-git")
         self.assertEqual(sorted(r.what for r in self.store().load_changes(10)),
-                         ["git token of app", "presser added: carol", "presser added: dana"])
+                         ["git token of app", "presser added: carol", "webhook secret deploy"])
 
 
 if __name__ == "__main__":

@@ -1,0 +1,81 @@
+"""The settings page as plain data: what to show, built from what a project holds.
+
+Decides only. A secret leaves here as "set or not set", when it last changed and who changed it, and never
+as a value: nothing in what this module returns holds a secret. The caller passes the clock's reading.
+"""
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+
+from . import settings_rules as rules
+from .registry import Registration, Secrets
+from .store import ChangeRow
+
+RECORD_ROWS = 50
+BLANK_LINK_ROWS = 3
+
+
+def when_text(at: float) -> str:
+    return datetime.fromtimestamp(at, timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+
+
+@dataclass(frozen=True)
+class SecretRow:
+    key: str                # the kind, as a form names it
+    label: str
+    subject: str            # the app or webhook secret it belongs to; "" for one per project
+    heading: str            # label and subject as shown
+    is_set: bool
+    changed: str            # when it last changed on this page, "" when never
+    who: str
+    tried: str
+    generated: bool
+
+
+def _row(kind: rules.SecretKind, subject: str, value: Optional[str], last: Mapping[str, Tuple[float, str]]) -> SecretRow:
+    at_who = last.get(rules.mark_name(kind, subject))
+    return SecretRow(kind.key, kind.label, subject, kind.label + (" for " + subject if subject else ""), bool(value),
+                     when_text(at_who[0]) if at_who else "", at_who[1] if at_who else "", kind.tried, kind.generated)
+
+
+def secret_rows(registration: Registration, secrets: Secrets, last: Mapping[str, Tuple[float, str]]) -> Dict[str, List[SecretRow]]:
+    """One row per secret, grouped by where the page lists them; each is a flag and two words, never the value."""
+    return {
+        "project": [_row(rules.kind_of("board_key"), "", secrets.board_key, last),
+                    _row(rules.kind_of("app_token"), "", secrets.app_token, last),
+                    _row(rules.kind_of("harness_token"), "", secrets.harness_token, last)],
+        "repos": [_row(rules.kind_of("repo_token"), repo.name, secrets.repo_tokens.get(repo.name), last) for repo in registration.repos],
+        "webhooks": [_row(rules.kind_of("webhook_secret"), name, value, last) for name, value in sorted(secrets.webhook_secrets.items())],
+    }
+
+
+def build(registration: Registration, secrets: Secrets, users: Sequence[str], last: Mapping[str, Tuple[float, str]],
+          changes: Sequence[ChangeRow]) -> Dict[str, Any]:
+    can_sign_in = set(users)
+    rows = secret_rows(registration, secrets, last)
+    links = [{"index": i, "label": link.label, "url": link.url} for i, link in enumerate(registration.links)]
+    links += [{"index": len(links) + n, "label": "", "url": ""} for n in range(BLANK_LINK_ROWS)]
+    return {
+        "hosts": {"qa": registration.qa_host, "release": registration.release_host},
+        "company": registration.board.company,
+        "dev_origins": list(registration.dev_origins),
+        "secrets": rows,
+        "kinds": [{"label": kind.label, "tried": kind.tried} for kind in rules.KINDS],
+        "apps": [{"name": repo.name, "git_project": repo.git_project, "board_project": repo.board_project,
+                  "dev_status_url": repo.dev_status_url or "", "prod_status_url": repo.prod_status_url or "",
+                  "token": next(row for row in rows["repos"] if row.subject == repo.name)}
+                 for repo in registration.repos],
+        "board": {"base_url": registration.board.base_url, "ticket_prefix": registration.board.ticket_prefix,
+                  "planning_project": registration.board.planning_project},
+        "git_api_url": registration.git_api_url,
+        "harness_webhook": registration.harness_webhook or "",
+        "links": links,
+        "releases": json.dumps(registration.releases, indent=2),
+        "look": json.dumps(registration.look, indent=2) if registration.look is not None else "",
+        "users": [{"name": name, "presser": name in registration.pressers} for name in sorted(users)],
+        "pressers": [{"name": name, "can_sign_in": name in can_sign_in} for name in registration.pressers],
+        "record": [{"when": when_text(row.at), "who": row.username, "what": row.what} for row in changes[:RECORD_ROWS]],
+    }

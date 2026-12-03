@@ -20,7 +20,8 @@ body.qa-framed { padding-top: 4rem; }  /* clears the bubble, which stays over th
 <nav class="qa-nav" aria-label="QA"><ul>
 <li><a href="/{{ qa.suffix }}">QA view</a></li>
 <li><a href="/status{{ qa.suffix }}">What is running where</a></li>
-{% for link in qa.links %}<li><a href="{{ link.url }}" target="_top" rel="noopener">{{ link.label }}</a></li>
+{% if qa.presser %}<li><a href="/settings{{ qa.suffix }}">Settings</a></li>
+{% endif %}{% for link in qa.links %}<li><a href="{{ link.url }}" target="_top" rel="noopener">{{ link.label }}</a></li>
 {% endfor %}</ul></nav>
 {% endif %}
 {% block body %}{% endblock %}

@@ -11,7 +11,7 @@ import os
 from typing import Callable, Dict, Optional, Tuple
 
 from . import pages, signin
-from .handlers import api, healthz, static, status, view
+from .handlers import api, healthz, settings, static, status, view
 from .handlers import signin as signin_page
 from .errors import ConfigError
 from .refresh import Refresher
@@ -30,6 +30,10 @@ ROUTES: Dict[str, Dict[str, Callable[[Request], Response]]] = {
     "/bubble.js": {"GET": static.bubble_js},
     "/view.js": {"GET": static.view_js},
 }
+
+# The settings page: its one page and a post for each change.
+ROUTES["/settings"] = {"GET": settings.get}
+ROUTES.update({path: {"POST": settings.post} for path in settings.ACTIONS})
 
 # What a project's own build or job calls, with the project's token as a bearer header and not a browser's
 # session. These paths are the only ones exempt from the origin and form-token check, and each is refused
@@ -148,6 +152,8 @@ class App:
     @staticmethod
     def _add_policy(response: Response, request: Request) -> None:
         origins = " ".join(request.project.registration.dev_origins) or "'none'"
+        if request.path.startswith("/settings") and not (request.method == "GET" and request.path == "/settings" and request.frame_suffix):
+            origins = "'none'"      # the settings page and its changes are never framed; the framed form only links to them
         if not any(name.lower() == "cache-control" for name, _ in response.headers):
             response.headers.append(("Cache-Control", "no-store"))      # a script sets its own short lifetime
         response.headers += [

@@ -15,6 +15,7 @@ two, the `## Review` folded under it), what was tested (always "no result" until
 exists), the flags, and a footer. It has no notes, buttons or presses, no section 6 and no
 Release row. The status page at `/status` shows what is running where (below), and
 `POST /api/status` takes a build's status. The view's header and flags read the same status.
+`/settings` is the page where a project's pressers change its keys, tokens, facts and users (below).
 The sections from "What carries over" on are the
 result of W-A1: what carries over from ThankMu's view, the layout the build
 follows, and the two dependencies. Installing and running it are written by W-E1.
@@ -68,6 +69,85 @@ A project's dev page includes one line: `<script src="https://qa.<domain>/bubble
   functions of both scripts under `node --test` (run from one Python test; `QA_NODE` or `node` on the path;
   skipped with a reason when neither is found). **Not tested:** the DOM behaviour (the panel, focus, the dimmed area,
   real framing and cookies in a browser).
+
+### The settings page (W-B5)
+
+`https://qa.<domain>/settings`, for a signed-in user who is in the project's `pressers`. Signed out goes to
+the sign-in; any other user gets 403 and one sentence; on `release_host` there is no such address. Each
+change is a form post to its own address under `/settings/` (`secret`, `token`, `webhook-secret/remove`, `app`,
+`app/edit`, `app/remove`, `board`, `git-api`, `harness-webhook`, `links`, `releases`, `look`, `user`,
+`user/remove`, `password`, `presser`, `presser/remove`) and passes the same gate as every post: the form
+token tied to the session, the origin check, and a signed-in user. None is in the bearer-token set. The page
+works with no script. An answer to a post is the page itself, never a redirect (a reload asks again), except
+that a change to your own password or your own user ends your session and answers a redirect to the sign-in.
+
+- **Where the values live: the two files.** The files stay the store. A change rewrites the one file it touches
+  whole (a temporary file made exclusively next to it, fsynced, then `os.replace`), after the loader's own
+  functions (`parse_registration`, `parse_secrets`) have checked the whole new content, so a file the service
+  wrote is one it can load. The secrets file stays mode 600; the registration file keeps its mode. A change
+  that touches both files (an app and its token) writes both temporary files first and replaces them one
+  after the other; a crash between the two replaces leaves files the loader refuses, and an administrator
+  puts them right by hand. The service's user needs write access to `QA_PROJECTS_DIR` and `QA_SECRETS_DIR`.
+- **How a change reaches the running service.** Under the project's one lock (`Registry.lock`) a change reads
+  the files as they are then, decides, writes, and swaps the project's registration and secrets in the
+  registry, in both host entries, keeping the same store. The next request uses the new values with no
+  restart; a request in flight keeps the objects it started with. The bearer gate reads the project's token
+  for each request, so a new project token works at once and the old one is refused at once. `Registry.users`
+  takes the same lock, so a sign-in never reads a half-changed pair of files. A change that must try a value
+  first decides and tries before taking the lock, so no lock is held while a host is asked, then decides again
+  under the lock from the files as they are; two changes at once lose neither.
+- **One process per data directory is assumed.** The lock is in the process. A second service process on the
+  same directories, and the `qa-service user` command, do not take it: the command can lose a change made at the
+  same moment by the page, and a second process holds the registration it loaded until it restarts, though it
+  reads users from the file on every request.
+- **Secrets are write-only.** No response, template context, log line or record holds a stored secret or a
+  password. The page is built from plain data (`settings_page.build`) that holds, for a secret, a flag and
+  two words: when it last changed on this page and who changed it. A secret never changed on this page shows
+  "Set. Not changed on this page yet." Its inputs are empty `type=password` fields. The one exception is the
+  project's own token, shown in the response to the press that made it and nowhere after.
+- **The kinds of secret are one table** (`settings_rules.KINDS`: kind, label, one per project, per repo or per
+  webhook name, how a new value is tried, and the name the record knows it by). A kind added later is a row.
+
+  | Kind | One per | How a new value is tried before it is kept |
+  |---|---|---|
+  | Board key | project | `Board.who_am_i` with the new key must report the registered company and no other, and not an instance admin (the view's rule and sentences, `refresh.key_refusal`) |
+  | Git token (read only) | app | `GitHost.reads_repo`: one `GET <git_api_url>/projects/<quoted git_project>` with `PRIVATE-TOKEN`; a 200 naming that project (by path, or by number) is a read |
+  | App token | project | Not tried: nothing certain to try it against. Kept when printable ASCII with no space, up to 512 characters |
+  | Project token | project | Made by the service (`secrets.token_urlsafe`), never typed |
+  | Webhook secret | name | Not tried. Kept on the same rule as the app token |
+
+  A status address is asked once with the current app token (`AppSite.status`) and kept only if it answers in
+  the status shape for that app and that environment; an address that is not changed is not asked, and an empty
+  one is allowed. There is no "save without checking". A value that is refused says why in one sentence that
+  quotes no secret, ends with "Nothing was changed.", and leaves the old value, the file and the memory as they were.
+- **What is edited in place:** the apps (add with its git token in the same form, edit, remove with its token; the
+  name is fixed once made), the two status addresses of each app, `git_api_url`, the bubble's `links`, `releases` (a JSON list in one
+  field, still checked only as a list of objects), `look` (a JSON object in one field), `harness_webhook`, the
+  board's `base_url`, `ticket_prefix` and `planning_project`, the `pressers`, and the users. Each is checked by the
+  loader's functions and refused with the loader's sentence, naming the field. **Shown and not edited:**
+  `qa_host`, `release_host` (a host name is also a front-door entry), the project's name, `board.company` and
+  `dev_origins` (also the framing policy). A new app name is lower-case letters, digits and `-`. The board address,
+  git project and git API address are checked as addresses and are not asked; a wrong one shows in the next read.
+- **Users.** Add one (username and a password of at least 12 characters, optionally a presser), remove one, set a
+  password. Passwords are hashed with `signin.hash_password` and never echoed. Removing a user or setting a password
+  deletes that user's session rows at once (the fingerprint rule would end them at the next request anyway). A
+  presser who is not a user is allowed and the page says they cannot sign in. **The last presser cannot remove
+  themself,** by leaving `pressers` or by deleting their own user, and no change may leave the project with no presser
+  who is also a user. A refusal is one sentence.
+- **A locked-out project.** If the only presser can no longer sign in, the server administrator runs
+  `qa-service user <project> <username>` (adds or sets a password) and, if the username is not in `pressers`,
+  adds it to `pressers` in `<QA_PROJECTS_DIR>/<project>.json`. Both are read on the next request.
+- **The record.** Each change is a row in the project's SQLite file (`settings_changes`): when, who, and the
+  name of what changed ("board key", "git token of website", "presser added: dana", "app website: dev status
+  address"), never a value. A secret's "last changed" is the latest row that set it. The page shows the latest 50, newest first.
+- **Not framable.** `/settings` and every post under it are answered with `frame-ancestors 'none'`. Asked for with the
+  frame marker (`/settings?frame=1`), the page is a link to the settings page with `target="_top"` and carries no
+  form and no secret state, under the project's usual policy so the window can show it. The navigation shows
+  "Settings" to pressers only, with the marker kept when framed.
+- **Tested** with the fakes and no connection: access, the origin and token on every post, every kind of secret tried
+  and refused, the files written loadable and private, a change seen on the next request, two threads changing at
+  once, users and their sessions, the last-presser rule, the record, and a search of every response, template
+  context, log line and stored row for every stored and submitted secret.
 
 ### How the view reads
 
@@ -123,7 +203,7 @@ qa-service user <project> <username>  # add a user or change a password
 at a terminal it asks twice without echo) and never from an argument, and never
 prints it. A stale `<project>.json.new` left by a killed run is named in an
 error and has to be removed by hand; two runs at once can lose one of the two
-changes, so run it one at a time. It rewrites `<QA_SECRETS_DIR>/<project>.json` whole and keeps it mode
+changes, so run it one at a time (it does not take the settings page's lock either). It rewrites `<QA_SECRETS_DIR>/<project>.json` whole and keeps it mode
 600. The running service reads a project's users from that file on every request that
 needs a user, so a change needs no restart. Settings are the `QA_*` variables of
 [`docs/dev_framework/qa-service.md`](../docs/dev_framework/qa-service.md) §"Settings".
@@ -294,6 +374,8 @@ qa_service/
     accepted.py             the accepted tickets waiting for a release, per board project
     statuses.py             what is running in one environment of one app: asked, posted, not answering
     statuspage.py           the status page, assembled from the above
+    settings_rules.py       what a settings change would make of the two files; the table of secret kinds; the last-presser rule
+    settings_page.py        the settings page as plain data: flags and words for each secret, never a value
     planning.py             section 6: New Ticket and the planning tickets
     presses.py              what each press sends and changes; what makes a press refusable
     harness.py              the run format: checking a posted run, the latest run for a commit
@@ -317,6 +399,7 @@ qa_service/
     config.py               the settings; a missing one stops the service by name
     registry.py             a project's registration and its secrets file; host name -> project;
                             refuses a secrets or data directory another user can read
+    settings_try.py         tries a new board key, git token or status address through the interfaces before it is kept
     refresh.py              reads a project's board behind an open page and writes the last list;
                             the only place the reads go out side by side
     store.py                SQLite, one file per project: every read and write, and the rules
@@ -338,7 +421,7 @@ What each interface is for, and the whole of what it may ask:
 | Interface | Reaches | May ask |
 |---|---|---|
 | `Board` | One company on a project's Paperclip board, with that project's key | The labels, the agents and the projects, each by name; the tickets carrying a label; the tickets in one status (`done`); a project's open tickets; the tickets accepted since a given time (the release comment); one ticket; a ticket's comments; the board's runs, once, when a ticket has been pressed; add a comment; one update of a ticket (labels, assignee, status, with its comment); create one ticket |
-| `GitHost` | One repo, with its read-only token | How many commits one commit is ahead of another (`commits_ahead`); later, the head of `main` and the tags. Nothing that writes |
+| `GitHost` | One repo, with its read-only token | How many commits one commit is ahead of another (`commits_ahead`); whether the token reads the repo at all (`reads_repo`, used to try a new token); later, the head of `main` and the tags. Nothing that writes |
 | `AppSite` | One repo's status address per environment, with the app token | `status(app, environment)`: one GET of `dev_status_url` or `prod_status_url` |
 | `Webhook` | A project's registered harness or release address | One signed POST |
 

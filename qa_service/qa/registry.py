@@ -353,6 +353,11 @@ class Registry:
             registration = self._projects[project].registration
             return parse_secrets(_read_json(path, "secrets file"), registration, path, self._min_n).users
 
+    @property
+    def min_n(self) -> int:
+        """The weakest password hash a project's file may hold."""
+        return self._min_n
+
     def lock(self, project: str) -> "threading.RLock":
         """The one lock of a project's files: a change reads, decides and writes while holding it."""
         return self._locks[project]
