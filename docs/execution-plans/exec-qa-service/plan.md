@@ -35,7 +35,7 @@
 | W-A1 | [What carries over from ThankMu's view, and the layout](w-a1.md) | S | 🔍 | done | w-a1/thankmu-carryover-layout | — |
 | W-A2 | [The service's frame: routing, registration, sign-in, store](w-a2.md) | M | ⚠️ | done | w-a2/service-frame | W-A1 |
 | W-B1 | [The view, read-only](w-b1.md) | M | — | done | w-b1/view-read-only | W-A2 |
-| W-B2 | [Notes and the presses](w-b2.md) | L | ⚠️ | pending | — | W-B1 |
+| W-B2 | [Notes and the presses](w-b2.md) | L | ⚠️ | in_progress | w-b2/notes-presses | W-B1 |
 | W-B3 | [Where a pressed ticket is, and three things from ThankMu's view](w-b3.md) | M | — | pending | — | W-B2 |
 | W-B4 | [What is running where: the status call, the post, the status page](w-b4.md) | M | — | done | w-b4/status | W-A2 |
 | W-B5 | [The settings page](w-b5.md) | M | ⚠️ | pending | — | W-B4 |
@@ -47,6 +47,9 @@
 | W-G1 | [A second project with no code of its own](w-g1.md) | S | — | pending | — | W-B2, W-F1 |
 
 ## Notes
+
+### W-B2 — 2026-12-03
+Claimed by Orchestrator.
 
 ### W-B4 — 2026-12-03
 Claimed by Orchestrator. Reviewer: ship-with-concerns, one fix cycle (accepted rows were trusted without a check; one app's raised ask dropped every app's status), main merged in after W-C1. Concerns carried to W-B2:
