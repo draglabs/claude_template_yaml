@@ -1,5 +1,7 @@
 import unittest
 
+import helpers  # noqa: F401  (puts the service on the path)
+
 from qa import pressed
 from qa.store import PressRow
 from qa.waiting import Snapshot, Ticket
