@@ -182,19 +182,32 @@ def tickets_from(rows: Sequence[Mapping[str, Any]], comments: Mapping[str, Answe
     return found, unreadable
 
 
-def oldest_framework_commit(agents: Sequence[Any]) -> str:
-    """The framework commit on the board's agents; the oldest when they differ, by the time each was
-    stamped (`metadata.stamped_at`). An agent with no stamp counts as the oldest. "" when none has one."""
+# Agents whose stamps are this close are one sync: a sync stamps every agent of the package together, a few seconds apart.
+SYNC_WINDOW_S = 60
+
+
+def framework_of(agents: Sequence[Any]) -> Tuple[str, Tuple[str, ...]]:
+    """(the board's framework commit, the agents not in the last sync).
+
+    The commit is that of the agents stamped last (`metadata.stamped_at`); agents stamped within SYNC_WINDOW_S of the
+    latest stamp are the sync. An agent with an earlier stamp, or with a commit and no stamp while another is stamped,
+    was not in it: it is named and not counted. An agent with no framework commit is the project's own and is ignored.
+    Within the sync the commit is the one of the agent stamped last, by name among equals. ("", ()) when none has one."""
     carrying = []
     for agent in agents:
         meta = agent.get("metadata") if isinstance(agent, Mapping) else None
         commit = _text(meta.get("framework_commit")) if isinstance(meta, Mapping) else ""
         if commit:
-            stamped = parse_time(meta.get("stamped_at"))
-            carrying.append((stamped is not None, stamped or 0.0, commit))
+            carrying.append((parse_time(meta.get("stamped_at")), _text(agent.get("name")) or "an agent without a name", commit))
     if not carrying:
-        return ""
-    return min(carrying)[2]
+        return "", ()
+    stamps = [stamp for stamp, _, _ in carrying if stamp is not None]
+    latest = max(stamps) if stamps else None
+    counted, late = [], []
+    for stamp, name, commit in carrying:
+        in_sync = latest is None or (stamp is not None and latest - stamp < SYNC_WINDOW_S)
+        (counted if in_sync else late).append((stamp or 0.0, name, commit))
+    return max(counted)[2], tuple(sorted(name for _, name, _ in late))
 
 
 @dataclass(frozen=True)
@@ -223,6 +236,7 @@ class Snapshot:
     planning: Tuple[Any, ...] = ()            # the planning tickets (planning.PlanningTicket)
     planning_project_id: str = ""             # the id of the board project named in the registration; "" while not known
     planning_problem: str = ""                # why the planning tickets could not be shown
+    framework_late: Tuple[str, ...] = ()      # agents with a framework commit that were not in the board's last sync
 
     def to_json(self) -> str:
         data = asdict(self)
@@ -235,6 +249,7 @@ class Snapshot:
         data = json.loads(text)
         from .planning import PlanningTicket     # planning reads this module, so it is not imported at the top
         data["tickets"] = tuple(Ticket.from_dict(one) for one in data["tickets"])
+        data["framework_late"] = tuple(data.get("framework_late") or ())
         data["planning"] = tuple(PlanningTicket.from_dict(one) for one in data.get("planning") or ())
         return cls(**data)
 

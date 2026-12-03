@@ -124,9 +124,10 @@ def read_board(board: Board, company: str, prefix: str, previous: Optional[Snaps
                             if projects_answer is None or projects_answer.ok else
                             "The board's projects could not be read, so the planning tickets cannot be shown: %s" % projects_answer.problem)
     tickets, unreadable = waiting.tickets_from(qa_rows, comments, names, prefix)
+    commit, late = waiting.framework_of(agents.value) if agents.ok else ("", ())
     return Answer(value=Snapshot(
         labels=labels, projects=names, tickets=tuple(tickets), unreadable=unreadable,
-        framework_commit=waiting.oldest_framework_commit(agents.value) if agents.ok else "",
+        framework_commit=commit, framework_late=late,
         framework_problem="" if agents.ok else agents.problem, labels_at=labels_at,
         lead_asked_at=kept.lead_asked_at if kept else 0.0, agents=agent_ids,
         planning=tuple(planning.tickets_from(final, planning_comments, agent_ids.get(planning.STRATEGIST, ""))),

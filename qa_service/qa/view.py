@@ -36,19 +36,23 @@ def flag_age(days: int) -> str:
     return "added %d day%s ago" % (days, "" if days == 1 else "s")
 
 
-def framework_words(board_commit: str, board_problem: str, service_commit: Optional[str]) -> str:
+def framework_words(board_commit: str, board_problem: str, service_commit: Optional[str], late: Sequence[str] = ()) -> str:
     """The footer's sentence about the board's framework commit; "" when there is nothing to say.
-    It is information and refuses nothing."""
+    Agents that were not in the board's last sync are named and not counted. It is information and refuses nothing."""
     if board_problem:
         return "The board's framework commit could not be read: %s" % board_problem
     if not board_commit:
         return ""        # agents that are not framework-managed carry none; that is not a fault
     if service_commit is None:
-        return "The board's framework commit is %s." % board_commit[:SHORT]
-    if board_commit == service_commit:
-        return ""
-    return ("The board's framework commit is %s and this view's is %s: the board's agents may be behind this view."
-            % (board_commit[:SHORT], service_commit[:SHORT]))
+        words = "The board's framework commit is %s." % board_commit[:SHORT]
+    elif board_commit == service_commit:
+        words = ""
+    else:
+        words = ("The board's framework commit is %s and this view's is %s: the board's agents may be behind this view."
+                 % (board_commit[:SHORT], service_commit[:SHORT]))
+    if late:
+        words = (words + " " if words else "") + "Not in the last sync, and not counted: %s." % ", ".join(late)
+    return words
 
 
 def not_current_words(app: str, environment: str, seen: statuses.Seen) -> str:
@@ -194,7 +198,8 @@ def build(registration: "Registration", kept: Optional["KeptList"], rows: Mappin
     planning = _planning(registration, snapshot, sections, now)
     footer = ""
     if waiting["state"] == "list":
-        footer = framework_words(snapshot.framework_commit, snapshot.framework_problem, framework_commit)
+        footer = framework_words(snapshot.framework_commit, snapshot.framework_problem, framework_commit,
+                                 snapshot.framework_late)
     apps = [_app(repo.name, statuses.for_repo(repo, DEV, rows), today) for repo in registration.repos]
     return {"apps": apps, "waiting": waiting, "footer": footer, "planning": planning, "top": sections[TOP_KEY],
             "site_url": registration.dev_origins[0] if registration.dev_origins else "",
