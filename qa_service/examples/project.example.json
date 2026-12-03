@@ -1,0 +1,29 @@
+{
+  "project": "example",
+  "qa_host": "qa.example.test",
+  "release_host": "release.example.test",
+  "dev_origins": ["https://dev.example.test"],
+  "board": {
+    "base_url": "https://board.example.test",
+    "company": "REPLACE-WITH-THE-COMPANY-ID",
+    "ticket_prefix": "EXA",
+    "planning_project": "Planning"
+  },
+  "git_api_url": "https://git.example.test/api/v4",
+  "repos": [
+    {
+      "name": "website",
+      "git_project": "example-group/website",
+      "board_project": "Website",
+      "dev_status_url": "https://dev.example.test/qa/status",
+      "prod_status_url": "https://www.example.test/qa/status"
+    }
+  ],
+  "pressers": ["REPLACE-WITH-A-USERNAME"],
+  "releases": [],
+  "harness_webhook": "https://ci.example.test/hooks/qa-harness",
+  "links": [
+    {"label": "Test harness", "url": "https://dev.example.test/harness"}
+  ],
+  "look": {}
+}
