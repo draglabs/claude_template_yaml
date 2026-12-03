@@ -463,6 +463,11 @@ class Store:
         with closing(self._connect()) as conn:
             conn.execute("update drafts set claim = '', held = 1 where claim = ?", (token,))
 
+    def delete_all_drafts_of(self, username: str) -> int:
+        """Every draft of a user who was removed: unsent, held, and any a request was sending."""
+        with closing(self._connect()) as conn:
+            return conn.execute("delete from drafts where username = ?", (username,)).rowcount
+
     def discard_held(self, username: str, ticket: str, round_: str) -> int:
         with closing(self._connect()) as conn:
             return conn.execute("delete from drafts where username = ? and ticket = ? and round = ? and held = 1 and claim = ''",
