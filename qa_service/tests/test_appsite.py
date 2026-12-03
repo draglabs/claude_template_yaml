@@ -112,7 +112,7 @@ class HttpAppSiteTest(unittest.TestCase):
     def setUp(self):
         self.transport = FakeTransport()
         self.clock = helpers.Clock()
-        self.site = HttpAppSite(REPOS, TOKEN, self.transport, Deadline(10, self.clock), 5)
+        self.site = HttpAppSite(REPOS, TOKEN, self.transport, Deadline(10, self.clock), 5, [TOKEN])
         self.transport.replies[REPOS[0].dev_status_url] = Reply(200, json.dumps(dev()))
         self.transport.replies[REPOS[0].prod_status_url] = Reply(200, json.dumps(live()))
         self.transport.replies[REPOS[1].dev_status_url] = Reply(200, json.dumps(dev(app="api")))

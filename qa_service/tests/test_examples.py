@@ -124,8 +124,28 @@ class DockerfileTest(unittest.TestCase):
         self.assertEqual(sorted(copies), sorted(["COPY requirements.txt ./", "COPY qa/ ./qa/",
                                                   "COPY bin/qa-service bin/qa-healthcheck ./bin/"]))
         ignored = read(".dockerignore")
-        for name in ("tests/", "examples/", "README.md"):
+        for name in ("tests/", "examples/", "README.md", "qa/fakes/"):
             self.assertIn(name, ignored)
+
+    def test_nothing_the_image_runs_imports_the_fakes(self):
+        """`qa/fakes/` is test support and is left out of the image: no module of the service, no script, imports it."""
+        import ast
+        sources = []
+        for folder, _, files in os.walk(os.path.join(HERE, "qa")):
+            if os.path.relpath(folder, HERE).startswith(os.path.join("qa", "fakes")):
+                continue
+            sources += [os.path.join(folder, name) for name in files if name.endswith(".py")]
+        sources += [os.path.join(HERE, "bin", name) for name in os.listdir(os.path.join(HERE, "bin"))]
+        self.assertGreater(len(sources), 40)
+        for path in sources:
+            with open(path, encoding="utf-8") as handle:
+                tree = ast.parse(handle.read())
+            for node in ast.walk(tree):
+                names = [node.module or ""] if isinstance(node, ast.ImportFrom) else [a.name for a in node.names] if isinstance(node, ast.Import) else []
+                for name in names:
+                    self.assertNotIn("fakes", name.split("."), "%s imports %s" % (path, name))
+                if isinstance(node, ast.ImportFrom):
+                    self.assertFalse(any(a.name == "fakes" for a in node.names), path)
 
     def test_installs_exactly_the_pinned_requirements(self):
         installs = [line for line in self.lines if "pip install" in line]
