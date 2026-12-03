@@ -11,6 +11,7 @@ import hmac
 import os
 import re
 import secrets
+from typing import Optional
 from dataclasses import dataclass
 from typing import NamedTuple, Optional, Tuple
 
@@ -20,12 +21,17 @@ LOCK_SECONDS = 15 * 60
 # Failures older than the lock window are forgotten, so a typo a month never adds up to a lock.
 FAILURE_WINDOW_SECONDS = LOCK_SECONDS
 # The specification fixes no session lifetime. A working day for a signed-in session;
-# the page that holds a sign-in form's token lasts a short while.
+# the sign-in form's token lasts a short while.
 SESSION_SECONDS = 12 * 60 * 60
-ANONYMOUS_SESSION_SECONDS = 30 * 60
+SIGNIN_FORM_SECONDS = 30 * 60
 
-# scrypt: 2**14 * 8 * 1 uses 16 MiB and about 50 ms per try, the usual interactive setting.
-SCRYPT_N, SCRYPT_R, SCRYPT_P = 2 ** 14, 8, 1
+# scrypt as the OWASP guidance gives it: n=2**17, r=8, p=1 (128 MiB a try). The parameters are
+# stored with each hash, so raising these later does not break an existing hash.
+SCRYPT_N, SCRYPT_R, SCRYPT_P = 2 ** 17, 8, 1
+# The weakest cost a stored hash may have. Below it the service does not start, so a hand-written
+# cheap hash cannot be planted. The ceilings keep a corrupt file from asking for gigabytes.
+MIN_SCRYPT_N = 2 ** 14
+MAX_SCRYPT_N, MAX_SCRYPT_R, MAX_SCRYPT_P = 2 ** 20, 32, 16
 SALT_BYTES = 16
 MIN_PASSWORD_LENGTH = 12
 
@@ -66,8 +72,11 @@ def hash_password(password: str, salt: bytes, n: int = SCRYPT_N, r: int = SCRYPT
     return "scrypt$%d$%d$%d$%s$%s" % (n, r, p, b64(salt), b64(digest))
 
 
-def parse_hash(stored: str) -> Hash:
-    """Reads a stored hash; raises ValueError without quoting it (it is a secret)."""
+def parse_hash(stored: str, min_n: int = 2) -> Hash:
+    """Reads a stored hash; raises ValueError without quoting it (it is a secret).
+
+    `from None` everywhere: a chained error would print the original message, which can hold a piece of the hash.
+    """
     parts = stored.split("$") if isinstance(stored, str) else []
     if len(parts) != 6 or parts[0] != "scrypt":
         raise ValueError("not a scrypt hash")
@@ -75,9 +84,13 @@ def parse_hash(stored: str) -> Hash:
         n, r, p = int(parts[1]), int(parts[2]), int(parts[3])
         salt, digest = base64.b64decode(parts[4], validate=True), base64.b64decode(parts[5], validate=True)
     except (ValueError, binascii.Error):
-        raise ValueError("not a scrypt hash")
+        raise ValueError("not a scrypt hash") from None
     if n < 2 or n & (n - 1) or r < 1 or p < 1 or not salt or not digest:
         raise ValueError("not a scrypt hash")
+    if n > MAX_SCRYPT_N or r > MAX_SCRYPT_R or p > MAX_SCRYPT_P:
+        raise ValueError("scrypt cost above the maximum")
+    if n < min_n:
+        raise ValueError("scrypt cost below the minimum")
     return Hash(n, r, p, salt, digest)
 
 
@@ -87,15 +100,40 @@ def verify_password(stored: str, password: str) -> bool:
     return hmac.compare_digest(candidate, parsed.digest)
 
 
-_dummy: Optional[str] = None
+def verify_nothing(password: str, like: Optional[str] = None) -> None:
+    """Spends the time a real check spends, so an unknown username answers no faster than a known one.
+    `like` is a stored hash whose cost to match; without one, the default cost."""
+    n, r, p = SCRYPT_N, SCRYPT_R, SCRYPT_P
+    if like is not None:
+        parsed = parse_hash(like)
+        n, r, p = parsed.n, parsed.r, parsed.p
+    _scrypt(password, b"\0" * SALT_BYTES, n, r, p)
 
 
-def verify_nothing(password: str) -> None:
-    """Spends the time a real check spends, so an unknown username answers no faster than a known one."""
-    global _dummy
-    if _dummy is None:
-        _dummy = hash_password("no such user", b"\0" * SALT_BYTES)
-    verify_password(_dummy, password)
+def fingerprint(stored: str) -> str:
+    """Names the password a session was issued under without keeping the hash on the session."""
+    return hashlib.sha256(stored.encode("utf-8")).hexdigest()[:32]
+
+
+def _form_mac(key: bytes, host: str, expires: int, nonce: str) -> str:
+    return hmac.new(key, ("signin|%s|%d|%s" % (host, expires, nonce)).encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def issue_form_token(key: bytes, host: str, now: float, nonce: str) -> Tuple[str, str]:
+    """(cookie value, form token) for a sign-in form. Nothing is stored: the token is a MAC of the cookie."""
+    expires = int(now) + SIGNIN_FORM_SECONDS
+    return "%d.%s" % (expires, nonce), _form_mac(key, host, expires, nonce)
+
+
+def form_token_for(key: bytes, host: str, cookie: Optional[str], now: float) -> Optional[str]:
+    """The token a sign-in form must carry, for this cookie; None when there is no good cookie."""
+    expires_text, sep, nonce = (cookie or "").partition(".")
+    if not sep or not nonce or not expires_text.isascii() or not expires_text.isdigit():
+        return None
+    expires = int(expires_text)
+    if now >= expires or expires - now > SIGNIN_FORM_SECONDS:
+        return None
+    return _form_mac(key, host, expires, nonce)
 
 
 def normalise_username(raw: str) -> Optional[str]:

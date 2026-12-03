@@ -19,6 +19,8 @@ from .store import Store
 
 _NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")
 _HOST = re.compile(r"[a-z0-9]([a-z0-9.-]*[a-z0-9])?")
+# An origin as it goes into a Content-Security-Policy header: nothing in it may change the policy.
+_ORIGIN = re.compile(r"https://[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]{1,5})?")
 
 REGISTRATION_REQUIRED = ("project", "qa_host", "release_host", "dev_origins", "board", "repos", "pressers", "releases")
 REGISTRATION_OPTIONAL = ("harness_webhook", "look")
@@ -33,7 +35,7 @@ def normalise_host(raw: Optional[str]) -> Optional[str]:
         return None
     host = raw.strip().lower()
     name, sep, port = host.rpartition(":")
-    if sep and port.isdigit():
+    if sep and port.isascii() and port.isdigit():
         host = name
     host = host.rstrip(".")
     return host if _HOST.fullmatch(host) else None
@@ -96,9 +98,10 @@ def _read_json(path: str, what: str) -> Mapping[str, Any]:
         with open(path, encoding="utf-8") as handle:
             data = json.load(handle)
     except OSError as exc:
-        raise ConfigError("cannot read %s %s: %s" % (what, path, exc.strerror))
+        raise ConfigError("cannot read %s %s: %s" % (what, path, exc.strerror)) from None
     except ValueError:
-        raise ConfigError("%s %s is not valid JSON" % (what, path))  # no quote: it may hold secrets
+        # No quote, and `from None`: the original error is dropped so it cannot reach a log.
+        raise ConfigError("%s %s is not valid JSON" % (what, path)) from None
     if not isinstance(data, dict):
         raise ConfigError("%s %s must hold a JSON object" % (what, path))
     return data
@@ -123,6 +126,14 @@ def _string_list(value: Any, where: str) -> List[str]:
     if not isinstance(value, list):
         raise ConfigError("%s must be a list" % where)
     return [_string(item, "%s entry" % where) for item in value]
+
+
+def _origins(value: Any, where: str) -> List[str]:
+    origins = _string_list(value, where)
+    for origin in origins:
+        if not _ORIGIN.fullmatch(origin, re.ASCII) if False else not (origin.isascii() and _ORIGIN.fullmatch(origin)):
+            raise ConfigError("%s entries must look like https://host or https://host:port, got %r" % (where, origin))
+    return origins
 
 
 def _host(value: Any, where: str) -> str:
@@ -162,7 +173,7 @@ def parse_registration(data: Mapping[str, Any], name: str, where: str) -> Regist
         raise ConfigError("%s: qa_host and release_host must differ" % where)
     return Registration(
         project=name, qa_host=qa_host, release_host=release_host,
-        dev_origins=_string_list(data["dev_origins"], where + " dev_origins"),
+        dev_origins=_origins(data["dev_origins"], where + " dev_origins"),
         board=Board(**{key: _string(board[key], "%s board %s" % (where, key)) for key in BOARD_KEYS}),
         repos=parsed_repos, pressers=_string_list(data["pressers"], where + " pressers"),
         releases=list(data["releases"]),
@@ -177,7 +188,7 @@ def _string_map(value: Any, where: str) -> Dict[str, str]:
     return {_string(k, where + " key"): _string(v, "%s %s" % (where, k)) for k, v in value.items()}
 
 
-def parse_secrets(data: Mapping[str, Any], registration: Registration, where: str) -> Secrets:
+def parse_secrets(data: Mapping[str, Any], registration: Registration, where: str, min_n: int) -> Secrets:
     _check_keys(data, SECRETS_KEYS, (), where)
     repo_tokens = _string_map(data["repo_tokens"], where + " repo_tokens")
     if set(repo_tokens) != {repo.name for repo in registration.repos}:
@@ -187,9 +198,10 @@ def parse_secrets(data: Mapping[str, Any], registration: Registration, where: st
         if signin.normalise_username(username) != username:
             raise ConfigError("%s: user %r is not a lower-case username" % (where, username))
         try:
-            signin.parse_hash(stored)
-        except ValueError:
-            raise ConfigError("%s: the password hash of user %r is not a scrypt hash" % (where, username))
+            signin.parse_hash(stored, min_n)
+        except ValueError as exc:
+            # Say which user and what kind of fault; never the hash, and `from None` so nothing chains.
+            raise ConfigError("%s: the password hash of user %r is refused: %s" % (where, username, exc)) from None
     return Secrets(
         board_key=_string(data["board_key"], where + " board_key"), repo_tokens=repo_tokens,
         app_token=_string(data["app_token"], where + " app_token"),
@@ -212,9 +224,10 @@ def check_private(path: str, what: str, directory: bool) -> None:
 
 
 class Registry:
-    def __init__(self, projects: Dict[str, Project], secrets_dir: str):
+    def __init__(self, projects: Dict[str, Project], secrets_dir: str, min_n: int):
         self._projects = projects
         self._secrets_dir = secrets_dir
+        self._min_n = min_n
         self._by_host: Dict[str, Project] = {}
         for project in projects.values():
             for host in (project.registration.qa_host, project.registration.release_host):
@@ -224,7 +237,8 @@ class Registry:
                 self._by_host[host] = project
 
     @classmethod
-    def load(cls, projects_dir: str, secrets_dir: str, data_dir: str) -> "Registry":
+    def load(cls, projects_dir: str, secrets_dir: str, data_dir: str,
+             min_n: int = signin.MIN_SCRYPT_N) -> "Registry":
         check_private(secrets_dir, "secrets directory", True)
         check_private(data_dir, "data directory", True)
         try:
@@ -239,9 +253,9 @@ class Registry:
             registration = parse_registration(_read_json(path, "registration"), name, path)
             secrets_path = os.path.join(secrets_dir, name + ".json")
             check_private(secrets_path, "secrets file", False)
-            secrets = parse_secrets(_read_json(secrets_path, "secrets file"), registration, secrets_path)
+            secrets = parse_secrets(_read_json(secrets_path, "secrets file"), registration, secrets_path, min_n)
             projects[name] = Project(registration, secrets, Store(os.path.join(data_dir, name + ".sqlite3")))
-        return cls(projects, secrets_dir)
+        return cls(projects, secrets_dir, min_n)
 
     def names(self) -> List[str]:
         return list(self._projects)
@@ -254,13 +268,21 @@ class Registry:
         """The project's users, read from its secrets file each time, so a change by the
         user command applies without a restart."""
         path = os.path.join(self._secrets_dir, project + ".json")
+        check_private(self._secrets_dir, "secrets directory", True)
         check_private(path, "secrets file", False)
         registration = self._projects[project].registration
-        return parse_secrets(_read_json(path, "secrets file"), registration, path).users
+        return parse_secrets(_read_json(path, "secrets file"), registration, path, self._min_n).users
 
 
-def write_user(settings_projects_dir: str, secrets_dir: str, project: str, username: str, stored_hash: str) -> None:
-    """Adds or changes one user in a project's secrets file. The file is replaced whole, still private."""
+def write_user(settings_projects_dir: str, secrets_dir: str, project: str, username: str, stored_hash: str,
+               min_n: int = signin.MIN_SCRYPT_N) -> None:
+    """Adds or changes one user in a project's secrets file. The file is replaced whole, still private.
+
+    Two runs at once can lose one of the two changes; run it one at a time. A user taken out of the file
+    by hand is gone at the next request, and so are that user's sessions.
+    """
+    if not _NAME.fullmatch(project):          # before any path is built from it
+        raise ConfigError("%r is not a project name: use lower-case letters, digits and -" % project)
     reg_path = os.path.join(settings_projects_dir, project + ".json")
     if not os.path.exists(reg_path):
         raise ConfigError("%s is not a registered project: no %s" % (project, reg_path))
@@ -269,10 +291,13 @@ def write_user(settings_projects_dir: str, secrets_dir: str, project: str, usern
     path = os.path.join(secrets_dir, project + ".json")
     check_private(path, "secrets file", False)
     data = dict(_read_json(path, "secrets file"))
-    parse_secrets(data, registration, path)          # refuse to rewrite a file that is already wrong
+    parse_secrets(data, registration, path, min_n)          # refuse to rewrite a file that is already wrong
     data["users"] = dict(data["users"], **{username: stored_hash})
     temp = path + ".new"
-    fd = os.open(temp, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    try:
+        fd = os.open(temp, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    except FileExistsError:
+        raise ConfigError("%s is left from an earlier run; check that no other run is going, then remove it" % temp) from None
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             json.dump(data, handle, indent=2)

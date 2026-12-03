@@ -1,15 +1,18 @@
 """The request and the response the handlers work with. Plain values; no framework."""
 from __future__ import annotations
 
+import hmac
 import json
 from http.cookies import SimpleCookie
 from typing import Dict, List, Optional, Tuple
 from urllib.parse import parse_qs, urlsplit
 
+from . import signin
 from .registry import Project, Registry
 from .store import Session
 
 SESSION_COOKIE = "__Host-qa_session"   # the prefix makes a browser keep it Secure, Path=/ and host-only
+SIGNIN_FORM_COOKIE = "__Host-qa_signin"   # holds the nonce of a sign-in form; nothing is stored for it
 MAX_BODY_BYTES = 64 * 1024
 
 STATUS = {200: "OK", 303: "See Other", 403: "Forbidden", 404: "Not Found", 405: "Method Not Allowed",
@@ -38,26 +41,36 @@ class Response:
     def redirect(cls, location: str) -> "Response":
         return cls(303, b"", [("Location", location)])
 
-    def set_session_cookie(self, token: str, max_age: int) -> None:
+    def set_cookie(self, name: str, value: str, max_age: int) -> None:
         self.headers.append(("Set-Cookie", "%s=%s; Path=/; Max-Age=%d; Secure; HttpOnly; SameSite=Lax"
-                             % (SESSION_COOKIE, token, max_age)))
+                             % (name, value, max_age)))
+
+    def set_session_cookie(self, token: str, max_age: int) -> None:
+        self.set_cookie(SESSION_COOKIE, token, max_age)
+
+    def clear_cookie(self, name: str) -> None:
+        self.set_cookie(name, "", 0)
 
     def clear_session_cookie(self) -> None:
-        self.set_session_cookie("", 0)
+        self.clear_cookie(SESSION_COOKIE)
 
 
 class Request:
-    def __init__(self, environ: dict, registry: Registry, project: Project, host: str, now: float):
+    def __init__(self, environ: dict, registry: Registry, project: Project, host: str, now: float,
+                 signing_key: bytes):
         self.environ = environ
         self.registry = registry
         self.project = project
-        self.host = host                      # as sent, lower-cased; the session is kept for it
+        self.host = host                      # the normalised name: lower case, no port, no trailing dot
         self.now = now
+        self.signing_key = signing_key
         self.method = environ.get("REQUEST_METHOD", "GET").upper()
         self.path = environ.get("PATH_INFO", "")
         self._form: Optional[Dict[str, str]] = None
         self._session: Optional[Session] = None
         self._session_loaded = False
+        self._user: Optional[str] = None
+        self._user_loaded = False
 
     @property
     def store(self):
@@ -87,7 +100,17 @@ class Request:
 
     @property
     def user(self) -> Optional[str]:
-        return self.session.username if self.session else None
+        """The signed-in user: the session's user, if the project still has that user and the
+        session was issued under the password the user has now. Else None."""
+        if not self._user_loaded:
+            self._user_loaded = True
+            session = self.session
+            if session:
+                stored = self.registry.users(self.project.registration.project).get(session.username)
+                if stored is not None and hmac.compare_digest(signin.fingerprint(stored).encode(),
+                                                              session.fingerprint.encode()):
+                    self._user = session.username
+        return self._user
 
     @property
     def form(self) -> Dict[str, str]:
@@ -105,13 +128,16 @@ class Request:
         return self._form
 
     def same_origin(self) -> bool:
-        """A form post must come from this very host over https: its Origin, else its Referer."""
-        expected = "https://" + self.host
+        """A form post must come from this very host over https: its Origin, else its Referer.
+        A browser leaves the port out for 443, so the name without a port is right; the Host header's
+        own port, if it sent one, is right too."""
+        raw = self.environ.get("HTTP_HOST", "").strip().lower()
+        expected = {"https://" + self.host, "https://" + raw}
         origin = self.environ.get("HTTP_ORIGIN")
         if origin is not None:
-            return origin.strip().lower() == expected
+            return origin.strip().lower() in expected
         referer = self.environ.get("HTTP_REFERER")
         if referer:
             parts = urlsplit(referer)
-            return "%s://%s" % (parts.scheme, parts.netloc.lower()) == expected
+            return "%s://%s" % (parts.scheme, parts.netloc.lower()) in expected
         return False

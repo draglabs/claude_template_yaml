@@ -47,7 +47,8 @@ def _serve(app, host: str, port: int) -> None:
 
 
 def main(argv: Sequence[str], env: Mapping[str, str], stdin: TextIO, stdout: TextIO, stderr: TextIO,
-         serve_fn: Callable = _serve, clock: Optional[Callable[[], float]] = None) -> int:
+         serve_fn: Callable = _serve, clock: Optional[Callable[[], float]] = None,
+         min_n: int = signin.MIN_SCRYPT_N) -> int:
     try:
         try:
             args = _parser().parse_args(list(argv))
@@ -58,7 +59,7 @@ def main(argv: Sequence[str], env: Mapping[str, str], stdin: TextIO, stdout: Tex
             import time
             from .wsgi import App
             logging.basicConfig(level=logging.INFO, stream=stderr, format="%(asctime)s %(name)s %(message)s")
-            registry = Registry.load(settings.projects_dir, settings.secrets_dir, settings.data_dir)
+            registry = Registry.load(settings.projects_dir, settings.secrets_dir, settings.data_dir, min_n=min_n)
             serve_fn(App(registry, clock or time.time), settings.listen_host, settings.listen_port)
             return 0
         username = signin.normalise_username(args.username)
@@ -68,7 +69,7 @@ def main(argv: Sequence[str], env: Mapping[str, str], stdin: TextIO, stdout: Tex
         if len(password) < signin.MIN_PASSWORD_LENGTH:
             raise ConfigError("the password must be at least %d characters" % signin.MIN_PASSWORD_LENGTH)
         write_user(settings.projects_dir, settings.secrets_dir, args.project, username,
-                   signin.hash_password(password, signin.new_salt()))
+                   signin.hash_password(password, signin.new_salt()), min_n=min_n)
         stdout.write("Set the password of %s on %s.\n" % (username, args.project))
         return 0
     except ConfigError as exc:

@@ -70,9 +70,9 @@ class FormTokenTest(unittest.TestCase):
     def test_a_token_is_good_for_its_host_and_cookie_until_it_expires(self):
         cookie, token = signin.issue_form_token(self.key, "qa.a.test", 1000.0, "nonce1")
         self.assertEqual(signin.form_token_for(self.key, "qa.a.test", cookie, 1000.0 + 60), token)
-        self.assertIsNone(signin.form_token_for(self.key, "qa.b.test", cookie, 1000.0 + 60))
+        self.assertNotEqual(signin.form_token_for(self.key, "qa.b.test", cookie, 1000.0 + 60), token)
         self.assertIsNone(signin.form_token_for(self.key, "qa.a.test", cookie, 1000.0 + signin.SIGNIN_FORM_SECONDS))
-        self.assertIsNone(signin.form_token_for(b"j" * 32, "qa.a.test", cookie, 1000.0 + 60))
+        self.assertNotEqual(signin.form_token_for(b"j" * 32, "qa.a.test", cookie, 1000.0 + 60), token)
 
     def test_a_missing_or_mangled_cookie_has_no_token(self):
         for bad in (None, "", "x", "abc.def", "1.", ".x", "99999999999.n"):

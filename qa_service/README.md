@@ -24,7 +24,9 @@ qa-service user <project> <username>  # add a user or change a password
 
 `user` reads the password from standard input (one line, at least 12 characters;
 at a terminal it asks twice without echo) and never from an argument, and never
-prints it. It rewrites `<QA_SECRETS_DIR>/<project>.json` whole and keeps it mode
+prints it. A stale `<project>.json.new` left by a killed run is named in an
+error and has to be removed by hand; two runs at once can lose one of the two
+changes, so run it one at a time. It rewrites `<QA_SECRETS_DIR>/<project>.json` whole and keeps it mode
 600. The running service reads a project's users from that file at each sign-in,
 so a change needs no restart. Settings are the `QA_*` variables of
 [`docs/dev_framework/qa-service.md`](../docs/dev_framework/qa-service.md) §"Settings".
@@ -44,12 +46,41 @@ them, and does not list a secrets file's keys. They are:
 - A secrets file has exactly `board_key`, `repo_tokens` (a token for each repo's
   `name`, no more), `app_token`, `harness_token`, `webhook_secrets` (name to
   secret) and `users` (username to hash). The hash reads
-  `scrypt$n$r$p$<salt>$<digest>`, both base64.
-- Sessions last 12 hours; the page that holds a sign-in form's token, 30 minutes.
-  A failure is forgotten after 15 minutes without another.
+  `scrypt$n$r$p$<salt>$<digest>`, both base64. New hashes use n=2^17, r=8, p=1
+  (128 MiB and a fraction of a second a try; four sign-ins at once need about
+  half a gigabyte). The service refuses to start, and the user command refuses to
+  write, when any stored hash has n below 2^14, and refuses any above the ceilings
+  (n 2^20, r 32, p 16). Raising the default later needs no migration: the
+  parameters are in each hash.
+- Sessions last 12 hours. A failure is forgotten after 15 minutes without another.
+- A session ends when its user leaves the secrets file or the user's hash
+  changes: the session row holds a fingerprint of the hash it was issued under,
+  and each request compares it with the file. So removing a user, or running the
+  `user` command for them, ends their sessions at the next request. The file is
+  read on every request that needs a user, and its directory and mode are checked
+  each time, not only at start.
+- Nothing is written for a visit to the sign-in page. The form's token is a MAC
+  (keyed with a random key made at each start) of a cookie, `__Host-qa_signin`,
+  that holds an expiry and a nonce; it is good for 30 minutes and for one host. A
+  restart asks for the form again.
 - The session cookie is `__Host-qa_session`, so a browser keeps it to the host it
   came from. A session row is also kept for its host, so the cookie of `qa_host`
-  does not work on `release_host`.
+  does not work on `release_host`. A host is its name without a port, in lower
+  case: `Host: name:443` is the project `name`, and the origin check accepts
+  `https://name` and the Host header's own form.
+- `dev_origins` entries must be `https://host` or `https://host:port`; they go
+  into the `frame-ancestors` policy as written.
+- The five-tries rule charges each try before the password is checked and clears
+  it when the password is right, in one transaction, so parallel tries do not get
+  more than five. The failure table is capped at 10,000 names; a full table drops
+  the oldest names that are not locked.
+
+### What the front door must rate-limit
+
+The service bounds what a flood can write (the failure table above; the sign-in
+page writes nothing) but does not slow one down. A sign-in costs about 0.3 s and
+128 MiB of the server, whoever sends it. The front door limits requests per
+address for `POST /signin` and the sign-in page. W-E1 writes the setting.
 
 ## Dependencies
 

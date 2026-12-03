@@ -29,7 +29,7 @@ class Settings:
     def from_env(cls, env: Mapping[str, str]) -> "Settings":
         listen = _required(env, "LISTEN")
         host, sep, port = listen.rpartition(":")
-        if not sep or not host or not port.isdigit() or int(port) <= 0:
+        if not sep or not host or not (port.isascii() and port.isdigit()) or int(port) <= 0:
             raise ConfigError("%sLISTEN must look like <host>:<port>, got %r" % (PREFIX, listen))
         return cls(
             listen_host=host,

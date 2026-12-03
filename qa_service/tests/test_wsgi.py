@@ -374,6 +374,7 @@ class SecretsNeverShowTest(AppCase):
         return found
 
     def test_nothing_from_a_secrets_file_is_in_a_log_line_an_error_page_or_a_response(self):
+        needles = self.needles()    # before the test breaks the file
         stream = io.StringIO()
         handler = logging.StreamHandler(stream)
         root = logging.getLogger()
@@ -415,7 +416,7 @@ class SecretsNeverShowTest(AppCase):
             seen.append(client.get("/", ALPHA).text)
         everything = "\n".join(seen) + stream.getvalue()
         self.assertTrue(stream.getvalue())  # the access log did write something
-        for needle in self.needles() + ["SUPERSECRETPIECE"]:
+        for needle in needles + ["SUPERSECRETPIECE"]:
             self.assertNotIn(needle, everything)
 
     def test_the_access_log_has_no_query_string_and_no_cookie(self):
