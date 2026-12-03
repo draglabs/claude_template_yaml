@@ -46,9 +46,23 @@
 | W-F1 | [The Release Manager](w-f1.md) | L | ⚠️ | done | w-f1/release-manager | W-B4, W-B5 |
 | W-G1 | [A second project with no code of its own](w-g1.md) | S | — | done | w-g1/second-project | W-B2, W-F1 |
 | W-H1 | [The Release Manager at `/release` on the QA address](w-h1.md) | S | ⚠️ | done | Orchestrator (template orchestrator) | W-G1 |
-| W-H2 | [A ticket's pull requests, linked to their diffs](w-h2.md) | S | — | in_progress | Orchestrator (template orchestrator) | W-G1 |
+| W-H2 | [A ticket's pull requests, linked to their diffs](w-h2.md) | S | — | done | Orchestrator (template orchestrator) | W-G1 |
 
 ## Notes
+
+### W-H2 — 2026-12-03
+Executor: sonnet. Reviewer: `fix` (eight defects), then `ship` after one retry (1 of 2). No QA pass (size S, no marker).
+Folded in on the Template Developer's word: the note a refused post shows (403: signed out or form out of date, nothing was sent, the typed text stays), the gate's log line naming the reason, the test of the view's Release link, the README's "Without Docker" names.
+Carried, none blocking:
+1. A post over 64 KB (413) is refused before anything is done, yet the note says it "may have gone through".
+2. The server's own 500 page says "Nothing was changed by this request", untrue of a notify that failed after the board answered; the script's note is what is shown in place.
+3. Ticket branch reads are one board call per waiting or planning ticket per ten minutes, with no cap on the count.
+4. On a first open with no list kept, the links appear two opens later.
+5. Only the newest 500 pull requests of a repo are read; an older one shows as none.
+6. One bad row from the git host fails the whole read; the only sign on the page is the list's growing age.
+7. A branch name that redaction changes never matches by equality, only by the identifier rule.
+8. A git project changed by editing the registration file by hand keeps the old list until the next good read.
+9. Not proven on a real host: the merge-request read and the board's `currentExecutionWorkspace.branchName`.
 
 ### W-H1 — 2026-12-03
 Executor: sonnet. Reviewer: `ship`, no defect, no retry (0 of 3). QA over real HTTP on localhost: no defect.
