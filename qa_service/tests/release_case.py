@@ -18,11 +18,12 @@ TAB = {"name": "App", "repo": "app", "tag_form": "v{version}", "recipe": "tag", 
 class ReleaseCase(helpers.Workspace):
     releases = [TAB]
     tokens = {"app": RELEASE_TOKEN}
+    repos = None            # a different list of repos, for a test of an app with no dev status address
 
     def setUp(self):
         super().setUp()
         self.add_project("alpha", users={"alice": helpers.hash_for(PW_ALICE), "bob": helpers.hash_for(PW_BOB)}, pressers=["alice"],
-                         releases=self.releases, secret_changes={"release_tokens": self.tokens} if self.tokens else None)
+                         releases=self.releases, **({"repos": self.repos} if self.repos else {}), secret_changes={"release_tokens": self.tokens} if self.tokens else None)
         self.clock = helpers.Clock()
         self.registry = self.load_registry()
         self.fake = FakeServices(self.clock)
