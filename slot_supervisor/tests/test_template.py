@@ -216,31 +216,32 @@ class RuleTests(TemplateCase):
 
     def test_environment_and_env_are_maps_of_string_to_string(self):
         for value in (1, 1.5, None, True, ["a"], {"a": "b"}):
-            self.refused(self.service(environment={"MODE": value}), "services.db.environment value of MODE must be a string")
-            self.refused(dict(TEMPLATE, env={"MODE": value}), "env value of MODE must be a string")
+            self.refused(self.service(environment={"MODE": value}), "services.db.environment.MODE must be a string")
+            self.refused(dict(TEMPLATE, env={"MODE": value}), "env.MODE must be a string")
         # Written the way a person writes it: YAML turns each of these into a non-string.
         for plain in ("off", "yes", "No", "1", "1.5", "null", "~", "2026-01-02", "true", "0o7"):
             text = "version: 1\nslots: 1\napp: {internal_port: 80, health_path: /}\nenv:\n  QA_VIEW: %s\n" % plain
             if plain == "0o7":
                 continue  # a string in YAML 1.1, which is what PyYAML reads
-            self.refused_text(text, 'env value of QA_VIEW must be a string', '(quote it, for example "off")')
+            self.refused_text(text, 'env.QA_VIEW must be a string', '(quote it, for example "off")')
         self.refused_text("version: 1\nslots: 1\napp: {internal_port: 80, health_path: /}\nenv:\n  QA_VIEW: \"off\"\n"
                           "services:\n  x:\n    image: x:1\n    environment:\n      A: no\n",
-                          "services.x.environment value of A must be a string")
+                          "services.x.environment.A must be a string")
         for bad in ("a", ["a"], "x", 1):
             self.refused(self.service(environment=bad), "services.db.environment must be a map of string to string")
             self.refused(dict(TEMPLATE, env=bad), "env must be a map of string to string")
-        self.refused(self.service(environment={"1X": "a"}), "services.db.environment name")
-        self.refused(self.service(environment={"A-B": "a"}), "services.db.environment name")
-        self.refused(self.service(environment={"A": "a\nB=c"}), "services.db.environment value of A")
-        self.refused(self.service(environment={"A": "x" * 5000}), "services.db.environment value of A")
+        self.refused(self.service(environment={"1X": "a"}), "services.db.environment.1X name")
+        self.refused(self.service(environment={"A-B": "a"}), "services.db.environment.A-B name")
+        self.refused(self.service(environment={"A": "a\nB=c"}), "services.db.environment.A value")
+        self.refused(self.service(environment={"A": "x" * 5000}), "services.db.environment.A value")
 
     def test_env_names(self):
         for name in ("SLOT_X", "SLOT_PORT_APP", "COMPOSE_FILE", "COMPOSE_PROJECT_NAME", "DOCKER_HOST"):
             self.refused(dict(TEMPLATE, env={name: "x"}),
-                         "env name '%s' must not begin with SLOT_, COMPOSE_ or DOCKER_" % name)
-        for name in ("lower", "A-B", "1A", "", "A" * 65, "slot_x"):
-            self.refused(dict(TEMPLATE, env={name: "x"}), "env name")
+                         "env.%s name must not begin with SLOT_, COMPOSE_ or DOCKER_" % name)
+        self.refused(dict(TEMPLATE, env={"slot_x": "x"}), "env.slot_x name")
+        for name in ("lower", "A-B", "1A", "", "A" * 65):
+            self.refused(dict(TEMPLATE, env={name: "x"}), " name must be")
         # Anything else is only a value in the slot's env file: the runtime keeps it out of commands.
         write_template(self.templates, "t", env={"PATH": "/x", "HOME": "/h", "HTTP_PROXY": "p", "LD_PRELOAD": "l",
                                                  "NODE_OPTIONS": "n", "ENV": "e"})
@@ -248,24 +249,24 @@ class RuleTests(TemplateCase):
 
     def test_env_values_are_carried_exactly_so_only_what_cannot_be_is_refused(self):
         awkward = ["a #b", "$HOME", "${{X}}", 'a"b', "a'b", "a\\b", "a`b", " a", "a ", "caf\u00e9", "\U0001F600",
-                   "it's \"quoted\" $x # y \\ `z`", "", "{{literal}}", "{slot}-{slot_host}-{slot_url}"]
+                   "it's \"quoted\" $x # y \\ `z`", "", "{{literal}}", "{slot}-{slot_host}-{slot_url}",
+                   "ends\\", "it's \"", "a\tb", "\t", "tab\t"]
         for value in awkward:
             write_template(self.templates, "t", env={"X": value}, services={"s": {"image": "x:1",
                                                                                    "environment": {"E": value}}},
                            database=GONE, seed=False)
             template = load_template(self.templates, "t")
             self.assertEqual(template.env["X"], value)
-        for value in ("a\nCOMPOSE_FILE=/x", "a\rb", "a\x00b", "a\x0bb", "a\x85b", "a\u2028b", "a\u2029b", "\x1b[0m"):
-            self.refused(dict(TEMPLATE, env={"X": value}), "env value of X must be one line")
-            self.refused(self.service(environment={"E": value}), "services.db.environment value of E must be one line")
-        for value in ("ends\\", 'it\'s "'):
-            self.refused(dict(TEMPLATE, env={"X": value}), "env file cannot carry exactly")
+        for value in ("a\nCOMPOSE_FILE=/x", "a\rb", "a\x00b", "a\x7fb", "a\x0bb", "a\x85b", "a\u2028b", "a\u2029b", "\x1b[0m"):
+            self.refused(dict(TEMPLATE, env={"X": value}), "env.X value must be one line")
+            self.refused(self.service(environment={"E": value}), "services.db.environment.E value must be one line")
 
     def test_value_placeholders_and_braces(self):
-        for value in ("{port_db}", "{unknown}", "{", "}", "a{b", "{slot", "x}", "{{x}", "{x}}", "{}", "{slot.__class__}"):
-            self.refused(dict(TEMPLATE, env={"X": value}), "env value of X has ")
-            self.refused(self.service(environment={"E": value}), "services.db.environment value of E has ")
-        self.refused(dict(TEMPLATE, env={"X": "{nope}"}), "{slot}, {slot_host} and {slot_url}")
+        for value in ("{port_db}", "{host}", "{unknown}", "{", "}", "a{b", "{slot", "x}", "{{x}", "{x}}", "{}", "{slot.__class__}"):
+            self.refused(dict(TEMPLATE, env={"X": value}), "env.X has ")
+            self.refused(self.service(environment={"E": value}), "services.db.environment.E has ")
+        self.refused(dict(TEMPLATE, env={"X": "{nope}"}),
+                     "{slot}, {slot_host} and {slot_url}; write {{ and }} for literal braces")
         from slots.templates import expand_braces
         values = {"slot": "a-1", "slot_host": "a-1.h.test", "slot_url": "https://a-1.h.test/"}
         self.assertEqual(expand_braces("{slot}|{slot_host}|{slot_url}|{{slot}}|}}{{", values),

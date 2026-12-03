@@ -3,6 +3,7 @@ import os
 import stat
 import sys
 import threading
+import unittest
 
 from helpers import GONE, TEMPLATE, SupervisorCase, write_raw, write_template
 from slots.config import Settings
@@ -170,7 +171,7 @@ class SeedCopyTests(SupervisorCase):
         self.assertIn("plain file or directory", str(caught.exception))
 
 
-class SettingsTests(SupervisorCase):
+class ConfigTests(unittest.TestCase):
     def test_deploy_user_is_validated(self):
         for bad in ("Bad User", "", "a;b", "UPPER", "x" * 40, "-x"):
             with self.assertRaises(ConfigError, msg=bad):
@@ -188,12 +189,30 @@ class SettingsTests(SupervisorCase):
         ok = Settings.from_env(dict(ENV, SLOTS_PLACEHOLDER_IMAGE="traefik/whoami:v1.10.1"))
         self.assertEqual(ok.placeholder_image, "traefik/whoami:v1.10.1")
 
-    def test_the_upstream_host_must_be_an_ip_address(self):
-        for bad in ("localhost", "upstream.test", "1.2.3", ""):
-            with self.assertRaises(ConfigError, msg=bad):
+    def test_the_upstream_host_must_be_a_specific_ipv4_address(self):
+        for bad in ("localhost", "upstream.test", "1.2.3", "::1", "fe80::1%eth0", "2001:db8::1", "0.0.0.0",
+                    "::", "01.2.3.4", "1.2.3.4:80"):
+            with self.assertRaises(ConfigError, msg=bad) as caught:
                 Settings.from_env(dict(ENV, SLOTS_UPSTREAM_HOST=bad))
-        self.assertEqual(Settings.from_env(dict(ENV, SLOTS_UPSTREAM_HOST="::1")).upstream_host, "::1")
+            self.assertIn("IPv4", str(caught.exception))
+        for good in ("127.0.0.1", "10.0.0.5", "192.168.1.20"):
+            self.assertEqual(Settings.from_env(dict(ENV, SLOTS_UPSTREAM_HOST=good)).upstream_host, good)
 
+    def test_the_placeholder_port_variable_is_a_required_environment_name(self):
+        env = dict(ENV)
+        del env["SLOTS_PLACEHOLDER_PORT_ENV"]
+        with self.assertRaises(ConfigError) as caught:
+            Settings.from_env(env)
+        self.assertIn("SLOTS_PLACEHOLDER_PORT_ENV", str(caught.exception))
+        for bad in ("", "1X", "A-B", "A B", "a=b", "X" * 200, "A\nB"):
+            with self.assertRaises(ConfigError, msg=bad):
+                Settings.from_env(dict(ENV, SLOTS_PLACEHOLDER_PORT_ENV=bad))
+        self.assertEqual(Settings.from_env(dict(ENV, SLOTS_PLACEHOLDER_PORT_ENV="WHOAMI_PORT_NUMBER"))
+                         .placeholder_port_env, "WHOAMI_PORT_NUMBER")
+
+
+
+class SettingsTests(SupervisorCase):
     def test_deploy_user_is_not_a_template_key(self):
         self.assertTrue(any("unknown key 'deploy_user'" in p for p in TemplateCase.problems(
             self, deploy_user="deploy")))
@@ -237,7 +256,7 @@ class NeedsAndNewKeysTests(TemplateCase):
         cases = {
             "services.web.needs names 'ghost', which is not a service": {"web": {"image": "x:1", "needs": ["ghost"]}},
             "services.web.needs names the service itself": {"web": {"image": "x:1", "needs": ["web"]}},
-            "names 'app', which is not a service": {"web": {"image": "x:1", "needs": ["app"]}},
+            "names 'app'; the app is written by the supervisor and cannot be needed": {"web": {"image": "x:1", "needs": ["app"]}},
             "which has no healthcheck": {"db": {"image": "p:1"}, "web": {"image": "x:1", "needs": ["db"]}},
             "which has no healthcheck (or one that is NONE)": {"db": {"image": "p:1", "healthcheck": {"test": ["NONE"]}},
                                                               "web": {"image": "x:1", "needs": ["db"]}},
@@ -317,11 +336,30 @@ class SentenceTests(TemplateCase):
         for key, value in (("interval", "61s"), ("interval", "2m"), ("timeout", "2m"), ("start_period", "301s"),
                            ("start_period", "1h"), ("interval", "1h")):
             self.refused(self.service(healthcheck={"test": ["NONE"], key: value}), "services.db.healthcheck.%s must be at most" % key)
-        self.refused(self.service(healthcheck={"test": ["CMD", "t"], "interval": "60s", "retries": 11}), "would wait 660 seconds")
-        self.refused(self.service(healthcheck={"test": ["CMD", "t"], "retries": 21}), "would wait 630 seconds")
         write_template(self.templates, "t", **self.service(healthcheck={
-            "test": ["CMD", "t"], "interval": "60s", "timeout": "60s", "start_period": "300s", "retries": 5}))
+            "test": ["CMD", "t"], "interval": "10s", "timeout": "10s", "start_period": "300s", "retries": 30}))
         load_template(self.templates, "t")
+
+    def test_a_zero_interval_or_timeout_is_refused_because_docker_reads_it_as_30_seconds(self):
+        for key in ("interval", "timeout"):
+            for zero in ("0s", "0ms", "0m", "0h"):
+                self.refused(self.service(healthcheck={"test": ["CMD", "t"], key: zero, "retries": 1000}),
+                             "services.db.healthcheck.%s must not be zero" % key)
+        write_template(self.templates, "t", **self.service(healthcheck={"test": ["CMD", "t"], "start_period": "0s"}))
+        load_template(self.templates, "t")  # a zero start_period is real: no start period
+
+    def test_the_wait_counts_the_timeout_and_the_defaults(self):
+        hc = {"test": ["CMD", "t"]}
+        self.refused(self.service(healthcheck=dict(hc, interval="1s", timeout="60s", retries=600)),
+                     "would wait up to 36600 seconds")
+        self.refused(self.service(healthcheck=dict(hc, interval="1s", retries=600)), "would wait up to 18600 seconds")
+        self.refused(self.service(healthcheck=dict(hc, interval="2s", retries=1000)), "would wait up to 32000 seconds")
+        # compose's defaults (30 s interval, 30 s timeout) are what a left-out value counts as
+        self.refused(self.service(healthcheck=dict(hc, retries=21)), "would wait up to 1260 seconds")
+        write_template(self.templates, "t", **self.service(healthcheck=dict(hc, interval="2s", timeout="3s", retries=30)))
+        load_template(self.templates, "t")
+        write_template(self.templates, "t", **self.service(healthcheck=dict(hc, retries=20)))
+        load_template(self.templates, "t")  # 20 x (30 + 30) = 1200, the bound
 
     def test_the_demo_still_loads(self):
         from test_template import DEMO
@@ -337,8 +375,8 @@ class LimitTests(TemplateCase):
         write_template(self.templates, "t", env={"K%d" % n: "x" for n in range(64)})
         load_template(self.templates, "t")
         for value in ("x" * 4097, "\u00e9" * 4097):
-            self.refused(dict(TEMPLATE, env={"X": value}), "env value of X must be one line")
-            self.refused(self.service(environment={"E": value}), "services.db.environment value of E must be one line")
+            self.refused(dict(TEMPLATE, env={"X": value}), "env.X value must be one line")
+            self.refused(self.service(environment={"E": value}), "services.db.environment.E value must be one line")
         write_template(self.templates, "t", env={"X": "x" * 4096})
         load_template(self.templates, "t")
 
@@ -346,3 +384,35 @@ class LimitTests(TemplateCase):
         self.refused(self.service(data=["/d%d" % n for n in range(17)]), "services.db.data must be a list of at most 16")
         self.refused(self.service(tmpfs=["/t%d" % n for n in range(17)]), "services.db.tmpfs must be a list of at most 16")
         self.refused(self.service(command=["x"] * 65), "services.db.command must be a list of 1 to 64")
+
+
+class ExpansionBoundTests(TemplateCase):
+    """What a template can make the supervisor write is bounded AFTER the placeholders are filled in."""
+
+    def test_a_value_is_bounded_after_expansion(self):
+        # 400 x "{slot_url}" is 4,000 characters written, up to ~105,000 once filled in.
+        self.refused(dict(TEMPLATE, env={"X": "{slot_url}" * 400}), "env.X value is up to ", "after the placeholders")
+        self.refused(self.service(environment={"E": "{slot_host}" * 100}),
+                     "services.db.environment.E value is up to ")
+        write_template(self.templates, "t", env={"X": "{slot_url}" * 15})  # 15 x 262 = 3930
+        load_template(self.templates, "t")
+
+    def test_the_whole_env_is_bounded_after_expansion(self):
+        env = {"K%d" % n: "{slot_url}" * 10 for n in range(10)}            # 10 x 2,620 > 16 KiB
+        self.refused(dict(TEMPLATE, env=env), "env is up to ", "16384")
+        write_template(self.templates, "t", env={"K%d" % n: "x" * 4000 for n in range(4)})
+        load_template(self.templates, "t")
+        self.refused(dict(TEMPLATE, env={"K%d" % n: "x" * 4000 for n in range(5)}), "env is up to ")
+
+    def test_all_environment_together_is_bounded_after_expansion(self):
+        services = {"s%d" % n: {"image": "x:1", "environment": {"E%d" % m: "{slot_url}" * 10 for m in range(5)}}
+                    for n in range(6)}                                        # 6 x 5 x 2,620 > 64 KiB
+        self.refused({"services": services, "database": GONE}, "environment of all the services is up to ", "65536")
+
+    def test_the_sixty_kilobyte_template_of_the_report_is_refused(self):
+        values = "".join("    K%d: '%s'\n" % (n, "{slot_url}" * 40) for n in range(60))
+        text = "version: 1\nslots: 1\napp: {internal_port: 80, health_path: /}\nenv:\n%s" % values
+        self.assertLess(len(text), 64 * 1024)
+        write_raw(self.templates, "t", text, seed=False)
+        with self.assertRaises(TemplateInvalid):
+            load_template(self.templates, "t")

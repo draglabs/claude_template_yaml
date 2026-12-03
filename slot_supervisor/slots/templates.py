@@ -38,6 +38,9 @@ MAX_ENVIRONMENT = 128
 MAX_VALUE = 4096
 MAX_PATH = 255
 MAX_ARGV = 64
+MAX_ENV_TOTAL = 16 * 1024    # names and values of `env` together, worst case once placeholders are filled in
+MAX_ENVIRONMENT_TOTAL = 64 * 1024   # the same, for the `environment` of all the services together
+WORST_SLOT, WORST_HOST, WORST_URL = 63, 253, 262    # longest {slot}, {slot_host}, {slot_url} (DNS limits)
 MAX_PROBLEMS = 50            # sentences kept; checking stops at the next one
 MAX_SENTENCE = 400
 MAX_SHOWN = 40               # characters of a name or a value quoted in a sentence
@@ -66,8 +69,8 @@ DURATION_RE = re.compile(r"(0|[1-9][0-9]{0,5})(ms|s|m|h)")
 DURATION_UNITS = {"ms": 0.001, "s": 1, "m": 60, "h": 3600}
 MAX_INTERVAL = 60            # seconds, for interval and timeout
 MAX_START_PERIOD = 300
-MAX_HEALTH_WAIT = 600        # start_period + retries * interval, with compose's defaults for what is left out
-DEFAULT_INTERVAL, DEFAULT_RETRIES = 30, 3
+MAX_HEALTH_WAIT = 1200       # start_period + retries * (interval + timeout), the defaults for what is left out
+DEFAULT_INTERVAL, DEFAULT_TIMEOUT, DEFAULT_RETRIES = 30, 30, 3   # what docker uses for a left-out or zero value
 SHM_RE = re.compile(r"([1-9][0-9]{0,9})([bkmg])")
 SHM_UNITS = {"b": 1, "k": 1024, "m": 1024 ** 2, "g": 1024 ** 3}
 MAX_SHM = 2 * 1024 ** 3
@@ -292,7 +295,14 @@ def _has_bad_character(value: str) -> bool:
 
 
 def _one_line(value) -> bool:
-    return _is_str(value) and len(value) <= MAX_VALUE and not _has_bad_character(value)
+    """One line of text: a tab is fine; a line break or any other control character is not."""
+    return _is_str(value) and len(value) <= MAX_VALUE and not _has_bad_character(value.replace("\t", ""))
+
+
+def worst_length(text: str) -> int:
+    """The longest `text` can be once its placeholders are filled in, for any slot and host name."""
+    widths = {"{slot}": WORST_SLOT, "{slot_host}": WORST_HOST, "{slot_url}": WORST_URL}
+    return len(BRACE_RE.sub(lambda m: "x" * widths.get(m.group(0), 1), text))
 
 
 def _text_ok(value) -> bool:
@@ -367,11 +377,6 @@ def _seconds(text: str) -> float:
     return int(number) * DURATION_UNITS[unit]
 
 
-def _carries_in_env_file(value: str) -> bool:
-    """Whether dotenv.py can write this `env` value so compose's reader returns it exactly."""
-    return not (value.endswith("\\") or ("'" in value and value.endswith('"')))
-
-
 class _Checker:
     def __init__(self, problems: List[str], seed_dir):
         self.problems = problems
@@ -395,28 +400,32 @@ class _Checker:
                 self.bad("%s is missing the key %s" % (where, key))
         return True
 
-    def string_map(self, where: str, value, name_problem, value_problem, limit: int, braces: bool) -> None:
-        """A map of string to string. `name_problem(name)` and `value_problem(value)` give a reason or None."""
+    def string_map(self, where: str, value, name_problem, value_problem, limit: int, braces: bool) -> int:
+        """A map of string to string. `name_problem(name)` and `value_problem(value)` give a reason or None.
+        Returns the most characters it can be once placeholders are filled in (names and values)."""
         if not isinstance(value, dict):
             self.bad("%s must be a map of string to string" % where)
-            return
+            return 0
         if len(value) > limit:
             self.bad("%s has more than %d entries" % (where, limit))
+        total = 0
         for name, item in value.items():
+            here = "%s.%s" % (where, _name(name))
             problem = name_problem(name)
             if problem:
-                self.bad("%s name %s %s" % (where, _show(name), problem))
+                self.bad("%s name %s" % (here, problem))
             if not _is_str(item):
-                self.bad('%s value of %s must be a string, got %s (quote it, for example "off")'
-                         % (where, _name(name), _show(item)))
+                self.bad('%s must be a string, got %s (quote it, for example "off")' % (here, _show(item)))
                 continue
+            total += len(str(name)) + (worst_length(item) if len(item) <= MAX_VALUE else len(item))
             problem = value_problem(item)
             if problem:
-                self.bad("%s value of %s %s" % (where, _name(name), problem))
+                self.bad("%s value %s" % (here, problem))
             elif braces:
                 for brace in brace_problems(item, VALUE_PLACEHOLDERS):
-                    self.bad("%s value of %s has %s; the placeholders here are {slot}, {slot_host} and {slot_url}"
-                             % (where, _name(name), brace))
+                    self.bad("%s has %s; the placeholders here are {slot}, {slot_host} and {slot_url}; "
+                             "write {{ and }} for literal braces" % (here, brace))
+        return total
 
     # -- top ---------------------------------------------------------------------
 
@@ -449,23 +458,25 @@ class _Checker:
                      "at most 200 characters, got %s" % _show(path))
 
     def env(self, env) -> None:
-        def name_problem(name):
-            return env_name_problem(name)
-
         def value_problem(value):
             if not _one_line(value):
-                return "must be one line of text with no control character, at most %d characters" % MAX_VALUE
-            if not _carries_in_env_file(value):
-                return ("must not end in a backslash, nor contain ' and end in \", which the slot's env file "
-                        "cannot carry exactly")
+                return ("must be one line of text with no control character (a tab is fine), at most %d characters"
+                        % MAX_VALUE)
+            if worst_length(value) > MAX_VALUE:
+                return ("is up to %d characters after the placeholders are filled in; at most %d"
+                        % (worst_length(value), MAX_VALUE))
             return None
-        self.string_map("env", env, name_problem, value_problem, MAX_ENV, True)
+        total = self.string_map("env", env, env_name_problem, value_problem, MAX_ENV, True)
+        if total > MAX_ENV_TOTAL:
+            self.bad("env is up to %d characters (names and values) after the placeholders are filled in; "
+                     "at most %d" % (total, MAX_ENV_TOTAL))
 
     def services(self, services: dict) -> None:
         if len(services) > MAX_SERVICES:
             self.bad("services has more than %d entries" % MAX_SERVICES)
         valid = {n for n in services if n != ROUTED_PORT and SERVICE_RE.fullmatch(n)}
         seeded = False
+        self.environment_total = 0
         for name, service in services.items():
             if name == ROUTED_PORT:
                 self.bad("a service named %s is refused: the supervisor writes the app service itself" % ROUTED_PORT)
@@ -475,6 +486,9 @@ class _Checker:
                          "at most 32 characters" % _show(name))
             self.service(name, service, services, valid)
             seeded = seeded or (isinstance(service, dict) and "seed" in service)
+        if self.environment_total > MAX_ENVIRONMENT_TOTAL:
+            self.bad("the environment of all the services is up to %d characters after the placeholders are "
+                     "filled in; at most %d" % (self.environment_total, MAX_ENVIRONMENT_TOTAL))
         self.cycles(services, valid)
         if seeded:
             problem = ("the template has no seed/ directory" if not self.seed_dir
@@ -495,12 +509,16 @@ class _Checker:
         if "environment" in service:
             def value_problem(value):
                 if not _one_line(value):
-                    return "must be one line of text with no control character, at most %d characters" % MAX_VALUE
+                    return ("must be one line of text with no control character (a tab is fine), at most %d "
+                            "characters" % MAX_VALUE)
+                if worst_length(value) > MAX_VALUE:
+                    return ("is up to %d characters after the placeholders are filled in; at most %d"
+                            % (worst_length(value), MAX_VALUE))
                 return None
-            self.string_map(where + ".environment", service["environment"],
-                            lambda n: None if _is_str(n) and ENVIRONMENT_NAME_RE.fullmatch(n)
-                            else "must be letters, digits and _, not starting with a digit",
-                            value_problem, MAX_ENVIRONMENT, True)
+            self.environment_total += self.string_map(
+                where + ".environment", service["environment"],
+                lambda n: None if _is_str(n) and ENVIRONMENT_NAME_RE.fullmatch(n)
+                else "must be letters, digits and _, not starting with a digit", value_problem, MAX_ENVIRONMENT, True)
         if "needs" in service:
             self.needs(where + ".needs", name, service["needs"], services)
         if "shm_size" in service:
@@ -533,7 +551,9 @@ class _Checker:
             target = services.get(need)
             if need == own:
                 self.bad("%s names the service itself" % where)
-            elif need == ROUTED_PORT or not isinstance(target, dict):
+            elif need == ROUTED_PORT:
+                self.bad("%s names 'app'; the app is written by the supervisor and cannot be needed" % where)
+            elif not isinstance(target, dict):
                 self.bad("%s names %s, which is not a service of this template" % (where, _show(need)))
             elif not _has_healthcheck(target):
                 self.bad("%s names %s, which has no healthcheck (or one that is NONE); a service can wait only "
@@ -593,17 +613,21 @@ class _Checker:
                 self.bad("%s.%s must be a duration such as 2s, 500ms or 1m, %s" % (where, key, _got(value)))
             elif _seconds(value) > limit:
                 self.bad("%s.%s must be at most %d seconds, got %s" % (where, key, limit, value))
+            elif _seconds(value) == 0 and key != "start_period":
+                self.bad("%s.%s must not be zero: docker reads a zero as its default of 30 seconds, so write the "
+                         "number you mean (only start_period may be 0s)" % (where, key))
             else:
                 seconds[key] = _seconds(value)
         retries = check.get("retries", DEFAULT_RETRIES)
         if "retries" in check and not _whole(retries, 1, 1000):
             self.bad("%s.retries must be a whole number from 1 to 1000, %s" % (where, _got(retries)))
         elif _whole(retries, 1, 1000):
-            wait = seconds.get("start_period", 0) + retries * seconds.get("interval", DEFAULT_INTERVAL)
+            each = seconds.get("interval", DEFAULT_INTERVAL) + seconds.get("timeout", DEFAULT_TIMEOUT)
+            wait = seconds.get("start_period", 0) + retries * each
             if wait > MAX_HEALTH_WAIT:
-                self.bad("%s would wait %d seconds before calling the service unhealthy (start_period + retries x "
-                         "interval, interval %ds if left out); at most %d" % (where, wait, DEFAULT_INTERVAL,
-                                                                              MAX_HEALTH_WAIT))
+                self.bad("%s would wait up to %d seconds before calling the service unhealthy (start_period + "
+                         "retries x (interval + timeout), %d s each where left out); at most %d"
+                         % (where, wait, DEFAULT_INTERVAL, MAX_HEALTH_WAIT))
 
     def paths(self, where: str, paths, limit: int, claimed: List[Tuple[str, str]]) -> None:
         if not isinstance(paths, list) or len(paths) > limit:

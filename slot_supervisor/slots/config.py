@@ -16,6 +16,7 @@ from .errors import ConfigError
 from .templates import is_image_reference
 
 PREFIX = "SLOTS_"
+ENV_NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,127}")
 USER_RE = re.compile(r"[a-z_][a-z0-9_-]{0,31}")
 ADMIN = "*"  # the scope of the admin token and of the local CLI
 
@@ -56,11 +57,23 @@ def _image(value: str) -> str:
 
 
 def _ip(value: str) -> str:
+    """A specific IPv4 address: it is written into `host:port` routes and URLs and published on, so
+    IPv6 (which needs brackets) and 0.0.0.0 (every interface) are refused."""
     try:
-        ipaddress.ip_address(value)
+        address = ipaddress.IPv4Address(value)
     except ValueError:
-        raise ConfigError("%sUPSTREAM_HOST must be an IP address (compose refuses a name in a port mapping), "
-                          "got %r" % (PREFIX, value))
+        raise ConfigError("%sUPSTREAM_HOST must be an IPv4 address such as 127.0.0.1 (IPv6 and names are "
+                          "refused: compose rejects a name in a port mapping), got %r" % (PREFIX, value))
+    if address.is_unspecified:
+        raise ConfigError("%sUPSTREAM_HOST must be a specific IPv4 address: 0.0.0.0 would publish every port on "
+                          "every interface" % PREFIX)
+    return value
+
+
+def _env_name(value: str) -> str:
+    if not ENV_NAME_RE.fullmatch(value):
+        raise ConfigError("%sPLACEHOLDER_PORT_ENV must be an environment variable name (letters, digits and _, "
+                          "not starting with a digit), got %r" % (PREFIX, value))
     return value
 
 
@@ -74,6 +87,7 @@ class Settings:
     host: str                 # public name: a slot is at https://<slot>.<host>/
     ssh_host: str             # where a developer logs in to deploy
     upstream_host: str        # where the proxy and health check reach a slot's ports
+    placeholder_port_env: str  # the variable the placeholder image reads its port from
     placeholder_image: str    # the image of every slot's placeholder app (a pinned one that answers 200)
     deploy_user: str          # the user a developer logs in as to deploy; reported, not created
     templates_dir: str        # <templates_dir>/<project>/slot.yaml and seed/
@@ -102,6 +116,7 @@ class Settings:
             upstream_host=_ip(_required(env, "UPSTREAM_HOST")),
             deploy_user=_user_name(_required(env, "DEPLOY_USER")),
             placeholder_image=_image(_required(env, "PLACEHOLDER_IMAGE")),
+            placeholder_port_env=_env_name(_required(env, "PLACEHOLDER_PORT_ENV")),
             templates_dir=_required(env, "TEMPLATES_DIR"),
             work_dir=_required(env, "WORK_DIR"),
             routes_dir=_required(env, "ROUTES_DIR"),

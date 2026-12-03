@@ -78,7 +78,7 @@ class SupervisorCase(unittest.TestCase):
         write_template(self.templates, "beta")
         self.settings = Settings(
             host="slots.test", ssh_host="ssh.slots.test", upstream_host="upstream.test", deploy_user="deploy",
-            placeholder_image="placeholder.test/app:1",
+            placeholder_image="placeholder.test/app:1", placeholder_port_env="PLACEHOLDER_PORT",
             templates_dir=self.templates, work_dir=os.path.join(self.tmp, "work"),
             routes_dir=os.path.join(self.tmp, "routes"), port_low=20000, port_high=20009,
             max_running=self.max_running, proxy_reload_command=["reload-proxy"],
