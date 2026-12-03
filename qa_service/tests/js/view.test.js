@@ -28,3 +28,17 @@ test("a message is posted to each named origin, never to *", () => {
   api.post({ postMessage: (m, o) => sent.push([m, o]) }, "qa:ready", []);
   assert.deepEqual(sent, []);
 });
+
+test("the frame posts to the one origin that is framing it, when the browser says which", () => {
+  const origins = ["https://a.test", "https://b.test"];
+  assert.deepEqual(api.targetOrigins("https://b.test", null, origins), ["https://b.test"]);
+  assert.deepEqual(api.targetOrigins(null, "https://a.test/page?x=1", origins), ["https://a.test"]);
+  assert.deepEqual(api.targetOrigins("https://evil.test", "https://b.test/", origins), ["https://b.test"]);
+});
+
+test("without a usable answer it posts to each named origin, and never to one that is not named", () => {
+  const origins = ["https://a.test", "https://b.test"];
+  assert.deepEqual(api.targetOrigins(null, "", origins), origins);
+  assert.deepEqual(api.targetOrigins("https://evil.test", "not a url", origins), origins);
+  assert.deepEqual(api.targetOrigins(null, null, []), []);
+});

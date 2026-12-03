@@ -122,6 +122,46 @@ class ScriptTest(AppCase):
         self.assertEqual(json.loads(config)["dev_origins"], hostile)
         self.assertNotIn("</script", text.lower())
 
+    def test_a_weak_etag_from_a_cache_matches_too(self):
+        tag = self.client.get("/bubble.js", ALPHA).header("ETag")
+        self.assertEqual(self.client.get("/bubble.js", ALPHA, headers={"If-None-Match": "W/" + tag}).status, 304)
+        self.assertEqual(self.client.get("/view.js", ALPHA, headers={"If-None-Match": "W/" + self.client.get("/view.js", ALPHA).header("ETag")}).status, 304)
+
+
+class ScriptSourceTest(unittest.TestCase):
+    """What the static scripts may and may not contain; the behaviour is in tests/js."""
+
+    def source(self, name):
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "qa", "static", name), encoding="utf-8") as handle:
+            return handle.read()
+
+    def test_neither_script_writes_a_style_element_or_attribute(self):
+        for name in ("bubble.js", "view.js"):
+            text = self.source(name)
+            for needle in ('createElement("style")', "createElement('style')", "<style", 'setAttribute("style"',
+                           "cssText", "innerHTML", "insertAdjacentHTML"):
+                self.assertNotIn(needle, text, name)
+
+    def test_the_bubble_dresses_itself_with_a_constructable_sheet(self):
+        text = self.source("bubble.js")
+        for needle in ("new win.CSSStyleSheet()", "replaceSync", "adoptedStyleSheets"):
+            self.assertIn(needle, text)
+
+    def test_the_panel_is_a_named_dialog_with_a_close_button(self):
+        text = self.source("bubble.js")
+        for needle in ('"role", "dialog"', "Close the QA view", "aria-label"):
+            self.assertIn(needle, text)
+
+    def test_no_path_of_this_machine_is_in_the_repo(self):
+        root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+        needle = "/Us" + "ers/"
+        for folder, _, names in os.walk(root):
+            if "__pycache__" in folder:
+                continue
+            for name in names:
+                with open(os.path.join(folder, name), encoding="utf-8", errors="replace") as handle:
+                    self.assertNotIn(needle, handle.read(), os.path.join(folder, name))
+
 
 class FramePolicyTest(AppCase):
     def test_every_response_of_a_registered_host_allows_the_dev_origins_to_frame_it(self):
@@ -137,6 +177,24 @@ class FramePolicyTest(AppCase):
         policy = self.client.get("/signin", ALPHA).header("Content-Security-Policy")
         self.assertIn("script-src 'self'", policy)
         self.assertNotIn("unsafe-inline", policy)
+
+
+class FramedErrorTest(AppCase):
+    def test_a_framed_error_page_has_the_frame_shell_and_no_detail_about_the_project(self):
+        text = self.client.get("/nothing?frame=1", ALPHA).text
+        self.assertIn('data-qa-framed="1"', text)
+        self.assertIn('<script src="/view.js" defer></script>', text)
+        self.assertIn('data-qa-origins="%s"' % ORIGIN_A, text)
+
+    def test_an_unframed_error_page_has_neither(self):
+        text = self.client.get("/nothing", ALPHA).text
+        self.assertNotIn("view.js", text)
+        self.assertNotIn("data-qa-framed", text)
+
+    def test_a_refused_post_in_the_frame_is_framed_too(self):
+        response = self.client.post("/signout?frame=1", ALPHA, {}, origin="https://evil.example.test")
+        self.assertEqual(response.status, 403)
+        self.assertIn('data-qa-framed="1"', response.text)
 
 
 class NoOriginsTest(AppCase):
@@ -298,13 +356,12 @@ class FramedLinksTest(AppCase):
                 self.assertIn("?frame=1", tag)
 
 
-NODE = shutil.which("node") or ("/Users/david/.nvm/versions/node/v24.19.0/bin/node"
-                                if os.path.exists("/Users/david/.nvm/versions/node/v24.19.0/bin/node") else None)
+NODE = os.environ.get("QA_NODE") or shutil.which("node")
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "qa", "static")
 JS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "js")
 
 
-@unittest.skipUnless(NODE, "node is not on the path; the script's decision functions are tested with `node --test`")
+@unittest.skipUnless(NODE, "node is not on the path and QA_NODE is not set; the scripts' decision functions are tested with `node --test`")
 class ScriptUnderNodeTest(unittest.TestCase):
     def check(self, source):
         result = subprocess.run([NODE, "--check", "--input-type=commonjs", "-"], input=source,

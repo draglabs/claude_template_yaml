@@ -50,3 +50,52 @@ test("the service's origin is read from the script's own address", () => {
   assert.equal(api.serviceOrigin("https://qa.one.test/bubble.js"), "https://qa.one.test");
   assert.equal(api.serviceOrigin("not a url"), null);
 });
+
+function fakeDocument(body, existing) {
+  const listeners = {};
+  return {
+    body,
+    listeners,
+    querySelector: () => existing || null,
+    addEventListener: (type, fn) => { listeners[type] = fn; },
+  };
+}
+const win = { location: { origin: "https://dev.one.test" } };
+const script = { src: "https://qa.one.test/bubble.js" };
+
+test("it draws when the page is listed and the body exists", () => {
+  const drawn = [];
+  assert.equal(api.start(fakeDocument({}), win, script, config, (...a) => drawn.push(a)), true);
+  assert.equal(drawn.length, 1);
+  assert.equal(drawn[0][2], "https://qa.one.test");
+});
+
+test("it draws nothing on a page that is not listed, or from a script with no address", () => {
+  const drawn = [];
+  const other = { location: { origin: "https://dev.two.test" } };
+  assert.equal(api.start(fakeDocument({}), other, script, config, () => drawn.push(1)), false);
+  assert.equal(api.start(fakeDocument({}), win, null, config, () => drawn.push(1)), false);
+  assert.equal(drawn.length, 0);
+});
+
+test("run before the body exists, it waits for DOMContentLoaded", () => {
+  const drawn = [];
+  const doc = fakeDocument(null);
+  api.start(doc, win, script, config, () => drawn.push(1));
+  assert.equal(drawn.length, 0);
+  doc.body = {};
+  doc.listeners.DOMContentLoaded();
+  assert.equal(drawn.length, 1);
+});
+
+test("a second include draws no second bubble", () => {
+  const drawn = [];
+  api.start(fakeDocument({}, {}), win, script, config, () => drawn.push(1));
+  assert.equal(drawn.length, 0);
+});
+
+test("focus that leaves the bubble's own host is pulled back", () => {
+  const host = {};
+  assert.equal(api.focusEscaped({}, host), true);
+  assert.equal(api.focusEscaped(host, host), false);
+});
