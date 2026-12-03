@@ -27,6 +27,7 @@ ROUTES: Dict[str, Dict[str, Callable[[Request], Response]]] = {
     "/signin": {"GET": signin_page.get, "POST": signin_page.post},
     "/signout": {"POST": signin_page.signout},
     "/": {"GET": view.get},
+    "/section": {"GET": view.one_section},
     "/note": {"POST": notes.note},
     "/notify": {"POST": notes.notify},
     "/press": {"POST": press_handlers.press},

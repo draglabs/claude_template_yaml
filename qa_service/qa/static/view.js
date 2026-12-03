@@ -107,46 +107,57 @@
   }
 
   // Where a pressed ticket is arrives late: the page is drawn at once, saying that it is being read, and a section marked
-  // data-qa-pending is fetched again a few seconds later. It is replaced by what the page then says, unless he has the
-  // focus in it. A small, fixed number of tries, then it is left for the next page load.
+  // data-qa-pending is asked for again a few seconds later, that section alone (no full page, so no board refresh). It
+  // is replaced by what the service then says, unless he has the focus in it or any box in it holds text that is not
+  // what it started with: nothing he typed is ever discarded. A small, fixed number of tries, then it is left for the
+  // next page load.
   var PENDING_DELAYS_MS = [4000, 12000, 30000];
 
   function pendingSections(doc) {
     return Array.prototype.slice.call(doc.querySelectorAll("[data-qa-pending]"));
   }
 
-  // Fetches the page once and swaps in each pending section's new HTML; the number still pending afterwards.
+  // Whether a section holds a change he made: a box whose value differs from its initial value, or a ticked box that was not.
+  function hasTypedText(section) {
+    return Array.prototype.slice.call(section.querySelectorAll("textarea, input")).some(function (one) {
+      return one.type === "checkbox" || one.type === "radio" ? one.checked !== one.defaultChecked : one.value !== one.defaultValue;
+    });
+  }
+
+  // Asks for each pending section and swaps in its new HTML; the number still pending afterwards.
   function refreshPressed(deps) {
     var doc = deps.doc;
     var waiting = pendingSections(doc);
     if (!waiting.length) return Promise.resolve(0);
-    return deps.fetch(deps.url, { method: "GET", credentials: "same-origin" }).then(function (response) {
-      if (!response.ok) return waiting.length;
-      return response.text().then(function (html) {
-        var page = new deps.DOMParser().parseFromString(html, "text/html");
-        var left = 0;
-        waiting.forEach(function (old) {
-          var fresh = page.getElementById(old.id);
-          if (!fresh) return;
-          if (doc.activeElement && old.contains(doc.activeElement)) { left += 1; return; }
+    return Promise.all(waiting.map(function (old) {
+      var key = String(old.id).replace(/^acts-/, "");
+      return deps.fetch(deps.sectionUrl(key), { method: "GET", credentials: "same-origin" }).then(function (response) {
+        if (!response.ok) return 1;
+        return response.text().then(function (html) {
+          var fresh = sectionId(html) === old.id ? new deps.DOMParser().parseFromString(html, "text/html").body.firstElementChild : null;
+          if (!fresh) return 1;
+          if ((doc.activeElement && old.contains(doc.activeElement)) || hasTypedText(old)) return 1;
           var imported = doc.importNode(fresh, true);
           old.replaceWith(imported);
-          if (imported.hasAttribute("data-qa-pending")) left += 1;
+          return imported.hasAttribute("data-qa-pending") ? 1 : 0;
         });
-        return left;
-      });
-    }).catch(function () { return waiting.length; });
+      }).catch(function () { return 1; });
+    })).then(function (counts) {
+      return counts.reduce(function (sum, one) { return sum + one; }, 0);
+    });
   }
 
   // One try after each delay while something is pending; `later` is setTimeout, passed in. `done` is called when the
-  // watch has run its course, so a later press can start another.
-  function watchPressed(deps, delays, later, done) {
+  // watch has run its course. `alive` says whether this watch is still the latest: a newer one stops it.
+  function watchPressed(deps, delays, later, done, alive) {
     var step = function (index) {
+      if (alive && !alive()) return;
       if (index >= delays.length || !pendingSections(deps.doc).length) {
         if (done) done();
         return;
       }
       later(function () {
+        if (alive && !alive()) return;
         refreshPressed(deps).then(function (left) { step(left ? index + 1 : delays.length); });
       }, delays[index]);
     };
@@ -154,12 +165,16 @@
   }
 
   function inPlace(win, doc) {
-    var watching = false;
+    var latest = 0;
+    // A press, or the load, starts a watch from the first delay; one begun earlier stops.
     var watch = function () {
-      if (watching || !win.fetch) return;
-      watching = true;
-      var deps = { doc: doc, url: win.location.pathname + win.location.search, DOMParser: win.DOMParser, fetch: win.fetch.bind(win) };
-      watchPressed(deps, PENDING_DELAYS_MS, function (task, ms) { win.setTimeout(task, ms); }, function () { watching = false; });
+      if (!win.fetch) return;
+      latest += 1;
+      var mine = latest;
+      var frame = /(^|[?&])frame=1(&|$)/.test(win.location.search) ? "&frame=1" : "";
+      var deps = { doc: doc, sectionUrl: function (key) { return "/section?key=" + encodeURIComponent(key) + frame; },
+                   DOMParser: win.DOMParser, fetch: win.fetch.bind(win) };
+      watchPressed(deps, PENDING_DELAYS_MS, function (task, ms) { win.setTimeout(task, ms); }, null, function () { return mine === latest; });
     };
     watch();
     doc.addEventListener("submit", function (event) {
@@ -199,6 +214,6 @@
   }
   if (typeof module === "object" && module.exports) {
     module.exports = { parseOrigins: parseOrigins, isClose: isClose, post: post, targetOrigins: targetOrigins, sectionId: sectionId, submitInPlace: submitInPlace,
-                       refreshPressed: refreshPressed, watchPressed: watchPressed };
+                       refreshPressed: refreshPressed, watchPressed: watchPressed, hasTypedText: hasTypedText };
   }
 })(this);

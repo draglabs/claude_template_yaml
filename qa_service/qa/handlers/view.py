@@ -15,3 +15,19 @@ def get(request: Request) -> Response:
                       section.viewer_for(request, said))
     return Response.html(pages.render_for(request, "view.html", nav=True, project=project.registration.project, user=request.user,
                                       host=request.host, csrf=request.session.csrf, page=page))
+
+
+def one_section(request: Request) -> Response:
+    """One section's HTML, from what is kept: what `view.js` asks for to show where a pressed ticket is, so no full page
+    is drawn and no board refresh is started. The board's runs are queued behind it, the one step it needs."""
+    if not request.user:
+        return Response.redirect("/signin" + request.frame_suffix)
+    project = request.project
+    kept = project.store.load_list()
+    sections = view.all_acts(section.snapshot(request), section.viewer_for(request), project.registration)
+    key = request.query.get("key", "")
+    if key in (view.TOP_KEY, "") or key not in sections:
+        return Response.html(pages.render_for(request, "error.html", project="QA", heading="Not Found", detail="There is no such section."), 404)
+    if kept is not None:
+        request.app.refresher.read_behind(project, ("runs",))
+    return Response.html(pages.render_for(request, "_acts.html", acts=sections[key], csrf=request.session.csrf))
