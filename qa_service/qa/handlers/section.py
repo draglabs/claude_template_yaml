@@ -5,12 +5,13 @@ redirect back to that section where it does not. A refusal of the person (not a 
 """
 from __future__ import annotations
 
+import threading
 from dataclasses import replace
 from typing import Dict, List, Optional, Tuple
 
-from .. import pages, view
+from .. import comments, pages, view
 from ..answer import Deadline
-from ..board import Board
+from ..board import Board, issue_url
 from ..waiting import Snapshot, Ticket, snapshot_of
 from ..web import Request, Response
 
@@ -57,21 +58,57 @@ def key_for(kind: str, ticket) -> str:
 def viewer_for(request: Request, said: Optional[Dict[str, str]] = None) -> view.Viewer:
     registration = request.project.registration
     mine = request.user in registration.pressers
+    presses: Dict[Tuple[str, str], Tuple[int, object]] = {}
+    for one in request.store.all_presses():
+        count, live = presses.get((one.ticket, one.round), (0, None))
+        presses[(one.ticket, one.round)] = (count + (one.state in ("done", "unconfirmed", "superseded")),
+                                            one if one.state != "superseded" else live)
     return view.Viewer(
         user=request.user or "", may_press=mine, drafts=request.store.drafts_of(request.user) if mine and request.user else (),
-        presses={(one.ticket, one.round, one.since): one for one in request.store.all_presses()},
-        said=said or {})
+        presses=presses, posted=request.store.posted_all(), said=said or {})
+
+
+def list_read_at(request: Request) -> float:
+    kept = request.store.load_list()
+    return (kept.read_at or 0.0) if kept else 0.0
 
 
 def answer(request: Request, key: str, sentence: str) -> Response:
     """The sentence, shown in the place of the button. With script: that one section's HTML. Without: back to it.
     A section the list no longer holds is answered at the top of the page."""
-    sections = view.all_acts(snapshot(request), viewer_for(request))
+    sections = view.all_acts(snapshot(request), viewer_for(request), request.project.registration, list_read_at(request))
     target = key if key in sections else view.TOP_KEY
     if request.environ.get(IN_PLACE_HEADER) == "1":
         return Response.html(pages.render_for(request, "_acts.html", acts=dict(sections[target], said=sentence), csrf=request.session.csrf))
     request.store.put_result(request.session_token, target, sentence, request.now)
     return Response.redirect("/%s#acts-%s" % (request.frame_suffix, target))
+
+
+# One press at a time per ticket, from the fresh read to the record: the service is one process.
+_LOCKS: Dict[Tuple[str, str], threading.Lock] = {}
+_LOCKS_GUARD = threading.Lock()
+
+
+def ticket_lock(request: Request, ticket_id: str) -> threading.Lock:
+    with _LOCKS_GUARD:
+        return _LOCKS.setdefault((request.project.registration.project, ticket_id), threading.Lock())
+
+
+def typed_note(request: Request, ticket_id: str, round_: str):
+    """What is typed in the section's note box, kept as a draft before anything else is done, so no press or refusal
+    loses it. Returns a sentence when it cannot be kept (too long), else None."""
+    body = request.form.get("note", "").replace("\r\n", "\n").replace("\r", "\n").strip()
+    if not body:
+        return None
+    if len(body) > comments.MAX_NOTE:
+        return "That note is %d characters and the most is %d. Nothing was sent or saved." % (len(body), comments.MAX_NOTE)
+    request.store.save_draft(request.user, ticket_id, round_, body, request.now)
+    return None
+
+
+def ticket_url(request: Request, identifier: str) -> str:
+    board = request.project.registration.board
+    return issue_url(board.base_url, board.ticket_prefix, identifier)
 
 
 def commits(request: Request) -> List[Tuple[str, Optional[str]]]:

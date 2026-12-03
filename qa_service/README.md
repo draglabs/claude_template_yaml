@@ -20,8 +20,11 @@ The sections from "What carries over" on are the
 result of W-A1: what carries over from ThankMu's view, the layout the build
 follows, and the two dependencies. Installing and running it are written by W-E1.
 
-### Notes and presses (W-B2)
+### Notes and presses
 
+- **The board key is a person's key,** a user made for the view, never an agent's: the service tells the stakeholder's
+  comments from the agents' by author, and a key that is an agent's would make the service's own `Write the ticket` an
+  agent's comment.
 - **Addresses added:** `POST /note`, `POST /notify`, `POST /press`. Each goes through the same gate as every form post
   (the session's form token, the Origin, a signed-in user), then a second one: the username must be in the registration's
   `pressers`, else 403 with one sentence and nothing is read or written. None is in the bearer-token set. Presses made
@@ -45,36 +48,61 @@ follows, and the two dependencies. Installing and running it are written by W-E1
 - **A press is one update.** QA complete clears `fdr_qa_1`, assigns `FW_Refactor_Developer`, status `in_progress`.
   Accept (and Accept, keep the flag, by the tick) removes `fdr_qa_2`, adds `lead_review`, assigns `FW_Paperclip_Lead`,
   `in_progress`. Write the ticket and Cut the ticket remove `fdr_question`, set `in_progress` and name the ticket's
-  present assignee again (the board refuses `in_progress` with no assignee in the same update; a planning ticket whose fresh
-  read carries none is refused in one sentence). The comment travels in that one update, so a press that reassigns
-  wakes only the new holder. The labels sent are the whole set of the ticket as read fresh, minus the one removed, plus the
-  one added: the ticket's other labels stay. The service sets no status but `in_progress` on an update, and `todo` on a new ticket.
+  present assignee again (the board refuses `in_progress` with no assignee in the same update; `HttpBoard.update_issue`
+  refuses to send one, and a planning ticket whose fresh read carries none is refused in one sentence). The comment travels
+  in that one update, so a press that reassigns wakes only the new holder. The labels sent are the whole set of the ticket as
+  read fresh, minus the one removed, plus the one added. The service sets no status but `in_progress` on an update, and `todo` on a new ticket.
+- **What is typed goes with the press.** One form holds the note box and the buttons: Save note, Notify the team and the
+  press each name where they post (`formaction`). Whatever is typed is first kept as a draft, so a press, a Notify or a
+  refusal never drops it. The controls have no name that a form's own properties have (`action`, `method`, `id`, `name`,
+  `target`, `submit`): the script reads the form's `action` attribute, never the property.
 - **Before a press:** the ticket is read fresh (one read). It must still carry the label of that round. The label and
   agent ids come from the kept list (`labels`, `agents`), asked of the board only when a name is missing, and never
   configured. A label or agent still missing refuses the press whole: one sentence that the board is behind the framework
   and needs a sync, naming what is missing, and nothing is posted.
-- **One press per ticket per round.** The press record (`presses`: who, when, ticket, round, commit, what the board
-  answered) has a unique key of ticket, round and `since`. It is written before the update and taken back when the board
-  refuses it, so a refused press can be made again. `since` is when the ticket began waiting (`blockedTransitionAt`, else
-  `updatedAt`, as `waiting.since_of` reads it): a ticket that comes back into the same round later is another stay and can be
-  pressed again. The section of a pressed ticket shows who pressed and when, with no buttons, until the next read of the
-  board no longer lists it.
+- **One press at a time per ticket, and one per round.** A lock per project and ticket is held from the fresh read to the
+  record (the service is one process). The press record (`presses`: who, when, ticket, round, `since`, commit, what the
+  board answered, a state, the drafts it carried) has a unique index on (ticket, round) over every record that is not
+  `superseded`, so the rule does not depend on the time the ticket began waiting, which the board nulls when a `QA notes`
+  comment wakes the holder. It is written `inflight` before the update, `done` when the board answers, and taken back when the
+  board refuses. A record that stands (`done`) and a fresh read that shows the ticket carrying the round's label again
+  mean the ticket came back into the round: the old record becomes `superseded` (history, still counted) and the ticket can
+  be pressed. Before any board call a standing record for the section's kept stay (same `since`) refuses a second press.
+  A press whose page was drawn before an earlier press of that round is refused, one sentence and no write: each press form
+  carries `stay`, the number of presses of that round that have stood, and the service compares it. A pressed ticket's section shows who pressed and when, with no
+  buttons, until the next read no longer lists it.
+- **A write that got no answer is not known,** never refused: a timeout, a connection lost, or a 2xx answer that is empty
+  or not JSON. A press then reads the ticket again. No longer carrying the round's label: it landed, the record stays,
+  the drafts go. Still carrying it: it did not land, the record is taken back, the drafts stay. That read fails too: the
+  record is kept `unconfirmed`, the drafts stay, and the section says it is not known and links the ticket; the next press
+  of that ticket reads it and settles the record the same way. Notify the team and New Ticket say it may have been sent and
+  hold those drafts back: they stay, marked, and are sent again only by Send again, or deleted by Discard these notes.
+  An exception on the service's side between the record and the answer takes the record back and releases the drafts.
+- **Notify claims its drafts.** The drafts it sends are marked as being sent by that request in one transaction, so a
+  second request at once finds none; they are deleted when the board accepts the comment, released when it refuses it. What
+  Notify the team posted is shown under the notes already sent at once, from what the service kept, until the next read of
+  the board lists it.
+- **The deployed commit** and the closing lines are as above. A comment the board's words are repeated from has the key and any bearer token taken out.
 - **Planning tickets** are the open tickets of the Planning project that carry `fdr_question` and are assigned to
   `FW_Strategist`, longest-waiting first. Each shows its stage (`Planning`, or `Written, ready to cut` once a comment of the
   stakeholder starts `Write the ticket`), the Strategist's last comment and nothing else of the ticket, his drafts, and one
-  button. A comment is the stakeholder's when its first line is the fixed one and its `authorType` is not `agent`;
-  where a row carries no `authorType` the first line alone decides. The Strategist's last comment is the newest by an
-  agent that does not start with one of the service's own lines (the service's account may be an agent key); where no
-  row says who wrote it, the newest that does not start with one.
+  button. A comment is the stakeholder's when its first line is the fixed one and its author is a user (`authorType`
+  `user`); where a row carries no author field the first line alone decides. The Strategist's last comment is the newest
+  non-deleted one whose `authorAgentId` is the id of the agent named `FW_Strategist`; where no row carries an
+  `authorAgentId`, the newest by any agent (`authorType` `agent`); where no row says who wrote it, the newest that does not
+  start with one of the service's own lines. "Newest" is by `createdAt`; a comment with no readable time is the oldest, and
+  among equals the first listed (the board lists newest first) wins.
 - **The notes already sent** are the ticket's `QA notes` comments among its newest 20, oldest first, in round two only
-  those after its newest `QA complete`.
+  those after its newest `QA complete`, shown as he wrote them (the quote marks the service added are taken off) and escaped.
 - **In place.** Every action is an ordinary form post. Without script the answer is a redirect back to the view at
   that section's anchor (`#acts-<key>`, keeping `?frame=1`) and the section shows the result sentence in the place of the
   button on that load only (kept by the session for ten minutes at most). With script, `view.js` posts the form with
   `fetch`, sending the header `X-Qa-Block: 1`; the service answers that one section's HTML from the same template
   (`_acts.html`) and the script replaces that section only. A ticket that left the list is said at the top of the page.
-  Nothing is posted a second time when the script fails: the page reloads. `view.js` focuses only the sign-in form's
-  first field.
+  When the script cannot get a section back (a refusal, a lost connection, an answer that is not a section), nothing is posted
+  again and nothing typed is lost: the section says it did not go through. After a swap focus goes to the result
+  sentence. `view.js` focuses only the sign-in form's first field. The submit handler takes its form, button, `fetch` and document as
+  arguments and is tested under `node --test` against small stand-ins for them.
 - **Nothing a person typed is logged.** A request is logged by host, method, path and status only.
 - **Calls:** a press is two board calls (the fresh read and the update), plus one read of the labels or agents when a
   name is missing; Notify the team is one; New Ticket is one, plus one lookup when a name is not kept. Planning tickets add
@@ -82,7 +110,7 @@ follows, and the two dependencies. Installing and running it are written by W-E1
   (in the same wave when the kept list knows the Planning project and the Strategist, else right after it). A board with
   no `fdr_question` label has none of these.
 
-### The bubble (W-C1)
+### The bubble
 
 A project's dev page includes one line: `<script src="https://qa.<domain>/bubble.js" defer></script>`.
 

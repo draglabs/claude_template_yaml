@@ -122,6 +122,13 @@ class PlanningReadTest(RefreshCase):
         self.assertEqual(kept.agents, {"FW_Strategist": "a-strat", "FW_Refactor_Developer": "a-ref"})
         self.assertEqual(kept.labels["fdr_question"], "label-4")
 
+    def test_the_strategists_last_comment_is_by_the_id_of_the_agent_named_fw_strategist(self):
+        self.board.comments_by_issue["id-20"] = [
+            {"body": "the builder chimed in", "createdAt": "2026-12-01T12:00:00Z", "authorType": "agent", "authorAgentId": "a-builder"},
+            {"body": "the Strategist's own word", "createdAt": "2026-12-01T10:00:00Z", "authorType": "agent", "authorAgentId": "a-strat"}]
+        self.refresher.read_first(self.project)
+        self.assertEqual(self.kept().planning[0].strategist_last, "the Strategist's own word")
+
     def test_a_cold_read_with_one_planning_ticket_is_eleven_calls_and_a_warm_one_nine(self):
         self.refresher.read_first(self.project)
         self.assertEqual(len(self.board.calls), 11)         # who, labels, three ticket lists, four comment reads, projects, agents

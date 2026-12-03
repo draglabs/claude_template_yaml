@@ -708,8 +708,14 @@ class LostAnswerTest(Case):
         self.page()
         self.save(note="carried")
         self.board.answer_lost.add("update_issue")
-        if landed:
-            self.board.issues["id-1"] = fresh(1, OTHER)           # the board did it: the label is gone when read again
+        real, reads = self.board.issue, []
+
+        def issue(issue_id):
+            reads.append(1)
+            if landed and len(reads) > 1:
+                return Answer(value=fresh(1, OTHER))              # the board did it: the label is gone when read again
+            return real(issue_id)
+        self.board.issue = issue
         return self.post("/press", ticket="id-1", kind="complete", inplace=True)
 
     def test_when_the_press_landed_the_record_stays_and_the_drafts_go(self):
