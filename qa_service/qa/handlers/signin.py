@@ -13,7 +13,7 @@ def _form(request: Request, message: Optional[str], status: int = 200) -> Respon
     cookie = None
     if token is None:
         cookie, token = signin.issue_form_token(request.signing_key, request.host, request.now, signin.new_token())
-    response = Response.html(pages.render("signin.html", project=request.project.registration.project,
+    response = Response.html(pages.render_for(request, "signin.html", project=request.project.registration.project,
                                           host=request.host, csrf=token, message=message), status)
     if cookie:
         response.set_cookie(SIGNIN_FORM_COOKIE, cookie, signin.SIGNIN_FORM_SECONDS)
@@ -22,7 +22,7 @@ def _form(request: Request, message: Optional[str], status: int = 200) -> Respon
 
 def get(request: Request) -> Response:
     if request.user:
-        return Response.redirect("/")
+        return Response.redirect("/" + request.frame_suffix)
     return _form(request, None)
 
 
@@ -50,7 +50,7 @@ def post(request: Request) -> Response:
         request.store.delete_session(request.session_token)     # signing in again does not leave the old row
     token, _ = request.store.create_session(request.host, username, request.now, signin.SESSION_SECONDS,
                                             signin.fingerprint(stored))
-    response = Response.redirect("/")
+    response = Response.redirect("/" + request.frame_suffix)
     response.set_session_cookie(token, signin.SESSION_SECONDS)
     response.clear_cookie(SIGNIN_FORM_COOKIE)
     return response
@@ -59,6 +59,6 @@ def post(request: Request) -> Response:
 def signout(request: Request) -> Response:
     if request.session_token:
         request.store.delete_session(request.session_token)
-    response = Response.redirect("/signin")
+    response = Response.redirect("/signin" + request.frame_suffix)
     response.clear_session_cookie()
     return response

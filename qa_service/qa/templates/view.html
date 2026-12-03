@@ -48,7 +48,7 @@ body { max-width: none; margin: 0; padding: 0; }
   <p class="qa-sub">{% if page.site_url %}<a href="{{ page.site_url }}">Back to the site</a> &middot; {% endif %}Links out of this page open in a new tab.</p>
   <div class="qa-signed-in">
     <span>Signed in as <strong>{{ user }}</strong> on {{ host }}.</span>
-    <form method="post" action="/signout">
+    <form method="post" action="/signout{{ qa.suffix }}">
       <input type="hidden" name="csrf_token" value="{{ csrf }}">
       <button class="qa-linkish" type="submit">Sign out</button>
     </form>

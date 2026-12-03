@@ -11,7 +11,7 @@ import os
 from typing import Callable, Dict, Optional, Tuple
 
 from . import pages, signin
-from .handlers import healthz, view
+from .handlers import healthz, static, view
 from .handlers import signin as signin_page
 from .errors import ConfigError
 from .refresh import Refresher
@@ -26,6 +26,8 @@ ROUTES: Dict[str, Dict[str, Callable[[Request], Response]]] = {
     "/signin": {"GET": signin_page.get, "POST": signin_page.post},
     "/signout": {"POST": signin_page.signout},
     "/": {"GET": view.get},
+    "/bubble.js": {"GET": static.bubble_js},
+    "/view.js": {"GET": static.view_js},
 }
 
 
@@ -111,9 +113,11 @@ class App:
     @staticmethod
     def _add_policy(response: Response, request: Request) -> None:
         origins = " ".join(request.project.registration.dev_origins) or "'none'"
+        if not any(name.lower() == "cache-control" for name, _ in response.headers):
+            response.headers.append(("Cache-Control", "no-store"))      # a script sets its own short lifetime
         response.headers += [
-            ("Cache-Control", "no-store"),
             ("X-Content-Type-Options", "nosniff"),
             ("Referrer-Policy", "same-origin"),
-            ("Content-Security-Policy", "frame-ancestors " + origins),   # the dev origins may frame; no one else
+            # The dev origins may frame; no one else. Script only from this origin: no page has an inline script.
+            ("Content-Security-Policy", "frame-ancestors %s; script-src 'self'" % origins),
         ]

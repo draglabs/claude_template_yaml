@@ -262,7 +262,7 @@ class WindowTest(AppCase):
                 self.assertEqual(tag, "")
             for opening in re.findall(r"<script\b[^>]*>", text):
                 self.assertIn('src="/view.js"', opening)
-            self.assertIsNone(re.search(r"\son[a-z]+=", text))
+            self.assertIsNone(re.search(r"<[^>]*\son[a-z]+=", text))
             self.assertIsNone(re.search(r"javascript:", text))
 
 
@@ -286,5 +286,5 @@ class ScriptUnderNodeTest(unittest.TestCase):
             self.check("(" + handle.read() + ")(null);")   # the body is a function expression, as served
 
     def test_the_decision_functions(self):
-        result = subprocess.run([NODE, "--test", JS_DIR], capture_output=True, text=True)
+        result = subprocess.run([NODE, "--test"] + sorted(os.path.join(JS_DIR, n) for n in os.listdir(JS_DIR) if n.endswith(".test.js")), capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

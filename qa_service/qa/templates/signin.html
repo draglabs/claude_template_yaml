@@ -4,7 +4,7 @@
 <h1>{{ project }}</h1>
 <p>Sign in to {{ host }}.</p>
 {% if message %}<p class="message" role="alert">{{ message }}</p>{% endif %}
-<form method="post" action="/signin">
+<form method="post" action="/signin{{ qa.suffix if qa is defined else '' }}">
 <input type="hidden" name="csrf_token" value="{{ csrf }}">
 <label>Username <input name="username" autocomplete="username" required autofocus></label>
 <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
