@@ -319,8 +319,11 @@ the source for the parts that do not depend on its framework.
 
 The view is current the moment the service is updated; a board's agents are current
 only after its next `paperclip_company.py sync`. A board's commit is
-`metadata.framework_commit` on its agents (`GET /companies/<id>/agents`), the oldest
-when they differ. When it is not `QA_FRAMEWORK_COMMIT`, the view's footer says both,
+`metadata.framework_commit` on its agents (`GET /companies/<id>/agents`): the commit
+of the agents stamped last (`metadata.stamped_at`), since a sync stamps every agent in
+the package together. An agent with an earlier stamp was not in that sync, usually one
+the framework has retired; the footer names it and does not count it. An agent with no
+framework metadata is the project's own and is ignored. When it is not `QA_FRAMEWORK_COMMIT`, the view's footer says both,
 shortened, with "the board's agents may be behind this view". It is information: it
 refuses nothing. What refuses is a press whose label or agent is missing (§"The
 board").

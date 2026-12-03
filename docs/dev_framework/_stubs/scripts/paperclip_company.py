@@ -258,6 +258,12 @@ def cmd_status() -> int:
             drift += 1; print(f"DRIFT {spec['name']}: " + "; ".join(why))
         else:
             print(f"ok    {spec['name']}: last synced at {pinned[:12]}")
+    packaged = {spec["name"] for spec in load_agents(commit, co)}
+    for name, a in sorted(by_name.items()):
+        meta = a.get("metadata") or {}
+        if name not in packaged and meta.get("managed_by") == MANAGED_BY and a.get("status") != "terminated":
+            print(f"note  {name}: no longer in the package (last synced at {(meta.get('framework_commit') or '?')[:12]}); "
+                  "it runs old instructions until its tickets are moved and it is terminated on the board")
     print("aligned" if not drift else f"{drift} agent(s) drifted — run: scripts/paperclip_company.py sync")
     return 0 if not drift else 1
 
