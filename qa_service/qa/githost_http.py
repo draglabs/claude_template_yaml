@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import re
 from typing import Any, Mapping, Optional, Sequence, Tuple
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 from .answer import Answer, Deadline
 from .githost import Ahead, GitHost, Pipeline, Tag, TagRead
@@ -18,6 +18,8 @@ from .registry import Repo
 from .transport import Transport, TransportError, over_cap
 
 _SHA = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+# A transport failure of these kinds happened before any byte of the request was written: the host never saw it.
+NOT_SENT = ("gaierror", "ConnectionRefusedError")
 PER_PAGE = 100
 # Tags are read page by page to the end. A list still going after this many full pages is not known, never taken as the whole.
 TAG_PAGES_MAX = 20
@@ -209,9 +211,19 @@ class HttpGitHost(GitHost):
             if not (isinstance(one, dict) and isinstance(one.get("id"), int) and isinstance(one.get("sha"), str)
                     and isinstance(one.get("status"), str)):
                 return Answer(problem="%s: a pipeline in the git host's answer was not whole" % what)
-            url = one.get("web_url")
-            found.append(Pipeline(one["id"], one["sha"], one["status"], url if isinstance(url, str) else ""))
+            found.append(Pipeline(one["id"], one["sha"], one["status"], self._own_link(one.get("web_url"))))
         return Answer(value=tuple(found))
+
+    def _own_link(self, url: Any) -> str:
+        """A link the host supplied, kept only when it is https on the origin of the API address: anything else is not shown."""
+        try:
+            mine, theirs = urlsplit(self._api), urlsplit(url) if isinstance(url, str) else None
+            if theirs is not None and theirs.scheme == "https" and (theirs.scheme, theirs.netloc.lower()) == (mine.scheme, mine.netloc.lower()) \
+                    and not any(c.isspace() or ord(c) < 32 for c in url):
+                return url
+        except ValueError:
+            pass
+        return ""
 
     def create_tag(self, repo: str, name: str, commit: str, message: str, token: str) -> Answer[Tag]:
         """The one write. POST <project>/repository/tags with tag_name, ref and message (a message makes the tag annotated),
@@ -220,6 +232,8 @@ class HttpGitHost(GitHost):
         found = self._repos.get(repo)
         if found is None or not token or not name or not message or not _SHA.fullmatch(commit):
             return Answer(problem="%s was not asked: it needs a registered repo, a token, a name, a message and a full commit" % what)
+        if token in self._tokens.values():
+            return Answer(problem="%s was not asked: it was handed a read-only token, and a read-only token never makes a tag" % what)
         left = self._deadline.remaining()
         if left <= 0:
             return Answer(problem="%s was not asked: the budget of %s was spent" % (what, self._deadline.spent_text))
@@ -230,6 +244,8 @@ class HttpGitHost(GitHost):
             reply = self._transport.post(url, headers, json.dumps({"tag_name": name, "ref": commit, "message": message}),
                                          min(self._timeout_s, left))
         except TransportError as error:
+            if not error.timed_out and error.kind in NOT_SENT:
+                return Answer(problem="%s: the git host could not be reached (%s); nothing was sent" % (what, error.kind))
             how = "did not answer in time" if error.timed_out else "could not be reached (%s)" % error.kind
             return Answer(problem="%s: the git host %s, so it is not known whether the tag was made" % (what, how), unknown=True)
         status = reply.status
