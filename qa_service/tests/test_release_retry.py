@@ -89,9 +89,9 @@ class PostedStatusTest(ReleaseCase):
 
     def test_a_fresh_post_is_enough_for_an_app_that_cannot_be_asked_and_the_tab_says_so(self):
         self.post(3600)
-        self.client.get("/", RELEASE)
+        self.client.get("/release", RELEASE)
         self.fake.run_behind()
-        text = self.client.get("/", RELEASE).text
+        text = self.client.get("/release", RELEASE).text
         self.assertIn("cannot be asked", text)
         self.assertIn("Posted 60 minutes ago", text)
         self.press()
@@ -116,9 +116,9 @@ class PostedStatusTest(ReleaseCase):
 
     def test_the_page_lists_the_old_post_as_unsettled(self):
         self.post(3 * 86400)
-        self.client.get("/", RELEASE)
+        self.client.get("/release", RELEASE)
         self.fake.run_behind()
-        self.assertIn("posted 3 days ago", self.client.get("/", RELEASE).text)
+        self.assertIn("posted 3 days ago", self.client.get("/release", RELEASE).text)
 
 
 class AskedTest(ReleaseCase):
@@ -207,12 +207,12 @@ class RecheckTest(ReleaseCase):
 
     def test_it_is_offered_only_some_minutes_after_the_press(self):
         self.hold()
-        self.assertNotIn("give it up", self.client.get("/", RELEASE).text)
+        self.assertNotIn("give it up", self.client.get("/release", RELEASE).text)
         before = self.recheck()
         self.assertIn("too soon", self.say())
         self.assertEqual(self.rows()[0].state, "unconfirmed")
         self.clock.forward(11 * 60)
-        self.assertIn("give it up", self.client.get("/", RELEASE).text)
+        self.assertIn("give it up", self.client.get("/release", RELEASE).text)
         self.assertEqual(len(self.git.created), 1)
         self.assertEqual(before.status, 303)
 
@@ -242,7 +242,7 @@ class RecheckTest(ReleaseCase):
         self.assertIn("Given up by alice: the tag was absent at", row.reason)
         self.assertEqual(len(self.git.created), 1)
         self.assertIsNone(self.store().release_in_flight("App"))
-        self.assertIn("Create the release tag", self.client.get("/", RELEASE).text)
+        self.assertIn("Create the release tag", self.client.get("/release", RELEASE).text)
 
     def test_a_read_that_fails_changes_nothing(self):
         self.hold()
@@ -251,13 +251,11 @@ class RecheckTest(ReleaseCase):
         self.recheck()
         self.assertEqual(self.rows()[0].state, "unconfirmed")
 
-    def test_only_a_presser_on_the_release_host_and_only_on_a_held_tab(self):
+    def test_only_a_presser_and_only_on_a_held_tab(self):
         self.hold()
         self.clock.forward(11 * 60)
         token = self.csrf()
-        self.sign_in(host=QA)
-        qa_token = __import__("re").search(r'name="csrf_token" value="([^"]+)"', self.client.get("/", QA).text).group(1)
-        self.assertEqual(self.client.post("/release/recheck", QA, {"tab": "App", "csrf_token": qa_token}).status, 404)
+        self.assertEqual(self.client.post("/release/recheck", "release.alpha.example.test", {"tab": "App", "csrf_token": token}).status, 404)
         self.assertEqual(self.client.post("/release/recheck", RELEASE, {"tab": "App", "csrf_token": "wrong"}).status, 403)
         self.sign_in("bob", PW_BOB)
         self.assertEqual(self.recheck().status, 403)
@@ -287,7 +285,7 @@ class NonPresserTest(ReleaseCase):
         self.fake.run_behind()
         self.git.release_calls.clear()
         self.site.calls.clear()
-        text = self.client.get("/", RELEASE).text
+        text = self.client.get("/release", RELEASE).text
         self.fake.run_behind()
         self.assertIn("v0.1.1", text)
         self.assertNotIn("Create the release tag", text)
@@ -295,7 +293,7 @@ class NonPresserTest(ReleaseCase):
 
     def test_no_button_and_no_confirmation_form_for_a_non_presser_on_a_free_tab(self):
         self.sign_in("bob", PW_BOB)
-        text = self.client.get("/", RELEASE).text
+        text = self.client.get("/release", RELEASE).text
         self.assertNotIn('action="/release/press"', text)
         self.assertNotIn("Create the release tag", text)
 
@@ -306,4 +304,4 @@ class LinksTest(ReleaseCase):
         self.press()
         self.git.set_pipelines("app", "v0.1.1", Pipeline(1, DEV, "failed", "javascript:alert(1)"))
         self.fake.run_behind()
-        self.assertNotIn("javascript:", self.client.get("/", RELEASE).text)
+        self.assertNotIn("javascript:", self.client.get("/release", RELEASE).text)

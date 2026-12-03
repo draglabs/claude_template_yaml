@@ -1,4 +1,4 @@
-"""The Release Manager: its page, and the press of a release button. Served on the project's release host only."""
+"""The Release Manager: its page, and the press of a release button. Served at /release on the project's one host."""
 from typing import Dict, Optional
 
 from .. import pages, release_flow, release_page, releases
@@ -7,10 +7,7 @@ from ..registry import releases_of
 from ..web import Request, Response
 from . import section
 
-
-def _not_here(request: Request) -> Response:
-    return Response.html(pages.render_for(request, "error.html", project="Release Manager", heading="Not Found",
-                                          detail="There is nothing at this address."), 404)
+PAGE = "/release"
 
 
 def _page(request: Request, said: Dict[str, str], confirm: Optional[dict] = None, status: int = 200) -> Response:
@@ -37,8 +34,6 @@ def _page(request: Request, said: Dict[str, str], confirm: Optional[dict] = None
 
 
 def get(request: Request) -> Response:
-    if request.host != request.project.registration.release_host:
-        return _not_here(request)
     if not request.user:
         return Response.redirect("/signin")
     if request.user in request.project.registration.pressers:
@@ -52,15 +47,13 @@ def _answered(request: Request, tab: str, outcome) -> Response:
     so its sentence goes to the top and nothing is kept under a key made of what was typed."""
     if releases.named(releases_of(request.project.registration), tab) is None:
         request.store.put_result(request.session_token, release_page.TOP_KEY, outcome.sentence, request.now)
-        return Response.redirect("/")
+        return Response.redirect(PAGE)
     key = release_page.key_of(tab)
     request.store.put_result(request.session_token, key, outcome.sentence, request.now)
-    return Response.redirect("/#" + key)
+    return Response.redirect(PAGE + "#" + key)
 
 
 def press(request: Request) -> Response:
-    if request.host != request.project.registration.release_host:
-        return _not_here(request)
     refused = section.gate(request)         # only a signed-in presser
     if refused:
         return refused
@@ -77,8 +70,6 @@ def press(request: Request) -> Response:
 
 def recheck(request: Request) -> Response:
     """Check a held release again, or give it up: one post, behind the same gate as a press."""
-    if request.host != request.project.registration.release_host:
-        return _not_here(request)
     refused = section.gate(request)
     if refused:
         return refused

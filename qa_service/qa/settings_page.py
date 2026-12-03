@@ -72,7 +72,7 @@ def build(registration: Registration, secrets: Secrets, users: Sequence[str], la
     links += [{"index": len(links) + n, "label": "", "url": "", "removable": False} for n in range(BLANK_LINK_ROWS)]
     return {
         "min_password": signin.MIN_PASSWORD_LENGTH,
-        "hosts": {"qa": registration.qa_host, "release": registration.release_host},
+        "hosts": {"qa": registration.qa_host, "release": registration.qa_host + "/release"},
         "company": registration.board.company,
         "dev_origins": list(registration.dev_origins),
         "secrets": rows,

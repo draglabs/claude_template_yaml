@@ -48,8 +48,8 @@ def _answer(request: Request, body: bytes) -> Response:
 
 
 def release_url(registration) -> Optional[str]:
-    """The Release Manager's address for the bubble's second button: its host, when the project has a release registered."""
-    return "https://%s/" % registration.release_host if registration.releases else None
+    """The Release Manager's address for the bubble's second button: /release on the project's host, when it has a release registered."""
+    return "https://%s/release" % registration.qa_host if registration.releases else None
 
 
 def bubble_js(request: Request) -> Response:
