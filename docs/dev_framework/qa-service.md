@@ -74,8 +74,8 @@ username is in `pressers`; no agent and no shared account is ever a presser
 3. **Its harness result,** posted after every dev deploy (§"Harness runs").
 4. **Its release webhooks,** one per thing it can release (§"The Release Manager").
 5. **DNS:** `qa.<domain>` and `release.<domain>` pointed at the dev server.
-6. **One line in its content-security policy,** where it has one: the dev site may
-   frame `https://qa.<domain>`.
+6. **Its content-security policy,** where it has one: the dev site may load script
+   from and frame `https://qa.<domain>` (`script-src` and `frame-src`), on dev only.
 
 Nothing else. A project with an odd need meets its side differently; the service does
 not grow a branch for it.
