@@ -32,7 +32,7 @@ class DecisionTest(unittest.TestCase):
             "in_flight": ("on its way", dict(in_flight="v0.1.1 is tagged")),
             "no token": ("No release token", dict(has_token=False)),
             "no dev": ("dev's present commit is not known", dict(dev_commit=None)),
-            "moved": ("dev has moved since this page was drawn", dict(page_commit="f" * 40)),
+            "moved": ("Dev has moved since this page was drawn", dict(page_commit="f" * 40)),
             "off main": ("not on main", dict(on_main=False)),
             "main unknown": ("could not be read", dict(on_main=None)),
             "tags unknown": ("could not be read", dict(tags=None)),
