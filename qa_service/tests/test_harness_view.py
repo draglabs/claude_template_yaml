@@ -39,16 +39,21 @@ class LatestRunTest(RunCase):
         self.assertNotIn(NONE, section)
         self.assertIn('href="https://ci.example.test/runs/41" target="_blank" rel="noopener noreferrer"', section)
 
-    def test_the_latest_by_start_wins_and_a_tie_goes_to_the_later_arrival(self):
-        self.post_run(started="2026-12-03T08:00:00Z", suites=[{"title": "Newest start", "cases": [{"title": "N", "result": "passed"}]}])
+    def test_the_latest_is_the_latest_to_arrive_whatever_start_the_build_reported(self):
+        self.post_run(started="2026-12-03T08:00:00Z", suites=[{"title": "Arrived first", "cases": [{"title": "N", "result": "passed"}]}])
         self.clock.forward(60)
-        self.post_run(started="2026-12-03T07:00:00Z", suites=[{"title": "Older start", "cases": [{"title": "O", "result": "passed"}]}])
+        self.post_run(started="2026-12-03T07:00:00Z", suites=[{"title": "Arrived later", "cases": [{"title": "O", "result": "failed"}]}])
         section = self.section4()
-        self.assertIn("Newest start", section)
-        self.assertNotIn("Older start", section)
-        self.clock.forward(60)
-        self.post_run(started="2026-12-03T08:00:00Z", suites=[{"title": "Same start, arrived later", "cases": [{"title": "L", "result": "passed"}]}])
-        self.assertIn("Same start, arrived later", self.section4())
+        self.assertIn("Arrived later", section)
+        self.assertNotIn("Arrived first", section)
+
+    def test_the_run_for_the_deployed_commit_survives_the_bound_while_newer_runs_for_other_commits_arrive(self):
+        self.page()                                   # reads what is deployed
+        self.registry_project().store.max_runs_per_app = 2
+        self.post_run(suites=[{"title": "For the deployed one", "cases": [{"title": "D", "result": "passed"}]}])
+        for _ in range(4):
+            self.post_run(commit=SHA2)
+        self.assertIn("For the deployed one", self.section4())
 
     def test_a_newer_run_for_another_commit_is_not_shown_as_current_but_is_kept(self):
         self.post_run(started="2026-12-03T07:00:00Z", suites=[{"title": "For the deployed one", "cases": [{"title": "D", "result": "passed"}]}])

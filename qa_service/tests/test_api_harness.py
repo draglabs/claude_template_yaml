@@ -77,6 +77,17 @@ class PostRunTest(HarnessCase):
         self.assertEqual(sorted(row.seconds for row in rows), [2, 3, 4])
         self.assertEqual(self.store().count_run_children(), (3, 9))      # suites, cases: none left for a dropped run
 
+    def test_the_run_for_the_deployed_commit_is_never_dropped_by_the_bound(self):
+        from qa.appsite import Status
+        self.store().keep_asked("app", "dev", self.clock.now, Status("app", "dev", SHA, "2026-12-02T10:00:00Z", "2026-12-03T06:00:00Z").to_json(), "")
+        self.store().max_runs_per_app = 2
+        self.post(run(commit=SHA, seconds=1))
+        for n in range(4):
+            self.clock.forward(1)
+            self.post(run(commit=SHA2, seconds=10 + n))
+        seconds = sorted(row.seconds for row in self.kept())
+        self.assertEqual(seconds, [1, 12, 13])        # the newest two overall, and the newest run of the deployed commit
+
     def test_the_bound_is_per_app(self):
         self.store("alpha").max_runs_per_app = 2
         for n in range(3):
@@ -102,6 +113,34 @@ class PostRunTest(HarnessCase):
         self.assertEqual(self.post(run(started="2026-12-03T09:00:00+02:00", seconds=1.5)).status, 200)
         [row] = self.kept()
         self.assertEqual((row.started, row.seconds), (parse_time("2026-12-03T07:00:00Z"), 1.5))
+
+
+class LatestByArrivalTest(HarnessCase):
+    def test_runs_are_ordered_by_arrival_and_started_is_kept_as_reported(self):
+        self.post(run(started="2026-12-03T09:00:00Z", seconds=1))
+        self.post(run(started="2001-01-01T00:00:00Z", seconds=2))          # an ancient clock arrives later
+        newest = self.store().latest_run("app", SHA)
+        self.assertEqual(newest.row.seconds, 2)
+        self.assertEqual(self.kept()[0].seconds, 2)
+        from qa.times import parse_time
+        self.assertEqual(newest.row.started, parse_time("2001-01-01T00:00:00Z"))
+
+    def test_a_future_started_cannot_hide_a_later_run(self):
+        self.post(run(started="2027-01-15T08:03:00Z", seconds=1))
+        self.clock.forward(60)
+        self.post(run(started="2026-12-03T07:00:00Z", seconds=2))
+        self.assertEqual(self.store().latest_run("app", SHA).row.seconds, 2)
+
+
+class ApiStatusTimesTest(HarnessCase):
+    def test_a_status_with_an_impossible_time_is_a_400_not_a_500(self):
+        from test_appsite import dev
+        for field, value in (("committed_at", "2026-02-31T10:00:00Z"), ("deployed_at", "2026-12-03T07:00:00+99:99"),
+                             ("committed_at", "2026-12-03T07:00:00+24:00")):
+            raw = json.dumps(dev(app="app", **{field: value})).encode()
+            response = self.client.request("POST", "/api/status", BETA, headers={"Authorization": "Bearer " + TOKEN_B}, origin=None, raw=raw)
+            self.assertEqual(response.status, 400, (field, value))
+            self.assertIn(field, json.loads(response.body)["error"])
 
 
 class ApplicationNameTest(HarnessCase):
@@ -164,6 +203,22 @@ class RefusalsTest(HarnessCase):
     def test_a_non_finite_number_is_refused(self):
         self.refused(b'{"commit": "%s", "run_url": "https://ci.example.test/1", "started": "2026-12-03T07:00:00Z", "seconds": NaN, '
                      b'"suites": [{"title": "S", "cases": [{"title": "C", "result": "passed"}]}]}' % SHA.encode(), "seconds")
+
+    def test_a_number_too_large_for_a_float_is_refused_with_a_reason_not_a_500(self):
+        body = (b'{"commit": "%s", "run_url": "https://ci.example.test/1", "started": "2026-12-03T07:00:00Z", "seconds": 1%s, '
+                b'"suites": [{"title": "S", "cases": [{"title": "C", "result": "passed"}]}]}' % (SHA.encode(), b"0" * 400))
+        self.refused(body, "seconds")
+        self.refused(b'{"seconds": -1%s}' % (b"0" * 400), "commit")
+
+    def test_a_started_that_is_not_a_real_time_is_refused_with_its_reason(self):
+        for started in ("2026-02-31T07:00:00Z", "2026-13-01T07:00:00Z", "2026-12-03T25:00:00Z", "2026-12-03T07:00:00+99:99",
+                        "2026-12-03T07:00:00+24:00", "2026-12-03T07:00:00+01:60", "0000-01-01T00:00:00Z"):
+            self.refused(run(started=started), "started")
+
+    def test_a_started_more_than_a_few_minutes_ahead_of_the_service_clock_is_refused(self):
+        self.refused(run(started="2027-01-15T08:10:00Z"), "ahead")      # the clock reads 2027-01-15T08:00:00Z
+        self.assertEqual(self.post(run(started="2027-01-15T08:03:00Z")).status, 200)
+        self.assertTrue(0 < harness.START_SLACK_S <= 600)
 
     def test_a_skipped_case_without_a_reason_is_refused_and_says_which_case(self):
         for case in ({"title": "Needs mail", "result": "skipped"}, {"title": "Needs mail", "result": "skipped", "reason": "  "},

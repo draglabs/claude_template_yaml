@@ -67,6 +67,24 @@ class WebhookSettingsTest(SettingsCase):
         self.assertIn('type="password" name="webhook_secret"', page)
 
 
+class SecretLengthTest(SettingsCase):
+    SHORT = "short-secret-15!"[:15]
+
+    def test_a_webhook_secret_shorter_than_the_minimum_is_refused_in_both_forms(self):
+        from qa import webhook
+        self.assertEqual(webhook.SECRET_MIN, 16)
+        self.sign_in()
+        before = self.files()
+        response = self.act("secret", {"kind": "webhook_secret", "subject": "release", "value": self.SHORT})
+        self.assertEqual(response.status, 400)
+        self.assertIn("at least 16 characters", response.text)
+        response = self.act("harness-webhook", {"harness_webhook": FIRST, "webhook_secret": self.SHORT})
+        self.assertEqual(response.status, 400)
+        self.assertIn("at least 16 characters", response.text)
+        self.assertEqual(self.files(), before)
+        self.assertEqual(self.act("secret", {"kind": "webhook_secret", "subject": "release", "value": "x" * 16}).status, 200)
+
+
 class FirstAddressTest(SettingsCase):
     def test_an_address_set_with_no_secret_stored_is_allowed_because_nothing_can_be_carried_to_it(self):
         self.sign_in()

@@ -113,6 +113,12 @@ class FilterTest(HarnessPageCase):
         self.assertEqual(self.commits_listed(self.listing("?case=coupon")), [SHA2])
         self.assertEqual(self.commits_listed(self.listing("?case=a")), [SHA3, SHA2, SHA])
 
+    def test_a_filter_with_letters_beyond_ascii_finds_the_title(self):
+        self.post_run(commit=SHA, suites=[suite("Café ÉCOLE", "Un élève entre")])
+        self.assertEqual(self.commits_listed(self.listing("?suite=%C3%89COLE")), [SHA])
+        self.assertEqual(self.commits_listed(self.listing("?case=%C3%89L%C3%88VE")), [])       # only ASCII letters ignore case
+        self.assertEqual(self.commits_listed(self.listing("?suite=CAF%C3%89")), [SHA])
+
     def test_filters_combine(self):
         self.assertEqual(self.commits_listed(self.listing("?suite=sign+in&case=locked")), [SHA3])
         self.assertEqual(self.commits_listed(self.listing("?suite=sign+in&commit=" + SHA[:5])), [SHA])
@@ -192,6 +198,21 @@ class StatusPageTest(HarnessPageCase):
         text = self.status()
         self.assertIn("There is no harness result for this commit.", text)
         self.assertNotIn("Passed 1", text)
+
+
+class FramedLinksTest(HarnessPageCase):
+    def test_every_link_to_the_harness_page_keeps_the_frame_marker(self):
+        self.post_run()
+        for path in ("/?frame=1", "/status?frame=1"):
+            text = html.unescape(self.client.get(path, HOST).text)
+            self.assertNotIn('href="/harness/"', text, path)
+            self.assertIn('href="/harness/?frame=1"', text, path)
+        self.site.fail("app", "the dev status of app answered HTTP 500")
+        self.client.get("/status?frame=1", HOST)
+        self.fake.run_behind()
+        self.clock.forward(60)
+        text = html.unescape(self.client.get("/status?frame=1", HOST).text)
+        self.assertIn('<a href="/harness/?frame=1">Every harness run</a>', text)
 
 
 class StatusCommitRuleTest(HarnessPageCase):

@@ -104,9 +104,21 @@ class NoSecretTest(AgainCase):
         text = self.view_text()
         self.assertIn("Run it again", text)
         self.assertIn("disabled", text)
-        self.assertIn("A webhook secret named harness must be set on the settings page", text)
+        self.assertIn("A webhook secret named harness of at least 16 characters must be set on the settings page", text)
         self.assertNotIn('action="/harness/again"', text)
         self.assertIn("A webhook secret named harness must be set", self.said(self.press()))
+        self.assertEqual(self.hook.asks, [])
+
+
+class ShortSecretTest(AgainCase):
+    secret = "too-short-1234"          # 14 characters
+
+    def test_a_stored_secret_that_is_too_short_is_never_used_to_sign_a_call(self):
+        self.sign_in()
+        text = self.view_text()
+        self.assertIn("disabled", text)
+        self.assertIn("of at least 16 characters must be set on the settings page", text)
+        self.assertIn("at least 16 characters", self.said(self.press()))
         self.assertEqual(self.hook.asks, [])
 
 
