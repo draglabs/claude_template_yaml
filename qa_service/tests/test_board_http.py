@@ -45,6 +45,18 @@ class BoardHttpTest(unittest.TestCase):
             self.assertEqual(headers["Authorization"], "Bearer " + KEY)
             self.assertNotIn(KEY, url)
 
+    def test_the_runs_are_one_read_scoped_to_the_company_with_a_limit(self):
+        self.transport.replies[self.url("companies/acme/heartbeat-runs?limit=1000")] = ok([{"id": "r1", "status": "queued"}, "junk"])
+        self.assertEqual(self.board.runs(1000).value, [{"id": "r1", "status": "queued"}])
+        self.assertEqual(len(self.transport.calls), 1)
+        self.assertEqual(self.transport.calls[0][1]["Authorization"], "Bearer " + KEY)
+
+    def test_a_runs_read_that_fails_is_one_sentence(self):
+        self.transport.replies[self.url("companies/acme/heartbeat-runs?limit=5")] = Reply(500, "boom")
+        answer = self.board.runs(5)
+        self.assertFalse(answer.ok)
+        self.assertNotIn(KEY, answer.problem)
+
     def test_a_status_is_quoted_into_the_query(self):
         self.transport.replies[self.url("companies/acme/issues?status=in%26x")] = ok([])
         self.assertTrue(self.board.issues_with_status("in&x").ok)
