@@ -54,9 +54,11 @@ project at draglabs."
    deploy harness."
 8. **Harness runs are kept there.** The QA address is "where the test harness is
    queryable/runnable."
-9. **The Release Manager lives at its own address and cuts the release tag itself.** The
-   user: "the release manager should live at a custom address... not built into the QA
-   view literally", and later the same day: "release management is universal...
+9. **The Release Manager is a page of the QA address, `qa.<theapp>/release`, and cuts
+   the release tag itself.** It is a page of its own, not part of the view, and a
+   project has one host name. The user: "'release' implies it is a different
+   program... lets stick with qa.<theapp>/release for the release manager", and:
+   "release management is universal...
    holding the release code in dev.<theapp> is confusing to the app: publishing
    releases has nothing to do with the mission of <theapp> but it does have something
    to do with the mission of a QA tool." A press records the approval, checks the
@@ -78,8 +80,7 @@ project at draglabs."
   stops a press.
 - **No bubble on a dev slot** in the first version: the view speaks for the commit on
   dev, and a slot runs a branch.
-- **The Template Developer's wording, not the user's:** the directory name, the Release
-  Manager's address form (`release.<domain>`), registration by a file on the server,
+- **The Template Developer's wording, not the user's:** the directory name, registration by a file on the server,
   the build order, which dependencies, the four checks before a tag, and the release
   states.
 - **The service holds a token per repo that can create a release tag.** Whoever takes

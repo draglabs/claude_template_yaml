@@ -45,6 +45,7 @@
 | W-E2 | [CI for `qa_service/`](w-e2.md) | XS | — | pending (on hold: the user, 2026-12-03) | — | W-A2 |
 | W-F1 | [The Release Manager](w-f1.md) | L | ⚠️ | done | w-f1/release-manager | W-B4, W-B5 |
 | W-G1 | [A second project with no code of its own](w-g1.md) | S | — | done | w-g1/second-project | W-B2, W-F1 |
+| W-H1 | [The Release Manager at `/release` on the QA address](w-h1.md) | S | ⚠️ | pending | — | W-G1 |
 
 ## Notes
 

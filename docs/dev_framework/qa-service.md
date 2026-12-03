@@ -13,9 +13,9 @@ comment contract; this document says only what is different when one service ser
 | `https://qa.<project domain>/` | The QA view |
 | `https://qa.<project domain>/status` | What is on dev and what is live, per app |
 | `https://qa.<project domain>/harness/` | Every harness run for the project |
-| `https://release.<project domain>/` | The Release Manager |
+| `https://qa.<project domain>/release` | The Release Manager |
 | `https://qa.<project domain>/bubble.js` | The bubble a project includes |
-| `/healthz` on any of them | `{"ok": true}`, no sign-in |
+| `https://qa.<project domain>/healthz` | `{"ok": true}`, no sign-in |
 
 One process serves every project. The front door (Caddy on the dev server) has one
 site block per registered name, installed by hand when a project is registered, and
@@ -32,7 +32,7 @@ by whoever administers the service. It holds facts and no code:
 | Key | Meaning |
 |---|---|
 | `project` | Lower-case name |
-| `qa_host`, `release_host` | The two host names |
+| `qa_host` | The project's one host name |
 | `dev_origins` | The dev addresses that may frame the view and whose pages carry the bubble |
 | `board` | Paperclip base address, company, ticket prefix, the Planning project's name |
 | `repos` | Each thing the project builds (an app, a website, a plugin): its name, its git host project, the board project its tickets are in, and its `dev_status_url` and `prod_status_url`, either left out for a thing with no running site (§"What is running where") |
@@ -73,7 +73,7 @@ username is in `pressers`; no agent and no shared account is ever a presser
    thing with no running site, the same fields posted by its build.
 3. **Its harness result,** posted after every dev deploy (§"Harness runs").
 4. **CI that deploys on a release tag,** and protected release tags that only the service's release token may create (§"The Release Manager").
-5. **DNS:** `qa.<domain>` and `release.<domain>` pointed at the dev server.
+5. **DNS:** `qa.<domain>` pointed at the dev server.
 6. **Its content-security policy,** where it has one: the dev site may load script
    from and frame `https://qa.<domain>` (`script-src` and `frame-src`), on dev only.
 
@@ -232,7 +232,10 @@ mission of <theapp> but it does have something to do with the mission of a QA to
 job, no approval webhook, no release page. What stays in a project is the CI that runs
 when a release tag appears, which is how it deploys.
 
-At its own address, with a second button beside the bubble. One tab per entry in
+At `/release` on the QA address, under the same sign-in as the view, with a second
+button beside the bubble. The user: "'release' implies it is a different program... lets
+stick with qa.<theapp>/release for the release manager." It is a page of its own and
+never part of the view: it opens in the top window and cannot be framed. One tab per entry in
 `releases`: a name, the repo it releases, the tag's form (`v{version}`,
 `plugin-v{version}`), and what counts as unsettled for it. A tab shows what is live,
 what a press would ship, the release name and the release comment, and where a release
@@ -311,8 +314,8 @@ restart, a file edit or a server login.
 - **An address is a public https name:** never an IP address, `localhost` or a
   single-label name, on the page and in a registration file alike.
 - **Facts are edited in place:** the apps and their status addresses, the bubble's
-  links, the release buttons, who may press, the look. The two host names are not: a
-  host name is also a front-door entry, made by whoever administers the service.
+  links, the release buttons, who may press, the look. The host name is not: it
+  is also a front-door entry, made by whoever administers the service.
 - **Users:** add one, remove one, set a password. Removing a user or changing a
   password ends that user's sessions.
 - **Every change is recorded:** who, when and which value, never the value itself. The
