@@ -18,6 +18,56 @@ section 6 and no Release row. The sections from "What carries over" on are the
 result of W-A1: what carries over from ThankMu's view, the layout the build
 follows, and the two dependencies. Installing and running it are written by W-E1.
 
+### The bubble (W-C1)
+
+A project's dev page includes one line: `<script src="https://qa.<domain>/bubble.js" defer></script>`.
+
+- **Addresses added:** `GET /bubble.js` and `GET /view.js` (no sign-in, `nosniff`, a JavaScript
+  type, `Cache-Control: public, max-age=300` from one constant, an `ETag` from the bytes and a 304
+  for `If-None-Match`), and the framed form of any page: `/?frame=1`, `/signin?frame=1`; a framed error page carries the frame shell too. An
+  unregistered host still gets the empty 404 for all of them. There is no JSON endpoint and no CORS.
+- **What a project puts in its content-security policy:** `script-src` and `frame-src` for the QA
+  address, nothing else (no `connect-src`: the script fetches nothing).
+- **`bubble.js` is answered per host:** `(` the one static body (`qa/static/bubble.js`, the same
+  bytes for every project, no name, address, key or token) `)(` that project's `{dev_origins,
+  release_url}` as JSON `);`. The JSON is `json.dumps` with `<`, `>`, `&`, U+2028 and U+2029
+  escaped. No global is left on the page. `release_url` is `null` until the Release Manager item.
+- **The page draws nothing** unless `location.origin` is in `dev_origins`. The bubble is a fixed
+  44 px circle, 16 px from the top and left, labelled `QA`, a real link to `https://qa.<domain>/`.
+- **Frame or page:** the two hosts are treated as one site when they share their last two labels.
+  This is a stated simplification. Under a multi-label public suffix (`co.uk`, say) it can wrongly
+  frame two different registrable domains; the browser then withholds the session cookie from the
+  frame and sign-in in it fails, so a project in that position must open the view as a page. There
+  is no public-suffix list. Same site: an overlay in an `<iframe>` of `/?frame=1`. Otherwise the
+  link opens the page.
+- **No style element is written.** The bubble's look is a constructable stylesheet on its shadow
+  root, and where that is missing the same rules are set one property at a time from script, so a
+  host policy without `'unsafe-inline'` in `style-src` does not leave it bare.
+- **The panel** is a `role="dialog"` named "QA view" with a visible button labelled "Close the QA
+  view". While it is open, focus that leaves the bubble's host is moved back into the frame. In the
+  frame, `view.js` focuses the sign-in's first field. A second include of the script draws no second
+  bubble, and a script run before `<body>` exists waits for `DOMContentLoaded`.
+- **Three messages,** plain strings, each posted with an explicit `targetOrigin` and believed only
+  by exact `event.origin`: `qa:ready` and `qa:close` from the view (`view.js`) to the page; `qa:close`
+  from the page to the frame. The view posts to the one named origin the browser says is framing it
+  (`location.ancestorOrigins`, else the referrer's origin), and to each named origin only when it
+  says neither. On close the page hides the panel, removes it 100 ms later so the view has the
+  message, and returns focus to the bubble. Escape, the dimmed area, the close button and the bubble
+  close it.
+- **Framing:** every response of a registered host carries `Content-Security-Policy:
+  frame-ancestors <dev_origins>; script-src 'self'` (`frame-ancestors 'none'` with no origins).
+  No page has an inline script.
+- **The window** is the signed-in page with a list at the top: the QA view, then the project's
+  `links`. A slot is a plain link with `target="_top"`; the service never fetches or frames it.
+  The frame marker stays through sign-in, sign-out and their redirects.
+- **`links`** in a registration: optional, a list of `{"label", "url"}` and no other key. The label
+  is 1 to 60 characters. The address is `https`, has no spaces, and its origin is in `dev_origins`.
+  A fault names the file and the key and quotes nothing.
+- **Tested:** the served scripts, the policy, links, the window's markup, and the decision
+  functions of both scripts under `node --test` (run from one Python test; `QA_NODE` or `node` on the path;
+  skipped with a reason when neither is found). **Not tested:** the DOM behaviour (the panel, focus, the dimmed area,
+  real framing and cookies in a browser).
+
 ### How the view reads
 
 - **From the kept list, with a read behind it.** The board's last list is kept in
@@ -84,6 +134,7 @@ them, and does not list a secrets file's keys. They are:
   the key must reach.
 - `repos`: a list of at least one, each `name`, `git_project`, `version_url`,
   `flags_url`. Two repos may not share a name.
+- `links`: optional; see "The bubble".
 - `releases`: a list of objects, not looked into yet; the Release Manager item
   fixes what is inside.
 - A secrets file has exactly `board_key`, `repo_tokens` (a token for each repo's

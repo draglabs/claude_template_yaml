@@ -10,10 +10,19 @@ label { display: block; margin-top: 1rem; }
 input { font: inherit; padding: .4rem; width: 100%; box-sizing: border-box; }
 button { font: inherit; margin-top: 1rem; padding: .4rem 1rem; }
 .message { color: #8a1c1c; }
+body.qa-framed { padding-top: 4rem; }  /* clears the bubble, which stays over the panel */
+.qa-nav ul { list-style: none; margin: 0; padding: .5rem 1rem; display: flex; flex-wrap: wrap; gap: .25rem 1.25rem; border-bottom: 1px solid rgba(128,128,128,.35); font: 600 .9rem/1.8 system-ui, sans-serif; }
 </style>
 {% block style %}{% endblock %}
 </head>
-<body>
+<body{% if qa is defined %}{% if qa.framed %} class="qa-framed" data-qa-framed="1"{% endif %} data-qa-origins="{{ qa.origins }}"{% endif %}>
+{% if qa is defined and qa.nav %}
+<nav class="qa-nav" aria-label="QA"><ul>
+<li><a href="/{{ qa.suffix }}">QA view</a></li>
+{% for link in qa.links %}<li><a href="{{ link.url }}" target="_top" rel="noopener">{{ link.label }}</a></li>
+{% endfor %}</ul></nav>
+{% endif %}
 {% block body %}{% endblock %}
+{% if qa is defined and qa.framed %}<script src="/view.js" defer></script>{% endif %}
 </body>
 </html>

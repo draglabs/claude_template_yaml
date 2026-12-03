@@ -23,7 +23,7 @@ references:
 - [ ] The service's responses allow framing by `dev_origins` only
 - [ ] The window is signed in by the service's own session; not signed in, it shows the sign-in; the script holds no key or token
 - [ ] The window lists the project's `links` (label and address) under the service's own entries; a slot opens the project's own page in the top window and is neither framed nor fetched by the service; an address outside the project's `dev_origins` is refused at registration
-- [ ] The script is small, has no dependency, and carries no project's name or address: it reads its own `src` to find the service
+- [ ] The script is small and has no dependency. `/bubble.js` is answered per host: a generated preamble that carries only that project's own `dev_origins`, then one static body that is the same for every project, carries no project's name or address, and reads its own `src` to find the service. There is no second request, so a project's policy needs only `script-src` and `frame-src`
 
 ## Contingencies
 

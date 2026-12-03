@@ -9,7 +9,7 @@ APP_BUDGET_S = 8
 
 def get(request: Request) -> Response:
     if not request.user:
-        return Response.redirect("/signin")
+        return Response.redirect("/signin" + request.frame_suffix)
     app, project = request.app, request.project
     kept = project.store.load_list()
     if kept is None or kept.body is None:
@@ -20,5 +20,5 @@ def get(request: Request) -> Response:
     sites = app.services.appsite_for(project, Deadline(APP_BUDGET_S, app.services.monotonic))
     statuses = [(repo.name, sites.status(repo.name, "dev")) for repo in project.registration.repos]
     page = view.build(project.registration, kept, statuses, request.now, app.framework_commit)
-    return Response.html(pages.render("view.html", project=project.registration.project, user=request.user,
+    return Response.html(pages.render_for(request, "view.html", nav=True, project=project.registration.project, user=request.user,
                                       host=request.host, csrf=request.session.csrf, page=page))

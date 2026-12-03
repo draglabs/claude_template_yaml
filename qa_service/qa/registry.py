@@ -12,6 +12,7 @@ import re
 import stat
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Mapping, Optional
+from urllib.parse import urlsplit
 
 from . import signin
 from .errors import ConfigError
@@ -23,9 +24,12 @@ _HOST = re.compile(r"[a-z0-9]([a-z0-9.-]*[a-z0-9])?")
 _ORIGIN = re.compile(r"https://[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]{1,5})?")
 
 REGISTRATION_REQUIRED = ("project", "qa_host", "release_host", "dev_origins", "board", "repos", "pressers", "releases")
-REGISTRATION_OPTIONAL = ("harness_webhook", "look")
+REGISTRATION_OPTIONAL = ("harness_webhook", "look", "links")
 BOARD_KEYS = ("base_url", "company", "ticket_prefix", "planning_project")
 REPO_KEYS = ("name", "git_project", "version_url", "flags_url")
+LINK_KEYS = ("label", "url")
+LINK_LABEL_MAX = 60
+LINK_URL_MAX = 2000
 SECRETS_KEYS = ("board_key", "repo_tokens", "app_token", "harness_token", "webhook_secrets", "users")
 
 
@@ -58,6 +62,12 @@ class Repo:
 
 
 @dataclass(frozen=True)
+class Link:
+    label: str
+    url: str
+
+
+@dataclass(frozen=True)
 class Registration:
     project: str
     qa_host: str
@@ -69,6 +79,7 @@ class Registration:
     releases: List[Dict[str, Any]]      # one tab each; their inner shape is fixed by the Release Manager item
     harness_webhook: Optional[str] = None
     look: Optional[Dict[str, Any]] = None
+    links: List[Link] = field(default_factory=list)   # the bubble's slots, in the order written
 
 
 @dataclass(frozen=True)
@@ -143,6 +154,27 @@ def _host(value: Any, where: str) -> str:
     return host
 
 
+def _links(value: Any, dev_origins: List[str], where: str) -> List[Link]:
+    """The bubble's slots. An error names the file and the key and quotes no value."""
+    if not isinstance(value, list):
+        raise ConfigError("%s: links must be a list" % where)
+    links = []
+    for index, item in enumerate(value):
+        at = "%s: links[%d]" % (where, index)
+        if not isinstance(item, dict):
+            raise ConfigError("%s must be an object" % at)
+        _check_keys(item, LINK_KEYS, (), at)
+        label, url = item["label"], item["url"]
+        if not isinstance(label, str) or not label.strip() or len(label) > LINK_LABEL_MAX:
+            raise ConfigError("%s label must be text of 1 to %d characters" % (at, LINK_LABEL_MAX))
+        parts = urlsplit(url) if isinstance(url, str) and url.isascii() and len(url) <= LINK_URL_MAX \
+            and not any(c.isspace() or ord(c) < 32 for c in url) else None
+        if parts is None or parts.scheme != "https" or "https://" + parts.netloc not in dev_origins:
+            raise ConfigError("%s url must be an https address on one of dev_origins" % at)
+        links.append(Link(label=label, url=url))
+    return links
+
+
 def parse_registration(data: Mapping[str, Any], name: str, where: str) -> Registration:
     _check_keys(data, REGISTRATION_REQUIRED, REGISTRATION_OPTIONAL, where)
     if data["project"] != name or not _NAME.fullmatch(name):
@@ -171,14 +203,16 @@ def parse_registration(data: Mapping[str, Any], name: str, where: str) -> Regist
     qa_host, release_host = _host(data["qa_host"], where + " qa_host"), _host(data["release_host"], where + " release_host")
     if qa_host == release_host:
         raise ConfigError("%s: qa_host and release_host must differ" % where)
+    origins = _origins(data["dev_origins"], where + " dev_origins")
     return Registration(
         project=name, qa_host=qa_host, release_host=release_host,
-        dev_origins=_origins(data["dev_origins"], where + " dev_origins"),
+        dev_origins=origins,
         board=Board(**{key: _string(board[key], "%s board %s" % (where, key)) for key in BOARD_KEYS}),
         repos=parsed_repos, pressers=_string_list(data["pressers"], where + " pressers"),
         releases=list(data["releases"]),
         harness_webhook=_string(webhook, where + " harness_webhook") if webhook is not None else None,
         look=look,
+        links=_links(data["links"], origins, where) if "links" in data else [],
     )
 
 

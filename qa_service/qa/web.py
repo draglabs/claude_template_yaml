@@ -14,8 +14,9 @@ from .store import Session
 SESSION_COOKIE = "__Host-qa_session"   # the prefix makes a browser keep it Secure, Path=/ and host-only
 SIGNIN_FORM_COOKIE = "__Host-qa_signin"   # holds the nonce of a sign-in form; nothing is stored for it
 MAX_BODY_BYTES = 64 * 1024
+FRAME_MARKER = "?frame=1"
 
-STATUS = {200: "OK", 303: "See Other", 403: "Forbidden", 404: "Not Found", 405: "Method Not Allowed",
+STATUS = {200: "OK", 303: "See Other", 304: "Not Modified", 403: "Forbidden", 404: "Not Found", 405: "Method Not Allowed",
           413: "Payload Too Large", 401: "Unauthorized", 429: "Too Many Requests", 500: "Internal Server Error"}
 
 
@@ -127,6 +128,11 @@ class Request:
                 raw = self.environ["wsgi.input"].read(length).decode("utf-8", "replace")
                 self._form = {key: values[0] for key, values in parse_qs(raw, keep_blank_values=True).items()}
         return self._form
+
+    @property
+    def frame_suffix(self) -> str:
+        """The marker that the page is shown in the bubble's panel; it is kept through every redirect and form."""
+        return FRAME_MARKER if parse_qs(self.environ.get("QUERY_STRING", "")).get("frame") == ["1"] else ""
 
     def same_origin(self) -> bool:
         """A form post must come from this very host over https: its Origin, else its Referer.
