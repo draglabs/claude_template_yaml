@@ -179,7 +179,7 @@ service with an error that names it.
 | `QA_PROJECTS_DIR` | The registration files |
 | `QA_SECRETS_DIR` | The secrets files |
 | `QA_DATA_DIR` | The SQLite files |
-| `QA_FRAMEWORK_COMMIT` | Optional: the template commit this install was built from, shown beside a board's own when they differ |
+| `QA_FRAMEWORK_COMMIT` | Optional: the template commit this install was built from (below) |
 
 ## How it is built
 
@@ -190,6 +190,16 @@ database. As in the slot supervisor, what the service decides is kept apart from
 it touches: the board, the git host, an app's endpoints and a webhook are each one
 interface with a fake the tests use. ThankMu's view is the reference for behaviour, and
 the source for the parts that do not depend on its framework.
+
+## A board behind the framework
+
+The view is current the moment the service is updated; a board's agents are current
+only after its next `paperclip_company.py sync`. A board's commit is
+`metadata.framework_commit` on its agents (`GET /companies/<id>/agents`), the oldest
+when they differ. When it is not `QA_FRAMEWORK_COMMIT`, the view's footer says both,
+shortened, with "the board's agents may be behind this view". It is information: it
+refuses nothing. What refuses is a press whose label or agent is missing (§"The
+board").
 
 ## Not in the first version
 
