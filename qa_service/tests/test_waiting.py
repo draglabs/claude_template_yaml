@@ -145,10 +145,9 @@ class FrameworkCommitTest(unittest.TestCase):
         self.assertEqual(waiting.framework_of(agents), ("new", ("retired",)))
 
     def test_agents_stamped_within_the_window_are_one_sync(self):
-        window = waiting.SYNC_WINDOW_S
-        agents = [self.agent("c1", "2026-12-02T10:00:00Z", "a"), self.agent("c1", "2026-12-02T10:00:%02dZ" % (window - 1), "b"),
-                  self.agent("c0", "2026-12-02T09:59:10Z", "c")]
-        self.assertEqual(waiting.framework_of(agents), ("c1", ()))
+        agents = [self.agent("c1", "2026-12-02T10:00:00Z", "a"), self.agent("c1", "2026-12-02T10:00:30Z", "b"),
+                  self.agent("c0", "2026-12-02T09:59:45Z", "c")]
+        self.assertEqual(waiting.framework_of(agents), ("c1", ()))      # 45 seconds before the latest: inside the window
         agents = [self.agent("c1", "2026-12-02T10:00:00Z", "a"), self.agent("c0", "2026-12-02T09:57:00Z", "c")]
         self.assertEqual(waiting.framework_of(agents), ("c1", ("c",)))
 
