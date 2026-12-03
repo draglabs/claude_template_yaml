@@ -1,0 +1,118 @@
+"""Where a pressed ticket is, and which pressed tickets keep their section.
+
+Decides only: no request, no file, no clock. A ticket the service pressed keeps its section until its next check is
+ready; the section says where the ticket is, from one read of the board's runs.
+"""
+from __future__ import annotations
+
+import json
+from dataclasses import asdict, dataclass
+from typing import TYPE_CHECKING, Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
+
+from .times import parse_time
+from .waiting import Snapshot, how_long
+
+if TYPE_CHECKING:
+    from .store import PressRow
+
+# A pressed ticket keeps its section this long at most. After it, or when the ticket is closed or cancelled, or when
+# it carries a waiting label again (and is an ordinary section), it is no longer drawn as a pressed one.
+PRESSED_KEPT_S = 86400
+# No run for the ticket for this long after the press (or after its last run ended) is "nobody on it".
+NOBODY_AFTER_S = 300
+# How many of the board's newest runs one read asks for: enough to hold every queued and running run of a busy board.
+RUNS_LIMIT = 1000
+# The ticket statuses that end a pressed section.
+CLOSED_STATUSES = ("done", "cancelled")
+STANDING = ("done", "unconfirmed")
+
+QUEUED, RUNNING, NOBODY, HANDED_ON = "queued", "running", "nobody", "handed on"
+UNKNOWN_AGENT = "an agent"
+NOBODY_WORDS = "Nobody is working on this ticket, and no run is waiting for it. That means something has gone wrong."
+HANDED_ON_WORDS = "Handed on, and waiting to be picked up."
+
+
+@dataclass(frozen=True)
+class Place:
+    state: str
+    sentence: str
+
+
+@dataclass(frozen=True)
+class RunsRead:
+    """What one read of the runs kept: the runs that matter (as the board sent them, the few fields used) and the
+    pressed tickets found closed or cancelled."""
+    runs: Tuple[Dict[str, Any], ...] = ()
+    closed: Tuple[str, ...] = ()
+
+    def to_json(self) -> str:
+        return json.dumps(asdict(self))
+
+    @classmethod
+    def from_json(cls, body: Optional[str]) -> Optional["RunsRead"]:
+        try:
+            data = json.loads(body or "")
+            return cls(tuple(dict(one) for one in data["runs"]), tuple(data["closed"]))
+        except (ValueError, RecursionError, TypeError, KeyError, AttributeError):
+            return None
+
+
+RUN_FIELDS = ("id", "agentId", "issueId", "status", "createdAt", "startedAt", "finishedAt")
+
+
+def slim(run: Mapping[str, Any]) -> Dict[str, Any]:
+    return {name: run.get(name) for name in RUN_FIELDS}
+
+
+def _runs(runs: Iterable[Any]) -> List[Mapping[str, Any]]:
+    return [one for one in runs if isinstance(one, Mapping)]
+
+
+def where_is(runs: Iterable[Any], ticket_id: str, pressed_at: float, agents: Mapping[str, str], now: float) -> Place:
+    """Where a ticket pressed at `pressed_at` is, from the board's runs. `agents` is agent id to name."""
+    rows = _runs(runs)
+    mine = [one for one in rows if one.get("issueId") == ticket_id]
+
+    def agent(one: Mapping[str, Any]) -> str:
+        return agents.get(one.get("agentId") or "", UNKNOWN_AGENT)
+
+    running = [(parse_time(one.get("startedAt")) or parse_time(one.get("createdAt")), one) for one in mine if one.get("status") == "running"]
+    running = [(at, one) for at, one in running if at is not None]
+    if running:
+        at, one = max(running, key=lambda pair: pair[0])
+        return Place(RUNNING, "Being worked on by %s for %s." % (agent(one), how_long(now - at)))
+    queued = [(parse_time(one.get("createdAt")), one) for one in mine if one.get("status") == "queued" and not one.get("startedAt")]
+    queued = [(at, one) for at, one in queued if at is not None]
+    if queued:
+        at, one = min(queued, key=lambda pair: pair[0])
+        ahead = sum(1 for other in rows if other is not one and other.get("agentId") == one.get("agentId") and (
+            other.get("status") == "running" or (other.get("status") == "queued" and (parse_time(other.get("createdAt")) or at) < at)))
+        words = "next in line" if ahead == 0 else "%d run%s ahead" % (ahead, "" if ahead == 1 else "s")
+        return Place(QUEUED, "Waiting for %s, %s." % (agent(one), words))
+    ended = [parse_time(one.get("finishedAt")) for one in mine]
+    since = max([pressed_at] + [at for at in ended if at is not None])
+    if now - since < NOBODY_AFTER_S:
+        return Place(HANDED_ON, HANDED_ON_WORDS)
+    return Place(NOBODY, NOBODY_WORDS)
+
+
+def listed(snapshot: Snapshot, ticket_id: str) -> bool:
+    """Whether the kept list shows the ticket in any section, waiting or planning."""
+    return any(one.id == ticket_id for one in snapshot.tickets) or any(one.id == ticket_id for one in snapshot.planning)
+
+
+def _still_shown_as_pressed(snapshot: Snapshot, press: "PressRow") -> bool:
+    """A ticket that is not in the list is pressed. One that is, is pressed only when the list was read before the
+    press: same round and the same stay in it. Carrying a waiting label again (a new stay, or the other round) ends it."""
+    if not listed(snapshot, press.ticket):
+        return True
+    if press.round == "planning":
+        return any(one.id == press.ticket and one.since == press.since for one in snapshot.planning)
+    return any(one.id == press.ticket and one.round == press.round and (one.waiting_since or 0.0) == press.since for one in snapshot.tickets)
+
+
+def standing(presses: Sequence["PressRow"], snapshot: Snapshot, now: float, closed: Sequence[str]) -> List["PressRow"]:
+    """The presses whose sections are kept: pressed by this service (done, or not known to have landed), not older than
+    PRESSED_KEPT_S, not closed, not back in a waiting list, and with a kept head to draw."""
+    return [one for one in presses if one.state in STANDING and now - one.pressed_at < PRESSED_KEPT_S and one.identifier
+            and one.ticket not in closed and _still_shown_as_pressed(snapshot, one)]

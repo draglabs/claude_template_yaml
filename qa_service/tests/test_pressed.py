@@ -115,3 +115,47 @@ class RunsReadTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StoreKeepsTheHeadTest(unittest.TestCase):
+    def setUp(self):
+        import os, tempfile, shutil
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir)
+        self.path = os.path.join(self.dir, "p.sqlite3")
+
+    def test_a_press_keeps_the_head_its_section_is_drawn_from(self):
+        from qa.store import Store
+        store = Store(self.path)
+        pid = store.record_press(ticket="id-1", round="1", since=1.0, kind="complete", username="alice", now=NOW, commit="",
+                                 identifier="ACM-1", title="Title", project="App", summary="Sum.")
+        store.finish_press(pid, "ok")
+        found = store.live_press("id-1", "1")
+        self.assertEqual((found.identifier, found.title, found.project, found.summary), ("ACM-1", "Title", "App", "Sum."))
+
+    def test_a_file_made_before_the_head_was_kept_gets_the_columns(self):
+        import sqlite3
+        from qa.store import Store
+        conn = sqlite3.connect(self.path)
+        conn.execute("create table presses (id integer primary key autoincrement, ticket text not null, round text not null, "
+                     "since real not null, kind text not null, username text not null, pressed_at real not null, "
+                     "commit_sha text not null, answer text not null default '', state text not null default 'inflight', "
+                     "draft_ids text not null default '[]')")
+        conn.execute("insert into presses (ticket, round, since, kind, username, pressed_at, commit_sha) values ('id-1','1',1,'complete','alice',5,'')")
+        conn.commit()
+        conn.close()
+        found = Store(self.path).all_presses()
+        self.assertEqual([(one.ticket, one.identifier) for one in found], [("id-1", "")])
+        Store(self.path)       # opening it again changes nothing
+
+
+class KeptRunsTest(StoreKeepsTheHeadTest):
+    def test_the_runs_are_kept_and_a_failed_read_leaves_them_as_they_were(self):
+        from qa.store import Store
+        store = Store(self.path)
+        self.assertIsNone(store.load_runs())
+        store.save_runs(NOW, pressed.RunsRead(runs=(run(1),)).to_json())
+        store.save_runs_problem(NOW + 5, "the board did not answer")
+        kept = store.load_runs()
+        self.assertEqual((kept.read_at, kept.problem, kept.tried_at), (NOW, "the board did not answer", NOW + 5))
+        self.assertEqual(len(pressed.RunsRead.from_json(kept.body).runs), 1)
