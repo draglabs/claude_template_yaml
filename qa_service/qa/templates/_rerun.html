@@ -1,4 +1,4 @@
-{% if rerun.state != "absent" %}
+{% if said or rerun.state != "absent" %}
 <div class="qa-rerun" id="harness-{{ rerun_app }}">
   {% if said %}<p class="qa-result">{{ said }}</p>{% endif %}
   {% if rerun.state == "ready" %}
@@ -8,7 +8,7 @@
     <input type="hidden" name="back" value="{{ back }}">
     <button class="qa-btn" type="submit">Run it again</button>
   </form>
-  {% else %}
+  {% elif rerun.state == "disabled" %}
   <button class="qa-btn" type="button" disabled>Run it again</button>
   <p class="qa-sub">{{ rerun.sentence }}</p>
   {% endif %}

@@ -145,7 +145,7 @@ def again(request: Request) -> Response:
     app, back = request.form.get("app", "").strip(), request.form.get("back", "")
     back = back if back in ("view", "harness") else "view"
     if app not in {repo.name for repo in registration.repos}:
-        return _answer(request, app if re.fullmatch(r"[a-z0-9-]{1,63}", app) else "", back, "That is not an app of this project. Nothing was sent.")
+        return _answer(request, registration.repos[0].name, back, "That is not an app of this project. Nothing was sent.")
     state = harness.rerun_state(registration, request.project.secrets, True)
     if state["state"] == "absent":
         return _answer(request, app, back, "This project has no harness webhook, so there is nothing to call. Nothing was sent.")
