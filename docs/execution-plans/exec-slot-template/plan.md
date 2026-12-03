@@ -32,7 +32,7 @@
 
 | W-id | Title | Effort | Markers | Status | Branch | Blocked by |
 |------|-------|--------|---------|--------|--------|------------|
-| W-A1 | [`slot.yaml` and the compose file written from it](w-a1.md) | M | ⚠️ | pending | — | — |
+| W-A1 | [`slot.yaml` and the compose file written from it](w-a1.md) | M | ⚠️ | in_progress | Orchestrator (template orchestrator) | — |
 | W-A2 | [Upload and read-back, the ceiling, the guide](w-a2.md) | M | ⚠️ | pending | — | W-A1 |
 
 ## Notes
