@@ -47,8 +47,19 @@
     return { url: own || form.getAttribute("action"), body: new deps.URLSearchParams(data).toString() };
   }
 
-  var FAILED = "That did not come back, and the request may have gone through. Nothing on this page was changed. "
-    + "What you typed is still in the box; copy it before you reload the page or sign in again, then look at where things stand.";
+  // What the note says is only what is known. A 403 is the gate or the presser rule answering before anything was done: nothing was sent.
+  // With no answer at all, or one the page cannot read, the request may have gone through. The text he typed stays in its box in every case.
+  var TYPED = "What you typed is still in the box; copy it before you reload the page";
+  var NOTES = {
+    refused: "You are signed out, or this form is out of date (or this person may not press here). NOTHING WAS SENT. " + TYPED
+      + ", then sign in again and send it again.",
+    none: "No answer came back (the connection failed or it took too long), so the request may have gone through. Nothing on this page was changed. "
+      + TYPED + " or sign in again, then look at where things stand.",
+    unreadable: "An answer came back that this page cannot read, so the request may have gone through. Nothing on this page was changed. "
+      + TYPED + " or sign in again, then look at where things stand.",
+    error: "The service answered with an error, so the request may have gone through. Nothing on this page was changed. "
+      + TYPED + " or sign in again, then look at where things stand."
+  };
 
   // A form with a request in flight: a second submit is ignored, so nothing is sent twice.
   var inFlight = new WeakSet();
@@ -60,14 +71,14 @@
     if (inFlight.has(form)) return undefined;
     var doc = deps.doc;
     var seen = 0;
-    var failed = function () {
+    var failed = function (kind) {
       var section = form.closest(".qa-acts");
       if (!section) return;
       var note = doc.createElement("p");
       note.className = "qa-result";
       note.setAttribute("role", "alert");
-      note.textContent = FAILED;
-      if (seen === 403) {
+      note.textContent = NOTES[kind];
+      if (kind === "refused") {
         var link = doc.createElement("a");
         link.setAttribute("href", "/signin");
         link.setAttribute("target", "_blank");
@@ -94,7 +105,7 @@
         var id = response.ok ? sectionId(html) : "";
         var old = id ? doc.getElementById(id) : null;
         var fresh = old ? new deps.DOMParser().parseFromString(html, "text/html").body.firstElementChild : null;
-        if (!fresh) return failed();
+        if (!fresh) return failed(seen === 403 ? "refused" : !response.ok ? "error" : "unreadable");
         var imported = doc.importNode(fresh, true);
         old.replaceWith(imported);
         if (deps.watch && imported.hasAttribute && imported.hasAttribute("data-qa-pending")) deps.watch();
@@ -103,7 +114,7 @@
         target.setAttribute("tabindex", "-1");
         target.focus({ preventScroll: true });
       });
-    }).catch(failed).then(done, done);
+    }).catch(function () { failed(seen === 403 ? "refused" : seen ? "unreadable" : "none"); }).then(done, done);
   }
 
   // Where a pressed ticket is arrives late: the page is drawn at once, saying that it is being read, and a section marked

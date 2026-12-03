@@ -209,6 +209,49 @@ test("a refusal with 403 also offers a sign-in link that opens in a new tab", as
   assert.match(link.attrs.rel, /noopener/);
 });
 
+test("a 403 says plainly that nothing was sent, keeps what he typed, and never says the request may have gone through", async () => {
+  const { form, deps, calls, old, section } = setup({ status: 403 });
+  await api.submitInPlace(form, null, deps);
+  const said = section.prepended[0].textContent;
+  assert.match(said, /signed out/);
+  assert.match(said, /out of date/);
+  assert.match(said, /NOTHING WAS SENT/);
+  assert.match(said, /still in the box/);
+  assert.doesNotMatch(said, /may have gone through/);
+  assert.equal(section.prepended[0].children[0].attrs.href, "/signin");
+  assert.equal(old.replaced, null);
+  assert.equal(form.entries[1][1], "what he typed");
+  assert.equal(calls.length, 1);
+});
+
+test("no answer at all says the request may have gone through, and offers no sign-in link", async () => {
+  const { form, deps, section } = setup({ throws: true });
+  await api.submitInPlace(form, null, deps);
+  const said = section.prepended[0].textContent;
+  assert.match(said, /No answer came back/);
+  assert.match(said, /may have gone through/);
+  assert.doesNotMatch(said, /NOTHING WAS SENT/);
+  assert.equal(section.prepended[0].children.length, 0);
+});
+
+test("an answer the page cannot read says so and that the request may have gone through", async () => {
+  for (const options of [{ html: "<!doctype html><html></html>" }, { noFresh: true }]) {
+    const { form, deps, section } = setup(options);
+    await api.submitInPlace(form, null, deps);
+    assert.match(section.prepended[0].textContent, /cannot read/);
+    assert.match(section.prepended[0].textContent, /may have gone through/);
+    assert.doesNotMatch(section.prepended[0].textContent, /NOTHING WAS SENT/);
+  }
+});
+
+test("any other error status says the service answered with an error and the request may have gone through", async () => {
+  const { form, deps, section } = setup({ status: 500 });
+  await api.submitInPlace(form, null, deps);
+  assert.match(section.prepended[0].textContent, /answered with an error/);
+  assert.match(section.prepended[0].textContent, /may have gone through/);
+  assert.doesNotMatch(section.prepended[0].textContent, /NOTHING WAS SENT/);
+});
+
 // --- where a pressed ticket is: shown late, one section asked for, a few tries at most, never over what he has typed ---
 
 function pendingNode(id, options = {}) {

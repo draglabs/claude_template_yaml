@@ -145,6 +145,7 @@ class App:
     def _refuse_post(self, request: Request):
         """Every form post: from this origin, with the token of the session it was sent from."""
         if not request.same_origin():
+            self._log_refusal(request, "the request did not come from this site (wrong origin)")
             return self._error(403, "That request did not come from this site.", request)
         sent = request.form.get("csrf_token", "")
         if request.path == "/signin":
@@ -157,8 +158,15 @@ class App:
             # Every other post is a signed-in user's: a session whose user is gone or whose password changed is not one.
             expected = request.session.csrf if request.user else None
         if expected is None or not hmac.compare_digest(expected.encode(), sent.encode()):
+            self._log_refusal(request, "there is no session to check the form's token against (signed out or session ended)" if expected is None
+                              else "the form's token does not match the session's (a form that is out of date)")
             return self._error(403, "That form is out of date, or you have been signed out. Nothing was done. Copy any text you typed before you reload or sign in again.", request)
         return None
+
+    @staticmethod
+    def _log_refusal(request: Request, why: str) -> None:
+        """Which of the gate's refusals it was. Only the host, the path and the reason: never a token, a cookie or a session value."""
+        log.warning("%s POST %s refused (403): %s", request.host, ascii(request.path), why)
 
     def _error(self, status: int, detail: str, request: Optional[Request] = None) -> Response:
         """With the request, a framed page keeps the frame shell, so view.js loads and Escape works."""

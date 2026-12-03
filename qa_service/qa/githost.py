@@ -90,3 +90,4 @@ class PullRequest:
     branch: str          # its source branch
     title: str
     diff_url: str        # where its diff is read; "" when the host gave no address on its own origin
+    branch_cut: bool = False     # redaction or the cut changed `branch`: it is never equal to anything, only a prefix of it counts

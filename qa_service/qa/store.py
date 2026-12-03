@@ -72,6 +72,7 @@ create table if not exists repo_pulls (
 create table if not exists ticket_branches (
     ticket    text primary key,   -- the board's id of the ticket
     branch    text,               -- the branch the board holds for it ('' when it holds none); null while never read
+    branch_cut integer not null default 0,   -- 1: redaction or the cut changed it, so it is never compared for equality
     read_at   real,
     problem   text not null default '',
     tried_at  real
@@ -248,6 +249,7 @@ class PullsRow(NamedTuple):
 
 class BranchRow(NamedTuple):
     branch: Optional[str]
+    branch_cut: bool
     read_at: Optional[float]
     problem: str
     tried_at: Optional[float]
@@ -379,6 +381,8 @@ class Store:
                 conn.execute("alter table drafts add column verified integer not null default 1")
             if "given_up_at" not in {one[1] for one in conn.execute("pragma table_info(release_approvals)")}:
                 conn.execute("alter table release_approvals add column given_up_at real")
+            if "branch_cut" not in {one[1] for one in conn.execute("pragma table_info(ticket_branches)")}:
+                conn.execute("alter table ticket_branches add column branch_cut integer not null default 0")
             have = {one[1] for one in conn.execute("pragma table_info(presses)")}
             for name in PRESS_HEAD_COLUMNS:
                 if name not in have:
@@ -684,22 +688,28 @@ class Store:
             rows = conn.execute("select repo, body, read_at, problem, tried_at from repo_pulls").fetchall()
         return {repo: PullsRow(body, read_at, problem, tried) for repo, body, read_at, problem, tried in rows}
 
-    def keep_branch(self, ticket: str, now: float, branch: Optional[str], problem: str) -> None:
+    def forget_pulls(self, repos: Sequence[str]) -> None:
+        """Drops the kept pull requests of these repos: what was read from one git project is not another's."""
+        with closing(self._connect()) as conn:
+            for repo in repos:
+                conn.execute("delete from repo_pulls where repo = ?", (repo,))
+
+    def keep_branch(self, ticket: str, now: float, branch: Optional[str], problem: str, cut: bool = False) -> None:
         """A read of the branch the board holds for a ticket (None: it did not answer; the last one stays)."""
         with closing(self._connect()) as conn:
             conn.execute("begin immediate")
             conn.execute("insert or ignore into ticket_branches (ticket) values (?)", (ticket,))
             if branch is not None:
-                conn.execute("update ticket_branches set branch = ?, read_at = ?, problem = '', tried_at = ? where ticket = ?",
-                             (branch, now, now, ticket))
+                conn.execute("update ticket_branches set branch = ?, branch_cut = ?, read_at = ?, problem = '', tried_at = ? where ticket = ?",
+                             (branch, int(cut), now, now, ticket))
             else:
                 conn.execute("update ticket_branches set problem = ?, tried_at = ? where ticket = ?", (problem, now, ticket))
             conn.execute("commit")
 
     def load_branches(self) -> Dict[str, BranchRow]:
         with closing(self._connect()) as conn:
-            rows = conn.execute("select ticket, branch, read_at, problem, tried_at from ticket_branches").fetchall()
-        return {ticket: BranchRow(branch, read_at, problem, tried) for ticket, branch, read_at, problem, tried in rows}
+            rows = conn.execute("select ticket, branch, branch_cut, read_at, problem, tried_at from ticket_branches").fetchall()
+        return {ticket: BranchRow(branch, bool(cut), read_at, problem, tried) for ticket, branch, cut, read_at, problem, tried in rows}
 
     def drop_branches_except(self, tickets: Sequence[str]) -> None:
         """Forgets the branch of every ticket that is not one of these: a ticket that left the lists keeps nothing."""

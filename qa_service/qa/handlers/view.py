@@ -21,7 +21,8 @@ def _held(project) -> pulls.Held:
     """The pull requests and branches the store keeps, as the pure rules read them."""
     lists = {repo: (found, row.read_at) for repo, row in project.store.load_pulls().items()
              if row.read_at is not None and (found := pulls.from_json(row.body)) is not None}
-    return pulls.Held(lists, {ticket: row.branch for ticket, row in project.store.load_branches().items() if row.branch})
+    # A board branch that redaction or the cut changed is left out: it is never compared for equality.
+    return pulls.Held(lists, {ticket: row.branch for ticket, row in project.store.load_branches().items() if row.branch and not row.branch_cut})
 
 
 def one_section(request: Request) -> Response:

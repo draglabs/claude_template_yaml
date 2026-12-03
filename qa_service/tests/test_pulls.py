@@ -31,9 +31,9 @@ class BelongsTest(unittest.TestCase):
         self.assertFalse(pulls.belongs("MOS-6", "", "MOS-60"))
         self.assertTrue(pulls.belongs("MOS-6", "", "MOS-6-x"))
 
-    def test_the_identifier_is_matched_without_regard_to_case_and_the_boards_branch_exactly(self):
-        self.assertTrue(pulls.belongs("MOS-66", "", "mos-66-x"))
-        self.assertTrue(pulls.belongs("mos-66", "", "MOS-66-x"))
+    def test_the_identifier_and_the_boards_branch_are_matched_exactly_as_written(self):
+        self.assertFalse(pulls.belongs("MOS-66", "", "mos-66-x"))
+        self.assertFalse(pulls.belongs("mos-66", "", "MOS-66-x"))
         self.assertFalse(pulls.belongs("MOS-66", "W-66/Work", "w-66/work"))   # a git host's branch names are case-sensitive
 
     def test_the_prefix_must_be_at_the_start_of_the_branch(self):

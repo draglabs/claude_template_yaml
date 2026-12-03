@@ -10,11 +10,11 @@ from __future__ import annotations
 import json
 import re
 from typing import Any, Mapping, Optional, Sequence, Tuple
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote
 
 from . import redact
 from .answer import Answer, Deadline
-from .hostlink import own_link
+from .hostlink import DIFF_SUFFIX, own_link, plain_link
 from .githost import Ahead, CLOSED, GitHost, MERGED, OPEN, Pipeline, PullRequest, Tag, TagRead
 from .registry import Repo
 from .transport import Transport, TransportError, over_cap
@@ -226,18 +226,20 @@ class HttpGitHost(GitHost):
         return Answer(value=tuple(found))
 
     def _pull_of(self, repo: str, entry: Any, secrets: Sequence[str]) -> Optional[PullRequest]:
-        """One merge request row as a PullRequest, with the host's words redacted first and then cut; None when the row is not whole."""
+        """One merge request row as a PullRequest, with the host's words redacted first and then cut, and a branch they changed marked;
+        None when the row is not whole. Never raises on what a host sent."""
         if not isinstance(entry, dict):
             return None
-        number, state = entry.get("iid"), _PULL_STATES.get(entry.get("state"))
+        number, raw_state = entry.get("iid"), entry.get("state")
         branch, title, web = entry.get("source_branch"), entry.get("title", ""), entry.get("web_url")
-        if (not isinstance(number, int) or isinstance(number, bool) or state is None or not isinstance(branch, str)
-                or not isinstance(title, str) or not isinstance(web, str)):
+        if (not isinstance(number, int) or isinstance(number, bool) or not isinstance(raw_state, str) or raw_state not in _PULL_STATES
+                or not isinstance(branch, str) or not isinstance(title, str) or not isinstance(web, str)):
             return None
-        # The diff is the page's address plus /diffs. A web address a secret was in is not kept: redaction changes it.
-        page = own_link(web, self._api) if redact.redact(web, secrets) == web and not urlsplit(web).query and not urlsplit(web).fragment else ""
-        diff = page.rstrip("/") + "/diffs" if page else ""
-        return PullRequest(repo, number, state, redact.shorten(branch, secrets, PULL_TEXT_MAX), redact.shorten(title, secrets, PULL_TEXT_MAX), diff)
+        short = redact.shorten(branch, secrets, PULL_TEXT_MAX)
+        # The diff is the page's address plus /diffs. An address a secret was in (redaction changes it) is not kept.
+        page = plain_link(web, self._api) if redact.redact(web, secrets) == web else ""
+        diff = page + DIFF_SUFFIX if page and not page.endswith("/") else ""
+        return PullRequest(repo, number, _PULL_STATES[raw_state], short, redact.shorten(title, secrets, PULL_TEXT_MAX), diff, short != branch)
 
     def pull_requests(self, repo: str) -> Answer[Tuple[PullRequest, ...]]:
         what = "reading the pull requests of %s" % repo
@@ -245,7 +247,7 @@ class HttpGitHost(GitHost):
         found = []
         for page in range(1, PULL_PAGES_MAX + 1):
             got = self._json(repo, what, "merge_requests", "state=all&order_by=updated_at&sort=desc&per_page=%d&page=%d" % (PER_PAGE, page))
-            if not got.ok:
+            if got.problem:
                 return Answer(problem=got.problem, status=got.status)
             if not isinstance(got.value, list):
                 return Answer(problem="%s: the git host's answer was not a list" % what)

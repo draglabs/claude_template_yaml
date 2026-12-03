@@ -228,11 +228,24 @@ def _carries(snapshot: Snapshot, ticket_id: str, round_: str) -> Optional[bool]:
     return any(one.id == ticket_id and (one.round == round_ or (round_ == waiting.FIRST and one.both_labels)) for one in snapshot.tickets)
 
 
-def _branch_of(issue: Mapping, secrets) -> str:
-    """The branch the board holds for a ticket (`currentExecutionWorkspace.branchName`), redacted then cut; "" when it holds none."""
+def _branch_of(issue: Mapping, secrets) -> Tuple[str, bool]:
+    """The branch the board holds for a ticket (`currentExecutionWorkspace.branchName`), redacted then cut, and whether that changed
+    it (it is then never compared for equality); ("", False) when it holds none."""
     workspace = issue.get("currentExecutionWorkspace") if isinstance(issue, Mapping) else None
     branch = workspace.get("branchName") if isinstance(workspace, Mapping) else None
-    return redact.shorten(branch, secrets, BRANCH_MAX) if isinstance(branch, str) else ""
+    if not isinstance(branch, str):
+        return "", False
+    short = redact.shorten(branch, secrets, BRANCH_MAX)
+    return short, short != branch
+
+
+def _backed_off(tried_at, problem: str, read_at, now: float, retry_s: float) -> bool:
+    """A failed try is not repeated before `retry_s`. Failed means the last try left a sentence, or nothing was ever read; it rests on
+    when it was tried, and a failure is always kept with a sentence (NO_WORDS when the host gave none)."""
+    return tried_at is not None and now - tried_at < retry_s and (bool(problem) or read_at is None)
+
+
+NO_WORDS = "the host gave no usable answer"
 
 
 def _logged(failure: Exception) -> None:
@@ -455,9 +468,10 @@ class Refresher:
         todo = []
         for repo in project.registration.repos:
             row = held.get(repo.name)
-            if row and row.read_at is not None and now - row.read_at < PULLS_KEPT_S:
+            # A list that cannot be read back is not fresh, whatever the clock says: it is read again at this open.
+            if row and row.read_at is not None and now - row.read_at < PULLS_KEPT_S and pulls.from_json(row.body) is not None:
                 continue
-            if row and row.problem and row.tried_at is not None and now - row.tried_at < PULLS_RETRY_S:
+            if row and _backed_off(row.tried_at, row.problem, row.read_at, now, PULLS_RETRY_S):
                 continue
             todo.append(repo.name)
         if todo:
@@ -468,7 +482,8 @@ class Refresher:
                 if not current:
                     return
                 for name, answer in zip(todo, answers):
-                    store.keep_pulls(name, self._clock(), pulls.to_json(answer.value) if answer.ok else None, answer.problem)
+                    store.keep_pulls(name, self._clock(), pulls.to_json(answer.value) if answer.ok else None,
+                                     "" if answer.ok else answer.problem or NO_WORDS)
         # A branch is asked for only when some repo has a pull request to match it with.
         registered = {repo.name for repo in project.registration.repos}
         lists = [pulls.from_json(row.body) for name, row in store.load_pulls().items() if name in registered]
@@ -484,7 +499,7 @@ class Refresher:
             row = branches.get(ticket)
             if row and row.read_at is not None and now - row.read_at < BRANCH_KEPT_S:
                 continue
-            if row and row.problem and row.tried_at is not None and now - row.tried_at < BRANCH_RETRY_S:
+            if row and _backed_off(row.tried_at, row.problem, row.read_at, now, BRANCH_RETRY_S):
                 continue
             wanted.append(ticket)
         if not wanted:
@@ -497,9 +512,10 @@ class Refresher:
                 return
             for ticket, answer in zip(wanted, reads):
                 if answer.ok:
-                    store.keep_branch(ticket, self._clock(), _branch_of(answer.value, secrets), "")
+                    branch, cut = _branch_of(answer.value, secrets)
+                    store.keep_branch(ticket, self._clock(), branch, "", cut)
                 else:
-                    store.keep_branch(ticket, self._clock(), None, answer.problem)
+                    store.keep_branch(ticket, self._clock(), None, answer.problem or NO_WORDS)
 
     def _keep_release(self, project: Project, deadline: Deadline) -> None:
         """What the git host says about each registered tab, side by side, kept per tab. With no release registered, no call."""
