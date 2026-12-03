@@ -93,16 +93,20 @@ def read_board(board: Board, company: str, prefix: str, previous: Optional[Snaps
     labels_at = kept.labels_at if kept else 0.0
     stale = now - labels_at >= LABELS_RECHECK_S
     asked = False
+    usable = kept is not None and all(n in labels for n in waiting.LABELS)     # the kept ids still find the waiting tickets
     if kept is None or labels_at == 0.0 or (stale and not all(n in labels for n in WANTED_LABELS)):
         found = _labels(board)
-        if found.ok:
-            labels, labels_at, asked = found.value, now, True
-        elif kept is not None and all(n in labels for n in waiting.LABELS):
-            # The kept ids still find the waiting tickets: go on with them. The failed ask counts as the ask, so it is not
-            # made again before the next recheck period (`labels_at` is kept with the list, across requests and restarts),
-            # and no sentence is shown: the list is not stale for want of it.
+        if usable:
+            # Never drop ids the kept map holds: the answer is merged into it, and one that fails, or lacks a waiting label, is
+            # not an ask that counts for more than the next recheck period (`labels_at` is kept with the list, across requests
+            # and restarts). No sentence is shown: the list is not stale for want of it.
+            if found.ok:
+                labels = _merged(labels, found.value)
+            if not found.ok or not all(n in found.value for n in waiting.LABELS):
+                log.warning("the board's labels could not be used in full; the kept ids are used")
             labels_at, asked = now, True
-            log.warning("the board's labels could not be asked again; the kept ids are used")
+        elif found.ok:
+            labels, labels_at, asked = found.value, now, True
         else:
             return found
     rows = _rows(board, labels)
@@ -111,8 +115,9 @@ def read_board(board: Board, company: str, prefix: str, previous: Optional[Snaps
         # not on every read of a board with nothing waiting.
         fresh = _labels(board)
         labels_at = now
-        if fresh.ok and fresh.value != labels:
-            labels, rows = fresh.value, _rows(board, fresh.value)
+        merged = _merged(labels, fresh.value) if fresh.ok else labels
+        if merged != labels:
+            labels, rows = merged, _rows(board, merged)
     if not rows.ok:
         return Answer(problem=rows.problem, status=rows.status)
     qa_rows, planning_rows = rows.value
@@ -183,6 +188,12 @@ def _labels(board: Board) -> Answer:
     if not answered.ok:
         return Answer(problem=answered.problem, status=answered.status)
     return Answer(value={name: answered.value[name] for name in WANTED_LABELS if name in answered.value})
+
+
+def _merged(kept: Dict[str, str], found: Dict[str, str]) -> Dict[str, str]:
+    """The kept ids with the answer's put over them: a label the answer carries is updated or added, one it does not carry
+    keeps its kept id (a press refused for a bad id forgets ids by its own path)."""
+    return {**kept, **found}
 
 
 def _rows(board: Board, labels: Dict[str, str]) -> Answer:

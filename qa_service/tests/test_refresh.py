@@ -285,6 +285,42 @@ class WantedLabelRecheckTest(PlanningBoardCase):
                 self.assertEqual(self.board.count("labels"), 2)
                 self.assertEqual([t.identifier for t in self.kept().planning], ["ACM-20"])
 
+    def test_an_answer_carrying_only_the_new_optional_label_adds_it_and_keeps_the_waiting_ids(self):
+        del self.board.label_ids["fdr_question"]
+        self.refresher.read_first(self.project)
+        self.clock.forward(refresh.LABELS_RECHECK_S)
+        self.board.label_ids = {"fdr_question": "label-4"}
+        self.behind()
+        self.assertEqual(self.kept().labels, {"fdr_qa_1": "label-1", "fdr_qa_2": "label-2", "lead_review": "label-3", "fdr_question": "label-4"})
+        self.assertEqual(sorted(t.identifier for t in self.kept().tickets), ["ACM-1", "ACM-2", "ACM-3"])
+        self.assertEqual([t.identifier for t in self.kept().planning], ["ACM-20"])
+
+    def test_an_empty_answer_when_nothing_is_waiting_does_not_wipe_the_kept_ids(self):
+        self.board.rows_by_label = {}
+        self.refresher.read_first(self.project)
+        self.clock.forward(refresh.LABELS_RECHECK_S)
+        good = dict(self.board.label_ids)
+        self.board.label_ids = {}
+        self.behind()
+        self.assertEqual(self.kept().labels["fdr_qa_1"], "label-1")
+        self.board.label_ids = good
+        self.board.rows_by_label = {"label-1": [ticket_row(1)]}
+        self.clock.forward(60)
+        self.behind()
+        self.assertEqual([t.identifier for t in self.kept().tickets], ["ACM-1"])
+
+    def test_a_list_kept_with_the_field_an_older_version_had_is_shown_before_any_read(self):
+        import json
+        self.refresher.read_first(self.project)
+        old = json.loads(self.project.store.load_list().body)
+        old["lead_asked_at"] = 5.0
+        self.project.store.save_list(self.clock(), json.dumps(old))
+        self.board.calls.clear()
+        self.assertEqual(sorted(t.identifier for t in self.kept().tickets), ["ACM-1", "ACM-2", "ACM-3"])
+        self.assertIsNotNone(waiting.snapshot_of(self.project.store.load_list().body))
+        self.assertEqual(self.board.calls, [])
+
+
     def test_a_failed_ask_with_no_usable_kept_map_still_fails_the_read_and_the_status_page_asks_once(self):
         del self.board.label_ids["fdr_qa_2"]
         del self.board.label_ids["lead_review"]
@@ -311,6 +347,29 @@ class FailedLabelAskThroughThePageTest(tv.PageCase):
             self.clock.forward(30)
         self.assertIn("ACM-2", self.page())
         self.assertEqual(self.board.count("labels"), 1)
+
+    def test_an_empty_or_unusable_label_answer_does_not_drop_the_kept_ids_and_the_ticket_stays_in_the_view(self):
+        # A well-formed 200 with no rows, or rows with no name or id, reaches the service as an answer with no labels.
+        self.board.rows_by_label = {"label-1": [tv.row(1)], "label-2": []}
+        self.page()
+        self.clock.forward(refresh.LABELS_RECHECK_S)
+        good = dict(self.board.label_ids)
+        self.board.label_ids = {}
+        self.board.calls.clear()
+        self.page()
+        self.fake.run_behind()
+        self.board.label_ids = good                  # the board is right from then on
+        self.board.rows_by_label["label-1"].append(tv.row(2))
+        for _ in range(4):
+            self.clock.forward(30)
+            text = self.page()
+            self.fake.run_behind()
+            self.assertIn("ACM-1", text)
+        text = self.page()
+        self.assertIn("ACM-1", text)
+        self.assertIn("ACM-2", text)
+        self.assertEqual(self.board.count("labels"), 1)
+        self.assertEqual(self.registry_project().store.load_list().problem, "")
 
 
 class AcceptedReadTest(RefreshCase):
