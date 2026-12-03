@@ -54,11 +54,14 @@ project at draglabs."
    deploy harness."
 8. **Harness runs are kept there.** The QA address is "where the test harness is
    queryable/runnable."
-9. **The Release Manager lives at its own address and deploys nothing.** The user: "the
-   release manager should live at a custom address and the release buttons would be
-   like webhooks registered to that address… automations. but not built into the QA
-   view literally." A press records the approval and calls the project's webhook; the
-   project's own job does the rest.
+9. **The Release Manager lives at its own address and cuts the release tag itself.** The
+   user: "the release manager should live at a custom address... not built into the QA
+   view literally", and later the same day: "release management is universal...
+   holding the release code in dev.<theapp> is confusing to the app: publishing
+   releases has nothing to do with the mission of <theapp> but it does have something
+   to do with the mission of a QA tool." A press records the approval, checks the
+   commit and creates the tag with a per-repo token that can create release tags and
+   nothing else. A project keeps only the CI that deploys when a tag appears.
 10. **SQLite and a cache.** The user: "we can implement caching and a sqlite database to
     make it nice and fast." The view opens from the last list it read and reads the
     board again behind it.
@@ -77,18 +80,21 @@ project at draglabs."
   dev, and a slot runs a branch.
 - **The Template Developer's wording, not the user's:** the directory name, the Release
   Manager's address form (`release.<domain>`), registration by a file on the server,
-  the build order, which dependencies, and the release job's call back to the
-  service.
+  the build order, which dependencies, the four checks before a tag, and the release
+  states.
+- **The service holds a token per repo that can create a release tag.** Whoever takes
+  over the server can tag any commit of a registered repo and so start its production
+  deploy. They cannot change code. The user chose this over a release job in each
+  project.
 - **The largest thing the framework runs.** Until it has run for two projects, each
   project's own view stays as it is.
 
 ## Consequences
 
 - FWADR-042's "the framework carries no code" no longer holds for the view. Its release
-  rules stand (the founder's approval, the project's `release` job, protected tags),
-  with one change for a project on the service: the job confirms the approval and the
-  harness result by asking the service, where it used to read two comments on the
-  commit.
+  rules stand (the founder's approval, protected tags, nobody pushes a tag), with one
+  change for a project on the service: the service creates the tag, and the project's
+  `release` job, its approval webhook and its approval comment on the commit go.
 - `qa-view-build.md` stays the statement of what the view shows and does, and is read
   as the service's behaviour. Its per-project build steps go when the first project is
   on the service.
