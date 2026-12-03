@@ -41,7 +41,7 @@
 | W-B5 | [The settings page](w-b5.md) | M | ⚠️ | done | w-b5/settings | W-B4 |
 | W-C1 | [The bubble](w-c1.md) | S | — | done | w-c1/bubble | W-B1 |
 | W-D1 | [Harness runs](w-d1.md) | M | — | done | w-d1/harness-runs | W-A2 |
-| W-E1 | [Install files and the README](w-e1.md) | S | — | in_progress | w-e1/install | W-A2 |
+| W-E1 | [Install files and the README](w-e1.md) | S | — | done | w-e1/install | W-A2 |
 | W-E2 | [CI for `qa_service/`](w-e2.md) | XS | — | pending (on hold: the user, 2026-12-03) | — | W-A2 |
 | W-F1 | [The Release Manager](w-f1.md) | L | ⚠️ | pending | — | W-B4, W-B5 |
 | W-G1 | [A second project with no code of its own](w-g1.md) | S | — | pending | — | W-B2, W-F1 |
@@ -49,7 +49,11 @@
 ## Notes
 
 ### W-E1 — 2026-12-03
-Claimed by Orchestrator.
+Claimed by Orchestrator. Reviewer: ship-with-concerns after one retry (the README's first-install order did not work as written). The image was built and run from the README by the Executor and twice by the Reviewer. No QA (tier S). Concerns carried to W-G1:
+1. README "Running it" says the service refuses a file made or replaced by root; true only of a secrets file. A root-owned registration still loads.
+2. Register step 1 leaves a filled-in `secrets.json` in the checkout root, world-readable under the usual umask until step 2 removes it; add `umask 077` or a `chmod 600` after the copy.
+3. `qa/fakes/` ships in the image, being inside the package.
+4. From the Template Developer (specification §"The board", "After a press"): when the board's newest 200 runs do not reach back to the press and none is for the ticket, where the ticket is reads "not known", never "nobody is working on it".
 
 ### W-B3 — 2026-12-03
 Claimed by Orchestrator; dispatched beside W-D1 and merged after it. Reviewer: ship-with-concerns after two retries (a note typed with a refused press could still be dropped; then a Notify could reach a ticket the view never showed). No QA (tier M). Rule added on review: the service never writes to a ticket it has not read from this project's board and found to be this project's. Also in this item: the ten concerns carried from W-B2 and W-B5, the footer by the agents stamped last, two sentences for a refused git-token try, the runs read cut to the newest 200. Concerns carried to W-E1 or the next item that touches the view:
