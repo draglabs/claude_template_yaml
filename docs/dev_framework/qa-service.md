@@ -206,8 +206,9 @@ the board is behind the framework and needs a sync, and nothing is posted.
    {"title": "A locked account says so", "result": "skipped", "reason": "no mail server on dev"}]}]}
 ```
 
-`result` is `passed`, `failed` or `skipped`; a skip carries its reason. Every run is
-kept. The view's "What was tested" shows the latest run for the deployed commit; the
+`result` is `passed`, `failed` or `skipped`; a skip carries its reason. A project with
+several apps adds `"app"`, the app's registered name; with one app it may be left out.
+Every run is kept. The view's "What was tested" shows the latest run for the deployed commit; the
 harness page lists runs by commit, suite and case. **Run it again** calls the project's
 `harness_webhook`; the project's own job runs the tests and posts the result back. With
 no webhook registered the button is absent.
