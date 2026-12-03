@@ -12,7 +12,7 @@ import os
 import threading
 from concurrent.futures import ThreadPoolExecutor
 import json
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from typing import Callable, Collection, Dict, Optional, Set, Tuple
 
 from . import accepted, waiting
@@ -96,7 +96,8 @@ def read_board(board: Board, company: str, prefix: str, previous: Optional[Snaps
     return Answer(value=Snapshot(
         labels=labels, projects=names, tickets=tuple(tickets), unreadable=unreadable,
         framework_commit=waiting.oldest_framework_commit(agents.value) if agents.ok else "",
-        framework_problem="" if agents.ok else agents.problem, labels_at=labels_at))
+        framework_problem="" if agents.ok else agents.problem, labels_at=labels_at,
+        lead_asked_at=kept.lead_asked_at if kept else 0.0))
 
 
 def _labels(board: Board) -> Answer:
@@ -121,11 +122,9 @@ def _rows(board: Board, labels: Dict[str, str]) -> Answer:
 
 def read_accepted(board: Board, prefix: str, snapshot: Snapshot, board_projects: Collection[str]) -> Answer[Tuple[Accepted, ...]]:
     """The tickets that are done or carry lead_review, for the status page: the two reads side by side, then the
-    names of any board project not yet known. Only tickets of the registered board projects are kept."""
+    names of any board project not yet known. Only tickets of the registered board projects are kept. A board that
+    has no lead_review label (as far as the kept list knows) has only the done tickets to read."""
     lead = snapshot.labels.get(accepted.LABEL)
-    if lead is None:
-        found = board.labels()
-        lead = found.value.get(accepted.LABEL) if found.ok else None
     with ThreadPoolExecutor(max_workers=2) as pool:
         label_job = pool.submit(board.issues_with_label, lead) if lead else None
         done_job = pool.submit(board.issues_with_status, accepted.STATUS)
@@ -137,8 +136,11 @@ def read_accepted(board: Board, prefix: str, snapshot: Snapshot, board_projects:
     names = dict(snapshot.projects)
     if accepted.project_ids(label_rows, done_answer.value, prefix) - set(names):
         projects = board.projects()
-        if projects.ok:
-            names = dict(projects.value)
+        if not projects.ok:
+            # Without the names, a ticket of a project not yet known could not be placed under an app: say so.
+            return Answer(problem="the names of the board's projects could not be read, so some accepted tickets cannot be placed: %s"
+                          % projects.problem, status=projects.status)
+        names = dict(projects.value)
     return Answer(value=accepted.candidates(label_rows, done_answer.value, prefix, names, set(board_projects)))
 
 
@@ -191,12 +193,27 @@ class Refresher:
         if snapshot is None or snapshot.refusal:
             return
         board = self._services.board_for(project, deadline)
+        snapshot = self._ask_for_lead_review(project, board, kept, snapshot)
         answer = read_accepted(board, project.registration.board.ticket_prefix, snapshot,
                                {repo.board_project for repo in project.registration.repos})
         if answer.ok:
             project.store.save_accepted(self._clock(), json.dumps([asdict(one) for one in answer.value]))
         else:
             project.store.save_accepted_problem(self._clock(), answer.problem)
+
+    def _ask_for_lead_review(self, project: Project, board: Board, kept, snapshot: Snapshot) -> Snapshot:
+        """The label ids were read without lead_review, so the board has none, or made one since. Ask again at most
+        once an hour, and keep that the board was asked, so the next refresh does not ask again."""
+        now = self._clock()
+        if accepted.LABEL in snapshot.labels or now - max(snapshot.labels_at, snapshot.lead_asked_at) < LABELS_RECHECK_S:
+            return snapshot
+        found = board.labels()
+        labels = dict(snapshot.labels)
+        if found.ok and accepted.LABEL in found.value:
+            labels[accepted.LABEL] = found.value[accepted.LABEL]
+        snapshot = replace(snapshot, labels=labels, lead_asked_at=now)
+        project.store.save_list(kept.read_at, snapshot.to_json())
+        return snapshot
 
     def _keep_statuses(self, project: Project, deadline: Deadline) -> None:
         """Asks every status address the registration names, side by side, and keeps each answer or failure."""
@@ -264,6 +281,7 @@ class Refresher:
             self._read_and_keep(project, FIRST_OPEN_BUDGET_S, steps)
         finally:
             lock.release()
+            self._after(project)      # steps asked for while this read held the lock
 
     def read_behind(self, project: Project, steps: Tuple[str, ...] = PAGE_STEPS) -> bool:
         """Schedules a read off the request, unless one is already going. True when one was scheduled.

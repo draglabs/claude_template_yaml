@@ -10,7 +10,6 @@ import json
 import os
 import re
 import stat
-from urllib.parse import urlsplit
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Mapping, Optional
 from urllib.parse import urlsplit

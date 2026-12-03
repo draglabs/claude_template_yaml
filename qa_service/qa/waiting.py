@@ -243,6 +243,7 @@ class Snapshot:
     framework_problem: str = ""
     refusal: str = ""                         # why the key is not used; then nothing else was read
     labels_at: float = 0.0                    # when `labels` was last asked of the board
+    lead_asked_at: float = 0.0                # when the board was last asked for lead_review, which the view's read never needs
 
     def to_json(self) -> str:
         data = asdict(self)

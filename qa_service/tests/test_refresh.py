@@ -288,11 +288,13 @@ class BoardDownTwiceTest(RefreshCase):
 
 class FirstReadDrainsTest(RefreshCase):
     def test_steps_asked_for_during_a_first_read_run_when_it_ends(self):
-        real = self.refresher._read_and_keep
+        real, asked = self.refresher._read_and_keep, []
 
         def read_and_ask(project, budget_s, steps):
             real(project, budget_s, steps)
-            self.assertFalse(self.refresher.read_behind(project, ("accepted", "git")))      # the lock is held: queued
+            if not asked:
+                asked.append(True)
+                self.assertFalse(self.refresher.read_behind(project, ("accepted", "git")))      # the lock is held: queued
         self.refresher._read_and_keep = read_and_ask
         self.refresher.read_first(self.project)
         self.assertEqual(self.fake.run_behind(), 1)
