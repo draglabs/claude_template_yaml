@@ -94,6 +94,9 @@ def decide(facts: Facts) -> Decision:
     version = releases.parse_version(facts.asked_version)
     if version is None:
         return _refuse("%s is not a version: it is three numbers, like 1.4.2, with no leading zeros" % (facts.asked_version.strip() or "An empty version"))
+    name = releases.tag_name(release.tag_form, version)
+    if facts.named_tag is not None or any(tag == name for tag, _ in facts.tags):
+        return _refuse("A tag named %s already exists, so it is not made again" % name, version)
     last = releases.highest(release.tag_form, [name for name, _ in facts.tags])
     allowed = releases.next_versions(last)
     if version not in allowed:
@@ -101,9 +104,6 @@ def decide(facts: Facts) -> Decision:
         after = "After %s the next release is %s" % (releases.tag_name(release.tag_form, last), words) if last else \
             "The first release is %s" % words
         return _refuse("%s is not the next release of this tab. %s" % (releases.version_text(version), after))
-    name = releases.tag_name(release.tag_form, version)
-    if facts.named_tag is not None or any(tag == name for tag, _ in facts.tags):
-        return _refuse("A tag named %s already exists, so it is not made again" % name, version)
     for tag, commit in facts.tags:
         if commit == facts.dev_commit and release.version_of(tag) is not None:
             return _refuse("This commit is already released as %s, so %s would be a second release of one build" % (tag, name), version)
