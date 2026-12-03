@@ -188,6 +188,8 @@
     panels.forEach(function (one) {
       if (one.getAttribute("data-qa-panel") === id) one.removeAttribute("hidden"); else one.setAttribute("hidden", "");
     });
+    // A form outside the panels (Run it again) posts the tab that is showing, so the redirect after it comes back to this one.
+    Array.prototype.slice.call(doc.querySelectorAll("input[data-qa-tab-field]")).forEach(function (one) { one.value = id; });
     linksOf(doc).forEach(function (one) {
       if (one.getAttribute("data-qa-tab") === id) one.setAttribute("aria-current", "page"); else one.removeAttribute("aria-current");
     });

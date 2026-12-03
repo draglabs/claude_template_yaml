@@ -314,6 +314,27 @@ class StayOnTheTabTest(TabsCase):
                 self.assertEqual(len(response.all_headers("Location")), 1)
                 self.assertEqual([h for h in response.headers if h[0].lower() == "set-cookie"], [])
 
+    def test_a_valid_but_different_posted_tab_does_not_move_the_answer_away_from_the_tab_that_holds_the_section(self):
+        self.waiting(project(1, "p1"), project(3, "p2"))
+        self.page()
+        held = "/?tab=p-p1#acts-t-ACM-1"
+        self.assertEqual(self.save(ticket="id-1", note="a", tab=PLAN).header("Location"), held)
+        self.assertEqual(self.post("/notify", ticket="id-1", round="1", tab=PLAN).header("Location"), held)
+        self.assertEqual(self.post("/press", ticket="id-1", kind="complete", tab="p-p2").header("Location"), held)
+        new = self.post("/note", ticket="", round="new", note="n", do="save", tab="p-p1")
+        self.assertEqual(new.header("Location"), "/?tab=planning#acts-new")
+        plan = self.post("/note", ticket="id-20", round="planning", note="n", do="save", tab="p-p2")
+        self.assertEqual(plan.header("Location"), "/?tab=planning#acts-t-ACM-20")
+
+    def test_the_sentence_a_no_script_post_came_back_with_is_shown_in_the_tab_the_redirect_opens(self):
+        self.waiting(project(1, "p1"), project(3, "p2"))
+        self.page()
+        response = self.save(ticket="id-1", note="remember", tab=PLAN)
+        text = self.page(path=response.header("Location").split("#")[0])
+        hidden, body = panels(text)["p-p1"]
+        self.assertFalse(hidden)
+        self.assertIn("Note saved", body)
+
     def test_a_hostile_tab_names_the_planning_tab_only_when_it_says_planning(self):
         self.waiting(project(1, "p1"))
         self.page()

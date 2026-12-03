@@ -135,11 +135,16 @@ def answer(request: Request, key: str, sentence: str) -> Response:
 
 
 def tab_of_answer(request: Request, sections, target: str) -> str:
-    """The tab a no-script answer goes back to: the tab the form came from when this page has it, else the one that holds the
-    section, else "" (the page then opens on its default). The posted value only selects; the address is built from our own id."""
+    """The tab a no-script answer goes back to. An answer that is in a section goes to the tab that holds that section, as this
+    service knows it: the sentence is kept for that section and is drawn only there. Only an answer at the top of the page (no
+    section) goes where the form came from, when this page has that tab. "" opens the default. Nothing posted is ever echoed:
+    the address is built from our own id."""
     ids = view.tab_ids(sections)
-    posted = tabs.chosen(request.form.get("tab", ""), ids, "")
-    return posted or tabs.chosen(sections[target].get("tab", ""), ids, "")
+    if target != view.TOP_KEY:
+        mine = tabs.chosen(sections[target].get("tab", ""), ids, "")
+        if mine:
+            return mine
+    return tabs.chosen(request.form.get("tab", ""), ids, "")
 
 
 # One press at a time per ticket, from the fresh read to the record: the service is one process.

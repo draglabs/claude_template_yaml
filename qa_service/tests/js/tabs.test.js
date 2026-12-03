@@ -12,13 +12,16 @@ function element(attrs) {
   return made;
 }
 
-function page(ids, current) {
+function page(ids, current, fieldValue) {
   const panels = ids.map((id) => element({ "data-qa-panel": id, hidden: id === current ? undefined : "" }));
   panels.forEach((one) => { if (one.attrs.hidden === undefined) delete one.attrs.hidden; });
   const links = ids.map((id) => element({ "data-qa-tab": id, href: "/?tab=" + encodeURIComponent(id) + "&frame=1" }));
   links.forEach((one) => { if (one.attrs["data-qa-tab"] === current) one.attrs["aria-current"] = "page"; });
-  const doc = { querySelectorAll: (selector) => (selector === "[data-qa-panel]" ? panels : selector === "a[data-qa-tab]" ? links : []) };
-  return { doc, panels, links };
+  const fields = [element({ "data-qa-tab-field": "", value: fieldValue || current }), element({ "data-qa-tab-field": "", value: fieldValue || current })];
+  fields.forEach((one) => { Object.defineProperty(one, "value", { get() { return one.attrs.value; }, set(v) { one.attrs.value = v; } }); });
+  const doc = { querySelectorAll: (selector) => (selector === "[data-qa-panel]" ? panels : selector === "a[data-qa-tab]" ? links
+                                                  : selector === "input[data-qa-tab-field]" ? fields : []) };
+  return { doc, panels, links, fields };
 }
 
 function click(link, extra) {
@@ -105,4 +108,18 @@ test("a press in one tab replaces that tab's section, leaves another tab's typed
   assert.equal(result.attrs.tabindex, "-1");
   assert.equal(typed.value, "typed in the other tab");
   assert.deepEqual(panels.map((one) => "hidden" in one.attrs), [true, false]);   // the press changed no tab
+});
+
+test("a form outside the panels (Run it again) carries the tab that is showing, so its redirect comes back to it", () => {
+  const { doc, fields } = page(["planning", "p-a"], "p-a");
+  assert.equal(api.showTab(doc, "planning"), true);
+  assert.deepEqual(fields.map((one) => one.value), ["planning", "planning"]);
+  assert.equal(api.showTab(doc, "nope"), false);
+  assert.deepEqual(fields.map((one) => one.value), ["planning", "planning"]);      // an unknown tab changes nothing
+});
+
+test("a click on a tab link moves the tab field of such a form along with the panels", () => {
+  const { doc, links, fields } = page(["planning", "p-a"], "p-a");
+  assert.equal(api.tabClick(click(links[0]), doc, history()), true);
+  assert.deepEqual(fields.map((one) => one.value), ["planning", "planning"]);
 });

@@ -183,6 +183,19 @@ class CallTest(AgainCase):
         for hostile in ("//evil.example.test", "planning\r\nSet-Cookie: a=b", "p-unknown-to-the-page"):
             self.assertEqual(post(hostile).header("Location"), "/#harness-app")
 
+    def test_the_run_it_again_form_itself_carries_the_tab_showing_and_the_script_may_move_it(self):
+        board = self.fake.board("alpha")
+        board.project_names = {"p1": "App"}
+        board.rows_by_label = {"label-1": [{"id": "id-1", "identifier": "ACM-1", "title": "T", "projectId": "p1", "updatedAt": "2026-12-01T10:00:00Z",
+                                            "labels": [{"id": "label-1", "name": "fdr_qa_1"}]}]}
+        self.client.get("/", HOST)
+        self.fake.run_behind()
+        for asked, shown in (("/?tab=p-p1", "p-p1"), ("/?tab=planning", "planning")):
+            text = self.client.get(asked, HOST).text
+            form = re.search(r'<form method="post" action="/harness/again".*?</form>', text, re.S).group(0)
+            self.assertIn('name="tab" value="%s" data-qa-tab-field' % shown, form)
+        self.assertNotIn("data-qa-tab-field", text.split("</nav>")[0])
+
     def test_a_commit_that_is_not_known_is_sent_as_null(self):
         self.fake.appsite("alpha").fail("app", "the dev status of app answered HTTP 500")
         self.client.get("/", HOST)
