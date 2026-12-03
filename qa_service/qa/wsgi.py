@@ -11,7 +11,8 @@ import os
 from typing import Callable, Dict, Optional, Tuple
 
 from . import pages, signin
-from .handlers import api, healthz, static, status, view
+from .handlers import api, healthz, notes, static, status, view
+from .handlers import presses as press_handlers
 from .handlers import signin as signin_page
 from .errors import ConfigError
 from .refresh import Refresher
@@ -26,6 +27,9 @@ ROUTES: Dict[str, Dict[str, Callable[[Request], Response]]] = {
     "/signin": {"GET": signin_page.get, "POST": signin_page.post},
     "/signout": {"POST": signin_page.signout},
     "/": {"GET": view.get},
+    "/note": {"POST": notes.note},
+    "/notify": {"POST": notes.notify},
+    "/press": {"POST": press_handlers.press},
     "/status": {"GET": status.get},
     "/bubble.js": {"GET": static.bubble_js},
     "/view.js": {"GET": static.view_js},

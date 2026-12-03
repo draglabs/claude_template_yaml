@@ -331,6 +331,11 @@ class Store:
         with closing(self._connect()) as conn:
             conn.execute("update presses set answer = ? where id = ?", (answer, press_id))
 
+    def all_presses(self) -> List[PressRow]:
+        with closing(self._connect()) as conn:
+            rows = conn.execute("select id, ticket, round, since, kind, username, pressed_at, commit_sha, answer from presses").fetchall()
+        return [PressRow(*row) for row in rows]
+
     def press_for(self, ticket: str, round: str, since: float) -> Optional[PressRow]:
         with closing(self._connect()) as conn:
             row = conn.execute("select id, ticket, round, since, kind, username, pressed_at, commit_sha, answer from presses "

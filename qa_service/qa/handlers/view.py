@@ -1,5 +1,6 @@
 """The signed-in page: the kept list at once, the board and the apps read again behind it."""
 from .. import pages, view
+from . import section
 from ..web import Request, Response
 
 
@@ -9,6 +10,8 @@ def get(request: Request) -> Response:
     app, project = request.app, request.project
     app.refresher.on_open(project, with_git=False)       # this page never reaches the git host
     kept = project.store.load_list()
-    page = view.build(project.registration, kept, project.store.load_statuses(), request.now, app.framework_commit)
+    said = project.store.take_results(request.session_token, request.now)       # what a press without script came back with
+    page = view.build(project.registration, kept, project.store.load_statuses(), request.now, app.framework_commit,
+                      section.viewer_for(request, said))
     return Response.html(pages.render_for(request, "view.html", nav=True, project=project.registration.project, user=request.user,
                                       host=request.host, csrf=request.session.csrf, page=page))

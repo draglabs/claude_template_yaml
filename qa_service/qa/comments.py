@@ -16,6 +16,8 @@ FIRST_LINES = {"complete": COMPLETE, "accept": ACCEPT, "accept_keep": ACCEPT_KEE
 SERVICE_LINES = (NOTES, COMPLETE, ACCEPT, ACCEPT_KEEP, WRITE, CUT, NEW_TICKET)
 NOT_KNOWN = "deployed commit not known"
 TITLE_MAX = 80
+# The longest note a draft may be.
+MAX_NOTE = 8000
 NO_TITLE = "New ticket from the QA view"
 CLOSING = "By: "
 

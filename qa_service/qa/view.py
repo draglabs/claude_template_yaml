@@ -4,23 +4,30 @@ Decides only: no request, no file, no clock. The time is passed in.
 """
 from __future__ import annotations
 
+import re
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
-from . import statuses
+from . import comments, statuses
 from .appsite import DEV
 from .board import api_base, issue_url
 from .waiting import Snapshot, how_long, snapshot_of
 
 if TYPE_CHECKING:       # only for the types of what is handed in: this module reaches for neither
     from .registry import Registration
-    from .store import KeptList, StatusRow
+    from .store import Draft, KeptList, PressRow, StatusRow
 
 BOARD_DOWN = ("The board cannot be reached, so the tickets waiting for you cannot be shown. "
               "A comment written on the ticket itself still works.")
 NO_RESULT = "There is no harness result for this commit. Nothing was tested on it, as far as this service knows: this is not a pass."
 NOTHING_WAITING = "Nothing is waiting for you. No ticket carries fdr_qa_1 or fdr_qa_2."
 SHORT = 7
+NOTHING_PLANNING = "No planning ticket is waiting for you."
+NEW_KEY, TOP_KEY = "new", "top"
+NEW_ROUND = "new"
+PLANNING_ROUND = "planning"
+NEW_TICKET_NOTE = "A note for a new ticket (saved here; nothing is sent)"
 
 
 def flag_age(days: int) -> str:
@@ -85,17 +92,95 @@ def _waiting(registration: "Registration", kept: Optional["KeptList"], snapshot:
             "board_base": api_base(board.base_url)}
 
 
+@dataclass(frozen=True)
+class Viewer:
+    """Who is looking, and what is theirs: only a presser has drafts and buttons."""
+    user: str = ""
+    may_press: bool = False
+    drafts: Sequence["Draft"] = ()
+    presses: Mapping[Tuple[str, str, float], "PressRow"] = field(default_factory=dict)      # (ticket id, round, since) -> press
+    said: Mapping[str, str] = field(default_factory=dict)                                  # section key -> a sentence to show in it
+
+
+def key_of(identifier: str) -> str:
+    """A section's key, safe in an address and a markup id."""
+    return "t-" + re.sub(r"[^A-Za-z0-9_-]", "-", identifier)
+
+
+def when_words(moment: float) -> str:
+    return datetime.fromtimestamp(moment, timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+
+
+def commits_of(registration: "Registration", rows: Mapping[Tuple[str, str, str], "StatusRow"]) -> List[Tuple[str, Optional[str]]]:
+    """Each app's deployed commit in registration order; None when its status is not the app's present word.
+    An old commit is never written as if it were deployed."""
+    found = []
+    for repo in registration.repos:
+        seen = statuses.for_repo(repo, DEV, rows)
+        found.append((repo.name, seen.status.commit if seen.current and seen.status else None))
+    return found
+
+
+def acts(key: str, kind: str, ticket_id: str, identifier: str, round_: str, since: float, viewer: Viewer,
+         sent: Sequence[Mapping[str, Any]] = (), button: Optional[Mapping[str, str]] = None, said: str = "") -> Dict[str, Any]:
+    """One section's block of notes and buttons. It is drawn the same whether it is part of the page or the answer to a press."""
+    mine = [one for one in viewer.drafts if (one.ticket, one.round) == (ticket_id, round_)] if viewer.may_press else []
+    pressed = viewer.presses.get((ticket_id, round_, since)) if ticket_id else None
+    return {
+        "key": key, "kind": kind, "ticket_id": ticket_id, "identifier": identifier, "round": round_,
+        "may_press": viewer.may_press, "said": said or viewer.said.get(key, ""),
+        "sent": [{"text": one["text"], "when": when_words(one["at"]) if one.get("at") else ""} for one in sent],
+        "drafts": [{"id": one.id, "body": one.body} for one in mine],
+        "press": {"first_line": comments.FIRST_LINES.get(pressed.kind, pressed.kind), "by": pressed.username,
+                  "when": when_words(pressed.pressed_at)} if pressed else None,
+        "button": button, "keep_flag": bool(button and button["kind"] == "accept"),
+    }
+
+
+def all_acts(snapshot: Optional[Snapshot], viewer: Viewer) -> Dict[str, Dict[str, Any]]:
+    """Every section's block, by key, for a list that was read; {} when none was. The top of the page is always there."""
+    found: Dict[str, Dict[str, Any]] = {TOP_KEY: {"key": TOP_KEY, "kind": TOP_KEY, "said": viewer.said.get(TOP_KEY, "")}}
+    if snapshot is None or snapshot.refusal:
+        return found
+    for ticket in snapshot.tickets:
+        button = ({"kind": "accept", "label": "Accept"} if ticket.is_second else {"kind": "complete", "label": "QA complete"})
+        found[key_of(ticket.identifier)] = acts(key_of(ticket.identifier), "waiting", ticket.id, ticket.identifier, ticket.round,
+                                                ticket.waiting_since or 0.0, viewer, ticket.sent_notes, button)
+    for one in snapshot.planning:
+        button = {"kind": "cut", "label": "Cut the ticket"} if one.written else {"kind": "write", "label": "Write the ticket"}
+        found[key_of(one.identifier)] = acts(key_of(one.identifier), "planning", one.id, one.identifier, PLANNING_ROUND, one.since, viewer, (), button)
+    found[NEW_KEY] = acts(NEW_KEY, "new", "", "", NEW_ROUND, 0.0, viewer)
+    return found
+
+
+def _planning(registration: "Registration", snapshot: Optional[Snapshot], sections: Mapping[str, Dict[str, Any]], now: float) -> Dict[str, Any]:
+    """Section 6. With no list, or a refused key, section 3's sentence stands for both."""
+    if snapshot is None or snapshot.refusal:
+        return {"state": "down"}
+    board = registration.board
+    tickets = [{"ticket": one, "url": issue_url(board.base_url, board.ticket_prefix, one.identifier),
+                "acts": sections[key_of(one.identifier)], "waited": how_long(now - one.since) if one.since else ""}
+               for one in snapshot.planning]
+    return {"state": "list", "tickets": tickets, "new": sections[NEW_KEY], "problem": snapshot.planning_problem,
+            "empty": NOTHING_PLANNING, "board_base": api_base(board.base_url)}
+
+
 def build(registration: "Registration", kept: Optional["KeptList"], rows: Mapping[Tuple[str, str, str], "StatusRow"],
-          now: float, framework_commit: Optional[str]) -> Dict[str, Any]:
+          now: float, framework_commit: Optional[str], viewer: Optional[Viewer] = None) -> Dict[str, Any]:
     """The page. Each app's header and flags come from the status the service keeps (statuses.py), the same
     one the status page reads."""
     today = datetime.fromtimestamp(now, timezone.utc).date()
     snapshot = snapshot_of(kept.body if kept else None)
+    viewer = viewer or Viewer()
+    sections = all_acts(snapshot, viewer)
     waiting = _waiting(registration, kept, snapshot, now)
+    for entry in waiting.get("tickets", ()):
+        entry["acts"] = sections[key_of(entry["ticket"].identifier)]
+    planning = _planning(registration, snapshot, sections, now)
     footer = ""
     if waiting["state"] == "list":
         footer = framework_words(snapshot.framework_commit, snapshot.framework_problem, framework_commit)
     apps = [_app(repo.name, statuses.for_repo(repo, DEV, rows), today) for repo in registration.repos]
-    return {"apps": apps, "waiting": waiting, "footer": footer,
+    return {"apps": apps, "waiting": waiting, "footer": footer, "planning": planning, "top": sections[TOP_KEY],
             "site_url": registration.dev_origins[0] if registration.dev_origins else "",
             "no_result": NO_RESULT}

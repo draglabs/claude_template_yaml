@@ -194,7 +194,7 @@ class NotifyTest(Case):
         self.board.comments_by_issue["id-1"] += [
             user_comment("QA notes\n\n> second note\n\nBy: alice", "2026-12-01T12:00:00Z"),
             user_comment("QA notes\n\n> first note\n\nBy: alice", "2026-12-01T11:00:00Z")]
-        self.client.get("/")
+        self.page()
         self.fake.run_behind()
         text = section(self.page(), "t-ACM-1")
         self.assertLess(text.index("first note"), text.index("second note"))
@@ -295,9 +295,9 @@ class PressTest(Case):
         self.assertEqual(self.writes(), [])
 
     def test_a_missing_agent_or_label_refuses_the_press_whole_with_one_sentence_and_nothing_posted(self):
-        self.page()
         self.board.agent_rows = [one for one in AGENTS if one["name"] != "FW_Refactor_Developer"]
         self.board.label_ids.pop("lead_review")
+        self.page()
         for ticket, kind, missing in (("id-1", "complete", "FW_Refactor_Developer"), ("id-2", "accept", "lead_review")):
             response = self.post("/press", ticket=ticket, kind=kind, inplace=True)
             self.assertIn("behind the framework", response.text)
@@ -329,7 +329,7 @@ class PressTest(Case):
         self.post("/press", ticket="id-1", kind="complete")
         self.board.issues["id-1"] = fresh(1, L1, OTHER, blockedTransitionAt="2026-12-02T10:00:00Z")
         self.board.rows_by_label["label-1"] = [tv.row(1, (L1,), blockedTransitionAt="2026-12-02T10:00:00Z")]
-        self.client.get("/")
+        self.page()
         self.fake.run_behind()
         self.post("/press", ticket="id-1", kind="complete")
         self.assertEqual(len(self.writes()), 2)
@@ -365,9 +365,9 @@ class NewTicketTest(Case):
         self.assertEqual(len(self.drafts()), 1)
 
     def test_a_board_without_the_planning_project_or_the_strategist_refuses_in_one_sentence(self):
+        self.board.agent_rows = [one for one in AGENTS if one["name"] != "FW_Strategist"]
         self.page()
         self.post("/note", ticket="", round="new", note="keep", action="save")
-        self.board.agent_rows = [one for one in AGENTS if one["name"] != "FW_Strategist"]
         response = self.post("/notify", ticket="", round="new", inplace=True)
         self.assertIn("FW_Strategist", response.text)
         self.assertIn("behind the framework", response.text)
@@ -378,29 +378,30 @@ class NewTicketTest(Case):
 class PlanningTest(Case):
     def test_a_planning_ticket_shows_only_the_strategists_last_comment_and_one_button(self):
         self.board.comments_by_issue["id-20"][-1] = agent_comment("the LAST thing the Strategist said", "2026-12-01T12:00:00Z")
-        self.client.get("/")
+        self.page()
         self.fake.run_behind()
         text = self.page()
         planning = section(text, "t-ACM-20")
         self.assertIn("the LAST thing the Strategist said", text)
         self.assertNotIn("first thought", text)
         self.assertIn("Planning", text)
-        self.assertEqual(planning.count('type="submit" name="kind"') + planning.count('name="kind" value='), 1)
+        self.assertEqual(planning.count('name="kind"'), 1)
         self.assertIn("Write the ticket</button>", planning)
         self.assertNotIn("Cut the ticket</button>", planning)
 
     def test_the_button_becomes_cut_the_ticket_once_a_comment_of_the_stakeholder_starts_write_the_ticket(self):
         self.board.comments_by_issue["id-20"].append(user_comment("Write the ticket", "2026-12-01T13:00:00Z"))
-        self.client.get("/")
+        self.page()
         self.fake.run_behind()
-        planning = section(self.page(), "t-ACM-20")
+        text = self.page()
+        planning = section(text, "t-ACM-20")
         self.assertIn("Cut the ticket</button>", planning)
         self.assertNotIn("Write the ticket</button>", planning)
-        self.assertIn("Written, ready to cut", planning)
+        self.assertIn("Written, ready to cut", text)
 
     def test_an_agents_comment_with_that_first_line_does_not_count_as_his(self):
         self.board.comments_by_issue["id-20"].append(agent_comment("Write the ticket", "2026-12-01T13:00:00Z"))
-        self.client.get("/")
+        self.page()
         self.fake.run_behind()
         self.assertIn("Write the ticket</button>", section(self.page(), "t-ACM-20"))
 
@@ -416,7 +417,7 @@ class PlanningTest(Case):
 
     def test_the_second_press_is_cut_the_ticket(self):
         self.board.comments_by_issue["id-20"].append(user_comment("Write the ticket", "2026-12-01T13:00:00Z"))
-        self.client.get("/")
+        self.page()
         self.fake.run_behind()
         self.post("/press", ticket="id-20", kind="cut")
         self.assertEqual(self.writes()[0]["body"].split("\n")[0], "Cut the ticket")

@@ -4,7 +4,7 @@ import os
 
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
-from . import text
+from . import comments, text
 
 TEMPLATES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "templates")
 
@@ -15,6 +15,7 @@ ENVIRONMENT = Environment(
 )
 ENVIRONMENT.filters["addresses"] = text.addresses
 ENVIRONMENT.filters["comment_links"] = text.comment_links
+ENVIRONMENT.globals["max_note"] = comments.MAX_NOTE
 
 
 def render(name: str, **values) -> str:
