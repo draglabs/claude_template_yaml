@@ -11,7 +11,7 @@ from urllib.parse import quote
 
 from .answer import Answer, Deadline
 from .board import Board, Identity, api_base
-from .transport import MAX_BODY_BYTES, Transport, TransportError
+from .transport import MAX_BODY_BYTES, Transport, TransportError, over_cap
 
 
 def _problem(what: str, detail: str) -> str:
@@ -42,7 +42,7 @@ class HttpBoard(Board):
             return Answer(problem=_problem(what, "the board has no such thing (HTTP 404)"), status=404)
         if reply.status >= 300:
             return Answer(problem=_problem(what, "the board answered HTTP %d" % reply.status), status=reply.status)
-        if len(reply.text.encode("utf-8", "ignore")) > MAX_BODY_BYTES:
+        if over_cap(reply):
             return Answer(problem=_problem(what, "its answer is larger than the %d kB this page reads" % (MAX_BODY_BYTES // 1000)))
         if not reply.text.strip():
             return Answer(problem=_problem(what, "the board's answer was empty"))

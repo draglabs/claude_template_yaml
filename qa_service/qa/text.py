@@ -19,14 +19,20 @@ _LINK = '<a href="{}" target="_blank" rel="noopener noreferrer">{}</a>'
 
 
 def _without_the_punctuation(found: str):
-    address, punctuation = found, ""
-    while address:
-        last = address[-1]
-        if last in _SENTENCE_END or (last in _BRACKETS and address.count(_BRACKETS[last]) < address.count(last)):
-            address, punctuation = address[:-1], last + punctuation
+    """The address and the sentence punctuation after it. Brackets are counted once, then kept as
+    a running count, so a long run of them is not counted again for each one."""
+    open_count = {opening: found.count(opening) for opening in _BRACKETS.values()}
+    close_count = {closing: found.count(closing) for closing in _BRACKETS}
+    end = len(found)
+    while end:
+        last = found[end - 1]
+        if last in _SENTENCE_END or (last in _BRACKETS and open_count[_BRACKETS[last]] < close_count[last]):
+            if last in close_count:
+                close_count[last] -= 1
+            end -= 1
             continue
         break
-    return address, punctuation
+    return found[:end], found[end:]
 
 
 def addresses(value: Any) -> Markup:
