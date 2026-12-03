@@ -276,7 +276,7 @@ class FramedLinksTest(AppCase):
     def test_framed_no_link_that_leaves_the_qa_host_lacks_a_target(self):
         self.sign_in()
         anchors = self.leaving(self.client.get("/?frame=1", ALPHA).text)
-        self.assertTrue(any("Back" in a or ORIGIN_A in a for a in anchors) or anchors)
+        self.assertTrue(anchors)
         for tag in anchors:
             self.assertRegex(tag, r'target="_(top|blank)"', tag)
             self.assertIn("noopener", tag)
