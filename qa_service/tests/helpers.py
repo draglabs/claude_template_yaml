@@ -107,7 +107,7 @@ class Workspace(unittest.TestCase):
 
     def load_registry(self):
         from qa.registry import Registry
-        return Registry.load(self.projects, self.secrets, self.data, min_n=TEST_MIN_N)
+        return Registry.load(self.projects, self.secrets, self.data, min_n=TEST_MIN_N, hash_n=FAST["n"])
 
     def env(self, **changes):
         env = {"QA_LISTEN": "127.0.0.1:3077", "QA_PROJECTS_DIR": self.projects,
