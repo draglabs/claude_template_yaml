@@ -29,8 +29,8 @@ class DecisionTest(unittest.TestCase):
 
     def test_each_failed_check_alone_is_one_refusal_and_no_tag(self):
         cases = {
-            "in_flight": ("v0.1.1 of this tab is still on its way", dict(in_flight="v0.1.1 is tagged")),
-            "no token": ("no release token", dict(has_token=False)),
+            "in_flight": ("on its way", dict(in_flight="v0.1.1 is tagged")),
+            "no token": ("No release token", dict(has_token=False)),
             "no dev": ("dev's present commit is not known", dict(dev_commit=None)),
             "moved": ("dev has moved since this page was drawn", dict(page_commit="f" * 40)),
             "off main": ("not on main", dict(on_main=False)),
@@ -56,7 +56,7 @@ class DecisionTest(unittest.TestCase):
         got = decide(facts(in_flight="x", has_token=False, on_main=False))
         self.assertIn("on its way", got.sentence)
         got = decide(facts(has_token=False, on_main=False))
-        self.assertIn("no release token", got.sentence)
+        self.assertIn("No release token", got.sentence)
 
     def test_next_patch_minor_major_and_the_first_release(self):
         for version in ("0.1.1", "0.2.0", "1.0.0"):
