@@ -37,6 +37,7 @@ by whoever administers the service. It holds facts and no code:
 | `repos` | Each code repo: its name, its git host project, and the `version_url` and `flags_url` of its dev site (below) |
 | `pressers` | The usernames that may press |
 | `harness_webhook` | Optional: what "run it again" calls |
+| `links` | Optional: the bubble's slots. Each a label and an address in the project's own app (its test harness, its deploy page) |
 | `releases` | The release buttons (§"The Release Manager") |
 | `look` | Optional: colours and type |
 
@@ -83,6 +84,22 @@ Nothing else. A project with an odd need meets its side differently; the service
 not grow a branch for it.
 
 ## The bubble
+
+**Adding the QA view to a project is adding one script.** The user: "I click on the
+bubble on DEV and i get a slice of qa that i can interact with. like a script install.
+so all we need to do to add paperclip QA to another project is like add a script." The
+slice is a window over the page, served whole by the service; the project's app draws
+none of it.
+
+**The window is signed in by the service's own session,** the one the person got by
+signing in at the QA address. The script carries no key: anything in a page's script is
+readable by whoever can load the page. Not signed in, the window shows the sign-in.
+
+**Slots.** The user: "the seam becomes giving the qa bubble slots where we can add
+custom links that land into application owned things like the test harness or deploy
+harness." The window lists the project's `links` under the service's own entries (the
+QA view, the Release Manager). A slot is a link to a page the project's app owns and
+draws; the service neither frames it nor reads it.
 
 The service serves the script and the markup; a project writes neither. The bubble is
 the guide's, in the place and at the size [`qa-view-build.md`](qa-view-build.md) §"The

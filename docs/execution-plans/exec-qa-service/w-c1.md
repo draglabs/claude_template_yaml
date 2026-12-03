@@ -21,6 +21,8 @@ references:
 - [ ] Same registrable domain: the view opens as an overlay in a frame; otherwise as a page
 - [ ] The three messages of the specification, each checked against the other side's origin; Escape, the dimmed area and the bubble close it; focus returns to the bubble
 - [ ] The service's responses allow framing by `dev_origins` only
+- [ ] The window is signed in by the service's own session; not signed in, it shows the sign-in; the script holds no key or token
+- [ ] The window lists the project's `links` (label and address) under the service's own entries; a slot opens the project's own page in the top window and is neither framed nor fetched by the service; an address outside the project's `dev_origins` is refused at registration
 - [ ] The script is small, has no dependency, and carries no project's name or address: it reads its own `src` to find the service
 
 ## Contingencies
