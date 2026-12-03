@@ -911,13 +911,15 @@ pages answer `frame-ancestors 'none'`: the bubble's second button is a link, and
 |---|---|
 | `name` | The tab's name: 1 to 60 letters, digits, spaces, `.`, `_` or `-`, and unique |
 | `repo` | The `name` of a registered app |
-| `tag_form` | Text with exactly one `{version}`, for example `v{version}`, `V{version}` or `plugin-v{version}`. The tag name it makes must be a valid git tag name: no space or control character, no `..`, `~`, `^`, `:`, `?`, `*`, `[`, `\`, `@{`, `//`, no leading `-`, `/` or `.`, no trailing `/`, `.` or `.lock` |
+| `tag_form` | Text with exactly one `{version}`, for example `v{version}`, `V{version}` or `plugin-v{version}`. The tag name it makes must be a valid git tag name: no space or control character, no `..`, `~`, `^`, `:`, `?`, `*`, `[`, `\`, `@{`, `//`, no leading `-`, `/` or `.`, no part (between `/`) that starts with `.` or ends with `.lock`, no trailing `/` or `.`, ASCII only |
 | `recipe` | A named value with one member, `tag`: this service creates the tag and the project's CI deploys on it. Any other value is refused with a sentence |
 | `unsettled` | A list drawn from `harness_not_passed` (a harness suite failed or was skipped), `no_harness_result` (none for the commit) and `dev_behind_main` (dev is not main's head). It may be empty |
 | `flags` | Optional, true or false, true when left out: whether the target has feature flags (below) |
 
 The release name shown and filled in is the tag name made from `tag_form`; the notation is the project's (`V{version}` for a plugin gives `V1.2.3`).
 The version itself is `MAJOR.MINOR.PATCH`, digits, no leading zeros. The default branch is `main`; another name is a later change and has no key.
+
+Two releases of one app may not share a `tag_form`, nor have forms whose tags could be read as each other's (`v{version}` and `pv{version}` do not; two equal forms do). A pipeline's link, or any address the git host supplies, is shown only when it is https on the origin of `git_api_url`.
 
 **What a tab shows.** What is live (production's status: version, commit, when, or that it does not answer); the commit dev runs, which is
 always the commit a press tags; whether it is on `main`; how far dev is behind `main`; the last release (its commit and how many commits
@@ -940,22 +942,35 @@ reads strictly (leading zeros, extra parts) is not a release of the tab.
 1. The browser post gate (form token tied to the session, `Origin`, `request.user`), then the presser check, on the release host only. A
    non-presser is a 403 and nothing else happens.
 2. No release token for the repo: refused at once, no call of any kind, kept as refused. There is no button for it.
-3. Fresh reads: the app's dev and production status (with the app token), and, with the repo's read-only token, the head of `main`, whether the commit dev
-   runs is on `main`, the tags, and the tag of the asked name. An approval left `approved` or `sending` by a crash is settled first.
-4. The approval is recorded, in state `approved`: who, when, tab, commit, version, tag name, comment, what was unsettled and what he overrode.
-   A second approval of a tab with one in flight cannot stand (a unique index over the non-final states) and is kept as refused.
-5. The checks, all in `qa/release_decision.py`, which has no request, file or clock: nothing in flight; the commit is the one dev runs now (a current
-   status) and the one the page was drawn for; it is on `main`; the version is the tab's next; no tag of that name exists; the commit carries no
-   release tag of this form already; the comment is text. A failure is one sentence, nothing is sent, and the approval is kept as refused.
-6. Unsettled things do not block. When any thing in the tab's `unsettled` set is true, the first press answers a confirmation that lists exactly what;
-   only a second post carrying `confirm=yes` and `confirmed`, the names that were listed (and the same commit and version), goes on; a thing unsettled at the second post that was not among the names asks again, and the approval records only what he confirmed. The first press is kept as refused ("asked to confirm") and the
-   second records what was overridden.
-7. The state becomes `sending` (a durable mark), then `create_tag` is called with the release token: an annotated tag at the full commit, its message the release comment,
-   a blank line, and "Approved by <user> in the QA service."
-8. **The answer may be lost.** A refusal the host's own application made (a 4xx) is a refusal: `refused`, its words shown with every token taken out. A
-   timeout, a transport error, a redirect, a 5xx or a 2xx whose body is not that tag is not known: the tag is read by name with the read-only token.
-   At the approved commit it is `tagged`; at another commit it is `refused`, said so; not there it is `unconfirmed`: the tab is held (no button),
-   nothing is sent again for the approval, and it settles when a later read finds the tag. A tag is never created twice for one approval and never when one of that name exists.
+3. An approval left `approved` or `sending` by a crash is settled. Then **the approval is recorded first**, in state `approved`, with what the form carried: who,
+   when, tab, the commit the page was drawn for, version, tag name and comment. A second approval of a tab with one in flight cannot stand (a unique index over the
+   non-final states): it is kept as refused and makes no read at all.
+4. Fresh reads, each a value or a refusal. The app's dev and production status are asked in the request (with the app token) and only a fresh answer counts, for
+   an app with a dev status address. **An app with no dev status address cannot be asked:** its dev status is what its build last posted, the tab says so and shows when it was
+   posted, the commit must still be on `main`, and a post older than 24 hours (`STALE_POST_S`) is an unsettled thing that always applies to such a tab ("the dev
+   status was posted N days ago"): it asks for the confirmation and is recorded as overridden. With the repo's read-only token: the head of `main` (when the tab's `unsettled` names `dev_behind_main`), whether the commit dev
+   runs is on `main`, the tags, and the tag of the asked name. **A read that fails refuses the press, by name** ("the git host could not be read just now (the head of main)"):
+   it is never taken as "fine" and never hides an unsettled thing. The page, when opened, may still say "not known".
+5. The checks, all in `qa/release_decision.py`, which has no request, file or clock: nothing in flight; the commit is the one dev runs now and the one the page was drawn
+   for; it is on `main`; the version is the tab's next; no tag of that name exists; the commit carries no release tag of this form already; the comment is text. A failure is
+   one sentence, nothing is sent, and the approval is kept as refused with it.
+6. Unsettled things do not block. When any thing in the tab's `unsettled` set (or an old post) is true, the first press answers a confirmation that lists exactly what, and
+   its approval row is kept in its own state, `asked`. Only a second post carrying `confirm=yes` and `confirmed` (the names listed) goes on, and only when the store holds an
+   `asked` row of the same user, tab, commit and version that listed exactly those names, made in the last 15 minutes (`ASK_VALID_S`); otherwise it is asked again. A thing
+   unsettled at the second post that was not among the names asks again. The approval records only what he confirmed.
+7. The state becomes `sending` (a durable mark), then `create_tag` is called with the release token: an annotated tag at the full commit, its message the release comment, a blank line,
+   and "Approved by <user> in the QA service."
+8. **The answer may be lost, or refused.** A failure that proves nothing was sent (name resolution failed, connection refused before any byte was written) is a refusal, "nothing was sent".
+   A refusal the host's own application made (a 4xx) and an answer that is not known (a timeout, another transport error, a redirect, a 5xx, a 2xx whose body is not that tag) are
+   both settled by reading the tag by name with the read-only token: at the approved commit it is `tagged`; at another commit `refused`, said loudly; absent, a 4xx is `refused` with
+   the host's words (every token taken out) and an unknown answer is `unconfirmed`. A tag is never created twice for one approval and never when one of that name exists.
+
+**A held tab.** `unconfirmed` means the git host never gave a usable answer, the tag was not there when it was read, and nothing will be sent again for that approval. The tab has no
+button, and following does not ask about it off any page after two hours. It ends in one of two ways. (1) Any read of the tag finds it: opening the page, or the follow, settles it as `tagged` or,
+at another commit, `refused`. (2) A presser uses **Check this release again, or give it up**, offered ten minutes (`RECHECK_AFTER_S`) after the press: one post, behind the same gate and
+presser check, on the release host, that reads the tag by name with the read-only token and **never writes**. Found at the approved commit it becomes `tagged` and is followed; found at another commit
+it is `refused`; absent it is `refused` with "given up by <user>: the tag was absent at <time>", recorded, and the tab is free. If the read itself fails nothing changes. An administrator who
+sees a held tab should look on the git host for the tag by that name first: if it is there, the check will find it; if it is not, giving it up is safe.
 
 **The states.** `approved` and `sending` are inside a press; `tagged` is the tag made; `deploying` is a pipeline of the tag running, or finished
 while production does not yet answer with the commit; `live` is production's present answer carrying the tagged commit and the tag (or its bare version);
@@ -965,10 +980,16 @@ button and a posted press is refused. Following is a step of the refresher (`app
 30 seconds off any page, with at most one waiting for a project, and only while a release in flight is younger than the two hours (a release held as `unconfirmed` for longer is not asked about off any page; opening the page still settles it). Following does not resume after a restart until someone opens the Release Manager. A page with a release in flight reloads itself every 30 seconds.
 
 **The two tokens.** The read-only token is the only one a read can use; the release token is the only one `create_tag` can use, and it is handed to
-`create_tag` by the press and held by no read. `GitHost` has exactly one write, `create_tag`, which can only POST to `<project>/repository/tags`: tests assert it
-on the interface and on the real side's source, and tests record the token each call carried. The release token is set on the settings page (write-only, shown
+`create_tag` by the press and held by no read; `create_tag` answers "not asked", with no request, when it is handed a token the client holds for reading, or none. `GitHost` has exactly one write, `create_tag`, which can only POST to `<project>/repository/tags`: tests assert it
+on the interface and on every call site of the transport in the real side's module, and tests record the token each call carried. The release token is set on the settings page (write-only, shown
 as set or not set, when and by whom), **kept when it is well formed, not tried** (a try would make a tag), and under the destination rule: changing `git_api_url` to
 another origin needs every app's release token typed again or cleared in the same form.
+
+**A release in flight** cannot be renamed, moved to another app, given another tag form or recipe, or removed on the settings page (one sentence names the release and its state); its `unsettled` and `flags` may change.
+
+**After `failed` or `not_known`** the same commit cannot be released again ("already released as ..."): retry the tag's pipeline on the git host, or land a new commit on `main` and release that.
+
+**A signed-in user who is not a presser** sees each tab's state and record, with what was last kept and its age, but no form, no button and no confirmation, and their opening the page starts no read of the git host.
 
 **Reads of the git host** happen only when the Release Manager is opened, at a press, and while a release is in flight; the view, the status page and their refreshes
 never make them, and a project with no release registered makes none at all. Opening: head of `main`, the tags (paged to the end, at most 20 pages: a list still going is not known, never partial), whether
@@ -1063,7 +1084,7 @@ Every stated limit, in one list.
   - `POST /api/status` and `POST /api/harness` beyond their body caps (64 kB and 1 MiB). Both need the project's token.
   - Run it again beyond its per-app interval of 30 seconds (`ASK_AGAIN_S`); only a presser can press it.
 - **No CI.** The install is made by hand. Nothing builds or deploys the image on a push.
-- **Not built.** Store submissions (a recipe other than `tag`), a default branch other than `main`, ordering between releases ("must release before"), a guard against renaming or removing a release while one of its releases is in flight (the row is then no longer followed), and a way out of a release held as `unconfirmed` other than the tag showing. Secrets are not encrypted at rest (they are in files only the service's user can read). One server only.
+- **Not built.** Store submissions (a recipe other than `tag`), a default branch other than `main`, ordering between releases ("must release before"). Secrets are not encrypted at rest (they are in files only the service's user can read). One server only.
 - **Not read yet.** The `look` key is kept and no page reads it.
 
 ## Developing
