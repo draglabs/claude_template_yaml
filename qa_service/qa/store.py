@@ -73,7 +73,8 @@ create table if not exists drafts (
     body      text not null,
     created   real not null,
     claim     text not null default '',   -- the request that is sending it now; empty when none is
-    held      integer not null default 0  -- 1: it may already have been sent, so it is not sent again unless he says so
+    held      integer not null default 0, -- 1: it may already have been sent, so it is not sent again unless he says so
+    identifier text not null default ''   -- the ticket's identifier when it was written, to name the ticket once no list holds it
 );
 create index if not exists drafts_by_writer on drafts (username, ticket, round);
 create table if not exists presses (
@@ -167,6 +168,7 @@ class Draft(NamedTuple):
     body: str
     created: float
     held: bool = False
+    identifier: str = ""
 
 
 class PressRow(NamedTuple):
@@ -229,6 +231,8 @@ class Store:
             os.close(os.open(path, os.O_CREAT | os.O_WRONLY, 0o600))
         with closing(self._connect()) as conn, conn:
             conn.executescript(SCHEMA)
+            if "identifier" not in {one[1] for one in conn.execute("pragma table_info(drafts)")}:
+                conn.execute("alter table drafts add column identifier text not null default ''")
             have = {one[1] for one in conn.execute("pragma table_info(presses)")}
             for name in PRESS_HEAD_COLUMNS:
                 if name not in have:
@@ -406,17 +410,17 @@ class Store:
 
     # --- drafts: each belongs to the signed-in user who wrote it ---
 
-    def save_draft(self, username: str, ticket: str, round_: str, body: str, now: float) -> int:
+    def save_draft(self, username: str, ticket: str, round_: str, body: str, now: float, identifier: str = "") -> int:
         with closing(self._connect()) as conn:
-            return conn.execute("insert into drafts (username, ticket, round, body, created) values (?, ?, ?, ?, ?)",
-                                (username, ticket, round_, body, now)).lastrowid
+            return conn.execute("insert into drafts (username, ticket, round, body, created, identifier) values (?, ?, ?, ?, ?, ?)",
+                                (username, ticket, round_, body, now, identifier)).lastrowid
 
     def drafts_of(self, username: str) -> List[Draft]:
         """The user's drafts that no request is sending, oldest first."""
         with closing(self._connect()) as conn:
-            rows = conn.execute("select id, username, ticket, round, body, created, held from drafts where username = ? and claim = '' "
+            rows = conn.execute("select id, username, ticket, round, body, created, held, identifier from drafts where username = ? and claim = '' "
                                 "order by created, id", (username,)).fetchall()
-        return [Draft(*row[:6], bool(row[6])) for row in rows]
+        return [Draft(*row[:6], bool(row[6]), row[7]) for row in rows]
 
     def drafts_for(self, username: str, ticket: str, round_: str) -> List[Draft]:
         return [one for one in self.drafts_of(username) if (one.ticket, one.round) == (ticket, round_)]

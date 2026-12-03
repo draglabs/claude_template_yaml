@@ -5,6 +5,7 @@ redirect back to that section where it does not. A refusal of the person (not a 
 """
 from __future__ import annotations
 
+import re
 import threading
 from dataclasses import dataclass, replace
 from typing import Dict, List, Optional, Tuple
@@ -43,7 +44,11 @@ class PressedHead:
     identifier: str
 
 
-def locate(found: Optional[Snapshot], ticket_id: str, round_: str, store=None):
+ROUNDS = ("1", "2", view.PLANNING_ROUND)
+SAVED_AS_DRAFT = " What you typed is saved as a draft, and is shown to you under the ticket or under the notes on tickets that are no longer waiting."
+
+
+def locate(found: Optional[Snapshot], ticket_id: str, round_: str, store=None, user: Optional[str] = None):
     """(kind, ticket) of the section a post names: a waiting ticket in the round it is in, a planning ticket, the
     New Ticket box, or, given the store, a ticket this service pressed that has left the lists ("pressed");
     None when none holds it."""
@@ -60,11 +65,33 @@ def locate(found: Optional[Snapshot], ticket_id: str, round_: str, store=None):
     live = store.live_press(ticket_id, round_) if store is not None else None
     if live is not None and live.state in pressed_module.STANDING and live.identifier:
         return "pressed", PressedHead(live.ticket, live.identifier)
+    mine = store.drafts_for(user, ticket_id, round_) if store is not None and user else []
+    if mine:
+        return "orphan", PressedHead(ticket_id, mine[0].identifier)          # shown nowhere else: his drafts still have a place
     return None
 
 
 def key_for(kind: str, ticket) -> str:
+    if kind == "orphan":
+        return view.ORPHANS_KEY
     return view.NEW_KEY if kind == "new" else view.key_of(ticket.identifier)
+
+
+def identifier_of(request: Request, raw: str) -> str:
+    """The identifier a form names for a ticket, only when it is one of this board's tickets; else ""."""
+    prefix = request.project.registration.board.ticket_prefix
+    text = (raw or "").strip()
+    return text if re.fullmatch(re.escape(prefix) + r"-\d{1,9}", text) else ""
+
+
+def left_the_list(request: Request, ticket_id: str, round_: str) -> str:
+    """A post for a ticket no list and no press record holds. Nothing is sent, and what was typed in the note box is kept
+    as a draft, never dropped."""
+    body = request.form.get("note", "").replace("\r\n", "\n").replace("\r", "\n").strip()
+    if not (body and ticket_id and round_ in ROUNDS and request.user):
+        return LEFT_THE_LIST
+    too_long = typed_note(request, ticket_id, round_, identifier_of(request, request.form.get("identifier", "")))
+    return too_long or LEFT_THE_LIST.replace("Nothing was done.", "Nothing was sent.") + SAVED_AS_DRAFT
 
 
 def forget_ids(request: Request) -> None:
@@ -110,7 +137,7 @@ def ticket_lock(request: Request, ticket_id: str) -> threading.Lock:
         return _LOCKS.setdefault((request.project.registration.project, ticket_id), threading.Lock())
 
 
-def typed_note(request: Request, ticket_id: str, round_: str):
+def typed_note(request: Request, ticket_id: str, round_: str, identifier: str = ""):
     """What is typed in the section's note box, kept as a draft before anything else is done, so no press or refusal
     loses it. Returns a sentence when it cannot be kept (too long), else None."""
     body = request.form.get("note", "").replace("\r\n", "\n").replace("\r", "\n").strip()
@@ -119,7 +146,7 @@ def typed_note(request: Request, ticket_id: str, round_: str):
     if len(body) > comments.MAX_NOTE:
         return "That note is %d characters and the most is %d. Nothing was sent or saved." % (len(body), comments.MAX_NOTE)
     if body not in [one.body for one in request.store.drafts_for(request.user, ticket_id, round_) if not one.held]:
-        request.store.save_draft(request.user, ticket_id, round_, body, request.now)      # the same words saved already are not sent twice
+        request.store.save_draft(request.user, ticket_id, round_, body, request.now, identifier)      # the same words saved already are not sent twice
     return None
 
 

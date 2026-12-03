@@ -13,7 +13,7 @@ from . import comments, presses as press_rules, pressed as pressed_rules, status
 from .appsite import DEV
 from .board import api_base, issue_url
 from .planning import PlanningTicket
-from .waiting import Snapshot, Ticket, how_long, snapshot_of
+from .waiting import ROUND_WORDS as ROUND_WORDS_WAITING, Snapshot, Ticket, how_long, snapshot_of
 
 if TYPE_CHECKING:       # only for the types of what is handed in: this module reaches for neither
     from .registry import Registration
@@ -25,7 +25,7 @@ NO_RESULT = "There is no harness result for this commit. Nothing was tested on i
 NOTHING_WAITING = "Nothing is waiting for you. No ticket carries fdr_qa_1 or fdr_qa_2."
 SHORT = 7
 NOTHING_PLANNING = "No planning ticket is waiting for you."
-NEW_KEY, TOP_KEY = "new", "top"
+NEW_KEY, TOP_KEY, ORPHANS_KEY = "new", "top", "orphans"
 NEW_ROUND = "new"
 PLANNING_ROUND = "planning"
 NEW_TICKET_NOTE = "A note for a new ticket (saved here; nothing is sent)"
@@ -157,11 +157,41 @@ def place_of(press: "PressRow", viewer: Viewer, agents: Mapping[str, str]) -> Di
             "pending": False, "problem": failed if kept.problem and (kept.tried_at or 0) > kept.read_at else ""}
 
 
+ROUND_WORDS = dict(ROUND_WORDS_WAITING, planning="Planning")
+
+
+def _round_groups(drafts: Sequence["Draft"]) -> List[Dict[str, Any]]:
+    """His drafts grouped by the round they were written in, oldest group first."""
+    groups: Dict[str, Dict[str, Any]] = {}
+    for one in drafts:
+        group = groups.setdefault(one.round, {"round": one.round, "round_words": ROUND_WORDS.get(one.round, "round " + one.round),
+                                              "drafts": [], "held": []})
+        group["held" if one.held else "drafts"].append({"id": one.id, "body": one.body})
+    return list(groups.values())
+
+
+def orphans(snapshot: Snapshot, viewer: Viewer, registration: "Registration", shown: set) -> Dict[str, Any]:
+    """His unsent drafts on tickets that are shown nowhere (closed, cancelled, gone): never left with no place."""
+    board = registration.board
+    by_ticket: Dict[str, List["Draft"]] = {}
+    for one in viewer.drafts if viewer.may_press else ():
+        if one.ticket and one.ticket not in shown and one.round in ROUND_WORDS:
+            by_ticket.setdefault(one.ticket, []).append(one)
+    groups = [{"ticket_id": ticket_id, "identifier": mine[0].identifier or "",
+               "url": issue_url(board.base_url, board.ticket_prefix, mine[0].identifier) if mine[0].identifier else "",
+               "rounds": _round_groups(mine)} for ticket_id, mine in by_ticket.items()]
+    return {"key": ORPHANS_KEY, "kind": ORPHANS_KEY, "said": viewer.said.get(ORPHANS_KEY, ""), "place": None, "groups": groups,
+            "may_press": viewer.may_press}
+
+
 def acts(key: str, kind: str, ticket_id: str, identifier: str, round_: str, since: float, viewer: Viewer, url: str = "",
          sent: Sequence[Mapping[str, Any]] = (), button: Optional[Mapping[str, str]] = None,
          said: str = "", agents: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
     """One section's block of notes and buttons. It is drawn the same whether it is part of the page or the answer to a press."""
     mine = [one for one in viewer.drafts if (one.ticket, one.round) == (ticket_id, round_)] if viewer.may_press else []
+    # His drafts for this ticket from another round follow the ticket: shown here, under the round they were written in.
+    carried = _round_groups([one for one in viewer.drafts if ticket_id and one.ticket == ticket_id and one.round != round_
+                             and one.round in ROUND_WORDS]) if viewer.may_press else []
     stay, live = viewer.presses.get((ticket_id, round_), (0, None)) if ticket_id else (0, None)
     pressed = live if live is not None and live.state in ("done", "unconfirmed") and live.since == since else None
     # What the service posted stays shown from what it sent until the ticket's comments, as read, hold that text.
@@ -178,7 +208,7 @@ def acts(key: str, kind: str, ticket_id: str, identifier: str, round_: str, sinc
                   "when": when_words(pressed.pressed_at), "unconfirmed": pressed.state == "unconfirmed",
                   "hold": press_rules.hold_left(pressed.pressed_at, viewer.now) if pressed.state == "unconfirmed" else 0} if pressed else None,
         "button": button, "keep_flag": bool(button and button["kind"] == "accept"),
-        "place": place_of(pressed, viewer, agents or {}) if pressed is not None and pressed.state == "done" else None,
+        "carried": carried, "place": place_of(pressed, viewer, agents or {}) if pressed is not None and pressed.state == "done" else None,
     }
 
 
@@ -198,7 +228,7 @@ def standing_presses(snapshot: Optional[Snapshot], viewer: Viewer) -> List["Pres
 
 def all_acts(snapshot: Optional[Snapshot], viewer: Viewer, registration: "Registration") -> Dict[str, Dict[str, Any]]:
     """Every section's block, by key, for a list that was read; {} when none was. The top of the page is always there."""
-    found: Dict[str, Dict[str, Any]] = {TOP_KEY: {"key": TOP_KEY, "kind": TOP_KEY, "said": viewer.said.get(TOP_KEY, ""), "place": None}}
+    found: Dict[str, Dict[str, Any]] = {TOP_KEY: {"key": TOP_KEY, "kind": TOP_KEY, "said": viewer.said.get(TOP_KEY, ""), "place": None, "carried": []}}
     if snapshot is None or snapshot.refusal:
         return found
     board = registration.board
@@ -218,6 +248,8 @@ def all_acts(snapshot: Optional[Snapshot], viewer: Viewer, registration: "Regist
             key_of(one.identifier), "planning" if one.round == PLANNING_ROUND else "waiting", one.ticket, one.identifier, one.round,
             one.since, viewer, issue_url(board.base_url, board.ticket_prefix, one.identifier), (), None, agents=agents)
     found[NEW_KEY] = acts(NEW_KEY, "new", "", "", NEW_ROUND, 0.0, viewer)
+    shown = {t.id for t in snapshot.tickets} | {p.id for p in snapshot.planning} | {p.ticket for p in standing_presses(snapshot, viewer)}
+    found[ORPHANS_KEY] = orphans(snapshot, viewer, registration, shown)
     return found
 
 
@@ -237,7 +269,7 @@ def _planning(registration: "Registration", snapshot: Optional[Snapshot], sectio
                             "url": issue_url(board.base_url, board.ticket_prefix, one.identifier), "waited": "",
                             "acts": sections[key_of(one.identifier)], "pressed_only": True})
     tickets.sort(key=lambda entry: (not entry["ticket"].since, entry["ticket"].since, entry["ticket"].identifier))
-    return {"state": "list", "tickets": tickets, "new": sections[NEW_KEY], "problem": snapshot.planning_problem,
+    return {"state": "list", "tickets": tickets, "new": sections[NEW_KEY], "orphans": sections[ORPHANS_KEY], "problem": snapshot.planning_problem,
             "empty": NOTHING_PLANNING, "board_base": api_base(board.base_url)}
 
 

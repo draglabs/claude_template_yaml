@@ -1,7 +1,39 @@
 <div class="qa-acts" id="acts-{{ acts.key }}" tabindex="-1"{% if acts.place and acts.place.pending %} data-qa-pending="1"{% endif %}>
 {% if acts.said %}  <p class="qa-result" role="status" tabindex="-1">{{ acts.said|addresses }}</p>
 {% endif %}
-{% if acts.kind != "top" %}
+{% if acts.kind == "orphans" %}
+{% if acts.groups %}
+  <h3>Notes on tickets that are no longer waiting</h3>
+  <p class="qa-sub">These are yours, and have not been sent. The ticket is not in any list on this page.</p>
+  {% for group in acts.groups %}
+  <div class="qa-note">
+    <span class="qa-who">{% if group.url %}<a href="{{ group.url }}" target="_blank" rel="noopener noreferrer">{{ group.identifier }}</a>{% else %}A ticket ({{ group.ticket_id }}){% endif %}</span>
+    {% for round in group.rounds %}
+    <p class="qa-problem">Written in the {{ round.round_words }}.</p>
+    {% for draft in round.drafts + round.held %}
+    <p class="qa-body">{{ draft.body|addresses }}</p>
+    <form class="qa-form" method="post" action="/note{{ qa.suffix }}" data-qa-inplace="1">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <input type="hidden" name="ticket" value="{{ group.ticket_id }}">
+      <input type="hidden" name="round" value="{{ round.round }}">
+      <input type="hidden" name="note_id" value="{{ draft.id }}">
+      <div class="qa-buttons"><button class="qa-btn" type="submit" name="do" value="delete">Delete this note</button></div>
+    </form>
+    {% endfor %}
+    {% if round.drafts and acts.may_press %}
+    <form class="qa-form" method="post" action="/notify{{ qa.suffix }}" data-qa-inplace="1">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <input type="hidden" name="ticket" value="{{ group.ticket_id }}">
+      <input type="hidden" name="round" value="{{ round.round }}">
+      <input type="hidden" name="draft_round" value="{{ round.round }}">
+      <div class="qa-buttons"><button class="qa-btn" type="submit">Notify the team ({{ round.drafts|length }})</button></div>
+    </form>
+    {% endif %}
+    {% endfor %}
+  </div>
+  {% endfor %}
+{% endif %}
+{% elif acts.kind != "top" %}
 {% for note in acts.sent %}
   <div class="qa-note">
     <span class="qa-who">Sent{% if note.when %} {{ note.when }}{% endif %}</span>
@@ -24,6 +56,30 @@
         <button class="qa-btn" type="submit" name="do" value="delete">Delete this draft</button>
       </div>
     </form>
+  </div>
+{% endfor %}
+{% for group in acts.carried %}
+  <div class="qa-note">
+    <p class="qa-problem">These notes of yours were written in the {{ group.round_words }} of {{ acts.identifier }}, and have not been sent.</p>
+    {% for draft in group.drafts + group.held %}
+    <p class="qa-body">{{ draft.body|addresses }}</p>
+    <form class="qa-form" method="post" action="/note{{ qa.suffix }}" data-qa-inplace="1">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <input type="hidden" name="ticket" value="{{ acts.ticket_id }}">
+      <input type="hidden" name="round" value="{{ acts.round }}">
+      <input type="hidden" name="note_id" value="{{ draft.id }}">
+      <div class="qa-buttons"><button class="qa-btn" type="submit" name="do" value="delete">Delete this note</button></div>
+    </form>
+    {% endfor %}
+    {% if group.drafts and acts.may_press %}
+    <form class="qa-form" method="post" action="/notify{{ qa.suffix }}" data-qa-inplace="1">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <input type="hidden" name="ticket" value="{{ acts.ticket_id }}">
+      <input type="hidden" name="round" value="{{ acts.round }}">
+      <input type="hidden" name="draft_round" value="{{ group.round }}">
+      <div class="qa-buttons"><button class="qa-btn" type="submit">Notify the team ({{ group.drafts|length }})</button></div>
+    </form>
+    {% endif %}
   </div>
 {% endfor %}
 {% if acts.held %}

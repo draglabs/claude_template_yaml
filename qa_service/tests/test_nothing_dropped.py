@@ -1,4 +1,5 @@
 """Nothing he typed in a note box is dropped by any refusal, and a draft of his always has a place on the page."""
+import html
 import re
 
 import test_view_page as tv
@@ -8,7 +9,7 @@ from test_pressed_page import PressedCase
 
 
 def plain(text):
-    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", text))
+    return html.unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", text)))
 
 
 class EveryRefusalKeepsTheNoteTest(PressedCase):
@@ -56,6 +57,7 @@ class EveryRefusalKeepsTheNoteTest(PressedCase):
     def test_a_press_with_a_label_or_agent_missing_keeps_the_note(self):
         self.page()
         self.board.agent_rows = []
+        self.refresh()                      # the board no longer has the agent, and the kept ids are replaced
         self.post("/press", ticket="id-1", kind="complete", note="the board is behind", inplace=True)
         self.assertEqual([d.body for d in self.drafts()], ["the board is behind"])
         self.assertEqual(self.writes(), [])

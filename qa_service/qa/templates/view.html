@@ -154,6 +154,7 @@ body { max-width: none; margin: 0; padding: 0; }
       <h3>New Ticket</h3>
       {% with acts = planning.new %}{% include "_acts.html" %}{% endwith %}
     </article>
+    {% with acts = planning.orphans %}{% include "_acts.html" %}{% endwith %}
     {% if planning.problem %}<p class="qa-problem">{{ planning.problem }}</p>{% endif %}
     {% if not planning.tickets and not planning.problem %}<p class="qa-empty">{{ planning.empty }}</p>{% endif %}
     {% for entry in planning.tickets %}{% set t = entry.ticket %}

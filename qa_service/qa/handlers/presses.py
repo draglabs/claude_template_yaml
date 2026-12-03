@@ -56,19 +56,21 @@ def press(request: Request) -> Response:
     kind = presses.KINDS.get(name)
     if kind is None:
         return section.answer(request, "", "That is not a press this page makes. Nothing was sent.")
-    found = section.locate(section.snapshot(request), form.get("ticket", "").strip(), kind.round, request.store)
-    if found is None or found[0] == "new":
-        return section.answer(request, "", section.LEFT_THE_LIST)
+    ticket_id = form.get("ticket", "").strip()
+    found = section.locate(section.snapshot(request), ticket_id, kind.round, request.store, request.user)
+    if found is None or found[0] in ("new", "orphan"):
+        return section.answer(request, "", section.left_the_list(request, ticket_id, kind.round))
     where, ticket = found
     key = section.key_for(where, ticket)
-    if where == "pressed":
-        live = request.store.live_press(ticket.id, kind.round)
-        return section.answer(request, key, ALREADY % (ticket.identifier, _first(live.kind) if live else kind.first_line, live.username if live else "someone"))
-    if where == "planning" and (kind.name == "cut") != ticket.written:
-        return section.answer(request, key, WRONG_STAGE % ("Cut the ticket" if ticket.written else "Write the ticket"))
-    too_long = section.typed_note(request, ticket.id, kind.round)       # what is typed goes with the press, kept first
+    too_long = section.typed_note(request, ticket.id, kind.round, ticket.identifier)       # what is typed is kept first, whatever follows
     if too_long:
         return section.answer(request, key, too_long)
+    if where == "pressed":
+        live = request.store.live_press(ticket.id, kind.round)
+        said = ALREADY % (ticket.identifier, _first(live.kind) if live else kind.first_line, live.username if live else "someone")
+        return section.answer(request, key, said + (section.SAVED_AS_DRAFT if form.get("note", "").strip() else ""))
+    if where == "planning" and (kind.name == "cut") != ticket.written:
+        return section.answer(request, key, WRONG_STAGE % ("Cut the ticket" if ticket.written else "Write the ticket"))
     lock = section.ticket_lock(request, ticket.id)
     if not lock.acquire(timeout=section.LOCK_WAIT_S):
         return section.answer(request, key, section.BUSY)
