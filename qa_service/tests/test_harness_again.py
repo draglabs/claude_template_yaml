@@ -175,6 +175,14 @@ class CallTest(AgainCase):
         self.assertEqual(self.press(suffix="?frame=1").header("Location"), "/?frame=1#harness-app")
         self.assertEqual(self.press(back="harness", suffix="?frame=1").header("Location"), "/harness/?frame=1")
 
+    def test_the_button_on_the_view_carries_the_tab_and_the_redirect_goes_back_to_it_a_hostile_tab_is_not_followed(self):
+        self.assertIn('name="tab" value="planning"', self.view_text())
+        post = lambda tab, suffix="": self.client.post("/harness/again" + suffix, HOST, {"csrf_token": self.csrf(), "app": "app", "back": "view", "tab": tab})   # noqa: E731
+        self.assertEqual(post("planning").header("Location"), "/?tab=planning#harness-app")
+        self.assertEqual(post("planning", "?frame=1").header("Location"), "/?frame=1&tab=planning#harness-app")
+        for hostile in ("//evil.example.test", "planning\r\nSet-Cookie: a=b", "p-unknown-to-the-page"):
+            self.assertEqual(post(hostile).header("Location"), "/#harness-app")
+
     def test_a_commit_that_is_not_known_is_sent_as_null(self):
         self.fake.appsite("alpha").fail("app", "the dev status of app answered HTTP 500")
         self.client.get("/", HOST)

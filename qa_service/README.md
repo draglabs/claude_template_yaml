@@ -481,6 +481,21 @@ and protected release tags that only the service's release token may create. Wha
 
 ### How the view reads
 
+- **One tab per board project.** The view's tickets are under a row of tabs, one for each board project that has a ticket on
+  the page, by the project's name, with how many are waiting in it; the Planning project's tab is always shown and is last, and
+  holds the planning tickets and the New Ticket box. The tab is in the address as a query parameter, `/?tab=<id>` (`/?frame=1&tab=<id>`
+  in the bubble's panel), so a reload, a link and the redirect after a press, a note, Notify or the New Ticket box (no script)
+  land on the tab they came from. Tabs go by the board's project id, not by name: an id is `p-` and the project's id, or
+  `planning`, or `unknown` (a ticket with no project, or one whose project the board gave no name, in a tab that says "Project not
+  known"); two projects with one name are two tabs, and a project named like Planning is not the Planning tab. A tab's count is the
+  tickets waiting in it; a pressed ticket that has left the lists keeps its section and its tab and is not counted. With no tab
+  asked for the view opens on the tab whose ticket has waited longest (Planning when nothing waits); a `tab` that is not one of
+  the page's is not an error, it opens that default. The value is only ever looked up among the page's own ids and is never echoed:
+  every link and redirect is built from the service's id, URL-encoded. The tabs are plain links. Every tab's section is in the
+  page (the others `hidden`), so with script a click only shows another panel and updates the address with `history.replaceState`:
+  no request is made, the board is not read, and a note typed in another tab stays in its box. Without script the link is a
+  page load, which draws from the kept list and schedules the one read behind it that any reload does. What was tested, the
+  flags and the Release row are below the tabs. No project name is put in an address; every name is escaped where drawn.
 - **From the kept list, with a read behind it.** The board's last list is kept in
   the project's SQLite file (`board_list`: the list as JSON, when it was read, and
   why the latest try failed, if it did). Opening the view draws the page from that
@@ -1238,6 +1253,7 @@ qa_service/
     harness.py              the run format and its caps: checking a posted run; the words for the latest run for a commit
     text.py                 addresses and Markdown links in shown text, escaped
     view.py                 the sections of a page, assembled from the above
+    tabs.py                 the view's tabs: ids by board project, the default tab, the address of a tab
 
     --- touches; one interface each, with a fake ---
     board.py                interface Board         real: board_http.py     fake: fakes/board.py
