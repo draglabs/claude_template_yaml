@@ -17,8 +17,13 @@ Two, pinned. Everything else is the standard library (Python 3.9 or newer, as th
 
 | What | Package | Why this one |
 |---|---|---|
-| Template engine | `Jinja2==3.1.6` (brings `MarkupSafe==3.0.4`, pinned with it) | Escapes by default when told to, and its syntax is close enough to the Django templates ThankMu's view is written in that the pages are rewritten tag for tag, not redesigned |
+| Template engine | `Jinja2==3.1.6` (brings `MarkupSafe==3.0.4`, pinned with it) | Escapes every value it prints once `autoescape` is on, and its syntax is close enough to the Django templates ThankMu's view is written in that the pages are rewritten tag for tag, not redesigned |
 | Production server | `waitress==3.0.2` | A threaded WSGI server in pure Python with no dependencies of its own: nothing to compile on the server, and threads suit a service whose slow work is waiting for a board to answer |
+
+**Autoescape is on for every template.** The service builds one Jinja2
+`Environment`, with `autoescape=True`, and every page and block is rendered from
+it. Jinja2 does not escape unless told to, and the view shows text that agents
+and people wrote.
 
 Deliberately not dependencies:
 
@@ -46,7 +51,8 @@ qa_service/
     --- decides; no side effects ---
     answer.py               Answer (a value, or one sentence why there is none) and Deadline
     comments.py             the first lines of the ticket contract, and the bodies the view posts
-    waiting.py              section 3: tickets waiting, round, what to try, the review, wait age
+    waiting.py              section 3: tickets waiting, round, what to try, the review, wait age,
+                            and where a pressed ticket is (queued, running, nobody on it)
     planning.py             section 6: New Ticket and the planning tickets
     presses.py              what each press sends and changes; what makes a press refusable
     harness.py              the run format: checking a posted run, the latest run for a commit
@@ -63,13 +69,18 @@ qa_service/
 
     --- the service's own ---
     config.py               the settings; a missing one stops the service by name
-    registry.py             a project's registration and its secrets file; host name -> project
+    registry.py             a project's registration and its secrets file; host name -> project;
+                            refuses a secrets or data directory another user can read
+    refresh.py              reads a project's board behind an open page and writes the last list;
+                            the only place the reads go out side by side
     store.py                SQLite, one file per project: every read and write, and the rules
     signin.py               users, the password hash, the lockout, sessions
     wsgi.py                 host routing, the routes, the origin check, the frame policy
-    handlers/               one module per address: view, notes, presses, harness, release, api
+    handlers/               one module per address: healthz, signin, view, notes, presses,
+                            harness, release, api, static
     templates/              Jinja2 pages and the blocks a press redraws
-    static/bubble.js        the bubble and the overlay (W-C1)
+    static/bubble.js        the bubble and the overlay, served at /bubble.js (W-C1)
+    static/view.js          inside the view: a press redraws its own block; the frame messages
   tests/
 ```
 
@@ -77,7 +88,7 @@ What each interface is for, and the whole of what it may ask:
 
 | Interface | Reaches | May ask |
 |---|---|---|
-| `Board` | One company on a project's Paperclip board, with that project's key | The labels and agents by name; the tickets carrying a label; a project's open tickets; one ticket; a ticket's comments; add a comment; one update of a ticket (labels, assignee, status, with its comment); create one ticket |
+| `Board` | One company on a project's Paperclip board, with that project's key | The labels, the agents and the projects, each by name; the tickets carrying a label; a project's open tickets; the tickets accepted since a given time (the release comment); one ticket; a ticket's comments; the board's runs, once, when a ticket has been pressed; add a comment; one update of a ticket (labels, assignee, status, with its comment); create one ticket |
 | `GitHost` | One repo, with its read-only token | The head of `main`; the tags. Nothing that writes |
 | `AppSite` | One repo's dev site, with the app token | `version_url`; `flags_url` |
 | `Webhook` | A project's registered harness or release address | One signed POST |
@@ -88,7 +99,7 @@ No test opens a connection.
 ## What carries over from ThankMu's view
 
 Read from ThankMu's `origin/main` at `5e4a882` (`src/thankmu/qa`, 11,522 lines,
-and its tests, 10,144 lines). **Ported** means the module's logic is carried
+and its tests, 10,144 lines counting their helpers). **Ported** means the module's logic is carried
 over with the changes named. **Rewritten** means the behaviour is kept and the
 code is new, because the old code depends on Django or on state this service
 keeps differently. **Dropped** means the service has no such part.
@@ -99,9 +110,9 @@ that builds its part.
 | ThankMu module | Lines | Mark | Reason |
 |---|---|---|---|
 | `board.py` | 673 | Ported | No Django in it. Kept: a fixed list of things the board may be asked, an update built field by field so a caller cannot set a fifth, every call answering a value or one sentence, the key only ever in a header. Changed: the key is the project's own and never a person's operator key; every list is scoped to the project's company and ticket prefix; the transport is `urllib`; two reads are added (agents by name, a project's open tickets) for the refusal of a press the board is not ready for and for planning tickets |
-| `waiting.py` | 718 | Ported | The parsing is plain Python: the round from the label, the latest `## What to try`, the summary, the wait age, oldest first, a ticket listed twice shown once. Changed: label ids and project names are kept in the project's SQLite file with the last list, not in the process; the three waves of reads on open become one read behind a page drawn from the last list; flags come from the app's `flags_url`, not from an import; the second round's `## Review` comment is read, which ThankMu never did |
+| `waiting.py` | 718 | Ported | The parsing is plain Python: the round from the label, the latest `## What to try`, the summary, the wait age, oldest first, a ticket listed twice shown once. Changed: label ids and project names are kept in the project's SQLite file with the last list, not in the process; the three waves of reads on open become one read behind a page drawn from the last list; flags come from the app's `flags_url`, not from an import; the second round's `## Review` comment is read, which ThankMu never did; the clock is passed in, never read (`datetime.now`, `date.today`); time parsing that leans on Python 3.11 is written for 3.9 |
 | `reading.py` | 1,329 | Dropped | It is the checklist shape: the window of commits since the last release, marks on commits, merge requests. The board shape reads nothing from the git host on open |
-| `sending.py` | 605 | Ported | Half of it. Kept: the bodies a press and a notes comment are built from, his words quoted line by line, who pressed and the deployed commit at the end. Changed: the notes comment's first line is `QA notes`; "Anything else" becomes the `New ticket` description; the two planning presses are added. The other half (fingerprints, cards, one press over the whole checklist) belongs to the checklist shape and is dropped |
+| `sending.py` | 605 | Ported | About a quarter of it, the part written for the board shape. Kept: the bodies a press and a notes comment are built from, his words quoted line by line, who pressed and the deployed commit at the end. Changed: the notes comment's first line is `QA notes`; "Anything else" becomes the `New ticket` description; the two planning presses are added. The rest (fingerprints, cards, one press over the whole checklist) belongs to the checklist shape and is dropped |
 | `store.py` | 196 | Rewritten | It is Django ORM calls. The rules are kept exactly: a sent note cannot be edited or deleted; one press per ticket per round, decided by a unique constraint; a press whose comment never reached the board is taken back. New: a draft belongs to the user who wrote it, where ThankMu shows every presser all drafts |
 | `models.py` | 186 | Rewritten | Three Django models on Postgres become a SQLite schema, one file per project, and grow: harness runs, an approval's state as the release job reports it, the last list read from the board, sessions |
 | `grammar.py` | 743 | Dropped | It reads and writes `qa:` comments on commits. The service writes nothing on a commit. `next_version` and the version pattern are carried into `release.py` |
@@ -113,11 +124,11 @@ that builds its part.
 | `manager.py` | 781 | Rewritten | Kept: a tab is a declaration and never a template, a tab with nothing to press shows no button, what a press would ship is said in the founder's three kinds. Changed: the tabs come from a project's `releases` and not from a list in code; where a release has got to is what the job reported, not a read of GitLab pipelines |
 | `views.py` | 1,595 | Rewritten | Django views, decorators, sessions and URL reversing. Kept as behaviour: a press redraws its own block and shows its result there; a post answers with a redirect where script does not run; a refused press is a sentence and never a login page; nothing is cached. The older checklist section and its two posts (`qa_mark`, `qa_send`) are dropped |
 | `manager_views.py` | 988 | Rewritten | The same, for the Release Manager. Approve no longer writes a comment on a commit: it records the approval and calls the tab's webhook |
-| `templates/qa/*.html` | 1,426 | Rewritten | Django template syntax to Jinja2, tag for tag; the wording and the markup are the reference. Changed: sections in the guide's order (ThankMu has Tested first and Flags last); `{% url %}`, `{% csrf_token %}` and `{% static %}` have no counterpart and are replaced by the service's own; colours and type come from the project's `look` |
+| `templates/qa/*.html` | 1,426 | Rewritten | Django template syntax to Jinja2, tag for tag; the wording and the markup are the reference. Changed: sections in the guide's order (ThankMu's is Tested, Waiting, Anything else, Flags, Release); `{% url %}`, `{% csrf_token %}` and `{% static %}` have no counterpart and are replaced by the service's own; colours and type come from the project's `look` |
 | `templatetags/qa_text.py` | 183 | Ported | Two filters that make an address or a Markdown link in shown text pressable. Regular expressions and escaping; Django's `format_html` becomes `markupsafe` |
 | `checklist.py` | 144 | Dropped | `qa/checklist.yaml`: checklist shape only |
 | `gitlab.py` | 632 | Dropped | Commit comments, files at a commit, merge requests and pipelines are not read here. Two things in it are carried: `Answer` and `Deadline` (to `answer.py`) and the idea of one transport a test replaces (to `transport.py`). `GitHost` is new and small |
-| `tests/test_qa_*.py` | 10,144 | Rewritten | They are pytest cases against Django's test client and database. Their names are a list of cases worth having; the service's tests are `unittest` against the four fakes |
+| `tests/test_qa_*.py` and helpers | 10,144 | Rewritten | They are pytest cases against Django's test client and database. Their names are a list of cases worth having; the service's tests are `unittest` against the four fakes |
 
 Two modules the view depends on are outside what was read: `thankmu.web.qa_bubble`
 and `thankmu.web.qa_inplace` (the bubble, and the script that redraws a block in
