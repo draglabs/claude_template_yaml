@@ -5,7 +5,7 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-README = open(os.path.join(ROOT, "README.md"), encoding="utf-8").read()
+README = " ".join(open(os.path.join(ROOT, "README.md"), encoding="utf-8").read().split())  # one line: wrapping is not content
 
 
 class ReadmeTests(unittest.TestCase):
@@ -21,7 +21,7 @@ class ReadmeTests(unittest.TestCase):
 
     def test_the_deploy_command_passes_both_env_files(self):
         self.assertIn("project_env_file", README)
-        self.assertRegex(README, r"--env-file <env_file> --env-file <project_env_file>")
+        self.assertIn("--env-file <env_file> --env-file <project_env_file>", README)
 
     def test_the_placeholder_port_variable_is_a_setting_and_not_in_the_code(self):
         self.assertIn("SLOTS_PLACEHOLDER_PORT_ENV", README)
