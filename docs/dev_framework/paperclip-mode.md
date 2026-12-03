@@ -532,7 +532,8 @@ A run that dies twice more in a row is not woken a third time: the ticket stays 
 for a person. It touches nothing that has started. **When the last four runs on the
 company all failed, on more than one agent, it wakes no ticket:** the agent host or
 Paperclip is at fault, a wake would start one more run that dies, and it reports
-`runs-all-failing` until a run succeeds again. Meanwhile it wakes only the Lead, every
+`runs-all-failing` until a run succeeds again, or a run created after the last failure
+has stayed alive five minutes (after a Paperclip restart the retries run for hours). Meanwhile it wakes only the Lead, every
 30 minutes, as a probe. The Lead's first run that starts shows the host is usable again;
 the Lead says which ticket's run filled it, and its success lifts the hold, so the next
 pass restarts the rest. The user: "we detect this problem state, we clean up enough for

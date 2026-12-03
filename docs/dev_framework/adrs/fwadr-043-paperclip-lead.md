@@ -154,6 +154,10 @@ near $18). It is a starting number, meant to be changed in the project's variabl
   board key is an instance admin; that server already holds the instance.
 - **The probe wake is unexercised on a live board:** a wake that names no ticket, and
   whether the Lead reads the log well enough to name the right ticket.
+- **`runs-all-failing` held housekeeping for hours after a Paperclip restart** (2026-12-03):
+  the restart ended five runs at once, and the hold waited for a retry to finish. It now
+  lifts when a run created after the last failure has been alive five minutes. Tested
+  against a stand-in board only.
 - **`runs-all-failing` needs failures on two agents.** One agent failing alone is left
   to the per-ticket limit of two wakes. A Lead whose own runs fail for another reason
   (an environment lease) never lifts the hold; a person then wakes one ticket.

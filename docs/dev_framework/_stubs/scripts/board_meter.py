@@ -54,7 +54,10 @@ PAPERCLIP_AGENT_BUDGET_CENTS. Both budgets are SOFT: this script reports, and no
 or held back for a budget alone.
   runs-all-failing  (summary, not a ticket) the last HOST_FAILED_RUNS finished runs all failed, on
                  more than one agent: the fault is the agent host or Paperclip, not a ticket.
-                 Housekeeping wakes nobody while it holds; the first run that succeeds lifts it
+                 Housekeeping wakes nobody while it holds. It lifts when a run succeeds, or when a
+                 run created after the last failure has been running for HOST_ALIVE_MIN: runs
+                 that die at start die in seconds, so one still alive means the host is usable
+                 (a Paperclip restart ends every run at once and their retries then run for hours)
   host           (when run on the agent host) the agent user's task count near its limit, or
                  processes older than a day
 
@@ -92,6 +95,7 @@ FAMILY_SIZE = setting("FAMILY_SIZE", 3)
 HOST_TASK_SHARE = setting("HOST_TASK_SHARE", 0.5)
 HOST_FAILED_RUNS = int(setting("HOST_FAILED_RUNS", 4))
 PROBE_MIN = setting("PROBE_MIN", 30)
+HOST_ALIVE_MIN = setting("HOST_ALIVE_MIN", 5)
 TICKET_BUDGET_CENTS = float(os.environ.get("PAPERCLIP_TICKET_BUDGET_CENTS") or 0)  # 0 = no per-ticket cap
 AGENT_BUDGET_CENTS = float(os.environ.get("PAPERCLIP_AGENT_BUDGET_CENTS") or 0)    # 0 = no per-agent monthly cap
 OPEN = ("todo", "in_progress", "in_review", "blocked")
@@ -311,6 +315,10 @@ def main(argv: list[str]) -> None:
     all_failing = (len(ended) == HOST_FAILED_RUNS and all(r.get("status") in BAD_RUN for r in ended)
                    and len({r.get("agentId") for r in ended}) > 1)
     if all_failing:
+        last_fail = max(when(r.get("finishedAt")) or when(r.get("updatedAt")) or when(r["createdAt"]) for r in ended)
+        all_failing = not any(r.get("status") == "running" and r.get("startedAt") and when(r["createdAt"]) > last_fail
+                              and (now - when(r["startedAt"])).total_seconds() / 60 > HOST_ALIVE_MIN for r in runs)
+    if all_failing:
         since = min(r.get("createdAt") or "" for r in ended)[:16].replace("T", " ")
         host.insert(0, f"runs-all-failing: the last {len(ended)} runs, on {len({r.get('agentId') for r in ended})} agents, all failed "
                        f"(since {since} UTC); the agent host or Paperclip is at fault, not a ticket")
@@ -432,4 +440,9 @@ def main(argv: list[str]) -> None:
 
 
 if __name__ == "__main__":
-    main(sys.argv[1:])
+    try:
+        main(sys.argv[1:])
+    except urllib.error.HTTPError as e:
+        sys.exit(f"board_meter: the board answered HTTP {e.code} for {e.url}; this pass stopped there")
+    except urllib.error.URLError as e:
+        sys.exit(f"board_meter: the board cannot be reached ({e.reason}); this pass stopped there")
