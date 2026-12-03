@@ -155,6 +155,33 @@ create table if not exists harness_asks (
     app       text primary key,
     at        real not null       -- when "Run it again" last called the webhook for this app
 );
+create table if not exists release_approvals (
+    id        integer primary key autoincrement,
+    tab       text not null,
+    username  text not null,
+    approved_at real not null,
+    commit_sha text not null,
+    version   text not null,
+    tag_name  text not null,
+    comment   text not null,
+    unsettled text not null default '[]',    -- the names unsettled when it was pressed
+    overridden text not null default '[]',   -- and which of those he pressed through
+    state     text not null check (state in ('approved', 'sending', 'tagged', 'deploying', 'live', 'failed', 'unconfirmed', 'refused', 'not_known')),
+    reason    text not null default '',
+    pipeline_url text not null default '',
+    tagged_at real,
+    updated_at real not null
+);
+-- At most one approval of a tab is in flight; a finished or refused one is history and is never deleted.
+create unique index if not exists release_in_flight on release_approvals (tab)
+    where state in ('approved', 'sending', 'tagged', 'deploying', 'unconfirmed');
+create table if not exists release_facts (
+    tab       text primary key,
+    read_at   real,
+    body      text,               -- what the git host said about the tab, as JSON (release_read.Facts)
+    problem   text not null default '',
+    tried_at  real
+);
 create table if not exists failures (
     username     text primary key,
     count        integer not null,
@@ -231,6 +258,39 @@ class PressRow(NamedTuple):
     title: str = ""
     project: str = ""
     summary: str = ""
+
+
+class ReleaseRow(NamedTuple):
+    id: int
+    tab: str
+    username: str
+    approved_at: float
+    commit: str
+    version: str
+    tag_name: str
+    comment: str
+    unsettled: List[str]
+    overridden: List[str]
+    state: str
+    reason: str
+    pipeline_url: str
+    tagged_at: Optional[float]
+    updated_at: float
+
+
+class Recorded(NamedTuple):
+    id: int
+    stands: bool         # False: a release of the tab was in flight, so this approval was kept as refused
+
+
+RELEASE_COLUMNS = ("id, tab, username, approved_at, commit_sha, version, tag_name, comment, unsettled, overridden, state, reason, "
+                   "pipeline_url, tagged_at, updated_at")
+RELEASE_IN_FLIGHT = ("approved", "sending", "tagged", "deploying", "unconfirmed")
+IN_FLIGHT_REASON = "A release of this tab was still on its way, so this approval was refused."
+
+
+def _release(row) -> ReleaseRow:
+    return ReleaseRow(*row[:8], json.loads(row[8]), json.loads(row[9]), *row[10:])
 
 
 class Posted(NamedTuple):
@@ -713,6 +773,77 @@ class Store:
         with closing(self._connect()) as conn:
             rows = conn.execute("select %s from presses" % PRESS_COLUMNS).fetchall()
         return [_press(row) for row in rows]
+
+    # --- release approvals and what the git host said about a tab ---
+
+    def record_approval(self, *, tab: str, username: str, now: float, commit: str, version: str, tag_name: str, comment: str,
+                        unsettled: Sequence[str], overridden: Sequence[str]) -> Recorded:
+        """Records an approval before anything is sent. A tab with a release in flight cannot have a second standing: the unique
+        index decides, and then the approval is kept as refused, so it is on the record and nothing is sent for it."""
+        values = (tab, username, now, commit, version, tag_name, comment, json.dumps(list(unsettled)), json.dumps(list(overridden)))
+        columns = "tab, username, approved_at, commit_sha, version, tag_name, comment, unsettled, overridden, state, reason, updated_at"
+        with closing(self._connect()) as conn:
+            try:
+                made = conn.execute("insert into release_approvals (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, 'approved', '', ?)" % columns,
+                                    values + (now,)).lastrowid
+                return Recorded(made, True)
+            except sqlite3.IntegrityError:
+                made = conn.execute("insert into release_approvals (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, 'refused', ?, ?)" % columns,
+                                    values + (IN_FLIGHT_REASON, now)).lastrowid
+                return Recorded(made, False)
+
+    def claim_sending(self, approval_id: int, now: float) -> bool:
+        """The durable mark that the tag is about to be sent: only an approval still `approved` takes it, once."""
+        with closing(self._connect()) as conn:
+            return conn.execute("update release_approvals set state = 'sending', updated_at = ? where id = ? and state = 'approved'",
+                                (now, approval_id)).rowcount > 0
+
+    def set_release_state(self, approval_id: int, state: str, reason: str, now: float, url: Optional[str] = None,
+                          tagged_at: Optional[float] = None) -> None:
+        with closing(self._connect()) as conn:
+            conn.execute("update release_approvals set state = ?, reason = ?, updated_at = ?, "
+                         "pipeline_url = coalesce(?, pipeline_url), tagged_at = coalesce(?, tagged_at) where id = ?",
+                         (state, reason, now, url, tagged_at, approval_id))
+
+    def release_approval(self, approval_id: int) -> Optional[ReleaseRow]:
+        with closing(self._connect()) as conn:
+            row = conn.execute("select %s from release_approvals where id = ?" % RELEASE_COLUMNS, (approval_id,)).fetchone()
+        return _release(row) if row else None
+
+    def release_approvals(self, tab: str, limit: int) -> List[ReleaseRow]:
+        """The tab's approvals, newest first."""
+        with closing(self._connect()) as conn:
+            rows = conn.execute("select %s from release_approvals where tab = ? order by id desc limit ?" % RELEASE_COLUMNS, (tab, limit)).fetchall()
+        return [_release(row) for row in rows]
+
+    def release_in_flight(self, tab: str) -> Optional[ReleaseRow]:
+        with closing(self._connect()) as conn:
+            row = conn.execute("select %s from release_approvals where tab = ? and state in (%s)" % (RELEASE_COLUMNS, ", ".join("?" * len(RELEASE_IN_FLIGHT))),
+                               (tab,) + RELEASE_IN_FLIGHT).fetchone()
+        return _release(row) if row else None
+
+    def releases_in_flight(self) -> List[ReleaseRow]:
+        with closing(self._connect()) as conn:
+            rows = conn.execute("select %s from release_approvals where state in (%s) order by id" % (RELEASE_COLUMNS, ", ".join("?" * len(RELEASE_IN_FLIGHT))),
+                                RELEASE_IN_FLIGHT).fetchall()
+        return [_release(row) for row in rows]
+
+    def keep_release_facts(self, tab: str, now: float, body: str) -> None:
+        with closing(self._connect()) as conn:
+            conn.execute("insert or replace into release_facts values (?, ?, ?, '', ?)", (tab, now, body, now))
+
+    def keep_release_problem(self, tab: str, tried_at: float, problem: str) -> None:
+        """A failed read: the facts kept stay as they were, and the failure is kept beside them."""
+        with closing(self._connect()) as conn:
+            conn.execute("begin immediate")
+            conn.execute("insert or ignore into release_facts (tab) values (?)", (tab,))
+            conn.execute("update release_facts set problem = ?, tried_at = ? where tab = ?", (problem, tried_at, tab))
+            conn.execute("commit")
+
+    def load_release_facts(self) -> Dict[str, KeptList]:
+        with closing(self._connect()) as conn:
+            rows = conn.execute("select tab, read_at, body, problem, tried_at from release_facts").fetchall()
+        return {tab: KeptList(read_at, body, problem, tried) for tab, read_at, body, problem, tried in rows}
 
     # --- a sentence for the page a press without script goes back to ---
 
