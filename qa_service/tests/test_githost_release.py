@@ -145,7 +145,53 @@ class CreateTest(HostCase):
         self.assertEqual(self.transport.writes, [])
 
 
+class SeparationTest(HostCase):
+    def test_create_tag_refuses_with_no_request_when_handed_a_read_token_or_nothing(self):
+        for token in (READ, ""):
+            got = self.host.create_tag("app", "v1.0.0", SHA, "m", token)
+            self.assertFalse(got.ok)
+            self.assertFalse(got.unknown)
+            self.assertNotIn(READ, got.problem)
+        self.assertEqual(self.transport.writes, [])
+
+    def test_a_failure_that_proves_nothing_was_sent_is_a_refusal_and_any_other_stays_not_known(self):
+        for kind in ("gaierror", "ConnectionRefusedError"):
+            self.transport.write_replies[("POST", P + "/repository/tags")] = TransportError(False, kind)
+            got = self.create()
+            self.assertFalse(got.unknown, kind)
+            self.assertIn("nothing was sent", got.problem)
+        for canned in (TransportError(True, "timeout"), TransportError(False, "ConnectionResetError"), TransportError(False, "URLError")):
+            self.transport.write_replies[("POST", P + "/repository/tags")] = canned
+            self.assertTrue(self.create().unknown)
+
+    def test_a_pipelines_link_is_kept_only_when_it_is_an_https_address_on_the_hosts_own_origin(self):
+        path = "/pipelines?ref=v1.0.0&order_by=id&sort=desc&per_page=20"
+        for url, kept in (("https://git.example.test/p/5", "https://git.example.test/p/5"), ("javascript:alert(1)", ""),
+                          ("http://git.example.test/p/5", ""), ("https://evil.example.test/p/5", ""), (None, ""), ("https://git.example.test:8443/p", "")):
+            self.get(path, [{"id": 5, "sha": SHA, "status": "running", "web_url": url}])
+            self.assertEqual(self.host.pipelines("app", "v1.0.0").value[0].url, kept, url)
+
+
 class OneWriteTest(unittest.TestCase):
+    def test_no_call_site_in_the_module_can_send_but_the_one_in_create_tag(self):
+        tree = ast.parse(inspect.getsource(githost_http))
+        sites = []
+
+        def walk(node, where):
+            for child in ast.iter_child_nodes(node):
+                here = where + [child.name] if isinstance(child, (ast.FunctionDef, ast.ClassDef)) else where
+                if isinstance(child, ast.Call):
+                    f = child.func
+                    name = f.attr if isinstance(f, ast.Attribute) else f.id if isinstance(f, ast.Name) else ""
+                    if name in ("post", "patch", "put", "delete", "_send", "urlopen", "open", "request", "Request"):
+                        sites.append((name, ".".join(where)))
+                walk(child, here)
+        walk(tree, [])
+        self.assertEqual(sites, [("post", "HttpGitHost.create_tag")])
+        imports = [n.module or "" for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)] + [a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names]
+        for banned in ("urllib.request", "http.client", "requests", "socket"):
+            self.assertNotIn(banned, imports)
+
     def test_the_interface_has_exactly_one_write_and_it_is_create_tag(self):
         writes = [name for name, _ in inspect.getmembers(githost.GitHost, inspect.isfunction)
                   if name in ("create_tag",) or name.startswith(("post", "put", "patch", "delete", "create", "update", "write"))]
