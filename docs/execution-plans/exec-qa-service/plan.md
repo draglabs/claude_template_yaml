@@ -47,6 +47,7 @@
 | W-G1 | [A second project with no code of its own](w-g1.md) | S | — | done | w-g1/second-project | W-B2, W-F1 |
 | W-H1 | [The Release Manager at `/release` on the QA address](w-h1.md) | S | ⚠️ | done | Orchestrator (template orchestrator) | W-G1 |
 | W-H2 | [A ticket's pull requests, linked to their diffs](w-h2.md) | S | — | done | Orchestrator (template orchestrator) | W-G1 |
+| W-H3 | [The view's tickets under one tab per board project](w-h3.md) | S | — | pending | — | W-H2 |
 
 ## Notes
 
