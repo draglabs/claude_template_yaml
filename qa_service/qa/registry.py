@@ -257,3 +257,30 @@ class Registry:
         check_private(path, "secrets file", False)
         registration = self._projects[project].registration
         return parse_secrets(_read_json(path, "secrets file"), registration, path).users
+
+
+def write_user(settings_projects_dir: str, secrets_dir: str, project: str, username: str, stored_hash: str) -> None:
+    """Adds or changes one user in a project's secrets file. The file is replaced whole, still private."""
+    reg_path = os.path.join(settings_projects_dir, project + ".json")
+    if not os.path.exists(reg_path):
+        raise ConfigError("%s is not a registered project: no %s" % (project, reg_path))
+    registration = parse_registration(_read_json(reg_path, "registration"), project, reg_path)
+    check_private(secrets_dir, "secrets directory", True)
+    path = os.path.join(secrets_dir, project + ".json")
+    check_private(path, "secrets file", False)
+    data = dict(_read_json(path, "secrets file"))
+    parse_secrets(data, registration, path)          # refuse to rewrite a file that is already wrong
+    data["users"] = dict(data["users"], **{username: stored_hash})
+    temp = path + ".new"
+    fd = os.open(temp, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(data, handle, indent=2)
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temp, path)
+    except BaseException:
+        if os.path.exists(temp):
+            os.remove(temp)
+        raise

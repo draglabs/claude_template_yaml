@@ -61,9 +61,11 @@ class UserCommandTest(helpers.Workspace):
             self.assertNotIn(LONG_PASSWORD, handle.read())
 
     def test_changing_a_password_replaces_it_and_keeps_everything_else(self):
-        before = json.load(open(self.secrets_path))
+        with open(self.secrets_path) as handle:
+            before = json.load(handle)
         Run(["user", "alpha", "bob"], self.env(), "a brand new passphrase\n")
-        after = json.load(open(self.secrets_path))
+        with open(self.secrets_path) as handle:
+            after = json.load(handle)
         self.assertTrue(signin.verify_password(after["users"]["bob"], "a brand new passphrase"))
         self.assertFalse(signin.verify_password(after["users"]["bob"], "bobs own password"))
         for key in before:

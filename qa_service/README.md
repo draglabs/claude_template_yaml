@@ -7,9 +7,49 @@ Manager. What it does is specified in
 §"On a Paperclip board: by ticket"; why it exists is
 [FWADR-048](../docs/dev_framework/adrs/fwadr-048-central-qa-service.md).
 
-**Nothing is built yet.** This file is the result of W-A1: what carries over
-from ThankMu's view, the layout the build follows, and the two dependencies.
+**Built so far (W-A2):** the frame. The service reads its settings, loads each
+project's registration and secrets, picks the project from the host name, signs a
+user in and keeps one SQLite file per project. The page after sign-in only names
+the project; the view, the board and the rest are later items. The sections below
+from "What carries over" on are the result of W-A1: what carries over from
+ThankMu's view, the layout the build follows, and the two dependencies.
 Installing and running it are written by W-E1.
+
+## Running what exists
+
+```
+qa-service serve                      # bind QA_LISTEN and serve every registered project
+qa-service user <project> <username>  # add a user or change a password
+```
+
+`user` reads the password from standard input (one line, at least 12 characters;
+at a terminal it asks twice without echo) and never from an argument, and never
+prints it. It rewrites `<QA_SECRETS_DIR>/<project>.json` whole and keeps it mode
+600. The running service reads a project's users from that file at each sign-in,
+so a change needs no restart. Settings are the `QA_*` variables of
+[`docs/dev_framework/qa-service.md`](../docs/dev_framework/qa-service.md) §"Settings".
+
+Tests: `python3 -m unittest discover -s qa_service/tests` with the pins installed.
+
+### The formats this item fixed
+
+The specification names the keys of a registration but not what is inside some of
+them, and does not list a secrets file's keys. They are:
+
+- `board`: `base_url`, `company`, `ticket_prefix`, `planning_project`.
+- `repos`: a list of at least one, each `name`, `git_project`, `version_url`,
+  `flags_url`. Two repos may not share a name.
+- `releases`: a list of objects, not looked into yet; the Release Manager item
+  fixes what is inside.
+- A secrets file has exactly `board_key`, `repo_tokens` (a token for each repo's
+  `name`, no more), `app_token`, `harness_token`, `webhook_secrets` (name to
+  secret) and `users` (username to hash). The hash reads
+  `scrypt$n$r$p$<salt>$<digest>`, both base64.
+- Sessions last 12 hours; the page that holds a sign-in form's token, 30 minutes.
+  A failure is forgotten after 15 minutes without another.
+- The session cookie is `__Host-qa_session`, so a browser keeps it to the host it
+  came from. A session row is also kept for its host, so the cookie of `qa_host`
+  does not work on `release_host`.
 
 ## Dependencies
 
@@ -45,7 +85,7 @@ no clock; it is given what it needs and answers with a value.
 qa_service/
   README.md
   requirements.txt          the pins above
-  bin/qa-service            the command: serve
+  bin/qa-service            the command: serve, user
   systemd/                  unit and settings example (W-E1)
   qa/
     --- decides; no side effects ---
@@ -68,6 +108,7 @@ qa_service/
     transport.py            the one place a connection is opened (urllib); the four real sides use it
 
     --- the service's own ---
+    errors.py               ConfigError: the one refusal that stops the service from starting
     config.py               the settings; a missing one stops the service by name
     registry.py             a project's registration and its secrets file; host name -> project;
                             refuses a secrets or data directory another user can read
@@ -75,7 +116,10 @@ qa_service/
                             the only place the reads go out side by side
     store.py                SQLite, one file per project: every read and write, and the rules
     signin.py               users, the password hash, the lockout, sessions
-    wsgi.py                 host routing, the routes, the origin check, the frame policy
+    wsgi.py                 host routing, the routes, the origin and token check, the frame policy
+    web.py                  Request and Response, the session cookie, form parsing
+    pages.py                the one Jinja2 Environment (autoescape on)
+    cli.py                  serve, and user (the password comes from standard input)
     handlers/               one module per address: healthz, signin, view, notes, presses,
                             harness, release, api, static
     templates/              Jinja2 pages and the blocks a press redraws
