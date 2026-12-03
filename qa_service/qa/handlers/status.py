@@ -1,5 +1,6 @@
 """The status page: what is on dev and what is live, per app. Drawn from what is kept; the reads happen behind it."""
 from .. import pages, statuspage
+from . import harness as harness_runs
 from ..web import Request, Response
 
 
@@ -13,6 +14,7 @@ def get(request: Request) -> Response:
     app.refresher.on_open(project, with_git=True)
     page = statuspage.build(project.registration, project.store.load_list(), project.store.load_accepted(),
                             project.store.load_statuses(),
-                            project.store.load_aheads(), request.now)
+                            project.store.load_aheads(), request.now,
+                            harness=harness_runs.status_lines(request))
     return Response.html(pages.render_for(request, "status.html", nav=True, project=project.registration.project, user=request.user,
                                       host=request.host, csrf=request.session.csrf, page=page))

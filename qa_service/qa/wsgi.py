@@ -12,6 +12,7 @@ from typing import Callable, Dict, Optional, Tuple
 
 from . import pages, signin
 from .handlers import api, healthz, notes, settings, static, status, view
+from .handlers import harness as harness_page
 from .handlers import presses as press_handlers
 from .handlers import signin as signin_page
 from .errors import ConfigError
@@ -31,6 +32,9 @@ ROUTES: Dict[str, Dict[str, Callable[[Request], Response]]] = {
     "/notify": {"POST": notes.notify},
     "/press": {"POST": press_handlers.press},
     "/status": {"GET": status.get},
+    "/harness/": {"GET": harness_page.get},
+    "/harness": {"GET": harness_page.get},
+    "/harness/again": {"POST": harness_page.again},
     "/bubble.js": {"GET": static.bubble_js},
     "/view.js": {"GET": static.view_js},
 }
@@ -44,6 +48,7 @@ ROUTES.update({path: {"POST": settings.post} for path in settings.ACTIONS})
 # without that token. Later items add their paths here (/api/harness, the release calls).
 API_ROUTES: Dict[str, Dict[str, Callable[[Request], Response]]] = {
     "/api/status": {"POST": api.post_status},
+    "/api/harness": {"POST": api.post_harness},
 }
 
 

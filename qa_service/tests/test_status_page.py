@@ -117,14 +117,15 @@ class ThreeAppsTest(StatusCase):
         self.site.fail("web", "the dev status of web: its answer is for another app: it said api, not web")
         self.assertIn("another app", self.open_and_refresh())
 
-    def test_the_latest_harness_result_for_the_dev_commit_says_there_is_none_until_the_harness_item_supplies_one(self):
+    def test_the_latest_harness_result_for_the_dev_commit_is_the_one_handed_in_and_no_result_is_said_in_words(self):
         self.assertIn("There is no harness result for this commit.", self.status())
         project = self.registry_project()
         page = statuspage.build(project.registration, project.store.load_list(), project.store.load_accepted(), project.store.load_statuses(),
-                                project.store.load_aheads(), self.clock(), {("web", SHA): "passed 12, failed 0"})
+                                project.store.load_aheads(), self.clock(), {"web": {"words": "passed 12, failed 0", "url": "https://ci.example.test/1", "label": "The run"}})
         by_name = {app["name"]: app for app in page["apps"]}
-        self.assertEqual(by_name["web"]["harness"], "passed 12, failed 0")
-        self.assertIn("no harness result", by_name["api"]["harness"].lower())
+        self.assertEqual(by_name["web"]["harness"]["words"], "passed 12, failed 0")
+        self.assertIn("no harness result", by_name["api"]["harness"]["words"].lower())
+        self.assertEqual(by_name["api"]["harness"]["url"], "")
 
     def test_framed_the_page_keeps_the_frame_marker_in_its_links_and_the_view_lists_the_status_page(self):
         text = html.unescape(self.client.get("/status?frame=1", HOST).text)

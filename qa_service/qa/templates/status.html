@@ -43,7 +43,7 @@ body { max-width: none; margin: 0; padding: 0; }
   </dl>
   {% if e.age %}<p class="qa-sub">{{ e.age }}</p>{% endif %}
   {% endif %}
-  {% if harness %}<p class="qa-empty">Latest harness result for this commit: {{ harness }}</p>{% endif %}
+  {% if harness %}<p class="qa-empty">Latest harness result for this commit: {{ harness.words }}{% if harness.url %} <a href="{{ harness.url }}"{% if harness.url.startswith("https://") %} target="_blank" rel="noopener noreferrer"{% endif %}>{{ harness.label }}</a>{% endif %}</p>{% endif %}
 </section>
 {% endmacro %}
 {% block body %}

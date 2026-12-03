@@ -11,11 +11,11 @@ Manager. What it does is specified in
 and secrets, picks the project from the host name, signs a user in and keeps one SQLite file
 per project. The signed-in view shows the header with the deployed commit, the tickets
 waiting for the stakeholder (each with its round, the latest `## What to try`, in round
-two the `## Review` folded under it, the notes already sent, his drafts, the note box and the buttons), what was tested (always
-"no result" until the harness exists), the flags, the New Ticket box and the planning tickets, and a footer. It has no
+two the `## Review` folded under it, the notes already sent, his drafts, the note box and the buttons), what was tested (the latest harness
+run for the deployed commit), the flags, the New Ticket box and the planning tickets, and a footer. It has no
 Release row. A signed-in user whose username is in `pressers` writes drafts, sends them, presses QA complete, Accept,
 Write the ticket and Cut the ticket, and opens a new planning ticket (below). The status page at `/status` shows what is
-running where, and `POST /api/status` takes a build's status. The view's header and flags read the same status.
+running where, `POST /api/status` takes a build's status and `POST /api/harness` a harness run (below). The view's header and flags read the same status.
 `/settings` is the page where a project's pressers change its keys, tokens, facts and users (below).
 The sections from "What carries over" on are the
 result of W-A1: what carries over from ThankMu's view, the layout the build
@@ -456,8 +456,87 @@ them, and does not list a secrets file's keys. They are:
   (identifier, title, board project, change time) of tickets in a registered `board_project`. When
   the answer is larger than the 4 MB a read takes, or the board refuses, the page says the accepted
   tickets could not be read and why; it never says that none are waiting.
-- **The latest harness result for the dev commit** is a parameter of `statuspage.build`; until the
-  harness item supplies one, the page says what the view says: no result, which is not a pass.
+- **The latest harness result for the dev commit** is a parameter of `statuspage.build` (`harness`: app to the words and the link); the status handler fills it from the kept runs by the same function the view
+  uses (`harness.tested`). A commit with no run says what the view says: no result, which is not a pass.
+
+### Harness runs
+
+- **`POST /api/harness`** is called by a project's job, not a browser. It is in `API_ROUTES` beside
+  `/api/status` and is handled the same way: on `qa_host` only, the project is the host's, `Authorization:
+  Bearer <the project's harness_token>` is checked in constant time before the body is read (401 with
+  `WWW-Authenticate: Bearer`; another project's token is refused), and every answer is JSON,
+  `{"error": "..."}` on a refusal, with no token in it. A body over 1 MiB is 413; a body that is not JSON, is
+  nested too deeply to read or is the wrong shape is 400 with the reason in `error`; a GET is 405.
+- **The format** is the specification's, with one addition, an optional `app`:
+
+  ```json
+  {"app": "web", "commit": "<full sha, lower case>", "run_url": "https://...", "started": "2026-12-03T07:00:00Z",
+   "seconds": 212, "suites": [{"title": "Sign in", "cases": [
+     {"title": "A wrong password is refused", "result": "passed"},
+     {"title": "A right password signs in", "result": "failed", "reason": "the page stayed blank"},
+     {"title": "A locked account says so", "result": "skipped", "reason": "no mail server on dev"}]}]}
+  ```
+
+  `commit` is a full id (40 or 64 hex digits, lower case). `run_url` is an https address with a public host
+  name; it is kept as text, shown as a link that opens in a new tab with `rel="noopener noreferrer"` and never
+  fetched. `started` is a time that exists (UTC when it has no offset; 31 February, 25 o'clock and an offset past +23:59 are
+  refused) and not more than 5 minutes ahead of the service's clock (`START_SLACK_S`); `seconds` is a number from 0 to 30
+  days. There is at least one suite; each suite has a non-empty title and at least one case; each case a
+  non-empty title and a `result` that is exactly `passed`, `failed` or `skipped`. A `skipped` case must carry a
+  non-empty `reason`; any other may. Titles and reasons are one line with no control character. The caps, as
+  constants in `harness.py`: 100 suites, 1000 cases in all, 200 characters in a title, 500 in a reason, 2000 in
+  `run_url`; a refusal says which was exceeded. The caps count characters and the body cap counts bytes, so a run
+  of non-ASCII text can reach the 1 MiB body cap (413) before it reaches the case cap. Fields beyond these are ignored.
+- **`app`** names a registered repo. It may be left out when the project has one app. With several, a missing
+  `app` is a 400 that lists the names and an unknown one is a 404. The specification's format has no such field;
+  this is the one addition to it.
+- **Every run is kept** in the project's SQLite file with its suites and cases: two posts for one commit are two
+  runs, and none replaces another. The newest 200 runs of each app are kept (`MAX_RUNS_PER_APP` in `store.py`,
+  by arrival), and always the newest run for the commit the app has deployed, so a flood of runs for other commits
+  cannot remove the one the view shows; an older one goes with its suites and cases. A run is at most about
+  850 KB, so the worst case is about 170 MB of runs for an app. Removing an app on the settings page drops its runs.
+- **What is shown as current** is the latest run for the commit an app's present dev status reports: the latest
+  to arrive, whatever `started` the build reported (`started` is shown as reported, and a clock that is wrong
+  cannot hide a later run). The harness page lists runs newest first by arrival too. A run for another commit is kept and listed on the harness page,
+  and is nowhere shown as current. The view's "What was tested" (per app: totals, how long ago, the link, each
+  suite and case by title with a skip's or failure's reason) and the status page's line read the same
+  `harness.tested`. With no run for the commit the old sentence stands; with the commit not known, the view says no
+  result can be matched. Neither is ever drawn as a pass.
+- **`/harness/`** is signed in for any user of the project, in the window's navigation, and keeps the frame
+  marker. It lists runs newest first (when, app, commit short with the full id in a `title`, totals, whether it
+  is the run the view shows, the link) and filters by `commit` (a full id or its start), `suite` and `case`
+  (parts of a title, without regard to the case of ASCII letters only: `É` and `é` are different) as plain GET parameters of a form that needs
+  no script. Filters combine; a suite and a case together are one case in one suite. `?run=<id>` opens a run to
+  its suites and cases. At most 100 runs are listed, with a sentence when more match. Everything a build posted is escaped.
+- **Run it again** is a form on the view and on the harness page. It is drawn only when the registration has a
+  `harness_webhook` and only to a signed-in `presser`; with no webhook secret named `harness`, or one shorter than 16 characters (`SECRET_MIN`), it is drawn
+  disabled with a sentence, and nothing is ever called unsigned. It posts to `/harness/again` behind the same
+  origin and form-token check as every form (it is not in `API_ROUTES`), then the presser check (403 and no call
+  for anyone else). It makes one POST to `harness_webhook` with a 5 second timeout, never following a redirect,
+  and answers in one sentence in the place of the button. The result is not waited for: the project's own job
+  runs the tests and posts them to `/api/harness`. A second press for the same app within 30 seconds calls
+  nothing and says how long ago it was asked; a call that failed gives the claim back.
+- **What the webhook is sent,** and what a project does on its side:
+
+  ```
+  POST <harness_webhook>
+  Content-Type: application/json
+  X-QA-Timestamp: <whole seconds since 1970, decimal digits>
+  X-QA-Signature: sha256=<hex>
+
+  {"project":"<project>","app":"<app>","commit":"<the deployed commit, or null>","asked_by":"<username>","asked_at":"2026-12-03T07:00:00Z"}
+  ```
+
+  The signature is `hex(HMAC-SHA256(secret, timestamp + "." + body))`, where `body` is the exact bytes received
+  and `timestamp` is the `X-QA-Timestamp` value; the secret is the project's webhook secret named `harness`
+  (settings page; every webhook secret is at least 16 characters). To verify, a project recomputes it over what it received, compares in constant time and
+  refuses a timestamp older than a few minutes, so a captured call cannot be replayed later. The secret is in no
+  body, address, log line or sentence. Any 2xx answer is "asked"; anything else is one sentence with the status
+  number and no part of the response.
+- **The destination rule.** On the settings page the harness webhook's address and its secret go together:
+  changing the address to another origin while a harness secret is kept needs the secret typed again in the same
+  form (the field `webhook_secret`), and what is typed is the one kept. Without it nothing is sent and nothing
+  changes.
 
 ### Tests
 
@@ -521,7 +600,8 @@ qa_service/
     settings_page.py        the settings page as plain data: flags and words for each secret, never a value
     planning.py             section 6: New Ticket and the planning tickets
     presses.py              what each press sends and changes; what makes a press refusable
-    harness.py              the run format: checking a posted run, the latest run for a commit
+    runs.py                 a run as kept: Run, Suite, Case and the rows the store returns
+    harness.py              the run format and its caps: checking a posted run; the words for the latest run for a commit
     release.py              unsettled, the next version, the approval and its states
     text.py                 addresses and Markdown links in shown text, escaped
     view.py                 the sections of a page, assembled from the above
@@ -532,10 +612,11 @@ qa_service/
     appsite.py              interface AppSite       real: appsite_http.py   fake: fakes/appsite.py
                             (one read, status(app, environment), and the parser of the status shape)
     webhook.py              interface Webhook       real: webhook_http.py   fake: fakes/webhook.py
+                            (the body and the signature are decided here: one signed POST, ask(ask, now))
     transport.py            the one place a connection is opened (urllib, no redirect followed, http and https
-                            only); Reply, and the four real sides use it
-    services.py             the board, app site, git host, a budget clock and "run behind a page", handed to the app whole
-    fakes/                  the fakes: board, appsite, githost, transport, services
+                            only); Reply, and the real sides use it
+    services.py             the board, app site, git host, webhook, a budget clock and "run behind a page", handed to the app whole
+    fakes/                  the fakes: board, appsite, githost, webhook, transport, services
 
     --- the service's own ---
     errors.py               ConfigError: the one refusal that stops the service from starting
@@ -568,7 +649,7 @@ What each interface is for, and the whole of what it may ask:
 | `AppSite` | One repo's status address per environment, with the app token | `status(app, environment)`: one GET of `dev_status_url` or `prod_status_url` |
 | `Webhook` | A project's registered harness or release address | One signed POST |
 
-A test builds the service with the four fakes and a store on a temporary file.
+A test builds the service with the fakes and a store on a temporary file.
 No test opens a connection.
 
 ## What carries over from ThankMu's view

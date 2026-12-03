@@ -40,13 +40,20 @@
 | W-B4 | [What is running where: the status call, the post, the status page](w-b4.md) | M | — | done | w-b4/status | W-A2 |
 | W-B5 | [The settings page](w-b5.md) | M | ⚠️ | done | w-b5/settings | W-B4 |
 | W-C1 | [The bubble](w-c1.md) | S | — | done | w-c1/bubble | W-B1 |
-| W-D1 | [Harness runs](w-d1.md) | M | — | pending | — | W-A2 |
+| W-D1 | [Harness runs](w-d1.md) | M | — | done | w-d1/harness-runs | W-A2 |
 | W-E1 | [Install files and the README](w-e1.md) | S | — | pending | — | W-A2 |
 | W-E2 | [CI for `qa_service/`](w-e2.md) | XS | — | pending (on hold: the user, 2026-12-03) | — | W-A2 |
 | W-F1 | [The Release Manager](w-f1.md) | L | ⚠️ | pending | — | W-B4, W-B5 |
 | W-G1 | [A second project with no code of its own](w-g1.md) | S | — | pending | — | W-B2, W-F1 |
 
 ## Notes
+
+### W-D1 — 2026-12-03
+Claimed by Orchestrator; dispatched beside W-B3 and merged before it. Reviewer: ship-with-concerns after one retry (a huge integer `seconds` was a 500). No QA (tier M). One addition to the specification's post format, for the Template Developer to adopt or change: an optional `"app"`, required when a project has several apps. Concerns carried to W-E1 or the next item that touches the harness:
+1. Pruning exempts only the commit known at post time: with the dev status unknown when runs arrive, or a deploy landing after more than 200 later posts, the view says "no result" until the harness runs again. Never a wrong result. One README sentence.
+2. "Ran N ago" trusts the build's `started`; say when the run arrived instead, or beside it.
+3. `times.parse_time` is shared, so its stricter rules (no impossible dates or offsets) now apply to board timestamps too; none seen that it would refuse.
+4. One slice (the webhook interface and `/harness/again`) was committed before its tests; the tests prove it.
 
 ### W-B5 — 2026-12-03
 Claimed by Orchestrator; dispatched beside W-B2 and merged after it. Reviewer: ship-with-concerns after two retries (a deeply nested `look` broke every later change; the lock-out recovery text was wrong; a stored secret could be sent to an address a presser typed; a percent-encoded host passed the public-name rule). QA: pass, 16 of 16, with real files. Rule added on review and now in the specification: a stored secret is never sent to an address its holder did not type it for. Concerns carried to W-B3:
