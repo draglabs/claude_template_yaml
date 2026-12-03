@@ -34,5 +34,6 @@
 |------|-------|--------|---------|--------|--------|------------|
 | W-A1 | [`slot.yaml` and the compose file written from it](w-a1.md) | M | ⚠️ | in_progress | Orchestrator (template orchestrator) | — |
 | W-A2 | [Upload and read-back, the ceiling, the guide](w-a2.md) | M | ⚠️ | pending | — | W-A1 |
+| W-A3 | [One project's slow start does not hold up another's request](w-a3.md) | S | ⚠️ | pending | — | W-A2 |
 
 ## Notes

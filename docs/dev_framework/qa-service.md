@@ -201,6 +201,17 @@ label or assigns an agent (QA complete, Accept, the planning presses), the servi
 checks that the label and the agent exist on that board. Missing: one sentence saying
 the board is behind the framework and needs a sync, and nothing is posted.
 
+**One tab per board project.** The user: "have tabs along the top... so i can see the
+website tickets, the planning tickets etc. broken out by tab. that way they dont get
+mixed up." The view's tickets are under a row of tabs, one for each board project with
+a ticket waiting for him, named as the board names it, with how many wait there. The
+Planning project's tab is always shown and is last; it holds the planning tickets and
+the New Ticket box. A ticket is in one tab only, and a pressed ticket keeps its place in
+its tab. The view opens on the tab whose ticket has waited longest. The tab is part of
+the address, so a reload, a press and a link all land on the tab they came from, and
+the tabs are plain links that work without script. What belongs to no one project
+(what was tested, the flags, the Release row) is below the tabs on every tab.
+
 **The code behind a ticket is one click away.** The user: "I just want to be able to
 take a look at the code diff by clicking a link." Each ticket's section links its pull
 requests, each straight to its diff, with its number and whether it is open, merged or
