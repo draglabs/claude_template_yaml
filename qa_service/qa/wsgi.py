@@ -139,7 +139,7 @@ class App:
             # Every other post is a signed-in user's: a session whose user is gone or whose password changed is not one.
             expected = request.session.csrf if request.user else None
         if expected is None or not hmac.compare_digest(expected.encode(), sent.encode()):
-            return self._error(403, "That form is out of date. Go back, reload it and try again.", request)
+            return self._error(403, "That form is out of date, or you have been signed out. Nothing was done. Copy any text you typed before you reload or sign in again.", request)
         return None
 
     def _error(self, status: int, detail: str, request: Optional[Request] = None) -> Response:

@@ -15,7 +15,7 @@ import json
 from dataclasses import asdict, replace
 from typing import Callable, Collection, Dict, Optional, Set, Tuple
 
-from . import accepted, planning, waiting
+from . import accepted, planning, presses, waiting
 from .appsite import DEV, PRODUCTION
 from .answer import Answer, Deadline
 from .board import Board
@@ -190,6 +190,18 @@ def read_accepted(board: Board, prefix: str, snapshot: Snapshot, board_projects:
     return Answer(value=accepted.candidates(label_rows, done_answer.value, prefix, names, set(board_projects)))
 
 
+def _carries(snapshot: Snapshot, ticket_id: str, round_: str) -> Optional[bool]:
+    """Whether the list shows the ticket in that round; None when this read cannot say (the labels, or the planning
+    tickets, were not read)."""
+    if round_ == presses.PLANNING_ROUND:
+        if planning.LABEL not in snapshot.labels or snapshot.planning_problem or not snapshot.planning_project_id:
+            return None
+        return any(one.id == ticket_id for one in snapshot.planning)
+    if not all(name in snapshot.labels for name in waiting.LABELS):
+        return None
+    return any(one.id == ticket_id and (one.round == round_ or (round_ == waiting.FIRST and one.both_labels)) for one in snapshot.tickets)
+
+
 def _logged(failure: Exception) -> None:
     """The class and where, never the text: it can hold a secret."""
     frame = failure.__traceback__
@@ -228,8 +240,29 @@ class Refresher:
         answer = read_board(board, registered.company, registered.ticket_prefix, previous, self._clock(), registered.planning_project)
         if answer.ok:
             project.store.save_list(self._clock(), answer.value.to_json())
+            self._settle_presses(project, answer.value)
         else:
             project.store.save_problem(self._clock(), answer.problem)
+
+    def _settle_presses(self, project: Project, snapshot: Snapshot) -> None:
+        """A press the board did not answer, or one a crash left in flight, is settled by this read: the ticket no
+        longer carrying the round's label means it landed (the record stands, its drafts go); carrying it, once the hold
+        for a slow board has passed, means it did not (the record is taken back). A round this read cannot speak for is left."""
+        if snapshot.refusal:
+            return
+        now, store = self._clock(), project.store
+        for one in store.all_presses():
+            if one.state not in ("inflight", "unconfirmed") or (one.state == "inflight" and now - one.pressed_at <= presses.PRESS_BUDGET_S + 5):
+                continue
+            carries = _carries(snapshot, one.ticket, one.round)
+            if carries is None:
+                continue
+            outcome = presses.settle(one.pressed_at, carries, now)
+            if outcome == presses.LANDED:
+                store.finish_press(one.id, one.answer or "settled by a read of the board: the ticket no longer carried the label")
+                store.delete_drafts(one.username, one.draft_ids)
+            elif outcome == presses.NOT_LANDED:
+                store.take_back_press(one.id)
 
     def _keep_accepted(self, project: Project, deadline: Deadline) -> None:
         """The accepted tickets, from the kept list's label ids and project names. With no usable list there is

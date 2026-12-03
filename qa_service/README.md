@@ -61,28 +61,45 @@ follows, and the two dependencies. Installing and running it are written by W-E1
   configured. A label or agent still missing refuses the press whole: one sentence that the board is behind the framework
   and needs a sync, naming what is missing, and nothing is posted.
 - **One press at a time per ticket, and one per round.** A lock per project and ticket is held from the fresh read to the
-  record (the service is one process). The press record (`presses`: who, when, ticket, round, `since`, commit, what the
-  board answered, a state, the drafts it carried) has a unique index on (ticket, round) over every record that is not
-  `superseded`, so the rule does not depend on the time the ticket began waiting, which the board nulls when a `QA notes`
-  comment wakes the holder. It is written `inflight` before the update, `done` when the board answers, and taken back when the
-  board refuses. A record that stands (`done`) and a fresh read that shows the ticket carrying the round's label again
-  mean the ticket came back into the round: the old record becomes `superseded` (history, still counted) and the ticket can
-  be pressed. Before any board call a standing record for the section's kept stay (same `since`) refuses a second press.
-  A press whose page was drawn before an earlier press of that round is refused, one sentence and no write: each press form
-  carries `stay`, the number of presses of that round that have stood, and the service compares it. A pressed ticket's section shows who pressed and when, with no
-  buttons, until the next read no longer lists it.
-- **A write that got no answer is not known,** never refused: a timeout, a connection lost, or a 2xx answer that is empty
-  or not JSON. A press then reads the ticket again. No longer carrying the round's label: it landed, the record stays,
-  the drafts go. Still carrying it: it did not land, the record is taken back, the drafts stay. That read fails too: the
-  record is kept `unconfirmed`, the drafts stay, and the section says it is not known and links the ticket; the next press
-  of that ticket reads it and settles the record the same way. Notify the team and New Ticket say it may have been sent and
-  hold those drafts back: they stay, marked, and are sent again only by Send again, or deleted by Discard these notes.
-  An exception on the service's side between the record and the answer takes the record back and releases the drafts.
-- **Notify claims its drafts.** The drafts it sends are marked as being sent by that request in one transaction, so a
-  second request at once finds none; they are deleted when the board accepts the comment, released when it refuses it. What
-  Notify the team posted is shown under the notes already sent at once, from what the service kept, until the next read of
-  the board lists it.
-- **The deployed commit** and the closing lines are as above. A comment the board's words are repeated from has the key and any bearer token taken out.
+  record (the service is one process); a request that cannot get it within 5 seconds answers one sentence and sends nothing.
+  The press record (`presses`: who, when, ticket, round, `since`, commit, what the board answered, a state, the drafts it
+  carried) has a unique index on (ticket, round) over every record that is not `superseded`, so the rule does not depend on
+  the time the ticket began waiting, which the board nulls when a `QA notes` comment wakes the holder. States:
+  - `inflight`: written before the update is sent;
+  - `done`: the board answered, or a read showed the ticket no longer carries the round's label;
+  - `unconfirmed`: the board did not answer and it is not known whether the press landed;
+  - `superseded`: a `done` press that the ticket has since come back from (history, still counted).
+  A refused update takes the record back, so it can be pressed again. Before any board call, a `done` record with the kept
+  list's same `since` refuses a second press, and a press from a page drawn before an earlier press of that round (each press
+  form carries `stay`, the number of presses of that round that have stood) is refused, one sentence and no write.
+- **A ticket comes back into a round only on evidence.** A `done` press is superseded, and the ticket can be pressed again,
+  only when the fresh row carries the round's label and shows that it entered the round after the press: its
+  `blockedTransitionAt` is later than the press's recorded time. Where that is null or missing nothing is inferred from
+  `updatedAt`: the evidence is a comment written after the press by an agent (an `authorType` of `agent`, or any
+  `## What to try` or `## Review` comment). With none, the answer is "already pressed" and nothing is sent.
+- **"Not known" and how it ends.** A write that got no answer is not known, never refused: a timeout, a connection lost, a
+  2xx answer that is empty or not JSON, and a gateway answer (502, 503, 504 and the CDN origin errors 520 to 524, which say
+  the board's application did not answer in time, not that it did not act). The board's own refusals (400, 401, 403, 404, 409,
+  422, 500) are refusals, and reads treat every error as a failure. For a press the ticket is read again at once. No longer
+  carrying the label: it landed, the record stands, the drafts go. Still carrying it: it has not landed yet, the record is kept
+  `unconfirmed`, and the ticket is held for 30 seconds from the press, because a slow board may still apply it; the section says
+  so and shows no button. That read fails: the record is `unconfirmed`, the section links the ticket. In both cases the drafts stay.
+  An `unconfirmed` record, and an `inflight` one left by a crash (older than the 20-second press budget plus 5 seconds), is settled
+  by the read behind the next page open, and by the next press attempt: no longer carrying the label means it landed; carrying
+  it after the 30 seconds means it did not, and the record is taken back. Until then the section says it is not known and
+  links the ticket, and after the hold it offers the press button again: pressing settles first, and sends an update only if
+  the first did not land. Notify the team and New Ticket say it may have been sent and hold those drafts back: they stay,
+  marked, and are sent again only by Send again, or deleted by Discard these notes.
+- **Drafts are claimed.** The drafts a Notify or a press sends are marked as being sent by that request, in one transaction
+  made inside the guarded block, so a second request at once finds none. They are deleted when the board accepts, released when
+  it refuses or when something fails on the service's side before the board answered, and held when it did not answer or
+  something failed after it did. When the service starts, every claim an earlier process left is turned into held: it may have
+  been sent, so it is neither released nor hidden, and its owner sees the two choices. Text typed that equals a draft already
+  saved in that section is not saved again, so it is not sent twice.
+- **What Notify posted is shown at once** under the notes already sent, from what the service kept, and stays until the
+  ticket's comments, as read, hold that text. It is never dropped by the time of a read alone.
+- **The deployed commit** and the closing lines are as above. The board's own words in a refusal have the key and any bearer
+  token taken out.
 - **Planning tickets** are the open tickets of the Planning project that carry `fdr_question` and are assigned to
   `FW_Strategist`, longest-waiting first. Each shows its stage (`Planning`, or `Written, ready to cut` once a comment of the
   stakeholder starts `Write the ticket`), the Strategist's last comment and nothing else of the ticket, his drafts, and one
@@ -99,8 +116,10 @@ follows, and the two dependencies. Installing and running it are written by W-E1
   button on that load only (kept by the session for ten minutes at most). With script, `view.js` posts the form with
   `fetch`, sending the header `X-Qa-Block: 1`; the service answers that one section's HTML from the same template
   (`_acts.html`) and the script replaces that section only. A ticket that left the list is said at the top of the page.
-  When the script cannot get a section back (a refusal, a lost connection, an answer that is not a section), nothing is posted
-  again and nothing typed is lost: the section says it did not go through. After a swap focus goes to the result
+  The form's buttons are off while its request is out, and a second submit is ignored. When the script cannot get a section back
+  (a refusal, a lost connection, an answer that is not a section), nothing is posted again and nothing typed is lost: the
+  section says the request may have gone through, that the text is still in the box and to copy it before reloading or signing in
+  again, and after a 403 links the sign-in page in a new tab. After a swap focus goes to the result
   sentence. `view.js` focuses only the sign-in form's first field. The submit handler takes its form, button, `fetch` and document as
   arguments and is tested under `node --test` against small stand-ins for them.
 - **Nothing a person typed is logged.** A request is logged by host, method, path and status only.

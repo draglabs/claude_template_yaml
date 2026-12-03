@@ -198,6 +198,9 @@ class Store:
             os.close(os.open(path, os.O_CREAT | os.O_WRONLY, 0o600))
         with closing(self._connect()) as conn, conn:
             conn.executescript(SCHEMA)
+            # A claim belongs to a request. One left by an earlier process may have been sent, and no one is sending it
+            # now: it is held for its owner to choose, never released as if it had not gone and never hidden.
+            conn.execute("update drafts set claim = '', held = 1 where claim != ''")
 
     def _connect(self) -> sqlite3.Connection:
         # One connection per call: the server is threaded and a connection is not shared.

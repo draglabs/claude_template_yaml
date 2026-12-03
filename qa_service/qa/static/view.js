@@ -47,13 +47,19 @@
     return { url: own || form.getAttribute("action"), body: new deps.URLSearchParams(data).toString() };
   }
 
-  var FAILED = "That did not go through, so nothing was changed on this page. What you typed is still here. "
-    + "Reload the page to see where things stand, then try again.";
+  var FAILED = "That did not come back, and the request may have gone through. Nothing on this page was changed. "
+    + "What you typed is still in the box; copy it before you reload the page or sign in again, then look at where things stand.";
 
-  // Posts the form with fetch and puts the one section that comes back in the old one's place. Whatever goes wrong,
-  // the form is not posted again (the press may have gone through) and nothing typed is lost: the section says so.
+  // A form with a request in flight: a second submit is ignored, so nothing is sent twice.
+  var inFlight = new WeakSet();
+
+  // Posts the form with fetch and puts the one section that comes back in the old one's place. The buttons are off
+  // while the request is out. Whatever goes wrong, the form is not posted again (the press may have gone through) and
+  // nothing typed is lost: the section says so, and for a refusal by sign-in offers the way back in, in a new tab.
   function submitInPlace(form, submitter, deps) {
+    if (inFlight.has(form)) return undefined;
     var doc = deps.doc;
+    var seen = 0;
     var failed = function () {
       var section = form.closest(".qa-acts");
       if (!section) return;
@@ -61,13 +67,29 @@
       note.className = "qa-result";
       note.setAttribute("role", "alert");
       note.textContent = FAILED;
+      if (seen === 403) {
+        var link = doc.createElement("a");
+        link.setAttribute("href", "/signin");
+        link.setAttribute("target", "_blank");
+        link.setAttribute("rel", "noopener");
+        link.textContent = " Sign in again (opens in a new tab).";
+        note.appendChild(link);
+      }
       section.prepend(note);
     };
     var request = requestFor(form, submitter, deps);
+    inFlight.add(form);
+    var buttons = Array.prototype.slice.call(form.querySelectorAll("button"));
+    buttons.forEach(function (one) { one.disabled = true; });
+    var done = function () {
+      inFlight.delete(form);
+      buttons.forEach(function (one) { one.disabled = false; });
+    };
     return deps.fetch(request.url, {
       method: "POST", credentials: "same-origin", body: request.body,
       headers: { "Content-Type": "application/x-www-form-urlencoded", "X-Qa-Block": "1" }
     }).then(function (response) {
+      seen = response.status;
       return response.text().then(function (html) {
         var id = response.ok ? sectionId(html) : "";
         var old = id ? doc.getElementById(id) : null;
@@ -80,7 +102,7 @@
         target.setAttribute("tabindex", "-1");
         target.focus({ preventScroll: true });
       });
-    }).catch(failed);
+    }).catch(failed).then(done, done);
   }
 
   function inPlace(win, doc) {

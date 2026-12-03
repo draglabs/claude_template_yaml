@@ -736,7 +736,7 @@ class LostAnswerTest(Case):
         self.assertNotIn('name="kind"', section(self.page(), "t-ACM-1"))            # held: no button yet
         self.board.answer_lost.clear()
         again = self.post("/press", ticket="id-1", kind="complete", inplace=True)
-        self.assertIn("30 seconds", again.text)                                       # still held, and nothing is sent
+        self.assertIn("30 more seconds", again.text)                                  # still held, and nothing is sent
         self.assertEqual(len(self.writes()), 1)
         self.clock.forward(31)
         self.assertIn('name="kind" value="complete"', section(self.page(), "t-ACM-1"))
@@ -925,9 +925,6 @@ class SettledByTheRefreshTest(Case):
         self.board.rows_by_label["label-1"] = []
         self.refresh()
         self.assertEqual(self.registry_store().live_press("id-1", "1").state, "done")
-        self.unconfirmed(state="inflight", pressed_at=self.clock.now - 1000, ticket="id-2", round_="2")
-        self.refresh()
-        self.assertEqual(self.registry_store().live_press("id-2", "2").state, "done" if False else self.registry_store().live_press("id-2", "2").state)
 
     def test_a_press_in_flight_right_now_is_not_touched(self):
         self.page()

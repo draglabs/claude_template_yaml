@@ -9,14 +9,15 @@ import threading
 from dataclasses import replace
 from typing import Dict, List, Optional, Tuple
 
-from .. import comments, pages, view
+from .. import comments, pages, presses, view
 from ..answer import Deadline
 from ..board import Board, issue_url
 from ..waiting import Snapshot, Ticket, snapshot_of
 from ..web import Request, Response
 
-# A press is sent at once, in the request: its board calls share this much time.
-PRESS_BUDGET_S = 20
+# A request that cannot get a ticket's lock in this long says so, rather than holding a server thread for the press budget.
+LOCK_WAIT_S = 5
+BUSY = "Another press of this ticket is in progress. Nothing was sent. Try again in a moment."
 IN_PLACE_HEADER = "HTTP_X_QA_BLOCK"
 NOT_A_PRESSER = "Only a person this project names as a presser can write notes or press. Nothing was done."
 LEFT_THE_LIST = "That ticket is not in the list this page was drawn from. Nothing was done. Reload to see where it got to."
@@ -58,25 +59,20 @@ def key_for(kind: str, ticket) -> str:
 def viewer_for(request: Request, said: Optional[Dict[str, str]] = None) -> view.Viewer:
     registration = request.project.registration
     mine = request.user in registration.pressers
-    presses: Dict[Tuple[str, str], Tuple[int, object]] = {}
+    pressed: Dict[Tuple[str, str], Tuple[int, object]] = {}
     for one in request.store.all_presses():
-        count, live = presses.get((one.ticket, one.round), (0, None))
-        presses[(one.ticket, one.round)] = (count + (one.state in ("done", "unconfirmed", "superseded")),
+        count, live = pressed.get((one.ticket, one.round), (0, None))
+        pressed[(one.ticket, one.round)] = (count + (one.state in ("done", "unconfirmed", "superseded")),
                                             one if one.state != "superseded" else live)
     return view.Viewer(
         user=request.user or "", may_press=mine, drafts=request.store.drafts_of(request.user) if mine and request.user else (),
-        presses=presses, posted=request.store.posted_all(), said=said or {})
-
-
-def list_read_at(request: Request) -> float:
-    kept = request.store.load_list()
-    return (kept.read_at or 0.0) if kept else 0.0
+        presses=pressed, posted=request.store.posted_all(), said=said or {}, now=request.now)
 
 
 def answer(request: Request, key: str, sentence: str) -> Response:
     """The sentence, shown in the place of the button. With script: that one section's HTML. Without: back to it.
     A section the list no longer holds is answered at the top of the page."""
-    sections = view.all_acts(snapshot(request), viewer_for(request), request.project.registration, list_read_at(request))
+    sections = view.all_acts(snapshot(request), viewer_for(request), request.project.registration)
     target = key if key in sections else view.TOP_KEY
     if request.environ.get(IN_PLACE_HEADER) == "1":
         return Response.html(pages.render_for(request, "_acts.html", acts=dict(sections[target], said=sentence), csrf=request.session.csrf))
@@ -102,7 +98,8 @@ def typed_note(request: Request, ticket_id: str, round_: str):
         return None
     if len(body) > comments.MAX_NOTE:
         return "That note is %d characters and the most is %d. Nothing was sent or saved." % (len(body), comments.MAX_NOTE)
-    request.store.save_draft(request.user, ticket_id, round_, body, request.now)
+    if body not in [one.body for one in request.store.drafts_for(request.user, ticket_id, round_) if not one.held]:
+        request.store.save_draft(request.user, ticket_id, round_, body, request.now)      # the same words saved already are not sent twice
     return None
 
 
@@ -117,7 +114,7 @@ def commits(request: Request) -> List[Tuple[str, Optional[str]]]:
 
 def board_for_press(request: Request) -> Board:
     services = request.app.services
-    return services.board_for(request.project, Deadline(PRESS_BUDGET_S, services.monotonic))
+    return services.board_for(request.project, Deadline(presses.PRESS_BUDGET_S, services.monotonic))
 
 
 def with_names(request: Request, board: Board, found: Snapshot, labels: Tuple[str, ...], agents: Tuple[str, ...],

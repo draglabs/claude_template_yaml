@@ -72,11 +72,12 @@ def notify(request: Request) -> Response:
     if too_long:
         return section.answer(request, key, too_long)
     token = secrets.token_hex(8)
-    drafts = store.claim_drafts(user, ticket_id, round_, token, include_held=request.form.get("resend") == "yes")
-    if not drafts:
-        return section.answer(request, key, NOTHING_TO_SEND)
-    bodies, shown = [one.body for one in drafts], section.commits(request)
+    returned = False          # the board has answered: a failure after that may be of a comment that went
     try:
+        drafts = store.claim_drafts(user, ticket_id, round_, token, include_held=request.form.get("resend") == "yes")
+        if not drafts:
+            return section.answer(request, key, NOTHING_TO_SEND)
+        bodies, shown = [one.body for one in drafts], section.commits(request)
         board = section.board_for_press(request)
         if kind == "new":
             result, sentence = _open_ticket(request, board, bodies, shown)
@@ -87,17 +88,20 @@ def notify(request: Request) -> Response:
                         % (len(drafts), "" if len(drafts) == 1 else "s", ticket.identifier) if result == "sent"
                         else MAY_HAVE_BEEN_SENT if result == "unknown"
                         else "Nothing was sent: %s Your notes are safe here." % posted.problem)
+        returned = True
+        if result == "sent":
+            store.delete_claimed(token)          # exactly the drafts that went, and only because the board accepted them
+            if kind != "new":
+                store.add_posted(ticket.id, round_, "\n\n".join(bodies), request.now)
+        elif result == "unknown":
+            store.hold_claim(token)
+        else:
+            store.release_claim(token)
     except BaseException:
-        store.release_claim(token)           # something failed on our side: the drafts are his again
+        # Something failed on our side. Before the board answered nothing went: the drafts are his again. After, they may
+        # have gone: they are held, never released to be sent twice and never hidden.
+        (store.hold_claim if returned else store.release_claim)(token)
         raise
-    if result == "sent":
-        store.delete_claimed(token)          # exactly the drafts that went, and only because the board accepted them
-        if kind != "new":
-            store.add_posted(ticket.id, round_, "\n\n".join(bodies), request.now)
-    elif result == "unknown":
-        store.hold_claim(token)
-    else:
-        store.release_claim(token)
     return section.answer(request, key, sentence)
 
 

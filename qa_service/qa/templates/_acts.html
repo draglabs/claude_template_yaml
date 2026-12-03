@@ -49,14 +49,15 @@
     {% endif %}
   </div>
 {% endif %}
-{% if acts.press %}
-  {% if acts.press.unconfirmed %}
-  <p class="qa-problem" role="status"><strong>{{ acts.press.first_line }}</strong> &mdash; pressed by {{ acts.press.by }} on {{ acts.press.when }}. The board did not answer, so it is not known whether it landed.
-    Look at {% if acts.url %}<a href="{{ acts.url }}" target="_blank" rel="noopener noreferrer">{{ acts.identifier }}</a>{% else %}the ticket{% endif %} before pressing again.</p>
-  {% else %}
+{% if acts.press and not acts.press.unconfirmed %}
   <p class="qa-pressed" role="status"><strong>{{ acts.press.first_line }}</strong> &mdash; pressed by {{ acts.press.by }} on {{ acts.press.when }}. This round cannot be pressed again.</p>
+{% else %}
+  {% if acts.press %}
+  <p class="qa-problem" role="status"><strong>{{ acts.press.first_line }}</strong> &mdash; pressed by {{ acts.press.by }} on {{ acts.press.when }}. The board did not answer, so it is not known whether it landed.
+    Look at {% if acts.url %}<a href="{{ acts.url }}" target="_blank" rel="noopener noreferrer">{{ acts.identifier }}</a>{% else %}the ticket{% endif %}.
+    {% if acts.press.hold %}It may still land, so it cannot be pressed again for {{ acts.press.hold }} more seconds. Reload then.{% else %}Pressing it again settles that first, and only sends another update if the first did not land.{% endif %}</p>
   {% endif %}
-{% elif acts.may_press %}
+  {% if acts.may_press and not (acts.press and acts.press.hold) %}
   {# One form: what is typed in the note box goes with whichever button is pressed. Each button names where it goes. #}
   <form class="qa-form" method="post" action="/note{{ qa.suffix }}" data-qa-inplace="1">
     <input type="hidden" name="csrf_token" value="{{ csrf }}">
@@ -72,6 +73,7 @@
       {% if acts.button %}<button class="qa-btn qa-btn-go" type="submit" formaction="/press{{ qa.suffix }}" name="kind" value="{{ acts.button.kind }}">{{ acts.button.label }}</button>{% endif %}
     </div>
   </form>
+{% endif %}
 {% endif %}
 {% endif %}
 </div>

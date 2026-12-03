@@ -20,6 +20,12 @@ def _problem(what: str, detail: str) -> str:
     return "%s could not be done: %s" % (what, detail)
 
 
+# A write answered with one of these may have been done. They come from a gateway or proxy in front of the board's
+# application (bad gateway, unavailable, gateway timeout, and the origin-unreachable and timed-out answers of a CDN), which
+# says the application did not answer in time, not that it did not act. The board's own refusals (400, 401, 403, 404, 409,
+# 422, 500) are answers of the application itself, and are refusals. Reads keep treating all of them as failures.
+GATEWAY_ERRORS = (502, 503, 504, 520, 521, 522, 523, 524)
+
 # The most of the board's own words a refused write repeats.
 BOARD_WORDS_MAX = 200
 
@@ -82,9 +88,9 @@ class HttpBoard(Board):
         if reply.status == 404:
             return Answer(problem=_problem(what, "the board has no such thing (HTTP 404)"), status=404)
         if reply.status >= 300:
-            words = _board_words(reply.text) if method != "GET" else ""
+            words = _board_words(reply.text) if write else ""
             return Answer(problem=_problem(what, "the board answered HTTP %d%s" % (reply.status, ": " + words if words else "")),
-                          status=reply.status)
+                          status=reply.status, unknown=write and reply.status in GATEWAY_ERRORS)
         # From here the board said 2xx: a write it answered badly was done, as far as anyone can tell, so it is "not known".
         if over_cap(reply):
             return Answer(problem=_problem(what, "its answer is larger than the %d kB this page reads" % (MAX_BODY_BYTES // 1000)), unknown=write)

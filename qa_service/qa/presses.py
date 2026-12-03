@@ -12,9 +12,16 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 from . import comments
 from .answer import Answer
 from .comments import Commits
+from .times import parse_time
 from .waiting import since_of
 
 IN_PROGRESS = "in_progress"
+# A press is sent at once, in the request: its board calls share this much time.
+PRESS_BUDGET_S = 20
+# A press the board did not answer may still land. While the ticket still shows the label, it is not taken as "did not
+# land" until this long after the press, and the ticket is not pressed again before then.
+LANDING_HOLD_S = 30
+LANDED, NOT_LANDED, WAIT = "landed", "not landed", "wait"
 PLANNING_ROUND = "planning"
 
 
@@ -107,3 +114,34 @@ def decide(kind_name: str, row: Mapping[str, Any], board_labels: Mapping[str, st
         kind=kind.name, round=kind.round, first_line=kind.first_line,
         comment=comments.press_comment(kind.first_line, drafts, by, commits),
         label_ids=tuple(ids), assignee=agent_id, status=IN_PROGRESS, since=since_of(row)))
+
+
+def settle(pressed_at: float, carries: bool, now: float) -> str:
+    """What a press that got no answer came to, from whether the ticket still carries the round's label now.
+    No longer carrying it: it landed. Carrying it: it did not land, once the hold has passed; before that, wait."""
+    if not carries:
+        return LANDED
+    return WAIT if now - pressed_at < LANDING_HOLD_S else NOT_LANDED
+
+
+def hold_left(pressed_at: float, now: float) -> int:
+    """Whole seconds of the hold that remain; 0 when it has passed."""
+    return max(0, int(LANDING_HOLD_S - (now - pressed_at) + 0.999))
+
+
+def returned(row: Mapping[str, Any], pressed_at: float, comments_after: Sequence[Mapping[str, Any]]) -> bool:
+    """Whether a ticket that carries the round's label again entered the round after a press that stands.
+    With a blocked time (`blockedTransitionAt`) it is that time being later than the press. Without one nothing is
+    inferred from `updatedAt`: a comment an agent wrote after the press (an agent author, or a `## What to try` or
+    `## Review` comment) is the evidence that the label was set again; with none, it did not return."""
+    blocked = parse_time(row.get("blockedTransitionAt"))
+    if blocked:
+        return blocked > pressed_at
+    for one in comments_after:
+        if not isinstance(one, Mapping) or one.get("deletedAt"):
+            continue
+        at = parse_time(one.get("createdAt"))
+        first = comments.first_line(one.get("body"))
+        if at is not None and at > pressed_at and (comments.author_kind(one) == "agent" or first.startswith(("## What to try", "## Review"))):
+            return True
+    return False
