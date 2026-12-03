@@ -798,6 +798,13 @@ class Store:
             return conn.execute("update release_approvals set state = 'sending', updated_at = ? where id = ? and state = 'approved'",
                                 (now, approval_id)).rowcount > 0
 
+    def refuse_if_approved(self, approval_id: int, reason: str, now: float) -> bool:
+        """A press that failed before anything was sent: the approval, if it is still only `approved`, is refused. One that went on to
+        `sending` is not touched: it may have been sent, and a read settles it."""
+        with closing(self._connect()) as conn:
+            return conn.execute("update release_approvals set state = 'refused', reason = ?, updated_at = ? where id = ? and state = 'approved'",
+                                (reason, now, approval_id)).rowcount > 0
+
     def set_release_state(self, approval_id: int, state: str, reason: str, now: float, url: Optional[str] = None,
                           tagged_at: Optional[float] = None) -> None:
         with closing(self._connect()) as conn:

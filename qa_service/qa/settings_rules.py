@@ -318,6 +318,16 @@ def add_app(base: Base, form: Mapping[str, str]) -> Change:
                    done="The app %s is added, its git token read the repo and its status addresses answered." % name)
 
 
+def _not_under_a_release(base: Base, what: str) -> None:
+    """A repo's git project and the git host's address are what a release in flight is being made and followed on: they do not change
+    under it. The check is made again under the lock a change is committed under (handlers/settings.py), and a press records its
+    approval under the same lock, so a press cannot start between the check and the change."""
+    if base.releases_in_flight:
+        tab, state = sorted(base.releases_in_flight.items())[0]
+        raise Refused("The release %s has a release in flight (%s), so %s cannot be changed until that is live, failed or no longer followed. "
+                      "Nothing was changed." % (tab, state.replace("_", " "), what))
+
+
 def edit_app(base: Base, form: Mapping[str, str]) -> Change:
     name = _field(form, "name")
     reg, sec = _copy(base)
@@ -326,6 +336,8 @@ def edit_app(base: Base, form: Mapping[str, str]) -> Change:
         raise Refused("There is no app called %s here." % name if _APP_NAME.fullmatch(name) else "There is no such app here.")
     old = reg["repos"][index]
     new = _repo_from(name, form)
+    if old.get("git_project") != new.get("git_project"):
+        _not_under_a_release(base, "the git project of an app")
     reg["repos"][index] = new
     records, tries, changed_addresses = [], [], []
     for key, label in _REPO_FIELDS:
@@ -385,6 +397,8 @@ def set_git_api_url(base: Base, form: Mapping[str, str]) -> Change:
     reg, sec = _copy(base)
     old_url = reg["git_api_url"]
     reg["git_api_url"] = _field(form, "git_api_url")
+    if reg["git_api_url"] != old_url:
+        _not_under_a_release(base, "the git host's address")
     _validate(base, reg, sec)
     records = [("git host address", None)] if reg["git_api_url"] != old_url else []
     tries, missing = [], []

@@ -67,6 +67,7 @@ class GivenUpThenTheTagShowsTest(ReleaseCase):
         row = self.rows()[0]
         self.assertEqual(row.state, "refused")
         self.assertTrue(row.reason.startswith(follow.GIVEN_UP), row.reason)
+        self.fake.run_behind()                # what the opens above queued is run before the tag shows
         return row
 
     def open_release(self):
@@ -79,7 +80,7 @@ class GivenUpThenTheTagShowsTest(ReleaseCase):
         self.open_release()
         found = self.store().release_approval(row.id)
         self.assertEqual(found.state, "tagged")
-        self.assertIn("appeared", found.reason)
+        self.assertFalse(found.reason.startswith(follow.GIVEN_UP))
         self.assertEqual(len(self.git.created), 1)                    # nothing was sent for it
         self.git.set_pipelines("app", TAG, Pipeline(1, DEV, "success", "https://git.example.test/p/1"))
         self.site.set("app", DEV, environment="production", version=TAG)
@@ -125,12 +126,13 @@ class RevivedTest(unittest.TestCase):
 
     def test_the_newest_given_up_row_whose_tag_shows_at_its_commit(self):
         gave = follow.GIVEN_UP + "alice: the tag was absent at noon."
-        rows = [self.Row(3, "refused", gave), self.Row(2, "refused", gave), self.Row(1, "live")]
+        rows = [self.Row(3, "refused", gave), self.Row(2, "refused", gave), self.Row(1, "live", tag="v0.9.0")]
         self.assertEqual(follow.revived(rows, [Tag("v1.0.0", "a" * 40)]).id, 3)
         self.assertIsNone(follow.revived(rows, [Tag("v1.0.0", "b" * 40)]))
         self.assertIsNone(follow.revived(rows, []))
         self.assertIsNone(follow.revived([self.Row(2, "refused", "A tag named v1.0.0 already exists.")], [Tag("v1.0.0", "a" * 40)]))
-        self.assertIsNone(follow.revived([self.Row(4, "tagged")] + rows, [Tag("v1.0.0", "a" * 40)]))
+        self.assertIsNone(follow.revived([self.Row(4, "tagged", tag="v1.0.1")] + rows, [Tag("v1.0.0", "a" * 40)]))        # one in flight
+        self.assertIsNone(follow.revived([self.Row(4, "live")] + rows, [Tag("v1.0.0", "a" * 40)]))            # the service made that tag since
 
 
 class ARaiseLeavesNoApprovedRowTest(ReleaseCase):
@@ -196,7 +198,9 @@ class SettingsUnderAReleaseInFlightTest(ReleaseCase):
     def test_what_does_not_move_a_release_may_still_change_and_once_it_is_final_the_git_project_may(self):
         self.press()
         self.assertEqual(self.edit(board_project="Application").status, 200)
-        self.assertEqual(self.settings("git-api", {"git_api_url": "https://git.example.test/api/v4"}).status, 200)       # the same address
+        same = self.settings("git-api", {"git_api_url": "https://git.example.test/api/v4"})          # the same address: nothing to refuse
+        self.assertNotIn("in flight", same.text)
+        self.assertIn("already kept", same.text)
         row = self.store().release_in_flight("App")
         self.store().set_release_state(row.id, "failed", "x", 2.0)
         self.assertEqual(self.edit(board_project="Application", git_project="acme/moved").status, 200)

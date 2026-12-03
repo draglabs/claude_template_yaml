@@ -31,7 +31,7 @@ def _page(request: Request, said: Dict[str, str], confirm: Optional[dict] = None
     if confirm:
         for tab in page["tabs"]:
             if tab["name"] == confirm["tab"]:
-                tab["confirm"] = confirm
+                tab["confirm"] = dict(confirm, comment=release_page.follow_version(confirm["comment"], tab["tag"], confirm["tag"]))
     return Response.html(pages.render_for(request, "release.html", project=registration.project, user=request.user, host=request.host,
                                           csrf=request.session.csrf, page=page, confirming=bool(confirm)), status)
 

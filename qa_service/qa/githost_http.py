@@ -12,6 +12,7 @@ import re
 from typing import Any, Mapping, Optional, Sequence, Tuple
 from urllib.parse import quote
 
+from . import redact
 from .answer import Answer, Deadline
 from .hostlink import own_link
 from .githost import Ahead, GitHost, Pipeline, Tag, TagRead
@@ -30,7 +31,9 @@ WORDS_MAX = 300
 
 class HttpGitHost(GitHost):
     def __init__(self, api_url: str, repos: Sequence[Repo], tokens: Mapping[str, str], transport: Transport,
-                 deadline: Deadline, timeout_s: float):
+                 deadline: Deadline, timeout_s: float, secrets: Sequence[str]):
+        """`secrets` is every secret of the project: none of them is left in what the host said."""
+        self._secrets = tuple(secrets)
         self._api = api_url.rstrip("/")
         self._repos = {repo.name: repo for repo in repos}
         self._tokens, self._transport, self._deadline, self._timeout_s = tokens, transport, deadline, timeout_s
@@ -229,7 +232,7 @@ class HttpGitHost(GitHost):
             return Answer(problem="%s was not asked: the budget of %s was spent" % (what, self._deadline.spent_text))
         url = "%s/projects/%s/repository/tags" % (self._api, quote(found.git_project, safe=""))
         headers = {"PRIVATE-TOKEN": token, "Accept": "application/json", "Content-Type": "application/json"}
-        secrets = [token] + list(self._tokens.values())
+        secrets = [token] + list(self._tokens.values()) + list(self._secrets)
         try:
             reply = self._transport.post(url, headers, json.dumps({"tag_name": name, "ref": commit, "message": message}),
                                          min(self._timeout_s, left))
@@ -263,7 +266,5 @@ class HttpGitHost(GitHost):
             said = said if isinstance(said, str) else json.dumps(said) if said else ""
         except (ValueError, RecursionError):
             said = ""
-        for secret in secrets:
-            if secret:
-                said = said.replace(secret, "[token]")      # before the cut, so a token is never left half there
+        said = redact.redact(said, secrets)         # before the cut, so a secret is never left half there
         return " ".join(said.split())[:WORDS_MAX] or "it gave no reason"

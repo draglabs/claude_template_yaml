@@ -53,18 +53,18 @@ def real(transport: Transport = None) -> Services:
 
     def board_for(project: Project, deadline: Deadline) -> Board:
         board = project.registration.board
-        return HttpBoard(board.base_url, board.company, project.secrets.board_key, shared, deadline, BOARD_TIMEOUT_S)
+        return HttpBoard(board.base_url, board.company, project.secrets.board_key, shared, deadline, BOARD_TIMEOUT_S, project.secrets.all_values())
 
     def appsite_for(project: Project, deadline: Deadline) -> AppSite:
-        return HttpAppSite(project.registration.repos, project.secrets.app_token, shared, deadline, APP_TIMEOUT_S)
+        return HttpAppSite(project.registration.repos, project.secrets.app_token, shared, deadline, APP_TIMEOUT_S, project.secrets.all_values())
 
     def githost_for(project: Project, deadline: Deadline) -> GitHost:
         return HttpGitHost(project.registration.git_api_url, project.registration.repos, project.secrets.repo_tokens,
-                           shared, deadline, GIT_TIMEOUT_S)
+                           shared, deadline, GIT_TIMEOUT_S, project.secrets.all_values())
 
     def webhook_for(project: Project) -> Webhook:
         # The caller checks that an address and a secret are set; a missing one is an error here, never an unsigned call.
         return HttpWebhook(project.registration.harness_webhook, project.secrets.webhook_secrets[HARNESS_WEBHOOK_SECRET],
-                           shared, WEBHOOK_TIMEOUT_S)
+                           shared, WEBHOOK_TIMEOUT_S, project.secrets.all_values())
 
     return Services(board_for, appsite_for, githost_for, time.monotonic, _in_a_thread, webhook_for, _after_a_while)

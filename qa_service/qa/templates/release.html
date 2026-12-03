@@ -72,6 +72,7 @@ form.inline { display: inline; }
 {% if tab.button == "no token" %}<p class="message">{{ tab.no_token }}</p>
 {% elif tab.button == "in flight" %}<p>A release of this tab is on its way, so there is no button until it is live, failed or no longer followed.</p>
 {% elif tab.button == "no dev" %}<p class="message">{{ tab.no_dev }}</p>
+{% elif tab.button == "released" %}<p class="message">This commit is already released as <strong>{{ tab.released.tag }}</strong>, and the tag's pipeline {% if tab.released.state == "failed" %}ended without deploying it{% else %}is no longer followed{% endif %}. The tag's pipeline can be retried on the git host. A new release needs a new commit on dev, so there is no button.</p>
 {% endif %}
 {% if not tab.may_press %}<p class="note">Only a presser can release. You can see where things are, and nothing else here.</p>{% endif %}
 {% if tab.may_press and tab.flying and tab.flying.recheck %}

@@ -55,7 +55,7 @@ The files this section uses are in this directory:
 | File | What it is |
 |---|---|
 | [`Dockerfile`](Dockerfile) | The image: Python, the three pinned packages, the service, its own non-root user |
-| [`.dockerignore`](.dockerignore) | Keeps `tests/`, `examples/` and this file out of the image |
+| [`.dockerignore`](.dockerignore) | Keeps `tests/`, `examples/`, `qa/fakes/` (test support: nothing the service runs imports it) and this file out of the image |
 | [`examples/docker-run.sh`](examples/docker-run.sh) | The run command |
 | [`examples/project.example.json`](examples/project.example.json) | A complete registration, placeholders only |
 | [`examples/secrets.example.json`](examples/secrets.example.json) | A complete secrets file, placeholders only |
@@ -171,6 +171,9 @@ qa.example.test, release.example.test {
 }
 ```
 
+- Where the front door is a shared Caddy container whose Caddyfile is one file mounted into it, write that file in place (edit it,
+  or append to it, so it keeps its inode). A rename, which many editors and `install` and `mv` do, leaves the container reading the
+  old file. Then reload Caddy.
 - The service picks the project from the Host header and from nothing else. Caddy passes the Host header as the client sent
   it. Do not add `header_up Host`, a rewrite, a `handle_path` or a path prefix.
 - `qa-service` is the container's name, reached on the shared network.
@@ -206,9 +209,10 @@ yet (it is read at start) makes the check fail until the restart.
 - **A file the loader refuses stops the whole service.** One bad registration or secrets file, a wrong owner or mode, or a
   missing directory stops every project. With `--restart unless-stopped` Docker then starts it again and again. Read why with
   `docker logs qa-service`: the last line names the path.
-- **Edit as the service's user.** A file made or replaced by root (a hand edit with an editor that replaces the file) is owned by
-  root, and the service refuses it. After a hand edit run `sudo chown 10001:10001 <file>` and `sudo chmod 600` on a secrets file
-  (644 on a registration), then `docker restart qa-service`.
+- **Edit as the service's user.** A secrets file made or replaced by root (a hand edit with an editor that replaces the file) is
+  owned by root, and the service refuses it. A registration file is not checked for its owner or mode, so a root-owned registration
+  still loads. After a hand edit run `sudo chown 10001:10001 <file>` and, on a secrets file, `sudo chmod 600` (644 on a registration),
+  then `docker restart qa-service`.
 - **The store migrates itself.** The SQLite file of each project gets new columns when it is opened (`store.py`), so an image
   update needs no step of yours. Copy the data directory before one, because a migration is not undone.
 - **Backup.** Stop the container and copy the three directories, or, with it running, copy each project's `.sqlite3` file with its
@@ -225,9 +229,13 @@ A project is two files, named for it, and two names in the front door.
    every `REPLACE-...` value. The file name is the project name, lower case, and the registration's `project` key must be the same.
 
    ```
+   umask 077
    cp qa_service/examples/project.example.json project.json
    cp qa_service/examples/secrets.example.json secrets.json
    ```
+
+   `umask 077` (it stays set in that shell) makes the copies readable by you alone: `secrets.json` holds real values from the time you
+   fill it in until step 2 removes it.
 
 2. Install them with the owner and mode the loader needs, then delete the working copy of the secrets:
 
@@ -238,7 +246,7 @@ A project is two files, named for it, and two names in the front door.
    ```
 
 3. Add the project's site block to the front door and point DNS for `qa.<domain>` and `release.<domain>` at the server
-   (Install, step 5).
+   (Install, step 5). A Caddyfile mounted into the Caddy container as one file is written in place, never replaced by a rename.
 4. Start the service (Install, step 4) or, if it is running, restart it: `docker restart qa-service`.
    **A hand edit of a registration or secrets file is read only when the service starts.** The settings page, and the `user`
    command, take effect on the next request, with no restart. (The service reads each project's users from its secrets file
@@ -950,19 +958,25 @@ reads strictly (leading zeros, extra parts) is not a release of the tab.
    non-presser is a 403 and nothing else happens.
 2. No release token for the repo: refused at once, no call of any kind, kept as refused. There is no button for it.
 3. An approval left `approved` or `sending` by a crash is settled. Then **the approval is recorded first**, in state `approved`, with what the form carried: who,
-   when, tab, the commit the page was drawn for, version, tag name and comment. A second approval of a tab with one in flight cannot stand (a unique index over the
+   when, tab, the commit the page was drawn for, version, tag name and comment. It is recorded under the project's one lock, the lock a
+   change on the settings page is made under (the press holds it for that one write only, never across a read of the outside). A press
+   that finds the project's git host, repos, releases or tokens changed since it began is kept as refused ("the project's settings were
+   changed while this was being pressed") and sends nothing; and the settings page refuses to change a repo's git project or the git
+   host's address while any release of the project is in flight, so one passes the other. A second approval of a tab with one in flight cannot stand (a unique index over the
    non-final states): it is kept as refused and makes no read at all.
 4. Fresh reads, each a value or a refusal. The app's dev and production status are asked in the request (with the app token) and only a fresh answer counts, for
    an app with a dev status address. **An app with no dev status address cannot be asked:** its dev status is what its build last posted, the tab says so and shows when it was
    posted, the commit must still be on `main`, and a post older than 24 hours (`STALE_POST_S`) is an unsettled thing that always applies to such a tab ("the dev
-   status was posted N days ago"): it asks for the confirmation and is recorded as overridden. With the repo's read-only token: the head of `main` (when the tab's `unsettled` names `dev_behind_main`), whether the commit dev
-   runs is on `main`, the tags, and the tag of the asked name. **A read that fails refuses the press, by name** ("the git host could not be read just now (the head of main)"):
+   status was posted N days ago"): it asks for the confirmation and is recorded as overridden. With the repo's read-only token: the head of `main` (always read; its failing refuses the press only when the tab's `unsettled`
+   names `dev_behind_main`), whether the commit dev runs is on `main`, the tags, and the tag of the asked name. **A read that fails refuses the press, by name** ("the git host could not be read just now (the head of main)"):
    it is never taken as "fine" and never hides an unsettled thing. The page, when opened, may still say "not known".
 5. The checks, all in `qa/release_decision.py`, which has no request, file or clock: nothing in flight; the commit is the one dev runs now and the one the page was drawn
    for; it is on `main`; the version is the tab's next; no tag of that name exists; the commit carries no release tag of this form already; the comment is text. A failure is
    one sentence, nothing is sent, and the approval is kept as refused with it.
 6. Unsettled things do not block. When any thing in the tab's `unsettled` set (or an old post) is true, the first press answers a confirmation that lists exactly what, and
-   its approval row is kept in its own state, `asked`. Only a second post carrying `confirm=yes` and `confirmed` (the names listed) goes on, and only when the store holds an
+   its approval row is kept in its own state, `asked`. The confirmation page's button names the tag (`Release v1.2.3 anyway`), as its sentence does. When the version he
+   asked for is not the one the page offered and the comment is still the default one ("Release <tag>."), the comment on that page names the tag he asked for; this is done where the page is
+   drawn again, not by script, so a press that needs no confirmation goes with the comment as typed. Only a second post carrying `confirm=yes` and `confirmed` (the names listed) goes on, and only when the store holds an
    `asked` row of the same user, tab, commit and version that listed exactly those names, made in the last 15 minutes (`ASK_VALID_S`); otherwise it is asked again. A thing
    unsettled at the second post that was not among the names asks again. The approval records only what he confirmed.
 7. The state becomes `sending` (a durable mark), then `create_tag` is called with the release token: an annotated tag at the full commit, its message the release comment, a blank line,
@@ -970,14 +984,21 @@ reads strictly (leading zeros, extra parts) is not a release of the tab.
 8. **The answer may be lost, or refused.** A failure that proves nothing was sent (name resolution failed, connection refused before any byte was written) is a refusal, "nothing was sent".
    A refusal the host's own application made (a 4xx) and an answer that is not known (a timeout, another transport error, a redirect, a 5xx, a 2xx whose body is not that tag) are
    both settled by reading the tag by name with the read-only token: at the approved commit it is `tagged`; at another commit `refused`, said loudly; absent, a 4xx is `refused` with
-   the host's words (every token taken out) and an unknown answer is `unconfirmed`. A tag is never created twice for one approval and never when one of that name exists.
+   the host's words (every secret of the project taken out) and an unknown answer is `unconfirmed`. **A 4xx followed by a read of the tag that fails is `unconfirmed` too**: the tag may exist,
+   so it is held and the recheck settles it. A tag is never created twice for one approval and never when one of that name exists.
+9. **A press that fails on our side leaves no approval `approved`.** When a read or a check raises an error before the write is claimed, the approval is marked `refused` at once
+   ("the press stopped on an error before anything was sent"), with no error text in it, and the error is answered as the error page. An approval already `sending` is left so: it may have been sent, and a read settles it.
 
 **A held tab.** `unconfirmed` means the git host never gave a usable answer, the tag was not there when it was read, and nothing will be sent again for that approval. The tab has no
-button, and following does not ask about it off any page after two hours. It ends in one of two ways. (1) Any read of the tag finds it: opening the page, or the follow, settles it as `tagged` or,
+button, and following does not ask about it off any page after two hours. The tab says both ways it ends from the start: the tag shows, or a presser checks it again after ten minutes. (1) Any read of the tag finds it: opening the page, or the follow, settles it as `tagged` or,
 at another commit, `refused`. (2) A presser uses **Check this release again, or give it up**, offered ten minutes (`RECHECK_AFTER_S`) after the press: one post, behind the same gate and
 presser check, on the release host, that reads the tag by name with the read-only token and **never writes**. Found at the approved commit it becomes `tagged` and is followed; found at another commit
 it is `refused`; absent it is `refused` with "given up by <user>: the tag was absent at <time>", recorded, and the tab is free. If the read itself fails nothing changes. An administrator who
 sees a held tab should look on the git host for the tag by that name first: if it is there, the check will find it; if it is not, giving it up is safe.
+
+**A tag that shows after a release was given up.** A given-up release is a `refused` row whose reason begins "Given up by". When a presser opens the Release Manager and the read of the tags finds, for the tab,
+the tag of such a row at the commit that row approved, that row moves to `tagged` and is followed to production from there. This never happens for a tag at another commit, for a row
+refused for any other reason, while another release of the tab is in flight, or when this service made that tag for a later approval. A non-presser's opening reads nothing and moves nothing.
 
 **The states.** `approved` and `sending` are inside a press; `tagged` is the tag made; `deploying` is a pipeline of the tag running, or finished
 while production does not yet answer with the commit; `live` is production's present answer carrying the tagged commit and the tag (or its bare version);
@@ -986,6 +1007,8 @@ while production does not yet answer with the commit; `live` is production's pre
 button and a posted press is refused. Following is a step of the refresher (`apps` then `follow`): it runs when the page is opened and, while a release is in flight, again every
 30 seconds off any page, with at most one waiting for a project, and only while a release in flight is younger than the two hours (a release held as `unconfirmed` for longer is not asked about off any page; opening the page still settles it). Following does not resume after a restart until someone opens the Release Manager. A page with a release in flight reloads itself every 30 seconds.
 
+**What a host says.** A git host's, a board's, an app site's or a webhook's own words are shown, logged or stored only with every secret of the project taken out (`qa/redact.py`): every token and key of its secrets file, and any value after `Bearer` or `PRIVATE-TOKEN`. Each real side is given the whole list when it is built (`services.real`).
+
 **The two tokens.** The read-only token is the only one a read can use; the release token is the only one `create_tag` can use, and it is handed to
 `create_tag` by the press and held by no read; `create_tag` answers "not asked", with no request, when it is handed a token the client holds for reading, or none. `GitHost` has exactly one write, `create_tag`, which can only POST to `<project>/repository/tags`: tests assert it
 on the interface and on every call site of the transport in the real side's module, and tests record the token each call carried. The release token is set on the settings page (write-only, shown
@@ -993,8 +1016,10 @@ as set or not set, when and by whom), **kept when it is well formed, not tried**
 another origin needs every app's release token typed again or cleared in the same form.
 
 **A release in flight** cannot be renamed, moved to another app, given another tag form or recipe, or removed on the settings page (one sentence names the release and its state); its `unsettled` and `flags` may change.
+While any release of the project is in flight, no app's git project and not the git host's address can be changed either (the same kind of sentence). The check is made again under the lock the change is committed under, and a press records its approval under that lock.
 
-**After `failed` or `not_known`** the same commit cannot be released again ("already released as ..."): retry the tag's pipeline on the git host, or land a new commit on `main` and release that.
+**After `failed` or `not_known`** the same commit cannot be released again, so while dev still runs that commit the tab has no button. It says that the commit is already released as the tag, that the tag's pipeline can be retried on the
+git host, and that a new release needs a new commit on dev. A release that went `live` keeps its button.
 
 **A signed-in user who is not a presser** sees each tab's state and record, with what was last kept and its age, but no form, no button and no confirmation, and their opening the page starts no read of the git host.
 
@@ -1162,7 +1187,8 @@ qa_service/
     comments.py             the first lines of the ticket contract, the bodies the view posts, and the reading of a ticket's comments
     times.py                board timestamps as epoch seconds
     waiting.py              section 3: tickets waiting, round, what to try, the review, wait age, the summary
-    pressed.py              where a pressed ticket is (queued, running, nobody on it) and which pressed sections stand
+    pressed.py              where a pressed ticket is (queued, running, not known, nobody on it) and which pressed sections stand
+    redact.py               what a host said, with every secret of the project taken out
     accepted.py             the accepted tickets waiting for a release, per board project
     statuses.py             what is running in one environment of one app: asked, posted, not answering
     statuspage.py           the status page, assembled from the above
@@ -1219,6 +1245,7 @@ What each interface is for, and the whole of what it may ask:
 | `Webhook` | A project's registered harness or release address | One signed POST |
 
 A test builds the service with the fakes and a store on a temporary file.
+`tests/test_two_projects*.py` register two projects with different boards, repos, release tabs and secrets in one process and run every flow on both; `tests/test_no_project_knowledge.py` fails when the service's code, templates or image name a project, its domain or its ticket prefix.
 No test opens a connection.
 
 ### History: what carries over from ThankMu's view

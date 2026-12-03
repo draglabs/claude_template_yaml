@@ -5,8 +5,10 @@ checked against the fixed shape; an answer for another app or environment is a f
 """
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Optional, Sequence
 
+from . import redact
 from .answer import Answer, Deadline
 from .appsite import DEV, PRODUCTION, AppSite, Status, parse_status
 from .registry import Repo
@@ -14,7 +16,10 @@ from .transport import Transport, TransportError, over_cap
 
 
 class HttpAppSite(AppSite):
-    def __init__(self, repos: Sequence[Repo], app_token: str, transport: Transport, deadline: Deadline, timeout_s: float):
+    def __init__(self, repos: Sequence[Repo], app_token: str, transport: Transport, deadline: Deadline, timeout_s: float,
+                 secrets: Sequence[str]):
+        """`secrets` is every secret of the project: an app's answer is checked and quoted, and none of them is left in what is said."""
+        self._secrets = tuple(secrets)
         self._repos = {repo.name: repo for repo in repos}
         self._token, self._transport, self._deadline, self._timeout_s = app_token, transport, deadline, timeout_s
 
@@ -25,6 +30,10 @@ class HttpAppSite(AppSite):
         return {DEV: repo.dev_status_url, PRODUCTION: repo.prod_status_url}.get(environment)
 
     def status(self, app: str, environment: str) -> Answer[Status]:
+        answer = self._status(app, environment)
+        return replace(answer, problem=redact.redact(answer.problem, self._secrets)) if answer.problem else answer
+
+    def _status(self, app: str, environment: str) -> Answer[Status]:
         url = self._address(app, environment)
         what = "the %s status of %s" % (environment, app)
         if url is None:
