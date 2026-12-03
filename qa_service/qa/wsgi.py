@@ -44,6 +44,7 @@ ROUTES.update({path: {"POST": settings.post} for path in settings.ACTIONS})
 # without that token. Later items add their paths here (/api/harness, the release calls).
 API_ROUTES: Dict[str, Dict[str, Callable[[Request], Response]]] = {
     "/api/status": {"POST": api.post_status},
+    "/api/harness": {"POST": api.post_harness},
 }
 
 

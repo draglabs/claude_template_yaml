@@ -3,7 +3,7 @@
 Each handler here is reached only after wsgi.py has checked the bearer token (see API_ROUTES there), so it
 may assume the caller is the project's own job. Every answer is JSON and none carries the token.
 """
-from .. import appsite
+from .. import appsite, harness
 from ..web import Request, Response
 
 
@@ -26,3 +26,16 @@ def post_status(request: Request) -> Response:
     if address:
         answer["note"] = "This app is asked at its status address, so what it answers wins over this post."
     return Response.json(answer)
+
+
+def post_harness(request: Request) -> Response:
+    """A harness run, kept whole. Every post is a run of its own: none replaces another. The newest runs of an app
+    are kept, up to the store's bound."""
+    names = [repo.name for repo in request.project.registration.repos]
+    parsed = harness.parse_run(request.body_text(harness.BODY_MAX_BYTES), names)
+    if not parsed.ok:
+        return _refused(parsed.status or 400, "The run was refused: %s." % parsed.problem)
+    run = parsed.value
+    run_id = request.store.keep_run(run, request.now)
+    return Response.json({"ok": True, "run": run_id, "app": run.app, "commit": run.commit,
+                          "passed": run.count("passed"), "failed": run.count("failed"), "skipped": run.count("skipped")})
