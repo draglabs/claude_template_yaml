@@ -47,7 +47,11 @@ project at draglabs."
    format, and webhooks for what only it can do: run its tests, carry out a release.
 7. **The bubble is a thin client.** The user: "the bubble becomes a restful contract
    between qa.<theapp> and whatever has a qa bubble." The service ships its script and
-   markup; a project includes one line.
+   markup; a project includes one line and gets a window onto the QA view: "I click on
+   the bubble on DEV and i get a slice of qa that i can interact with. like a script
+   install." The window is signed in by the service's own session, and it has slots:
+   "custom links that land into application owned things like the test harness or
+   deploy harness."
 8. **Harness runs are kept there.** The QA address is "where the test harness is
    queryable/runnable."
 9. **The Release Manager lives at its own address and deploys nothing.** The user: "the

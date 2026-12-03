@@ -37,6 +37,7 @@ by whoever administers the service. It holds facts and no code:
 | `repos` | Each code repo: its name, its git host project, and the `version_url` and `flags_url` of its dev site (below) |
 | `pressers` | The usernames that may press |
 | `harness_webhook` | Optional: what "run it again" calls |
+| `links` | Optional: the bubble's slots. Each a label and an address in the project's own app (its test harness, its deploy page) |
 | `releases` | The release buttons (§"The Release Manager") |
 | `look` | Optional: colours and type |
 
@@ -84,6 +85,22 @@ not grow a branch for it.
 
 ## The bubble
 
+**Adding the QA view to a project is adding one script.** The user: "I click on the
+bubble on DEV and i get a slice of qa that i can interact with. like a script install.
+so all we need to do to add paperclip QA to another project is like add a script." The
+slice is a window over the page, served whole by the service; the project's app draws
+none of it.
+
+**The window is signed in by the service's own session,** the one the person got by
+signing in at the QA address. The script carries no key: anything in a page's script is
+readable by whoever can load the page. Not signed in, the window shows the sign-in.
+
+**Slots.** The user: "the seam becomes giving the qa bubble slots where we can add
+custom links that land into application owned things like the test harness or deploy
+harness." The window lists the project's `links` under the service's own entries (the
+QA view, the Release Manager). A slot is a link to a page the project's app owns and
+draws; the service neither frames it nor reads it.
+
 The service serves the script and the markup; a project writes neither. The bubble is
 the guide's, in the place and at the size [`qa-view-build.md`](qa-view-build.md) §"The
 bubble" gives. Where the page's site and the QA
@@ -104,10 +121,20 @@ bubble.
 ## The board
 
 The service reads and writes the project's Paperclip board with that project's key, as
-the guide's "What the view asks the board" says. It keeps the last list it read: the
+the guide's "What the view asks the board" says. **The key must reach that one company
+and no other:** a key that reports more than one company, or an instance admin, is not
+used, and the view says so in one sentence
+([runbook](runbooks/paperclip-service-account.md)). It keeps the last list it read: the
 view opens from that list with its age in words and reads the board again behind it. A
 press is sent to the board at once and never from the cache; a refused press keeps its
 drafts and says what the board answered.
+
+**Whose comment it is.** Everything the service posts is written by the project's one
+board account, so the author of a comment says nothing about who pressed. The service
+tells a stakeholder's comment by its fixed first line and by its author being a board
+user and not an agent; who pressed is in the comment's last line and in the service's
+own record. Assigning an agent on a ticket starts that agent's run by itself, so a
+press that reassigns sends no wake.
 
 **Every press is recorded:** who, when, which ticket, which round, the deployed commit,
 and what the board answered. One press per ticket per round.
@@ -179,7 +206,7 @@ service with an error that names it.
 | `QA_PROJECTS_DIR` | The registration files |
 | `QA_SECRETS_DIR` | The secrets files |
 | `QA_DATA_DIR` | The SQLite files |
-| `QA_FRAMEWORK_COMMIT` | Optional: the template commit this install was built from, shown beside a board's own when they differ |
+| `QA_FRAMEWORK_COMMIT` | Optional: the template commit this install was built from (below) |
 
 ## How it is built
 
@@ -190,6 +217,16 @@ database. As in the slot supervisor, what the service decides is kept apart from
 it touches: the board, the git host, an app's endpoints and a webhook are each one
 interface with a fake the tests use. ThankMu's view is the reference for behaviour, and
 the source for the parts that do not depend on its framework.
+
+## A board behind the framework
+
+The view is current the moment the service is updated; a board's agents are current
+only after its next `paperclip_company.py sync`. A board's commit is
+`metadata.framework_commit` on its agents (`GET /companies/<id>/agents`), the oldest
+when they differ. When it is not `QA_FRAMEWORK_COMMIT`, the view's footer says both,
+shortened, with "the board's agents may be behind this view". It is information: it
+refuses nothing. What refuses is a press whose label or agent is missing (§"The
+board").
 
 ## Not in the first version
 
