@@ -67,6 +67,12 @@ project at draglabs."
 10. **SQLite and a cache.** The user: "we can implement caching and a sqlite database to
     make it nice and fast." The view opens from the last list it read and reads the
     board again behind it.
+11. **A chat about the board, which only advises.** A chat bubble in the view answers
+    simple questions about what is on the board from the ticket the person names (the
+    original ticket and its last comment) and nothing deeper. The user: "no direct
+    ability to act, just advise." It is the service's first call to a service outside
+    the project's own: Anthropic's API, with a key the project pastes on its settings
+    page.
 
 ## Honest ceiling
 
@@ -87,6 +93,9 @@ project at draglabs."
   over the server can tag any commit of a registered repo and so start its production
   deploy. They cannot change code. The user chose this over a release job in each
   project.
+- **Ticket text leaves for Anthropic** when a person asks the chat about a ticket: the
+  original ticket and its last comment. A project that must not send them leaves the
+  key unset.
 - **The largest thing the framework runs.** Until it has run for two projects, each
   project's own view stays as it is.
 
