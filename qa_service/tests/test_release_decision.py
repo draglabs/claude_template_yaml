@@ -11,7 +11,7 @@ REL = releases.Release("App", "app", "v{version}", "tag", ("harness_not_passed",
 
 def facts(**changes):
     base = dict(release=REL, has_token=True, dev_commit=DEV, page_commit=DEV, on_main=True, tags=(("v0.1.0", "a" * 40),),
-                named_tag=None, asked_version="0.1.1", in_flight="", unsettled=(), confirmed=False, comment="Fixes.", approver="alice")
+                named_tag=None, asked_version="0.1.1", in_flight="", unsettled=(), confirmed=False, comment="Fixes.", approver="alice", confirmed_names=())
     base.update(changes)
     return Facts(**base)
 
@@ -70,8 +70,16 @@ class DecisionTest(unittest.TestCase):
         asked = decide(facts(unsettled=said))
         self.assertEqual(asked.verdict, CONFIRM)
         self.assertIn("dev is behind main", asked.sentence)
-        again = decide(facts(unsettled=said, confirmed=True))
+        again = decide(facts(unsettled=said, confirmed=True, confirmed_names=("dev_behind_main",)))
         self.assertEqual((again.verdict, again.overridden), (TAG, ("dev_behind_main",)))
+
+    def test_a_thing_that_became_unsettled_after_he_confirmed_asks_again(self):
+        said = (("dev_behind_main", "dev is behind main"), ("harness_not_passed", "a harness suite failed"))
+        got = decide(facts(unsettled=said, confirmed=True, confirmed_names=("dev_behind_main",)))
+        self.assertEqual(got.verdict, CONFIRM)
+        self.assertIsNone(got.tag)
+        self.assertEqual(decide(facts(unsettled=said, confirmed=True, confirmed_names=("dev_behind_main", "harness_not_passed"))).verdict, TAG)
+        self.assertEqual(decide(facts(unsettled=(), confirmed=True, confirmed_names=("dev_behind_main",))).verdict, TAG)
 
     def test_a_refusal_comes_before_a_confirmation(self):
         got = decide(facts(unsettled=(("dev_behind_main", "x"),), on_main=False))

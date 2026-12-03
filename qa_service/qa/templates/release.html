@@ -77,6 +77,7 @@ form.inline { display: inline; }
 <input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="tab" value="{{ tab.name }}">
 <input type="hidden" name="version" value="{{ tab.confirm.version }}"><input type="hidden" name="commit" value="{{ tab.confirm.commit }}">
 <input type="hidden" name="comment" value="{{ tab.confirm.comment }}"><input type="hidden" name="confirm" value="yes">
+<input type="hidden" name="confirmed" value="{{ tab.confirm.names }}">
 <button type="submit">Release {{ tab.confirm.tag }} anyway</button></form></div>
 {% elif tab.button == "ready" %}
 {% if tab.unsettled %}<div class="warn"><p>Unsettled now:</p><ul>{% for one in tab.unsettled %}<li>{{ one.sentence }}</li>{% endfor %}</ul><p class="note">A press asks you to confirm these first.</p></div>{% endif %}

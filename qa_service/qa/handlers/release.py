@@ -57,7 +57,8 @@ def press(request: Request) -> Response:
     if outcome.state == "confirm":
         return _page(request, {}, {"tab": tab, "sentence": outcome.sentence, "version": form.get("version", "").strip(),
                                    "comment": form.get("comment", ""), "commit": form.get("commit", "").strip(),
-                                   "tag": outcome.tag or form.get("version", "").strip()})
+                                   "tag": outcome.tag or form.get("version", "").strip(),
+                                   "names": ",".join(name for name, _ in outcome.unsettled)})
     key = release_page.key_of(tab)
     request.store.put_result(request.session_token, key, outcome.sentence, request.now)
     return Response.redirect("/#" + key)

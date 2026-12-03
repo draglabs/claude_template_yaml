@@ -21,7 +21,7 @@ class BubbleAndViewTest(ReleaseCase):
     def test_the_second_button_is_a_plain_link_to_the_top_window_and_the_script_stays_under_its_ceiling(self):
         from qa.handlers.static import _read
         body = _read("bubble.js")
-        self.assertIn('second.target = "_top"', body)
+        self.assertIn("second.target = release.target", body)
         self.assertLess(len(body.encode("utf-8")), 12 * 1024)
 
     def test_the_view_has_a_release_row_that_is_a_link_when_a_release_is_registered(self):

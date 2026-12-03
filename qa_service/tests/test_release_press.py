@@ -69,11 +69,27 @@ class PressTest(ReleaseCase):
         self.assertIn("harness result for this commit", first.text)
         self.assertEqual(self.git.created, [])
         self.assertEqual(self.rows()[0].state, "refused")
-        second = self.press(confirm="yes")
+        self.assertIn('name="confirmed" value="no_harness_result"', first.text)
+        second = self.press(confirm="yes", confirmed="no_harness_result")
         self.assertEqual(second.status, 303)
         self.assertEqual(len(self.git.created), 1)
         row = self.rows()[0]
         self.assertEqual((row.state, row.overridden, row.unsettled), ("tagged", ["no_harness_result"], ["no_harness_result"]))
+
+    def test_what_became_unsettled_after_the_confirmation_was_drawn_is_asked_about_again_and_nothing_is_sent(self):
+        self.reregister({"unsettled": ["no_harness_result", "dev_behind_main"]})
+        first = self.press()
+        self.assertIn('name="confirmed" value="no_harness_result"', first.text)
+        self.git.heads["app"] = Answer(value="e" * 40)              # main has moved on: dev is now behind
+        again = self.press(confirm="yes", confirmed="no_harness_result")
+        self.assertEqual(again.status, 200)
+        self.assertIn("What dev runs is not main", again.text)
+        self.assertEqual(self.git.created, [])
+        self.assertIn('name="confirmed" value="no_harness_result,dev_behind_main"', again.text)
+        done = self.press(confirm="yes", confirmed="no_harness_result,dev_behind_main")
+        self.assertEqual(done.status, 303)
+        self.assertEqual(len(self.git.created), 1)
+        self.assertEqual(self.rows()[0].overridden, ["no_harness_result", "dev_behind_main"])
 
     def reregister(self, change):
         """Re-registers the one release with a different tab."""
@@ -266,3 +282,20 @@ class FollowTest(ReleaseCase):
         self.git.set_pipelines("app", "v0.1.1", Pipeline(1, DEV, "failed", ""))
         self.fake.run_later()
         self.assertEqual(self.fake.delayed, [])
+
+
+class HeldTooLongTest(ReleaseCase):
+    def test_a_release_held_as_unconfirmed_is_no_longer_asked_about_off_a_page_after_the_bound_but_the_hold_stays(self):
+        self.git.create_answer = Answer(problem="did not answer in time", unknown=True)
+        self.git.create_makes_tag = False
+        self.press()
+        self.fake.run_behind()
+        self.assertEqual(len(self.fake.delayed), 1)
+        self.clock.forward(3 * 3600)
+        self.fake.run_later()
+        self.assertEqual(self.fake.delayed, [])
+        self.assertEqual(self.rows()[0].state, "unconfirmed")
+        self.client.get("/", RELEASE)                       # opening the page still settles it
+        self.git.tag_table["app"]["v0.1.1"] = Tag("v0.1.1", DEV)
+        self.fake.run_behind()
+        self.assertEqual(self.rows()[0].state, "tagged")

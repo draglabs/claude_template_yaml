@@ -38,6 +38,12 @@ test("a message counts only from the service's origin and the frame's own window
   assert.equal(api.messageKind(good, "https://qa.one.test", null), null);
 });
 
+test("the second button is a plain link that opens in the top window, and only with a release address", () => {
+  assert.deepEqual(api.releaseLink({ release_url: "https://release.one.test/" }), { href: "https://release.one.test/", target: "_top" });
+  assert.equal(api.releaseLink({ release_url: null }), null);
+  assert.equal(api.releaseLink({ release_url: "http://release.one.test/" }), null);
+});
+
 test("the release address is used only when it is an https address", () => {
   assert.equal(api.releaseUrl({ release_url: "https://release.one.test/" }), "https://release.one.test/");
   assert.equal(api.releaseUrl({ release_url: "http://release.one.test/" }), null);

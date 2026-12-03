@@ -76,6 +76,7 @@ def press(request, tab: str, form: Mapping[str, str]) -> Outcome:
     page_commit = form.get("commit", "").strip()
     comment = decision.clean_comment(form.get("comment", ""))
     confirmed = form.get("confirm") == "yes"
+    shown = tuple(one for one in form.get("confirmed", "").split(",") if one) if confirmed else ()
     parsed = releases.parse_version(asked_version)
     name_asked = release.tag_name(parsed) if parsed else ""
     token = project.secrets.release_tokens.get(release.repo, "")
@@ -90,7 +91,7 @@ def press(request, tab: str, form: Mapping[str, str]) -> Outcome:
     if not lock.acquire(timeout=LOCK_WAIT_S):
         return Outcome("busy", BUSY)
     try:
-        return _press_locked(request, release, token, asked_version, page_commit, comment, confirmed, name_asked)
+        return _press_locked(request, release, token, asked_version, page_commit, comment, confirmed, name_asked, shown)
     finally:
         lock.release()
 
@@ -100,13 +101,15 @@ def _releases(project) -> List[releases.Release]:
     return releases_of(project.registration)
 
 
-def _facts(release, has_token, dev_commit, page_commit, on_main, tags, named_tag, asked_version, in_flight, unsettled, confirmed, comment, approver):
-    return decision.Facts(release=release, has_token=has_token, dev_commit=dev_commit, page_commit=page_commit, on_main=on_main, tags=tags,
+def _facts(release, has_token, dev_commit, page_commit, on_main, tags, named_tag, asked_version, in_flight, unsettled, confirmed, comment, approver,
+           shown=()):
+    return decision.Facts(confirmed_names=shown, release=release, has_token=has_token, dev_commit=dev_commit, page_commit=page_commit, on_main=on_main, tags=tags,
                           named_tag=named_tag, asked_version=asked_version, in_flight=in_flight, unsettled=unsettled, confirmed=confirmed,
                           comment=comment, approver=approver)
 
 
-def _press_locked(request, release, token: str, asked_version: str, page_commit: str, comment: str, confirmed: bool, name_asked: str) -> Outcome:
+def _press_locked(request, release, token: str, asked_version: str, page_commit: str, comment: str, confirmed: bool, name_asked: str,
+                  shown: Tuple[str, ...] = ()) -> Outcome:
     project, store, services = request.project, request.store, request.app.services
     repo = next(one for one in project.registration.repos if one.name == release.repo)
     secrets = [token] + list(project.secrets.repo_tokens.values())
@@ -133,11 +136,11 @@ def _press_locked(request, release, token: str, asked_version: str, page_commit:
     # 3. Record the approval, before anything is sent.
     made = store.record_approval(tab=release.name, username=request.user, now=request.now, commit=dev_commit or page_commit[:64],
                                  version=asked_version[:40], tag_name=name_asked, comment=comment[:decision.COMMENT_MAX],
-                                 unsettled=[one for one, _ in unsettled], overridden=[one for one, _ in unsettled] if confirmed else [])
+                                 unsettled=[one for one, _ in unsettled], overridden=[one for one, _ in unsettled if one in shown])
     # 4. Check, from those reads.
     flying = "" if made.stands else in_flight_words(store.release_in_flight(release.name))
     verdict = decision.decide(_facts(release, True, dev_commit, page_commit, on_main.value if on_main.ok else None, tag_names, named,
-                                     asked_version, flying, unsettled, confirmed, comment, request.user))
+                                     asked_version, flying, unsettled, confirmed, comment, request.user, shown))
     if verdict.verdict == decision.REFUSE:
         if made.stands:
             store.set_release_state(made.id, follow.REFUSED, verdict.sentence, request.now)

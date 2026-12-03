@@ -37,6 +37,12 @@ function (config) {
     try { return new URL(src).origin; } catch (e) { return null; }
   }
 
+  // The second button: a plain link to the Release Manager, in the top window; null when no release is registered.
+  function releaseLink(cfg) {
+    var url = releaseUrl(cfg);
+    return url ? { href: url, target: "_top" } : null;
+  }
+
   function releaseUrl(cfg) {
     var url = cfg && cfg.release_url;
     return typeof url === "string" && url.indexOf("https://") === 0 ? url : null;
@@ -132,10 +138,10 @@ function (config) {
 
     var bubble = link("b q", "QA", "Open the QA view", origin + "/");
     root.appendChild(bubble);
-    var release = releaseUrl(cfg);
+    var release = releaseLink(cfg);
     if (release) {
-      var second = link("b r", "Rel", "Open the Release Manager", release);
-      second.target = "_top";     // a plain link: the Release Manager is a page of its own and is never framed
+      var second = link("b r", "Rel", "Open the Release Manager", release.href);
+      second.target = release.target;     // the Release Manager is a page of its own and is never framed
       root.appendChild(second);
     }
 
@@ -216,5 +222,5 @@ function (config) {
     start(document, window, document.currentScript, config, draw);
   }
   return { inList: inList, shouldDraw: shouldDraw, sameSite: sameSite, serviceOrigin: serviceOrigin,
-           releaseUrl: releaseUrl, messageKind: messageKind, focusEscaped: focusEscaped, start: start };
+           releaseUrl: releaseUrl, releaseLink: releaseLink, messageKind: messageKind, focusEscaped: focusEscaped, start: start };
 }

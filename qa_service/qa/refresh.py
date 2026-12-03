@@ -487,8 +487,9 @@ class Refresher:
     def _schedule_follow(self, project: Project) -> None:
         """While a release of the project is in flight, one follow waits its turn: when it runs it asks for the follow again."""
         name = project.registration.project
-        if not project.store.releases_in_flight():
-            return
+        young = [row for row in project.store.releases_in_flight() if self._clock() - row.approved_at <= release_follow.FOLLOW_MAX_S]
+        if not young:
+            return      # one held as unconfirmed for longer is no longer asked about off any page; the next open of the page still settles it
         with self._guard:
             if name in self._following:
                 return

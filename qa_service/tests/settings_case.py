@@ -15,7 +15,7 @@ PW_ALICE, PW_BOB = "alice has a long password", "bob has a long password"
 SHA = "0123456789abcdef0123456789abcdef01234567"
 GOOD = "fake-new-secret-value-77"
 ACTIONS = ("secret", "token", "webhook-secret/remove", "app", "app/edit", "app/remove", "board", "git-api", "harness-webhook",
-           "links", "releases", "look", "user", "user/remove", "password", "presser", "presser/remove")
+           "links", "releases", "look", "user", "user/remove", "password", "presser", "presser/remove", "release-token/remove")
 
 
 class SettingsCase(helpers.Workspace):

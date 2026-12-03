@@ -948,7 +948,7 @@ reads strictly (leading zeros, extra parts) is not a release of the tab.
    status) and the one the page was drawn for; it is on `main`; the version is the tab's next; no tag of that name exists; the commit carries no
    release tag of this form already; the comment is text. A failure is one sentence, nothing is sent, and the approval is kept as refused.
 6. Unsettled things do not block. When any thing in the tab's `unsettled` set is true, the first press answers a confirmation that lists exactly what;
-   only a second post carrying `confirm=yes` (and the same commit and version) goes on. The first press is kept as refused ("asked to confirm") and the
+   only a second post carrying `confirm=yes` and `confirmed`, the names that were listed (and the same commit and version), goes on; a thing unsettled at the second post that was not among the names asks again, and the approval records only what he confirmed. The first press is kept as refused ("asked to confirm") and the
    second records what was overridden.
 7. The state becomes `sending` (a durable mark), then `create_tag` is called with the release token: an annotated tag at the full commit, its message the release comment,
    a blank line, and "Approved by <user> in the QA service."
@@ -962,7 +962,7 @@ while production does not yet answer with the commit; `live` is production's pre
 `failed` is the tag's newest pipeline (by id, for the tagged commit only) failed, cancelled or skipped, with its link; `not_known` is following stopped after two hours
 ("look at the pipeline"); `unconfirmed` and `refused` are above. `tagged`, `deploying`, `unconfirmed` (and `approved` and `sending`) are in flight: the tab has no
 button and a posted press is refused. Following is a step of the refresher (`apps` then `follow`): it runs when the page is opened and, while a release is in flight, again every
-30 seconds off any page, with at most one waiting for a project. A page with a release in flight reloads itself every 30 seconds.
+30 seconds off any page, with at most one waiting for a project, and only while a release in flight is younger than the two hours (a release held as `unconfirmed` for longer is not asked about off any page; opening the page still settles it). Following does not resume after a restart until someone opens the Release Manager. A page with a release in flight reloads itself every 30 seconds.
 
 **The two tokens.** The read-only token is the only one a read can use; the release token is the only one `create_tag` can use, and it is handed to
 `create_tag` by the press and held by no read. `GitHost` has exactly one write, `create_tag`, which can only POST to `<project>/repository/tags`: tests assert it
@@ -1063,7 +1063,7 @@ Every stated limit, in one list.
   - `POST /api/status` and `POST /api/harness` beyond their body caps (64 kB and 1 MiB). Both need the project's token.
   - Run it again beyond its per-app interval of 30 seconds (`ASK_AGAIN_S`); only a presser can press it.
 - **No CI.** The install is made by hand. Nothing builds or deploys the image on a push.
-- **Not built.** Store submissions (a recipe other than `tag`), a default branch other than `main`, ordering between releases ("must release before"), and a way out of a release held as `unconfirmed` other than the tag showing. Secrets are not encrypted at rest (they are in files only the service's user can read). One server only.
+- **Not built.** Store submissions (a recipe other than `tag`), a default branch other than `main`, ordering between releases ("must release before"), a guard against renaming or removing a release while one of its releases is in flight (the row is then no longer followed), and a way out of a release held as `unconfirmed` other than the tag showing. Secrets are not encrypted at rest (they are in files only the service's user can read). One server only.
 - **Not read yet.** The `look` key is kept and no page reads it.
 
 ## Developing

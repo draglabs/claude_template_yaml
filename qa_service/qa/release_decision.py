@@ -31,6 +31,7 @@ class Facts:
     confirmed: bool
     comment: str
     approver: str
+    confirmed_names: Sequence[str] = ()               # the unsettled things he was shown and confirmed: a thing not among them asks again
 
 
 @dataclass(frozen=True)
@@ -112,7 +113,7 @@ def decide(facts: Facts) -> Decision:
         return _refuse("The release comment must be text of 1 to %d characters, because it is the tag's message" % COMMENT_MAX, version)
     plan = TagPlan(name, facts.dev_commit, message_of(comment, facts.approver))
     found = tuple(facts.unsettled)
-    if found and not facts.confirmed:
+    if found and not (facts.confirmed and all(one in facts.confirmed_names for one, _ in found)):
         listed = "; ".join(sentence.rstrip(".") for _, sentence in found)
         return Decision(CONFIRM, "Something is unsettled: %s. Confirm to release %s anyway." % (listed, name), version=version, unsettled=found)
     return Decision(TAG, tag=plan, version=version, overridden=tuple(one for one, _ in found), unsettled=found)
