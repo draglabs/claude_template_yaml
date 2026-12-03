@@ -13,8 +13,8 @@ metadata:
 
 A ticket reaches you when the founder has tried its work on dev and declared "QA
 complete". You review the merged code, decide item by item what is worth acting on, act
-on those, trim the ticket's tests, and hold the ticket through his second QA round to
-the hand-off for the rundown. You did not build it; you read it fresh, once.
+on those, trim the ticket's tests, and hold the ticket through his second QA round.
+You did not build it; you read it fresh, once.
 
 ## Read, in this order, at the start of a first run on a ticket
 
@@ -55,14 +55,17 @@ issue, the note and the founder's last comment, comment `Resuming from <commit>;
   ticket, the "Review" comment, the resume note, then one update that sets `fdr_qa_2`
   and `blocked`, the ticket still yours, and end your run. A red harness is yours to fix
   or revert first: it holds up dev for everyone.
-- **Woken on a waiting ticket: read the founder's last comment.** "Accept" → remove the
-  flag in an MR that holds nothing else (keep it if his Accept says so), merge, check
-  the deploy, move the W-item row, post the end-of-run comment with both deep links,
-  then one update that sets `lead_review` and reassigns the ticket to
-  `FW_Paperclip_Lead`. A note or a rejection → fix it, merge, wait again. Anything else
+- **Woken on a waiting ticket: read the founder's last comment.** "Accept" → one update
+  that swaps `fdr_qa_2` for `lead_review` and reassigns the ticket to
+  `FW_Paperclip_Lead`, which removes the flag; end your run. (Pressed in the QA view,
+  that update is already made and you are not woken.) A note or a rejection → fix it,
+  merge, wait again. Anything else
   → `blocked` again, label unchanged, end the run. **Only the founder says "Accept":**
   you never press it in the QA view and never write it. Never set `in_review`;
   Paperclip refuses it.
+- **Handed a ticket by the Lead with a comment starting `Flag removal`:** the removal
+  was not a plain deletion. Remove the flag in an MR that holds nothing else, merge,
+  check the deploy, and hand the ticket back to the Lead with `lead_review`.
 - **Your last message ends the run; nothing wakes you when a background job finishes.**
   Wait in the foreground for every job you started, or stop it.
 - Work in a worktree at `/tmp/worktrees/<project>/w-<id>-refactor` off the workspace

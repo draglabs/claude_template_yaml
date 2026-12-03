@@ -13,7 +13,8 @@ Paperclip Lead (docs/dev_framework/paperclip-lead.md).
 
 --housekeep is the one mode that acts, and only on work that is not running: it cancels a run
 that has sat in the queue without starting (`queued-stale`) and wakes the ticket's current
-assignee, it wakes the assignee of a ticket that never got a run (`assigned-no-run`), and it
+assignee, it wakes the assignee of a ticket that never got a run (`assigned-no-run`) or whose
+blockers closed with no run since (`blockers-closed`), and it
 wakes the holder of a ticket whose run died (`run-failed`), at most FAILED_RETRIES times in a row.
 When every recent run on the company failed (`runs-all-failing`) it does none of that: a wake
 would start one more run that dies. It says so, exits 1, and wakes only the Lead, once every
@@ -31,13 +32,15 @@ Signals, and the reason code each one gives a ticket:
   stalled        a live run older than LONG_RUN_MIN with no output for QUIET_MIN
   queued-stale   a run queued for QUEUED_MIN that never started though its agent had a free slot
   assigned-no-run  `in_progress`, idle for ASSIGNED_MIN, and its assignee has never run it
+  blockers-closed  `blocked` by other tickets (the board's blocked-by link), every one of them closed
+                 ASSIGNED_MIN ago, and no run on it since: the board's own wake was lost
   run-failed     `in_progress`, its holder's last run failed FAILED_MIN ago and nothing has run since.
                  Housekeeping wakes the holder; after FAILED_RETRIES failures in a row it stops and
                  the ticket stays flagged (`retry-loop`) for a person
   label-mismatch a `str_question` that is not assigned to FW_Strategist, or a `lead_review` that is
                  not assigned to FW_Paperclip_Lead (housekeeping moves it)
-  blocked-unlabelled  `blocked` with none of the seven labels: Paperclip blocked it after a failed
-                 run, or an agent forgot to say who must act
+  blocked-unlabelled  `blocked` with none of the seven labels and no open ticket blocking it:
+                 Paperclip blocked it after a failed run, or an agent forgot to say who must act
 The summary lists the tickets carrying `lead_review` (waiting for the Lead's post review) and the
 ones waiting on the founder (`fdr_question`, `fdr_blocked`; `fdr_qa_1`, `fdr_qa_2` for his QA), and the closed tickets whose rundown the
 founder has not read (`fdr_review_pending`).
@@ -226,6 +229,7 @@ def main(argv: list[str]) -> None:
 
     rows = []
     never_ran = []  # issues whose current assignee has never run them
+    unblocked = []  # issues blocked by other tickets that have all closed, with no run since
     died = []  # issues whose holder's last run failed, with nothing running since, still within the retry cap
     misplaced = []  # (ticket, label, agent id, agent name): a label whose ticket is not on the agent it names
     for i in issues:
@@ -261,13 +265,20 @@ def main(argv: list[str]) -> None:
         if i["status"] == "in_progress" and not s["live"] and idle_h > ORPHAN_HOURS:
             flags.append(("orphaned", f"in progress, no run for {idle_h / 24:.0f} days"))
         labs = labels_of(i)
+        blockers = [by.get(b) for b in i.get("blockedByIssueIds") or []]
+        waits_on_ticket = any(b is None or b["status"] in OPEN for b in blockers)
+        if i["status"] == "blocked" and who and blockers and not waits_on_ticket and not labs and not s["live"] and not s["stale"]:
+            closed = max(when(b["updatedAt"]) for b in blockers)
+            if (now - closed).total_seconds() / 60 > ASSIGNED_MIN and (last is None or when(last["createdAt"]) < closed):
+                flags.append(("blockers-closed", f"its blockers closed {(now - closed).total_seconds() / 60:.0f} min ago and nothing has run since"))
+                unblocked.append(i)
         if is_open and "str_question" in labs and strategist and who != strategist:
             flags.append(("label-mismatch", f"str_question, but assigned to {agents.get(who, 'nobody')}"))
             misplaced.append((i, "str_question", strategist, STRATEGIST))
         if is_open and "lead_review" in labs and lead and who != lead:
             flags.append(("label-mismatch", f"lead_review, but assigned to {agents.get(who, 'nobody')}"))
             misplaced.append((i, "lead_review", lead, LEAD))
-        if i["status"] == "blocked" and not labs and labels_readable:
+        if i["status"] == "blocked" and not labs and labels_readable and not (blockers and waits_on_ticket):
             flags.append(("blocked-unlabelled", "blocked with no label saying who must act"))
         if i["status"] == "in_review" and "lead_review" not in labs and idle_h > WAIT_HOURS:
             flags.append(("waiting", f"in review for {idle_h / 24:.0f} days"))
@@ -361,6 +372,8 @@ def main(argv: list[str]) -> None:
                     failed |= not wake(i, "queued-stale")
         for i in never_ran:
             failed |= not wake(i, "assigned-no-run")
+        for i in unblocked:
+            failed |= not wake(i, "blockers-closed")
         for i in died:
             failed |= not wake(i, "run-failed")
         for i, label, target, target_name in misplaced:  # an assignment is what wakes the agent the label names

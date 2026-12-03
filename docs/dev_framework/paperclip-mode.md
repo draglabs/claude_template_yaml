@@ -26,7 +26,7 @@ a Paperclip agent does the thing in the right column. Decided in
 | Where | Who merges | When |
 |---|---|---|
 | Planning repo `main` — everyone's shared page | The agent that wrote the change | At once: open the MR, merge it yourself, the MR stays as the record. No stacked or long-lived planning branches. |
-| Code repo `main` | The agent that holds the ticket: `FW_Parallel_Developer`, or `FW_Orchestrator` on the big work it threads together; after the founder's "QA complete", `FW_Refactor_Developer` | When the gates pass: its self-test, QA evidence including screenshots, CI green. Every MR, CI configuration and deploy scripts included. |
+| Code repo `main` | The agent that holds the ticket: `FW_Parallel_Developer`, or `FW_Orchestrator` on the big work it threads together; after the founder's "QA complete", `FW_Refactor_Developer`; after his "Accept", `FW_Paperclip_Lead`, the flag's removal only | When the gates pass: its self-test, QA evidence including screenshots, CI green. Every MR, CI configuration and deploy scripts included. |
 | Release tag | The human, never an agent — by approving in the QA view on dev | When the human chooses, at the end of an epic or phase. |
 
 **ADRs.** An ADR lands with status `proposed`, and an `fdr_question` asks the founder to accept it.
@@ -76,7 +76,7 @@ wrong thing or the lack of the thing that I asked for."
 | 3 | Founder | Tries it on dev: **QA complete** | |
 | 4 | Refactor developer | Reviews the code, decides per item, acts, trims the tests | `fdr_qa_2`, `blocked`, the refactor developer's |
 | 5 | Founder | Checks nothing broke: **Accept** | |
-| 6 | Refactor developer | Removes the flag, merges, hands to the Lead | `lead_review`, the Lead's |
+| 6 | Lead | Removes the flag, merges | `lead_review`, the Lead's |
 | 7 | Lead | The rundown; closes the ticket | `fdr_review_pending`, closed |
 
 The builder is `FW_Parallel_Developer`, or `FW_Orchestrator` on big work; the path is
@@ -114,10 +114,16 @@ the same update that carries his comment clears `fdr_qa_1` and assigns the ticke
 refactor developer, which starts it. Written on the ticket by hand, it wakes the
 builder, which makes that one update and ends its run.
 
+**"Accept" passes the ticket to `FW_Paperclip_Lead`** the same way: pressed in the QA
+view, the update that carries his comment swaps `fdr_qa_2` for `lead_review` and assigns
+the ticket to the Lead. Written by hand, it wakes the refactor developer, which makes
+that one update and ends its run. The Lead's runs are short, so an Accept never waits
+behind a review: on 2026-12-02 one sat queued 97 minutes behind four reviews.
+
 **Woken on a waiting ticket: read the founder's last comment.**
 
 - *QA complete* (the builder, `fdr_qa_1`) → pass the ticket on, as above.
-- *Accept* (the refactor developer, `fdr_qa_2`) → step 6.
+- *Accept* (the refactor developer, `fdr_qa_2`) → pass the ticket to the Lead, as above.
 - *A note or a rejection* → whoever holds the ticket fixes it on a new MR on this
   ticket, tests it, merges, and waits again in the same round.
 - *Anything else, or no comment of his* → set `blocked` again, label unchanged, and end
@@ -149,11 +155,11 @@ Then harness green on dev, the "Review" comment with its totals, the resume note
 and one update that sets `fdr_qa_2` and `blocked`, the ticket still the refactor
 developer's. A review that changes no code goes to round two all the same.
 
-**6. Accept settles the feature.** The refactor developer removes the flag in an MR that
-holds the removal and nothing else, merges it, checks the harness on dev, and hands the
-ticket to the Lead (§"Done"). The user: "flag is removed after the second accept unless
+**6. Accept settles the feature.** The Lead removes the flag in an MR that holds the
+removal and nothing else, merges it, checks the harness on dev, then writes the rundown
+and closes the ticket (§"Done"). The user: "paperclip lead handles accept." And: "flag is removed after the second accept unless
 otherwise specified by me": when his Accept says to keep the flag, it stays and the
-hand-off says so. The feature reaches production at the founder's next release
+rundown says so. The feature reaches production at the founder's next release
 ([FWADR-042](adrs/fwadr-042-qa-view-release.md)); work still behind a flag is released
 switched off, so a release never waits for a ticket.
 
@@ -185,11 +191,11 @@ none is being worked, or is closed and read.
 | Label | Who acts | Set by | Cleared by |
 |---|---|---|---|
 | `str_question` | The Strategist | An agent below 80% confidence on something; a builder handed a ticket that is not yet a concrete objective | The Strategist, with the answer |
-| `fdr_question` | The founder | The Strategist, when it cannot answer at 80% either; or any agent, when only the founder could know | The agent that resumes on the founder's answer |
+| `fdr_question` | The founder | The Strategist, when it cannot answer at 80% either, and at every stage of a planning ticket; or any agent, when only the founder could know | The agent that resumes on the founder's answer |
 | `fdr_blocked` | The founder | Anyone, for what no agent can fix: a secret, access, money, an outside party, a setting he must supply before he can try the work. The ask is the comment's first line | The agent that resumes once it is fixed |
 | `fdr_qa_1` | The founder | The builder, once the work is on dev with a green harness | The update that passes the ticket to the refactor developer on the founder's "QA complete" |
-| `fdr_qa_2` | The founder | The refactor developer, after its review and changes | The refactor developer, woken by the founder's "Accept" |
-| `lead_review` | The Paperclip Lead | The refactor developer, after the founder's Accept, in the update that reassigns the ticket to the Lead | The Lead, with the rundown |
+| `fdr_qa_2` | The founder | The refactor developer, after its review and changes | The update that passes the ticket to the Lead on the founder's "Accept" |
+| `lead_review` | The Paperclip Lead | The update that passes the ticket to the Lead on the founder's "Accept"; a builder handing back a fix to a closed ticket | The Lead, with the rundown |
 | `fdr_review_pending` | The founder | The Lead, in the update that closes the ticket after its rundown | The founder, once the rundown is read |
 
 **A label always travels with what wakes the right agent.** Paperclip wakes on
@@ -203,7 +209,8 @@ assignment and on comment, never on a label:
   try written on it. The founder finds these by label; the founder's comment wakes the assignee, which
   clears the label and carries on.
 - **`lead_review`:** **one update** that sets the label and reassigns the ticket to
-  `FW_Paperclip_Lead`. The assignment wakes the Lead, which does the post review at once.
+  `FW_Paperclip_Lead`. The assignment wakes the Lead, which removes the flag and does the
+  post review at once.
   Do not set `in_review`: Paperclip refuses an agent's move to `in_review` unless a
   person, a card or a monitor owns the next step.
 
@@ -249,13 +256,16 @@ created.** No other agent creates a ticket, ever: no child issue, no follow-up i
 issue. A follow-up ticket is a normal outcome — of a `found:` line, created at triage.
 What is ruled out is an agent creating it, and a ticket dividing.
 
-- **Triage is a back-and-forth with the human.** The human's ticket is vague on purpose
-  ("plugins for three browsers, in a dev and a prod build"). It goes to `FW_Strategist`
-  first, who asks — comments on that ticket, under `fdr_question`, as many rounds as it
-  takes. A vague request is not yet a ticket; this conversation is what turns it into
-  tickets. **No ticket is created until the human has agreed
-  the breakdown,** which is written on their ticket. Their ticket stays as the parent, the
-  W-item tickets hang under it, and it closes when they do.
+- **Triage is a back-and-forth with the human, on a planning ticket**
+  ([`paperclip-planning-ticket.md`](paperclip-planning-ticket.md),
+  [FWADR-047](adrs/fwadr-047-planning-tickets.md)). The human's ticket is vague on
+  purpose ("plugins for three browsers, in a dev and a prod build"). He opens it from
+  the QA view's New Ticket box or on the board, in the Planning project; it goes to
+  `FW_Strategist`, who asks under `fdr_question`, as many rounds as it takes. His
+  first press, "Write the ticket", has the work item written for his review. **No
+  ticket is created until his second press, "Cut the ticket",** and then the work is
+  added to a ticket already running when one is its home, and becomes a new ticket only
+  when none is. The planning ticket closes naming what it became.
 - **A ticket is a concrete programming objective that has been planned and thought out.**
   Small ideally, medium or large sometimes; the size is not the test. The test is that
   nobody downstream needs to split it or ask what it means: one repo; one outcome a person
@@ -263,6 +273,15 @@ What is ruled out is an agent creating it, and a ticket dividing.
   it depends on done, or its own ticket ahead of it.
 - **A ticket that is not yet that goes back.** A builder handed one says why in one line,
   sets `str_question`, and does not start.
+- **A ticket that waits for another ticket** is `blocked` with the board's blocked-by
+  link and no label: nobody has to act. When the last blocker closes the board wakes
+  its holder (`issue_blockers_resolved`), which sets it `in_progress` and begins; the
+  board leaves it `blocked`. Woken while a blocker is still open: end the run, nothing
+  changed. Housekeeping wakes it if the board's wake is lost.
+- **`## Added work`,** as the first line of a comment from the Strategist, adds a work
+  item to a ticket already running, after the founder's "Cut the ticket". Its holder
+  builds it on that ticket. A ticket waiting at `fdr_qa_1` goes back to `in_progress`,
+  label cleared, and to a new first check when the added work is on dev.
 - **Work stays on the ticket it arrived on,** with the agent it was assigned to. It
   changes hands only to carry a question (§"Labels"). The board shows one ticket per
   thing the human asked for.
@@ -439,9 +458,8 @@ are writing against dev's services. Whole suites go through the harness
 **Whoever merges finishes the job itself.** After each merge: deployed to dev → harness
 green on the dev page → the link to that result posted on the ticket. A red harness is
 its own to fix, on the same ticket. The ticket then waits for the founder twice
-(§"Self-test, two QA rounds, one technical review"). After his Accept and the flag's
-removal, the refactor developer hands the ticket over in one update that sets
-`lead_review` and reassigns it to `FW_Paperclip_Lead`, and ends its run.
+(§"Self-test, two QA rounds, one technical review"). His Accept hands the ticket to
+`FW_Paperclip_Lead` with `lead_review`; the Lead removes the flag first.
 
 **The post review is the Paperclip Lead's, and it is not a code review**
 ([`paperclip-post-review.md`](paperclip-post-review.md)). The user: "the job is to ensure
@@ -502,13 +520,14 @@ it has cost. It nudges; it may ask you to "checkpoint and stop"; with
 `PAPERCLIP_LEAD_ACTS=on` it may end a run that is *not* working and block its ticket, and
 re-open one stopped in error. A ticket of yours it blocks carries
 `<code>: <evidence>. Unblock: <what>`: do what the way out says. Its log
-and what it needs triaged are in the planning repo under `docs/paperclip_lead/`. It does the
-post review of a ticket when the ticket is assigned to it with `lead_review` (§"Done").
+and what it needs triaged are in the planning repo under `docs/paperclip_lead/`. A ticket
+assigned to it with `lead_review` is an accepted one: it removes the flag, the only code
+it ever changes, and does the post review (§"Done").
 
 **Between its looks, the queue is kept moving by a script, every five minutes, with no
 agent:** `board_meter.py --housekeep` cancels a run that sat queued without ever starting
 and wakes the ticket's current assignee, wakes the assignee of a ticket that never got a
-run, and wakes the holder of a ticket whose run died 15 minutes ago with nothing since.
+run or whose blockers closed with nothing run since, and wakes the holder of a ticket whose run died 15 minutes ago with nothing since.
 A run that dies twice more in a row is not woken a third time: the ticket stays flagged
 for a person. It touches nothing that has started. **When the last four runs on the
 company all failed, on more than one agent, it wakes no ticket:** the agent host or

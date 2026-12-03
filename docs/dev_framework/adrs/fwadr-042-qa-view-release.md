@@ -84,8 +84,8 @@ and how dev takes feedback.
    based... comments and label go to paperclip tickets"; "it only applies to paperclip
    projects". Decisions 2 and 4 do not apply there: no checklist file, no marks on
    commits, and opening the view reads nothing from the git host. A note is a draft in
-   the app until a press, which posts one comment on its ticket; general notes open a
-   Strategist ticket. Only the release approval stays a comment on the commit, because
+   the app until a press, which posts one comment on its ticket; the New Ticket box opens a
+   planning ticket ([FWADR-047](fwadr-047-planning-tickets.md)). Only the release approval stays a comment on the commit, because
    the release job reads it there. The checklist shape took 15.8 seconds to open at 137
    unreleased commits, and its "Send to the team" was pressed with nothing to send and
    taken as having told the team; a press that can do nothing is no longer offered as

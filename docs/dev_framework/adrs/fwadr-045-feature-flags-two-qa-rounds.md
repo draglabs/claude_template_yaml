@@ -1,6 +1,6 @@
 # FWADR-045: On a board, the founder tries the work before a refactor developer reviews it and acts; unaccepted work sits behind a feature flag
 
-**Status:** accepted; not yet run on any board
+**Status:** accepted; running on one board. The Lead's flag removal has not run yet
 **Date:** 2026-11-27
 **Deciders:** user (framework author) + Template Developer
 **Piloted in:** none yet. ThankMu is first; its own decision record holds the flag mechanism.
@@ -63,10 +63,11 @@ defensive analyst than a accepting developer."
    CI." From merge to live on dev is 15 minutes at most, as the CI timeout.
 8. **Every ticket goes through both rounds,** one with nothing to try included.
 9. **The ticket has one holder at a time and two hand-offs:** the builder until "QA
-   complete", the refactor developer until the Lead. While it waits for the founder it
+   complete", the refactor developer until "Accept", then the Lead. While it waits for the founder it
    is `blocked` with `fdr_qa_1` or `fdr_qa_2`. The QA view's "QA complete" press passes
    the ticket to the refactor developer in the same update as the founder's comment;
-   typed by hand, the comment wakes the builder, which passes it on.
+   typed by hand, the comment wakes the builder, which passes it on. "Accept" passes
+   the ticket to the Lead the same way.
 10. **Feature flags are a protocol.** "Feature flags will control what's live on
    production and what's still in testing and QA on dev." One required setting per
    environment turns unaccepted work on (dev) or off (production); flags are declared in
@@ -74,8 +75,12 @@ defensive analyst than a accepting developer."
    are in [`coding-standards.md`](../coding-standards.md) §"Feature flags"; the mechanism
    is the project's. A fix to a live feature, CI and infrastructure carry no flag, and
    only when the ticket, written by the Strategist, says so.
-11. **The flag is removed after the second Accept,** in a change that holds nothing else,
-   "unless otherwise specified by me."
+11. **The flag is removed after the second Accept, by the Lead,** in a change that holds
+   nothing else, "unless otherwise specified by me." The user: "paperclip lead handles
+   accept." The refactor developer did it first, and on 2026-12-02 an Accept sat queued
+   97 minutes behind four reviews of one to two hours each: a few minutes of work
+   belongs in a queue that holds no long runs. A removal that is not a plain deletion
+   goes to the refactor developer.
 12. **The release is unchanged.** "CI takes prod flat to production, and that happens
    when i click that cut release tag button." The founder's Accept settles a feature;
    it reaches production at his next release
@@ -96,8 +101,10 @@ defensive analyst than a accepting developer."
 - **A trimmed test can be one that was protecting something.** The reach is kept narrow
   for that reason. The second has one mechanical part, the view's sign-in check,
   which each project builds.
-- **The flag's removal is merged after the founder's last check.** It is covered by the
-  tests of the "on" state and by the dev harness, not by him.
+- **The flag's removal is merged after the founder's last check,** by an agent that
+  has not read the coding standards. It is covered by the tests of the "on" state and
+  by the dev harness, not by him. English-only: that the Lead stops when the removal is
+  not a plain deletion.
 - **Two more runs per ticket,** one of them a new agent's first read of the ticket.
   Typed by hand, "QA complete" costs a third: the builder's run that passes it on.
 - **A fix to a live feature reaches production at the next release whether or not the

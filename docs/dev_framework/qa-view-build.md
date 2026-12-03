@@ -151,7 +151,10 @@ a ticket, and what to look at is the builder's own words on it. Top to bottom:
      tick beside it. It posts one comment whose first line is `QA complete`, `Accept` or
      `Accept, keep the flag`, with the ticket's drafts under it as the note. **QA
      complete** also, in the same update, clears `fdr_qa_1` and assigns the ticket,
-     `in_progress`, to `FW_Refactor_Developer`.
+     `in_progress`, to `FW_Refactor_Developer`. **Accept** also, in the same update,
+     swaps `fdr_qa_2` for `lead_review` and assigns the ticket, `in_progress`, to
+     `FW_Paperclip_Lead`. Without that update the press wakes whoever holds the
+     ticket, and waits behind that agent's other runs.
 
    Every comment the view posts ends with who pressed and the deployed commit. A draft
    is deleted when its comment is accepted by the board and kept when it is not, so
@@ -162,9 +165,27 @@ a ticket, and what to look at is the builder's own words on it. Top to bottom:
    skipped. No result for this commit is said in words.
 5. **Still behind a flag.** Every flag in the code's list at the deployed commit: its
    name, its ticket and how long ago it was added. These are released switched off.
-6. **Anything else.** A note box and Save note, for what belongs to no waiting ticket,
-   and **Notify the team (n)** when there is a draft: one new ticket assigned to
-   `FW_Strategist`, holding the drafts.
+6. **New Ticket, and planning tickets waiting for you**
+   ([FWADR-047](adrs/fwadr-047-planning-tickets.md)). First a note box and Save note,
+   for what belongs to no waiting ticket, and **Notify the team (n)** when there is a
+   draft: one new ticket in the board's Planning project (`QA_BOARD_PLANNING_PROJECT`),
+   assigned to `FW_Strategist`, its description `New ticket` on the first line and the
+   drafts under it. Then one section per open ticket of that project carrying
+   `fdr_question` and assigned to `FW_Strategist`, the longest-waiting first:
+   - the ticket's id and title, linked to the board, and its stage: "Planning" or
+     "Written, ready to cut";
+   - **the Strategist's last comment, and nothing else of the ticket.** The rest is one
+     link away on the board;
+   - his unsent notes, the note box, Save note and **Notify the team (n)**, as in
+     section 3: one comment, first line `QA notes`;
+   - one button. **Write the ticket** while no comment of his on the ticket starts
+     `Write the ticket`; after that, **Cut the ticket**. It posts one comment with that
+     first line and the ticket's drafts under it, and in the same update clears
+     `fdr_question` and sets `in_progress`. The comment wakes the Strategist; the
+     ticket is not reassigned.
+
+   A planning ticket leaves the list when it is pressed and returns when the Strategist
+   next asks. One that was cut is closed and does not return.
 7. **Release.** One row, closed when the view opens. Opening it is the only thing in
    this shape that reads the git host: the head of `main`, the tags, and the harness and
    approval comments on the deployed commit. It then shows the release name, the
@@ -209,7 +230,7 @@ On a Paperclip board:
 | Step | What it adds | What it needs |
 |---|---|---|
 | 1. Bubble and read-only view | The bubble and its overlay; sections 1, 3 (without notes or buttons), 4 and 5 | `QA_VIEW`; `QA_BOARD_API_KEY`. No login. |
-| 2. Notes and the two presses | Drafts, Notify the team, QA complete, Accept, section 6; the result sentence | The dev login (`SITE_ACCESS=restricted`); one table for drafts |
+| 2. Notes and the presses | Drafts, Notify the team, QA complete, Accept, section 6 with its two presses; the result sentence | The dev login (`SITE_ACCESS=restricted`); one table for drafts |
 | 3. Approve and release | Section 7; the comment webhook; the `release` job | A git token that reads and comments; the release token, scoped to that job; protected release tags |
 
 A project has a bubble after step 1.
@@ -246,6 +267,14 @@ line, with nothing before it.
 | `QA complete` | the view, for the stakeholder; or the stakeholder by hand | the first round is passed |
 | `Accept` / `Accept, keep the flag` | the same | the second round is passed |
 | `QA notes` | the view, for the stakeholder | notes to fix; the ticket stays in its round |
+| `New ticket` | the view, as the first line of a new planning ticket's description | a request from the New Ticket box |
+| `Write the ticket` | the view, for the stakeholder; or the stakeholder by hand. Never an agent | planning ticket, first press: the Strategist writes the work item for his review |
+| `Cut the ticket` | the same | planning ticket, second press: the Strategist creates the ticket, or adds the work to a running one |
+| `## Added work` | the Strategist, on a running ticket, after `Cut the ticket` | a work item added to that ticket, for its holder to build |
+
+**How an agent tells a planning ticket's stage:** by the first line of the
+stakeholder's last comment. The view tells it by whether any comment of his starts
+`Write the ticket`.
 
 On a board the only comments on commits are `qa:harness` and `qa:approve`, below.
 
@@ -319,16 +348,18 @@ language proves it reads the same comments by passing the same cases.
 | `SITE_ACCESS` | `restricted` / `open`, required | Dev is `restricted`: per-user passwords. |
 | `QA_GIT_TOKEN_<REPO>` | secret | One token per repo, the lowest role that reads commits and writes commit comments. |
 | `QA_BOT_USER_ID` | number | The token's own user; only its comments count. |
-| `QA_BOARD_API_KEY` | secret | Paperclip board only: a person's key, for a user made for the view and limited to the one company. It reads the waiting tickets and their comments, comments on a ticket, sets a ticket's labels and assignee (QA complete), and opens a Strategist ticket. Nothing else. |
+| `QA_BOARD_API_KEY` | secret | Paperclip board only: a person's key, for a user made for the view and limited to the one company. It reads the waiting tickets and their comments, comments on a ticket, sets a ticket's labels and assignee (QA complete, Accept, the two planning presses), and opens a planning ticket. Nothing else. |
+| `QA_BOARD_PLANNING_PROJECT` | name | Paperclip board only: the board project whose tickets are planning tickets. The same name as `PAPERCLIP_PLANNING_PROJECT`. |
 
 Names beyond these are the project's. All of them are `env.yaml` entries routed to the
 dev environment only ([FWADR-041](adrs/fwadr-041-env-yaml.md)).
 
 ### What the view asks the board
 
-Per load: the open tickets carrying `fdr_qa_1` or `fdr_qa_2`, and the comments of each.
-Per press: one comment; for QA complete, one ticket update; for general notes, one new
-ticket. The tickets' comments are read side by side, never one after another.
+Per load: the open tickets carrying `fdr_qa_1` or `fdr_qa_2`, the Planning project's
+open tickets carrying `fdr_question`, and the comments of each.
+Per press: one comment; for QA complete, Accept and the two planning presses, one ticket
+update; for New Ticket, one new ticket. The tickets' comments are read side by side, never one after another.
 
 ### What the view asks the git host
 
@@ -348,7 +379,9 @@ that `/qa` is 404 and the bubble absent with `QA_VIEW=off`. On a board, in place
 checklist and carry cases: the sections built from a list of tickets and comments; the
 latest `## What to try` is the one shown; a draft is not a comment until a press; one
 press posts one comment and removes exactly the drafts it sent; a refused post keeps
-them; Notify the team is absent with no draft; a press from a shared account is
+them; Notify the team is absent with no draft; a planning ticket shows only the
+Strategist's last comment; its button is Write the ticket until a comment of his starts
+so, then Cut the ticket; a new ticket lands in the Planning project; a press from a shared account is
 refused; a slow board shows the last list with its age; the board unreachable shows
 the sentence; opening the view makes no call to the git host; a press changes its own
 section, shows its result there, and the page neither navigates nor scrolls; Approve

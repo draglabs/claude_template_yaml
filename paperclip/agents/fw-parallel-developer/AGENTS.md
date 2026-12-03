@@ -79,6 +79,12 @@ issue, the note, and the branch (`git log main..<branch>` and the diff), comment
   one update that sets `blocked` with `fdr_qa_1`, and end your run. Otherwise the
   founder asked for a change. Read his comment, fix it on a new MR on this ticket,
   self-test, merge, and hand to the Lead with `lead_review`.
+- **Woken on a `blocked` ticket with no label:** it waits for other tickets. All of
+  them closed (`issue_blockers_resolved`) → set it `in_progress` and begin. One still
+  open → end the run, nothing changed.
+- **A Strategist comment starting `## Added work`** adds a work item to this ticket:
+  build it here. If the ticket was waiting at `fdr_qa_1`, clear the label, set
+  `in_progress`, and wait for the founder again when the added work is on dev.
 - **Starting on a ticket that already has a branch or an MR:** fetch it first and adopt
   the commits you did not make; another run of yours may have written them.
 - **Below 80% confidence: stop, flag, wait.** Do not guess and do not take the

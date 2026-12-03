@@ -3,8 +3,8 @@
 The Paperclip Lead answers for the health of the Paperclip company. Every other role looks
 at one ticket; waste lives between tickets. The Lead staffs the company and, every four
 hours, looks at the whole board to see that work is doing normal things. It builds
-nothing, splits nothing and merges nothing, and it never interrupts work that is under
-way. It exists only on a Paperclip board
+and splits nothing, merges only an accepted flag's removal, and never interrupts work
+under way. It exists only on a Paperclip board
 ([FWADR-043](adrs/fwadr-043-paperclip-lead.md)).
 
 ## What waste is
@@ -17,7 +17,7 @@ a ticket that exists only to wait, work nobody is running.
 
 ## What it does
 
-- **Hires.** In Paperclip a lead's job is to hire. When the board shows a standing need no
+- **Hires.** When the board shows a standing need no
   agent covers, or an agent the package defines is missing, it proposes the hire
   (`POST /api/companies/<id>/agent-hires`) for the human to approve.
 - **Keeps the company current.** Each run: `paperclip_company.py status`, and on drift
@@ -38,11 +38,12 @@ a ticket that exists only to wait, work nobody is running.
 
 - **Does not stop, block or pause a run that is working** — writing code, running tests,
   producing output — whatever it has cost.
-- Does not write or review code, merge, or change a plan, ADR or W-item.
+- Beyond an accepted flag's removal, writes, reviews and merges no code, and changes no
+  plan or ADR.
 - Does not create tickets ([`paperclip-mode.md`](paperclip-mode.md) §"One ticket stays one
   ticket"). It may recommend folding children back into their parent.
 - Does not retry another agent's failed run. A failure is a fact to classify.
-- Does not read `src/`, `coding-standards.md` or another role's doc. For a flagged ticket:
+- Does not read `src/` (the flag aside), `coding-standards.md` or another role's doc. For a flagged ticket:
   the last two comments, the last run's outcome, its resume note.
 - Does not run past ten minutes, post reviews aside.
 

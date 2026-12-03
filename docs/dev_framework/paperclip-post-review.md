@@ -1,10 +1,9 @@
 # The post review
 
 What the Paperclip Lead does for a ticket carrying `lead_review`
-([FWADR-043](adrs/fwadr-043-paperclip-lead.md)). The refactor developer hands a ticket
-over, after the founder's Accept, by assigning it to the Lead with that label, and the assignment starts
-the run: review that ticket and
-any other carrying the label, and skip the board look. The ten-minute limit of the board look does not cover this part; budget
+([FWADR-043](adrs/fwadr-043-paperclip-lead.md)). The founder's Accept assigns the ticket
+to the Lead with that label, and the assignment starts the run: remove the ticket's
+flag, review that ticket and any other carrying the label, and skip the board look. The ten-minute limit of the board look does not cover this part; budget
 about ten minutes a ticket.
 
 **It is a rundown for the founder, not a gate.** The user: "the purpose of the post
@@ -15,11 +14,33 @@ back to the developer." The Lead reports and closes. **It never sends a ticket b
 never reassigns it to a builder, and never reads the diff for quality: the code was
 reviewed once, after the founder's first QA.
 
+## First, the flag
+
+The user: "paperclip lead handles accept." An Accept is minutes of work, and yours is
+the queue with no long runs in it. Skip this section when the ticket says `flag: none`,
+when the founder's last press reads `Accept, keep the flag`, or when the ticket came
+back from a builder's fix after it was closed. Otherwise, in the ticket's code repo, in
+a worktree at `/tmp/worktrees/<project>/w-<id>-flag` cut from a fresh `main`:
+
+1. Find the ticket's flag in the code's one list of flags (the entry names the ticket;
+   the code repo's `CLAUDE.md` says where the list is).
+2. Remove the entry and every check of the flag: keep what ran with the flag on, delete
+   what ran with it off and the tests of the off state. The MR holds nothing else.
+3. Merge it yourself with CI green, check the harness on dev for the merge commit, and
+   move the W-item's row in the plan.
+
+This is the only code you ever change. **Not a plain deletion** (the two paths are
+tangled with other code, or CI is still red after one fix)? Stop. One update that clears
+`lead_review` and reassigns the ticket, `in_progress`, to `FW_Refactor_Developer`, then
+one comment whose first line is `Flag removal`, saying what stands in the way. The
+ticket comes back to you with `lead_review` and the flag gone. That hands on a removal;
+it does not send the work back.
+
 ## What to read, per ticket
 
 1. The ticket: what was asked, its acceptance criteria, the founder's "QA complete" and
    "Accept", the refactor developer's "Review" comment (items found, acted on and
-   declined, the tests before and after) and the end-of-run comment.
+   declined, the tests before and after).
 2. The MRs: each merged into `main`; any `doc-conflict` reported; the flag removed, or
    kept on the founder's word.
 3. Dev: the deployed commit is the merge commit or a later one; the harness result for it.

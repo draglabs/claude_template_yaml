@@ -133,7 +133,10 @@ Merge when CI is green, check the harness on dev, and post one "Review" comment:
 If what the founder should try has changed, post a new comment whose first line is
 `## What to try`; the QA view shows the latest one. Rewrite the resume note, then one
 update that sets `fdr_qa_2` and `blocked`, the ticket
-still yours, and end your run. The founder's "Accept" wakes you: remove the flag in an
-MR that holds nothing else (keep it if his Accept says so), merge, check the deploy,
-then one update that sets `lead_review` and reassigns the ticket to `FW_Paperclip_Lead`.
-A note or a rejection of his in this round is yours to fix, and you wait again.
+still yours, and end your run. The founder's "Accept", pressed in the QA view, passes
+the ticket to `FW_Paperclip_Lead`, which removes the flag; you are not woken. Written by
+hand it wakes you: one update that swaps `fdr_qa_2` for `lead_review` and reassigns the
+ticket to the Lead, and end your run. A note or a rejection of his in this round is
+yours to fix, and you wait again. A ticket the Lead hands back with a comment starting
+`Flag removal` is a removal that was not a plain deletion: remove the flag in an MR that
+holds nothing else, merge, check the deploy, and hand it to the Lead with `lead_review`.
