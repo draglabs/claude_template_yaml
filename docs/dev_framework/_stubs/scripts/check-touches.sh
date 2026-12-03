@@ -3,8 +3,9 @@
 # FRAMEWORK-OWNED — overwritten on every sync; do not edit (FWADR-014).
 #
 # Reads the `touches:` list from a W-item file's YAML frontmatter, runs
-# `git diff --name-only <base-ref>` from the current working directory,
-# and emits any modified file that is not in the touches list.
+# `git diff --name-only` against the point where the branch left <base-ref>,
+# and emits any modified file that is not in the touches list. An entry
+# ending in "/" is a directory and covers every file under it.
 #
 # Usage:
 #   check-touches.sh <w-item-file> <base-ref>
@@ -68,7 +69,9 @@ if ! git rev-parse --verify -q "$BASE_REF^{commit}" >/dev/null; then
   echo "check-touches: base ref '$BASE_REF' does not resolve — fetch, or pass the right ref" >&2
   exit 2
 fi
-CHANGED="$(git diff --name-only "$BASE_REF")"
+# Compared with where the branch left the base, so commits the base gained since are not counted.
+MERGE_BASE="$(git merge-base "$BASE_REF" HEAD)" || { echo "check-touches: no common ancestor with '$BASE_REF'" >&2; exit 2; }
+CHANGED="$(git diff --name-only "$MERGE_BASE")"
 
 if [[ -z "$CHANGED" ]]; then
   # No changes — trivially in-scope.
@@ -82,7 +85,7 @@ while IFS= read -r changed_file; do
   in_scope=0
   while IFS= read -r touch_file; do
     [[ -z "$touch_file" ]] && continue
-    if [[ "$changed_file" == "$touch_file" ]]; then
+    if [[ "$changed_file" == "$touch_file" ]] || [[ "$touch_file" == */ && "$changed_file" == "$touch_file"* ]]; then
       in_scope=1
       break
     fi
