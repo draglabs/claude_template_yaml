@@ -41,9 +41,13 @@ def _read_password(stdin: TextIO) -> str:
     return stdin.readline().rstrip("\r\n")
 
 
+# Requests handled at once. A sign-in holds 128 MiB for its scrypt, so four is about half a gigabyte.
+THREADS = 4
+
+
 def _serve(app, host: str, port: int) -> None:
     from waitress import serve
-    serve(app, host=host, port=port)
+    serve(app, host=host, port=port, threads=THREADS)
 
 
 def main(argv: Sequence[str], env: Mapping[str, str], stdin: TextIO, stdout: TextIO, stderr: TextIO,

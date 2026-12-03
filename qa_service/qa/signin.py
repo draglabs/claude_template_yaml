@@ -11,8 +11,6 @@ import hmac
 import os
 import re
 import secrets
-from typing import Optional
-from dataclasses import dataclass
 from typing import NamedTuple, Optional, Tuple
 
 # The specification's rule: five wrong passwords for a username lock it for fifteen minutes.
@@ -32,6 +30,9 @@ SCRYPT_N, SCRYPT_R, SCRYPT_P = 2 ** 17, 8, 1
 # cheap hash cannot be planted. The ceilings keep a corrupt file from asking for gigabytes.
 MIN_SCRYPT_N = 2 ** 14
 MAX_SCRYPT_N, MAX_SCRYPT_R, MAX_SCRYPT_P = 2 ** 20, 32, 16
+# Verifying a stored hash checks its shape only: the floor was enforced when the secrets file was read,
+# and is read again on every request that needs a user.
+SHAPE_ONLY_N = 2
 SALT_BYTES = 16
 MIN_PASSWORD_LENGTH = 12
 
@@ -72,7 +73,7 @@ def hash_password(password: str, salt: bytes, n: int = SCRYPT_N, r: int = SCRYPT
     return "scrypt$%d$%d$%d$%s$%s" % (n, r, p, b64(salt), b64(digest))
 
 
-def parse_hash(stored: str, min_n: int = 2) -> Hash:
+def parse_hash(stored: str, min_n: int) -> Hash:
     """Reads a stored hash; raises ValueError without quoting it (it is a secret).
 
     `from None` everywhere: a chained error would print the original message, which can hold a piece of the hash.
@@ -95,9 +96,20 @@ def parse_hash(stored: str, min_n: int = 2) -> Hash:
 
 
 def verify_password(stored: str, password: str) -> bool:
-    parsed = parse_hash(stored)
+    parsed = parse_hash(stored, SHAPE_ONLY_N)
     candidate = _scrypt(password, parsed.salt, parsed.n, parsed.r, parsed.p)
     return hmac.compare_digest(candidate, parsed.digest)
+
+
+def costliest(stored_hashes) -> Optional[str]:
+    """The stored hash that costs most to check, so a made-up name spends what the dearest real one does."""
+    best, best_cost = None, -1
+    for stored in stored_hashes:
+        parsed = parse_hash(stored, SHAPE_ONLY_N)
+        cost = parsed.n * parsed.r * parsed.p
+        if cost > best_cost:
+            best, best_cost = stored, cost
+    return best
 
 
 def verify_nothing(password: str, like: Optional[str] = None) -> None:
@@ -105,7 +117,7 @@ def verify_nothing(password: str, like: Optional[str] = None) -> None:
     `like` is a stored hash whose cost to match; without one, the default cost."""
     n, r, p = SCRYPT_N, SCRYPT_R, SCRYPT_P
     if like is not None:
-        parsed = parse_hash(like)
+        parsed = parse_hash(like, SHAPE_ONLY_N)
         n, r, p = parsed.n, parsed.r, parsed.p
     _scrypt(password, b"\0" * SALT_BYTES, n, r, p)
 
@@ -155,9 +167,3 @@ def after_failure(state: LockState, now: float) -> LockState:
     if count >= LOCK_AFTER_FAILURES:
         return LockState(0, now, now + LOCK_SECONDS)
     return LockState(count, now, None)
-
-
-@dataclass(frozen=True)
-class Attempt:
-    ok: bool
-    locked: bool = False

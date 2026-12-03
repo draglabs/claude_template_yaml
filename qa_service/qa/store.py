@@ -85,12 +85,6 @@ class Store:
 
     # --- the lockout ---
 
-    def lock_state(self, username: str) -> LockState:
-        with closing(self._connect()) as conn:
-            row = conn.execute("select count, last_failure, locked_until from failures where username = ?",
-                               (username,)).fetchone()
-        return LockState(*row) if row else LockState(0, None, None)
-
     def charge_attempt(self, username: str, now: float,
                        rule: Callable[[LockState, float], LockState]) -> Tuple[LockState, bool]:
         """One transaction: refuse if the username is locked, else count this try as a failure now.

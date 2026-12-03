@@ -5,7 +5,6 @@ import unittest
 
 import helpers
 from qa import signin
-from qa.signin import LockState
 from qa.store import Store
 
 
@@ -48,13 +47,11 @@ class StoreTest(helpers.Workspace):
         conn.close()
 
     def test_attempts_are_charged_per_username_and_five_lock(self):
-        self.assertEqual(self.store.lock_state("alice"), LockState(0, None, None))
         results = [self.store.charge_attempt("alice", 1000.0, signin.after_failure) for _ in range(6)]
         self.assertEqual([allowed for _, allowed in results], [True] * 5 + [False])
-        self.assertTrue(signin.is_locked(self.store.lock_state("alice"), 1001.0))
         self.assertTrue(self.store.charge_attempt("bob", 1001.0, signin.after_failure)[1])
         self.store.clear_failures("alice")
-        self.assertEqual(self.store.lock_state("alice"), LockState(0, None, None))
+        self.assertTrue(self.store.charge_attempt("alice", 1002.0, signin.after_failure)[1])
 
     def test_parallel_attempts_never_get_more_than_five(self):
         import threading

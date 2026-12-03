@@ -133,6 +133,15 @@ class UserCommandTest(helpers.Workspace):
         self.assertIn("QA_SECRETS_DIR", run.err.getvalue())
 
 
+class ThreadsTest(unittest.TestCase):
+    def test_the_server_is_given_four_threads_explicitly(self):
+        from unittest import mock
+        from qa import cli
+        with mock.patch("waitress.serve") as serve:
+            cli._serve(object(), "127.0.0.1", 3077)
+        self.assertEqual(serve.call_args.kwargs["threads"], 4)
+
+
 class ServeCommandTest(helpers.Workspace):
     def test_serve_starts_the_app_on_the_listen_address(self):
         self.add_project("alpha")

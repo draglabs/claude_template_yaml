@@ -31,7 +31,7 @@ class HashTest(unittest.TestCase):
     def test_a_malformed_hash_is_an_error_to_parse(self):
         for bad in ("", "plain", "scrypt$1$2", "bcrypt$16$8$1$AAAA$AAAA", "scrypt$x$8$1$AAAA$AAAA"):
             with self.assertRaises(ValueError):
-                signin.parse_hash(bad)
+                signin.parse_hash(bad, 2)
 
     def test_a_new_hash_uses_a_fresh_salt(self):
         self.assertNotEqual(signin.new_salt(), signin.new_salt())
@@ -53,7 +53,7 @@ class StrengthTest(unittest.TestCase):
         for n, r, p in ((2 ** 30, 8, 1), (2 ** 14, 1000, 1), (2 ** 14, 8, 1000)):
             stored = "scrypt$%d$%d$%d$AAAA$AAAA" % (n, r, p)
             with self.assertRaises(ValueError):
-                signin.parse_hash(stored)
+                signin.parse_hash(stored, 2)
 
 
 class FingerprintTest(unittest.TestCase):
@@ -117,6 +117,17 @@ class VerifyNothingTest(unittest.TestCase):
     def test_it_runs_with_and_without_a_real_hash_to_match(self):
         signin.verify_nothing("whatever", helpers.hash_for("pw pw pw pw pw pw"))
         signin.verify_nothing("whatever", None)
+
+
+    def test_the_floor_is_a_required_argument(self):
+        with self.assertRaises(TypeError):
+            signin.parse_hash(helpers.hash_for("pw pw pw pw pw pw"))
+
+    def test_the_dearest_hash_is_the_one_an_unknown_name_is_charged(self):
+        cheap = signin.hash_password("pw pw pw pw pw pw", b"a" * 16, n=16, r=8, p=1)
+        dear = signin.hash_password("pw pw pw pw pw pw", b"b" * 16, n=64, r=8, p=1)
+        self.assertEqual(signin.costliest([cheap, dear, cheap]), dear)
+        self.assertIsNone(signin.costliest([]))
 
 
 class UsernameTest(unittest.TestCase):
