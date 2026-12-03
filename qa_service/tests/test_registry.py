@@ -64,7 +64,8 @@ class RegistryTest(helpers.Workspace):
     def test_a_missing_registration_key_is_an_error_that_names_it(self):
         self.add_project("alpha")
         path = os.path.join(self.projects, "alpha.json")
-        data = json.load(open(path))
+        with open(path) as handle:
+            data = json.load(handle)
         del data["pressers"]
         helpers.write_json(path, data, 0o644)
         with self.assertRaises(ConfigError) as caught:
@@ -81,8 +82,6 @@ class RegistryTest(helpers.Workspace):
         self.add_project("alpha", project="beta")
         with self.assertRaises(ConfigError):
             load(self)
-        self.add_project("alpha", project="alpha")
-        helpers.write_json(os.path.join(self.projects, "../x.json"), {}, 0o644)  # outside; ignored
         for bad in ("Alpha", "al pha", ".."):
             self.add_project("alpha", project=bad)
             with self.assertRaises(ConfigError):
