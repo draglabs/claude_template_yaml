@@ -44,3 +44,11 @@ class ConfigError(SlotError):
 class RuntimeFailed(SlotError):
     code = "runtime_failed"
     status = 500
+
+
+class TemplateInvalid(ConfigError):
+    """A template the supervisor refuses. `problems` is every refusal sentence, one per rule broken."""
+
+    def __init__(self, source: str, problems):
+        self.problems = list(problems)
+        super().__init__("%s: %s" % (source, "; ".join(self.problems)))

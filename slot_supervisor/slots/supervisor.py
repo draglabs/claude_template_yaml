@@ -5,17 +5,20 @@ from the labels on what is actually running.
 """
 from __future__ import annotations
 
+import itertools
 import json
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from typing import Callable, Dict, List, Optional, Tuple
 
 from .config import ADMIN, Settings
-from .errors import Forbidden, Invalid, NotFound, ProjectCapReached, RuntimeFailed, ServerLimitReached, SlotError
-from .runtime import ENV_FILE_NAME, OVERRIDE_FILE_NAME, Runtime
-from .templates import COMPOSE_FILE_NAME, ROUTED_PORT, Template, format_database, load_template
+from .compose import compose_data
+from .errors import (ConfigError, Forbidden, Invalid, NotFound, ProjectCapReached, RuntimeFailed,
+                     ServerLimitReached, SlotError)
+from .runtime import COMPOSE_FILE_NAME, ENV_FILE_NAME, OVERRIDE_FILE_NAME, SEED_DIR_NAME, Runtime
+from .templates import ROUTED_PORT, Template, format_database, load_template
 
 PROJECT_RE = re.compile(r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$")
 NUMBER_RE = re.compile(r"^[1-9][0-9]*$")
@@ -113,14 +116,15 @@ class Supervisor:
                 if slot.project == project and slot.ticket == ticket:
                     return dict(self._describe(slot, detail=True), created=False)
             template = load_template(self.settings.templates_dir, project)
-            parse_slot_name("%s-%d" % (project, template.cap))  # every name this project can get
+            parse_slot_name("%s-%d" % (project, template.slots))  # every name this project can get
             taken = {slot.number for slot in slots if slot.project == project}
-            if len(taken) >= template.cap:
-                raise ProjectCapReached("project %s already runs its cap of %d slots" % (project, template.cap))
+            if len(taken) >= template.slots:
+                raise ProjectCapReached("project %s already runs its %d slots (the template's `slots`)"
+                                        % (project, template.slots))
             if len(slots) >= self.settings.max_running:
                 raise ServerLimitReached("this server already runs its limit of %d slots"
                                          % self.settings.max_running)
-            number = min(n for n in range(1, template.cap + 1) if n not in taken)
+            number = next(n for n in itertools.count(1) if n not in taken)
             slot = self._new_slot(template, number, ticket, agent, slots)
             self._start(slot, template)
             return dict(self._describe(slot, detail=True), created=True)
@@ -132,8 +136,8 @@ class Supervisor:
         if slot is not None:
             return self._describe(slot, detail=True)
         template = load_template(self.settings.templates_dir, project)
-        if number > template.cap:
-            raise NotFound("project %s has slots 1 to %d; %s does not exist" % (project, template.cap, name))
+        if number > template.slots:
+            raise NotFound("project %s has slots 1 to %d; %s does not exist" % (project, template.slots, name))
         return {"slot": name, "project": project, "number": number, "state": "stopped",
                 "ticket": None, "agent": None, "started_at": None, "expires_at": None}
 
@@ -144,11 +148,18 @@ class Supervisor:
             slot = self._find(name)
             if slot is None:
                 raise NotFound("slot %s is not running; request one instead" % name)
+            # The template as it is now, which may differ from the one the slot started with.
             template = load_template(self.settings.templates_dir, project)
-            # Same labels go back on, so the start time and the expiry do not move.
+            if slot.number > template.slots:
+                raise ConfigError("the template of project %s now has %d slots, so %s cannot be reset; release it"
+                                  % (project, template.slots, name))
+            others = [other for other in self._running() if other.name != name]
+            # The start time and the expiry do not move; the ports stay where the template still has them.
+            fresh = replace(self._new_slot(template, slot.number, slot.ticket, slot.agent, others, keep=slot.ports),
+                            started_at=slot.started_at, expires_at=slot.expires_at)
             self.runtime.stop(name, self._slot_dir(name))
-            self._start(slot, template)
-            return self._describe(slot, detail=True)
+            self._start(fresh, template)
+            return self._describe(fresh, detail=True)
 
     def release(self, name: str, scope: str = ADMIN) -> None:
         project, _ = parse_slot_name(name)
@@ -201,21 +212,25 @@ class Supervisor:
         self.runtime.stop(name, self._slot_dir(name))
         self.runtime.remove_route(name)
 
-    def _new_slot(self, template: Template, number: int, ticket: str, agent: str, running: List[Slot]) -> Slot:
+    def _new_slot(self, template: Template, number: int, ticket: str, agent: str, running: List[Slot],
+                  keep: Optional[Dict[str, int]] = None) -> Slot:
+        """A slot from the template. `running` is every other slot; `keep` is ports to reuse by name."""
+        keep = {name: port for name, port in (keep or {}).items() if name in template.ports}
         used = {port for slot in running for port in slot.ports.values()}
-        free = (p for p in range(self.settings.port_low, self.settings.port_high + 1) if p not in used)
+        free = (p for p in range(self.settings.port_low, self.settings.port_high + 1)
+                if p not in used and p not in keep.values())
         ports = {}
         for port_name in template.ports:
-            port = next(free, None)
+            port = keep[port_name] if port_name in keep else next(free, None)
             if port is None:
                 raise ServerLimitReached("no free port left in %d-%d"
                                          % (self.settings.port_low, self.settings.port_high))
             ports[port_name] = port
         name = "%s-%d" % (template.project, number)
         slot_dir = self._slot_dir(name)
-        compose_files = [os.path.join(template.directory, COMPOSE_FILE_NAME),
-                         os.path.join(slot_dir, OVERRIDE_FILE_NAME)]
-        env = {
+        compose_files = [os.path.join(slot_dir, COMPOSE_FILE_NAME), os.path.join(slot_dir, OVERRIDE_FILE_NAME)]
+        env = dict(template.env)  # first: no name in it can be one of the supervisor's (templates.py refuses those)
+        env.update({
             "COMPOSE_PROJECT_NAME": name,
             "COMPOSE_FILE": os.pathsep.join(compose_files),
             "SLOT_NAME": name,
@@ -227,7 +242,7 @@ class Supervisor:
             "SLOT_UPSTREAM_HOST": self.settings.upstream_host,
             "SLOT_TEMPLATE_DIR": template.directory,
             "SLOT_DIR": slot_dir,
-        }
+        })
         env.update({"SLOT_PORT_" + key.upper(): str(port) for key, port in ports.items()})
         database = ""
         if template.database is not None:
@@ -235,13 +250,18 @@ class Supervisor:
         started = self.clock().replace(microsecond=0)
         return Slot(project=template.project, number=number, ticket=ticket, agent=agent,
                     started_at=started, expires_at=started + self.settings.ttl, ports=ports, env=env,
-                    deploy_user=template.deploy_user, health_path=template.health_path, database=database)
+                    deploy_user=self.settings.deploy_user, health_path=template.health_path, database=database)
 
     def _start(self, slot: Slot, template: Template) -> None:
         """Start, seed, route. A slot that fails half way is taken down again."""
+        slot_dir = self._slot_dir(slot.name)
+        seeded = template.seed_service
         try:
-            self.runtime.start(slot.name, template.directory, self._slot_dir(slot.name), slot.env, slot.to_labels())
-            self.runtime.seed(slot.name, template.directory, template.seed_command, slot.env)
+            compose = compose_data(template, slot.ports, self.settings.upstream_host, slot_dir)
+            seed_from = os.path.join(template.directory, SEED_DIR_NAME) if seeded else None
+            self.runtime.start(slot.name, slot_dir, compose, slot.env, slot.to_labels(), seed_from)
+            if seeded:
+                self.runtime.seed(slot.name, slot_dir, seeded.name, list(seeded.seed.command), slot.env)
             self.runtime.write_route(slot.name, self._host(slot.name), slot.ports[ROUTED_PORT])
         except Exception as failure:
             try:

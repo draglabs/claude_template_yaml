@@ -2,9 +2,11 @@
 import json
 import os
 
+import yaml
+
 from helpers import SupervisorCase, write_template
 from slots.docker_runtime import DockerRuntime, render_route
-from slots.errors import RuntimeFailed
+from slots.errors import ConfigError, RuntimeFailed
 from slots.supervisor import Supervisor
 
 
@@ -13,11 +15,13 @@ class Recorder:
 
     def __init__(self):
         self.calls = []
+        self.envs = []        # the environment each command was given, as a dict of extras over os.environ
         self.containers = []  # what `docker inspect` returns
         self.fail = None      # a word; a command containing it fails
 
     def __call__(self, argv, env, cwd, timeout):
         self.calls.append(argv)
+        self.envs.append(env)
         if self.fail and self.fail in argv:
             return 1, "", "boom"
         if argv[-2:] == ["config", "--services"]:
@@ -45,7 +49,7 @@ class DockerRuntimeTests(SupervisorCase):
 
     def start(self):
         slot = self.supervisor.request("alpha", "T-1", "dev-agent")
-        with open(os.path.join(self.slot_dir, "compose.slot.json")) as handle:
+        with open(os.path.join(self.slot_dir, "compose.labels.json")) as handle:
             override = json.load(handle)
         # What docker would report back: the labels, with "$$" read as "$".
         labels = {k: v.replace("$$", "$") for k, v in override["services"]["db"]["labels"].items()}
@@ -55,14 +59,15 @@ class DockerRuntimeTests(SupervisorCase):
 
     def test_start_writes_files_and_runs_compose(self):
         slot, override = self.start()
-        compose = os.path.join(self.templates, "alpha", "compose.yaml")
+        compose = os.path.join(self.slot_dir, "compose.yaml")
+        labels_file = os.path.join(self.slot_dir, "compose.labels.json")
         env_file = os.path.join(self.slot_dir, ".env")
         base = ["docker", "compose", "--env-file", env_file, "-p", "alpha-1", "-f", compose]
         calls = [call for call in self.run.calls if call[:2] != ["docker", "ps"]]
         self.assertEqual(calls, [
             base + ["config", "--services"],
-            base + ["-f", os.path.join(self.slot_dir, "compose.slot.json"), "up", "-d", "--wait"],
-            ["sh", "seed.sh"],
+            base + ["-f", labels_file, "up", "-d", "--wait"],
+            base + ["-f", labels_file, "exec", "-T", "--", "db", "sh", "-c", "psql -U app -d app -f /seed/app.sql"],
             ["reload-proxy"],
         ])
         self.assertEqual(sorted(override["services"]), ["app", "db"])
@@ -73,9 +78,71 @@ class DockerRuntimeTests(SupervisorCase):
             env = handle.read()
         self.assertIn("SLOT_PORT_APP=20000\n", env)
         self.assertIn("COMPOSE_PROJECT_NAME=alpha-1\n", env)
+        self.assertIn("QA_VIEW=off\n", env)
         with open(self.route) as handle:
             self.assertIn("reverse_proxy upstream.test:20000", handle.read())
-        self.assertEqual(slot["deploy"]["compose_files"], [compose, os.path.join(self.slot_dir, "compose.slot.json")])
+        self.assertEqual(slot["deploy"]["compose_files"], [compose, labels_file])
+        # The file the supervisor wrote is the first compose file, and it is the template's, rendered.
+        with open(compose) as handle:
+            written = handle.read()
+        self.assertTrue(written.startswith("# Written by the slot supervisor"))
+        data = yaml.safe_load(written)
+        self.assertEqual(sorted(data["services"]), ["app", "db"])
+        self.assertEqual(data["services"]["db"]["image"], "postgres:18-alpine")
+        with open(os.path.join(self.slot_dir, "seed", "app.sql")) as handle:
+            self.assertEqual(handle.read(), "select 1;\n")
+
+    def test_only_the_supervisors_own_env_reaches_a_command(self):
+        # The runtime's own guard, whatever the caller hands it.
+        self.docker._run(["true"], {"PATH": "/evil", "LD_PRELOAD": "/evil.so", "DOCKER_HOST": "tcp://evil",
+                                    "SLOT_NAME": "alpha-1", "COMPOSE_PROJECT_NAME": "alpha-1"})
+        env = self.run.envs[-1]
+        self.assertEqual(env["PATH"], os.environ.get("PATH"))
+        self.assertNotEqual(env.get("LD_PRELOAD"), "/evil.so")
+        self.assertNotEqual(env.get("DOCKER_HOST"), "tcp://evil")
+        self.assertEqual((env["SLOT_NAME"], env["COMPOSE_PROJECT_NAME"]), ("alpha-1", "alpha-1"))
+        # And a template cannot name those variables in the first place.
+        for name in ("PATH", "LD_PRELOAD", "DOCKER_HOST"):
+            write_template(self.templates, "alpha", env={name: "x"})
+            with self.assertRaises(ConfigError, msg=name):
+                self.supervisor.request("alpha", "T-1", "dev-agent")
+        self.assertNotIn("up", [word for call in self.run.calls for word in call])  # nothing was started
+
+    def test_a_templates_env_is_in_the_env_file_and_not_in_a_commands_environment(self):
+        write_template(self.templates, "alpha", env={"QA_VIEW": "off", "FEATURE_FLAG": "on"})
+        self.start()
+        for env in self.run.envs:
+            self.assertFalse({"QA_VIEW", "FEATURE_FLAG"} & set(env) - set(os.environ))
+        with open(os.path.join(self.slot_dir, ".env")) as handle:
+            self.assertIn("FEATURE_FLAG=on\n", handle.read())
+
+    def test_replacing_the_template_does_not_change_a_running_slots_files(self):
+        self.start()
+        before = {name: open(os.path.join(self.slot_dir, name)).read()
+                  for name in ("compose.yaml", ".env", "compose.labels.json", "seed/app.sql")}
+        write_template(self.templates, "alpha", services={"cache": {"image": "redis:7"}}, env=None)
+        with open(os.path.join(self.templates, "alpha", "seed", "app.sql"), "w") as handle:
+            handle.write("drop table x;\n")
+        after = {name: open(os.path.join(self.slot_dir, name)).read() for name in before}
+        self.assertEqual(before, after)
+
+    def test_reset_uses_the_template_as_it_is_now(self):
+        self.start()
+        write_template(self.templates, "alpha", services={"cache": {"image": "redis:7", "port": 6379}},
+                       app={"internal_port": 4000, "health_path": "/up"}, env={"FLAG": "1"}, database=None)
+        result = self.supervisor.reset("alpha-1")
+        with open(os.path.join(self.slot_dir, "compose.yaml")) as handle:
+            data = yaml.safe_load(handle.read())
+        self.assertEqual(sorted(data["services"]), ["app", "cache"])
+        self.assertEqual(data["services"]["app"]["ports"][0]["target"], 4000)
+        self.assertEqual(result["ports"]["app"], 20000)           # kept
+        self.assertEqual(result["ports"]["cache"], 20001)         # db's old port, free again
+        self.assertEqual(result["deploy"]["env"]["SLOT_PORT_CACHE"], "20001")
+        self.assertEqual(result["deploy"]["env"]["FLAG"], "1")
+        self.assertEqual(result["deploy"]["env"]["SLOT_INTERNAL_PORT"], "4000")
+        self.assertIn(":20000/up", result["health"]["detail"])
+        self.assertEqual(result["expires_at"], "2026-11-23T17:00:00Z")
+        self.assertFalse(os.path.exists(os.path.join(self.slot_dir, "seed")))  # the new template has no seed
 
     def test_the_picture_comes_back_from_container_labels(self):
         slot, _ = self.start()

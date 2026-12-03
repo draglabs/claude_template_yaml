@@ -2,14 +2,13 @@ import io
 import json
 import os
 
-from helpers import SupervisorCase, write_template
+from helpers import SupervisorCase
 from slots.cli import main
 from slots.config import Settings, Tokens, serve_settings
 from slots.errors import ConfigError
-from slots.templates import load_template
 
 ENV = {
-    "SLOTS_HOST": "slots.test", "SLOTS_UPSTREAM_HOST": "upstream.test",
+    "SLOTS_HOST": "slots.test", "SLOTS_UPSTREAM_HOST": "upstream.test", "SLOTS_DEPLOY_USER": "deploy",
     "SLOTS_TEMPLATES_DIR": "/t", "SLOTS_WORK_DIR": "/w", "SLOTS_ROUTES_DIR": "/r",
     "SLOTS_PORT_RANGE": "20000-20999", "SLOTS_MAX_RUNNING": "8",
     "SLOTS_PROXY_RELOAD_COMMAND": "caddy reload --config /etc/caddy/Caddyfile",
@@ -95,18 +94,3 @@ class ConfigTests(SupervisorCase):
             Tokens("same-token-0123456789", {"alpha": "same-token-0123456789"})
         with self.assertRaises(ConfigError):
             Tokens.load(os.path.join(self.tmp, "missing.json"))
-
-    def test_a_broken_template_fails_loudly(self):
-        self.assertEqual(load_template(self.templates, "alpha").cap, 2)
-        for changes in ({"cap": 0}, {"ports": ["db"]}, {"seed_command": "sh seed.sh"},
-                        {"health_path": "healthz"}, {"database": "postgres://{host}:{port_cache}/x"},
-                        {"surprise": 1}):
-            write_template(self.templates, "broken", **changes)
-            with self.assertRaises(ConfigError, msg=changes):
-                load_template(self.templates, "broken")
-
-    def test_strip_prefix_is_now_an_unknown_key(self):
-        write_template(self.templates, "old", strip_prefix=True)
-        with self.assertRaises(ConfigError) as caught:
-            load_template(self.templates, "old")
-        self.assertIn("unknown keys ['strip_prefix']", str(caught.exception))

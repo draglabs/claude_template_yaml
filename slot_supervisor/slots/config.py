@@ -4,6 +4,7 @@ from __future__ import annotations
 import hmac
 import json
 import os
+import re
 import shlex
 import stat
 from dataclasses import dataclass
@@ -13,6 +14,7 @@ from typing import Dict, List, Mapping, Optional, Tuple
 from .errors import ConfigError
 
 PREFIX = "SLOTS_"
+USER_RE = re.compile(r"[a-z_][a-z0-9_-]{0,31}")
 ADMIN = "*"  # the scope of the admin token and of the local CLI
 
 # The owner's decision: a slot lives a fixed 8 hours from start.
@@ -37,6 +39,13 @@ def _positive_int(name: str, value: str) -> int:
     return number
 
 
+def _user_name(value: str) -> str:
+    if not USER_RE.fullmatch(value):
+        raise ConfigError("%sDEPLOY_USER must be a user name of lower-case letters, digits, _ and -, got %r"
+                          % (PREFIX, value))
+    return value
+
+
 def _optional_int(env: Mapping[str, str], key: str, default: int) -> int:
     value = env.get(PREFIX + key, "").strip()
     return _positive_int(key, value) if value else default
@@ -47,7 +56,8 @@ class Settings:
     host: str                 # public name: a slot is at https://<slot>.<host>/
     ssh_host: str             # where a developer logs in to deploy
     upstream_host: str        # where the proxy and health check reach a slot's ports
-    templates_dir: str        # <templates_dir>/<project>/{compose.yaml,slot.json}
+    deploy_user: str          # the user a developer logs in as to deploy; reported, not created
+    templates_dir: str        # <templates_dir>/<project>/slot.yaml and seed/
     work_dir: str             # <work_dir>/<slot>/ exists only while the slot runs
     routes_dir: str           # one Caddy site block per running slot
     port_low: int
@@ -71,6 +81,7 @@ class Settings:
             host=host,
             ssh_host=env.get(PREFIX + "SSH_HOST", "").strip() or host,
             upstream_host=_required(env, "UPSTREAM_HOST"),
+            deploy_user=_user_name(_required(env, "DEPLOY_USER")),
             templates_dir=_required(env, "TEMPLATES_DIR"),
             work_dir=_required(env, "WORK_DIR"),
             routes_dir=_required(env, "ROUTES_DIR"),

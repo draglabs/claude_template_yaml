@@ -74,7 +74,8 @@ class RequestTests(SupervisorCase):
         self.assertEqual(len(self.runtime.projects), 3)
 
     def test_no_free_port_refuses(self):
-        write_template(self.templates, "alpha", ports=["app"] + ["p%d" % n for n in range(10)], database=None)
+        services = {"p%d" % n: {"image": "busybox:1", "port": 80 + n} for n in range(10)}
+        write_template(self.templates, "alpha", services=services, database=None)
         with self.assertRaises(ServerLimitReached):
             self.supervisor.request("alpha", "T-1", "a")
         self.assertEqual(self.runtime.projects, {})
@@ -92,13 +93,13 @@ class RequestTests(SupervisorCase):
             with self.assertRaises(Invalid, msg=name):
                 self.supervisor.check(name)
         longest = "a" * 61  # "<61>-1" is 63 characters: the longest label DNS allows
-        write_template(self.templates, longest, cap=1)
+        write_template(self.templates, longest, slots=1)
         self.assertEqual(self.supervisor.request(longest, "T-1", "a")["slot"], longest + "-1")
         self.assertEqual(self.supervisor.check(longest + "-1")["state"], "running")
         with self.assertRaises(Invalid):
             self.supervisor.check("a" * 62 + "-1")
         # A cap that would make a later name too long is refused before anything starts.
-        write_template(self.templates, "b" * 61, cap=10)
+        write_template(self.templates, "b" * 61, slots=10)
         with self.assertRaises(Invalid) as caught:
             self.supervisor.request("b" * 61, "T-1", "a")
         self.assertIn("at most 63", str(caught.exception))

@@ -1,11 +1,12 @@
 """Shared test setup: temp templates on disk, the fake runtime, a clock we can move."""
-import json
 import os
 import shutil
 import sys
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
+
+import yaml
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -14,12 +15,21 @@ from slots.fake_runtime import FakeRuntime  # noqa: E402
 from slots.supervisor import Supervisor  # noqa: E402
 
 TEMPLATE = {
-    "cap": 2,
-    "ports": ["app", "db"],
-    "internal_port": 3000,
-    "health_path": "/healthz",
-    "seed_command": ["sh", "seed.sh"],
-    "deploy_user": "deploy",
+    "version": 1,
+    "slots": 2,
+    "app": {"internal_port": 3000, "health_path": "/healthz"},
+    "env": {"QA_VIEW": "off"},
+    "services": {
+        "db": {
+            "image": "postgres:18-alpine",
+            "environment": {"POSTGRES_USER": "app", "POSTGRES_PASSWORD": "app", "POSTGRES_DB": "app"},
+            "port": 5432,
+            "healthcheck": {"test": ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U app -d app"], "interval": "2s",
+                            "retries": 30},
+            "data": ["/var/lib/postgresql/data"],
+            "seed": {"mount": "/seed", "command": ["sh", "-c", "psql -U app -d app -f /seed/app.sql"]},
+        },
+    },
     "database": "postgres://app:app@{host}:{port_db}/app",
 }
 
@@ -35,13 +45,21 @@ class Clock:
         self.now += timedelta(**kwargs)
 
 
-def write_template(root, project, **changes):
+def write_template(root, project, seed=True, **changes):
+    """A template on disk: TEMPLATE with `changes` laid over the top level (None removes a key)."""
+    data = dict(TEMPLATE, **changes)
+    return write_raw(root, project, yaml.safe_dump({k: v for k, v in data.items() if v is not None}), seed)
+
+
+def write_raw(root, project, text, seed=True):
     directory = os.path.join(root, project)
     os.makedirs(directory, exist_ok=True)
-    with open(os.path.join(directory, "compose.yaml"), "w") as handle:
-        handle.write("services: {}\n")
-    with open(os.path.join(directory, "slot.json"), "w") as handle:
-        json.dump(dict(TEMPLATE, **changes), handle)
+    with open(os.path.join(directory, "slot.yaml"), "w") as handle:
+        handle.write(text)
+    if seed:
+        os.makedirs(os.path.join(directory, "seed"), exist_ok=True)
+        with open(os.path.join(directory, "seed", "app.sql"), "w") as handle:
+            handle.write("select 1;\n")
     return directory
 
 
@@ -55,7 +73,7 @@ class SupervisorCase(unittest.TestCase):
         write_template(self.templates, "alpha")
         write_template(self.templates, "beta")
         self.settings = Settings(
-            host="slots.test", ssh_host="ssh.slots.test", upstream_host="upstream.test",
+            host="slots.test", ssh_host="ssh.slots.test", upstream_host="upstream.test", deploy_user="deploy",
             templates_dir=self.templates, work_dir=os.path.join(self.tmp, "work"),
             routes_dir=os.path.join(self.tmp, "routes"), port_low=20000, port_high=20009,
             max_running=self.max_running, proxy_reload_command=["reload-proxy"],
