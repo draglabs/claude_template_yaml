@@ -56,7 +56,9 @@ A **reaper** on a timer stops every slot past its expiry.
 repo (`deploy/slot/`). Whoever administers the slot server copies it to
 `<SLOTS_TEMPLATES_DIR>/<project>/`, adds the project's token to the tokens file and
 restarts the supervisor; running slots are not affected. No script does either yet, and
-`configure_paperclip.sh` does not touch the slot server.
+`configure_paperclip.sh` does not touch the slot server. The order of the steps, who
+does each and how each is checked are in
+[`runbooks/slot-onboarding.md`](runbooks/slot-onboarding.md).
 
 ## Scale
 
