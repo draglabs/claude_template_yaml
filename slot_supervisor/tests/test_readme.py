@@ -1,0 +1,44 @@
+"""The README says what is true: no refused example, and the lines a builder must copy."""
+import os
+import re
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+README = open(os.path.join(ROOT, "README.md"), encoding="utf-8").read()
+
+
+class ReadmeTests(unittest.TestCase):
+    def test_no_example_shows_the_upstream_host_as_a_name(self):
+        self.assertNotIn('"SLOT_UPSTREAM_HOST": "localhost"', README)
+        self.assertNotIn("http://localhost:20000", README)
+        for match in re.finditer(r'"SLOT_UPSTREAM_HOST": "([^"]*)"', README):
+            self.assertRegex(match.group(1), r"^\d+\.\d+\.\d+\.\d+$")
+
+    def test_the_app_port_line_an_override_must_use_is_written_out(self):
+        self.assertIn('"${SLOT_UPSTREAM_HOST}:${SLOT_PORT_APP}:${SLOT_INTERNAL_PORT}"', README)
+        self.assertIn("every interface", README)
+
+    def test_the_deploy_command_passes_both_env_files(self):
+        self.assertIn("project_env_file", README)
+        self.assertRegex(README, r"--env-file <env_file> --env-file <project_env_file>")
+
+    def test_the_placeholder_port_variable_is_a_setting_and_not_in_the_code(self):
+        self.assertIn("SLOTS_PLACEHOLDER_PORT_ENV", README)
+        for name in os.listdir(os.path.join(ROOT, "slots")):
+            if name.endswith(".py"):
+                text = open(os.path.join(ROOT, "slots", name), encoding="utf-8").read()
+                self.assertNotIn("WHOAMI", text, name)
+        env_example = open(os.path.join(ROOT, "systemd", "env.example"), encoding="utf-8").read()
+        self.assertIn("SLOTS_PLACEHOLDER_PORT_ENV=", env_example)
+        self.assertIn("SLOTS_UPSTREAM_HOST=", env_example)
+
+    def test_what_is_still_unproven_and_what_is_known(self):
+        section = README[README.index("## Not yet proven"):README.index("## Not built")]
+        for phrase in ("5.5.1", "exec -T <service>", "needs", "5.7.0"):
+            self.assertIn(phrase, section)
+
+    def test_the_tab_rule_and_the_ipv4_rule_are_stated(self):
+        self.assertIn("a tab is carried", README)
+        self.assertIn("IPv4", README)
+        self.assertIn("0.0.0.0", README)

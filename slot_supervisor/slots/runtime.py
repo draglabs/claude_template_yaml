@@ -4,7 +4,9 @@ from __future__ import annotations
 from typing import ContextManager, Dict, List, Optional
 
 # Files the runtime writes into a slot's directory while the slot runs.
-ENV_FILE_NAME = ".env"
+ENV_FILE_NAME = ".env"                       # the supervisor's own names (SLOT_*, COMPOSE_*): what its commands read
+PROJECT_ENV_FILE_NAME = "project.env"        # the template's `env`, for the builder's deploy only
+ENV_JSON_NAME = "env.json"                   # the supervisor's names again, for the supervisor to read back
 COMPOSE_FILE_NAME = "compose.yaml"           # written by the supervisor from the template
 OVERRIDE_FILE_NAME = "compose.labels.json"   # puts the slots.* labels on every service
 SEED_DIR_NAME = "seed"                       # the template's seed/, copied into the slot directory
@@ -15,10 +17,15 @@ class Runtime:
         """One start/stop at a time on this server, across processes."""
         raise NotImplementedError
 
-    def start(self, name: str, slot_dir: str, compose: dict, env: Dict[str, str], labels: Dict[str, str],
-              seed_from: Optional[str] = None) -> None:
-        """Create slot_dir, write `compose` and the env file there, copy `seed_from` (the template's
-        seed/) to slot_dir/seed, and bring up compose project `name`, labelled."""
+    def start(self, name: str, slot_dir: str, compose: dict, env: Dict[str, str], project_env: Dict[str, str],
+              labels: Dict[str, str], seed_from: Optional[str] = None) -> None:
+        """Create slot_dir, write `compose`, the supervisor's env file (`env`) and the project's
+        (`project_env`, never passed to a command) there, copy `seed_from` (the template's seed/) to
+        slot_dir/seed, and bring up compose project `name`, labelled."""
+        raise NotImplementedError
+
+    def read_env(self, name: str, slot_dir: str) -> Dict[str, str]:
+        """The supervisor's own env (SLOT_*, COMPOSE_*) of a started slot, read from its files, not a label."""
         raise NotImplementedError
 
     def stop(self, name: str, slot_dir: str) -> None:

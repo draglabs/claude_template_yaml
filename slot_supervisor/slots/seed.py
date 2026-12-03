@@ -8,6 +8,7 @@ relies on the same bounds.
 from __future__ import annotations
 
 import os
+import shutil
 import stat
 from typing import Optional
 
@@ -61,11 +62,18 @@ def _file(path: str, target: Optional[str], shown: str, state: _State) -> None:
     except OSError:
         raise ConfigError("seed/%s cannot be opened as a plain file" % shown)
     try:
-        if not stat.S_ISREG(os.fstat(fd).st_mode):  # what was opened, not what was listed
+        opened = os.fstat(fd)  # what was opened, not what was listed
+        if not stat.S_ISREG(opened.st_mode):
             raise ConfigError("seed/%s is not a plain file" % shown)
+        if opened.st_nlink > 1:
+            raise ConfigError("seed/%s has more than one link (a hard link, which would copy a file from "
+                              "elsewhere); seed/ may hold only plain files and directories" % shown)
         out = None
         if target is not None:
-            out = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, FILE_MODE)
+            try:
+                out = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, FILE_MODE)
+            except OSError as exc:
+                raise ConfigError("seed/%s cannot be copied: %s" % (shown, exc.strerror))
         try:
             while True:
                 chunk = os.read(fd, CHUNK)
@@ -105,5 +113,9 @@ def copy_seed(src: str, dst: str, max_entries: int = MAX_ENTRIES, max_bytes: int
     if not stat.S_ISDIR(os.lstat(src).st_mode):
         raise ConfigError("seed is not a directory (a link is refused)")
     os.mkdir(dst, DIR_MODE)
-    os.chmod(dst, DIR_MODE)
-    _visit(src, dst, "", 1, _State(max_entries, max_bytes, max_depth))
+    try:
+        os.chmod(dst, DIR_MODE)
+        _visit(src, dst, "", 1, _State(max_entries, max_bytes, max_depth))
+    except BaseException:
+        shutil.rmtree(dst, ignore_errors=True)   # a copy refused part-way is not left behind
+        raise

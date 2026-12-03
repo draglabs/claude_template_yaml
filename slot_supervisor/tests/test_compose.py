@@ -19,7 +19,7 @@ class ComposeCase(SupervisorCase):
     def written(self, project="alpha", ports=PORTS, **changes):
         write_template(self.templates, project, **changes)
         text = render_compose(compose_data(load_template(self.templates, project), ports, "10.0.0.5", SLOT_DIR,
-                                           "placeholder.test/app:1", VALUES))
+                                           "placeholder.test/app:1", "PLACEHOLDER_PORT", VALUES))
         return text, yaml.safe_load(text)
 
 
@@ -32,7 +32,7 @@ class ShapeTests(ComposeCase):
         self.assertEqual(app["image"], "placeholder.test/app:1")  # the server's setting
         self.assertEqual(app["ports"], [{"target": 3000, "published": "20000", "host_ip": "10.0.0.5",
                                          "protocol": "tcp"}])
-        self.assertEqual(app["environment"], {"WHOAMI_PORT_NUMBER": "3000"})  # it answers on the app's own port
+        self.assertEqual(app["environment"], {"PLACEHOLDER_PORT": "3000"})  # it answers on the app's own port
         self.assertNotIn("command", app)      # a deploy's compose file is merged over this service
         self.assertNotIn("entrypoint", app)
         db = data["services"]["db"]
@@ -165,7 +165,10 @@ class SeedAndStartTests(SupervisorCase):
         self.assertEqual(second, os.path.join(self.settings.work_dir, "alpha-1", "compose.labels.json"))
         self.assertEqual(slot["deploy"]["env"]["COMPOSE_FILE"], ":".join([first, second]))
         self.assertNotIn("SLOT_TEMPLATE_DIR", slot["deploy"]["env"])  # dropped: nothing uses it
-        self.assertEqual(slot["deploy"]["env"]["QA_VIEW"], "off")
+        self.assertNotIn("QA_VIEW", slot["deploy"]["env"])  # the project's env is in its own file
+        self.assertEqual(self.runtime.projects["alpha-1"]["project_env"], {"QA_VIEW": "off"})
+        self.assertEqual(slot["deploy"]["project_env_file"], os.path.join(self.settings.work_dir, "alpha-1", "project.env"))
+        self.assertEqual(slot["deploy"]["env_file"], os.path.join(self.settings.work_dir, "alpha-1", ".env"))
         self.assertEqual(self.runtime.projects["alpha-1"]["compose"]["services"]["app"]["ports"][0]["published"],
                          "20000")
 
@@ -205,7 +208,7 @@ class PlaceholdersAndExactValuesTests(SupervisorCase):
                                                                          "H": "{slot_host}", "L": "{{x}}"}}},
                        database=GONE, seed=False)
         slot = self.supervisor.request("alpha", "T-1", "a")
-        env = slot["deploy"]["env"]
+        env = self.runtime.projects["alpha-1"]["project_env"]
         self.assertEqual((env["PUBLIC_URL"], env["WHO"], env["LIT"]),
                          ("https://alpha-1.slots.test/", "alpha-1 on alpha-1.slots.test", "{slot}"))
         db = self.runtime.projects["alpha-1"]["compose"]["services"]["db"]["environment"]
@@ -224,4 +227,29 @@ class PlaceholdersAndExactValuesTests(SupervisorCase):
         self.assertEqual(wrote.replace("$$", "$"), value.replace("{{b}}", "{b}"))
         self.assertIn("\U0001F600", text)  # written as the character, not as a surrogate pair
         self.assertNotIn("\\ud83d", text)
-        self.assertEqual(self.supervisor.check("alpha-1")["deploy"]["env"]["X"], value.replace("{{b}}", "{b}"))
+        self.assertEqual(self.runtime.projects["alpha-1"]["project_env"]["X"], value.replace("{{b}}", "{b}"))
+
+
+class SeveralSeedsTests(SupervisorCase):
+    def three(self):
+        def seeded(word, mount="/seed"):
+            return {"image": "x:1", "seed": {"mount": mount, "command": ["echo", word]}}
+        return {"zeta": seeded("one"), "mid": {"image": "x:1"}, "alpha": seeded("two", "/data"),
+                "beta": seeded("three")}
+
+    def test_every_seeded_service_runs_its_own_command_in_the_order_written(self):
+        write_template(self.templates, "alpha", services=self.three(), database=GONE)
+        self.supervisor.request("alpha", "T-1", "a")
+        self.assertEqual(self.runtime.seeds, [
+            {"name": "alpha-1", "service": "zeta", "command": ["echo", "one"]},
+            {"name": "alpha-1", "service": "alpha", "command": ["echo", "two"]},
+            {"name": "alpha-1", "service": "beta", "command": ["echo", "three"]}])
+        self.assertEqual(self.runtime.events, [("start", "alpha-1"), ("seed", "alpha-1"), ("seed", "alpha-1"),
+                                               ("seed", "alpha-1"), ("route", "alpha-1")])
+
+    def test_a_reset_seeds_them_all_again_in_the_same_order(self):
+        write_template(self.templates, "alpha", services=self.three(), database=GONE)
+        self.supervisor.request("alpha", "T-1", "a")
+        self.runtime.seeds.clear()
+        self.supervisor.reset("alpha-1")
+        self.assertEqual([s["service"] for s in self.runtime.seeds], ["zeta", "alpha", "beta"])

@@ -96,10 +96,10 @@ class RunnerOutputTests(SupervisorCase):
         self.assertLessEqual(len(err), STDERR_TAIL)
         self.assertTrue(err.endswith("END"))
 
-    def test_stdout_that_is_used_is_capped(self):
-        code, out, err = _subprocess_run([sys.executable, "-c", self.FLOOD], os.environ, None, 60, keep_stdout=True)
-        self.assertEqual(len(out), MAX_STDOUT)
-        self.assertLessEqual(len(err), STDERR_TAIL)
+    def test_stdout_that_is_used_and_over_the_cap_is_refused_not_cut(self):
+        from slots.docker_runtime import OutputTooLarge
+        with self.assertRaises(OutputTooLarge):
+            _subprocess_run([sys.executable, "-c", self.FLOOD], os.environ, None, 60, keep_stdout=True)
 
     def test_a_timeout_stops_the_command(self):
         import subprocess
@@ -162,6 +162,44 @@ class SeedCopyTests(SupervisorCase):
             copy_seed(src, os.path.join(self.tmp, "d3"), max_depth=1)
         self.assertIn("deeper", str(caught.exception))
         copy_seed(src, os.path.join(self.tmp, "d4"))
+
+    def test_a_file_with_another_name_is_refused(self):
+        outside = os.path.join(self.tmp, "outside")
+        with open(outside, "w") as handle:
+            handle.write("secret")
+        os.chmod(outside, 0o600)
+        src = self.source()
+        os.link(outside, os.path.join(src, "linked"))
+        with self.assertRaises(ConfigError) as caught:
+            copy_seed(src, os.path.join(self.tmp, "dst"))
+        self.assertIn("more than one link", str(caught.exception))
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "dst", "linked")))
+        # both names inside seed/ is just as refused
+        src2 = os.path.join(self.tmp, "src2")
+        os.makedirs(src2)
+        with open(os.path.join(src2, "one"), "w") as handle:
+            handle.write("x")
+        os.link(os.path.join(src2, "one"), os.path.join(src2, "two"))
+        with self.assertRaises(ConfigError):
+            copy_seed(src2, os.path.join(self.tmp, "dst2"))
+
+    def test_the_template_check_refuses_a_hard_link_too(self):
+        directory = write_template(self.templates, "t")
+        outside = os.path.join(self.tmp, "outside")
+        with open(outside, "w") as handle:
+            handle.write("secret")
+        os.link(outside, os.path.join(directory, "seed", "linked"))
+        with self.assertRaises(TemplateInvalid) as caught:
+            load_template(self.templates, "t")
+        self.assertIn("more than one link", str(caught.exception))
+
+    def test_a_copy_refused_part_way_leaves_nothing_behind(self):
+        src = self.source()                                   # a.sql and sub/b.sql copy fine ...
+        os.symlink("/etc/hosts", os.path.join(src, "zzz"))    # ... then this is refused
+        dst = os.path.join(self.tmp, "dst")
+        with self.assertRaises(ConfigError):
+            copy_seed(src, dst)
+        self.assertFalse(os.path.exists(dst))
 
     def test_the_template_check_uses_the_same_rules(self):
         directory = write_template(self.templates, "t")
@@ -248,7 +286,7 @@ class NeedsAndNewKeysTests(TemplateCase):
         template = self.write()
         self.assertEqual(template.services[1].needs, ("db",))
         from slots.compose import compose_data
-        data = compose_data(template, {"app": 1, "db": 2, "web": 3}, "10.0.0.1", "/w", "p.test/a:1", {})
+        data = compose_data(template, {"app": 1, "db": 2, "web": 3}, "10.0.0.1", "/w", "p.test/a:1", "PORT_VAR", {})
         self.assertEqual(data["services"]["web"]["depends_on"], {"db": {"condition": "service_healthy"}})
         self.assertNotIn("depends_on", data["services"]["db"])
 
@@ -284,7 +322,7 @@ class NeedsAndNewKeysTests(TemplateCase):
         self.assertEqual((extra.command, extra.shm_size, extra.tmpfs), (("run", "--flag", "$X"), "256m",
                                                                          ("/tmp", "/run/x")))
         from slots.compose import compose_data
-        data = compose_data(template, {"app": 1, "db": 2, "web": 3, "extra": 4}, "10.0.0.1", "/w", "p.test/a:1", {})
+        data = compose_data(template, {"app": 1, "db": 2, "web": 3, "extra": 4}, "10.0.0.1", "/w", "p.test/a:1", "PORT_VAR", {})
         self.assertEqual(data["services"]["extra"]["command"], ["run", "--flag", "$$X"])
         self.assertEqual((data["services"]["extra"]["shm_size"], data["services"]["extra"]["tmpfs"]),
                          ("256m", ["/tmp", "/run/x"]))
@@ -416,3 +454,27 @@ class ExpansionBoundTests(TemplateCase):
         write_raw(self.templates, "t", text, seed=False)
         with self.assertRaises(TemplateInvalid):
             load_template(self.templates, "t")
+
+
+class NeverCrashOnAPlaceholderTests(SupervisorCase):
+    VALUES = {"slot": "a-1", "slot_host": "a-1.h.test", "slot_url": "https://a-1.h.test/"}
+
+    def test_filling_in_a_value_that_slipped_through_is_a_loud_config_error_not_a_key_error(self):
+        from slots.templates import expand_braces
+        for text in ("{host}", "{", "}", "a{b", "{slot", "{}", "{port_db}", "{slot.__class__}"):
+            with self.assertRaises(ConfigError, msg=text) as caught:
+                expand_braces(text, self.VALUES)
+            self.assertIn("cannot be filled in", str(caught.exception))
+
+    def test_a_start_from_a_template_with_a_bad_placeholder_fails_loudly_and_starts_nothing(self):
+        import dataclasses
+        from unittest import mock
+        from slots import supervisor as supervisor_module
+        write_template(self.templates, "alpha")
+        template = load_template(self.templates, "alpha")
+        for bad in (dataclasses.replace(template, env={"X": "{host}"}),
+                    dataclasses.replace(template, env={"X": "{"})):
+            with mock.patch.object(supervisor_module, "load_template", return_value=bad):
+                with self.assertRaises(ConfigError):
+                    self.supervisor.request("alpha", "T-1", "a")
+            self.assertEqual(self.runtime.projects, {})

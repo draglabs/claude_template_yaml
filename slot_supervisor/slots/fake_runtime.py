@@ -21,10 +21,16 @@ class FakeRuntime(Runtime):
     def lock(self):
         return self._lock
 
-    def start(self, name, slot_dir, compose, env, labels, seed_from=None):
+    def read_env(self, name, slot_dir):
+        if name not in self.projects:
+            raise RuntimeFailed("fake: project %s is not running" % name)
+        return dict(self.projects[name]["env"])
+
+    def start(self, name, slot_dir, compose, env, project_env, labels, seed_from=None):
         if name in self.projects:
             raise RuntimeFailed("fake: project %s is already running" % name)
-        self.projects[name] = {"labels": dict(labels), "env": dict(env), "compose": compose,
+        self.projects[name] = {"labels": dict(labels), "env": dict(env), "project_env": dict(project_env),
+                               "compose": compose,
                                "seed_from": seed_from, "slot_dir": slot_dir}
         self.events.append(("start", name))
 

@@ -26,10 +26,11 @@ class Recorder:
             return 1, "", "boom"
         if argv[-2:] == ["config", "--services"]:
             return 0, "db\napp\n", ""
-        if argv[:3] == ["docker", "ps", "-aq"]:
-            return 0, "".join("id%d\n" % n for n in range(len(self.containers))), ""
+        if argv[:3] == ["docker", "ps", "-a"] and "{{.ID}}" in argv[-1]:
+            return 0, "".join("id%d %s\n" % (n, c["Config"]["Labels"]["slots.slot"])
+                              for n, c in enumerate(self.containers)), ""
         if argv[:2] == ["docker", "inspect"]:
-            return 0, json.dumps(self.containers), ""
+            return 0, json.dumps(self.containers[int(argv[-1][2:])]["Config"]["Labels"]), ""
         if argv[:3] == ["docker", "ps", "-a"]:
             return 0, "running\nrunning\n", ""
         return 0, "", ""
@@ -78,7 +79,9 @@ class DockerRuntimeTests(SupervisorCase):
             env = handle.read()
         self.assertIn("SLOT_PORT_APP=20000\n", env)
         self.assertIn("COMPOSE_PROJECT_NAME=alpha-1\n", env)
-        self.assertIn("QA_VIEW=off\n", env)
+        self.assertNotIn("QA_VIEW", env)   # the project's env is in its own file, never the supervisor's
+        with open(os.path.join(self.slot_dir, "project.env")) as handle:
+            self.assertEqual(handle.read(), "QA_VIEW=off\n")
         with open(self.route) as handle:
             self.assertIn("reverse_proxy upstream.test:20000", handle.read())
         self.assertEqual(slot["deploy"]["compose_files"], [compose, labels_file])
@@ -107,13 +110,11 @@ class DockerRuntimeTests(SupervisorCase):
         awkward = {"A": "a #b $c", "B": "it's \"q\" \\x", "C": "", "D": "caf\u00e9 \U0001F600", "E": " lead and trail "}
         write_template(self.templates, "alpha", env=awkward)
         self.start()
-        with open(os.path.join(self.slot_dir, ".env"), encoding="utf-8") as handle:
+        with open(os.path.join(self.slot_dir, "project.env"), encoding="utf-8") as handle:
             lines = handle.read().splitlines()
         read = {line.split("=", 1)[0]: model_read(line.split("=", 1)[1]) for line in lines}
-        for name, value in awkward.items():
-            self.assertEqual(read[name], value, name)
-        self.assertEqual(read["COMPOSE_PROJECT_NAME"], "alpha-1")
-        self.assertEqual(len(lines), len(read))  # one name per line; no value added a line
+        self.assertEqual(read, awkward)
+        self.assertEqual(len(lines), len(awkward))  # one name per line; no value added a line
 
     def test_only_the_supervisors_own_env_reaches_a_command(self):
         # The runtime's own guard, whatever the caller hands it.
@@ -125,23 +126,58 @@ class DockerRuntimeTests(SupervisorCase):
         self.assertNotEqual(env.get("DOCKER_HOST"), "tcp://evil")
         self.assertEqual((env["SLOT_NAME"], env["COMPOSE_PROJECT_NAME"]), ("alpha-1", "alpha-1"))
 
-    def test_a_templates_env_reaches_the_env_file_and_no_command(self):
+    def test_a_templates_env_reaches_only_its_own_file_and_no_command(self):
         planted = {"PATH": "/evil", "LD_PRELOAD": "/evil.so", "HTTP_PROXY": "http://evil.test", "QA_VIEW": "off"}
         write_template(self.templates, "alpha", env=planted)
-        self.start()
+        slot, _ = self.start()
+        project_file = os.path.join(self.slot_dir, "project.env")
         self.assertTrue(any("exec" in call for call in self.run.calls))  # the seed is among the commands
-        for env in self.run.envs:
+        for argv in self.run.calls:                     # no command is given the project's file
+            self.assertNotIn(project_file, argv)
+            self.assertFalse([a for a in argv if "project.env" in a], argv)
+        for env in self.run.envs:                       # and none gets a name of it in its environment
             for name, value in planted.items():
                 self.assertNotEqual(env.get(name), value, name)
+            self.assertNotIn("QA_VIEW", set(env) - set(os.environ))
         self.assertEqual(self.run.envs[0]["PATH"], os.environ.get("PATH"))
         with open(os.path.join(self.slot_dir, ".env")) as handle:
+            supervisors = handle.read()
+        for name in planted:
+            self.assertNotIn(name + "=", supervisors)   # not in the file the supervisor's commands read
+        with open(project_file) as handle:
             text = handle.read()
-        for name in ("PATH", "LD_PRELOAD", "HTTP_PROXY", "QA_VIEW"):
+        for name in planted:
             self.assertIn(name + "=", text)
+        self.assertEqual(slot["deploy"]["project_env_file"], project_file)
+        self.assertEqual(slot["deploy"]["env_file"], os.path.join(self.slot_dir, ".env"))
+        self.assertEqual(sorted(k for k in slot["deploy"]["env"] if k in planted), [])
         # DOCKER_HOST cannot even be named.
         write_template(self.templates, "beta", env={"DOCKER_HOST": "tcp://evil"})
         with self.assertRaises(ConfigError):
             self.supervisor.request("beta", "T-1", "dev-agent")
+
+    def test_an_empty_env_still_writes_the_project_file_so_every_deploy_command_is_the_same(self):
+        write_template(self.templates, "alpha", env=GONE)
+        slot, _ = self.start()
+        with open(os.path.join(self.slot_dir, "project.env")) as handle:
+            self.assertEqual(handle.read(), "")
+        self.assertEqual(slot["deploy"]["project_env_file"], os.path.join(self.slot_dir, "project.env"))
+
+    def test_start_copies_the_seed_itself_with_fixed_modes_and_leaves_nothing_when_it_refuses(self):
+        import stat
+        src = os.path.join(self.tmp, "seedsrc")
+        os.makedirs(os.path.join(src, "sub"))
+        for name, mode in (("a.sql", 0o4755), ("sub/b.sql", 0o600)):
+            with open(os.path.join(src, name), "w") as handle:
+                handle.write("x")
+            os.chmod(os.path.join(src, name), mode)
+        slot_dir = os.path.join(self.settings.work_dir, "direct-1")
+        self.docker.start("direct-1", slot_dir, {"services": {}}, {"SLOT_NAME": "direct-1"}, {}, {}, src)
+        modes = {n: stat.S_IMODE(os.stat(os.path.join(slot_dir, "seed", n)).st_mode) for n in ("a.sql", "sub/b.sql")}
+        self.assertEqual(modes, {"a.sql": 0o644, "sub/b.sql": 0o644})
+        os.symlink("/etc/hosts", os.path.join(src, "evil"))
+        with self.assertRaises(ConfigError):
+            self.docker.start("direct-1", slot_dir, {"services": {}}, {"SLOT_NAME": "direct-1"}, {}, {}, src)
 
     def test_replacing_the_template_does_not_change_a_running_slots_files(self):
         self.start()
@@ -165,7 +201,8 @@ class DockerRuntimeTests(SupervisorCase):
         self.assertEqual(result["ports"]["app"], 20000)           # kept
         self.assertEqual(result["ports"]["cache"], 20001)         # db's old port, free again
         self.assertEqual(result["deploy"]["env"]["SLOT_PORT_CACHE"], "20001")
-        self.assertEqual(result["deploy"]["env"]["FLAG"], "1")
+        with open(os.path.join(self.slot_dir, "project.env")) as handle:
+            self.assertEqual(handle.read(), "FLAG=1\n")
         self.assertEqual(result["deploy"]["env"]["SLOT_INTERNAL_PORT"], "4000")
         self.assertIn(":20000/up", result["health"]["detail"])
         self.assertEqual(result["expires_at"], "2026-11-23T17:00:00Z")

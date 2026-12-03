@@ -9,7 +9,7 @@ import itertools
 import json
 import os
 import re
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from typing import Callable, Dict, List, Optional, Tuple
 
@@ -17,7 +17,8 @@ from .config import ADMIN, Settings
 from .compose import compose_data
 from .errors import (ConfigError, Forbidden, Invalid, NotFound, ProjectCapReached, RuntimeFailed,
                      ServerLimitReached, SlotError)
-from .runtime import COMPOSE_FILE_NAME, ENV_FILE_NAME, OVERRIDE_FILE_NAME, SEED_DIR_NAME, Runtime
+from .runtime import (COMPOSE_FILE_NAME, ENV_FILE_NAME, OVERRIDE_FILE_NAME, PROJECT_ENV_FILE_NAME,
+                      SEED_DIR_NAME, Runtime)
 from .templates import ROUTED_PORT, Template, expand_braces, format_database, load_template
 
 PROJECT_RE = re.compile(r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$")
@@ -61,10 +62,13 @@ class Slot:
     started_at: datetime
     expires_at: datetime
     ports: Dict[str, int]
-    env: Dict[str, str]
     deploy_user: str
     health_path: str
     database: str  # "" when the template names none
+    # Not in the labels (a label is visible to everyone who can run docker ps): the supervisor's own env
+    # and the project's env are in the slot's files. Filled in at start; empty when read from labels.
+    env: Dict[str, str] = field(default_factory=dict)
+    project_env: Dict[str, str] = field(default_factory=dict)
 
     @property
     def name(self) -> str:
@@ -75,24 +79,34 @@ class Slot:
             "slot": self.name, "project": self.project, "number": str(self.number),
             "ticket": self.ticket, "agent": self.agent,
             "started_at": _format_time(self.started_at), "expires_at": _format_time(self.expires_at),
-            "ports": json.dumps(self.ports, sort_keys=True), "env": json.dumps(self.env, sort_keys=True),
+            "ports": json.dumps(self.ports, sort_keys=True),
             "deploy_user": self.deploy_user, "health_path": self.health_path, "database": self.database,
         }
         return {LABEL_PREFIX + key: value for key, value in values.items()}
 
     @classmethod
     def from_labels(cls, labels: Dict[str, str]) -> "Slot":
-        try:
-            get = lambda key: labels[LABEL_PREFIX + key]  # noqa: E731
-            return cls(
-                project=get("project"), number=int(get("number")), ticket=get("ticket"), agent=get("agent"),
-                started_at=_parse_time(get("started_at")), expires_at=_parse_time(get("expires_at")),
-                ports=json.loads(get("ports")), env=json.loads(get("env")),
-                deploy_user=get("deploy_user"), health_path=get("health_path"), database=get("database"),
-            )
-        except (KeyError, ValueError) as exc:
-            raise RuntimeFailed("a running project carries broken slot labels (%s): %r"
-                                % (exc, labels.get(LABEL_PREFIX + "slot")))
+        name = labels.get(LABEL_PREFIX + "slot")
+        if LABEL_PREFIX + "broken" in labels:
+            raise RuntimeFailed("slot %r cannot be read: %s" % (name, labels[LABEL_PREFIX + "broken"]))
+
+        def get(key, convert=str):
+            try:
+                return convert(labels[LABEL_PREFIX + key])
+            except (KeyError, ValueError, TypeError) as exc:
+                raise RuntimeFailed("slot %r has a broken label %s%s (%s)" % (name, LABEL_PREFIX, key, exc))
+        return cls(
+            project=get("project"), number=get("number", int), ticket=get("ticket"), agent=get("agent"),
+            started_at=get("started_at", _parse_time), expires_at=get("expires_at", _parse_time),
+            ports=get("ports", _ports), deploy_user=get("deploy_user"), health_path=get("health_path"),
+            database=get("database"))
+
+
+def _ports(text: str) -> Dict[str, int]:
+    ports = json.loads(text)
+    if not (isinstance(ports, dict) and all(isinstance(k, str) and isinstance(v, int) for k, v in ports.items())):
+        raise ValueError("not a map of name to port")
+    return ports
 
 
 class Supervisor:
@@ -132,7 +146,10 @@ class Supervisor:
     def check(self, name: str, scope: str = ADMIN) -> dict:
         project, number = parse_slot_name(name)
         _authorize(scope, project)
-        slot = self._find(name)
+        running, broken = self._scan()
+        if name in broken:
+            raise RuntimeFailed(broken[name])
+        slot = next((candidate for candidate in running if candidate.name == name), None)
         if slot is not None:
             return self._describe(slot, detail=True)
         template = load_template(self.settings.templates_dir, project)
@@ -165,16 +182,23 @@ class Supervisor:
         project, _ = parse_slot_name(name)
         _authorize(scope, project)
         with self.runtime.lock():
-            if self._find(name) is not None:
+            slots, broken = self._scan()
+            if name in broken or any(slot.name == name for slot in slots):
                 self._stop(name)
 
     def list(self, scope: str = ADMIN, project: Optional[str] = None) -> dict:
         if project is not None:
             _authorize(scope, project)
-        slots = [slot for slot in self._running()
+        running, broken = self._scan()
+        slots = [slot for slot in running
                  if (scope == ADMIN or slot.project == scope) and (project is None or slot.project == project)]
-        return {"now": _format_time(self.clock()), "max_running": self.settings.max_running,
-                "slots": [self._describe(slot, detail=False) for slot in slots]}
+        out = {"now": _format_time(self.clock()), "max_running": self.settings.max_running,
+               "slots": [self._describe(slot, detail=False) for slot in slots]}
+        mine = [{"slot": name, "error": error} for name, error in sorted(broken.items())
+                if scope == ADMIN or name.startswith(scope + "-")]
+        if mine:   # slots that exist but cannot be read; release one by name to clear it
+            out["broken"] = mine
+        return out
 
     def reap(self, scope: str = ADMIN) -> dict:
         if scope != ADMIN:
@@ -184,9 +208,19 @@ class Supervisor:
 
     # -- internals -------------------------------------------------------------
 
+    def _scan(self) -> Tuple[List[Slot], Dict[str, str]]:
+        """The slots that can be read, and by name the ones that cannot (with why). One slot with
+        broken labels never stops anything for the others."""
+        slots, broken = [], {}
+        for labels in self.runtime.list_running():
+            try:
+                slots.append(Slot.from_labels(labels))
+            except RuntimeFailed as exc:
+                broken[str(labels.get(LABEL_PREFIX + "slot", "?"))[:100]] = str(exc)
+        return sorted(slots, key=lambda slot: (slot.project, slot.number)), broken
+
     def _running(self) -> List[Slot]:
-        slots = [Slot.from_labels(labels) for labels in self.runtime.list_running()]
-        return sorted(slots, key=lambda slot: (slot.project, slot.number))
+        return self._scan()[0]
 
     def _find(self, name: str) -> Optional[Slot]:
         for slot in self._running():
@@ -199,13 +233,16 @@ class Supervisor:
 
     def _reap(self) -> dict:
         now, stopped, failed = self.clock(), [], []
-        for slot in self._running():
+        running, broken = self._scan()
+        for slot in running:
             if slot.expires_at <= now:
                 try:
                     self._stop(slot.name)
                     stopped.append(slot.name)
                 except SlotError as exc:
                     failed.append({"slot": slot.name, "error": str(exc)})
+        for name, error in sorted(broken.items()):   # its expiry is unknown, so it is named, not guessed at
+            failed.append({"slot": name, "error": "%s; `slot release %s` stops it" % (error, name)})
         return {"stopped": stopped, "failed": failed}
 
     def _stop(self, name: str) -> None:
@@ -230,9 +267,10 @@ class Supervisor:
         slot_dir = self._slot_dir(name)
         compose_files = [os.path.join(slot_dir, COMPOSE_FILE_NAME), os.path.join(slot_dir, OVERRIDE_FILE_NAME)]
         values = {"slot": name, "slot_host": self._host(name), "slot_url": self._url(name)}
-        # Template names first: none can be one of the supervisor's (templates.py refuses those prefixes).
-        env = {key: expand_braces(value, values) for key, value in template.env.items()}
-        env.update({
+        # The project's env is its own: a file for the builder's deploy, never a label and never the
+        # supervisor's. The supervisor's env has only its own names.
+        project_env = {key: expand_braces(value, values) for key, value in template.env.items()}
+        env = {
             "COMPOSE_PROJECT_NAME": name,
             "COMPOSE_FILE": os.pathsep.join(compose_files),
             "SLOT_NAME": name,
@@ -243,14 +281,14 @@ class Supervisor:
             "SLOT_INTERNAL_PORT": str(template.internal_port),
             "SLOT_UPSTREAM_HOST": self.settings.upstream_host,
             "SLOT_DIR": slot_dir,
-        })
+        }
         env.update({"SLOT_PORT_" + key.upper(): str(port) for key, port in ports.items()})
         database = ""
         if template.database is not None:
             database = format_database(template.database, self.settings.ssh_host, name, ports)
         started = self.clock().replace(microsecond=0)
         return Slot(project=template.project, number=number, ticket=ticket, agent=agent,
-                    started_at=started, expires_at=started + self.settings.ttl, ports=ports, env=env,
+                    started_at=started, expires_at=started + self.settings.ttl, ports=ports, env=env, project_env=project_env,
                     deploy_user=self.settings.deploy_user, health_path=template.health_path, database=database)
 
     def _start(self, slot: Slot, template: Template) -> None:
@@ -260,9 +298,9 @@ class Supervisor:
         values = {"slot": slot.name, "slot_host": self._host(slot.name), "slot_url": self._url(slot.name)}
         try:
             compose = compose_data(template, slot.ports, self.settings.upstream_host, slot_dir,
-                                   self.settings.placeholder_image, values)
+                                   self.settings.placeholder_image, self.settings.placeholder_port_env, values)
             seed_from = os.path.join(template.directory, SEED_DIR_NAME) if seeded else None
-            self.runtime.start(slot.name, slot_dir, compose, slot.env, slot.to_labels(), seed_from)
+            self.runtime.start(slot.name, slot_dir, compose, slot.env, slot.project_env, slot.to_labels(), seed_from)
             for service in seeded:  # in the order the services are written in slot.yaml
                 self.runtime.seed(slot.name, slot_dir, service.name, list(service.seed.command), slot.env)
             self.runtime.write_route(slot.name, self._host(slot.name), slot.ports[ROUTED_PORT])
@@ -299,8 +337,9 @@ class Supervisor:
             "host": self.settings.ssh_host, "user": slot.deploy_user, "directory": slot_dir,
             "compose_project": slot.name,
             "env_file": os.path.join(slot_dir, ENV_FILE_NAME),
-            "compose_files": slot.env["COMPOSE_FILE"].split(os.pathsep),
-            "env": slot.env,
+            "project_env_file": os.path.join(slot_dir, PROJECT_ENV_FILE_NAME),
+            "compose_files": [os.path.join(slot_dir, COMPOSE_FILE_NAME), os.path.join(slot_dir, OVERRIDE_FILE_NAME)],
+            "env": self.runtime.read_env(slot.name, slot_dir),
         }
         out["database"] = slot.database or None
         out["logs"] = "docker compose -p %s logs" % slot.name

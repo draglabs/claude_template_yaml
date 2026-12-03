@@ -19,7 +19,7 @@ from typing import Dict, List, Optional, Tuple
 
 import yaml
 
-from .errors import NotFound, TemplateInvalid
+from .errors import ConfigError, NotFound, TemplateInvalid
 from .runtime import SEED_DIR_NAME
 from .seed import check_seed
 
@@ -348,12 +348,19 @@ def brace_problems(text: str, allowed) -> List[str]:
 
 
 def expand_braces(text: str, values: Dict[str, str]) -> str:
-    """Fill {slot}, {slot_host}, {slot_url}; {{ and }} are literal braces. Not str.format."""
+    """Fill {slot}, {slot_host}, {slot_url}; {{ and }} are literal braces. Not str.format.
+
+    The template check has refused every other brace already; a value that gets here anyway is a
+    loud ConfigError, never a KeyError in the middle of a start.
+    """
     def one(match):
         token = match.group(0)
         if token in ("{{", "}}"):
             return token[0]
-        return values[token[1:-1]]
+        if len(token) > 2 and token[1:-1] in values:
+            return values[token[1:-1]]
+        raise ConfigError("the value %s cannot be filled in: %s is not a placeholder here"
+                          % (_show(text), _show(token)))
     return BRACE_RE.sub(one, text)
 
 

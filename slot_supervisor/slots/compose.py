@@ -16,10 +16,10 @@ from typing import Dict
 from .runtime import SEED_DIR_NAME
 from .templates import ROUTED_PORT, Service, Template, expand_braces
 
-# The placeholder app's image is the server's setting (SLOTS_PLACEHOLDER_IMAGE). It is configured by
-# environment only, with no `command` or `entrypoint`: a deploy's own compose file is merged over this
-# service, and a command written here would run in the developer's image.
-PLACEHOLDER_PORT_ENV = "WHOAMI_PORT_NUMBER"
+# The placeholder app's image (SLOTS_PLACEHOLDER_IMAGE) and the variable it reads its port from
+# (SLOTS_PLACEHOLDER_PORT_ENV) are the server's settings. It is configured by environment only, with
+# no `command` or `entrypoint`: a deploy's own compose file is merged over this service, and a
+# command written here would run in the developer's image.
 
 
 def _published(host: str, published: int, target: int) -> dict:
@@ -38,13 +38,13 @@ def _escape(value):
 
 
 def compose_data(template: Template, ports: Dict[str, int], upstream_host: str, slot_dir: str,
-                 placeholder_image: str, values: Dict[str, str]) -> dict:
+                 placeholder_image: str, placeholder_port_env: str, values: Dict[str, str]) -> dict:
     """The compose file as data. `ports` has one host port for every name in template.ports;
     `values` fills {slot}, {slot_host} and {slot_url} in a service's `environment`."""
     seed_dir = os.path.join(slot_dir, SEED_DIR_NAME)
     services = {ROUTED_PORT: {
         "image": placeholder_image,
-        "environment": {PLACEHOLDER_PORT_ENV: str(template.internal_port)},
+        "environment": {placeholder_port_env: str(template.internal_port)},
         "ports": [_published(upstream_host, ports[ROUTED_PORT], template.internal_port)],
     }}
     volumes: Dict[str, dict] = {}
