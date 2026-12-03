@@ -1,0 +1,81 @@
+import json
+import unittest
+
+import helpers
+from qa.answer import Deadline
+from qa.board_http import HttpBoard
+from qa.fakes.transport import FakeTransport
+from qa.transport import Reply, TransportError
+
+KEY = helpers.SECRET_VALUES["board_key"]
+BASE = "https://board.example.test"
+
+
+def ok(value):
+    return Reply(200, json.dumps(value))
+
+
+class BoardHttpTest(unittest.TestCase):
+    def setUp(self):
+        self.transport = FakeTransport()
+        self.clock = helpers.Clock()
+        self.deadline = Deadline(10, self.clock)
+        self.board = HttpBoard(BASE + "/api/", "acme", KEY, self.transport, self.deadline, 5)
+
+    def url(self, path):
+        return BASE + "/api/" + path
+
+    def test_the_paths_are_the_boards_and_the_key_is_only_in_a_header(self):
+        t = self.transport
+        t.replies[self.url("cli-auth/me")] = ok({"companyIds": ["acme"], "isInstanceAdmin": False})
+        t.replies[self.url("companies/acme/labels")] = ok([{"id": "l1", "name": "fdr_qa_1"}, {"id": "l2", "name": " fdr_qa_2 "}, "junk"])
+        t.replies[self.url("companies/acme/projects")] = ok([{"id": "p1", "name": "App"}])
+        t.replies[self.url("companies/acme/agents")] = ok([{"name": "a", "metadata": {"framework_commit": "x"}}])
+        t.replies[self.url("companies/acme/issues?labelId=l%2F1")] = ok([{"id": "i1"}])
+        t.replies[self.url("issues/i1/comments?limit=20")] = ok([{"body": "b"}])
+        self.assertEqual(self.board.who_am_i().value.company_ids, ("acme",))
+        self.assertEqual(self.board.labels().value, {"fdr_qa_1": "l1", "fdr_qa_2": "l2"})
+        self.assertEqual(self.board.projects().value, {"p1": "App"})
+        self.assertEqual(self.board.agents().value[0]["name"], "a")
+        self.assertEqual(self.board.issues_with_label("l/1").value, [{"id": "i1"}])
+        self.assertEqual(self.board.comments("i1", newest=20).value, [{"body": "b"}])
+        for url, headers, _ in t.calls:
+            self.assertEqual(headers["Authorization"], "Bearer " + KEY)
+            self.assertNotIn(KEY, url)
+
+    def test_an_answer_that_does_not_say_what_the_key_is_is_a_sentence_not_a_guess(self):
+        for body in ({"companyIds": ["acme"]}, {"isInstanceAdmin": False}, {"companyIds": "acme", "isInstanceAdmin": False}):
+            self.transport.replies[self.url("cli-auth/me")] = ok(body)
+            answer = self.board.who_am_i()
+            self.assertFalse(answer.ok, body)
+            self.assertIn("did not say", answer.problem)
+
+    def test_every_way_to_fail_is_one_sentence_with_no_key_in_it(self):
+        path = self.url("companies/acme/projects")
+        cases = {"HTTP 403": Reply(403, "denied " + KEY), "HTTP 404": Reply(404, ""), "HTTP 502": Reply(502, ""),
+                 "empty": Reply(200, "  "), "not JSON": Reply(200, "<html>"), "not a list": ok({"a": 1}),
+                 "larger": Reply(200, "[" + " " * 4_100_000 + "]"),
+                 "within 5 seconds": TransportError(True, "timeout"), "ConnectionRefusedError": TransportError(False, "ConnectionRefusedError")}
+        for expected, canned in cases.items():
+            self.transport.replies[path] = canned
+            answer = self.board.projects()
+            self.assertFalse(answer.ok, expected)
+            self.assertIn(expected, answer.problem)
+            self.assertNotIn(KEY, answer.problem)
+            self.assertNotIn(BASE, answer.problem)
+
+    def test_a_spent_budget_sends_nothing(self):
+        self.clock.forward(11)
+        answer = self.board.labels()
+        self.assertFalse(answer.ok)
+        self.assertEqual(self.transport.calls, [])
+
+    def test_a_read_is_given_no_more_than_what_the_budget_has_left(self):
+        self.transport.replies[self.url("companies/acme/labels")] = ok([])
+        self.clock.forward(8)
+        self.board.labels()
+        self.assertEqual(self.transport.calls[0][2], 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

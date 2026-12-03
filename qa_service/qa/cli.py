@@ -41,14 +41,18 @@ def _read_password(stdin: TextIO) -> str:
     return stdin.readline().rstrip("\r\n")
 
 
+# Requests handled at once. A sign-in holds 128 MiB for its scrypt, so four is about half a gigabyte.
+THREADS = 4
+
+
 def _serve(app, host: str, port: int) -> None:
     from waitress import serve
-    serve(app, host=host, port=port)
+    serve(app, host=host, port=port, threads=THREADS)
 
 
 def main(argv: Sequence[str], env: Mapping[str, str], stdin: TextIO, stdout: TextIO, stderr: TextIO,
          serve_fn: Callable = _serve, clock: Optional[Callable[[], float]] = None,
-         min_n: int = signin.MIN_SCRYPT_N) -> int:
+         min_n: int = signin.MIN_SCRYPT_N, services_factory: Callable = None) -> int:
     try:
         try:
             args = _parser().parse_args(list(argv))
@@ -57,10 +61,13 @@ def main(argv: Sequence[str], env: Mapping[str, str], stdin: TextIO, stdout: Tex
         settings = Settings.from_env(env)
         if args.command == "serve":
             import time
+            from . import services as services_module
             from .wsgi import App
             logging.basicConfig(level=logging.INFO, stream=stderr, format="%(asctime)s %(name)s %(message)s")
             registry = Registry.load(settings.projects_dir, settings.secrets_dir, settings.data_dir, min_n=min_n)
-            serve_fn(App(registry, clock or time.time), settings.listen_host, settings.listen_port)
+            services = (services_factory or services_module.real)()
+            serve_fn(App(registry, clock or time.time, services, framework_commit=settings.framework_commit),
+                     settings.listen_host, settings.listen_port)
             return 0
         username = signin.normalise_username(args.username)
         if username is None:

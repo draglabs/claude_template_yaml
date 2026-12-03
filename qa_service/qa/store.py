@@ -23,6 +23,13 @@ create table if not exists sessions (
     created    real not null,
     expires    real not null
 );
+create table if not exists board_list (
+    id        integer primary key check (id = 1),
+    read_at   real,               -- when the list in `body` was read; null while none has been
+    body      text,               -- the last list as JSON (waiting.Snapshot)
+    problem   text not null default '',   -- why the latest try failed; empty after a good read
+    tried_at  real
+);
 create table if not exists failures (
     username     text primary key,
     count        integer not null,
@@ -35,6 +42,13 @@ create table if not exists failures (
 # Rows a project's failure table may hold. Past it, the oldest unlocked names are dropped. A flood of
 # made-up names is the front door's rate limit to stop; this only keeps the table from growing for ever.
 MAX_FAILURE_ROWS = 10_000
+
+
+class KeptList(NamedTuple):
+    read_at: Optional[float]
+    body: Optional[str]
+    problem: str
+    tried_at: Optional[float]
 
 
 class Session(NamedTuple):
@@ -83,13 +97,27 @@ class Store:
         with closing(self._connect()) as conn:
             conn.execute("delete from sessions where token_hash = ?", (_hash(token),))
 
-    # --- the lockout ---
+    # --- the last list read from the board ---
 
-    def lock_state(self, username: str) -> LockState:
+    def load_list(self) -> Optional[KeptList]:
         with closing(self._connect()) as conn:
-            row = conn.execute("select count, last_failure, locked_until from failures where username = ?",
-                               (username,)).fetchone()
-        return LockState(*row) if row else LockState(0, None, None)
+            row = conn.execute("select read_at, body, problem, tried_at from board_list where id = 1").fetchone()
+        return KeptList(*row) if row else None
+
+    def save_list(self, read_at: float, body: str) -> None:
+        """A good read: replaces the list and forgets any earlier failure."""
+        with closing(self._connect()) as conn:
+            conn.execute("insert or replace into board_list values (1, ?, ?, '', ?)", (read_at, body, read_at))
+
+    def save_problem(self, tried_at: float, problem: str) -> None:
+        """A failed read: the list kept stays as it was, and the failure is kept beside it."""
+        with closing(self._connect()) as conn:
+            conn.execute("begin immediate")
+            conn.execute("insert or ignore into board_list (id) values (1)")
+            conn.execute("update board_list set problem = ?, tried_at = ? where id = 1", (problem, tried_at))
+            conn.execute("commit")
+
+    # --- the lockout ---
 
     def charge_attempt(self, username: str, now: float,
                        rule: Callable[[LockState, float], LockState]) -> Tuple[LockState, bool]:

@@ -13,7 +13,10 @@ from typing import Callable, Dict, Optional, Tuple
 from . import pages, signin
 from .handlers import healthz, view
 from .handlers import signin as signin_page
+from .errors import ConfigError
+from .refresh import Refresher
 from .registry import Registry, normalise_host
+from .services import Services
 from .web import BodyTooLarge, Request, Response, SIGNIN_FORM_COOKIE, STATUS
 
 log = logging.getLogger("qa")
@@ -27,9 +30,13 @@ ROUTES: Dict[str, Dict[str, Callable[[Request], Response]]] = {
 
 
 class App:
-    def __init__(self, registry: Registry, clock: Callable[[], float], signing_key: Optional[bytes] = None):
+    def __init__(self, registry: Registry, clock: Callable[[], float], services: Services,
+                 signing_key: Optional[bytes] = None, framework_commit: Optional[str] = None):
         self.registry = registry
         self.clock = clock
+        self.services = services
+        self.refresher = Refresher(services, clock)
+        self.framework_commit = framework_commit      # QA_FRAMEWORK_COMMIT; None when it is not set
         # Signs the sign-in forms. Random for each start: a form open across a restart is asked for again.
         self.signing_key = signing_key if signing_key is not None else os.urandom(32)
 
@@ -45,11 +52,15 @@ class App:
         project = self.registry.by_host(host) if path.startswith("/") else None
         if project is None:
             return Response(404)          # no body, no cookie, nothing that says what is registered
-        request = Request(environ, self.registry, project, normalise_host(host), self.clock(), self.signing_key)
+        request = Request(environ, self.registry, project, normalise_host(host), self.clock(), self.signing_key, self)
         try:
             response = self._dispatch(request)
         except BodyTooLarge:
             response = self._error(413, "That request is too large.")
+        except ConfigError as exc:
+            # A ConfigError's text quotes no value, so an operator can be told which file to fix.
+            log.error("request failed: configuration: %s", exc)
+            response = self._error(500, "Something went wrong. Nothing was changed by this request.")
         except Exception as exc:
             # The type and where it was raised, not the message and not a chained traceback: an
             # error's text can hold a piece of a secrets file.
@@ -85,8 +96,11 @@ class App:
             # No session yet: the token is the form's own, bound to this browser by its cookie.
             expected = signin.form_token_for(request.signing_key, request.host,
                                              request.cookies.get(SIGNIN_FORM_COOKIE), request.now)
-        else:
+        elif request.path == "/signout":
             expected = request.session.csrf if request.session else None
+        else:
+            # Every other post is a signed-in user's: a session whose user is gone or whose password changed is not one.
+            expected = request.session.csrf if request.user else None
         if expected is None or not hmac.compare_digest(expected.encode(), sent.encode()):
             return self._error(403, "That form is out of date. Go back, reload it and try again.")
         return None

@@ -1,0 +1,33 @@
+"""Services for tests: a fake board and app site for every project, and a `behind` that waits to be told."""
+from __future__ import annotations
+
+from typing import Callable, Dict, List
+
+from ..services import Services
+from .appsite import FakeAppSite
+from .board import FakeBoard
+
+
+class FakeServices:
+    def __init__(self, monotonic: Callable[[], float]):
+        self.boards: Dict[str, FakeBoard] = {}
+        self.appsites: Dict[str, FakeAppSite] = {}
+        self.tasks: List[Callable[[], None]] = []
+        self.services = Services(
+            board_for=lambda project, deadline: self.board(project.registration.project),
+            appsite_for=lambda project, deadline: self.appsite(project.registration.project),
+            monotonic=monotonic, behind=self.tasks.append)
+
+    def board(self, project: str) -> FakeBoard:
+        return self.boards.setdefault(project, FakeBoard())
+
+    def appsite(self, project: str) -> FakeAppSite:
+        return self.appsites.setdefault(project, FakeAppSite())
+
+    def run_behind(self) -> int:
+        """Runs what was scheduled behind pages, one after another; how many ran."""
+        ran = 0
+        while self.tasks:
+            self.tasks.pop(0)()
+            ran += 1
+        return ran

@@ -1,0 +1,105 @@
+"""The real board: GET requests to `<base>/api/...` with the project's key in a header.
+
+The key travels only in the Authorization header. It is in no URL, no answer and no sentence, and an
+exception is reported by its class and never its text.
+"""
+from __future__ import annotations
+
+import json
+from typing import Any, Dict, List, Optional
+from urllib.parse import quote
+
+from .answer import Answer, Deadline
+from .board import Board, Identity, api_base
+from .transport import MAX_BODY_BYTES, Transport, TransportError
+
+
+def _problem(what: str, detail: str) -> str:
+    return "%s could not be done: %s" % (what, detail)
+
+
+class HttpBoard(Board):
+    def __init__(self, base_url: str, company: str, key: str, transport: Transport, deadline: Deadline, timeout_s: float):
+        self._base = api_base(base_url)
+        self._company = quote(company, safe="")
+        self._key, self._transport, self._deadline, self._timeout_s = key, transport, deadline, timeout_s
+
+    def _get(self, path: str, what: str, expect: type) -> Answer[Any]:
+        left = self._deadline.remaining()
+        if left <= 0:
+            return Answer(problem=_problem(what, "the budget of %s was already spent, so this was not sent" % self._deadline.spent_text))
+        timeout = min(self._timeout_s, left)
+        headers = {"Authorization": "Bearer " + self._key, "Accept": "application/json"}
+        try:
+            reply = self._transport.get("%s/api/%s" % (self._base, path), headers, timeout)
+        except TransportError as error:
+            if error.timed_out:
+                return Answer(problem=_problem(what, "the board did not answer within %g seconds" % round(timeout, 1)))
+            return Answer(problem=_problem(what, "the board could not be reached (%s)" % error.kind))
+        if reply.status in (401, 403):
+            return Answer(problem=_problem(what, "the board refused this project's key (HTTP %d)" % reply.status), status=reply.status)
+        if reply.status == 404:
+            return Answer(problem=_problem(what, "the board has no such thing (HTTP 404)"), status=404)
+        if reply.status >= 300:
+            return Answer(problem=_problem(what, "the board answered HTTP %d" % reply.status), status=reply.status)
+        if len(reply.text.encode("utf-8", "ignore")) > MAX_BODY_BYTES:
+            return Answer(problem=_problem(what, "its answer is larger than the %d kB this page reads" % (MAX_BODY_BYTES // 1000)))
+        if not reply.text.strip():
+            return Answer(problem=_problem(what, "the board's answer was empty"))
+        try:
+            decoded = json.loads(reply.text)
+        except ValueError:
+            return Answer(problem=_problem(what, "the board's answer was not JSON"))
+        if not isinstance(decoded, expect):
+            return Answer(problem=_problem(what, "the board's answer was not %s" % ("a list" if expect is list else "an object")))
+        return Answer(value=decoded)
+
+    def who_am_i(self) -> Answer[Identity]:
+        answered = self._get("cli-auth/me", "asking the board whose key this is", dict)
+        if not answered.ok:
+            return Answer(problem=answered.problem, status=answered.status)
+        companies, admin = answered.value.get("companyIds"), answered.value.get("isInstanceAdmin")
+        if not isinstance(companies, list) or not all(isinstance(one, str) for one in companies) or not isinstance(admin, bool):
+            return Answer(problem=_problem("asking the board whose key this is",
+                                           "its answer did not say which companies the key reaches and whether it is an instance admin"))
+        return Answer(value=Identity(tuple(companies), admin))
+
+    def _rows(self, path: str, what: str) -> Answer[List[Dict[str, Any]]]:
+        answered = self._get(path, what, list)
+        if not answered.ok:
+            return Answer(problem=answered.problem, status=answered.status)
+        return Answer(value=[row for row in answered.value if isinstance(row, dict)])
+
+    def labels(self) -> Answer[Dict[str, str]]:
+        answered = self._rows("companies/%s/labels" % self._company, "reading the board's labels")
+        if not answered.ok:
+            return Answer(problem=answered.problem, status=answered.status)
+        found: Dict[str, str] = {}
+        for row in answered.value:
+            name, label_id = row.get("name"), row.get("id")
+            if isinstance(name, str) and isinstance(label_id, str) and name.strip() and label_id.strip():
+                found.setdefault(name.strip(), label_id.strip())
+        return Answer(value=found)
+
+    def projects(self) -> Answer[Dict[str, str]]:
+        answered = self._rows("companies/%s/projects" % self._company, "reading the board's projects")
+        if not answered.ok:
+            return Answer(problem=answered.problem, status=answered.status)
+        found: Dict[str, str] = {}
+        for row in answered.value:
+            project_id, name = row.get("id"), row.get("name")
+            if isinstance(project_id, str) and isinstance(name, str) and project_id.strip() and name.strip():
+                found.setdefault(project_id.strip(), name.strip())
+        return Answer(value=found)
+
+    def agents(self) -> Answer[List[Dict[str, Any]]]:
+        return self._rows("companies/%s/agents" % self._company, "reading the board's agents")
+
+    def issues_with_label(self, label_id: str) -> Answer[List[Dict[str, Any]]]:
+        return self._rows("companies/%s/issues?labelId=%s" % (self._company, quote(label_id, safe="")),
+                          "reading the tickets waiting for you")
+
+    def comments(self, issue_id: str, newest: Optional[int] = None) -> Answer[List[Dict[str, Any]]]:
+        page = "?limit=%d" % int(newest) if newest else ""
+        return self._rows("issues/%s/comments%s" % (quote(issue_id, safe=""), page),
+                          "reading the comments on a ticket")

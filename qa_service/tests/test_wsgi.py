@@ -10,6 +10,7 @@ from unittest import mock
 import helpers
 from qa import signin
 from qa.registry import Registry
+from qa.fakes.services import FakeServices
 from qa.wsgi import App
 
 ALPHA, ALPHA_RELEASE, BETA = "qa.alpha.example.test", "release.alpha.example.test", "qa.beta.example.test"
@@ -25,7 +26,8 @@ class AppCase(helpers.Workspace):
         self.add_project("beta", users={"alice": helpers.hash_for(PW_B)})
         self.clock = helpers.Clock()
         self.registry = self.load_registry()
-        self.client = helpers.Client(App(self.registry, self.clock))
+        self.fake = FakeServices(self.clock)
+        self.client = helpers.Client(App(self.registry, self.clock, self.fake.services))
 
     def token_from(self, response):
         return re.search(r'name="csrf_token" value="([^"]+)"', response.text).group(1)
@@ -418,6 +420,55 @@ class SecretsNeverShowTest(AppCase):
         self.assertTrue(stream.getvalue())  # the access log did write something
         for needle in needles + ["SUPERSECRETPIECE"]:
             self.assertNotIn(needle, everything)
+
+    def test_a_config_error_at_request_time_is_logged_by_its_message_and_nothing_else(self):
+        stream = io.StringIO()
+        handler = logging.StreamHandler(stream)
+        logger = logging.getLogger("qa")
+        logger.addHandler(handler)
+        self.addCleanup(logger.removeHandler, handler)
+        self.sign_in()
+        path = os.path.join(self.secrets, "alpha.json")
+        with open(path, "w") as handle:
+            handle.write('{"board_key": "SUPERSECRETPIECE" oops')
+        self.assertEqual(self.client.get("/", ALPHA).status, 500)
+        logged = stream.getvalue()
+        self.assertIn("is not valid JSON", logged)
+        self.assertIn("alpha.json", logged)
+        self.assertNotIn("SUPERSECRETPIECE", logged)
+
+    def test_a_post_other_than_sign_out_needs_a_user_not_only_a_session(self):
+        from qa.wsgi import ROUTES
+        from qa.web import Response
+        self.sign_in()
+        token = re.search(r'name="csrf_token" value="([^"]+)"', self.client.get("/", ALPHA).text).group(1)
+        with mock.patch.dict(ROUTES, {"/act": {"POST": lambda request: Response.html("done")}}):
+            self.assertEqual(self.client.post("/act", ALPHA, {"csrf_token": token}).status, 200)
+            helpers.write_json(os.path.join(self.secrets, "alpha.json"),
+                               helpers.secrets_for(users={"bob": helpers.hash_for(PW_B)}))   # alice is gone
+            self.assertEqual(self.client.post("/act", ALPHA, {"csrf_token": token}).status, 403)
+            self.assertEqual(self.client.post("/signout", ALPHA, {"csrf_token": token}).status, 303)
+
+    def test_signing_in_again_ends_the_session_the_cookie_names(self):
+        self.sign_in()
+        first = self.client.jars[ALPHA][COOKIE]
+        session = self.client.jars[ALPHA].pop(COOKIE)     # a signed-in user is sent home: ask for the form without it
+        form_page = self.client.get("/signin", ALPHA)
+        self.client.jars[ALPHA][COOKIE] = session
+        self.client.post("/signin", ALPHA, {"username": "alice", "password": PW_A, "csrf_token": self.token_from(form_page)})
+        self.assertNotEqual(self.client.jars[ALPHA][COOKIE], first)
+        conn = sqlite3.connect(os.path.join(self.data, "alpha.sqlite3"))
+        self.assertEqual(conn.execute("select count(*) from sessions").fetchone()[0], 1)
+        conn.close()
+
+    def test_an_unknown_name_is_charged_what_the_dearest_user_costs(self):
+        dear = signin.hash_password(PW_B, b"d" * 16, n=64, r=8, p=1)
+        helpers.write_json(os.path.join(self.secrets, "alpha.json"),
+                           helpers.secrets_for(users={"alice": helpers.hash_for(PW_A), "bob": dear}))
+        page = self.client.get("/signin", ALPHA)
+        with mock.patch.object(signin, "_scrypt", wraps=signin._scrypt) as spy:
+            self.client.post("/signin", ALPHA, {"username": "nobody", "password": "x", "csrf_token": self.token_from(page)})
+        self.assertEqual([call.args[2] for call in spy.call_args_list], [64])
 
     def test_the_access_log_has_no_query_string_and_no_cookie(self):
         stream = io.StringIO()

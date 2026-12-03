@@ -30,7 +30,7 @@ def post(request: Request) -> Response:
     username = signin.normalise_username(request.form.get("username", ""))
     password = request.form.get("password", "")
     users = request.registry.users(request.project.registration.project)
-    like = next(iter(users.values()), None)     # so a made-up name costs what a real one does
+    like = signin.costliest(users.values())     # so a made-up name costs what the dearest real one does
     if username is None:
         signin.verify_nothing(password, like)
         return _form(request, BAD_LOGIN, 401)
@@ -46,6 +46,8 @@ def post(request: Request) -> Response:
     if not signin.verify_password(stored, password):
         return _form(request, BAD_LOGIN, 401)
     request.store.clear_failures(username)
+    if request.session_token:
+        request.store.delete_session(request.session_token)     # signing in again does not leave the old row
     token, _ = request.store.create_session(request.host, username, request.now, signin.SESSION_SECONDS,
                                             signin.fingerprint(stored))
     response = Response.redirect("/")

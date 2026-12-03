@@ -131,7 +131,7 @@ def _string_list(value: Any, where: str) -> List[str]:
 def _origins(value: Any, where: str) -> List[str]:
     origins = _string_list(value, where)
     for origin in origins:
-        if not _ORIGIN.fullmatch(origin, re.ASCII) if False else not (origin.isascii() and _ORIGIN.fullmatch(origin)):
+        if not (origin.isascii() and _ORIGIN.fullmatch(origin)):
             raise ConfigError("%s entries must look like https://host or https://host:port, got %r" % (where, origin))
     return origins
 

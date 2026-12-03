@@ -34,7 +34,7 @@
 |------|-------|--------|---------|--------|--------|------------|
 | W-A1 | [What carries over from ThankMu's view, and the layout](w-a1.md) | S | 🔍 | done | w-a1/thankmu-carryover-layout | — |
 | W-A2 | [The service's frame: routing, registration, sign-in, store](w-a2.md) | M | ⚠️ | done | w-a2/service-frame | W-A1 |
-| W-B1 | [The view, read-only](w-b1.md) | M | — | pending | — | W-A2 |
+| W-B1 | [The view, read-only](w-b1.md) | M | — | done | w-b1/view-read-only | W-A2 |
 | W-B2 | [Notes and the presses](w-b2.md) | L | ⚠️ | pending | — | W-B1 |
 | W-B3 | [Where a pressed ticket is, and three things from ThankMu's view](w-b3.md) | M | — | pending | — | W-B2 |
 | W-B4 | [What is running where: the status call, the post, the status page](w-b4.md) | M | — | pending | — | W-A2 |
@@ -46,6 +46,19 @@
 | W-G1 | [A second project with no code of its own](w-g1.md) | S | — | pending | — | W-B2, W-F1 |
 
 ## Notes
+
+### W-B1 — 2026-12-03
+Claimed by Orchestrator.
+Reviewer: ship-with-concerns, no retry. Concerns carried to W-B4, which touches the same code:
+1. No test declares a tier; say in the README that `qa_service/tests/` is Tier 1.
+2. `text._without_the_punctuation` is quadratic on an address followed by a long run of `)`: 4.5 s a render at 80,000. Count once or cap the run.
+3. `UrllibTransport.get` can raise `ValueError` or `UnicodeEncodeError` into a page (a key with a newline, a malformed host); build the request inside the `try` and answer a `TransportError`.
+4. A kept list in an unknown format is a permanent 500 (`Ticket.from_dict(**data)`); treat an unreadable kept body as no list.
+5. A cold open with the board down holds a server thread for up to 12 s; do not re-read within a few seconds of a failed try. If `behind(task)` raises, the lock is never released.
+6. Assumed board shapes to confirm against a real board (Template Developer): `cli-auth/me` with `companyIds` and `isInstanceAdmin`; agents' `metadata.stamped_at`; the label list unpaginated.
+7. `UrllibTransport.get` has no behavioural test (3xx as a reply, the size cap, a timeout, an HTTP error); test it through a stub opener.
+8. Plain `http://` is accepted for the board and app addresses, so a key can travel in clear; refuse it at load.
+9. Small: the size check in `board_http.py` re-encodes replaced characters; one extra labels call per refresh when nothing waits; the README's `AppSite` row is stale; `view.py` imports `registry` and `store` for types; the read deadline does not bound a slow-drip body; the no-git-host test only checks no module is loaded.
 
 ### W-A2 — 2026-12-03
 Claimed by Orchestrator.

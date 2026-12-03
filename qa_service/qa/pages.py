@@ -4,6 +4,8 @@ import os
 
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
+from . import text
+
 TEMPLATES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "templates")
 
 ENVIRONMENT = Environment(
@@ -11,6 +13,8 @@ ENVIRONMENT = Environment(
     autoescape=True,
     undefined=StrictUndefined,   # a name a page uses but is not given is an error, not an empty string
 )
+ENVIRONMENT.filters["addresses"] = text.addresses
+ENVIRONMENT.filters["comment_links"] = text.comment_links
 
 
 def render(name: str, **values) -> str:

@@ -57,13 +57,14 @@ class Response:
 
 class Request:
     def __init__(self, environ: dict, registry: Registry, project: Project, host: str, now: float,
-                 signing_key: bytes):
+                 signing_key: bytes, app):
         self.environ = environ
         self.registry = registry
         self.project = project
         self.host = host                      # the normalised name: lower case, no port, no trailing dot
         self.now = now
         self.signing_key = signing_key
+        self.app = app                        # the App: services, the refresher, the framework commit
         self.method = environ.get("REQUEST_METHOD", "GET").upper()
         self.path = environ.get("PATH_INFO", "")
         self._form: Optional[Dict[str, str]] = None

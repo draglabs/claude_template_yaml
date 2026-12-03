@@ -99,7 +99,10 @@ class Workspace(unittest.TestCase):
 
     def add_project(self, name, users=None, **changes):
         write_json(os.path.join(self.projects, name + ".json"), registration(name, **changes), 0o644)
-        write_json(os.path.join(self.secrets, name + ".json"), secrets_for(users))
+        repos = changes.get("repos")
+        tokens = {repo["name"]: SECRET_VALUES["repo_token"] for repo in repos} if repos else None
+        write_json(os.path.join(self.secrets, name + ".json"),
+                   secrets_for(users, **({"repo_tokens": tokens} if tokens else {})))
 
     def load_registry(self):
         from qa.registry import Registry
