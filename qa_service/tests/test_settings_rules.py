@@ -57,7 +57,7 @@ class SecretsTest(unittest.TestCase):
         self.assertEqual(change.records, (("webhook secret deploy", "webhook secret deploy"),))
 
     def test_a_value_that_is_empty_has_a_space_inside_is_not_ascii_or_is_too_long_is_refused_without_quoting_it(self):
-        for value in ("", "   ", "has a space", "café-token-1", "x" * 513, "tab\tinside"):
+        for value in ("", "   ", "fake secret 123", "café-token-1", "x" * 513, "tab\tinside"):
             said = refusal(self, rules.set_secret, base(), {"kind": "app_token", "value": value})
             self.assertTrue(said)
             if value.strip():
