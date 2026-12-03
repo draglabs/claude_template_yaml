@@ -15,18 +15,21 @@ references:
 
 ## High level
 
-**What:** The Release Manager at `release.<domain>`: a tab per registered release, the approval record, the webhook, and the two calls the project's job makes back.
+**What:** The Release Manager at `release.<domain>`: a tab per registered release, the approval record, and the service cutting the tag itself and following it to production. ThankMu's Release Manager is the starting point; the user has opened its code and its release jobs to this item (path by message, not in the repo).
 
 **Acceptance criteria:**
-- [ ] One tab per entry in `releases`; a tab shows what is live, what a press would ship, the release name and comment filled in and changeable, and the state of a release in flight
-- [ ] A press, from a presser only, records the approval and calls the webhook with the approval's id, signed
-- [ ] `GET /api/approvals/<id>` with the project's token answers with the approval and the harness result for its commit; another project's token is refused
-- [ ] The job's state report moves the tab through releasing, released, refused with its reason, submitted, in review
-- [ ] No webhook registered: no button, and the sentence saying so
+- [ ] One tab per entry in `releases` (name, repo, tag form, recipe, what counts as unsettled); a tab shows what is live, what a press would ship, the release name and comment filled in and changeable, and the state of a release in flight
+- [ ] A press, from a presser only, records the approval, then checks: the commit is on `main`, is what dev runs, the version is the tab's next, no such tag exists. A failed check refuses with one sentence and the approval is kept as refused
+- [ ] The tag is annotated, created with the repo's release token through the `GitHost` interface, its message the release comment and who approved; the read-only token is never used to write and the release token never to read
+- [ ] Exactly one write call exists in the git client (create a tag); a test asserts there is no other
+- [ ] A second press while a release of that tab is in flight is refused; two presses at once create one tag
+- [ ] States `tagged`, `deploying`, `live` (production's status answers with the commit), `failed` with the pipeline's link, read from the git host's pipeline for the tag and the app's production status
+- [ ] No release token set for the repo: no button, and the sentence saying so
 - [ ] Waiting tickets are listed with what they mean for the release and never block; a tab offers "everything" or "up to what is checked"; "must release before" is a warning, never a refusal
-- [ ] The git host is read with the repo's read-only token, only when the Release Manager is opened
-- [ ] The service holds nothing that can push, tag or deploy; a test asserts the git client has no write call
+- [ ] Reads of the git host happen only when the Release Manager is opened or a release is in flight
+- [ ] The recipe is a named value with one member, `tag`; an unknown recipe is refused at registration
+- [ ] The README lists what carried over from ThankMu's Release Manager and what did not, as W-A1 did for the view
 
 ## Contingencies
 
-The release name's notation is the project's (`V x.y.z` for a plugin). The first version releases what the webhook releases; what a tab monitors beyond the five states is the project's to report.
+The release name's notation is the project's (`V x.y.z` for a plugin). Store submissions are not in this item. GitLab first (protected tags, the tag and pipeline calls); another host is another real side of `GitHost`.

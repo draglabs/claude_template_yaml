@@ -45,7 +45,7 @@ by whoever administers the service. It holds facts and no code:
 Secrets are not in that file. `<QA_SECRETS_DIR>/<project>.json`, mode 600 and owned by
 the service's user, holds the project's board key, a read-only git token per repo, the
 token it sends to the app's two endpoints, the token the project's harness and release
-job call it with, its webhook secrets, and its users: a username and a password hash
+job call it with, each repo's release token (§"The Release Manager"), its webhook secrets, and its users: a username and a password hash
 each. The service
 refuses to start when either directory is readable by another user. Nothing in a
 secrets file is logged, shown on a page or returned by any call.
@@ -72,7 +72,7 @@ username is in `pressers`; no agent and no shared account is ever a presser
 2. **One status call per app and environment** (§"What is running where"), or, for a
    thing with no running site, the same fields posted by its build.
 3. **Its harness result,** posted after every dev deploy (§"Harness runs").
-4. **Its release webhooks,** one per thing it can release (§"The Release Manager").
+4. **CI that deploys on a release tag,** and protected release tags that only the service's release token may create (§"The Release Manager").
 5. **DNS:** `qa.<domain>` and `release.<domain>` pointed at the dev server.
 6. **Its content-security policy,** where it has one: the dev site may load script
    from and frame `https://qa.<domain>` (`script-src` and `frame-src`), on dev only.
@@ -212,27 +212,49 @@ no webhook registered the button is absent.
 
 ## The Release Manager
 
-At its own address, with a second button beside the bubble. One tab per entry in
-`releases`: a name, the repo it releases, a webhook, and what counts as unsettled for
-it. A tab shows what is live, what a press would ship, the release name and the release
-comment, and where a release in flight has got to.
+The user (2026-12-03): "release management is universal... cutting a release tag
+triggers CI to prod... a pretty standard pattern. holding the release code in
+dev.<theapp> is confusing to the app: publishing releases has nothing to do with the
+mission of <theapp> but it does have something to do with the mission of a QA tool."
 
-A press records the approval (who, which commit, which version, the comment, what was
-unsettled and overridden) and calls the tab's webhook with the approval's id, signed
-with the project's webhook secret. **The service deploys nothing and holds no git token
-that can write.** The webhook starts the project's own `release` job, and that job
-trusts nothing the webhook carried: it asks
-`GET https://release.<domain>/api/approvals/<id>` with the project's token and gets
-the approval and the harness result for that commit, as the service holds them. It
-checks both against the commit it is about to tag, then releases, or refuses with one
-sentence. So the address and secret of a webhook are not enough to release. It reports
-its state back to
-`POST https://release.<domain>/api/releases/<id>` (`releasing`, `released`, `refused`
-with the reason; `submitted` and `in review` for a target with an outside reviewer).
+**The service cuts the release tag. A project carries no release code:** no release
+job, no approval webhook, no release page. What stays in a project is the CI that runs
+when a release tag appears, which is how it deploys.
+
+At its own address, with a second button beside the bubble. One tab per entry in
+`releases`: a name, the repo it releases, the tag's form (`v{version}`,
+`plugin-v{version}`), and what counts as unsettled for it. A tab shows what is live,
+what a press would ship, the release name and the release comment, and where a release
+in flight has got to.
+
+**A press,** from a presser only:
+
+1. Records the approval: who, which commit, which version, the comment, what was
+   unsettled and overridden.
+2. Checks again, itself: the commit is on `main`, is the commit dev is running, the
+   version is the next one for that tab, and no tag of that name exists. A check that
+   fails refuses the press with one sentence; the approval stays on the record as
+   refused.
+3. Creates the annotated tag on the git host with the repo's **release token**, the tag's
+   message being the release comment and who approved.
+4. Follows the tag's pipeline on the git host and the app's production status
+   (§"What is running where"): `tagged`, `deploying`, `live` when production answers
+   with that commit, `failed` with the pipeline's link.
+
+**The release token** is a second token per repo, kept like the others and set on the
+settings page. On the git host it is the only identity allowed to create a release tag
+(the host's protected-tag rule), and it can do nothing else the host lets a token be
+kept from. The read-only token stays the one used for every read.
+
+**Recipes.** A tab names a recipe; the first version has one, `tag`: cut the tag, the
+project's CI does the rest. A thing published from another thing's site (a plugin
+served by the website) is a tab with its own tag form. A store submission is a later
+recipe. The user: "we would build more custom store stuff later. again requiring key
+storage in the QA app." Store keys then live in the service, set on the settings page.
 
 Waiting tickets never block a release: they are listed with what they mean for it. A
-tab with no webhook registered shows its state and no button, with "no release
-automation is registered" beside it. The release comment arrives filled in from the
+tab whose repo has no release token shows its state and no button, with "no release
+token is set" beside it. The release comment arrives filled in from the
 board (tickets accepted since the last release) and the repo's tags, read with the
 repo's read-only token when the Release Manager is opened and at no other time.
 
