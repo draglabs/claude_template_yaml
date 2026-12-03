@@ -105,3 +105,27 @@ test("focus that leaves the bubble's own host is pulled back", () => {
   assert.equal(api.focusEscaped({}, host), true);
   assert.equal(api.focusEscaped(host, host), false);
 });
+
+function fakeDom() {
+  const el = (tag) => ({ tag, children: [], attrs: {}, className: "", style: { setProperty() {} },
+    setAttribute(k, v) { this.attrs[k] = v; }, appendChild(c) { this.children.push(c); return c; },
+    insertBefore(c) { this.children.push(c); }, removeChild() {}, addEventListener() {}, focus() {},
+    attachShadow() { this.shadow = el("shadow"); return this.shadow; } });
+  const body = el("body");
+  return { doc: { createElement: el, body, querySelector() { return null; }, addEventListener() {} },
+           win: { location: { hostname: "dev.one.test", origin: "https://dev.one.test" }, addEventListener() {}, setTimeout() {}, innerWidth: 1000 }, body };
+}
+
+test("the drawn second button is a plain link to the release address in the top window, and only when the preamble carries one", () => {
+  const withRelease = fakeDom();
+  api.draw(withRelease.doc, withRelease.win, "https://qa.one.test", { dev_origins: ["https://dev.one.test"], release_url: "https://release.one.test/" });
+  const links = withRelease.body.children[0].shadow.children.filter((one) => one.tag === "a");
+  assert.equal(links.length, 2);
+  assert.equal(links[0].href, "https://qa.one.test/");
+  assert.equal(links[1].href, "https://release.one.test/");
+  assert.equal(links[1].target, "_top");
+  assert.equal(links[1].rel, "noopener");
+  const without = fakeDom();
+  api.draw(without.doc, without.win, "https://qa.one.test", { dev_origins: ["https://dev.one.test"], release_url: null });
+  assert.equal(without.body.children[0].shadow.children.filter((one) => one.tag === "a").length, 1);
+});
