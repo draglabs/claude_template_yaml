@@ -99,6 +99,10 @@ class HttpBoard(Board):
         return self._rows("companies/%s/issues?labelId=%s" % (self._company, quote(label_id, safe="")),
                           "reading the tickets waiting for you")
 
+    def issues_with_status(self, status: str) -> Answer[List[Dict[str, Any]]]:
+        return self._rows("companies/%s/issues?status=%s" % (self._company, quote(status, safe="")),
+                          "reading the tickets in one status")
+
     def comments(self, issue_id: str, newest: Optional[int] = None) -> Answer[List[Dict[str, Any]]]:
         page = "?limit=%d" % int(newest) if newest else ""
         return self._rows("issues/%s/comments%s" % (quote(issue_id, safe=""), page),

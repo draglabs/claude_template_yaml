@@ -8,9 +8,9 @@ current. An app with no address shows what its build posted.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional
+from typing import Any, Mapping, Optional, Tuple
 
-from .appsite import Status
+from .appsite import DEV, Status
 from .store import StatusRow
 
 ANSWERING, NOT_ANSWERING, NOT_ASKED, POSTED, NOTHING_POSTED = "answering", "not answering", "not asked", "posted", "nothing posted"
@@ -43,3 +43,9 @@ def seen(has_address: bool, asked: Optional[StatusRow], posted: Optional[StatusR
     if status is None:
         return Seen(NOTHING_POSTED)
     return Seen(POSTED, status, posted.at)
+
+
+def for_repo(repo: Any, environment: str, rows: Mapping[Tuple[str, str, str], StatusRow]) -> Seen:
+    """One environment of one registered repo, from the store's rows (store.load_statuses)."""
+    address = repo.dev_status_url if environment == DEV else repo.prod_status_url
+    return seen(bool(address), rows.get((repo.name, environment, "asked")), rows.get((repo.name, environment, "posted")))

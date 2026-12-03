@@ -45,7 +45,7 @@ body { max-width: none; margin: 0; padding: 0; }
     {% endfor %}
   </dl>
   {% for app in page.apps if app.problem %}<p class="qa-problem">{{ app.problem }}</p>{% endfor %}
-  <p class="qa-sub">{% if page.site_url %}<a href="{{ page.site_url }}">Back to the site</a> &middot; {% endif %}Links out of this page open in a new tab.</p>
+  <p class="qa-sub"><a href="/status">What is running where</a> &middot; {% if page.site_url %}<a href="{{ page.site_url }}">Back to the site</a> &middot; {% endif %}Links out of this page open in a new tab.</p>
   <div class="qa-signed-in">
     <span>Signed in as <strong>{{ user }}</strong> on {{ host }}.</span>
     <form method="post" action="/signout">

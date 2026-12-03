@@ -40,16 +40,16 @@ class RefreshCase(helpers.Workspace):
 
 
 class CallCountTest(RefreshCase):
-    def test_a_cold_read_of_three_tickets_is_nine_calls_and_a_warm_one_is_seven(self):
+    def test_a_cold_read_of_three_tickets_is_eleven_calls_and_a_warm_one_is_nine(self):
         self.refresher.read_first(self.project)
-        self.assertEqual({m: self.board.count(m) for m in ("who_am_i", "labels", "issues_with_label", "comments", "projects", "agents")},
-                         {"who_am_i": 1, "labels": 1, "issues_with_label": 2, "comments": 3, "projects": 1, "agents": 1})
-        self.assertEqual(len(self.board.calls), 9)
+        self.assertEqual({m: self.board.count(m) for m in ("who_am_i", "labels", "issues_with_label", "issues_with_status", "comments", "projects", "agents")},
+                         {"who_am_i": 1, "labels": 1, "issues_with_label": 3, "issues_with_status": 1, "comments": 3, "projects": 1, "agents": 1})
+        self.assertEqual(len(self.board.calls), 11)
         self.assertEqual(sorted(t.identifier for t in self.kept().tickets), ["ACM-1", "ACM-2", "ACM-3"])
         self.board.calls.clear()
         self.assertTrue(self.refresher.read_behind(self.project))
         self.assertEqual(self.fake.run_behind(), 1)
-        self.assertEqual(len(self.board.calls), 7)       # the label ids and the project names come from the store
+        self.assertEqual(len(self.board.calls), 9)       # the label ids and the project names come from the store
         self.assertEqual(self.board.count("labels"), 0)
         self.assertEqual(self.board.count("projects"), 0)
 
@@ -74,10 +74,52 @@ class CallCountTest(RefreshCase):
         self.refresher.read_first(self.project)
         self.board.label_ids = {"fdr_qa_1": "label-9", "fdr_qa_2": "label-10"}
         self.board.rows_by_label = {"label-9": [ticket_row(1)], "label-10": []}
+        self.clock.forward(refresh.LABELS_RECHECK_S)        # not asked again on every read: only after a while
         self.refresher.read_behind(self.project)
         self.fake.run_behind()
         self.assertEqual([t.identifier for t in self.kept().tickets], ["ACM-1"])
         self.assertEqual(self.kept().labels["fdr_qa_1"], "label-9")
+
+
+    def test_a_warm_read_of_a_board_with_nothing_waiting_does_not_ask_for_the_labels_again(self):
+        self.board.rows_by_label = {}
+        self.refresher.read_first(self.project)
+        self.assertEqual(self.board.count("labels"), 1)
+        for _ in range(3):
+            self.clock.forward(60)
+            self.refresher.read_behind(self.project)
+            self.fake.run_behind()
+        self.assertEqual(self.board.count("labels"), 1)
+        self.clock.forward(refresh.LABELS_RECHECK_S)
+        self.refresher.read_behind(self.project)
+        self.fake.run_behind()
+        self.assertEqual(self.board.count("labels"), 2)
+
+
+class AcceptedReadTest(RefreshCase):
+    def setUp(self):
+        super().setUp()
+        self.board.rows_by_label["label-3"] = [ticket_row(10, labels=[{"id": "label-3", "name": "lead_review"}], projectId="p2")]
+        self.board.rows_by_status = {"done": [ticket_row(11, projectId="p1"), ticket_row(12, identifier="OTH-12")]}
+        self.board.project_names = {"p1": "App", "p2": "Plugin"}
+
+    def test_the_tickets_with_the_label_or_the_status_are_kept_with_their_project_names(self):
+        self.refresher.read_first(self.project)
+        self.assertEqual(sorted((one.identifier, one.project) for one in self.kept().accepted), [("ACM-10", "Plugin"), ("ACM-11", "App")])
+        self.assertEqual(self.board.count("issues_with_status"), 1)
+        self.assertEqual(self.board.calls[[name for name, _ in self.board.calls].index("issues_with_status")][1], ("done",))
+
+    def test_a_read_that_cannot_get_them_still_keeps_the_waiting_list_and_says_why(self):
+        self.board.problems["issues_with_status"] = "reading the tickets in one status could not be done: HTTP 500"
+        self.refresher.read_first(self.project)
+        self.assertEqual(len(self.kept().tickets), 3)
+        self.assertEqual(self.kept().accepted, ())
+        self.assertIn("HTTP 500", self.kept().accepted_problem)
+
+    def test_a_board_with_no_lead_review_label_still_reads_the_done_tickets(self):
+        self.board.label_ids = {"fdr_qa_1": "label-1", "fdr_qa_2": "label-2"}
+        self.refresher.read_first(self.project)
+        self.assertEqual([one.identifier for one in self.kept().accepted], ["ACM-11"])
 
 
 class TicketsTest(RefreshCase):
@@ -86,6 +128,13 @@ class TicketsTest(RefreshCase):
         self.refresher.read_first(self.project)
         self.assertEqual(self.board.count("comments"), 3)
         self.assertNotIn("OTH-7", [t.identifier for t in self.kept().tickets])
+
+    def test_agents_with_empty_metadata_are_skipped_when_the_boards_commit_is_worked_out(self):
+        self.board.agent_rows = [{"name": "human", "metadata": {}}, {"name": "plain"}, {"name": "x", "metadata": None},
+                                 {"name": "old", "metadata": {"framework_commit": "old111", "stamped_at": "2026-11-01T10:00:00Z"}},
+                                 {"name": "new", "metadata": {"framework_commit": "new222", "stamped_at": "2026-12-01T10:00:00Z"}}]
+        self.refresher.read_first(self.project)
+        self.assertEqual((self.kept().framework_commit, self.kept().framework_problem), ("old111", ""))
 
     def test_the_framework_commit_is_kept_with_the_list(self):
         self.refresher.read_first(self.project)
@@ -150,6 +199,33 @@ class BoardDownTest(RefreshCase):
         self.assertIn("RuntimeError", logged.output[0])
         self.assertNotIn("SECRET", logged.output[0])
         self.assertTrue(self.refresher.read_behind(self.project))      # the lock was let go
+
+
+class BoardDownTwiceTest(RefreshCase):
+    def test_a_board_that_just_failed_is_not_tried_again_within_a_few_seconds_of_an_open(self):
+        self.board.problems["who_am_i"] = "asking the board could not be done: unreachable"
+        self.refresher.read_first(self.project)
+        self.refresher.read_first(self.project)
+        self.assertEqual(self.board.count("who_am_i"), 1)
+        self.clock.forward(refresh.RETRY_AFTER_FAILURE_S)
+        self.refresher.read_first(self.project)
+        self.assertEqual(self.board.count("who_am_i"), 2)
+
+    def test_a_kept_list_that_cannot_be_read_is_read_again_not_a_500(self):
+        self.project.store.save_list(self.clock(), '{"labels": {}, "projects": {}, "tickets": [{"nope": 1}]}')
+        self.refresher.on_open(self.project, with_git=False)
+        self.assertEqual(len(self.kept().tickets), 3)
+
+    def test_a_scheduler_that_raises_does_not_keep_the_lock(self):
+        def broken(task):
+            raise RuntimeError("SECRET text")
+        real = self.fake.services
+        self.refresher._services = type(real)(real.board_for, real.appsite_for, real.githost_for, real.monotonic, broken)
+        with self.assertLogs("qa", "ERROR") as logged:
+            self.assertFalse(self.refresher.read_behind(self.project))
+        self.assertNotIn("SECRET", logged.output[0])
+        self.refresher._services = real
+        self.assertTrue(self.refresher.read_behind(self.project))
 
 
 class OverlapTest(RefreshCase):

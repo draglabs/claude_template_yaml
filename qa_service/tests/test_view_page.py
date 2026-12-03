@@ -1,6 +1,5 @@
 import html
 import re
-import sys
 from datetime import date
 
 import helpers
@@ -48,6 +47,9 @@ class PageCase(helpers.Workspace):
         page = self.client.get("/signin", HOST)
         token = re.search(r'name="csrf_token" value="([^"]+)"', page.text).group(1)
         self.client.post("/signin", HOST, {"username": "alice", "password": PW, "csrf_token": token})
+
+    def registry_project(self):
+        return self.client.app.registry._projects["alpha"]
 
     def page(self):
         response = self.client.get("/", HOST)
@@ -131,9 +133,21 @@ class WaitingTest(PageCase):
         self.assertIn("reaches more than one company", text)
         self.assertNotIn("ACM-1", text)
 
-    def test_nothing_is_ever_asked_of_a_git_host(self):
+    def test_opening_the_view_never_reaches_the_git_host_even_with_both_commits_known(self):
+        self.site.set("app", SHA)
+        self.site.set("app", SHA2, environment="production")
+        git = self.fake.githost("alpha")
         self.page()
-        self.assertFalse([name for name in sys.modules if name.startswith("qa.") and "githost" in name])
+        self.fake.run_behind()
+        self.page()
+        self.assertEqual(self.fake.run_behind(), 1)          # the read behind the page did run
+        self.assertEqual(git.calls, [])
+
+    def test_a_kept_list_in_a_format_this_code_does_not_know_is_read_again_not_a_500(self):
+        self.board.rows_by_label = {"label-1": [row(1)]}
+        self.page()
+        self.registry_project().store.save_list(self.clock(), '{"labels": {}, "projects": {}, "tickets": [{"nope": 1}]}')
+        self.assertIn("ACM-1", self.page())
 
 
 class EscapingTest(PageCase):
@@ -160,10 +174,10 @@ class AppsTest(PageCase):
         self.assertIn(SHA, text)
         self.assertLess(text.index("older"), text.index("newer"))        # oldest first
         self.assertIn("ACM-2 &middot; added 75 days ago", text)
-        self.assertEqual(self.site.calls, [("app", "dev")])             # one read per app per open
+        self.assertEqual(sorted(self.site.calls), [("app", "dev"), ("app", "production")])     # one read per address, in the refresh
 
     def test_an_app_that_fails_is_said_in_words_and_its_commit_is_not_guessed(self):
-        self.site.statuses["app"] = Answer(problem="the flags of app refused the app token (HTTP 401)")
+        self.site.fail("app", "the dev status of app refused the app token (HTTP 401)")
         text = self.page()
         self.assertIn("refused the app token (HTTP 401)", text)
         self.assertIn("not known", text)
@@ -174,6 +188,20 @@ class AppsTest(PageCase):
 
     def test_what_was_tested_says_there_is_no_result_for_the_commit(self):
         self.assertIn("There is no harness result for this commit.", self.page())
+
+
+class SameStatusTest(PageCase):
+    def test_the_header_and_the_flags_read_the_status_the_status_page_reads(self):
+        self.site.set("app", SHA, flags=[Flag("shared", "ACM-5", date(2026, 11, 30))])
+        view_text = self.page()
+        status_text = self.client.get("/status", HOST).text
+        for text in (view_text, status_text):
+            self.assertIn(SHA, text)
+        self.assertIn("shared", view_text)
+        self.site.set("app", SHA2)
+        self.fake.run_behind()
+        self.assertIn(SHA2, self.page())
+        self.assertIn(SHA2, self.client.get("/status", HOST).text)
 
 
 class SeveralReposTest(PageCase):
@@ -205,6 +233,12 @@ class FooterTest(PageCase):
         self.board.agent_rows = [{"name": "a", "metadata": {"framework_commit": self.framework_commit}}]
         self.assertNotIn("framework commit", html.unescape(self.page()))
 
+    def test_agents_that_are_not_framework_managed_do_not_make_the_footer_say_anything(self):
+        self.board.agent_rows = [{"name": "a", "metadata": {}}, {"name": "b", "metadata": {"framework_commit": self.framework_commit}}, {"name": "c"}]
+        self.assertNotIn("framework commit", html.unescape(self.page()))
+        self.board.agent_rows = [{"name": "a", "metadata": {}}]
+        self.assertNotIn("framework commit", html.unescape(self.page()))
+
     def test_the_footer_refuses_nothing(self):
         self.board.agent_rows = [{"name": "a", "metadata": {"framework_commit": "2222222bbbb"}}]
         self.board.rows_by_label = {"label-1": [row(1)]}
@@ -216,7 +250,7 @@ class FooterWordsTest(helpers.unittest.TestCase):
         words = view.framework_words
         self.assertEqual(words("abcdef1234", "", "abcdef1234"), "")
         self.assertIn("is abcdef1", words("abcdef1234", "", None))
-        self.assertIn("carry no framework commit", words("", "", "abc"))
+        self.assertEqual(words("", "", "abc"), "")                  # no agent carries one: nothing is said
         self.assertIn("could not be read: boom", words("", "boom", "abc"))
 
 
@@ -224,7 +258,7 @@ class SecretsTest(PageCase):
     def test_no_key_or_token_is_on_the_page_even_when_every_read_fails(self):
         for method in ("who_am_i",):
             self.board.problems[method] = "failed"
-        self.site.statuses["app"] = Answer(problem="failed")
+        self.site.fail("app", "failed")
         text = self.page()
         for value in helpers.SECRET_VALUES.values():
             self.assertNotIn(value, text)

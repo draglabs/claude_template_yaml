@@ -11,7 +11,7 @@ import os
 from typing import Callable, Dict, Optional, Tuple
 
 from . import pages, signin
-from .handlers import api, healthz, view
+from .handlers import api, healthz, status, view
 from .handlers import signin as signin_page
 from .errors import ConfigError
 from .refresh import Refresher
@@ -26,6 +26,7 @@ ROUTES: Dict[str, Dict[str, Callable[[Request], Response]]] = {
     "/signin": {"GET": signin_page.get, "POST": signin_page.post},
     "/signout": {"POST": signin_page.signout},
     "/": {"GET": view.get},
+    "/status": {"GET": status.get},
 }
 
 # What a project's own build or job calls, with the project's token as a bearer header and not a browser's

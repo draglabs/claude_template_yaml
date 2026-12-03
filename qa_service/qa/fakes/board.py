@@ -11,10 +11,11 @@ from ..board import Board, Identity
 class FakeBoard(Board):
     def __init__(self, company: str = "acme"):
         self.identity = Answer(value=Identity((company,), False))
-        self.label_ids: Dict[str, str] = {"fdr_qa_1": "label-1", "fdr_qa_2": "label-2"}
+        self.label_ids: Dict[str, str] = {"fdr_qa_1": "label-1", "fdr_qa_2": "label-2", "lead_review": "label-3"}
         self.project_names: Dict[str, str] = {}
         self.agent_rows: List[Dict[str, Any]] = []
         self.rows_by_label: Dict[str, List[Dict[str, Any]]] = {}      # label id -> ticket rows
+        self.rows_by_status: Dict[str, List[Dict[str, Any]]] = {}     # status -> ticket rows
         self.comments_by_issue: Dict[str, List[Dict[str, Any]]] = {}  # ticket id -> comments
         self.problems: Dict[str, str] = {}                            # method name -> sentence: that read fails
         self.calls: List[Tuple[str, Tuple]] = []
@@ -46,6 +47,9 @@ class FakeBoard(Board):
 
     def issues_with_label(self, label_id):
         return self._note("issues_with_label", label_id) or Answer(value=list(self.rows_by_label.get(label_id, [])))
+
+    def issues_with_status(self, status):
+        return self._note("issues_with_status", status) or Answer(value=list(self.rows_by_status.get(status, [])))
 
     def comments(self, issue_id, newest=None):
         failed = self._note("comments", issue_id, newest)
