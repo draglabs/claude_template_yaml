@@ -13,6 +13,8 @@ from ..web import Request, Response
 from . import section
 
 NOTHING_TO_SEND = "There is no draft here to send, so nothing was posted."
+ONLY_DELETE = ("Notes that may already have been sent can only be deleted from here: they are sent again only from the "
+               "ticket's own round, by you. Nothing was sent.")
 NOT_A_NOTE = "That is not something this page does to a note. Nothing was changed."
 MAY_HAVE_BEEN_SENT = ("The board did not answer, so this may have been sent: it is not known. Nothing was deleted: your notes are "
                       "kept below, held back. Look at the ticket, then send them again or discard them.")
@@ -54,7 +56,8 @@ def note(request: Request) -> Response:
     if do == "update":
         changed = form.get("note_id", "").isdigit() and store.update_draft(user, int(form["note_id"]), body)
         return section.answer(request, key, "Draft changed. It has still gone nowhere." if changed else "That draft is not there.")
-    store.save_draft(user, ticket_id, round_, body, request.now, ticket.identifier if ticket else "")
+    store.save_draft(user, ticket_id, round_, body, request.now, ticket.identifier if ticket else "",
+                     kind != "orphan")
     return section.answer(request, key, "Note saved. It is a draft: nothing has gone to the team. Notify the team sends it, and so does a press.")
 
 
@@ -73,10 +76,20 @@ def notify(request: Request) -> Response:
     kind, ticket = found
     key = section.key_for(kind, ticket)
     ticket_id = ticket.id if ticket else ""
-    too_long = section.typed_note(request, ticket_id, round_, ticket.identifier if ticket else "")          # what is typed goes with it, kept first
+    too_long = section.typed_note(request, ticket_id, round_, ticket.identifier if ticket else "",
+                                  verified=kind != "orphan")          # what is typed goes with it, kept first
     draft_round = request.form.get("draft_round", "").strip() or round_      # drafts written in another round travel with the ticket
     if draft_round != round_ and draft_round not in section.ROUNDS:
         return section.answer(request, key, NOT_A_NOTE)
+    if request.form.get("resend") == "yes" and (draft_round != round_ or kind == "orphan"):
+        return section.answer(request, key, ONLY_DELETE)
+    if kind == "orphan":
+        # No list holds this ticket: it is read fresh from the board first, and written to only if it is this project's.
+        confirmed, said = section.confirm_ticket(request, section.board_for_press(request), ticket.id)
+        if confirmed is None:
+            return section.answer(request, key, said)
+        ticket = section.PressedHead(ticket.id, confirmed)
+        store.confirm_ticket(user, ticket.id, confirmed)
     if too_long:
         return section.answer(request, key, too_long)
     token = secrets.token_hex(8)
@@ -93,7 +106,7 @@ def notify(request: Request) -> Response:
             posted = board.add_comment(ticket.id, comments.notes_comment(bodies, user, shown))
             result = "sent" if posted.ok else "unknown" if posted.unknown else "refused"
             sentence = ("Sent %d note%s on %s as one comment. Neither a press nor a decision was made."
-                        % (len(drafts), "" if len(drafts) == 1 else "s", ticket.identifier) if result == "sent"
+                        % (len(drafts), "" if len(drafts) == 1 else "s", ticket.identifier or "that ticket") if result == "sent"
                         else MAY_HAVE_BEEN_SENT if result == "unknown"
                         else "Nothing was sent: %s Your notes are safe here." % posted.problem)
         returned = True

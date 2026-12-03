@@ -45,6 +45,10 @@ class PressedHead:
 
 
 ROUNDS = ("1", "2", view.PLANNING_ROUND)
+# How many drafts one user may hold for tickets no list held and the board has not confirmed.
+MAX_UNVERIFIED_DRAFTS = 50
+TOO_MANY_UNVERIFIED = ("You already hold %d notes on tickets this page could not confirm, so this one was not saved. "
+                       "What you typed is still in the box: copy it before you reload. Send or delete some of the others first.")
 SAVED_AS_DRAFT = " What you typed is saved as a draft, and is shown to you under the ticket or under the notes on tickets that are no longer waiting."
 
 
@@ -90,7 +94,9 @@ def left_the_list(request: Request, ticket_id: str, round_: str) -> str:
     body = request.form.get("note", "").replace("\r\n", "\n").replace("\r", "\n").strip()
     if not (body and ticket_id and round_ in ROUNDS and request.user):
         return LEFT_THE_LIST
-    too_long = typed_note(request, ticket_id, round_, identifier_of(request, request.form.get("identifier", "")))
+    if request.store.count_unverified(request.user) >= MAX_UNVERIFIED_DRAFTS:
+        return TOO_MANY_UNVERIFIED % MAX_UNVERIFIED_DRAFTS
+    too_long = typed_note(request, ticket_id, round_, identifier_of(request, request.form.get("identifier", "")), verified=False)
     return too_long or LEFT_THE_LIST.replace("Nothing was done.", "Nothing was sent.") + SAVED_AS_DRAFT
 
 
@@ -137,7 +143,7 @@ def ticket_lock(request: Request, ticket_id: str) -> threading.Lock:
         return _LOCKS.setdefault((request.project.registration.project, ticket_id), threading.Lock())
 
 
-def typed_note(request: Request, ticket_id: str, round_: str, identifier: str = ""):
+def typed_note(request: Request, ticket_id: str, round_: str, identifier: str = "", verified: bool = True):
     """What is typed in the section's note box, kept as a draft before anything else is done, so no press or refusal
     loses it. Returns a sentence when it cannot be kept (too long), else None."""
     body = request.form.get("note", "").replace("\r\n", "\n").replace("\r", "\n").strip()
@@ -146,7 +152,7 @@ def typed_note(request: Request, ticket_id: str, round_: str, identifier: str = 
     if len(body) > comments.MAX_NOTE:
         return "That note is %d characters and the most is %d. Nothing was sent or saved." % (len(body), comments.MAX_NOTE)
     if body not in [one.body for one in request.store.drafts_for(request.user, ticket_id, round_) if not one.held]:
-        request.store.save_draft(request.user, ticket_id, round_, body, request.now, identifier)      # the same words saved already are not sent twice
+        request.store.save_draft(request.user, ticket_id, round_, body, request.now, identifier, verified)      # the same words saved already are not sent twice
     return None
 
 
@@ -200,3 +206,24 @@ def with_names(request: Request, board: Board, found: Snapshot, labels: Tuple[st
     if kept is not None and kept.read_at is not None:
         request.store.save_list(kept.read_at, updated.to_json())
     return updated
+
+
+NOT_CONFIRMED = ("Nothing was sent: this page could not confirm that %s is one of this project's tickets (%s). "
+                 "Your notes are safe here.")
+
+
+def confirm_ticket(request: Request, board: Board, ticket_id: str) -> Tuple[Optional[str], str]:
+    """(the board's identifier, "") when the board returns the ticket and it is this project's, else (None, a sentence).
+    The service never writes to a ticket it has not itself read from this project's board and found to be this project's:
+    its identifier carries the registration's ticket prefix and, when the row names a company, it is the registration's."""
+    read = board.issue(ticket_id)
+    if not read.ok:
+        return None, NOT_CONFIRMED % ("that ticket", "the board did not return it")
+    row = read.value
+    identifier = identifier_of(request, row.get("identifier") if isinstance(row.get("identifier"), str) else "")
+    company = row.get("companyId")
+    if not identifier:
+        return None, NOT_CONFIRMED % ("that ticket", "it is not one of this board's ticket numbers")
+    if isinstance(company, str) and company != request.project.registration.board.company:
+        return None, NOT_CONFIRMED % (identifier, "it is in another company")
+    return identifier, ""

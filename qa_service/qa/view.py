@@ -177,8 +177,11 @@ def orphans(snapshot: Snapshot, viewer: Viewer, registration: "Registration", sh
     for one in viewer.drafts if viewer.may_press else ():
         if one.ticket and one.ticket not in shown and one.round in ROUND_WORDS:
             by_ticket.setdefault(one.ticket, []).append(one)
-    groups = [{"ticket_id": ticket_id, "identifier": mine[0].identifier or "",
-               "url": issue_url(board.base_url, board.ticket_prefix, mine[0].identifier) if mine[0].identifier else "",
+    # The identifier and the link are shown only for a ticket the board confirmed (or a list once held); a form's is not.
+    groups = [{"ticket_id": ticket_id, "verified": all(one.verified for one in mine),
+               "identifier": mine[0].identifier if all(one.verified for one in mine) else "",
+               "url": issue_url(board.base_url, board.ticket_prefix, mine[0].identifier)
+               if mine[0].identifier and all(one.verified for one in mine) else "",
                "rounds": _round_groups(mine)} for ticket_id, mine in by_ticket.items()]
     return {"key": ORPHANS_KEY, "kind": ORPHANS_KEY, "said": viewer.said.get(ORPHANS_KEY, ""), "place": None, "groups": groups,
             "may_press": viewer.may_press}

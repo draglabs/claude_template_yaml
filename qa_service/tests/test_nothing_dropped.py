@@ -152,7 +152,7 @@ class DraftsFollowTheTicketTest(PressedCase):
         self.post("/press", ticket="id-77", kind="complete", stay="0", note="orphan from the start", identifier="ACM-77")
         text = self.page()
         self.assertIn("orphan from the start", plain(section(text, "orphans")))
-        self.assertIn("ACM-77", plain(section(text, "orphans")))
+        self.assertIn("could not confirm", plain(section(text, "orphans")))         # the form's identifier is for display only, and not shown
 
     def test_nothing_is_drawn_when_he_has_no_such_drafts(self):
         self.assertNotIn("Notes on tickets that are no longer waiting", self.page())

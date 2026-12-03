@@ -78,7 +78,8 @@ create table if not exists drafts (
     created   real not null,
     claim     text not null default '',   -- the request that is sending it now; empty when none is
     held      integer not null default 0, -- 1: it may already have been sent, so it is not sent again unless he says so
-    identifier text not null default ''   -- the ticket's identifier when it was written, to name the ticket once no list holds it
+    identifier text not null default '',  -- the ticket's identifier when it was written, to name the ticket once no list holds it
+    verified  integer not null default 1  -- 0: written for a ticket no list held, so the identifier is the form's and unconfirmed
 );
 create index if not exists drafts_by_writer on drafts (username, ticket, round);
 create table if not exists presses (
@@ -211,6 +212,7 @@ class Draft(NamedTuple):
     created: float
     held: bool = False
     identifier: str = ""
+    verified: bool = True
 
 
 class PressRow(NamedTuple):
@@ -279,8 +281,11 @@ class Store:
             os.close(os.open(path, os.O_CREAT | os.O_WRONLY, 0o600))
         with closing(self._connect()) as conn, conn:
             conn.executescript(SCHEMA)
-            if "identifier" not in {one[1] for one in conn.execute("pragma table_info(drafts)")}:
+            have_drafts = {one[1] for one in conn.execute("pragma table_info(drafts)")}
+            if "identifier" not in have_drafts:
                 conn.execute("alter table drafts add column identifier text not null default ''")
+            if "verified" not in have_drafts:
+                conn.execute("alter table drafts add column verified integer not null default 1")
             have = {one[1] for one in conn.execute("pragma table_info(presses)")}
             for name in PRESS_HEAD_COLUMNS:
                 if name not in have:
@@ -566,17 +571,28 @@ class Store:
 
     # --- drafts: each belongs to the signed-in user who wrote it ---
 
-    def save_draft(self, username: str, ticket: str, round_: str, body: str, now: float, identifier: str = "") -> int:
+    def save_draft(self, username: str, ticket: str, round_: str, body: str, now: float, identifier: str = "",
+                   verified: bool = True) -> int:
         with closing(self._connect()) as conn:
-            return conn.execute("insert into drafts (username, ticket, round, body, created, identifier) values (?, ?, ?, ?, ?, ?)",
-                                (username, ticket, round_, body, now, identifier)).lastrowid
+            return conn.execute("insert into drafts (username, ticket, round, body, created, identifier, verified) values (?, ?, ?, ?, ?, ?, ?)",
+                                (username, ticket, round_, body, now, identifier, int(verified))).lastrowid
+
+    def count_unverified(self, username: str) -> int:
+        """How many of the user's drafts are for tickets no list held and the board has not confirmed."""
+        with closing(self._connect()) as conn:
+            return conn.execute("select count(*) from drafts where username = ? and verified = 0", (username,)).fetchone()[0]
+
+    def confirm_ticket(self, username: str, ticket: str, identifier: str) -> None:
+        """The board returned this ticket and it is this project's: the user's drafts for it carry the board's identifier."""
+        with closing(self._connect()) as conn:
+            conn.execute("update drafts set identifier = ?, verified = 1 where username = ? and ticket = ?", (identifier, username, ticket))
 
     def drafts_of(self, username: str) -> List[Draft]:
         """The user's drafts that no request is sending, oldest first."""
         with closing(self._connect()) as conn:
-            rows = conn.execute("select id, username, ticket, round, body, created, held, identifier from drafts where username = ? and claim = '' "
+            rows = conn.execute("select id, username, ticket, round, body, created, held, identifier, verified from drafts where username = ? and claim = '' "
                                 "order by created, id", (username,)).fetchall()
-        return [Draft(*row[:6], bool(row[6]), row[7]) for row in rows]
+        return [Draft(*row[:6], bool(row[6]), row[7], bool(row[8])) for row in rows]
 
     def drafts_for(self, username: str, ticket: str, round_: str) -> List[Draft]:
         return [one for one in self.drafts_of(username) if (one.ticket, one.round) == (ticket, round_)]

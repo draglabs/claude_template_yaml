@@ -160,6 +160,15 @@ follows, and the two dependencies. Installing and running it are written by W-E1
   refusal loses it: the ticket is in no list, it was already pressed, the page is stale, the lock could not be had, a label or
   an agent is missing. A post for a ticket no list holds saves it under the ticket's id (the form names its identifier, kept
   only when it is one of this board's).
+- **The service writes only to tickets it has itself read.** It never writes to a ticket it has not read from this project's
+  board and found to be this project's: for a Notify on a ticket no list holds, the ticket is read fresh first (the first board
+  call), and the note is sent only if the read succeeds and the row's identifier carries the registration's ticket prefix and,
+  when the row names a company, it is the registration's; else nothing is sent and the drafts stay. The identifier shown and kept
+  is the board's, never the form's (the note form carries one for display only). A draft saved for a ticket no list held is not
+  confirmed: it is listed as "a ticket this page could not confirm", with delete and Notify, never calls the board when saved,
+  and a user holds at most 50 such drafts (`MAX_UNVERIFIED_DRAFTS`), the 51st refused in a sentence with the text left in the
+  box. Drafts that may already have been sent can be deleted from another round or from the block and nothing else: a post that
+  asks to send them again is refused.
 - **His drafts follow the ticket.** His unsent drafts for a ticket are shown wherever the ticket is: in its section when it is
   waiting in another round, pressed, or a planning ticket, under a sentence naming the round they were written in, each with
   delete, and one Notify the team (one `QA notes` comment on that ticket) for the drafts of a round. When the ticket is
