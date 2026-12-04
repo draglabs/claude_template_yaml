@@ -62,9 +62,9 @@ User ↔ Orchestrator        (dispatcher + merger + QA decision)
                      production CI deploy
 ```
 
-Every subagent is a peer under the Orchestrator — no subagent spawns another subagent (hard constraint of the Claude Agent SDK; see [FWADR-013](adrs/fwadr-013-peer-dispatch.md)). The Orchestrator never opens diffs or source files; it reads the QA, Refactor Developer and Integrator-QA returns. Production only moves at the phase-exit release.
+Every subagent is a peer under the Orchestrator — no subagent spawns another subagent (hard constraint of the Claude Agent SDK; see [FWADR-013](adrs/fwadr-013-peer-dispatch.md)). The Orchestrator never opens diffs or source files; it reads the QA and Refactor Developer returns. Production only moves at the phase-exit release.
 
-The stack above shows sequential (per-task) Orchestrator dispatch. For W-items marked `Parallel-safe: true` on the plan, the Orchestrator uses **batch mode** ([FWADR-016](adrs/fwadr-016-batch-mode-integrator-qa.md)): up to ~3 Executors dispatched concurrently, followed by a single **Integrator-QA** (top tier, long-context) call that integrates the batch behind the items' flags, merges it to `main`, runs the practical QA over the merged batch, writes fix commits within acceptance, and files integration claims for scope changes (routed through Strategist + user); one refactor pass over the batch follows. Sequential mode and batch mode coexist within Orchestrator dispatch — the choice is per-item at dispatch time, based on the `Parallel-safe` field.
+The stack above is one W-item's steps. **Items overlap:** every W-item is parallel unless truly blocked ([FWADR-016](adrs/fwadr-016-batch-mode-integrator-qa.md)). The Orchestrator dispatches every item whose `Blocked by` items are on `main`, ~3 Executors at once; each branch lands by its own PR, and a merge conflict is resolved last, by the landing branch's own agent.
 
 **Developer mode** ([FWADR-018](adrs/fwadr-018-developer-role.md)) is a parallel mode to the Orchestrator dispatch chain shown above. The Developer merges its own PR on its self-test and green CI; the user is the QA gate, on dev; a **spawned Refactor Developer subagent** then reads the code once (fresh process, sees only the diff, the W-item and the docs) and removes the flag, by a PR the user checks before it merges. Both modes take one Status path: `in_progress → merged → done`. **Mixed-mode phases are allowed** — an item stays with the mode that claimed it, so Orchestrator-driven items and Developer-driven items can coexist on the same plan with no per-plan exclusivity. The plan's `Mode` field is the Strategist's recommendation, not a lock.
 
@@ -86,9 +86,8 @@ Subagent briefs (load on spawn, not at session start):
 | Role | Brief | Spawned by |
 |---|---|---|
 | Executor | [`templates/executor-brief.md`](templates/executor-brief.md) | Orchestrator (both modes) |
-| QA subagent | [`templates/qa-brief.md`](templates/qa-brief.md) | Orchestrator — every W-item after its merge (**sequential mode**), phase exit (both modes), post-release smoke (both modes) |
-| Refactor Developer | [`templates/refactor-developer-brief.md`](templates/refactor-developer-brief.md) | Orchestrator or Developer — once per W-item that passed QA (once per batch in batch mode) |
-| Integrator-QA | [`templates/integrator-qa-brief.md`](templates/integrator-qa-brief.md) | Orchestrator — **batch mode only**, end of parallel batch; integrates it and runs its practical QA |
+| QA subagent | [`templates/qa-brief.md`](templates/qa-brief.md) | Orchestrator — every W-item after its merge, phase exit, post-release smoke |
+| Refactor Developer | [`templates/refactor-developer-brief.md`](templates/refactor-developer-brief.md) | Orchestrator or Developer — once per W-item that passed QA |
 | Doc Consultant | [`templates/doc-consultant-brief.md`](templates/doc-consultant-brief.md) | Any role |
 | Code Consultant | [`templates/code-consultant-brief.md`](templates/code-consultant-brief.md) | Primarily Strategist |
 | Strategist (bounded doc work) | [`templates/strategist-brief.md`](templates/strategist-brief.md) | Developer or Orchestrator — the only sanctioned **write-capable** doc subagent. Does NOT read `strategist.md`; may return a question instead of completed work ([FWADR-025](adrs/fwadr-025-named-deliverables.md)) |

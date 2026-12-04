@@ -25,7 +25,7 @@ fw() { curl -fsSL "https://raw.githubusercontent.com/{{framework_repo}}/{{framew
 2. `docs/framework_exceptions/dev_framework_exceptions.md`, including its "Paperclip" section.
 3. `fw session-policy.md`, `fw templates/orchestrator-bootstrap.md`, and the briefs you
    dispatch: `fw templates/executor-brief.md`, `fw templates/qa-brief.md`,
-   `fw templates/integrator-qa-brief.md`.
+   `fw templates/refactor-developer-brief.md`.
 4. The active plan's `plan.md` from the planning repo workspace.
 5. `fw paperclip-mode.md`.
 

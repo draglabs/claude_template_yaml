@@ -136,7 +136,7 @@ Strategist artifact class.
    sanctioned, bounded, *write-capable* doc-work subagent, so "intake this
    ticket and update the planning docs" had no legitimate path and got
    improvised as a Strategist invocation. The framework shipped briefs for
-   Executor, Reviewer, QA, Integrator-QA, both Consultants, and Orchestrator
+   Executor, Reviewer, QA, both Consultants, and Orchestrator
    bootstrap — but **none for the Strategist**, because it was designed as a
    persistent session rather than a spawnable subagent. A Strategist reached by
    spawn therefore loaded a 300+ line standing job description with no task

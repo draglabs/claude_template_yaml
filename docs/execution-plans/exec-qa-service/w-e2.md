@@ -1,5 +1,4 @@
 ---
-parallel-safe: true
 touches:
   - .github/workflows/qa-service.yml
 ---

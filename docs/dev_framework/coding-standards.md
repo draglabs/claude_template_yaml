@@ -1,8 +1,8 @@
 # Coding standards
 
-> **Who loads this doc:** whoever writes the code — the Executor subagent at spawn, the Developer at session start, the Integrator-QA subagent at spawn (batch mode, for its own fix commits) — and the Refactor Developer subagent at spawn, which holds the merged code to it. The Orchestrator and Strategist do NOT carry this file in session-start context. See [`context-management.md`](context-management.md) for the layering rules.
+> **Who loads this doc:** whoever writes the code — the Executor subagent at spawn, the Developer at session start — and the Refactor Developer subagent at spawn, which holds the merged code to it. The Orchestrator and Strategist do NOT carry this file in session-start context. See [`context-management.md`](context-management.md) for the layering rules.
 >
-> **Fix commits follow the same rules as Executor commits, regardless of who writes them.** In batch mode ([FWADR-016](adrs/fwadr-016-batch-mode-integrator-qa.md)) the Integrator-QA may write fix commits within a W-item's existing acceptance, and the Refactor Developer writes its own after the merge. Those commits are subject to the full discipline below — TDD, no hardcoded lifecycle values, no silent fallbacks, canonical-value grep.
+> **Fix commits follow the same rules as Executor commits, regardless of who writes them.** An Executor's fix-forward commits, and the Refactor Developer's after the merge, are subject to the full discipline below — TDD, no hardcoded lifecycle values, no silent fallbacks, canonical-value grep.
 
 Enforced practices for all agents writing code in this repo. These aren't aspirational — they're the result of real incidents where shortcuts caused silent regressions, lost work, or wasted sessions.
 

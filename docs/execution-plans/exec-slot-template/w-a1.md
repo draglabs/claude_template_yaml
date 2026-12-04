@@ -1,5 +1,4 @@
 ---
-parallel-safe: false
 touches:
   - slot_supervisor/
 references:

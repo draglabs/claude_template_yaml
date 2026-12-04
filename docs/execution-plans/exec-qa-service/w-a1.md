@@ -1,5 +1,4 @@
 ---
-parallel-safe: false
 touches:
   - qa_service/README.md
 references:

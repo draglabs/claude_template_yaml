@@ -22,11 +22,10 @@ Each stale fact is a distinct failure mode. (1) invites a future session to "dis
 
 Framework docs and briefs name no model version. Three named tiers:
 
-- **Top tier** — the strongest generally available Claude model in the harness at the moment of spawn. Used for judgment work: Refactor Developer, Integrator-QA, and the persistent judgment-heavy sessions (Strategist, Developer, Template Developer, Orchestrator when retry judgment matters).
+- **Top tier** — the strongest generally available Claude model in the harness at the moment of spawn. Used for judgment work: Refactor Developer and the persistent judgment-heavy sessions (Strategist, Developer, Template Developer, Orchestrator when retry judgment matters).
 - **Build tier** — the newest Opus-family model in the harness, for the code itself: the Executor. The user (2026-12-03): "opus (latest) should be the coding sub agent, not sonnet. that increases the odds that it gets it right the first time." A family is named, not a version, so the tier follows the family as it moves; where the top tier is that same model the two tiers are one.
 - **Work tier** — a cost-efficient tier below those, sufficient for well-briefed, bounded work: QA subagent, Doc/Code Consultants, Designer.
 
-The Integrator-QA additionally requires the **long-context variant** available at the top tier — its batch context (N worktree diffs + standards + plan) is the load-bearing capability of batch mode.
 
 **Invariant: the code review runs at a tier ≥ the tier that wrote the code.** This is the property a literal "the reviewer is always Opus" rule only approximates.
 

@@ -4,7 +4,6 @@ Copy, fill in brackets, paste as the Agent tool's `prompt` argument.
 
 The Refactor Developer does the one code review a W-item gets, **after the merged item has passed the practical QA**, acts on it, and takes the item's feature flag out ([FWADR-049](../adrs/fwadr-049-local-cycle-qa-then-refactor.md)). It is a fresh, top-tier subagent, spawned by the **Orchestrator** in Orchestrator mode and by the **Developer** in Developer mode. That the feature works is settled. Nothing this pass finds goes back to the builder.
 
-**Batch mode:** one pass covers the whole batch ([FWADR-016](../adrs/fwadr-016-batch-mode-integrator-qa.md)) and removes every flag in it. Fill the brief with every W-item in the batch, the batch PR's merge commit and the merge commit of each fix-forward PR.
 
 On a Paperclip board `FW_Refactor_Developer` works from [`../paperclip-refactor.md`](../paperclip-refactor.md) and takes only the review questions (step 1) from this brief.
 
@@ -57,9 +56,7 @@ Then come back to your branch. Exit 0: every changed file is within
 `touches`. Exit 1: it prints the out-of-scope paths; report each one,
 with the merge commit. Exit 2: it could not decide (no frontmatter,
 no `touches`); judge scope by hand from the item's prose Touches line
-and say so. For a batch, run it once per W-item file at each merge
-commit; a path is out of scope only if every W-item file's run at
-that commit prints it. A changed file that is listed under
+and say so. A changed file that is listed under
 `references` is out of scope too (the script does not look at
 `references`).
 

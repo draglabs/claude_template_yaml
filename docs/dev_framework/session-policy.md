@@ -10,11 +10,9 @@ Applies to any session (any model tier) driving work items from [execution-plans
 
 Framework docs and briefs never name a model version — model generations change under the framework. Three named tiers, resolved to concrete model names **at spawn time**:
 
-- **Top tier** — the strongest generally available Claude model in the harness at the moment of spawn. Judgment work: Refactor Developer, Integrator-QA, and judgment-heavy persistent sessions.
+- **Top tier** — the strongest generally available Claude model in the harness at the moment of spawn. Judgment work: Refactor Developer and judgment-heavy persistent sessions.
 - **Build tier** — the newest Opus-family model in the harness, for the code itself: the Executor. The user: "opus (latest) should be the coding sub agent, not sonnet. that increases the odds that it gets it right the first time."
 - **Work tier** — a cost-efficient tier below those, sufficient for well-briefed, bounded work: QA subagent, consultants.
-
-The Integrator-QA additionally requires the **long-context variant** available at the top tier (see §"Batch mode").
 
 **Invariant: the code review runs at a tier ≥ the tier that wrote the code.** Subagents inherit the parent session's model by default in the current harness — so the spawner sets the build-tier model *explicitly* for Executors and the work-tier model for QA subagents/consultants, and for a Refactor Developer either inherits (when the session itself runs top tier) or explicitly sets the top-tier model. Merge-commit trailers record the **actual resolved model names**, never names copied from a template. See [FWADR-022](adrs/fwadr-022-runtime-recalibration.md).
 
@@ -32,7 +30,6 @@ As the `FW_Orchestrator` agent on a Paperclip board this policy is unchanged;
 | **Executor** | Build-tier subagent spawned via Agent tool by the Orchestrator. | **Builder.** Writes code + tests in a pre-created worktree, behind a feature flag unless the item says `flag: none`, tests its own work, commits to the feature branch, returns a code-only package with that evidence. Spawns no one. Does NOT merge or push. |
 | **QA subagent** | Work-tier subagent spawned fresh via Agent tool **by the Orchestrator** — every W-item after its merge, a refactor change before it lands, and phase exit. | **Practical pass.** Does the feature work and present as the item says: runs it, tries the acceptance criteria, tries to break it. Reads no code. Returns `pass` or `fail` with findings and evidence, naming what it tested and at which commit; an item with nothing to run says so in one line. Cleans up test artifacts. |
 | **Refactor Developer** | Top-tier subagent spawned fresh via Agent tool **by the Orchestrator**, after QA passes. | **The one code review.** Reads the whole diff once against canonical docs + coding standards, decides per finding (expected to decline most), fixes what it keeps, trims tests, runs `scripts/check-touches.sh`, removes the feature flag last. Sends nothing back to the Executor. Returns what it changed, what it declined and why, claims, and doc-conflicts. |
-| **Integrator-QA** | Top-tier long-context subagent spawned via Agent tool **by the Orchestrator** — batch mode (FWADR-016) only, end of parallel batch. | Integrates N parallel-safe W-item branches behind their flags, resolves merges, runs the full test suite (including live/Playwright) as its self-test of the integration, fixes within acceptance, files claims for scope changes. The practical QA follows the merge. |
 | **Doc Consultant** | Work-tier subagent spawned by any role. | Reads the doc corpus and answers a targeted question. Returns a short citation-backed answer. Does not modify files. |
 | **Code Consultant** | Work-tier subagent spawned primarily by the Strategist. | Reads code and answers a targeted question. Returns a short citation-backed answer. Does not modify files. |
 
@@ -78,9 +75,9 @@ User ↔ Orchestrator
 
 **Docs before code is checked at dispatch:** an item whose architectural addition has no merged doc stays `pending` and goes to the Strategist.
 
-## Tiered execution pattern (sequential mode)
+## Tiered execution pattern
 
-Applies to sequential-mode (per-task) dispatch — W-items with `Parallel-safe: false` or unset. "Sequential" names one item's steps, not the plan: **items overlap.** An item is dispatched as soon as its dependencies are met, ~3 Executors at once, and never waits for another item's QA or refactor pass. The user: "The whole point is to promote overlapping work! there is no waiting, merge conflicts are expected and resolved last. By the merging agent, pulling, resolving, and then pushing to main." A branch that conflicts with a moved `main` goes back to the agent that owns it (Executor or Refactor Developer, by continuation), which merges `main` into the branch, resolves, re-runs its tests and pushes; then it lands. Batch mode (§"Batch mode") gates its merge on the Integrator-QA's verdict instead; its QA retries after the merge use these caps.
+**Items overlap.** Every W-item is parallel unless truly blocked: an item is dispatched as soon as every item in its `Blocked by` column is `merged` or later (that code is on `main`), ~3 Executors at once, and never waits for another item's QA or refactor pass. Sharing files with an item in flight is not a block ([FWADR-016](adrs/fwadr-016-batch-mode-integrator-qa.md)). The user: "The whole point is to promote overlapping work! there is no waiting, merge conflicts are expected and resolved last. By the merging agent, pulling, resolving, and then pushing to main." A branch that conflicts with a moved `main` goes back to the agent that owns it (Executor or Refactor Developer, by continuation), which merges `main` into the branch, resolves, re-runs its tests and pushes; then it lands. One item's own steps run in order.
 
 All tiers run the same cycle and differ only in **how many retries the Orchestrator gets before escalating**. "Retries" means attempts **after** the initial build: `retries: 2` means build → merge → QA, and if QA fails, up to 2 more (fix by a new PR → QA) loops.
 
@@ -136,114 +133,37 @@ Runs once per W-item, straight after its QA passes; other items' dispatch does n
 
 Only the plan's `merged` status makes QA and the pass happen, so no phase exits while any item is `merged`. A release never waits (§"Release").
 
-## Batch mode
+## Claim resolution
 
-An alternative dispatch path for W-items marked `Parallel-safe: true` on the plan. Decided in [FWADR-016](adrs/fwadr-016-batch-mode-integrator-qa.md). When multiple parallel-safe W-items are ready to dispatch, the Orchestrator runs them as a batch instead of serially.
-
-### Batch dispatch flow
-
-```
-Orchestrator
-  ├─▶ Executor (worktree, build tier) — W-X1   ─┐
-  ├─▶ Executor (worktree, build tier) — W-X2   ─┤  concurrent,
-  ├─▶ Executor (worktree, build tier) — W-X3   ─┘  ~3 cap
-              │
-              ▼ all return with PASS shapes (Tests + Self-check included)
-         Orchestrator
-              │
-              ▼
-  ─▶ Integrator-QA (top tier, long-context; sees all N worktrees)
-              │
-              ├─ First pass: high-profile scan
-              │     └─ red flag + <80% confidence → integration-failure
-              │                                    (surface to user; no merge)
-              │
-              ├─ Deep pass: pull → merge behind the items' flags →
-              │     full test suite (incl. Playwright)
-              │     └─ fix within acceptance
-              │
-              ├─ Scope-change path (outside acceptance)
-              │     ├─ ≥80% confident → file IC-NNN claim on plan; named
-              │     │                    W-items held, unnamed proceed
-              │     └─ <80% confident → integration-failure (surface)
-              │
-              ▼
-         Orchestrator merges clean items to main (Status: merged)
-              │
-              ▼ merge commit confirmed as what dev runs
-  ─▶ QA subagent — practical pass over the merged batch, verdict per item
-              │     └─ an item that fails is fixed forward on its own,
-              │        as in sequential mode
-              ▼
-  ─▶ Refactor Developer — ONE pass over the items that passed;
-              │            removes their flags
-              ▼
-         those items → done → auto-advance
-```
-
-### How batch mode differs from sequential mode
-
-| Concern | Sequential (FWADR-013) | Batch (FWADR-016) |
-|---|---|---|
-| Orchestrator merges on | Executor's self-test evidence + green CI, per item | Integrator-QA's `clean` or `partial` (only clean items): the batch integrated behind the items' flags, full suite green |
-| Faults before the merge | — | Integrator-QA fixes inline within acceptance — no Executor bounce. Claim path handles scope issues. |
-| Practical QA after the merge | Per-item QA subagent | One QA subagent over the merged batch, verdict per item |
-| On a QA `fail` | Executor fixes forward by a new PR, counted against cap | The failing item leaves the batch and is fixed forward as in sequential mode, after the batch's refactor pass |
-| Refactor pass after QA passes | One per item | ONE pass over the items that passed; removes their flags |
-| Conflict resolution | The landing branch's own agent merges `main` in and resolves, last | Integrator-QA (single long-context view sees all diffs; conflicts more likely given concurrent work) |
-
-### Eligibility
-
-A W-item is batch-eligible iff:
-1. The plan has `Parallel-safe: true` on the item.
-2. All W-ids in the item's `Blocked by` column on the index are `done` or `shipped`.
-3. No open Integration claim (IC-NNN) on the plan names it as a Blocked item.
-
-The Orchestrator dispatches up to ~3 eligible items concurrently. Items that fail eligibility at dispatch sit out the batch and are reconsidered for the next one.
-
-### Integrator-QA retry model
-
-Batch mode has no fixed retry cap before the merge. The Integrator-QA returns one of:
-
-- **`clean`** — every item integrated; the Orchestrator merges the batch.
-- **`partial`** — some items integrated and merged, others held by open claims that wait for Strategist+user resolution.
-- **`integration-failure`** — first-pass red flag or low-confidence scope issue. Nothing merged. Surface to user immediately.
-- **`stumped`** — the deep pass revealed something the Integrator can't resolve. Nothing merged. Surface to user.
-
-There is no "re-run the Integrator-QA" loop: if it can't close a batch, the user decides next steps. After the merge, QA retries are per item, on that item's tier cap.
-
-### Claim resolution
-
-Integration claims (IC-NNN) live in `claims.md` inside the plan folder under the FWADR-017 layout, or inline on the single-file plan under the pre-FWADR-017 layout — see `execution-plans/README.md §"Integration claims"`. Filing a claim is the Integrator-QA's `in_progress → held` write (atomic with the IC-NNN entry). The Strategist triages alongside `process-exceptions.md` at phase boundaries and on demand. Dispositions (`approve` / `reject` / `modify`) are recorded with the claim and flip the named W-items' Status atomically: `held → in_progress` on approve/modify, `held → blocked` on reject. After the Strategist's disposition the Orchestrator re-dispatches affected items at its next eligibility check (either as a small batch or sequentially, depending on updated `Parallel-safe` status).
+Integration claims (IC-NNN) live in `claims.md` inside the plan folder under the FWADR-017 layout, or inline on the single-file plan under the pre-FWADR-017 layout — see `execution-plans/README.md §"Integration claims"`. Two kinds: a claim the Developer files mid-work holds its item (`in_progress → held`, atomic with the IC-NNN entry); a claim a refactor pass returns holds no item. The Strategist triages alongside `process-exceptions.md` at phase boundaries and on demand. Dispositions (`approve` / `reject` / `modify`) are recorded with the claim and flip any held W-items' Status atomically: `held → in_progress` on approve/modify, `held → blocked` on reject.
 
 ## Status ledger (non-negotiable)
 
-Status writes on the active execution plan are **atomic with the git events that trigger them**. Under [FWADR-017](adrs/fwadr-017-plan-folder-restructure.md) and [FWADR-018](adrs/fwadr-018-developer-role.md), four agents share the writer authority — each owns a distinct subset of transitions:
+Status writes on the active execution plan are **atomic with the git events that trigger them**. Under [FWADR-017](adrs/fwadr-017-plan-folder-restructure.md) and [FWADR-018](adrs/fwadr-018-developer-role.md), three agents share the writer authority — each owns a distinct subset of transitions:
 
 - **Orchestrator** (Orchestrator-mode phases) — owns most transitions:
   - `pending → in_progress` on Executor dispatch (commit the plan update **before** spawning the Executor; no "update later").
   - `in_progress → merged` alongside the merge commit: on `main` behind its flag; QA, the refactor pass, or both outstanding.
   - `merged → done` when QA has passed and the refactor pass has finished (flag removed).
   - Files the IC-NNN claim a refactor pass returns, as an open entry in `claims.md` that holds no item.
-  - `in_progress → blocked` on Executor stumped or Integrator-QA integration failure.
+  - `in_progress → blocked` on Executor stumped.
   - `merged → blocked` at the retry cap: the code stays on `main` with its flag off.
   - `blocked → in_progress` on re-dispatch with sharpened brief; an item that blocked after its merge goes `blocked → merged` instead, and is fixed forward.
   - `done → shipped` once the release tag that carries the item is cut.
-- **Integrator-QA** — owns `in_progress → held` (Orchestrator batch mode). Atomic with filing an IC-NNN claim: one commit writes both `claims.md` (new entry under "## Open") and the index `plan.md` (Status flip on every named W-item). Under the pre-FWADR-017 single-file layout the same commit edits the inline claims section and the per-W-item Status fields.
 - **Strategist** — owns `held → in_progress` (claim approve / modify) and `held → blocked` (claim reject). Atomic with claim disposition: one commit moves the IC-NNN entry from "## Open" to "## Resolved" on `claims.md` AND flips the named W-items' Status on the index. If the disposition revises acceptance, the W-item file edit is part of the same commit.
 - **Developer** (Developer-mode phases) — owns Developer-mode lifecycle transitions ([FWADR-018](adrs/fwadr-018-developer-role.md)):
   - `pending → in_progress` on item claim (atomic with branch creation + the user-anchor message).
   - `in_progress → merged` when the Developer merges its own PR on its self-test evidence and green CI (atomic with the merge to `main` + Implementation log written on the W-item file); the user then does the QA.
   - `merged → done` when the user has passed the feature and the refactor pass the Developer spawns has finished.
   - `in_progress → blocked` when an issue is unblockable.
-  - `in_progress → held` when filing a claim mid-work (rare path; same shape as Integrator-QA's claim filing).
+  - `in_progress → held` when filing a claim mid-work (rare path). Atomic with the IC-NNN entry: one commit writes `claims.md` and the Status flip on the index.
   - `done → shipped` when the phase is Developer-driven, once the release tag that carries the item is cut.
 
 A retry dispatch (`blocked → in_progress`) does NOT increment any counter on the plan — the W-item simply moves through Status. Retry counts are role-internal (Orchestrator's tier-based caps, Developer's user-mediated re-engagement).
 
 **Mode coexistence per item (FWADR-018 §"Mode field is advisory, not binding").** Both modes write Status and move an item through the same statuses; they differ in who answers for QA — the Orchestrator or the user. Plans carry a Strategist-set `Mode` field as a recommendation (advisory, not binding); mixed-mode phases are allowed. An item locks into a mode at claim time: the claim line in the plan's Notes section says which session owns it, and the other mode leaves it alone.
 
-PLAN-WRITE DISCIPLINE — the read-fresh / Edit / single-commit / verify-pushed sequence — applies at all four write sites. The Orchestrator's discipline lives in [`templates/orchestrator-bootstrap.md`](templates/orchestrator-bootstrap.md) (top of file). The Integrator-QA's lives in [`templates/integrator-qa-brief.md`](templates/integrator-qa-brief.md) §STEP 3. The Strategist's lives in [`strategist.md`](strategist.md) §"Plan-write discipline (claim disposition)." The Developer's lives in [`developer.md`](developer.md) §"Plan-write discipline (Developer)."
+PLAN-WRITE DISCIPLINE — the read-fresh / Edit / single-commit / verify-pushed sequence — applies at all three write sites. The Orchestrator's discipline lives in [`templates/orchestrator-bootstrap.md`](templates/orchestrator-bootstrap.md) (top of file). The Strategist's lives in [`strategist.md`](strategist.md) §"Plan-write discipline (claim disposition)." The Developer's lives in [`developer.md`](developer.md) §"Plan-write discipline (Developer)."
 
 Full state machine + transition rules + transition table are in [`../execution-plans/README.md`](../execution-plans/README.md) §"Status state machine."
 
@@ -280,7 +200,6 @@ Once an item's QA has passed and its refactor pass has finished (Status `done`),
 - **⚠️ items** — bumps the retry cap to 3 regardless of tier.
 - **🔍 items** — The Orchestrator runs the spike directly (research, not code). 2h max. No Executor dispatch. Validate conclusions in the real runtime environment, not simplified tests. This is the ONE case where the Orchestrator touches content, because there's no diff to produce.
 - **🧪 items** — the practical QA must run the feature live; "nothing to run" is not an accepted return.
-- **Parallel execution** — only for dependency-graph-independent W-items marked `Parallel-safe: true` on the plan (`execution-plans/README.md §"Parallel-safe field"`): up to ~3 run as a batch (§"Batch mode"; wider batches increase Integrator-QA blast radius). Everything else runs serially, the FWADR-013 default.
 - **Doc questions → Doc Consultant, not inline reads.** When the Orchestrator needs to check a locked decision, cross-reference acceptance criteria, or verify a constraint, spawn a Doc Consultant subagent instead of reading the docs inline. Exception: docs already loaded at session start (Layer 1).
 - **Strategist code questions → Code Consultant.** The Strategist does not load project `src/`. When it needs a code-level fact to approve a plan or verify a claim, it spawns a Code Consultant subagent.
 - **Code-quality rules live in the subagent layer.** The Orchestrator does not carry `docs/dev_framework/coding-standards.md`. TDD, no-hardcoded-values, and fail-loudly enforcement happens in the Executor brief (authoring) and the Refactor Developer brief (fixing after QA passes).
@@ -317,19 +236,11 @@ feature (w-<id>/<slug>) ───PR────▶ main ──Approve in QA view
 
 See [`dev-environment.md`](dev-environment.md) for local vs remote dev mode.
 
-Every W-item follows one of two flows depending on its `Parallel-safe` field ([FWADR-016](adrs/fwadr-016-batch-mode-integrator-qa.md)).
-
-### Sequential mode (Parallel-safe: false or unset)
-
 1. **Orchestrator** pre-creates the worktree explicitly off `origin/${INTEGRATION_BRANCH}` with `git worktree add -b w-<id>/<slug> <path> origin/${INTEGRATION_BRANCH}`, then dispatches the Executor via the Agent tool (WITHOUT the `isolation: "worktree"` flag — the Orchestrator owns worktree creation under this model). The Executor works inside the pre-created worktree. The standard worktree path is `/tmp/worktrees/<project>/w-<id>-<slug>`, where `<project>` = `basename $CODE_ROOT` (the git repo name; see [`context-management.md §Project layout`](context-management.md#project-layout)). Under split layout this is the `$CODE_SUBDIR` name; under flat layout it is `basename $PROJECT_DIR`.
 
    **Mechanism, not intention.** The Agent tool's `isolation: "worktree"` flag creates a worktree from the parent session's current HEAD. If the Orchestrator happens to be sitting on `main` (or any other branch) when it dispatches, the worktree — and therefore the feature branch — inherits THAT base. Rule compliance here requires the Orchestrator to pre-create the worktree off `origin/${INTEGRATION_BRANCH}` explicitly so the base becomes a literal command-line argument. "I read the rule" is not enforcement. The command is.
 
 2. From there the item runs the cycle in §"Dispatch flow": the **Executor** builds behind the flag and returns its evidence; the **Orchestrator** lands the branch on **`main`** by PR ([FWADR-035](adrs/fwadr-035-git-flow-mode.md)), confirms what QA will test (§"Where QA runs"), decides QA, and runs the refactor pass. If remote-hosted dev, it also confirms the dev harness is green on the merge's deploy and posts the result link on the W-item.
-
-### Batch mode (Parallel-safe: true)
-
-Step 1 per item, up to ~3 Executors concurrently; §"Batch dispatch flow" replaces step 2. Fix commits authored by the Integrator-QA are already on the batch's branch when its return lands.
 
 Production is NOT touched by a merge. It moves only by a release (§"Release").
 

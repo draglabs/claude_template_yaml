@@ -13,7 +13,7 @@ This shape has two structural problems:
 1. **Status is duplicated** — once in the summary table, once on each W-item. Updating one and forgetting the other produces a stale ledger that lies. The Orchestrator's bootstrap STEP 0 CHECK 1 ("summary-table drift") exists exactly to detect this drift after the fact, which is itself an admission that the structure invites it. The doctrine the framework holds — *eliminate drift bait, don't check for it* — was being violated at a load-bearing surface.
 2. **Plans grow to hundreds of lines.** An adopting project reported plans reaching 600+ lines. Every agent dispatched against the plan loads the full file even when it only needs one W-item's acceptance criteria. Context budget waste compounds across a phase. Plans were exceeding the 150-line/15-W-item limit in `execution-plans/README.md` regularly, suggesting either the limit was wrong for real work or the structure couldn't accommodate it.
 
-FWADR-016 added Integration claims as inline sections on the plan file, which compounds the size problem and embeds another mutable surface inside the same file as the W-item ledger.
+Integration claims sit as inline sections on the plan file, which compounds the size problem and embeds another mutable surface inside the same file as the W-item ledger.
 
 ## Decision
 
@@ -33,14 +33,13 @@ docs/execution-plans/
 
 **Status lives only on the index (`plan.md`).** W-item files do NOT carry a Status field. The W-item file is the static SOW; the index is the runtime ledger. There is no second place for Status to drift to.
 
-The summary table on the index has columns: `W-id | Title | Effort | Markers | Status | Branch | Blocked by`. Title links to the W-item file. Other dispatch-relevant metadata that the Orchestrator needs at-a-glance (Effort, Markers, Status, Branch, Blocked by) sits on the index. SOW fields (What, Acceptance, Touches, References, Parallel-safe, Contingencies) sit on the W-item file. Each field appears in exactly one location.
+The summary table on the index has columns: `W-id | Title | Effort | Markers | Status | Branch | Blocked by`. Title links to the W-item file. Other dispatch-relevant metadata that the Orchestrator needs at-a-glance (Effort, Markers, Status, Branch, Blocked by) sits on the index. SOW fields (What, Acceptance, Touches, References, Contingencies) sit on the W-item file. Each field appears in exactly one location.
 
 ### Single-source dependency data
 
-The same rule covers dependencies. **`Blocked by` on the index is the only dependency field** — comma-separated W-ids that must reach `done` or `shipped` before the item is eligible to claim, or `—` when none. W-item files carry no `Depends on` field. Rationale: the Parallel Developer's non-competing scan ([FWADR-018](fwadr-018-developer-role.md)) needs dependency data at bootstrap; if it lived on W-item files, every boot would read N of them, defeating the index/SOW context split — and once read, they cannot be selectively evicted from a persistent session (`/compact` is whole-session and lossy), so they pollute the downstream coding work.
+The same rule covers dependencies. **`Blocked by` on the index is the only dependency field** — comma-separated W-ids whose code must be on `main` (`merged` or later) before the item can start, or `—` when none. It names true dependencies only ([FWADR-016](fwadr-016-batch-mode-integrator-qa.md)). W-item files carry no `Depends on` field. Rationale: the Parallel Developer's non-competing scan ([FWADR-018](fwadr-018-developer-role.md)) needs dependency data at bootstrap; if it lived on W-item files, every boot would read N of them, defeating the index/SOW context split — and once read, they cannot be selectively evicted from a persistent session (`/compact` is whole-session and lossy), so they pollute the downstream coding work.
 
 - **Stream letters are load-bearing** for that scan: items sharing a W-id letter are assumed to share a code-path area and are skipped against claimed items; different letters are assumed non-competing. Enforced by Strategist discipline — named gap in `execution-plans/README.md` §"Index fields".
-- **`Parallel-safe` gates Orchestrator batch-mode dispatch ([FWADR-016](fwadr-016-batch-mode-integrator-qa.md)) only.** The Parallel Developer does not use it; the asymmetry is intentional (`execution-plans/README.md` §"Parallel-safe field").
 
 Scan procedure: `developer.md` §"Non-competing scan". `strategist.md` owns authoring `Blocked by` and the stream-letter convention.
 
@@ -49,14 +48,14 @@ Scan procedure: `developer.md` §"Non-competing scan". `strategist.md` owns auth
 Each W-item file is at most 200 lines. Three sections:
 
 - **High level** — What, Acceptance criteria.
-- **Execution notes** — Parallel-safe, Touches, References, any work-relevant constraints.
+- **Execution notes** — Touches, References, any work-relevant constraints.
 - **Contingencies** — Pre-planned fallbacks, known edge cases, "if X happens, do Y" guidance.
 
 The H1 of the file is just the W-id (e.g. `# W-A1`). Title lives on the index table only — no duplication between H1 and the table column.
 
 ### Claims file
 
-Integration claims (IC-NNN, FWADR-016) move from inline on the plan file into a dedicated `claims.md` in the plan folder. The index links to it. The shape, blocking semantics, and triage protocol from FWADR-016 carry over unchanged — only the file location changes.
+Integration claims (IC-NNN) live in a dedicated `claims.md` in the plan folder, not inline on the plan file. The index links to it. Shape, blocking semantics and triage protocol: `execution-plans/README.md` §"Integration claims".
 
 ### State machine: add `held`
 
@@ -69,14 +68,14 @@ pending → in_progress → blocked / done / shipped
                    → blocked (claim reject)
 ```
 
-A W-item is `held` when an open Integration claim names it. Held items have a branch that exists; the branch is preserved during the hold (no Executor activity). This eliminates the ambiguity FWADR-016 left in place — under that ADR a claim-held item stayed at `in_progress` with a Notes line, leaving the Status field misleading. Under FWADR-017 the field reflects actual state.
+A W-item is `held` when an open Integration claim names it. Held items have a branch that exists; the branch is preserved during the hold (no activity on it). A claim-held item left at `in_progress` with a Notes line would make the Status field misleading; with `held` the field reflects actual state.
 
 ### Status-write authority follows trigger-agent atomicity
 
 PLAN-WRITE DISCIPLINE (commits 6963426 / c2d3b1a) was originally Orchestrator-only because the Orchestrator was the sole Status writer. Under FWADR-017, three agents write Status in different transitions:
 
-- **Orchestrator** — owns most transitions: `pending → in_progress` (dispatch), `in_progress → done` (merge), `in_progress → blocked` (stumped/integration-failure), `done → shipped` (phase-exit), and `blocked → in_progress` (re-dispatch).
-- **Integrator-QA** — owns `in_progress → held`, written atomically with the IC-NNN claim filing in `claims.md`. One commit, two file writes (claims.md + plan.md).
+- **Orchestrator** — owns most transitions: `pending → in_progress` (dispatch), `in_progress → done` (merge), `in_progress → blocked` (stumped), `done → shipped` (phase-exit), and `blocked → in_progress` (re-dispatch).
+- **The claim's filer** (the Developer, [FWADR-018](fwadr-018-developer-role.md)) — owns `in_progress → held`, written atomically with the IC-NNN claim filing in `claims.md`. One commit, two file writes (claims.md + plan.md).
 - **Strategist** — owns `held → in_progress` (claim approve/modify) and `held → blocked` (claim reject), written atomically with the disposition commit on `claims.md`.
 
 PLAN-WRITE DISCIPLINE applies at all three write sites, not just the Orchestrator's. Each agent's brief / role doc spells out the discipline inline.
@@ -86,7 +85,7 @@ PLAN-WRITE DISCIPLINE applies at all three write sites, not just the Orchestrato
 Adopter plans that predate FWADR-017 are single-file `<plan>.md`. They continue to work. The Orchestrator's STEP 0 PRELUDE detects format before any reconciliation:
 
 - `docs/execution-plans/<plan>/plan.md` exists → new format (folder). Read the index for ledger; read W-item files on demand.
-- `docs/execution-plans/<plan>.md` exists (and no folder of same name) → old format. Read as before — single file, summary table + per-W-item Status (and inline `Depends on`), FWADR-013/016 flow unchanged.
+- `docs/execution-plans/<plan>.md` exists (and no folder of same name) → old format. Read as before — single file, summary table + per-W-item Status (and inline `Depends on`), FWADR-013 flow unchanged.
 
 Both formats are supported during transition. Strategists migrate plans on a schedule that suits the project; the framework does not force migration. New plans use the folder structure by default. When migrating a folder-layout plan that still carries `Depends on` on W-item files, move the value into the index's `Blocked by` column and delete the line.
 
@@ -105,7 +104,7 @@ Single move, all artifacts preserved. The plan-folder structure is the same in `
 **What this buys:**
 
 - **Zero Status drift.** Status appears once. STEP 0 CHECK 1 ("summary-table drift") in the Orchestrator bootstrap retires.
-- **Targeted reads.** Executor / QA subagent / Refactor Developer / Integrator-QA load the W-item file (≤200 lines) instead of the full plan. Per-dispatch context is bounded by the actual work, not the size of unrelated W-items in the same phase.
+- **Targeted reads.** Executor / QA subagent / Refactor Developer load the W-item file (≤200 lines) instead of the full plan. Per-dispatch context is bounded by the actual work, not the size of unrelated W-items in the same phase.
 - **Smaller write contention surfaces.** Plan-write discipline now operates on smaller files; concurrent edits between the Strategist (drafting new W-items in a W-item file) and the Orchestrator (flipping Status on the index) target different files entirely. Stale-read failures on the index decrease structurally.
 - **`held` clarity.** A held W-item is named at the Status level rather than via a Notes-field side channel. The Orchestrator's reconciliation, the Strategist's triage, and any agent reading the ledger see the same truth.
 
@@ -118,9 +117,9 @@ Single move, all artifacts preserved. The plan-folder structure is the same in `
 
 **What this does NOT do:**
 
-- **Does not change FWADR-013 or FWADR-016 dispatch flow.** Per-task and batch modes both still apply. Sequential-mode peer chain unchanged. Batch-mode Integrator-QA unchanged. Only the *plan storage shape* and the *Status state machine* change.
+- **Does not change the FWADR-013 dispatch flow.** The peer chain is unchanged. Only the *plan storage shape* and the *Status state machine* change.
 - **Does not change retry caps, phase-exit QA, or post-promotion smoke.** Those flows reference Status and the plan path; both work unchanged once the path-detection step routes correctly.
-- **Does not change role boundaries.** Strategist drafts plans, Orchestrator dispatches, Integrator-QA integrates, the Refactor Developer reviews after the merge. The new write authorities (Integrator on `held`-entry, Strategist on `held`-exit) are scoped narrowly to claim-driven transitions; routine Status flips remain the Orchestrator's.
+- **Does not change role boundaries.** Strategist drafts plans, Orchestrator dispatches, the Refactor Developer reviews after the merge. The new write authorities (the claim's filer on `held`-entry, Strategist on `held`-exit) are scoped narrowly to claim-driven transitions; routine Status flips remain the Orchestrator's.
 - **Does not delete or migrate adopter plans.** Soft migration means existing single-file plans keep working. Strategists migrate on their own schedule.
 
 ## Alternatives considered
@@ -135,9 +134,8 @@ Single move, all artifacts preserved. The plan-folder structure is the same in `
 
 - `docs/execution-plans/README.md` documents the new folder structure (index + W-item files + claims file) and the soft-migration rule (both formats supported, format detection in bootstrap).
 - `docs/execution-plans/README.md` Status state machine includes `held`, with transitions named and write-authority annotated per agent.
-- `docs/dev_framework/adrs/fwadr-016-batch-mode-integrator-qa.md` updated to point at `claims.md` (not inline-on-plan) for claim location.
 - `docs/dev_framework/templates/orchestrator-bootstrap.md` STEP 0 PRELUDE routes by format detection (before reconciliation); STEP 0 CHECK 1 conditional on single-file format; new CHECK 6 covers `held` items (must have an open IC-NNN); plan-write sites use new path conventions.
-- `docs/dev_framework/templates/integrator-qa-brief.md` claim-filing step writes `claims.md` and flips index Status to `held` atomically; PLAN-WRITE DISCIPLINE inlined.
+- `docs/dev_framework/developer.md` claim-filing step writes `claims.md` and flips index Status to `held` atomically; PLAN-WRITE DISCIPLINE inlined.
 - `docs/dev_framework/strategist.md` claim disposition flips index Status `held → in_progress / blocked` atomically; PLAN-WRITE DISCIPLINE inlined.
 - `docs/dev_framework/templates/executor-brief.md` and `refactor-developer-brief.md` reference the W-item file path under the new structure.
 - `docs/dev_framework/session-policy.md §"Status ledger"` ownership clause names the three writing agents.
