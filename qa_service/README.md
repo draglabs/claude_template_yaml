@@ -1357,28 +1357,10 @@ in `qa/handlers/archive.py`, the templates `_subtabs.html`, `_archive*.html`.
   screen reader. `tests/js/archive.test.js` runs the real `view.js` against the service's own pages and fragments (checked by
   `test_archive_fixtures.py`).
 
-**Trying it.** On the settings page switch `archive` on (and `self-refresh`, to see it kept current). Then open a tab's Archive. With the
-fake board (tests, or a scratch WSGI driver), closed tickets with an agent's rundown (ids with the registration's ticket prefix, here
-`XYZ`), and a reopen:
-
-```python
-rows = [{"id": "id-%d" % n, "identifier": "XYZ-%d" % n, "title": "Closed %d" % n, "status": "done", "projectId": "p1",
-         "completedAt": "2026-11-%02dT10:00:00Z" % (n - 100), "updatedAt": "2026-11-%02dT10:00:00Z" % (n - 100)} for n in range(101, 126)]
-board.rows_by_status["done"] = rows
-board.issues.update({row["id"]: dict(row) for row in rows})
-board.comments_by_issue["id-125"] = [{"id": "c1", "body": "## Rundown\n**All met.**", "createdAt": "2026-11-25T09:00:00Z", "authorType": "agent"}]
-project.store.set_switch("archive", True)
-# the board reopens XYZ-125 after a note: it is no longer in the closed list
-board.rows_by_status["done"] = rows[:-1]
-# a pull request on an archived ticket, by the prefix rule (a branch starting XYZ-124-), on the registered repo `app`
-from qa.githost import PullRequest
-# (`fake` is the FakeServices; the diff address must be https on the origin of the registered git_api_url and end in /diffs)
-fake.githost("<project>").set_pulls("app", PullRequest("app", 7, "merged", "XYZ-124-fix", "The fix", "https://<git host>/<group>/app/-/merge_requests/7/diffs"))
-```
-
-**In a real browser** (as QA did): the service with the stand-in board, behind made-up `*.example.test` hosts and a self-signed TLS proxy
-on a local port; Chromium with `--host-resolver-rules="MAP *.example.test 127.0.0.1:<port>"` and certificate errors ignored, so the
-page has an https origin with no port; a hidden tab must be emulated in headless Chromium, and every wait (the poll, the retries) is real time.
+**Trying it.** With the try harness (see "How to try it" under Developing): its standard data has 25 closed tickets with rundowns on one
+project (two board projects among them) and 12 on the other, a pull request on a waiting ticket, and a board that reopens a closed ticket
+on a comment on one project and one that does not on the other. Switch `archive` on for the project (`ctl switch`), and `self-refresh`
+to see it kept current.
 
 ### The board chat
 
@@ -1518,8 +1500,8 @@ It reads the tickets the person names (each one's title, description and newest 
   - that the front door passes the chunks on as they come;
   - that the panel, its focus and its live region behave in a real browser and screen reader;
   - that the image builds with the new pins.
-- **Trying it without a real key.** The model is an interface: a wrapper of one's own can start the service with
-  `qa.fakes.model.FakeModel` in place of the real side. The `services_factory` argument of `qa.cli.main` takes the services to use.
+- **Trying it without a real key.** The try harness (see "How to try it" under Developing) starts the service with
+  `qa.fakes.model.FakeModel` in place of the real side and a made-up chat key, so the panel answers with the fake's two pieces.
 
 ### Sign-in and sessions
 
@@ -1790,7 +1772,8 @@ Run the tests from the root of the checkout:
 ```
 
 Everything under `qa_service/tests/` is Tier 1: no network, no server and no database server
-(SQLite on a temporary file only).
+(SQLite on a temporary file only). `tests/test_try_harness.py` starts the try harness's own process on free loopback ports and stops it;
+it needs no browser, and its one test of the TLS front is skipped, with the reason, where `openssl` is missing.
 They include the file checks on the install files (`tests/test_examples.py`): the examples load through the real loader and hold
 placeholders only, and the `Dockerfile`, the run script and the Caddy block say what this file says. The script tests need
 Node (`QA_NODE`, or `node` on the path); without it they are skipped with a reason.
@@ -1799,6 +1782,85 @@ To run the service by hand, set the four `QA_*` variables (`QA_LISTEN`, `QA_PROJ
 user), register a project, and run `bin/qa-service serve`. The session cookie is always sent `Secure`, whatever the scheme, so a test over plain
 http must send the cookie by hand (a browser will not keep it).
 The first sign-in needs the same: `GET /signin` sets the form's own cookie, `__Host-qa_signin`, and `POST /signin` answers 403 unless that cookie is sent back by hand with the form's `csrf_token`.
+
+### How to try it: the try harness
+
+`tools/try/` starts the service as a person meets it, with stand-ins for everything it touches, so a QA pass and a builder never write
+their own start scripts, proxy or test data. It is test support: not in the image, and no part of the service imports it.
+
+- **What runs.** One process per run (`tryserve.py`), started through `qa.cli.main` as the real service is: the service on a loopback
+  port; a stand-in board per project (the fake board of the tests, `qa/fakes/board.py`, in memory; or, with `--board http`, the real
+  board reader `qa/board_http.py` reading the same board through a stand-in transport, so a malformed answer goes through the real
+  reader), the fake model, git host and app sites; a control address; and a TLS front with a self-signed certificate made at start
+  (with `openssl`: without it on PATH the run refuses to start and says so; `--no-front` leaves the front out). The front answers
+  `qa.<project>.example.test` with the service and `dev.<project>.example.test` with a made-up dev page that includes the bubble.
+- **The standard data** (`tools/try/trydata.py`, `standard`): two projects, `north` (ticket prefix `NTH`, board projects App, Website
+  and Planning) and `south` (`STH`, App and Planning). Tickets waiting in round 1, round 2 and planning, each kind with and without a
+  blocked time; one pressed (QA complete) and one held (Accept, the board's answer lost), pressed through the service's own route at
+  start; 25 closed tickets with rundowns on `north`, 12 on `south`; a pull request on `NTH-1`; on each project a presser (`presser`)
+  and a user who may only look (`viewer`), their passwords made at start in `<dir>/users.json`. `north`'s board reopens a closed ticket
+  on a comment, `south`'s does not; both add a comment they take to the ticket's comments, as the real board does.
+- **Its own directory.** Everything is written under the directory given (registrations, secrets, stores, log, pid, certificate,
+  browser profiles, screenshots), which must be new or empty and outside the checkout: every run starts with fresh data. `stop` ends
+  the one process whose id is in `<dir>/pids/run.pid`, after checking it is still that run's; two runs side by side share nothing.
+- **What it refuses.** An address or host that is not under `example.test` (there is no option to name one: the data names them, and
+  start checks every one); a bind other than 127.0.0.1; a working directory in the checkout or one already used. The tokens in its
+  secrets files are made at random at each start; nothing in it is a real secret, address or project.
+- **The page's own periods.** `--short-periods` has the page poll every 2 seconds, back off to at most 8, keep a said sentence 10 and
+  retry the Archive from 0.3 seconds (`tryserve.SHORT_PERIODS`). They reach the app through the services the harness builds
+  (`Services.page_periods`, which the real services never set): no setting, registration key or environment variable can change them,
+  and without the harness the page carries `fresh.config()` and `archive.config()` unchanged. The held and pending section watches
+  (`view.js`, 4 to 30 seconds) are not shortened. The service's own clock-driven waits (the minute between board reads on a poll, the
+  two minutes before a press's button comes back, ten minutes before Finish this press) follow the run's clock: move it.
+
+**A QA pass** runs it with the service's Python (the virtual environment of "Without Docker", above) and, for a browser, a Python of its own with Playwright
+(`pip install playwright`) and an installed Chromium it only reads (`PLAYWRIGHT_BROWSERS_PATH`):
+
+```
+python qa_service/tools/try/tryrun.py start --dir <scratch>/run1 [--short-periods] [--board http]   # prints ports, hosts, users
+python qa_service/tools/try/tryrun.py ctl --dir <scratch>/run1 switch '{"project":"north","name":"self-refresh","on":true}'
+python qa_service/tools/try/tryrun.py ctl --dir <scratch>/run1 ticket '{"project":"north","identifier":"NTH-60","round":"2"}'
+python qa_service/tools/try/tryrun.py ctl --dir <scratch>/run1 read '{"project":"north"}'      # the service reads the board now
+python qa_service/tools/try/tryrun.py stop --dir <scratch>/run1
+```
+
+```python
+import sys; sys.path.insert(0, "qa_service/tools/try")
+from trybrowser import TryBrowser
+with TryBrowser("<scratch>/run1") as browser:                 # PLAYWRIGHT_BROWSERS_PATH, or browsers="<dir>"
+    opened = browser.open("north", user="presser")            # script=False, user="viewer", framed=True
+    opened.page.get_by_role("button", name="QA complete").first.click()
+    opened.hide(); opened.show()                              # a hidden tab, emulated (headless Chromium never hides one)
+    opened.shot("after")                                      # <dir>/shots/after.png
+```
+
+The browser is started with `--host-resolver-rules="MAP *.example.test 127.0.0.1:<front port>"` and certificate errors ignored, so the
+page is on `https://qa.north.example.test/`: an https origin with no port, as the session cookie and the Origin check need. Every wait
+of the page is real time (shorten it with `--short-periods`); every wait of the service follows the run's clock.
+
+**The control** (`tryrun.py ctl --dir D ACTION [JSON]`; a JSON body makes it a POST) answers on 127.0.0.1 only and only with the run's
+token, which `ctl` reads from `<dir>/run.json`. Every answer says `clock_offset`, how far the run's clock is ahead (the fake board's
+`slow` and `dead` move it too). The actions, named in `tools/try/trycontrol.py`:
+
+| Action | Body | Does |
+|---|---|---|
+| `state` | (GET) | the run: board kind, options, ports, hosts, the seeded pressed and held tickets |
+| `clock` | `{"forward": 120}` | moves the clock of the service and the board forward |
+| `board` | `{"project", "fail": {"who_am_i": "words"}}`, `"slow": [2, 50]`, `"dead": true`, `"answer_lost": ["update_issue"]`, `"write_lost": [...]`, `"sleep": {"issue": 3}`, `"comments_land"`, `"reopens_on_comment"`, `"blocked_at"` | how the stand-in board answers: failing by call, slow (the fake's, on the clock), dead, a write's answer lost, a real wait per call; GET `board?project=north` says how it is set |
+| `ticket` | `{"project", "identifier", "round": "1"\|"2"\|"planning"\|"closed"\|"none", "set": {"title", "status", "updatedAt", "blockedTransitionAt", ...}, "comment": {"body", "authorType"}}` | adds a ticket or changes one (labels follow its round); GET `ticket?project=north&identifier=NTH-1` reads it with its comments |
+| `read` | `{"project"}` | the service reads the board now, as an open does, and answers when the read has ended |
+| `switch` | `{"project", "name", "on"}` | a feature switch of one project, as the settings page sets it |
+| `counts` | (GET), `{"reset": true}` | the board's calls by name, per project |
+| `raw` | `{"project", "path", "status", "body"}`, `{"project", "clear": true}` | with `--board http`, the board answers that path (after `/api/`) with exactly that body: malformed JSON, `\ud800` |
+| `pull` | `{"project", "repo", "number", "identifier", "state"}` | a pull request on the stand-in git host, on the ticket by the prefix rule |
+| `restart` | `{}` | the service built again from its files and store, as after a restart; the board, the clock and the options are kept |
+
+There is no action that runs code: what a pass needs and the control lacks is said in its return, and added here.
+
+**A builder adds data for a new item** in `tools/try/trydata.py`: one function `def w_xx(world)` that puts what the item needs on the
+boards with the builders there (`waiting`, `planning`, `closed`, `put_ticket`, `pull_request`; `world.seeds` for a press made at start),
+added to `LAYERS`, with identifiers no other layer uses. QA starts the run with `--with w_xx`. A control action the item needs goes in
+`trycontrol.py`, with its test in `tests/test_try_harness.py`; the item's "What to try" names both.
 
 ### Dependencies
 
@@ -1973,6 +2035,9 @@ qa_service/
     static/bubble.js        the bubble and the overlay, served at /bubble.js
     static/view.js          inside the view: a press redraws its own block; the frame messages; the view keeping itself current
     static/chat.js          the board chat's panel: posts a question, reads the answer as it streams
+  tools/try/                the try harness (How to try it): tryrun.py (start, ctl, restart, stop), tryserve.py (the run's
+                            process), trydata.py (the projects and the data builders), tryboard.py (the stand-in board and its
+                            transport), trycontrol.py (the control's actions), tryfront.py (the TLS front), trybrowser.py (Playwright)
   tests/
 ```
 
