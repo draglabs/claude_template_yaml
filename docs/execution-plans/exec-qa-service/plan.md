@@ -55,11 +55,28 @@ Items started before 2026-12-04 (through W-H4 and W-H6) ran the earlier cycle: a
 | W-H3 | [The view's tickets under one tab per board project](w-h3.md) | S | — | done | Orchestrator (template orchestrator) | W-H2 |
 | W-H4 | [A press the board is slow to answer settles by itself](w-h4.md) | S | ⚠️ | in_progress | Orchestrator (template orchestrator) | W-H3 |
 | W-H5 | [The board chat](w-h5.md) | M | ⚠️ | pending | — | W-H3 |
-| W-H6 | [Markdown from the board is drawn as Markdown](w-h6.md) | S | ⚠️ | pending | — | W-H3 |
+| W-H6 | [Markdown from the board is drawn as Markdown](w-h6.md) | S | ⚠️ | done | Orchestrator (template orchestrator) | W-H3 |
 | W-H7 | [The open view keeps itself current](w-h7.md) | M | ⚠️ | pending | — | W-H4 |
-| W-H8 | [Feature switches on the settings page](w-h8.md) | S | — | merged | Orchestrator (template orchestrator) | W-H4 |
+| W-H8 | [Feature switches on the settings page](w-h8.md) | S | — | done | Orchestrator (template orchestrator) | W-H4 |
 
 ## Notes
+
+### W-H6 — 2026-12-04
+Ran the earlier cycle. Executor: sonnet. Reviewer: `fix` twice, then `ship` (retries 2 of 2). QA: one pass on the first build.
+The renderer is the service's own (`qa/markdown.py`); no new dependency. Decided by the Template Developer during the item: https and board links only; no folding by length; a single newline is a line break; the one-line summary is plain text; notes are drawn as comments; the page's content-security policy tightened (`default-src 'none'`, the service's own script, images, forms and connections only, inline style allowed, style attributes not); `/settings` never framable.
+Bounds: 100,000 characters a text; 2,000,000 a page, the shown tab first (about 4.5 s of drawing at the very worst).
+Carried, none blocking:
+1. Not seen in a real browser, nor the bubble on a real dev origin, under the new policy.
+2. "Goes to" does not see a host written with a dot look-alike that NFKC does not fold, a single-label host with no scheme, or unusual IP spellings.
+3. `(ACM-1 and ACM-2)` links neither identifier.
+4. Hostile texts in the shown tab can still turn later texts in that tab plain.
+5. The timing tests are slow on a loaded machine.
+6. A lone surrogate from the board still gives a 500 in places (older than this item).
+
+### W-H8 — 2026-12-04
+First item of the FWADR-049 cycle. Executor: opus. Merged on its self-test and the gate (PR 17, `3c7bb6c`). Practical QA on main at that commit: pass, all six criteria with evidence, no retry. Refactor pass (claude-fable-5-2): 6 findings, 1 acted on (a test for the store that cannot be written), 5 declined; the item's tests 17 → 11; no product code changed; QA on the refactor branch: pass.
+For later builders: add `Switch(name, sentence, item, date)` to `SWITCHES` in `qa/switches.py`; ask `switches.is_on(project, name)`; tests use `tests/switch_help.py`.
+Carried: `scripts/check-touches.sh` could not parse `w-h8.md` (unquoted `purpose:` values holding a colon and quotes), so scope was judged by hand: only `qa_service/` and this file. Declined by the refactor pass and left: opening a store with an older release drops newer switches' stored state (the result is off).
 
 ### W-H3 — 2026-12-03
 Executor: sonnet. Reviewer: `fix` twice, then `ship` (retries 2 of 2). No QA pass (size S, no marker).

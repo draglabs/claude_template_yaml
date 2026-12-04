@@ -16,7 +16,7 @@ from qa.wsgi import App
 ALPHA, BETA = "qa.alpha.example.test", "qa.beta.example.test"
 ORIGIN_A = "https://dev.alpha.example.test"
 PW = "alpha password one"
-POLICY = "frame-ancestors %s; script-src 'self'"
+POLICY = "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; style-src-attr 'none'; img-src 'self'; connect-src 'self'; form-action 'self'; frame-src 'none'; base-uri 'none'; object-src 'none'; frame-ancestors %s"   # tightened by W-H6
 SIZE_CEILING = 12 * 1024
 BODY_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "qa", "static", "bubble.js")
 LINKS = [{"label": "Test harness", "url": ORIGIN_A + "/harness"}, {"label": "Deploys", "url": ORIGIN_A + "/deploy?x=1"}]
@@ -182,7 +182,8 @@ class FramePolicyTest(AppCase):
     def test_the_policy_allows_the_services_script_and_no_inline_script(self):
         policy = self.client.get("/signin", ALPHA).header("Content-Security-Policy")
         self.assertIn("script-src 'self'", policy)
-        self.assertNotIn("unsafe-inline", policy)
+        script = [part for part in policy.split(";") if part.strip().startswith("script-src")]
+        self.assertEqual([part.strip() for part in script], ["script-src 'self'"])       # inline style is allowed (the pages' own <style>); inline script never
 
 
 class FramedErrorTest(AppCase):
@@ -208,7 +209,7 @@ class NoOriginsTest(AppCase):
 
     def test_with_no_dev_origins_nothing_may_frame(self):
         response = self.client.get("/bubble.js", ALPHA)
-        self.assertEqual(response.header("Content-Security-Policy"), "frame-ancestors 'none'; script-src 'self'")
+        self.assertEqual(response.header("Content-Security-Policy"), POLICY % "'none'")
         self.assertEqual(json.loads(split_script(response.text)[1])["dev_origins"], [])
 
 
@@ -366,7 +367,10 @@ class FramedLinksTest(AppCase):
         self.sign_in()
         text = self.client.get("/?frame=1", ALPHA).text
         for tag in self.anchors(text):
-            if 'href="/' in tag:
+            if tag.startswith('<a href="/settings"'):
+                # The settings are never framed (W-H6): the entry opens in the whole tab, so it carries no frame marker.
+                self.assertIn('target="_top"', tag)
+            elif 'href="/' in tag:
                 self.assertIn("?frame=1", tag)
 
 

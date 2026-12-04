@@ -5,7 +5,7 @@ touches:
   - slot_supervisor/
 references:
   - path: slot_supervisor/README.md
-    purpose: "How it is built" and "Not yet proven": a request holds the lock while a slot starts
+    purpose: '"How it is built" and "Not yet proven": a request holds the lock while a slot starts'
 ---
 
 # W-A3

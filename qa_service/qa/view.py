@@ -114,7 +114,7 @@ def _waiting(registration: "Registration", kept: Optional["KeptList"], snapshot:
                                                            "it" if snapshot.unreadable == 1 else "them"))
     return {"state": "list", "tickets": tickets, "empty": NOTHING_WAITING, "unreadable": unreadable,
             "age": "Read %s ago." % how_long(now - kept.read_at), "problem": problem, "problem_ago": problem_ago,
-            "board_base": api_base(board.base_url)}
+            "board_base": api_base(board.base_url), "ticket_prefix": board.ticket_prefix}
 
 
 @dataclass(frozen=True)
@@ -329,7 +329,7 @@ def _planning(registration: "Registration", snapshot: Optional[Snapshot], sectio
                             "acts": sections[key_of(one.identifier)], "pressed_only": True, "tab": tab_rules.PLANNING_TAB})
     tickets.sort(key=lambda entry: (not entry["ticket"].since, entry["ticket"].since, entry["ticket"].identifier))
     return {"state": "list", "tickets": tickets, "new": sections[NEW_KEY], "orphans": sections[ORPHANS_KEY], "problem": snapshot.planning_problem,
-            "empty": NOTHING_PLANNING, "board_base": api_base(board.base_url)}
+            "empty": NOTHING_PLANNING, "board_base": api_base(board.base_url), "ticket_prefix": board.ticket_prefix}
 
 
 def tab_ids(sections: Mapping[str, Dict[str, Any]]) -> List[str]:

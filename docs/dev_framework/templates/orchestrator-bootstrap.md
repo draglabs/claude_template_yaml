@@ -50,6 +50,13 @@ update, STEP 6 phase-exit release).
     2. `git commit` exited zero AND did NOT print "nothing to commit"
        (the latter means the Edit silently didn't apply).
     3. `git push origin main` succeeded (at sites that push).
+       WHERE THE PLAN SITS IN A REPO WHOSE `main` IS GUARDED (the plan
+       beside the code, no tracking parent): every plan write below
+       that says "commit on main and push" rides in a PR instead.
+       `in_progress → merged` goes in the item's own PR; `merged →
+       done` in the refactor PR; a status or Notes line with no PR of
+       its own (a pass that changed nothing, a relayed exception) goes
+       in the next PR that lands.
     4. `git log -1` on main shows the commit with your intended
        message.
 
@@ -447,7 +454,9 @@ STEP 5 — Merge + push + ledger update (in_progress → merged).
        repo): push the branch
        (`git push -u origin <branch>`), open a PR whose description is
        this message, then merge it yourself on the host, waiting for
-       the pipeline:
+       the pipeline (a repo with no CI: "green" is the plan's gate
+       commands, run by the Executor and again by you in the worktree
+       before the merge; the plan's "How this plan runs" says so):
              gh pr merge <n> --merge --auto --subject "<line 1>" --body "<rest>"
              glab mr merge <n> -m "<message>"    (auto-merges on green)
        The PR is the record of what merged and why; nobody is asked to
@@ -636,7 +645,9 @@ STEP 5R — Refactor pass (merged → done).
            review runs at a tier ≥ the tier that wrote the code
            (FWADR-022)>
          - isolation: omit (you created the worktree)
-         - prompt: <filled-in refactor-developer-brief.md with:
+         - prompt: <refactor-developer-brief.md with its fields
+                     filled, or a pointer to that file plus the filled
+                     fields; either way these:
                      * the W-item file (or plan section) path,
                      * working directory: the refactor worktree path,
                      * branch: w-<id>/refactor,

@@ -4,7 +4,7 @@ touches:
   - qa_service/
 references:
   - path: docs/dev_framework/qa-service.md
-    purpose: §"The board", "Text from the board is shown as it was written to be read"
+    purpose: '§"The board", "Text from the board is shown as it was written to be read"'
 ---
 
 # W-H6

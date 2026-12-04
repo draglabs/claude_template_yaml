@@ -4,7 +4,7 @@ touches:
   - qa_service/
 references:
   - path: docs/dev_framework/qa-service.md
-    purpose: §"The board", "The open view keeps itself current"
+    purpose: '§"The board", "The open view keeps itself current"'
 ---
 
 # W-H7

@@ -4,9 +4,9 @@ touches:
   - qa_service/
 references:
   - path: docs/dev_framework/qa-service.md
-    purpose: §"Addresses", §"A project's registration", §"The Release Manager"
+    purpose: '§"Addresses", §"A project''s registration", §"The Release Manager"'
   - path: docs/dev_framework/adrs/fwadr-048-central-qa-service.md
-    purpose: decision 9
+    purpose: 'decision 9'
 ---
 
 # W-H1

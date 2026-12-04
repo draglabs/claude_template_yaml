@@ -4,7 +4,7 @@ touches:
   - qa_service/
 references:
   - path: docs/dev_framework/qa-service.md
-    purpose: §"The board", "One tab per board project"
+    purpose: '§"The board", "One tab per board project"'
 ---
 
 # W-H3

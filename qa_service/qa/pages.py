@@ -4,7 +4,8 @@ import os
 
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
-from . import comments, text
+from . import comments, markdown, text
+from .board import api_base
 
 TEMPLATES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "templates")
 
@@ -14,12 +15,13 @@ ENVIRONMENT = Environment(
     undefined=StrictUndefined,   # a name a page uses but is not given is an error, not an empty string
 )
 ENVIRONMENT.filters["addresses"] = text.addresses
-ENVIRONMENT.filters["comment_links"] = text.comment_links
+ENVIRONMENT.filters["markdown"] = markdown.render
 ENVIRONMENT.globals["max_note"] = comments.MAX_NOTE
 
 
 def render(name: str, **values) -> str:
-    return ENVIRONMENT.get_template(name).render(**values)
+    with markdown.page_budget():      # one page's Markdown work is bounded as a whole
+        return ENVIRONMENT.get_template(name).render(**values)
 
 
 def render_for(request, name: str, nav: bool = False, **values) -> str:
@@ -29,5 +31,7 @@ def render_for(request, name: str, nav: bool = False, **values) -> str:
     presser = bool(nav and request.user in request.registry.by_host(request.host).registration.pressers)
     shell = {"suffix": request.frame_suffix, "framed": bool(request.frame_suffix), "nav": nav, "presser": presser,
              "origins": " ".join(request.project.registration.dev_origins),
-             "links": request.project.registration.links}
+             "links": request.project.registration.links,
+             # what a note is drawn with, as a comment is: the board's address, for a board link, and the ticket prefix, for an identifier
+             "board_base": api_base(request.project.registration.board.base_url), "ticket_prefix": request.project.registration.board.ticket_prefix}
     return render(name, qa=shell, **values)
