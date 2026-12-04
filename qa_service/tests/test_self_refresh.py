@@ -24,6 +24,8 @@ def version_of(response):
 class RefreshCase(n.Case):
     def setUp(self):
         super().setUp()
+        # Blocked rows (W-H10): how long a ticket has waited is the board's blocked time, so the ages drawn do not run with the clock.
+        self.board.blocked_at = "2026-12-01T10:00:00Z"
         self.page()                     # the first open reads the board in its request
         self.fake.run_behind()
         self.board.calls.clear()

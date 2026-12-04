@@ -153,13 +153,13 @@ def listed(snapshot: Snapshot, ticket_id: str) -> bool:
 
 
 def _still_shown_as_pressed(snapshot: Snapshot, press: "PressRow") -> bool:
-    """A ticket that is not in the list is pressed. One that is, is pressed only when the list was read before the
-    press: same round and the same stay in it. Carrying a waiting label again (a new stay, or the other round) ends it."""
+    """A ticket that is not in the list is pressed. One that is, is pressed only when the list shows it in the press's round and
+    stay (qa/stays.py). Carrying a waiting label again (a new stay, or the other round) ends it."""
     if not listed(snapshot, press.ticket):
         return True
     if press.round == "planning":
-        return any(one.id == press.ticket and one.since == press.since for one in snapshot.planning)
-    return any(one.id == press.ticket and one.round == press.round and (one.waiting_since or 0.0) == press.since for one in snapshot.tickets)
+        return any(one.id == press.ticket and one.stay_began == press.since for one in snapshot.planning)
+    return any(one.id == press.ticket and one.round == press.round and one.stay_began == press.since for one in snapshot.tickets)
 
 
 def standing(presses: Sequence["PressRow"], snapshot: Snapshot, now: float, closed: Mapping[str, float]) -> List["PressRow"]:

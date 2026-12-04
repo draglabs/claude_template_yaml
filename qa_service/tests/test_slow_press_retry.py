@@ -58,7 +58,7 @@ class WiringTest(Slow):
     def test_a_press_in_flight_now_is_left_alone_and_one_a_crash_left_is_settled(self):
         self.page()
         store = self.registry_store()
-        pid = store.record_press(ticket="id-1", round="1", since=n.tv_since(1), kind="complete", username="alice", now=self.clock.now - 40, commit="")
+        pid = store.record_press(ticket="id-1", round="1", since=self.stay_of(1), kind="complete", username="alice", now=self.clock.now - 40, commit="")
         self.board.calls.clear()
         self.section_now()
         self.assertEqual([c for c in self.board.calls if c[0] in ("issue", "comments")], [])
@@ -421,3 +421,7 @@ class BusyTicketAndAgentCommentsTest(Slow):
         said = self.press().text
         self.assertIn("did land after all", said)
         self.assertEqual(self.board.count("update_issue"), 1)
+
+
+# Every stay test again on blocked rows (W-H10).
+globals().update(n.on_a_blocked_row(IdRuleTest, WiringTest, CarriedNotesTest, GivenBackThenLandedTest, WordsAndReloadTest, FinishThisPressTest, BusyTicketAndAgentCommentsTest))

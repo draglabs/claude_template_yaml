@@ -14,9 +14,9 @@ from contextlib import contextmanager, nullcontext
 from concurrent.futures import ThreadPoolExecutor
 import json
 from dataclasses import asdict
-from typing import Callable, Collection, ContextManager, Dict, Iterator, Mapping, Optional, Set, Tuple
+from typing import Callable, Collection, ContextManager, Dict, Iterator, List, Mapping, Optional, Set, Tuple
 
-from . import accepted, comment_reads, fresh, planning, presses, pressed, pulls, redact, release_follow, release_read, releases, settle, waiting
+from . import accepted, comment_reads, fresh, planning, presses, pressed, pulls, redact, release_follow, release_read, releases, settle, stays, waiting
 from .appsite import DEV, PRODUCTION
 from .answer import Answer, Deadline
 from .board import Board, Identity
@@ -78,10 +78,12 @@ def key_refusal(identity: Identity, company: str) -> str:
 
 
 def read_board(board: Board, company: str, prefix: str, previous: Optional[Snapshot], now: float,
-               planning_project: str = "", reads: Optional[comment_reads.Reads] = None) -> Answer[Snapshot]:
+               planning_project: str = "", reads: Optional[comment_reads.Reads] = None,
+               seen: Optional[List[stays.Seen]] = None) -> Answer[Snapshot]:
     """One read: who the key is, then the labels' tickets side by side, then everything about them in one wave.
     `planning_project` is the name of the board's Planning project. With `reads`, a ticket's comments are read only when
-    comment_reads says so; the kept ones are used otherwise, and what was read or used is left in `reads.fresh`."""
+    comment_reads says so; the kept ones are used otherwise, and what was read or used is left in `reads.fresh`. What the label lists
+    showed is appended to `seen`, for the stays (qa/stays.py): the tickets it returns carry none until they are stamped on."""
     who = board.who_am_i()
     if not who.ok:
         return Answer(problem=who.problem, status=who.status)
@@ -94,6 +96,7 @@ def read_board(board: Board, company: str, prefix: str, previous: Optional[Snaps
     labels_at = kept.labels_at if kept else 0.0
     stale = now - labels_at >= LABELS_RECHECK_S
     asked = False
+    confirmed: Set[str] = set()       # the labels whose ids this read had from the board itself
     usable = kept is not None and all(n in labels for n in waiting.LABELS)     # the kept ids still find the waiting tickets
     if kept is None or labels_at == 0.0 or (stale and not all(n in labels for n in WANTED_LABELS)):
         found = _labels(board)
@@ -102,26 +105,32 @@ def read_board(board: Board, company: str, prefix: str, previous: Optional[Snaps
             # not an ask that counts for more than the next recheck period (`labels_at` is kept with the list, across requests
             # and restarts). No sentence is shown: the list is not stale for want of it.
             if found.ok:
-                labels = _merged(labels, found.value)
+                labels, confirmed = _merged(labels, found.value), set(found.value)
             if not found.ok or not all(n in found.value for n in waiting.LABELS):
                 log.warning("the board's labels could not be used in full; the kept ids are used")
             labels_at, asked = now, True
         elif found.ok:
-            labels, labels_at, asked = found.value, now, True
+            labels, labels_at, asked, confirmed = found.value, now, True, set(found.value)
         else:
             return found
     rows = _rows(board, labels)
-    if not asked and stale and rows.ok and not rows.value[0]:
+    if not asked and stale and rows.ok and not any(rows.value.get(name) for name in waiting.LABELS):
         # A label recreated on the board has a new id and the kept one finds nothing: ask the board again, but
         # not on every read of a board with nothing waiting.
         fresh = _labels(board)
         labels_at = now
+        confirmed = set(fresh.value) if fresh.ok else confirmed
         merged = _merged(labels, fresh.value) if fresh.ok else labels
         if merged != labels:
             labels, rows = merged, _rows(board, merged)
     if not rows.ok:
         return Answer(problem=rows.problem, status=rows.status)
-    qa_rows, planning_rows = rows.value
+    qa_rows = [row for name, listed in rows.value.items() if name != planning.LABEL for row in listed]
+    planning_rows = list(rows.value.get(planning.LABEL, []))
+    if seen is not None:
+        # An empty list is trusted to mean "nothing carries it" only for a label whose id this read had from the board: a kept id of a
+        # label made again on the board finds nothing until it is asked again.
+        seen.append(stays.seen_in(rows.value, prefix, confirmed))
 
     wanted = waiting.wanted_rows(qa_rows, prefix)
     names = dict(kept.projects) if kept else {}
@@ -215,18 +224,17 @@ def _merged(kept: Dict[str, str], found: Dict[str, str]) -> Dict[str, str]:
 
 
 def _rows(board: Board, labels: Dict[str, str]) -> Answer:
-    """The tickets carrying each waiting label, and those carrying the planning label, side by side."""
+    """The tickets carrying each waiting label, and those carrying the planning label, side by side: label name -> its whole list
+    (a list too large to read fails, so one that is read is whole). A label with no id kept is not read and is not in the answer."""
     names = [name for name in tuple(waiting.LABELS) + (planning.LABEL,) if name in labels]
     if not names:
-        return Answer(value=([], []))           # a board with none of the labels made yet has nothing waiting
+        return Answer(value={})           # a board with none of the labels made yet has nothing waiting
     with ThreadPoolExecutor(max_workers=len(names)) as pool:
         answers = list(pool.map(lambda name: board.issues_with_label(labels[name]), names))
     for one in answers:
         if not one.ok:
             return Answer(problem=one.problem, status=one.status)
-    asked = dict(zip(names, answers))
-    return Answer(value=([row for name, one in asked.items() if name != planning.LABEL for row in one.value],
-                         list(asked[planning.LABEL].value) if planning.LABEL in asked else []))
+    return Answer(value={name: list(one.value) for name, one in zip(names, answers)})
 
 
 def read_accepted(board: Board, prefix: str, snapshot: Snapshot, board_projects: Collection[str]) -> Answer[Tuple[Accepted, ...]]:
@@ -343,12 +351,16 @@ class Refresher:
         # A ticket with a held press has its comments read at every refresh: W-H4 looks for the press's own comment there.
         held = {one.ticket for one in project.store.all_presses() if settle.held_by(one, now)}
         reads = comment_reads.Reads(project.store.load_comment_reads(), held, now)
-        answer = read_board(board, registered.company, registered.ticket_prefix, previous, now, registered.planning_project, reads)
+        seen: List[stays.Seen] = []
+        answer = read_board(board, registered.company, registered.ticket_prefix, previous, now, registered.planning_project, reads, seen)
         signs = self._read_signs(project, board, answer.value, began) if answer.ok else {}          # reads, so not under the swap lock
         with self._held(project) as current:
             if not current:
                 return
             if answer.ok:
+                if not answer.value.refusal:
+                    # The stays first, then the list stamped with them: a list kept says which stay each ticket is in.
+                    answer = Answer(value=stays.stamped(answer.value, project.store.see_stays(seen[0], began)))
                 project.store.save_list(self._clock(), answer.value.to_json())
                 if not answer.value.refusal:
                     project.store.keep_comment_reads(reads.fresh, set(reads.fresh))

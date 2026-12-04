@@ -80,13 +80,14 @@ class Ticket:
     project_id: str = ""
     project: str = ""
     summary: str = ""
-    waiting_since: Optional[float] = None
+    waiting_since: Optional[float] = None          # shown as how long it has waited (qa/stays.py); never which stay it is
     what_to_try: str = ""
     review: str = ""
     comments_problem: str = ""
     older_unread: bool = False
     both_labels: bool = False
     sent_notes: Tuple[Dict[str, Any], ...] = ()      # the QA notes comments already sent on it in this round, oldest first
+    stay_began: Optional[float] = None               # which stay of the ticket in this round the list shows (qa/stays.py)
 
     @property
     def round_words(self) -> str:
@@ -110,12 +111,6 @@ class Ticket:
         found = dict(data)
         found["sent_notes"] = tuple(found.get("sent_notes") or ())
         return cls(**found)
-
-
-def since_of(row: Mapping[str, Any]) -> float:
-    """When a ticket began waiting: the board's `blockedTransitionAt`, else `updatedAt`; 0.0 when neither reads.
-    It tells one stay in a round from the next, so a press is recorded under it."""
-    return parse_time(row.get("blockedTransitionAt")) or parse_time(row.get("updatedAt")) or 0.0
 
 
 def _label_names(row: Mapping[str, Any]) -> List[str]:
@@ -154,7 +149,7 @@ def wanted_rows(rows: Sequence[Mapping[str, Any]], prefix: str) -> List[Mapping[
 
 def tickets_from(rows: Sequence[Mapping[str, Any]], comments: Mapping[str, Answer],
                  project_names: Mapping[str, str], prefix: str) -> Tuple[List[Ticket], int]:
-    """(tickets, rows that could not be one), longest-waiting first.
+    """(tickets, rows that could not be one), longest-waiting first once their stays are stamped on (stays.stamped).
 
     A row not carrying one of the two labels, or outside the registered ticket prefix, is not
     shown and not counted. A row with no id or identifier is counted: it is not guessed at."""
@@ -180,7 +175,6 @@ def tickets_from(rows: Sequence[Mapping[str, Any]], comments: Mapping[str, Answe
             id=issue_id, identifier=identifier, title=_text(row.get("title")) or identifier, round=round_,
             project_id=project_id, project=project_names.get(project_id, "") if project_id else "",
             summary=summary_of(row.get("description")),
-            waiting_since=since_of(row) or None,
             what_to_try=what_to_try(listed), review=review(listed) if round_ == SECOND else "",
             comments_problem=answer.problem if answer is not None and not answer.ok else
             ("" if answer is not None else "its comments were not read"),
@@ -255,6 +249,8 @@ class Snapshot:
     def from_json(cls, text: str) -> "Snapshot":
         data = json.loads(text)
         data.pop("lead_asked_at", None)           # a field an older version kept and this one does not
+        if any("stay_began" not in one for one in list(data["tickets"]) + list(data.get("planning") or ())):
+            raise KeyError("stay_began")          # a list kept before W-H10: no ticket in it says which stay it is, so it is no list
         if isinstance(data, dict) and {one.name for one in fields(cls)} - data.keys():
             data["labels_at"] = 0.0               # written by an older version: its label map is asked again on the first read
         from .planning import PlanningTicket     # planning reads this module, so it is not imported at the top

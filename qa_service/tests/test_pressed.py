@@ -85,7 +85,8 @@ def snapshot(*tickets):
 
 
 def ticket(round_="1", since=1.0, id_="id-1"):
-    return Ticket(id=id_, identifier="ACM-1", title="T", round=round_, waiting_since=since)
+    """A listed ticket whose stay (qa/stays.py) began at `since`."""
+    return Ticket(id=id_, identifier="ACM-1", title="T", round=round_, waiting_since=since, stay_began=since)
 
 
 class StandingTest(unittest.TestCase):

@@ -1,7 +1,7 @@
 import unittest
 
 import helpers  # noqa: F401
-from qa import waiting
+from qa import stays, waiting
 from qa.answer import Answer
 
 L1, L2 = {"id": "l1", "name": "fdr_qa_1"}, {"id": "l2", "name": "fdr_qa_2"}
@@ -63,12 +63,15 @@ class TicketsTest(unittest.TestCase):
                          {"ACM-1": "1", "ACM-2": "2", "ACM-3": "2"})
         self.assertTrue(next(t for t in tickets if t.identifier == "ACM-3").both_labels)
 
-    def test_longest_waiting_first_and_an_unmeasurable_wait_last(self):
-        rows = [row("ACM-1", updatedAt="2026-12-01T10:00:00Z"), row("ACM-2", updatedAt="2026-11-01T10:00:00Z"),
-                row("ACM-3", updatedAt="nonsense"), row("ACM-4", updatedAt="2026-11-15T10:00:00Z",
-                                                        blockedTransitionAt="2026-10-01T10:00:00Z")]
+    def test_longest_waiting_first_by_the_stay_and_a_ticket_with_no_stay_known_last(self):
+        # Waited from: the stay's blocked time where it has one, else its first sighting (qa/stays.py); never updatedAt.
+        rows = [row("ACM-1", updatedAt="2026-09-01T10:00:00Z"), row("ACM-2"), row("ACM-3"), row("ACM-4")]
         tickets, _ = build(rows)
-        self.assertEqual([t.identifier for t in tickets], ["ACM-4", "ACM-2", "ACM-1", "ACM-3"])
+        found = {("id-ACM-1", "fdr_qa_1"): stays.Stay(300.0, None, None), ("id-ACM-2", "fdr_qa_1"): stays.Stay(100.0, None, None),
+                 ("id-ACM-4", "fdr_qa_1"): stays.Stay(400.0, 50.0, None)}
+        stamped = stays.stamped(waiting.Snapshot(labels={}, projects={}, tickets=tuple(tickets)), found).tickets
+        self.assertEqual([(t.identifier, t.stay_began, t.waiting_since) for t in stamped],
+                         [("ACM-4", 400.0, 50.0), ("ACM-2", 100.0, 100.0), ("ACM-1", 300.0, 300.0), ("ACM-3", None, None)])
 
     def test_a_ticket_listed_twice_is_shown_once(self):
         tickets, _ = build([row("ACM-1"), row("ACM-1")])

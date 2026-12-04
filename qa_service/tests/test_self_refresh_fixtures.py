@@ -19,6 +19,8 @@ def normal(text):
 class FixturesTest(n.Case):
     def setUp(self):
         super().setUp()
+        # Blocked rows (W-H10): how long a ticket has waited is the board's blocked time, so the ages drawn do not run with the clock.
+        self.board.blocked_at = "2026-12-01T10:00:00Z"
         self.board.project_names.update({"p2": "Website"})
         self.page()
         self.fake.run_behind()
@@ -38,18 +40,18 @@ class FixturesTest(n.Case):
         self.keep("page.html", self.client.get("/?tab=p-p1", n.HOST))
         self.keep("fragment_same.html", self.client.get("/view/board?tab=p-p1", n.HOST))
         # ACM-1 finished its round; ACM-3 arrived in App; ACM-2 has a new what to try; ACM-4 arrived in a new tab, Website.
-        self.board.rows_by_label["label-1"] = [tv.row(3, (n.L1,), updatedAt="2026-12-01T11:00:00Z"),
-                                               tv.row(4, (n.L1,), projectId="p2", updatedAt="2026-12-01T12:00:00Z")]
+        self.board.rows_by_label["label-1"] = [tv.row(3, (n.L1,), blockedTransitionAt="2026-12-01T11:00:00Z"),
+                                               tv.row(4, (n.L1,), projectId="p2", blockedTransitionAt="2026-12-01T12:00:00Z")]
         self.board.comments_by_issue.update({"id-3": [tv.comment("## What to try\ntry three")], "id-4": [tv.comment("## What to try\ntry four")]})
         self.board.comments_by_issue["id-2"].append(tv.comment("## What to try\ntry two, again", "2026-12-01T11:00:00Z"))
         self.read()
         self.keep("fragment_changed.html", self.client.get("/view/board?tab=p-p1", n.HOST))
         # ACM-1 is back, for its final accept: the same section, a new stage.
-        self.board.rows_by_label["label-2"].append(tv.row(1, (n.L2,), updatedAt="2026-12-01T13:00:00Z"))
+        self.board.rows_by_label["label-2"].append(tv.row(1, (n.L2,), blockedTransitionAt="2026-12-01T13:00:00Z"))
         self.read()
         self.keep("fragment_back.html", self.client.get("/view/board?tab=p-p1", n.HOST))
         # Every App ticket has left: the App tab goes, and the page asked for it lands on the longest-waiting tab left.
-        self.board.rows_by_label = {"label-1": [tv.row(4, (n.L1,), projectId="p2", updatedAt="2026-12-01T12:00:00Z")], "label-2": [],
+        self.board.rows_by_label = {"label-1": [tv.row(4, (n.L1,), projectId="p2", blockedTransitionAt="2026-12-01T12:00:00Z")], "label-2": [],
                                     "label-4": [n.prow(20)]}
         self.read()
         self.keep("fragment_no_app.html", self.client.get("/view/board?tab=p-p1", n.HOST))

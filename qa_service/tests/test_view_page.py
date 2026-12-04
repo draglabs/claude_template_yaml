@@ -60,8 +60,8 @@ class PageCase(helpers.Workspace):
 class WaitingTest(PageCase):
     def test_tickets_longest_waiting_first_each_with_its_round_and_its_latest_what_to_try(self):
         self.board.rows_by_label = {
-            "label-1": [row(1, updatedAt="2026-12-01T10:00:00Z"), row(2, updatedAt="2026-11-01T10:00:00Z")],
-            "label-2": [row(3, (L2,), updatedAt="2026-11-20T10:00:00Z")]}
+            "label-1": [row(1, blockedTransitionAt="2026-12-01T10:00:00Z"), row(2, blockedTransitionAt="2026-11-01T10:00:00Z")],
+            "label-2": [row(3, (L2,), blockedTransitionAt="2026-11-20T10:00:00Z")]}
         self.board.comments_by_issue = {
             "id-1": [comment("## What to try\nold", "2026-12-01T08:00:00Z"), comment("## What to try\nNEWEST ONE", "2026-12-01T09:00:00Z")],
             "id-3": [comment("## What to try\nthird"), comment("## Review — ACM-3\nthe review text")]}

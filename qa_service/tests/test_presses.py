@@ -1,7 +1,7 @@
 import unittest
 
 import helpers  # noqa: F401
-from qa import planning, presses, waiting
+from qa import planning, presses, stays, waiting
 from qa.answer import Answer
 
 SHA = "0123456789abcdef0123456789abcdef01234567"
@@ -72,12 +72,6 @@ class PressTest(unittest.TestCase):
     def test_an_unknown_kind_is_refused(self):
         self.assertFalse(decide("approve", row("fdr_qa_1")).ok)
 
-    def test_the_round_s_identity_is_the_time_the_ticket_began_waiting(self):
-        one = decide("complete", row("fdr_qa_1", blockedTransitionAt="2026-12-01T08:00:00Z")).value
-        self.assertEqual(one.since, waiting.since_of({"blockedTransitionAt": "2026-12-01T08:00:00Z", "updatedAt": "2026-12-02T08:00:00Z"}))
-        self.assertEqual(waiting.since_of({"updatedAt": "2026-12-02T08:00:00Z"}), waiting.parse_time("2026-12-02T08:00:00Z"))
-        self.assertEqual(waiting.since_of({}), 0.0)
-
     def test_the_commit_that_is_not_known_ends_the_comment(self):
         got = decide("complete", row("fdr_qa_1"), commits=[("app", None)]).value
         self.assertTrue(got.comment.rstrip("\n").endswith("By: alice\ndeployed commit not known"))
@@ -115,8 +109,10 @@ class PlanningTest(unittest.TestCase):
         self.assertEqual(one.stage_words, "Written, ready to cut")
 
     def test_the_longest_waiting_is_first_and_a_comment_that_could_not_be_read_is_said(self):
-        rows = [prow(1, updatedAt="2026-12-03T10:00:00Z"), prow(2, updatedAt="2026-12-01T10:00:00Z")]
-        found = planning.tickets_from(rows, {"id-1": Answer(problem="reading the comments could not be done: HTTP 500")}, "")
+        rows = [prow(1), prow(2)]
+        listed = planning.tickets_from(rows, {"id-1": Answer(problem="reading the comments could not be done: HTTP 500")}, "")
+        kept = {("id-1", "fdr_question"): stays.Stay(300.0, None, None), ("id-2", "fdr_question"): stays.Stay(200.0, 100.0, None)}
+        found = stays.stamped(waiting.Snapshot(labels={}, projects={}, planning=tuple(listed)), kept).planning
         self.assertEqual([t.identifier for t in found], ["ACM-2", "ACM-1"])
         self.assertIn("HTTP 500", found[1].comments_problem)
         self.assertTrue(found[0].comments_problem)

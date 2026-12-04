@@ -48,6 +48,13 @@ class FakeBoard(Board):
         # `comments_by_issue`), so the time read from it is as good as unchanged. Off: it never moves.
         self.comments_move_updated = True
         self._comments_seen: Dict[str, Tuple[str, int]] = {}
+        # The two kinds of waiting row the real board has (W-H10): None, rows as a test wrote them (the tests' rows carry no
+        # blockedTransitionAt, as a ticket in review has none); a time, every ticket row answered that has no blockedTransitionAt of its
+        # own carries this one, as a blocked ticket does.
+        self.blocked_at: Optional[str] = None
+        # An update the board answered is applied to the ticket and the lists, as the real board does it (one whose answer was lost is
+        # left to the test, which says what a read finds).
+        self.applies_updates = True
         self._barrier: Optional[threading.Barrier] = None
         self._lock = threading.Lock()
 
@@ -66,16 +73,21 @@ class FakeBoard(Board):
                     {"id": "slow-%d" % len(self.comments_by_issue.get(ticket, [])), "body": what["body"], "createdAt": datetime.datetime.fromtimestamp(at, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                      "authorType": "user"})
                 continue
-            row = dict(self.issues.get(ticket) or {"id": ticket})
-            names = {one: name for name, one in self.label_ids.items()}
-            names.update({one.get("id"): one.get("name") for one in row.get("labels") or [] if isinstance(one, dict)})
-            row["labelIds"] = list(what["labels"])
-            row["labels"] = [{"id": one, "name": names.get(one, one)} for one in what["labels"]]
-            row.update(assigneeAgentId=what["assignee"], status=what["status"])
-            self.issues[ticket] = row
-            for label_id, rows in self.rows_by_label.items():
-                if label_id not in what["labels"]:
-                    self.rows_by_label[label_id] = [one for one in rows if one.get("id") != ticket]
+            self._apply_rest(ticket, what["labels"], what["assignee"], what["status"])
+
+    def _apply_rest(self, ticket: str, labels, assignee: str, status: str) -> None:
+        """The label change, the hand-over and the status of an update, applied: the ticket row carries them, and it leaves the lists of
+        the labels it no longer carries."""
+        row = dict(self.issues.get(ticket) or {"id": ticket})
+        names = {one: name for name, one in self.label_ids.items()}
+        names.update({one.get("id"): one.get("name") for one in row.get("labels") or [] if isinstance(one, dict)})
+        row["labelIds"] = list(labels)
+        row["labels"] = [{"id": one, "name": names.get(one, one)} for one in labels]
+        row.update(assigneeAgentId=assignee, status=status)
+        self.issues[ticket] = row
+        for label_id, rows in self.rows_by_label.items():
+            if label_id not in labels:
+                self.rows_by_label[label_id] = [one for one in rows if one.get("id") != ticket]
 
     def _slow_update(self, ticket: str, body: str, labels, assignee: str, status: str) -> Answer:
         """An update to a slow board: sent at once, applied later. The call waits as long as the real side would let it, which is
@@ -132,12 +144,12 @@ class FakeBoard(Board):
 
     def _moved(self, row):
         """The row as the board would answer it now: its `updatedAt` moved once for each change to the ticket's comments."""
+        row = self._blocked(row)
         issue = row.get("id") if isinstance(row, dict) else None
         if not self.comments_move_updated or not isinstance(issue, str) or not isinstance(row.get("updatedAt"), str):
             return row
-        # The comment a slow update writes itself (W-H4's tests) is left out: those tests' rows carry no blockedTransitionAt, so their
-        # waiting time (and a press's `since`) is the row's updatedAt, which a real board's rows would not leave to it.
-        now = repr([one for one in self.comments_by_issue.get(issue, []) if not str(one.get("id", "")).startswith("slow-")])
+        # Every change counts, the comment a press writes itself included, as on the real board (W-H10).
+        now = repr(self.comments_by_issue.get(issue, []))
         seen, moves = self._comments_seen.get(issue, (now, 0))
         if seen != now:
             moves += 1
@@ -147,6 +159,12 @@ class FakeBoard(Board):
             return row
         moved = datetime.datetime.fromtimestamp(at + moves / 1000.0, datetime.timezone.utc)
         return dict(row, updatedAt=moved.strftime("%Y-%m-%dT%H:%M:%S.") + "%03dZ" % (moved.microsecond // 1000))
+
+    def _blocked(self, row):
+        """The row with the board's blocked time, when this board's rows are the blocked kind and the row has none of its own."""
+        if self.blocked_at is None or not isinstance(row, dict) or "blockedTransitionAt" in row:
+            return row
+        return dict(row, blockedTransitionAt=self.blocked_at)
 
     def issues_with_label(self, label_id):
         return self._note("issues_with_label", label_id) or Answer(value=[self._moved(one) for one in self.rows_by_label.get(label_id, [])])
@@ -180,7 +198,7 @@ class FakeBoard(Board):
         if failed:
             return failed
         row = self.issues.get(issue_id)
-        return Answer(value=dict(row)) if row is not None else Answer(problem="reading the ticket could not be done: the board has no such thing (HTTP 404)", status=404)
+        return Answer(value=dict(self._blocked(row))) if row is not None else Answer(problem="reading the ticket could not be done: the board has no such thing (HTTP 404)", status=404)
 
     def _write(self, call: str, **fields) -> Answer:
         failed = self._note(call, fields.get("ticket"))
@@ -198,6 +216,8 @@ class FakeBoard(Board):
             number = len(self.writes)
         if call in self.answer_lost:
             return Answer(problem="the call could not be done: " + lost, unknown=True, cause="no answer after 5 s")
+        if call == "update_issue" and fields.get("labels") is not None and self.applies_updates:
+            self._apply_rest(fields["ticket"], fields["labels"], fields["assignee"], fields["status"])
         return Answer(value={"id": "new-%d" % number, "identifier": "%s-%d" % (self.prefix, 900 + number)})
 
     def add_comment(self, issue_id, body):

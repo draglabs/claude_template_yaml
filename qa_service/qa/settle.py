@@ -11,10 +11,9 @@ import logging
 from dataclasses import dataclass
 from typing import Any, List, Mapping, Optional, Tuple
 
-from . import comments, presses
+from . import comments, presses, stays
 from .board import Board
 from .store import PressRow, Store
-from .times import parse_time
 
 log = logging.getLogger("qa")
 
@@ -107,6 +106,8 @@ def apply(store: Store, press: PressRow, signs: Signs, began: float, now: float)
     go. NOT_LANDED: the record is given back (the button returns, and the drafts stay for the next press). WAIT: nothing changes."""
     gave_up = presses.gave_up_of(press.pressed_at, press.gave_up_at)
     outcome = presses.settle(gave_up, began, signs.carries, signs.commented)
+    if not signs.carries:
+        end_stay(store, press, began)
     if outcome == presses.LANDED:
         how = COMMENT_THERE if signs.commented and signs.carries else LABEL_GONE
         store.finish_held(press.id, "%s; settled by a read: %s" % (press.answer, how) if press.answer else "settled by a read: " + how)
@@ -119,11 +120,18 @@ def apply(store: Store, press: PressRow, signs: Signs, began: float, now: float)
     return outcome
 
 
-def returned_since(row: Mapping[str, Any], pressed_at: float) -> bool:
-    """Whether the ticket entered the round again after a press: its blocked time is later than the press. Nothing is inferred
-    from comments, which an agent writes for many reasons."""
-    blocked = parse_time(row.get("blockedTransitionAt"))
-    return blocked is not None and blocked > pressed_at
+def end_stay(store: Store, press: PressRow, at: float) -> None:
+    """The press's ticket was seen without the label its round waits on, at `at`: its stay under that label ends (qa/stays.py)."""
+    kind = presses.KINDS.get(press.kind)
+    if kind is not None:
+        store.end_stay(press.ticket, kind.remove, at)
+
+
+def of_another_stay(store: Store, press: PressRow, row: Mapping[str, Any]) -> bool:
+    """Whether the press belongs to an earlier stay of its ticket than the latest one (qa/stays.py), by the stays the store keeps and the
+    ticket as just read."""
+    kind = presses.KINDS.get(press.kind)
+    return kind is not None and stays.of_another_stay(press.since, store.latest_stay(press.ticket, kind.remove), row)
 
 
 def given_back_press(store: Store, ticket_id: str, round_: str, now: float) -> Optional[PressRow]:
@@ -139,7 +147,7 @@ def settle_late(store: Store, board: Board, ticket_id: str, round_: str, now: fl
     """A press that was given back may have landed after all. When the newest record of the round is such a press and its comment
     is on the ticket (the label on or gone), it stands again as done, its drafts go, and "" is not returned: LATE_WORDS is, so a
     caller that was about to send says so and sends nothing. LATE_UNREAD when the comments could not be read; "" when there is
-    nothing of the kind. The ticket having come back into the round since (blocked after that press) is no landing."""
+    nothing of the kind. The ticket having come back into the round since (a later stay, qa/stays.py) is no landing."""
     latest = given_back_press(store, ticket_id, round_, now)
     if latest is None:
         return ""
@@ -151,10 +159,13 @@ def settle_late(store: Store, board: Board, ticket_id: str, round_: str, now: fl
     got = board.issue(ticket_id)
     if not got.ok:
         return LATE_UNREAD % ("the re-read: " + got.what_is_known)
-    if returned_since(got.value, latest.pressed_at) or not store.restore_done(latest.id, LATE_ANSWER):
-        return ""
     kind = presses.KINDS.get(latest.kind)
-    if kind is not None and carries_label(got.value, kind.remove):
+    carries = kind is not None and carries_label(got.value, kind.remove)
+    if not carries:
+        end_stay(store, latest, now)
+    if of_another_stay(store, latest, got.value) or not store.restore_done(latest.id, LATE_ANSWER):
+        return ""
+    if carries:
         store.mark_comment_seen(latest.id, now)          # the comment with the label still on: Finish is offered ten minutes from here
     store.delete_drafts(latest.username, latest.draft_ids)
     return LATE_WORDS

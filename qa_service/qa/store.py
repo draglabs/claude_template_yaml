@@ -13,6 +13,7 @@ from contextlib import closing
 from typing import TYPE_CHECKING, Callable, Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
 from . import signin, switches
+from . import stays as stay_rules
 from .runs import Case, RunDetail, RunRow, Suite
 from .signin import LockState
 
@@ -231,6 +232,26 @@ create table if not exists failures (
 );
 """
 
+# A ticket's stays under each waiting label (W-H10, qa/stays.py): the service's own first sighting of it carrying the label, until it is
+# seen without it. A row is kept when its stay ends: history, never pruned (a press records the stay it was for by its `began_at`).
+STAYS_SCHEMA = """
+create table if not exists stays (
+    id        integer primary key autoincrement,
+    ticket    text not null,      -- the board's id of the ticket
+    label     text not null,      -- fdr_qa_1, fdr_qa_2 or fdr_question
+    began_at  real not null,      -- the first sighting (the service's clock): the stay's identity, a press's `since`
+    blocked   real,               -- the row's blockedTransitionAt as the stay kept it; null when none was seen in it
+    ended_at  real                -- when it was seen without the label; null while it lasts
+);
+create unique index if not exists stays_open on stays (ticket, label) where ended_at is null;
+create index if not exists stays_by_ticket on stays (ticket, label, began_at);
+-- The labels whose stays are still to be adopted from a store made before W-H10: the first read of each binds the presses recorded
+-- under the old rule to the stays it opens, then the label is taken off this list.
+create table if not exists stays_to_adopt (
+    label     text primary key
+);
+"""
+
 
 # Rows a project's failure table may hold. Past it, the oldest unlocked names are dropped. A flood of
 # made-up names is the front door's rate limit to stop; this only keeps the table from growing for ever.
@@ -443,6 +464,10 @@ class Store:
             os.close(os.open(path, os.O_CREAT | os.O_WRONLY, 0o600))
         with closing(self._connect()) as conn, conn:
             conn.executescript(SCHEMA)
+            had_stays = conn.execute("select 1 from sqlite_master where type = 'table' and name = 'stays'").fetchone() is not None
+            conn.executescript(STAYS_SCHEMA)
+            if not had_stays:
+                conn.executemany("insert or ignore into stays_to_adopt values (?)", [(label,) for label in stay_rules.LABELS])
             have_drafts = {one[1] for one in conn.execute("pragma table_info(drafts)")}
             if "identifier" not in have_drafts:
                 conn.execute("alter table drafts add column identifier text not null default ''")
@@ -1078,6 +1103,70 @@ class Store:
         with closing(self._connect()) as conn:
             rows = conn.execute("select %s from presses" % PRESS_COLUMNS).fetchall()
         return [_press(row) for row in rows]
+
+    # --- a ticket's stays under a waiting label (qa/stays.py) ---
+
+    @staticmethod
+    def _latest_stay(conn: sqlite3.Connection, ticket: str, label: str) -> Optional[Tuple[int, "stay_rules.Stay"]]:
+        row = conn.execute("select id, began_at, blocked, ended_at from stays where ticket = ? and label = ? order by began_at desc, id desc "
+                           "limit 1", (ticket, label)).fetchone()
+        return (row[0], stay_rules.Stay(*row[1:])) if row else None
+
+    def see_stays(self, seen: "stay_rules.Seen", began: float) -> Dict[Tuple[str, str], "stay_rules.Stay"]:
+        """What a board read begun at `began` saw, applied in one transaction, by the rules of qa/stays.py: each ticket it listed with a label
+        has a stay (a first sighting opens one; a blocked time not the stay's own renews it), and an open stay of a label whose list it
+        read in full, for a ticket it did not list, ends. A stay that ended after the read began is not reopened by it. Returns the stay of
+        each ticket and label it listed. The first read of a label after the upgrade binds the presses recorded under the old rule."""
+        found: Dict[Tuple[str, str], stay_rules.Stay] = {}
+        with closing(self._connect()) as conn:
+            conn.execute("begin immediate")
+            try:
+                adopting = {row[0] for row in conn.execute("select label from stays_to_adopt")} & seen.complete
+                presses = [_press(row) for row in conn.execute("select %s from presses" % PRESS_COLUMNS)] if adopting else []
+                for one in seen.sightings:
+                    latest = self._latest_stay(conn, one.ticket, one.label)
+                    opened = False
+                    if latest is not None and latest[1].ended_at is None:
+                        stay_id, stay = latest
+                        if stay_rules.renewed(stay.blocked, one.blocked) and began > stay.began_at:
+                            conn.execute("update stays set ended_at = ? where id = ?", (began, stay_id))
+                            opened = True
+                    elif latest is None or latest[1].ended_at <= began:
+                        opened = True
+                    else:
+                        stay = latest[1]          # it ended after this read began: what the read listed is older than that
+                    if opened:
+                        conn.execute("insert into stays (ticket, label, began_at, blocked) values (?, ?, ?, ?)",
+                                     (one.ticket, one.label, began, one.blocked))
+                        stay = stay_rules.Stay(began, one.blocked, None)
+                        if one.label in adopting:
+                            ids = stay_rules.bound_on_adoption(one, presses)
+                            conn.executemany("update presses set since = ? where id = ?", [(began, press_id) for press_id in ids])
+                    found[(one.ticket, one.label)] = stay
+                for label in stay_rules.LABELS:
+                    if seen.may_end(label):
+                        listed = sorted(seen.listed(label))
+                        conn.execute("update stays set ended_at = ? where label = ? and ended_at is null and began_at <= ? and ticket not in (%s)"
+                                     % ",".join("?" * len(listed)), (began, label, began, *listed))
+                conn.executemany("delete from stays_to_adopt where label = ?", [(label,) for label in adopting])
+                conn.execute("commit")
+            except BaseException:
+                conn.execute("rollback")
+                raise
+        return found
+
+    def end_stay(self, ticket: str, label: str, at: float) -> None:
+        """The ticket was seen without the label at `at` (the board took a press's update, or a read of the ticket found it gone): its open
+        stay under that label ends, unless that stay was first seen after `at`."""
+        with closing(self._connect()) as conn:
+            conn.execute("update stays set ended_at = ? where ticket = ? and label = ? and ended_at is null and began_at <= ?",
+                         (at, ticket, label, at))
+
+    def latest_stay(self, ticket: str, label: str) -> Optional["stay_rules.Stay"]:
+        """The ticket's latest stay under the label, open or ended; None when it was never seen carrying it."""
+        with closing(self._connect()) as conn:
+            found = self._latest_stay(conn, ticket, label)
+        return found[1] if found else None
 
     # --- release approvals and what the git host said about a tab ---
 
