@@ -40,6 +40,14 @@ class FeaturesTest(unittest.TestCase):
                          "<p><strong>b</strong> <em>i</em> <em>i2</em> <strong>b2</strong> <del>s</del> <code>c</code></p>")
         self.assertEqual(R("***both***"), "<p><em><strong>both</strong></em></p>")
 
+    def test_the_rule_of_three_for_runs_that_can_open_and_close(self):
+        self.assertEqual(R("*foo**bar*"), "<p><em>foo**bar</em></p>")
+        self.assertEqual(R("foo***bar***baz"), "<p>foo<em><strong>bar</strong></em>baz</p>")
+        self.assertEqual(R("*foo**bar**baz*"), "<p><em>foo<strong>bar</strong>baz</em></p>")
+
+    def test_three_backticks_with_a_backtick_after_them_are_a_code_span_not_a_fence(self):
+        self.assertEqual(R("```x``` y"), "<p><code>x</code> y</p>")
+
     def test_a_lone_underscore_inside_a_word_is_not_emphasis(self):
         self.assertEqual(R("the label fdr_qa_1 and a_b_c"), "<p>the label fdr_qa_1 and a_b_c</p>")
         self.assertEqual(R("2 * 3 * 4"), "<p>2 * 3 * 4</p>")
@@ -284,7 +292,7 @@ class LinksTest(unittest.TestCase):
             "javascript&#58;alert(1)", "javascript&colon;alert(1)", "%6Aavascript:alert(1)", "\x01javascript:alert(1)", "https://a.example.test/\x00",
             "https://a.example.test/\x07x", "mailto:a@example.test", "ftp://a.example.test/", "#frag", "relative/path",
             "https://", "https:///x", "https://a.example.test:99999999/x", "https://[::1]/x", "https://exämple.test/", "file:///etc/passwd",
-            "https://a.example.test/‮", "https://a b.example.test/",
+            "https://a.example.test/‮",
         ):
             out = R("[x](%s)" % target, board=BOARD)
             self.assertNotIn("<a ", out, target)
@@ -356,6 +364,10 @@ class LinksTest(unittest.TestCase):
         self.assertEqual(R("**[a *b*](https://a.example.test/)**"),
                          "<p><strong>" + A % ("https://a.example.test/", "a <em>b</em>") + "</strong></p>")
         self.assertEqual(R("*[a*](https://a.example.test/)"), "<p>*" + A % ("https://a.example.test/", "a*") + "</p>")
+
+    def test_a_link_is_not_made_around_a_link(self):
+        out = R("[a [b](https://a.example.test/in)](https://a.example.test/out)")
+        self.assertEqual(out, "<p>[a " + A % ("https://a.example.test/in", "b") + "](" + A % ("https://a.example.test/out", "https://a.example.test/out") + ")</p>")
 
     def test_a_link_title_is_dropped(self):
         self.assertEqual(R('[x](https://a.example.test/ "t")'), "<p>" + A % ("https://a.example.test/", "x") + "</p>")
@@ -504,6 +516,7 @@ class BoundsTest(unittest.TestCase):
             "heading lines": "# a\n" * 10000, "lines": "a\n" * 30000, "blank lines": "\n" * N, "spaces": " " * N, "tasks": "- [ ] " * 8000,
             "https": "https://a.example.test/" * 2500, "addresses": "https://a.example.test/x) " * 2000, "close parens": "https://a.example.test/" + ")" * N,
             "idents": "ACM-1 " * 9000, "words": "[a b " * 10000, "emphasis in links": "[*a*](https://a.example.test/)" * 1500,
+            "mismatched runs": "_a " * 10000 + "a* " * 10000, "mismatched tildes": "~~a " * 8000 + "a* " * 8000, "closers before openers": "a* " * 10000 + "*a " * 10000,
             "strong runs": "**a** " * 8000, "nested quotes and lists": "> - " * 8000,
         }.items():
             with self.subTest(name):

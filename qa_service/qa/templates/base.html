@@ -16,6 +16,27 @@ body.qa-framed { padding-top: 4rem; }  /* clears the bubble, which stays over th
 .qa-tag.qa-result-skipped { background: #6a5a00; }
 .qa-suite { margin: .9rem 0 0; font-size: .95rem; }
 .qa-nav ul { list-style: none; margin: 0; padding: .5rem 1rem; display: flex; flex-wrap: wrap; gap: .25rem 1.25rem; border-bottom: 1px solid rgba(128,128,128,.35); font: 600 .9rem/1.8 system-ui, sans-serif; }
+/* Text from the board, drawn as Markdown (markdown.py): the elements it can make, and nothing inline. */
+.qa-try > :first-child, .qa-body > :first-child { margin-top: 0; }
+.qa-try > :last-child, .qa-body > :last-child { margin-bottom: 0; }
+.qa-try :is(h4, h5, h6), .qa-body :is(h4, h5, h6) { margin: .8rem 0 .25rem; font-size: 1rem; }
+.qa-try p, .qa-body p { margin: .4rem 0; }
+.qa-try :is(ul, ol), .qa-body :is(ul, ol) { margin: .4rem 0; padding-left: 1.4rem; }
+.qa-try blockquote, .qa-body blockquote { margin: .5rem 0; padding: .1rem .75rem; border-left: 3px solid rgba(128,128,128,.5); opacity: .9; }
+.qa-try code, .qa-body code { font: .85em ui-monospace, SFMono-Regular, Menlo, monospace; background: rgba(128,128,128,.18); padding: .05rem .25rem; border-radius: .2rem; }
+.qa-try pre, .qa-body pre { margin: .5rem 0; padding: .5rem .7rem; overflow-x: auto; background: rgba(128,128,128,.14); border-radius: .3rem; }
+.qa-try pre code, .qa-body pre code { background: none; padding: 0; }
+.qa-try hr, .qa-body hr { border: 0; border-top: 1px solid rgba(128,128,128,.5); margin: .8rem 0; }
+.qa-table { overflow-x: auto; margin: .5rem 0; }
+.qa-table table { border-collapse: collapse; font-size: .9rem; }
+.qa-table :is(th, td) { border: 1px solid rgba(128,128,128,.45); padding: .25rem .5rem; text-align: left; vertical-align: top; }
+.qa-table th { background: rgba(128,128,128,.15); }
+.qa-table .qa-right { text-align: right; }
+.qa-table .qa-center { text-align: center; }
+.qa-task { margin-right: .15rem; }
+.qa-where { font-size: .85em; opacity: .8; overflow-wrap: anywhere; }
+.qa-plain { white-space: pre-wrap; overflow-wrap: anywhere; }
+.qa-bound { font-size: .85rem; opacity: .8; font-style: italic; }
 </style>
 {% block style %}{% endblock %}
 {% block head %}{% endblock %}

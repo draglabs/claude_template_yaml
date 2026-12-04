@@ -26,7 +26,7 @@ body { max-width: none; margin: 0; padding: 0; }
 .qa-summary { margin: .1rem 0 .6rem; font-size: .95rem; }
 .qa-more > summary { font: 600 .9rem/1.6 system-ui, sans-serif; cursor: pointer; min-height: 2.2rem; opacity: .85; }
 .qa-more > summary:focus-visible { outline: 3px solid #a33f00; outline-offset: 2px; }
-.qa-try { white-space: pre-wrap; font-size: .95rem; border-left: 2px solid rgba(128,128,128,.4); margin: .6rem 0; padding: .1rem .7rem; }
+.qa-try { font-size: .95rem; border-left: 2px solid rgba(128,128,128,.4); margin: .6rem 0; padding: .1rem .7rem; }
 .qa-signed-in { display: flex; flex-wrap: wrap; align-items: baseline; gap: .5rem; margin: .75rem 0; font-size: .9rem; }
 .qa-signed-in form { display: inline; margin: 0; }
 .qa-linkish { margin: 0; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; font: 600 .85rem/1.5 system-ui, sans-serif; text-decoration: underline; width: auto; }
@@ -37,7 +37,7 @@ body { max-width: none; margin: 0; padding: 0; }
 .qa-age { opacity: .7; font-size: .85rem; }
 .qa-note { border-top: 1px solid rgba(128,128,128,.3); padding: .5rem 0; }
 .qa-who { font-size: .8rem; opacity: .7; }
-.qa-body { margin: .2rem 0 .4rem; white-space: pre-wrap; }
+.qa-body { margin: .2rem 0 .4rem; }
 .qa-form { margin: .5rem 0; }
 .qa-label { display: block; font-size: .9rem; margin-bottom: .2rem; }
 .qa-form textarea { width: 100%; box-sizing: border-box; font: inherit; padding: .4rem; }
@@ -94,17 +94,17 @@ body { max-width: none; margin: 0; padding: 0; }
       </h3>
       {% if entry.pressed_only %}
       <p class="qa-sub">{{ t.round_words }}, pressed. Its next check is not ready yet.</p>
-      {% if t.summary %}<p class="qa-summary">{{ t.summary }}</p>{% endif %}
+      {% if t.summary %}<p class="qa-summary">{{ t.summary|markdown(inline=True, board=waiting.board_base, prefix=waiting.ticket_prefix) }}</p>{% endif %}
       {% else %}
       <p class="qa-sub">{{ t.round_words }}.{% if entry.waited %} Waiting {{ entry.waited }}.{% endif %}</p>
       {% if t.both_labels %}<p class="qa-problem">This ticket carries both <code>fdr_qa_1</code> and <code>fdr_qa_2</code>, which it should not. It is shown as the final accept, the later of the two.</p>{% endif %}
-      {% if t.summary %}<p class="qa-summary">{{ t.summary }}</p>{% endif %}
+      {% if t.summary %}<p class="qa-summary">{{ t.summary|markdown(inline=True, board=waiting.board_base, prefix=waiting.ticket_prefix) }}</p>{% endif %}
       <details class="qa-more">
         <summary>What to try on {{ t.identifier }}</summary>
         {% if t.comments_problem %}
           <p class="qa-problem">{{ t.comments_problem }}</p>
         {% elif t.what_to_try %}
-          <div class="qa-try">{{ t.what_to_try|comment_links(waiting.board_base) }}</div>
+          <div class="qa-try">{{ t.what_to_try|markdown(3, waiting.board_base, waiting.ticket_prefix, fold=FOLD_CHARS) }}</div>
         {% elif t.older_unread %}
           <p class="qa-empty">There is no <code>## What to try</code> comment among this ticket's newest comments. There may be an older one: open the ticket.</p>
         {% else %}
@@ -113,7 +113,7 @@ body { max-width: none; margin: 0; padding: 0; }
         {% if t.is_second %}
         <details class="qa-more">
           <summary>The review of {{ t.identifier }}</summary>
-          {% if t.review %}<div class="qa-try">{{ t.review|comment_links(waiting.board_base) }}</div>
+          {% if t.review %}<div class="qa-try">{{ t.review|markdown(3, waiting.board_base, waiting.ticket_prefix, fold=FOLD_CHARS) }}</div>
           {% else %}<p class="qa-empty">No <code>## Review</code> comment was found on this ticket.</p>{% endif %}
         </details>
         {% endif %}
@@ -186,7 +186,7 @@ body { max-width: none; margin: 0; padding: 0; }
       {% else %}
       <p class="qa-sub">{{ t.stage_words }}.{% if entry.waited %} Waiting {{ entry.waited }}.{% endif %}</p>
       {% if t.comments_problem %}<p class="qa-problem">{{ t.comments_problem }}</p>
-      {% elif t.strategist_last %}<div class="qa-try">{{ t.strategist_last|comment_links(planning.board_base) }}</div>
+      {% elif t.strategist_last %}<div class="qa-try">{{ t.strategist_last|markdown(3, planning.board_base, planning.ticket_prefix, fold=FOLD_CHARS) }}</div>
       {% else %}<p class="qa-empty">The Strategist has not written on this ticket yet. Open the ticket.</p>{% endif %}
       {% endif %}
       {% with pulls = entry.pulls %}{% include "_pulls.html" %}{% endwith %}

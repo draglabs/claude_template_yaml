@@ -1181,7 +1181,7 @@ http must send the cookie by hand (a browser will not keep it).
 
 ### Dependencies
 
-Three, pinned (Jinja2 brings MarkupSafe). Everything else is the standard library (Python 3.9 or newer, as the slot supervisor).
+Three, pinned (Jinja2 brings MarkupSafe). Everything else is the standard library (Python 3.9 or newer, as the slot supervisor). The Markdown renderer is not one of them: it is written here (below).
 
 | What | Package | Why this one |
 |---|---|---|
@@ -1192,6 +1192,47 @@ Three, pinned (Jinja2 brings MarkupSafe). Everything else is the standard librar
 `Environment`, with `autoescape=True`, and every page and block is rendered from
 it. Jinja2 does not escape unless told to, and the view shows text that agents
 and people wrote.
+
+**The Markdown renderer is written here, not pinned.** Text from the board (what to try, the review, the Strategist's last
+comment, the summary, a person's notes) is drawn as Markdown by `qa/markdown.py`, from the text alone and never trusted.
+A library (markdown-it-py, mistune) would be a fourth pin, with its own dependencies, for a parser whose job here is the
+opposite of a general one: it has to draw a small fixed set of elements and refuse everything else. Its options, and the
+plugins for tables, task boxes and strikethrough, would each be a thing to get wrong (raw HTML off, link validation, image
+handling), and the rules that matter most here (the address rule, links and images off for the chat, heading shift, depth and
+width bounds, the fallback to escaped text) would be written on top of it anyway. So the renderer is a block parser, then an
+inline parser over a flat list of items (the CommonMark delimiter-stack rules for emphasis, a bracket stack for links), then one
+writer that escapes every string as it writes it: no chain of substitutions on a string, no step where text is turned into markup
+and repaired. It has no recursion that input can deepen: blocks recurse to at most six levels, inline text does not recurse.
+
+- **What the output can hold.** Tags: `p br hr h1`-`h6 strong em del code pre ul ol li blockquote table thead tbody tr th td div a
+  span details summary`. Attributes: `class` (a fixed list), `href` `target` `rel` on a link, `start` (a whole number) on `ol`,
+  `role` and `aria-label` (constants) on a task box. No `style`, no event attribute, no `img`, no `input`, no `form`, no `iframe`.
+  HTML in the text, comments, CDATA and entities are shown as the characters written. The one place the result is marked safe is
+  the last line of `markdown.render`; a test reads every module and template and fails if another `Markup(` or `|safe` exists.
+- **Addresses** (`text.link_target`, the rule shared with the sentences the service writes): a link goes only to an `https` address
+  with a plain host (no userinfo, backslash, space or control character, no non-ASCII, no quote or angle bracket) or, root-relative
+  (`/x`, never `//x`), to the board. `http:` was accepted by the earlier rule and no longer is. Entity- and percent-encoded schemes are
+  never decoded, so they never match. Reference-style links and their definitions are not drawn at all, so none can carry an
+  address in. A link opens in a new tab with `rel="noopener noreferrer"`. When a link's words are themselves an address that is not
+  where it goes, the page adds "goes to <address>". An image is a link to its address (`class="qa-image"`, its alt words, or the
+  word "image") and nothing loads: no `img`, no `srcset`, no CSS `url`.
+- **Links and images off** (`links=False`, for the chat's answers): link and image words stay as text, the address is dropped, a
+  bare address and an autolink stay as text, and no ticket identifier is linked.
+- **A ticket identifier** with the project's own prefix (`ticket_prefix`) is a link to the ticket on the board; mentions and every
+  other prefix stay text, and so does anything inside code.
+- **A single newline** is a line break (`markdown.SINGLE_NEWLINE_IS_BREAK`, one constant). The board's own rendering could not be
+  checked from here; agents type a newline to start a new line, and a reader would notice it vanish.
+- **Headings** are drawn below the section's own: `render(text, level=3)` draws `#` as `h4`, capped at `h6`.
+- **Bounds:** a text over 60,000 characters is drawn in part; quotes and list items nested over 6 levels, and emphasis nested over
+  6 levels, are shown as written; a table over 20 columns or 300 rows is shown as written. Each says so in a sentence under the
+  text. Any error while drawing shows the whole text escaped, with a sentence, and is never a 500. Hostile text (10,000 `>` or
+  `[`, 50,000 `*` `_` `` ` ``, huge table rows, unclosed fences, deep lists) is drawn inside a time bound by a test.
+- **Not drawn:** HTML, reference links, indented code blocks, setext headings (`---` under a line is a rule), footnotes.
+- **Folds:** a text over `FOLD_CHARS` is drawn cut before drawing, at a blank line outside a fence (so no fence, table, link or
+  emphasis run is split), followed by a fold that opens the whole. Redaction has already been done by the real sides, as before.
+  The one thing rendering shows that redaction could not see: a secret broken up by marks (`sec*re*t`) was never matched as one string.
+- **Left plain on purpose:** the sentence at the head of a section about a press (`acts.said`) is written by the service and only
+  has its bare addresses made links (`text.addresses`); the text in a note's edit box is the text as typed.
 
 Deliberately not dependencies:
 
@@ -1236,7 +1277,8 @@ qa_service/
     presses.py              what each press sends and changes; what makes a press refusable
     runs.py                 a run as kept: Run, Suite, Case and the rows the store returns
     harness.py              the run format and its caps: checking a posted run; the words for the latest run for a commit
-    text.py                 addresses and Markdown links in shown text, escaped
+    text.py                 which addresses may be a link: https, or root-relative to the board; nothing else
+    markdown.py             text from the board drawn as Markdown, escaped as it is written (the one place text becomes markup)
     view.py                 the sections of a page, assembled from the above
 
     --- touches; one interface each, with a fake ---

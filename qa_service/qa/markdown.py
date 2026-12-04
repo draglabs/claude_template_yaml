@@ -42,6 +42,8 @@ NESTING_SENTENCE = "Some of this text is nested more than %d levels deep, so tha
 TABLE_SENTENCE = "A table here is wider than %d columns or longer than %d rows, so it is shown as it was written." % (MAX_COLUMNS, MAX_ROWS)
 FALLBACK_SENTENCE = "This text could not be drawn as Markdown, so it is shown as it was written."
 FOLD_SUMMARY = "Show all of it"
+# A text this long is shown cut at a block boundary, with a fold that opens the whole (the view asks for it with `fold`).
+FOLD_CHARS = 1500
 
 _PUNCTUATION = frozenset(string.punctuation)
 _ASCII_DIGITS = "0123456789"

@@ -11,7 +11,7 @@
     {% for round in group.rounds %}
     <p class="qa-problem">Written in the {{ round.round_words }}.</p>
     {% for draft in round.drafts + round.held %}
-    <p class="qa-body">{{ draft.body|addresses }}</p>
+    <div class="qa-body">{{ draft.body|markdown(3) }}</div>
     <form class="qa-form" method="post" action="/note{{ qa.suffix }}" data-qa-inplace="1">
       <input type="hidden" name="csrf_token" value="{{ csrf }}">
       <input type="hidden" name="ticket" value="{{ group.ticket_id }}">
@@ -37,13 +37,13 @@
 {% for note in acts.sent %}
   <div class="qa-note">
     <span class="qa-who">Sent{% if note.when %} {{ note.when }}{% endif %}</span>
-    <p class="qa-body">{{ note.text|addresses }}</p>
+    <div class="qa-body">{{ note.text|markdown(3) }}</div>
   </div>
 {% endfor %}
 {% for draft in acts.drafts %}
   <div class="qa-note">
     <span class="qa-who">Your draft, not sent</span>
-    <p class="qa-body">{{ draft.body|addresses }}</p>
+    <div class="qa-body">{{ draft.body|markdown(3) }}</div>
     <form class="qa-form" method="post" action="/note{{ qa.suffix }}" data-qa-inplace="1">
       <input type="hidden" name="csrf_token" value="{{ csrf }}">
       <input type="hidden" name="ticket" value="{{ acts.ticket_id }}">
@@ -62,7 +62,7 @@
   <div class="qa-note">
     <p class="qa-problem">These notes of yours were written in the {{ group.round_words }} of {{ acts.identifier }}, and have not been sent.</p>
     {% for draft in group.drafts + group.held %}
-    <p class="qa-body">{{ draft.body|addresses }}</p>
+    <div class="qa-body">{{ draft.body|markdown(3) }}</div>
     <form class="qa-form" method="post" action="/note{{ qa.suffix }}" data-qa-inplace="1">
       <input type="hidden" name="csrf_token" value="{{ csrf }}">
       <input type="hidden" name="ticket" value="{{ acts.ticket_id }}">
@@ -87,7 +87,7 @@
     <p class="qa-problem">These notes may already have been sent: the board did not answer, so it is not known. Look at
       {% if acts.url %}<a href="{{ acts.url }}" target="_blank" rel="noopener noreferrer">{{ acts.identifier }}</a>{% else %}the board{% endif %}
       before choosing. They are not sent again unless you say so.</p>
-    {% for draft in acts.held %}<p class="qa-body">{{ draft.body|addresses }}</p>{% endfor %}
+    {% for draft in acts.held %}<div class="qa-body">{{ draft.body|markdown(3) }}</div>{% endfor %}
     {% if acts.may_press %}
     <form class="qa-form" method="post" action="/notify{{ qa.suffix }}" data-qa-inplace="1">
       <input type="hidden" name="csrf_token" value="{{ csrf }}">
