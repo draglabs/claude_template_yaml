@@ -74,7 +74,10 @@ get the main branch almost instantly in most cases."
    standards, decides per finding before it changes anything and is expected to decline
    most, fixes what it keeps, and trims the tests the builder left. It also runs the
    scope check and says where code and docs disagree. It sends nothing back to the
-   builder. There is no Reviewer and no review gate before a merge.
+   builder. There is no Reviewer and no review gate before a merge. Its review is also
+   the item's security review: QA asks whether the feature works, and nobody else
+   attacks it. The user: "the security review is on the refactor dev, unless the ticket
+   itself was a security ticket." A security finding is not declined for being small.
 8. **The refactor pass takes the flag out.** QA has passed, so the feature is accepted:
    the pass removes the flag in a commit of its own, last. Its PR lands after QA runs
    again on what it touched, with the feature now on. The refactor developer commits on

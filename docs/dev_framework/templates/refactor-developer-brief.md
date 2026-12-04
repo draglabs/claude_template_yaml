@@ -78,6 +78,22 @@ tests the item added or changed. Ask:
 4. **What breaks, leaks, slows or surprises** under inputs and states
    nobody tried? Hidden assumptions about state, order or invariants?
 5. **Scope:** files or behaviour the item did not ask for.
+6. **Security. This review is the item's security review;** nobody
+   else does one. The user: "the security review is on the refactor
+   dev, unless the ticket itself was a security ticket." Where the diff
+   turns text from outside into markup, queries or commands, takes an
+   upload, holds a secret, writes to an outside system, or can be
+   reached by two requests at once, attack it; do not only read it:
+   - hostile and oversized input, run through the real code (a fuzz
+     loop or a table of bad cases), with the time it takes measured;
+   - two actors at once, a stale page, a replay, another project's
+     session or token;
+   - each protection's test with the protection taken out: a test that
+     still passes proves nothing and is a finding.
+   A security finding is never declined for being small; decline it
+   only with the reason it cannot be reached. When the item is itself
+   a security ticket, its builder and QA have done this as the
+   feature: check their evidence, and attack only what it leaves out.
 
 Checks that apply only when the diff touches the named thing:
 
