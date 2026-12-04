@@ -1,0 +1,20 @@
+{% set mine = page.rundowns.by_tab.get(tab.id, []) %}{% if mine %}
+  <h2>Rundowns to read</h2>
+  <p class="qa-sub">Tickets the Lead has closed with a rundown you have not read yet. Rundown read takes the <code>fdr_review_pending</code> label off the ticket and changes nothing else.</p>
+  {% if page.rundowns.problem %}<p class="qa-problem">The rundowns could not be read just now, so this is the last list read: {{ page.rundowns.problem }}</p>{% endif %}
+  {% for entry in mine %}{% set r = entry.ticket %}
+  <article class="qa-ticket qa-ticket-rundown"{% if refresh %} data-qa-unit="{{ entry.acts.key }}" data-qa-fp="{{ entry|head_print }}"{% endif %}>
+    <h3>
+      <a href="{{ entry.url }}" target="_blank" rel="noopener noreferrer">{{ r.identifier }}</a>
+      {% if r.project %}<span class="qa-tag qa-project">{{ r.project }}</span>{% endif %}
+      {{ r.title }}
+    </h3>
+    <p class="qa-sub">Closed{% if entry.closed %} {{ entry.closed }}{% endif %}. The Lead's rundown:</p>
+    {% if r.text %}<div class="qa-try">{{ r.text|markdown(3, page.rundowns.board_base, page.rundowns.ticket_prefix, shown=tab.current) }}</div>
+    {% elif r.problem %}<p class="qa-problem">Its rundown could not be read: {{ r.problem }}</p>
+    {% else %}<p class="qa-empty">{{ entry.empty }}</p>{% endif %}
+    {% with pulls = entry.pulls %}{% include "_pulls.html" %}{% endwith %}
+    {% with acts = entry.acts %}{% include "_acts.html" %}{% endwith %}
+  </article>
+  {% endfor %}
+{% endif %}

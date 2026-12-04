@@ -13,7 +13,7 @@
   {% endif %}{% if refresh %}</div><!-- board head -->{% endif %}
 
   <nav class="qa-tabs" aria-label="Board projects"><ul>
-    {% for tab in page.tabs %}<li><a href="{{ tab.href }}" data-qa-tab="{{ tab.id }}"{% if tab.current %} aria-current="page"{% endif %}>{{ tab.label }} <span class="qa-count">{{ tab.count }}<span class="qa-sr"> waiting</span></span></a></li>
+    {% for tab in page.tabs %}<li><a href="{{ tab.href }}" data-qa-tab="{{ tab.id }}"{% if tab.current %} aria-current="page"{% endif %}>{{ tab.label }} <span class="qa-count">{{ tab.count }}<span class="qa-sr"> waiting</span></span>{% if tab.get("to_read") %} <span class="qa-count qa-count-read">{{ tab.to_read }} to read</span>{% endif %}</a></li>
     {% endfor %}
   </ul></nav>
   {% set planning = page.planning %}
@@ -90,5 +90,5 @@
       {% endfor %}
     {% endif %}
   {% endif %}
-  </div>
+  {% if page.get("rundowns") %}{% include "_rundowns.html" %}{% endif %}</div>
   {% endfor %}
