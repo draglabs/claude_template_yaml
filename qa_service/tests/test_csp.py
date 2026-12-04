@@ -115,6 +115,7 @@ class PolicyCase(rc.ReleaseCase):
         self.board.comments_by_issue = {"id-1": [tv.comment("## What to try\ntry [a](https://a.example.test/) ![i](https://a.example.test/i.png) <img src=https://evil.example.test/x>")]}
 
     def check(self, response, path, expect_framing):
+        self.assertEqual(len(response.all_headers("Content-Security-Policy")), 1, path)      # one header, never a second beside it
         policy = response.header("Content-Security-Policy")
         self.assertIsNotNone(policy, path)
         self.assertEqual(policy, EXPECTED % expect_framing, path)
@@ -156,10 +157,22 @@ class PageKindsTest(PolicyCase):
     def test_harness(self):
         self.check(self.client.get("/harness/", rc.QA), "/harness/", DEV_ORIGIN)
 
-    def test_settings_is_never_framed(self):
-        response = self.client.get("/settings", rc.QA)
-        self.assertEqual(response.status, 200)
-        self.check(response, "/settings", "'none'")
+    def test_settings_is_never_framed_with_or_without_frame_1_in_any_method_or_state(self):
+        for path in ("/settings", "/settings?frame=1", "/settings/", "/settings?x=1&frame=1", "/settings/nothing-here", "/settings?frame=1&tab=p-1"):
+            response = self.client.get(path, rc.QA)
+            self.check(response, path, "'none'")
+        self.assertEqual(self.client.get("/settings", rc.QA).status, 200)
+        self.assertEqual(self.client.get("/settings?frame=1", rc.QA).status, 200)
+        refused = self.client.post("/settings/secret", rc.QA, {"kind": "app_token", "value": "x", "csrf_token": "wrong"})
+        self.assertEqual(refused.status, 403)
+        self.check(refused, "POST /settings/secret refused", "'none'")
+        self.check(self.client.post("/settings/secret?frame=1", rc.QA, {"csrf_token": "wrong"}), "POST ?frame=1", "'none'")
+        self.client.jars.clear()
+        self.check(self.client.get("/settings?frame=1", rc.QA), "signed out", "'none'")
+
+    def test_the_view_is_still_framable_by_the_dev_origin(self):
+        self.check(self.client.get("/?frame=1", rc.QA), "/?frame=1", DEV_ORIGIN)
+        self.check(self.client.get("/", rc.QA), "/", DEV_ORIGIN)
 
     def test_the_release_manager_is_never_framed(self):
         for path in ("/release", "/release/", "/release?frame=1"):
@@ -186,6 +199,7 @@ class PageKindsTest(PolicyCase):
         for path in ("/view.js", "/bubble.js", "/healthz"):
             response = self.client.get(path, rc.QA)
             self.assertEqual(response.status, 200, path)
+            self.assertEqual(len(response.all_headers("Content-Security-Policy")), 1, path)
             self.assertEqual(response.header("Content-Security-Policy"), EXPECTED % DEV_ORIGIN, path)
 
     def test_no_page_may_load_more_than_the_service_gives_it(self):

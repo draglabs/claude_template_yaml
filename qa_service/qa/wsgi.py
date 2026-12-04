@@ -189,8 +189,8 @@ class App:
         origins = " ".join(request.project.registration.dev_origins) or "'none'"
         if request.path == RELEASE_PATH or request.path.startswith(RELEASE_PATH + "/"):
             origins = "'none'"      # the Release Manager is never framed, not by a dev origin either: the bubble's second button is a link
-        if request.path.startswith("/settings") and not (request.method == "GET" and request.path == "/settings" and request.frame_suffix):
-            origins = "'none'"      # the settings page and its changes are never framed; the framed form only links to them
+        if request.path.startswith("/settings"):
+            origins = "'none'"      # the settings page and everything under it is never framed, with or without `?frame=1`: the window links to it, in the whole tab
         if not any(name.lower() == "cache-control" for name, _ in response.headers):
             response.headers.append(("Cache-Control", "no-store"))      # a script sets its own short lifetime
         response.headers += [

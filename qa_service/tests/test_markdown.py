@@ -435,6 +435,12 @@ class BoundsTest(unittest.TestCase):
         assert_only_the_fixed_markup(self, out, text[:30])
         return out
 
+    def test_the_module_docstring_lists_only_tags_that_can_be_written(self):
+        self.assertNotIn("details", markdown.__doc__)
+        self.assertNotIn("summary", markdown.__doc__.split("Attributes:")[0])
+        for tag in ("p br hr", "blockquote", "table thead tbody tr th td", "div a span"):
+            self.assertIn(tag, markdown.__doc__)
+
     def test_the_stated_bounds_are_constants(self):
         self.assertEqual((markdown.MAX_CHARS, markdown.MAX_DEPTH, markdown.MAX_COLUMNS, markdown.MAX_ROWS),
                          (100000, 6, 20, 300))
@@ -445,7 +451,7 @@ class BoundsTest(unittest.TestCase):
         out = R(paragraphs)
         self.assertIn("<p>para 0</p>", out)
         self.assertNotIn("para 19999", out)
-        self.assertTrue(out.endswith('<p class="qa-bound">' + markdown.SIZE_SENTENCE + "</p>"), out[-200:])
+        self.assertIn('<p class="qa-bound">' + markdown.SIZE_SENTENCE + " ", out[-300:])
         self.assertIn("100000", markdown.SIZE_SENTENCE)
 
     def test_a_text_at_the_size_is_drawn_whole_with_no_sentence(self):
@@ -577,22 +583,27 @@ class LinearTimeTest(unittest.TestCase):
         "close parens": lambda n: ("https://a.b/x" + ")" * n)[:n], "underscores": lambda n: ("https://a.b/_" * n)[:n], "stars": lambda n: "*a " * (n // 3),
         "mismatched": lambda n: "_a " * (n // 6) + "a* " * (n // 6), "titles": lambda n: ('[a](https://a.b/ "' * n)[:n], "parens": lambda n: ("[a](https://a.b/(" * n)[:n],
         "angle": lambda n: ("[a](<https://a.b/" * n)[:n], "idents": lambda n: ("ACM-1 " * n)[:n],
+        "words dots": lambda n: "[" + ("a." * n)[:n] + "](https://evil.test/)", "words hyphens": lambda n: "[a" + "-" * n + "](https://evil.test/)",
+        "words invisible": lambda n: "[" + "\u200b\ufe0f" * (n // 2) + "](https://evil.test/)", "words hosts": lambda n: "[" + ("good.example " * n)[:n] + "](https://evil.test/)",
+        "image words": lambda n: "![" + ("a.b" * n)[:n] + "](https://evil.test/)", "words digits": lambda n: "[" + ("1.2.3.4 " * n)[:n] + "](https://evil.test/)",
+        "ident marks": lambda n: ("~ACM-5 [ACM-5] <ACM-5> " * n)[:n],
     }
 
     def best(self, make, n, **options):
         text, best = make(n), 99.0
-        for _ in range(3):
+        for _ in range(5):
             start = time.monotonic()
             R(text, board=BOARD, prefix="ACM", **options)
             best = min(best, time.monotonic() - start)
         return best
 
-    def test_time_at_twice_the_text_is_under_two_and_a_half_times_the_time(self):
+    def test_time_at_four_times_the_text_is_under_eight_times_the_time(self):
+        """Best of five runs, four times the text, a ratio of eight: linear is 4, quadratic is 16, and a busy machine does not tip it."""
         for name, make in self.INPUTS.items():
             for options in ({}, {"links": False}, {"inline": True}):
                 with self.subTest(name=name, options=options):
-                    small, big = self.best(make, 30000, **options), self.best(make, 60000, **options)
-                    self.assertLess(big, max(small, 0.01) * 2.5, "%s %s: %.3fs at 30k, %.3fs at 60k" % (name, options, small, big))
+                    small, big = self.best(make, 15000, **options), self.best(make, 60000, **options)
+                    self.assertLess(big, max(small, 0.02) * 8, "%s %s: %.3fs at 15k, %.3fs at 60k" % (name, options, small, big))
 
     def test_each_is_fast_at_the_bound(self):
         for name, make in self.INPUTS.items():
@@ -603,7 +614,7 @@ class LinearTimeTest(unittest.TestCase):
 class BoundOnTheOneLinePathTest(unittest.TestCase):
     def test_the_inline_path_draws_in_part_with_the_sentence(self):
         out = R("a" * (markdown.MAX_CHARS + 50), inline=True)
-        self.assertLessEqual(out.count("a") - markdown.SIZE_SENTENCE.count("a") - '<span class="qa-bound"></span>'.count("a"), markdown.MAX_CHARS)
+        self.assertEqual(out.split('<span class="qa-bound">')[0].count("a"), markdown.MAX_CHARS)
         self.assertIn(markdown.SIZE_SENTENCE, out)
 
     def test_a_240000_character_summary_is_quick(self):
@@ -649,19 +660,52 @@ class PageBudgetTest(unittest.TestCase):
             R("x" * (markdown.MAX_CHARS * 2))
             self.assertIn("<strong>", R("**a**"))
 
+    def test_the_shown_tab_may_spend_all_that_is_left_and_the_others_stop_at_half(self):
+        with markdown.page_budget(1000):
+            self.assertNotIn("qa-bound", R("a" * 400, shown=False))        # 600 left
+            other = R("**b** " * 50, shown=False)                          # 300: would leave 300, under the half kept for what is shown
+            self.assertIn(markdown.BUDGET_SENTENCE, other)
+            self.assertNotIn("qa-bound", R("a" * 500))                     # what is shown still fits
+            self.assertIn(markdown.BUDGET_SENTENCE, R("a" * 200))          # now nothing is left
+
+    def test_the_budget_belongs_to_the_thread_drawing_the_page(self):
+        import threading
+        inside, done = threading.Event(), threading.Event()
+        seen = {}
+
+        def other_page():
+            inside.wait()
+            seen["free"] = R("a" * 500)                                      # no page here: no budget
+            with markdown.page_budget(2000):
+                seen["own"] = R("a" * 500)
+            done.set()
+        worker = threading.Thread(target=other_page)
+        worker.start()
+        with markdown.page_budget(100):
+            inside.set()
+            done.wait(5)
+            self.assertNotIn("qa-bound", R("a" * 90))                        # nothing of the other thread's was spent from this one
+            self.assertIn(markdown.BUDGET_SENTENCE, R("a" * 90))
+        worker.join(5)
+        self.assertNotIn("qa-bound", seen["free"])
+        self.assertNotIn("qa-bound", seen["own"])
+
     def test_with_no_page_there_is_no_budget(self):
         for _ in range(3):
             self.assertNotIn(markdown.BUDGET_SENTENCE, R("a" * markdown.MAX_CHARS))
 
     def test_the_budget_is_a_number_and_each_page_starts_afresh(self):
-        self.assertEqual(markdown.PAGE_BUDGET, 400000)
+        self.assertEqual(markdown.PAGE_BUDGET, 2000000)
         from qa import pages
         template = pages.ENVIRONMENT.from_string("{% for i in range(5) %}{{ t|markdown }}{% endfor %}")
         for _ in range(2):
             with markdown.page_budget():
                 out = template.render(t="a" * 90000)
-            self.assertEqual(out.count(markdown.BUDGET_SENTENCE), 1)         # 450,000 characters: the fifth is plain
-            self.assertEqual(out.count('<p class="qa-plain">'), 1)
+            self.assertEqual(out.count(markdown.BUDGET_SENTENCE), 0)         # 450,000 characters are well within it
+        template = pages.ENVIRONMENT.from_string("{% for i in range(30) %}{{ t|markdown }}{% endfor %}")
+        with markdown.page_budget():
+            out = template.render(t="a" * 90000)
+        self.assertEqual(out.count(markdown.BUDGET_SENTENCE), 30 - 2000000 // 90000)
 
     def test_every_page_is_drawn_inside_a_budget(self):
         from qa import pages
@@ -685,6 +729,67 @@ class GoesToTest(unittest.TestCase):
     def goes(self, words, target=None, image=False):
         out = R("%s[%s](%s)" % ("!" if image else "", words, target or self.EVIL))
         return "goes to " + (target or self.EVIL) in out
+
+    TARGET = "https://evil.test/"
+
+    def shows(self, words, image=False):
+        out = R("%s[%s](%s)" % ("!" if image else "", words, self.TARGET))
+        return "goes to " + self.TARGET in out
+
+    INVISIBLE = ("\ufe0f", "\u034f", "\u180b", "\u17b5", "\U000e0100", "\u2800", "\u3164", "\u200d", "\u00ad", "\uffa0", "\u0301")
+    PUNCTUATION = ("\u201cgood.example\u201d", "\u00abgood.example\u00bb", "good.example\u2026", "good.example\u2014", "\u2192good.example", "good.example\u3002",
+                   "good\u3002example", "good\uff0eexample", "\uff47ood.example", "good.example=", "#good.example", "$good.example", "good.example+",
+                   "good.example&x", "good.example\\\\login", "good.example%2f", "-good.example-", "good.example|", "good.example^", "{good.example}",
+                   "good.example~", "good.example`", "_good.example_", "good.example!!", "good.example\u00a0", "good.example\u3000")
+    HOSTS = ("192.168.1.1", "192.168.1.1:8443/login", "10.0.0.1/admin", "good.xn--p1ai", "localhost:3000", "LOCALHOST", "x.good.example", "good.example.evil.test",
+             "https://good.example\\\\@evil.test/", "good.example\\\\@evil.test", "http://127.0.0.1:80/", "[https://good.example](x)")
+
+    def test_every_disguise_of_a_host_is_still_one_as_link_words_and_as_image_words(self):
+        words = [one for one in self.PUNCTUATION + self.HOSTS if "[" not in one]
+        words += ["good.example" + one for one in self.INVISIBLE] + [one + "good.example" for one in self.INVISIBLE]
+        words += ["good" + one + ".example" for one in self.INVISIBLE] + ["good." + one + "example" for one in self.INVISIBLE]
+        self.assertGreaterEqual(len(words), 40)
+        for one in words:
+            self.assertTrue(self.shows(one), repr(one))
+            self.assertTrue(self.shows(one, image=True), "image " + repr(one))
+
+    def test_forty_disguises_built_from_the_character_classes_each_show_where_it_goes(self):
+        import itertools
+        classes = [self.INVISIBLE[:4], ("\u201c", "\u00ab", "\u2192", "=", "#", "$"), ("\u2026", "\u2014", "+", "&x", "%2f", "\u3002")]
+        built = []
+        for hidden, before, after in itertools.product(*classes):
+            built.append(before + "good" + hidden + ".example" + after)
+        self.assertGreaterEqual(len(built), 40)
+        for one in built:
+            self.assertTrue(self.shows(one), repr(one))
+
+    def test_a_backslash_ends_the_authority_so_the_host_is_the_one_before_it(self):
+        self.assertEqual(markdown._hosts_in("https://good.example\\@evil.test/"), ["good.example", "evil.test"])
+        self.assertTrue(markdown.goes_somewhere_else("https://good.example\\@evil.test/", self.TARGET))
+        self.assertTrue(self.shows("https://good.example\\\\@evil.test/"))        # in Markdown a doubled backslash is the one the reader sees
+
+    def test_the_hosts_found_in_words_are_those_of_runs_whatever_adjoins_them(self):
+        self.assertEqual(markdown._hosts_in("see (good.example/login), 10.0.0.1:80 and localhost, v1.2, README.md"), ["good.example", "10.0.0.1", "localhost", "readme.md"])
+
+    def test_the_hosts_compare_whole_a_suffix_or_a_subdomain_is_another_host(self):
+        for words in ("evilgood.example", "good.example.evil.test", "x.good.example", "good.example.com"):
+            self.assertTrue(markdown.goes_somewhere_else(words, "https://good.example/"), words)
+        for words in ("good.example", "www.good.example", "GOOD.example.", "https://good.example:8443/x", "good.example/a?b#c"):
+            self.assertFalse(markdown.goes_somewhere_else(words, "https://good.example/"), words)
+        self.assertTrue(markdown.goes_somewhere_else("good.example", "https://www.good.example.evil.test/"))
+
+    def test_code_inside_link_words_counts_as_words(self):
+        self.assertTrue(self.shows("`good.example`"))
+        self.assertTrue(self.shows("a `good.example` b"))
+
+    def test_words_that_are_the_targets_own_host_in_any_disguise_show_nothing(self):
+        for words in ("evil.test", "\u201cevil.test\u201d", "evil.test\ufe0f", "https://evil.test/x", "EVIL.test."):
+            self.assertFalse(self.shows(words), repr(words))
+
+    def test_links_off_with_no_words_shows_the_word_link_and_nothing_of_the_address(self):
+        self.assertEqual(R("[](https://x.example/)", links=False), "<p>link</p>")
+        self.assertEqual(R("[\u200b](https://x.example/)", links=False), "<p>link</p>")
+        self.assertEqual(R("![](https://x.example/)", links=False), "<p>image</p>")
 
     def test_an_image_whose_words_are_an_address_shows_where_it_goes(self):
         self.assertTrue(self.goes("https://good.example/login", image=True))
@@ -781,8 +886,19 @@ class IdentifierProseTest(unittest.TestCase):
                      "evil.example/ACM-3", "see https://evil.example/path/ACM-4 now", "x:ACM-1", "ACM-1/ACM-2", "foo.ACM-1"):
             self.assertEqual(self.linked(text), 0, text)
 
+    def test_an_identifier_a_mark_separates_from_an_address_is_not_linked(self):
+        for text in ("http://evil.example/~ACM-5", "http://evil.example/!ACM-5", "http://evil.example/[ACM-5]", "http://evil.example/\\_ACM-5",
+                     "<ACM-5>", "x<ACM-5>", "/[ACM-5]", "a=ACM-5", "ACM-5=", "http://evil.example/(ACM-5)", "ACM-5)", "(ACM-5", "ACM-5.x",
+                     "`x`ACM-5", "ACM-5`x`", "~ACM-5", "ACM-5~", "ACM-5!x", "\\ACM-5"):
+            self.assertEqual(self.linked(text), 0, text)
+
+    def test_an_identifier_stands_alone_between_spaces_ends_of_text_or_sentence_punctuation(self):
+        for text in ("ACM-1", " ACM-1 ", "see ACM-1", "ACM-1 is", "ACM-1.", "ACM-1,", "ACM-1: yes", "ACM-1; ok", "ACM-1?", "ACM-1!", "ACM-1.\nnext",
+                     "(ACM-1)", "(ACM-1).", "a (ACM-1) b", "**ACM-1**", "_ACM-1_ x", "x\nACM-1", "ACM-1\nx", "- ACM-1", "# ACM-1", "| ACM-1 |\n|-|\n| x |"):
+            self.assertEqual(self.linked(text), 1, text)
+
     def test_an_identifier_standing_as_a_word_is_linked(self):
-        for text in ("ACM-1", "(ACM-1)", "ACM-1.", "ACM-1,", '"ACM-1"', "see ACM-1: yes", "[ACM-1]", "ACM-1;"):
+        for text in ("ACM-1", "(ACM-1)", "ACM-1.", "ACM-1,", "see ACM-1: yes", "ACM-1;"):
             self.assertEqual(self.linked(text), 1, text)
 
     def test_the_link_is_made_by_the_boards_own_builder(self):
@@ -826,6 +942,11 @@ class BlockBehaviourTest(unittest.TestCase):
         self.assertEqual(R("> a\n- b"), "<blockquote><p>a</p></blockquote><ul><li>b</li></ul>")
         self.assertEqual(R("> ```\n> x\ny"), "<blockquote><pre><code>x</code></pre></blockquote><p>y</p>")
 
+    def test_a_table_start_ends_the_quote_it_follows(self):
+        table = R("| a |\n|-|\n| 1 |")
+        self.assertEqual(R("> quote\n| a |\n|-|\n| 1 |"), "<blockquote><p>quote</p></blockquote>" + table)
+        self.assertEqual(R("> quote\nlazy\n| a |\n|-|\n| 1 |"), "<blockquote><p>quote<br>lazy</p></blockquote>" + table)
+
     def test_a_task_item_carries_a_class_so_it_can_lose_its_bullet(self):
         out = R("- [x] a\n- b")
         self.assertEqual(out, '<ul><li class="qa-taskitem"><span class="qa-task" role="img" aria-label="done">\u2611</span> a</li><li>b</li></ul>')
@@ -838,7 +959,7 @@ class CutTest(unittest.TestCase):
         quoted = "> ```\n> one\n>\n> two\n> ```\n\nafter"
         self.assertEqual(markdown._cut(quoted, 12), "> ```\n> one\n>\n> two\n> ```")
         plain = "para\n\n```\none\n\ntwo\n```\n\nafter"
-        self.assertEqual(markdown._cut(plain, 12), "para")
+        self.assertEqual(markdown._cut(plain, 8), "para")
 
     def test_a_fence_in_a_quote_or_a_list_item_is_a_fence_when_there_is_no_boundary_to_cut_at(self):
         for text in ("> ```\n> aaa\n> bbb\n> ```", "- ```\n  aaa\n  bbb\n  ```", "1. ```\n   aaa\n   bbb\n   ```", "> - ```\n>   aaa\n>   bbb\n>   ```"):
@@ -861,6 +982,33 @@ class CutTest(unittest.TestCase):
         out = R("a\n" * 2000000)
         self.assertLess(time.monotonic() - start, 1.5)
         self.assertIn(markdown.SIZE_SENTENCE, out)
+
+    def test_the_last_boundary_within_the_limit_is_used_and_a_small_one_is_not_enough(self):
+        text = "Intro\n\n" + "".join("- item %d\n" % n for n in range(20000))
+        self.assertGreater(len(text), markdown.MAX_CHARS + 2000)
+        cut = markdown._cut(text, markdown.MAX_CHARS)
+        self.assertGreater(len(cut), markdown.MAX_CHARS // 2)
+        self.assertLessEqual(len(cut), markdown.MAX_CHARS)
+        self.assertTrue(cut.endswith(tuple("0123456789")))       # at a line end: no half item
+        long_line = "## What to try\n" + "word " * 100000
+        cut = markdown._cut(long_line, markdown.MAX_CHARS)
+        self.assertGreater(len(cut), markdown.MAX_CHARS // 2)
+        self.assertTrue(cut.rstrip().endswith("word"))            # a whole word at the end, never half of one
+
+    def test_a_hard_cut_in_the_middle_of_a_word_is_backed_off_to_the_space_before_it(self):
+        self.assertEqual(markdown._cut("aa bb cc dd ee ff gg", 10), "aa bb cc")
+        self.assertEqual(markdown._cut("aa bb cc dd ee ff gg", 11), "aa bb cc dd")        # at a space: nothing to back off
+
+    def test_a_cut_of_a_long_line_never_ends_inside_a_word_that_could_be_half_a_mark(self):
+        cut = markdown._cut("x\n" + "ab" * 100000, 1000)
+        self.assertEqual(len(cut), 1000)
+
+    def test_the_sentence_says_how_much_is_not_shown(self):
+        out = R("Intro\n\n" + "".join("- item %d\n" % n for n in range(40000)))
+        self.assertRegex(out, r"About \d+ characters are not shown")
+        self.assertGreater(out.count("<li>"), 5000)
+        shown = int(re.search(r"About (\d+) characters are not shown", out).group(1))
+        self.assertGreater(shown, 100000)
 
     def test_the_size_bound_uses_it(self):
         text = "\n\n".join("para %d" % n for n in range(30000))

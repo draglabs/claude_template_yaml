@@ -121,7 +121,7 @@ body { max-width: none; margin: 0; padding: 0; }
           {% if t.comments_problem %}
             <p class="qa-problem">{{ t.comments_problem }}</p>
           {% elif t.what_to_try %}
-            <div class="qa-try">{{ t.what_to_try|markdown(3, waiting.board_base, waiting.ticket_prefix) }}</div>
+            <div class="qa-try">{{ t.what_to_try|markdown(3, waiting.board_base, waiting.ticket_prefix, shown=tab.current) }}</div>
           {% elif t.older_unread %}
             <p class="qa-empty">There is no <code>## What to try</code> comment among this ticket's newest comments. There may be an older one: open the ticket.</p>
           {% else %}
@@ -130,7 +130,7 @@ body { max-width: none; margin: 0; padding: 0; }
           {% if t.is_second %}
           <details class="qa-more">
             <summary>The review of {{ t.identifier }}</summary>
-            {% if t.review %}<div class="qa-try">{{ t.review|markdown(3, waiting.board_base, waiting.ticket_prefix) }}</div>
+            {% if t.review %}<div class="qa-try">{{ t.review|markdown(3, waiting.board_base, waiting.ticket_prefix, shown=tab.current) }}</div>
             {% else %}<p class="qa-empty">No <code>## Review</code> comment was found on this ticket.</p>{% endif %}
           </details>
           {% endif %}
@@ -163,7 +163,7 @@ body { max-width: none; margin: 0; padding: 0; }
         {% else %}
         <p class="qa-sub">{{ t.stage_words }}.{% if entry.waited %} Waiting {{ entry.waited }}.{% endif %}</p>
         {% if t.comments_problem %}<p class="qa-problem">{{ t.comments_problem }}</p>
-        {% elif t.strategist_last %}<div class="qa-try">{{ t.strategist_last|markdown(3, planning.board_base, planning.ticket_prefix) }}</div>
+        {% elif t.strategist_last %}<div class="qa-try">{{ t.strategist_last|markdown(3, planning.board_base, planning.ticket_prefix, shown=tab.current) }}</div>
         {% else %}<p class="qa-empty">The Strategist has not written on this ticket yet. Open the ticket.</p>{% endif %}
         {% endif %}
         {% with pulls = entry.pulls %}{% include "_pulls.html" %}{% endwith %}

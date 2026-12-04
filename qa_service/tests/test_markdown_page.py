@@ -93,7 +93,7 @@ class DrawnTest(tn.Case):
 
 class PageWorkIsBoundedTest(tn.Case):
     """A page holding thirty tickets, each with a hostile comment at the size bound, is drawn inside a stated time."""
-    SECONDS = 5.0
+    SECONDS = 8.0   # 2,000,000 characters at about 0.2 s per 100,000, and the rest of the page
 
     def test_thirty_hostile_tickets_in_one_get(self):
         import time
@@ -113,6 +113,27 @@ class PageWorkIsBoundedTest(tn.Case):
 
 
 HOST_ = tn.HOST
+
+
+class ShownTabFirstTest(tn.Case):
+    def test_what_the_person_looks_at_is_drawn_when_the_other_tabs_have_used_their_share(self):
+        hostile = "## What to try\n" + ("**x** https://a.b/ " * 8000)[:markdown.MAX_CHARS - 20]
+        self.board.project_names = {"p1": "App", "p2": "Other"}
+        self.board.rows_by_label = {"label-1": [tv.row(n, (tv.L1,), projectId="p1") for n in range(1, 31)] + [tv.row(40, (tv.L1,), projectId="p2")],
+                                    "label-2": [], "label-4": []}
+        self.board.comments_by_issue = {"id-%d" % n: [tv.comment(hostile)] for n in range(1, 31)}
+        self.board.comments_by_issue["id-40"] = [tv.comment("## What to try\n**the one on view**")]
+        self.board.issues = {"id-%d" % n: tn.fresh(n, tv.L1) for n in list(range(1, 31)) + [40]}
+        self.client.get("/", tn.HOST)
+        text = self.client.get("/?tab=p-p2", tn.HOST).text
+        self.assertIn("<strong>the one on view</strong>", text)
+        self.assertGreaterEqual(text.count(markdown.BUDGET_SENTENCE), 1)       # the other tab ran out and said so
+        self.assertLessEqual(text.count("<strong>x</strong>") // 8000 + 1, 11)   # at most the half it may spend
+
+    def test_every_panel_call_says_whether_its_tab_is_the_one_shown(self):
+        with open(pages.TEMPLATES + "/view.html", encoding="utf-8") as handle:
+            view = handle.read()
+        self.assertEqual(len(re.findall(r"\|markdown\(3, (?:waiting|planning)\.board_base, (?:waiting|planning)\.ticket_prefix, shown=tab\.current\)", view)), 3)
 
 
 class StylesTest(unittest.TestCase):
@@ -185,7 +206,7 @@ class EveryTextSurfaceTest(unittest.TestCase):
         with open(pages.TEMPLATES + "/view.html", encoding="utf-8") as handle:
             view = handle.read()
         for name in ("t.what_to_try", "t.review", "t.strategist_last"):
-            self.assertRegex(view, r"\{\{ %s\|markdown\(3, (waiting|planning)\.board_base, (waiting|planning)\.ticket_prefix\)" % re.escape(name))
+            self.assertRegex(view, r"\{\{ %s\|markdown\(3, (waiting|planning)\.board_base, (waiting|planning)\.ticket_prefix, shown=tab\.current\)" % re.escape(name))
         self.assertEqual(view.count("{{ t.summary }}"), 2)       # the one-line summary is plain text: no link in a section's header
         for old in ("comment_links", "|addresses"):
             self.assertNotIn(old, view)

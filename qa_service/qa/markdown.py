@@ -4,7 +4,7 @@ The text is never trusted. Nothing in it becomes markup except what this module 
 a fixed set of attributes whose values are constants, a whole number, or an address `text.link_target` has passed. Text is escaped at
 the point it is written; there is no step where text is turned into markup and then repaired. HTML in the text is text.
 
-Tags that can be written: p br hr h1-h6 strong em del code pre ul ol li blockquote table thead tbody tr th td div a span details summary.
+Tags that can be written: p br hr h1-h6 strong em del code pre ul ol li blockquote table thead tbody tr th td div a span.
 Attributes: `class` (one of a fixed list), `href`/`target`/`rel` on a link, `start` (a whole number) on `ol`, `role` and `aria-label`
 (constants) on the box of a task.
 
@@ -35,7 +35,7 @@ from .board import api_base, issue_url
 
 # A guard against a hostile or runaway text, far above any real comment; the page as a whole has a budget too (page_budget).
 MAX_CHARS = 100000
-PAGE_BUDGET = 400000
+PAGE_BUDGET = 2000000
 CUT_WINDOW = 2000
 MAX_DEPTH = 6
 MAX_COLUMNS = 20
@@ -47,6 +47,7 @@ SIZE_SENTENCE = "This text is longer than %d characters, so only the first part 
 NESTING_SENTENCE = "Some of this text is nested more than %d levels deep, so that part is shown without its formatting." % MAX_DEPTH
 TABLE_SENTENCE = "A table here is wider than %d columns or longer than %d rows, so it is shown as it was written." % (MAX_COLUMNS, MAX_ROWS)
 FALLBACK_SENTENCE = "This text could not be drawn as Markdown, so it is shown as it was written."
+NOT_SHOWN_SENTENCE = "About %d characters are not shown."
 BUDGET_SENTENCE = "This page has more text than is drawn as Markdown in one go, so this text is shown as it was written."
 
 _PUNCTUATION = frozenset(string.punctuation)
@@ -58,7 +59,15 @@ _DESTINATION = re.compile(
     r"\(\s*(?:<([^\s<>]{1,2000})>|((?:[^\s()<>]|\([^\s()<>]{0,2000}\)){1,2000}))(?:\s+(?:\"[^\"\n]{0,200}\"|'[^'\n]{0,200}'))?\s*\)")
 _WORD = re.compile(r"\S+")
 _TRIM = "()[]{}<>\"'.,;:!?*_~`|"
-_HIDDEN = frozenset(("Cf", "Cc", "Cs", "Co", "Zl", "Zp"))
+# Categories that draw nothing, and the code points that draw nothing or a blank though they are marks or letters (default-ignorable and
+# blank-looking): none of them may stand in link words, where they could hide a host.
+_HIDDEN = frozenset(("Cf", "Cc", "Cs", "Co", "Cn", "Zl", "Zp"))
+_BLANKS = frozenset([0x034F, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x2800, 0x3164, 0xFFA0, 0xFEFF]
+                    + list(range(0x180B, 0x1810)) + list(range(0x200B, 0x2010)) + list(range(0x202A, 0x202F)) + list(range(0x2060, 0x2070))
+                    + list(range(0xFE00, 0xFE10)) + list(range(0xE0000, 0xE1000)))
+_RUN_OF_LABELS = re.compile(r"(?<![^\W_])(?<!-)(?:[^\W_]|-)+(?:\.(?:[^\W_]|-)+)+")
+_LOCALHOST = re.compile(r"(?<![\w.-])localhost(?![\w-])", re.IGNORECASE)
+_DOTS = {0x3002: ".", 0xFF61: "."}
 _PAGE = threading.local()
 _SPECIAL = re.compile(r"[\\`*_~<\[\]!\n]|https://", re.IGNORECASE)
 _SPECIAL_TEXT = re.compile(r"\n|https://", re.IGNORECASE)
@@ -101,30 +110,37 @@ class _Bracket:
 
 
 def _visible(value: str) -> str:
-    """Link words without the characters that draw nothing (zero-width, bidi, format and control characters): they could hide a host."""
-    return "".join(one for one in value if unicodedata.category(one) not in _HIDDEN)
+    """Link words without what draws nothing or a blank: zero-width, bidi, format and control characters, variation selectors, and the
+    blank-looking letters and symbols. They could hide a host."""
+    if value.isascii() and value.isprintable():
+        return value
+    return "".join(one for one in value if ord(one) not in _BLANKS and unicodedata.category(one) not in _HIDDEN)
 
 
-def _host_like(host: str) -> bool:
-    labels = host.split(".")
-    return (len(labels) >= 2 and all(one and all(ch.isalnum() or ch == "-" for ch in one) for one in labels)
-            and labels[-1].isalpha() and 2 <= len(labels[-1]) <= 24)
+def _for_looking(words: str) -> str:
+    """Link words as a reader and a browser would read them for a host: nothing invisible, no combining mark, compatibility forms folded
+    (full-width letters and dots, `。`), a backslash a slash."""
+    folded = unicodedata.normalize("NFKC", _visible(words))
+    return "".join(one for one in folded if unicodedata.category(one)[0] != "M").translate(_DOTS).replace("\\", "/")
 
 
 def _hosts_in(words: str) -> List[str]:
-    """The host of every address-shaped token in link words: a scheme, or a dot-separated name ending in letters, with or without a port,
-    path, query, fragment, userinfo or the punctuation around it."""
-    found = []
-    for token in words.split():
-        word = token.strip(_TRIM)
-        if not word:
+    """Every host-shaped run in link words, in order, whatever characters adjoin it: dot-separated labels (letters, digits, hyphens) ending
+    in 2-24 letters or `xn--`, an IPv4 literal, or `localhost`. `://` with no host after it is one empty host. One linear scan."""
+    looked = _for_looking(words)
+    found: List[Tuple[int, str]] = []
+    for run in _RUN_OF_LABELS.finditer(looked):
+        labels = [one.strip("-") for one in run.group(0).split(".")]
+        if not all(labels):
             continue
-        host = word.split("://", 1)[1] if "://" in word else word
-        host = re.split(r"[/?#]", host, 1)[0]
-        host = host.rsplit("@", 1)[-1].split(":")[0].strip(".").lower()
-        if "://" in word or _host_like(host):
-            found.append(host)
-    return found
+        last = labels[-1]
+        host = ".".join(labels).lower()
+        if (last.isalpha() and 2 <= len(last) <= 24) or last.lower().startswith("xn--") \
+                or (len(labels) == 4 and all(one.isdigit() and len(one) <= 3 for one in labels)):
+            found.append((run.start(), host))
+    found += [(one.start(), "localhost") for one in _LOCALHOST.finditer(looked)]
+    hosts = [host for _, host in sorted(found)]
+    return hosts if hosts or "://" not in looked else [""]
 
 
 def _same_host(one: str, href: str) -> bool:
@@ -134,7 +150,8 @@ def _same_host(one: str, href: str) -> bool:
 
 
 def goes_somewhere_else(words: str, href: str) -> bool:
-    """Whether link words hold an address or a host that is not the host the link goes to: then the page says where it goes."""
+    """Whether link words hold any host-shaped run that is not the host the link goes to (`www.` ignored; a subdomain, a suffix or a longer
+    name is another host): then the page says where it goes. A false alarm is only noise."""
     return any(not _same_host(one, href) for one in _hosts_in(words))
 
 
@@ -352,6 +369,33 @@ class _Scan:
         after.next = None
         self.tail = after
 
+    def around(self, at: int, step: int) -> str:
+        """Up to two characters of what is written just before (`step` -1) or after (1) item `at`, so a ticket identifier can be told from one that
+        a mark splits out of an address. A link edge, a line break or a mark that became formatting ends the look."""
+        chars, j = "", at + step
+        while 0 <= j < len(self.items) and len(chars) < 2:
+            one = self.items[j]
+            if isinstance(one, str):
+                piece = one
+            elif isinstance(one, _Delim):
+                if one.count == 0:
+                    j += step
+                    continue
+                piece = one.char * one.count
+            elif isinstance(one, _Bracket):
+                if one.href:
+                    break
+                piece = one.literal
+            elif one[0] == "code":
+                piece = "`"
+            elif one[0] == "addr":
+                piece = "h"
+            else:
+                break
+            chars = piece + chars if step < 0 else chars + piece
+            j += step
+        return chars[-2:] if step < 0 else chars[:2]
+
     # -- writing
     def _write(self) -> str:
         draw = self.draw
@@ -361,19 +405,19 @@ class _Scan:
         link: Optional[Dict[str, Any]] = None
         link_depth = 0
 
-        def text(value: str) -> None:
+        def text(value: str, at: int = -1) -> None:
             if link is not None:
                 value = _visible(value)
                 link["words"].append(value)
                 out.append(_e(value))
-            elif draw.ident is not None:
-                out.append(draw.with_identifiers(value))
+            elif draw.ident is not None and at >= 0:
+                out.append(draw.with_identifiers(value, self.around(at, -1), self.around(at, 1)))
             else:
                 out.append(_e(value))
 
-        for item in self.items:
+        for at, item in enumerate(self.items):
             if isinstance(item, str):
-                text(item)
+                text(item, at)
             elif isinstance(item, _Delim):
                 for _ in item.closes:
                     tag, emitted = tags.pop()
@@ -404,7 +448,7 @@ class _Scan:
                     written = "".join(link["words"])
                     if not written.strip():
                         del out[link["mark"] + (1 if link["show"] else 0):]        # words that draw nothing are not drawn
-                        out.append("image" if item[1].image else _e(item[1].href) if link["show"] else "")
+                        out.append("image" if item[1].image else _e(item[1].href) if link["show"] else "link")
                     if link["show"]:
                         out.append("</a>")
                         if goes_somewhere_else(written, item[1].href):
@@ -574,22 +618,34 @@ class _Draw:
         url = issue_url(self.board, self.prefix, identifier)
         return address_rule.link_target(url[len(self.board):], self.board) if url.startswith(self.board + "/") else ""
 
-    def with_identifiers(self, value: str) -> str:
-        """`value` escaped, with each ticket identifier of the project that stands as its own word (no address, path or mention around it) a link."""
-        pieces, after = [], 0
-        for token in _WORD.finditer(value):
-            word = token.group(0)
-            inner = word.strip(_TRIM)
-            if not self.ident.fullmatch(inner):
+    def with_identifiers(self, value: str, before: str, after: str) -> str:
+        """`value` escaped, with each ticket identifier of the project that stands alone a link. It stands alone when what is on each side of
+        it is white space, the start or end of the text, or sentence punctuation then white space or the end, or it is in a pair of
+        parentheses that does: never inside an address, a path, a mention or beside a mark (`before` and `after` are what the writer has
+        just before and after this piece, up to two characters each)."""
+        full = before + value + after
+        shift = len(before)
+        pieces, done = [], 0
+        for found in self.ident.finditer(value):
+            start, end = found.start() + shift, found.end() + shift
+            left = full[start - 1] if start else ""
+            if left == "(":
+                if full[end:end + 1] != ")":
+                    continue
+                left, end_all = (full[start - 2] if start >= 2 else ""), end + 1
+            else:
+                end_all = end
+            tail = full[end_all:end_all + 2]
+            if not ((left == "" or left.isspace())
+                    and (tail == "" or tail[0].isspace() or (tail[0] in ".,;:!?" and (len(tail) == 1 or tail[1].isspace())))):
                 continue
-            target = self.ticket_url(inner)
+            target = self.ticket_url(found.group(0))
             if not target:
                 continue
-            start = token.start() + len(word) - len(word.lstrip(_TRIM))
-            pieces.append(_e(value[after:start]))
-            pieces.append(_LINK_OPEN % (_e(target), "") + _e(inner) + "</a>")
-            after = start + len(inner)
-        pieces.append(_e(value[after:]))
+            pieces.append(_e(value[done:found.start()]))
+            pieces.append(_LINK_OPEN % (_e(target), "") + _e(found.group(0)) + "</a>")
+            done = found.end()
+        pieces.append(_e(value[done:]))
         return "".join(pieces)
 
     def whole(self, value: str) -> str:
@@ -797,52 +853,72 @@ def _cut_points(value: str, limit: int):
 
 
 def _cut(value: str, limit: int) -> str:
-    """The first part of `value`, at most about `limit` characters, cut so that no fence, table, link or emphasis run is split: at the last
-    block boundary within the limit, else at the first one after it (looking `CUT_WINDOW` further), else at the last line end outside a
-    fence, else at the limit. Cut before the text is drawn."""
+    """The first part of `value`, at most `limit` characters, cut so that no fence, table, link or emphasis run is split. The last block
+    boundary at or before the limit (the end of a block, before a blank line, outside any fence) when it keeps at least half of the limit;
+    with no boundary before the limit, the first one after it (looking `CUT_WINDOW` further); else the last line end outside a fence that
+    keeps half; else the limit itself, backed off to a space when that would cut a word. Cut before the text is drawn."""
     if len(value) <= limit:
         return value
     blocks, line_ends = _cut_points(value, limit + CUT_WINDOW)
     within = [one for one in blocks if one <= limit]
-    if within:
+    half = limit // 2
+    if within and within[-1] >= half:
         return value[:within[-1]]
     after = [one for one in blocks if one > limit]
-    if after:
+    if not within and after:
         return value[:after[0]]
     ends = [one for one in line_ends if one <= limit]
-    return value[:ends[-1]] if ends else value[:limit]
+    if ends and ends[-1] >= half:
+        return value[:ends[-1]]
+    cut = value[:limit]
+    if not value[limit].isspace() and not cut[-1].isspace():
+        space = cut.rfind(" ", limit - 200)
+        if space > 0:
+            cut = cut[:space]
+    return cut
 
 
 @contextlib.contextmanager
 def page_budget(limit: int = PAGE_BUDGET):
     """While a page is drawn, the characters of every text drawn as Markdown are added up; past `limit` the rest are shown escaped and plain,
-    with a sentence. One page's work is bounded however many texts it holds. `pages.render` opens one for every page."""
-    before = getattr(_PAGE, "left", None)
-    _PAGE.left = limit
+    with a sentence. One page's work is bounded however many texts it holds (about 0.2 s per 100,000 characters, so `PAGE_BUDGET` is about
+    four seconds at worst). The tab that is shown may spend all of it; the other tabs stop at half, so what the person is looking at is the
+    last to go plain. The budget is the page's own: kept per thread, opened by `pages.render` for every page."""
+    before = (getattr(_PAGE, "left", None), getattr(_PAGE, "reserve", 0), getattr(_PAGE, "others_stopped", False))
+    _PAGE.left, _PAGE.reserve, _PAGE.others_stopped = limit, limit // 2, False
     try:
         yield
     finally:
-        _PAGE.left = before
+        _PAGE.left, _PAGE.reserve, _PAGE.others_stopped = before
 
 
-def _spend(cost: int) -> bool:
+def _spend(cost: int, shown: bool) -> bool:
     left = getattr(_PAGE, "left", None)
     if left is None:
         return True
-    if cost > left:
-        _PAGE.left = 0           # once a text did not fit, none after it does
+    if shown:
+        if cost > left:
+            _PAGE.left = 0           # once a shown text did not fit, none after it does
+            return False
+        _PAGE.left = left - cost
+        return True
+    if _PAGE.others_stopped or left - cost < _PAGE.reserve:
+        _PAGE.others_stopped = True
         return False
     _PAGE.left = left - cost
     return True
 
 
-def render(value: Any, level: int = 3, board: Any = "", prefix: Any = "", links: bool = True, inline: bool = False, marks: bool = True):
+def render(value: Any, level: int = 3, board: Any = "", prefix: Any = "", links: bool = True, inline: bool = False, marks: bool = True,
+           shown: bool = True):
     """`value` drawn as Markdown. `level` is the level of the heading of the section it sits in: a heading in the text is drawn below it
     (capped at h6). `board` is the board's address, for a root-relative link and for a ticket identifier with `prefix`. `links` False
     draws link words and image words as text, drops the address, and links nothing. `inline` draws one line of marks without blocks.
-    `marks` False draws only addresses. A text over MAX_CHARS is drawn in part, and past the page's budget plain, each with a sentence.
+    `marks` False draws only addresses. `shown` is False for text in a tab that is not the one on view (it spends less of the page's
+    budget). A text over MAX_CHARS is drawn in part, and past the page's budget plain, each with a sentence.
     Never raises: an error shows the text escaped, with a sentence saying so."""
     written = "" if value is None else value if isinstance(value, str) else str(value)
+    original = len(written)
     if len(written) > MAX_CHARS + CUT_WINDOW + 1:
         written = written[:MAX_CHARS + CUT_WINDOW + 1]          # the rest is never looked at
     written = written.replace("\r\n", "\n").replace("\r", "\n").replace("\x00", "\ufffd")
@@ -854,8 +930,8 @@ def render(value: Any, level: int = 3, board: Any = "", prefix: Any = "", links:
     try:
         if len(written) > MAX_CHARS:
             written = _cut(written, MAX_CHARS)
-            draw.note(SIZE_SENTENCE)
-        if not _spend(len(written)):
+            draw.note(SIZE_SENTENCE + " " + NOT_SHOWN_SENTENCE % (original - len(written)))
+        if not _spend(len(written), bool(shown)):
             draw.note(BUDGET_SENTENCE)
             html = '<%s class="qa-plain">%s</%s>' % (tag, _e(written), tag) if written.strip() else ""
         elif inline:
