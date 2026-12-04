@@ -495,12 +495,12 @@ class InPlaceTest(Case):
         self.page()
         response = self.post("/note", ticket="id-1", round="1", note="hello", do="save", suffix="?frame=1")
         self.assertEqual(response.status, 303)
-        self.assertEqual(response.header("Location"), "/?frame=1#acts-t-ACM-1")
+        self.assertEqual(response.header("Location"), "/?frame=1&tab=p-p1#acts-t-ACM-1")      # the redirect now names the tab the section is in
         shown = section(self.page(path="/?frame=1"), "t-ACM-1")
         self.assertIn("Note saved", shown)
         self.assertNotIn("Note saved", section(self.page(path="/?frame=1"), "t-ACM-1"))
         plain = self.post("/note", ticket="id-1", round="1", note="again", do="save")
-        self.assertEqual(plain.header("Location"), "/#acts-t-ACM-1")
+        self.assertEqual(plain.header("Location"), "/?tab=p-p1#acts-t-ACM-1")
 
     def test_the_forms_work_with_no_script_and_name_the_framed_address_when_framed(self):
         text = self.page(path="/?frame=1")

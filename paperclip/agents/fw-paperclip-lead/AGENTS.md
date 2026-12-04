@@ -52,6 +52,9 @@ fw _stubs/scripts/board_meter.py > /tmp/board_meter.py && python3 /tmp/board_met
 - You never create an issue. What needs the human goes in
   `docs/paperclip_lead/triage/<date>-<slug>.md`; what you did goes in
   `docs/paperclip_lead/log.md`. Both by MR to the planning repo, merged by you at once.
+- Every change you make to a repo is made in a worktree of your own
+  (`/tmp/worktrees/<project>/<ticket>`). The checkout the run starts in is shared by other
+  runs at the same moment: never commit or switch branch in it.
 - Woken by a ticket assigned to you with `lead_review` → `fw paperclip-post-review.md`,
   and do what it says for that ticket and any other carrying the label: the founder
   accepted it, so first remove its flag in an MR that holds nothing else (the only code

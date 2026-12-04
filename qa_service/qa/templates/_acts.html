@@ -14,6 +14,7 @@
     <div class="qa-body">{{ draft.body|markdown(3) }}</div>
     <form class="qa-form" method="post" action="/note{{ qa.suffix }}" data-qa-inplace="1">
       <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <input type="hidden" name="tab" value="{{ acts.tab }}">
       <input type="hidden" name="ticket" value="{{ group.ticket_id }}">
       <input type="hidden" name="round" value="{{ round.round }}">
       <input type="hidden" name="note_id" value="{{ draft.id }}">
@@ -23,6 +24,7 @@
     {% if round.drafts and acts.may_press %}
     <form class="qa-form" method="post" action="/notify{{ qa.suffix }}" data-qa-inplace="1">
       <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <input type="hidden" name="tab" value="{{ acts.tab }}">
       <input type="hidden" name="ticket" value="{{ group.ticket_id }}">
       <input type="hidden" name="round" value="{{ round.round }}">
       <input type="hidden" name="draft_round" value="{{ round.round }}">
@@ -46,6 +48,7 @@
     <div class="qa-body">{{ draft.body|markdown(3) }}</div>
     <form class="qa-form" method="post" action="/note{{ qa.suffix }}" data-qa-inplace="1">
       <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <input type="hidden" name="tab" value="{{ acts.tab }}">
       <input type="hidden" name="ticket" value="{{ acts.ticket_id }}">
       <input type="hidden" name="round" value="{{ acts.round }}">
       <input type="hidden" name="note_id" value="{{ draft.id }}">
@@ -65,6 +68,7 @@
     <div class="qa-body">{{ draft.body|markdown(3) }}</div>
     <form class="qa-form" method="post" action="/note{{ qa.suffix }}" data-qa-inplace="1">
       <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <input type="hidden" name="tab" value="{{ acts.tab }}">
       <input type="hidden" name="ticket" value="{{ acts.ticket_id }}">
       <input type="hidden" name="round" value="{{ acts.round }}">
       <input type="hidden" name="note_id" value="{{ draft.id }}">
@@ -74,6 +78,7 @@
     {% if group.drafts and acts.may_press %}
     <form class="qa-form" method="post" action="/notify{{ qa.suffix }}" data-qa-inplace="1">
       <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <input type="hidden" name="tab" value="{{ acts.tab }}">
       <input type="hidden" name="ticket" value="{{ acts.ticket_id }}">
       <input type="hidden" name="round" value="{{ acts.round }}">
       <input type="hidden" name="draft_round" value="{{ group.round }}">
@@ -91,6 +96,7 @@
     {% if acts.may_press %}
     <form class="qa-form" method="post" action="/notify{{ qa.suffix }}" data-qa-inplace="1">
       <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <input type="hidden" name="tab" value="{{ acts.tab }}">
       <input type="hidden" name="ticket" value="{{ acts.ticket_id }}">
       <input type="hidden" name="round" value="{{ acts.round }}">
       <input type="hidden" name="resend" value="yes">
@@ -98,6 +104,7 @@
     </form>
     <form class="qa-form" method="post" action="/note{{ qa.suffix }}" data-qa-inplace="1">
       <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <input type="hidden" name="tab" value="{{ acts.tab }}">
       <input type="hidden" name="ticket" value="{{ acts.ticket_id }}">
       <input type="hidden" name="round" value="{{ acts.round }}">
       <div class="qa-buttons"><button class="qa-btn" type="submit" name="do" value="discard_held">Discard these notes</button></div>
@@ -115,6 +122,7 @@
   {% if acts.drafts and acts.may_press %}
   <form class="qa-form" method="post" action="/notify{{ qa.suffix }}" data-qa-inplace="1">
     <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <input type="hidden" name="tab" value="{{ acts.tab }}">
     <input type="hidden" name="ticket" value="{{ acts.ticket_id }}">
     <input type="hidden" name="round" value="{{ acts.round }}">
     <p class="qa-problem">This round was already pressed, so the notes above did not go with a press. Send them as a QA notes comment on {{ acts.identifier }}, or delete them.</p>
@@ -131,6 +139,7 @@
   {# One form: what is typed in the note box goes with whichever button is pressed. Each button names where it goes. #}
   <form class="qa-form" method="post" action="/note{{ qa.suffix }}" data-qa-inplace="1">
     <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <input type="hidden" name="tab" value="{{ acts.tab }}">
     <input type="hidden" name="ticket" value="{{ acts.ticket_id }}">
     <input type="hidden" name="round" value="{{ acts.round }}">
     <input type="hidden" name="stay" value="{{ acts.stay }}">

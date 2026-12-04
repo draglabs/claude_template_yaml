@@ -47,12 +47,22 @@
 | W-G1 | [A second project with no code of its own](w-g1.md) | S | — | done | w-g1/second-project | W-B2, W-F1 |
 | W-H1 | [The Release Manager at `/release` on the QA address](w-h1.md) | S | ⚠️ | done | Orchestrator (template orchestrator) | W-G1 |
 | W-H2 | [A ticket's pull requests, linked to their diffs](w-h2.md) | S | — | done | Orchestrator (template orchestrator) | W-G1 |
-| W-H3 | [The view's tickets under one tab per board project](w-h3.md) | S | — | pending | — | W-H2 |
+| W-H3 | [The view's tickets under one tab per board project](w-h3.md) | S | — | done | Orchestrator (template orchestrator) | W-H2 |
 | W-H4 | [A press the board is slow to answer settles by itself](w-h4.md) | S | ⚠️ | pending | — | W-H3 |
 | W-H5 | [The board chat](w-h5.md) | M | ⚠️ | pending | — | W-H3 |
 | W-H6 | [Markdown from the board is drawn as Markdown](w-h6.md) | S | ⚠️ | in_progress | Orchestrator (template orchestrator) | W-H3 |
 
 ## Notes
+
+### W-H3 — 2026-12-03
+Executor: sonnet. Reviewer: `fix` twice, then `ship` (retries 2 of 2). No QA pass (size S, no marker).
+Folded in on the Template Developer's word: a press that carried notes says so ("Sent, with your note." / "Sent, with your N notes."), replacing "N note of yours went with it."
+The tab is `/?tab=<id>` (`p-<project id>`, `planning`, `unknown`); every tab's panel is in the page and the script switches without a request; a tab's count is the tickets waiting, a pressed one that has left the lists keeps its section and is not counted.
+Carried, none blocking:
+1. A signed-out link to `/?tab=x` loses the tab at sign-in (sign-in has no return address).
+2. Run it again after a tab click was checked in two halves (script sets the field; server follows it), not in a browser.
+3. A board project NAME holding a lone surrogate still fails when a press stores it (older than this item); an id is handled.
+4. The status lines above the tabs are not per tab; the Back button does not step through tabs.
 
 ### Fix: wanted labels are asked again — 2026-12-03
 The kept map of label ids was asked for again only when a waiting label was missing, so a board where `fdr_question` was made after the first read never showed its planning tickets. Now any wanted label missing from the kept map (the waiting labels, `lead_review`, `fdr_question`, listed once as `WANTED_LABELS`) is a reason to ask the board again once the map is `LABELS_RECHECK_S` old, at most one extra call per period, also on a board that truly lacks the label. When the kept ids still find the waiting tickets, a complete answer (every waiting label) replaces them, so a deleted label is forgotten, and an incomplete one is merged into them (a label it carries is updated or added, one it lacks keeps its kept id), and a failed or incomplete answer does not fail the read: the list is read with the kept ids and the ask counts as made (next try one period later, kept in `labels_at`). A kept list written by an older version is asked again on its first read. The separate `lead_review` ask and `lead_asked_at` are gone; an old list carrying the field still loads. Executor: sonnet. Reviewer: `fix` three times, then `ship`; retries 3 of 2, the third on the user's word ("Option A"). Carried: with tickets waiting and every wanted name present the map is never asked again, so a label recreated under a new id is not picked up (older than this fix); one failed ask delays finding a new label by a period.

@@ -175,7 +175,39 @@
     step(0);
   }
 
+  // The tabs are plain links: followed, they open the page on that tab. Every tab's panel is already in the page, so with script
+  // a click only shows one panel and hides the others, and puts the tab in the address: no request is made, the board is not read
+  // again, and a note typed in another tab's box stays where it is. Ids are compared as text, never put into a selector.
+  function panelsOf(doc) { return Array.prototype.slice.call(doc.querySelectorAll("[data-qa-panel]")); }
+  function linksOf(doc) { return Array.prototype.slice.call(doc.querySelectorAll("a[data-qa-tab]")); }
+
+  // Shows the panel of the tab with this id; false (and nothing changed) when the page has no such tab.
+  function showTab(doc, id) {
+    var panels = panelsOf(doc);
+    if (!panels.some(function (one) { return one.getAttribute("data-qa-panel") === id; })) return false;
+    panels.forEach(function (one) {
+      if (one.getAttribute("data-qa-panel") === id) one.removeAttribute("hidden"); else one.setAttribute("hidden", "");
+    });
+    // A form outside the panels (Run it again) posts the tab that is showing, so the redirect after it comes back to this one.
+    Array.prototype.slice.call(doc.querySelectorAll("input[data-qa-tab-field]")).forEach(function (one) { one.value = id; });
+    linksOf(doc).forEach(function (one) {
+      if (one.getAttribute("data-qa-tab") === id) one.setAttribute("aria-current", "page"); else one.removeAttribute("aria-current");
+    });
+    return true;
+  }
+
+  // A plain click on a tab link. Returns whether it was handled (and so the link is not followed).
+  function tabClick(event, doc, history) {
+    var link = event.target && event.target.closest ? event.target.closest("a[data-qa-tab]") : null;
+    if (!link || event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return false;
+    if (!history || !history.replaceState || !showTab(doc, link.getAttribute("data-qa-tab"))) return false;
+    event.preventDefault();
+    history.replaceState(null, "", link.getAttribute("href"));
+    return true;
+  }
+
   function inPlace(win, doc) {
+    doc.addEventListener("click", function (event) { tabClick(event, doc, win.history); });
     var latest = 0;
     // A press, or the load, starts a watch from the first delay; one begun earlier stops.
     var watch = function () {
@@ -225,6 +257,7 @@
   }
   if (typeof module === "object" && module.exports) {
     module.exports = { parseOrigins: parseOrigins, isClose: isClose, post: post, targetOrigins: targetOrigins, sectionId: sectionId, submitInPlace: submitInPlace,
-                       refreshPressed: refreshPressed, watchPressed: watchPressed, hasTypedText: hasTypedText };
+                       refreshPressed: refreshPressed, watchPressed: watchPressed, hasTypedText: hasTypedText,
+                       showTab: showTab, tabClick: tabClick, start: start };
   }
 })(this);
