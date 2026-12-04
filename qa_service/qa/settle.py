@@ -127,6 +127,13 @@ def end_stay(store: Store, press: PressRow, at: float) -> None:
         store.end_stay(press.ticket, kind.remove, at)
 
 
+def seen_alone(store: Store, press: PressRow, row: Mapping[str, Any], at: float) -> None:
+    """The press's ticket as a read of it alone, begun at `at`, found it: without the label its round waits on, its stay ends."""
+    kind = presses.KINDS.get(press.kind)
+    if kind is not None and not carries_label(row, kind.remove):
+        end_stay(store, press, at)
+
+
 def of_another_stay(store: Store, press: PressRow, row: Mapping[str, Any]) -> bool:
     """Whether the press belongs to an earlier stay of its ticket than the latest one (qa/stays.py), by the stays the store keeps and the
     ticket as just read."""

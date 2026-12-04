@@ -95,8 +95,11 @@ class Case(helpers.Workspace):
 
     def post(self, path, client=None, token=None, inplace=False, suffix="", **fields):
         client = client or self.client
-        if path == "/press" and "stay" not in fields and "ticket" in fields:
-            fields["stay"] = str(self.registry_store().stay_count(fields["ticket"], ROUNDS.get(fields.get("kind"), "1")))
+        if "drawn" in fields:
+            fields["stay"] = fields.pop("drawn")          # what a page drawn earlier carries, as it was (helpers.drawn_stay)
+        elif path == "/press" and "ticket" in fields and fields.get("kind") in ROUNDS:
+            # What the page's form carries, as the page is now; `stay="1"`: a page drawn when one press of the round had stood.
+            fields["stay"] = helpers.drawn_stay(self.registry_store(), fields["ticket"], ROUNDS[fields["kind"]], fields.get("stay"))
         fields["csrf_token"] = token or self.token(client)
         return client.post(path + suffix, HOST, fields, headers={"X-Qa-Block": "1"} if inplace else None)
 
@@ -623,15 +626,32 @@ class StayTest(Case):
         self.post("/press", ticket="id-1", kind="complete")                   # the current page's stay works
         self.assertEqual(len(self.writes()), 1)
 
-    def test_the_form_carries_the_stay_it_was_drawn_with(self):
+    def test_only_the_page_s_own_stay_presses_and_any_other_value_is_refused_in_words_with_no_write(self):
         text = section(self.page(), "t-ACM-1")
-        self.assertIn('name="stay" value="0"', text)
-
-    def test_a_post_with_no_stay_is_refused(self):
-        self.page()
-        response = self.client.post("/press", HOST, {"ticket": "id-1", "kind": "complete", "csrf_token": self.token()})
+        own = re.search(r'name="stay" value="([^"]*)"', text).group(1)
+        token = self.token()
+        # Forged, mistyped and odd values: digits int() refuses or reads as another number, values too long to parse, a missing field.
+        for odd in (None, "", "-1", "abc", "0", "00", "0.0", "1e0", "nan", "inf", " 0", "\u00b2", "\u0660", "\uff10", "\u2460", "9" * 5000,
+                    "0\x00", own + "0", " " + own, "0:", "0:nan", "\u0660" + own[1:]):
+            fields = {"ticket": "id-1", "kind": "complete", "csrf_token": token}
+            fields.update({"stay": odd} if odd is not None else {})
+            response = self.client.post("/press", HOST, fields, headers={"X-Qa-Block": "1"})
+            self.assertEqual(response.status, 200, ascii(odd))
+            self.assertIn("out of date", response.text, ascii(odd))
         self.assertEqual(self.writes(), [])
-        self.assertEqual(response.status, 303)
+        self.assertIsNone(self.registry_store().latest_press("id-1", "1"))
+        self.assertIn("posted on", self.post("/press", ticket="id-1", kind="complete", drawn=own, inplace=True).text)
+        self.assertEqual(len(self.writes()), 1)
+
+    def test_a_ticket_the_kept_list_shows_with_no_stay_is_refused_as_out_of_date(self):
+        self.page()
+        store = self.registry_store()
+        body = json.loads(store.load_list().body)
+        body["tickets"][0]["stay_began"] = None
+        store.save_list(self.clock.now, json.dumps(body))
+        for drawn in ("0", "0:None", helpers.drawn_stay(store, "id-1", "1")):
+            self.assertIn("out of date", self.post("/press", ticket="id-1", kind="complete", drawn=drawn, inplace=True).text)
+        self.assertEqual(self.writes(), [])
 
 
 class SentNotesTest(Case):
@@ -805,8 +825,7 @@ class LostAnswerTest(Case):
         self.fake.run_behind()
         text = section(self.page(), "t-ACM-1")
         self.assertIn('name="kind" value="complete"', text)
-        stay = re.search(r'name="stay" value="(\d+)"', text).group(1)
-        self.post("/press", ticket="id-1", kind="complete", stay=stay)                # the page's own form
+        self.post("/press", ticket="id-1", kind="complete")                           # the page's own form
         self.assertEqual(len(self.writes()), 2)
         self.assertEqual(self.registry_store().live_press("id-1", "1").state, "done")
 

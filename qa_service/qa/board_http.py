@@ -34,7 +34,7 @@ BOARD_WORDS_MAX = 200
 def _board_words(text: str, secrets: Sequence[str]) -> str:
     """What a refused write's answer says for itself (`error` or `message`), redacted and then cut short; "" when it says nothing usable."""
     try:
-        decoded = json.loads(text)
+        decoded = well_formed(json.loads(text))        # a refusal's words reach a page like any other text of the board
     except (ValueError, RecursionError):
         return ""
     for key in ("error", "message"):

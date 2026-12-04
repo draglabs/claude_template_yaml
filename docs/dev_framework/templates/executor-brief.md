@@ -151,6 +151,9 @@ stall or return a question on it ([FWADR-039](../adrs/fwadr-039-builder-override
   the work cannot sit behind a flag, build without one too and say why
   on the `Flag:` line of your return; that is not a reason to stop.
 - Write failing test FIRST, then implementation.
+- Where the project keeps a try harness (its README's "how to try it"),
+  add what QA needs to try your item to it: the test data, the switch,
+  the start option. Do not leave QA to rebuild it from your return.
 - No hardcoded values with a lifecycle — read from env/config/DB.
 - No silent fallbacks — throw if required config is missing.
 - `git grep` old value across full codebase when changing any canonical

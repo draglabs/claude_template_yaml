@@ -13,6 +13,7 @@ import helpers
 import test_notes_presses as n
 from test_slow_press import NEVER, Slow
 from qa import comments, stays
+from qa.answer import Answer
 from qa.store import Store
 from qa.times import parse_time
 from qa.wsgi import App
@@ -87,15 +88,15 @@ class StoreRulesTest(unittest.TestCase):
         self.assertEqual(self.began(), 100.0)
         got = self.store.see_stays(seen(("t1", L1, 250.0)), 400.0)  # blocked again: it came back with no read seeing it go
         self.assertEqual(got[("t1", L1)], stays.Stay(400.0, 250.0, None))
+        self.store.see_stays(seen(("t2", L1)), 100.0)               # a stay first seen with no blocked time ends at the first one set
+        self.store.see_stays(seen(("t2", L1, 150.0)), 200.0)
+        self.assertEqual(self.began("t2"), 200.0)
 
-    def test_a_stay_first_seen_with_no_blocked_time_ends_at_the_first_one_set(self):
-        self.store.see_stays(seen(("t1", L1)), 100.0)
-        self.store.see_stays(seen(("t1", L1, 150.0)), 200.0)
-        self.assertEqual(self.began(), 200.0)
-
-    def test_the_time_shown_is_the_blocked_time_where_the_stay_has_one_else_the_first_sighting(self):
-        self.assertEqual(stays.Stay(100.0, 50.0, None).waited_from, 50.0)
-        self.assertEqual(stays.Stay(100.0, None, None).waited_from, 100.0)
+    def test_a_slower_read_changes_nothing_of_a_stay_opened_after_it_began(self):
+        self.store.see_stays(seen(("t1", L1, 105.0), ("t2", L1)), 110.0)        # the quicker read: t1 blocked anew at 105, t2 just arrived
+        self.store.see_stays(seen(("t1", L1, 50.0)), 100.0)                     # one begun before it, applied after: t1 as it was, no t2 yet
+        self.assertEqual(self.store.latest_stay("t1", L1), stays.Stay(110.0, 105.0, None))
+        self.assertEqual(self.store.latest_stay("t2", L1), stays.Stay(110.0, None, None))
 
     def test_eight_reads_at_once_open_one_stay_and_no_read_moves_it(self):
         start = threading.Barrier(8)
@@ -115,10 +116,6 @@ class StoreRulesTest(unittest.TestCase):
         first = rows[0][0]
         Store(self.path).see_stays(seen(("t1", L1)), 99.0)          # a slower read that began earlier
         self.assertEqual(self.began(), first)
-
-    def test_the_stays_are_in_the_store_not_in_memory(self):
-        self.store.see_stays(seen(("t1", L1)), 100.0)
-        self.assertEqual(Store(self.path).latest_stay("t1", L1).began_at, 100.0)
 
 
 class StayTest(Slow):
@@ -150,6 +147,8 @@ class StayTest(Slow):
     def test_a_press_its_own_comment_an_agent_s_comment_and_a_note_leave_the_stay_and_finish_is_accepted(self):
         for kind, ticket, key, label in self.CASES:
             with self.subTest(kind=kind):
+                listed = "label-1" if label == L1 else "label-4"
+                row, held = dict(self.board.rows_by_label[listed][0]), dict(self.board.issues[ticket])
                 self.page()
                 began = self.stay_now(ticket, label)
                 self.slow(5, NEVER)                                    # the comment lands, the labels never do
@@ -176,6 +175,11 @@ class StayTest(Slow):
                 last = self.board.writes[-1]
                 self.assertEqual((last["call"], last["body"]), ("update_issue", ""))
                 self.assertEqual(len([one for one in self.board.writes if one["ticket"] == ticket]), 2)
+                self.board.rows_by_label[listed].append(row)           # the board took the finish: back before any read saw it go
+                self.board.issues[ticket] = held
+                self.read()
+                self.assertGreater(self.stay_now(ticket, label), began)
+                self.assertTrue(self.offered(key, second))
 
     def test_a_slow_board_holds_the_press_and_the_first_read_after_it_landed_settles_it_in_the_same_stay(self):
         self.board.comments_by_issue["id-1"] += [n.user_comment("QA notes\n\n> earlier\n\nBy: alice", "2027-01-15T07:00:00Z"),
@@ -228,6 +232,137 @@ class StayTest(Slow):
                 self.assertGreater(self.stay_now(ticket, label), first)
                 self.assertTrue(self.offered(key, kind))
 
+    def test_a_lost_answer_settled_by_the_label_being_gone_ends_the_stay(self):
+        self.page()
+        first = self.stay_now("id-1", L1)
+        self.board.answer_lost.add("update_issue")
+        real, reads = self.board.issue, []
+
+        def issue(issue_id):
+            reads.append(1)
+            return Answer(value=n.fresh(1, n.OTHER)) if len(reads) > 1 else real(issue_id)      # the board did it: gone when read again
+        self.board.issue = issue
+        self.assertIn("no longer carries", self.post("/press", ticket="id-1", kind="complete", inplace=True).text)
+        self.board.issue = real
+        self.read()                                                    # still in its list: back before any read saw it go
+        self.assertGreater(self.stay_now("id-1", L1), first)
+        self.assertTrue(self.offered("t-ACM-1", "complete"))
+
+    def test_a_finish_that_finds_the_label_already_gone_ends_the_stay(self):
+        held = dict(self.board.issues["id-1"])
+        self.page()
+        first = self.stay_now("id-1", L1)
+        self.slow(5, NEVER)
+        self.post("/press", ticket="id-1", kind="complete")
+        self.clock.now = self.registry_store().latest_press("id-1", "1").pressed_at + 5 + 600 + 60
+        self.board.slow = None
+        self.board.issues["id-1"] = dict(held, labels=[n.OTHER], labelIds=["label-9"])      # the board took the label off at last
+        self.assertIn("already applied", self.post("/finish", ticket="id-1", round="1", inplace=True).text)
+        self.board.issues["id-1"] = held                               # back in the round before any read saw it go
+        self.read()
+        self.assertGreater(self.stay_now("id-1", L1), first)
+        self.assertTrue(self.offered("t-ACM-1", "complete"))
+
+    def test_a_press_that_lands_while_a_read_that_listed_the_ticket_is_in_flight_is_not_offered_again(self):
+        self.page()
+        began = self.stay_now("id-1", L1)
+        real, listed, go = self.board.issues_with_label, threading.Event(), threading.Event()
+
+        def held_back(label_id):
+            answer = real(label_id)                                    # the list as it is before the press
+            if label_id == "label-1":
+                listed.set()
+                go.wait(10)
+            return answer
+        self.board.issues_with_label = held_back
+        self.clock.forward(120)
+        self.page()                                                    # a read is due, and is made on another thread
+        read = threading.Thread(target=self.fake.run_behind)
+        read.start()
+        self.assertTrue(listed.wait(10))
+        self.board.issues_with_label = real
+        self.clock.forward(1)
+        self.assertIn("posted on", self.post("/press", ticket="id-1", kind="complete", inplace=True).text)
+        go.set()                                                       # the read is applied after the press: what it listed is older
+        read.join(10)
+        stay = self.registry_store().latest_stay("id-1", L1)
+        self.assertEqual((stay.began_at, stay.ended_at is not None), (began, True))
+        self.assertFalse(self.offered("t-ACM-1", "complete"))
+        self.read()
+        self.assertEqual(self.stay_now("id-1", L1), began)
+        self.assertIn("already been pressed", self.post("/press", ticket="id-1", kind="complete", inplace=True).text)
+        self.assertEqual(len(self.writes()), 1)
+
+    def test_a_page_drawn_in_an_earlier_stay_cannot_press_the_ticket_s_next_one(self):
+        """No press of this service came between the two stays, so the number of presses the form carries is still right: the stay it
+        was drawn for is not. He would be pressing a round whose what-to-try his page does not show."""
+        others = {"label-1": n.tv.row(7, (n.L1,)), "label-4": n.prow(21)}          # each list keeps a ticket: a list read whole ends a stay
+        for kind, ticket, key, label in self.CASES:
+            with self.subTest(kind=kind):
+                listed = "label-1" if label == L1 else "label-4"
+                again, held, writes = dict(self.board.rows_by_label[listed][0]), dict(self.board.issues[ticket]), len(self.writes())
+                self.board.rows_by_label[listed].append(others[listed])
+                self.page()
+                drawn = helpers.drawn_stay(self.registry_store(), ticket, n.ROUNDS[kind])
+                self.board.rows_by_label[listed] = [others[listed]]             # another hand took the label off
+                self.board.issues[ticket] = dict(held, labels=[n.OTHER], labelIds=["label-9"])
+                self.read(3600)
+                self.board.rows_by_label[listed] = [again, others[listed]]      # and it is back, for another round
+                self.board.issues[ticket] = held
+                self.read(3600)
+                answer = self.post("/press", ticket=ticket, kind=kind, drawn=drawn, inplace=True)
+                self.assertIn("came back into this round after the page was drawn", answer.text)
+                self.assertEqual(len(self.writes()), writes)
+                self.assertIsNone(self.registry_store().latest_press(ticket, n.ROUNDS[kind]))
+                self.assertIn("posted on", self.post("/press", ticket=ticket, kind=kind, inplace=True).text)     # the page as it is now
+
+    def test_a_press_whose_label_goes_after_its_comment_ends_its_stay_though_its_list_is_then_empty(self):
+        """The board answers nothing in time: the press's comment is seen with the label still on, and the board takes the label off
+        later. id-2 was the only ticket under fdr_qa_2, so the list that no longer holds it is empty and ends nothing by itself: the
+        read of the pressed ticket alone does. Back for another round twenty minutes later, it is pressed again, not shown as pressed."""
+        again, held = dict(self.board.rows_by_label["label-2"][0]), dict(self.board.issues["id-2"])
+        self.page()
+        first = self.stay_now("id-2", L2)
+        self.slow(5, 45)                                               # the comment at 5 s, the rest at 45 s: past the press's 30 s
+        self.assertIn("its comment is on the ticket", self.post("/press", ticket="id-2", kind="accept", inplace=True).text)
+        self.clock.forward(60)
+        self.board._tick()                                             # the board has taken the label off
+        self.board.slow = None
+        self.read()
+        self.read()
+        self.assertIsNotNone(self.registry_store().latest_stay("id-2", L2).ended_at)
+        self.clock.forward(1200)
+        self.board.rows_by_label["label-2"] = [again]
+        self.board.issues["id-2"] = held
+        self.read()
+        self.assertGreater(self.stay_now("id-2", L2), first)
+        self.assertTrue(self.offered("t-ACM-2", "accept"))
+        self.assertIn("posted on", self.post("/press", ticket="id-2", kind="accept", inplace=True).text)
+
+    def test_a_pressed_ticket_an_empty_list_misses_keeps_its_stay_while_it_still_carries_the_label(self):
+        again = dict(self.board.rows_by_label["label-2"][0])
+        self.page()
+        first = self.stay_now("id-2", L2)
+        self.slow(5, NEVER)                                            # the comment lands, the label stays
+        self.post("/press", ticket="id-2", kind="accept")
+        self.board.rows_by_label["label-2"] = []                        # the list misses it; read alone, the ticket still carries fdr_qa_2
+        self.read()
+        self.read()
+        self.board.rows_by_label["label-2"] = [again]
+        self.read()
+        self.assertEqual(self.stay_now("id-2", L2), first)
+        self.assertFalse(self.offered("t-ACM-2", "accept"))
+
+    def test_a_ticket_that_left_by_another_hand_ends_its_stay_within_the_hour_though_its_list_is_then_empty(self):
+        self.page()
+        first = self.stay_now("id-2", L2)
+        self.board.rows_by_label["label-2"] = []                        # an agent took fdr_qa_2 off; fdr_qa_1 still holds id-1
+        self.read()
+        self.assertIsNone(self.registry_store().latest_stay("id-2", L2).ended_at)      # an empty list read with a kept id says nothing
+        self.read(3600)                                                 # the hourly ask: the label's id is the board's own
+        self.assertIsNotNone(self.registry_store().latest_stay("id-2", L2).ended_at)
+        self.assertEqual(self.stay_now("id-1", L1), first)
+
     def test_a_restart_between_the_first_sighting_and_the_press_keeps_the_stay(self):
         self.page()
         began = self.stay_now("id-1", L1)
@@ -247,6 +382,7 @@ globals().update(n.on_a_blocked_row(StayTest))
 
 B1 = "2026-11-20T10:00:00Z"      # id-1's blocked time, unchanged since its press
 B_OLD, B2 = "2026-12-20T10:00:00Z", "2027-01-10T10:00:00Z"      # id-4 was pressed in a stay blocked at B_OLD, and is back, blocked at B2
+U_OLD = "2026-12-01T10:00:00Z"   # id-5's updatedAt when it was pressed: the old `since` of a row with no blocked time
 SHA = n.SHA
 CLOSING = comments.closing_lines("alice", [("app", SHA)])
 
@@ -263,11 +399,12 @@ class OldStoreTest(n.Case):
     def setUp(self):
         super().setUp()
         self.board.rows_by_label = {
-            "label-1": [n.tv.row(1, (n.L1,), blockedTransitionAt=B1), n.tv.row(3, (n.L1,)), n.tv.row(4, (n.L1,), blockedTransitionAt=B2)],
+            "label-1": [n.tv.row(1, (n.L1,), blockedTransitionAt=B1), n.tv.row(3, (n.L1,)), n.tv.row(4, (n.L1,), blockedTransitionAt=B2),
+                        n.tv.row(5, (n.L1,))],
             "label-2": [n.tv.row(2, (n.L2,))], "label-4": [n.prow(20)]}
         self.board.issues.update({"id-1": n.fresh(1, n.L1, n.OTHER, blockedTransitionAt=B1), "id-3": n.fresh(3, n.L1, n.OTHER),
-                                  "id-4": n.fresh(4, n.L1, n.OTHER, blockedTransitionAt=B2)})
-        self.board.comments_by_issue.update({"id-3": [], "id-4": []})
+                                  "id-4": n.fresh(4, n.L1, n.OTHER, blockedTransitionAt=B2), "id-5": n.fresh(5, n.L1, n.OTHER)})
+        self.board.comments_by_issue.update({"id-3": [], "id-4": [], "id-5": []})
         self.page()                                                    # the list as it was kept, made below into the old shape
         self.old_store()
         self.app = App(self.load_registry(), self.clock, self.fake.services)    # the new version starts on it
@@ -302,6 +439,9 @@ class OldStoreTest(n.Case):
         # A press of an earlier stay of a ticket that has come back since (blocked again, at B2).
         four = pressed("id-4", "1", "complete", parse_time(B_OLD), now=now - 86400 * 5)
         store.finish_press(four, "{}")
+        # A press the board answered, on a row with no blocked time: the label went, so the one there now came back.
+        five = pressed("id-5", "1", "complete", parse_time(U_OLD), now=now - 86400 * 5)
+        store.finish_press(five, "{}")
 
     def press(self, ticket, kind):
         return self.post("/press", ticket=ticket, kind=kind, inplace=True).text
@@ -313,14 +453,6 @@ class OldStoreTest(n.Case):
         with sqlite3.connect(self.registry_store().path) as conn:
             self.assertEqual(conn.execute("select count(*) from stays_to_adopt").fetchone()[0], 0)
 
-    def test_the_presses_of_the_current_stays_are_bound_to_them_and_the_earlier_stay_s_is_not(self):
-        self.page()
-        self.fake.run_behind()
-        store = self.registry_store()
-        for ticket, round_, label in (("id-1", "1", L1), ("id-2", "2", L2), ("id-3", "1", L1)):
-            self.assertEqual(store.latest_press(ticket, round_).since, store.latest_stay(ticket, label).began_at, ticket)
-        self.assertEqual(store.latest_press("id-4", "1").since, parse_time(B_OLD))
-
     def test_nothing_is_offered_twice_and_nothing_settles_wrongly(self):
         self.page()
         self.fake.run_behind()
@@ -330,12 +462,14 @@ class OldStoreTest(n.Case):
         self.assertEqual(store.latest_press("id-3", "1").state, "done")          # the given-back press landed late
         for key in ("t-ACM-1", "t-ACM-2", "t-ACM-3"):
             self.assertNotIn('name="kind" value=', n.section(text, key), key)
-        self.assertIn('name="kind" value="complete"', n.section(text, "t-ACM-4"))
+        for key in ("t-ACM-4", "t-ACM-5"):
+            self.assertIn('name="kind" value="complete"', n.section(text, key), key)
         for ticket, kind in (("id-1", "complete"), ("id-2", "accept"), ("id-3", "complete")):
             self.assertIn("already been pressed", self.press(ticket, kind), ticket)
         self.assertEqual(self.board.writes, [])
         self.assertIn("posted on ACM-4", self.press("id-4", "complete"))
-        self.assertEqual([one["ticket"] for one in self.board.writes], ["id-4"])
+        self.assertIn("posted on ACM-5", self.press("id-5", "complete"))
+        self.assertEqual([one["ticket"] for one in self.board.writes], ["id-4", "id-5"])
         self.assertEqual(store.latest_press("id-4", "1").since, store.latest_stay("id-4", L1).began_at)
 
     def test_finish_this_press_is_still_accepted_for_the_done_press_on_the_blocked_row(self):

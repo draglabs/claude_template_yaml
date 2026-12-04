@@ -63,11 +63,30 @@ Items started before 2026-12-04 (through W-H4 and W-H6) ran the earlier cycle: a
 | W-H7 | [The open view keeps itself current](w-h7.md) | M | ⚠️ | merged | Orchestrator (template orchestrator) | W-H4 |
 | W-H8 | [Feature switches on the settings page](w-h8.md) | S | — | done | Orchestrator (template orchestrator) | W-H4 |
 | W-H9 | [A closed ticket's rundown is read, and cleared, on the view](w-h9.md) | S | — | done | Orchestrator (template orchestrator) | — |
-| W-H10 | [A ticket's stay in a round is not moved by a comment](w-h10.md) | S | ⚠️ | merged | Orchestrator (template orchestrator) | — |
+| W-H10 | [A ticket's stay in a round is not moved by a comment](w-h10.md) | S | ⚠️ | done | Orchestrator (template orchestrator) | — |
 | W-H11 | [Accepted tickets in an Archive sub-tab, reopened by a note](w-h11.md) | M | — | merged | Orchestrator (template orchestrator) | — |
-| W-H12 | [How long a ticket has waited is not understated; a malformed board answer is refused in words](w-h12.md) | XS | — | merged | Orchestrator (template orchestrator) | — |
+| W-H12 | [How long a ticket has waited is not understated; a malformed board answer is refused in words](w-h12.md) | XS | — | done | Orchestrator (template orchestrator) | — |
+| W-H13 | [A try harness in the repo, so a QA pass does not build its own](w-h13.md) | S | — | pending | — | — |
+| W-H14 | [Text from every outside source is made well-formed where it enters](w-h14.md) | XS | — | pending | — | — |
 
 ## Notes
+
+### W-H12 — 2026-12-04
+Two faults found by W-H10's refactor pass, `flag: none`. Built by opus (PR 32, `1dd40e5`); QA passed the wait sentence and confirmed a third fault of the same class (a lone surrogate in a title gave HTTP 500), so the item's owner widened criterion 3 and one fix-forward landed (PR 33, `880b2a9`): every board answer made well-formed in `board_http`, a bad row dropped and said once. QA passed it through the real `HttpBoard` in a real browser. Refactor pass (the security review; 32 mutations, 60,000 fuzzed answers, worst 0.37 s on a 4 MB answer): 15 found, 4 acted on, 11 declined.
+1. Fixed (security): a refused write's own words bypassed the cleaning and made the press answer HTTP 500.
+2. Fixed: three test gaps (a lone low surrogate, the catch for a body nested too deep to walk, planning's "at least").
+Claims, ruled on by the item's owner: the git host, harness post and other outside readers need the same boundary, and an id that trimming changes or that is `.` or `..` is dropped (both W-H14); the status page's accepted list may drop a bad row silently (left so).
+Seen by QA and left: a press the board answers with HTTP 5xx is held as "has not landed yet" (W-H4's rule), not "Nothing was sent"; a planning ticket with a future `updatedAt` read "at least 4 minutes" on a forwarded test clock where the QA rows read "less than a minute" (not established).
+
+### W-H10 — 2026-12-04
+Built by opus (PR 30, `49110aa`), `flag: none`; QA passed on main; one refactor pass, which was the item's security review (about 60 of its 75 minutes attacking the running code), then QA on its branch in a real browser (pass), then its PR. Found 14, acted on 5, declined 6, claimed 3:
+1. Fixed (security): the form's `stay` value raised HTTP 500 on odd digits and read foreign digits as the number; it is now compared as text.
+2. Fixed (security, older than the item): a page drawn in one stay could press the ticket's next stay when the ticket left and returned with no press in between; the field now carries the stay's start.
+3. Fixed (security): a press whose label the board took off late kept its stay open when it was the only ticket under that label.
+4. Fixed (security): "within the hour" was not a bound when one QA list was emptied by another hand; the label ids are asked once an hour while any list is empty (one labels call an hour in that state).
+5. Fixed: 13 of 34 mutations survived the item's tests (3 equivalent); tests added for the rest.
+Declined, with reasons, in the PR. Claims: the carry-over of a slow-board press at upgrade (ruled out for the first install by a read of the live store; the check is in the README under "A store from before W-H10 is carried over"); the understated wait and a malformed id from the board (both became W-H12).
+Its branch took three merges of main (W-H11, W-H12 and their fixes) by its own agent, which twice caught breaks the text merge hid.
 
 ### W-H9 — 2026-12-04
 Superseded by W-H11 before its refactor pass; its code is removed there. Built by opus and merged behind the `rundowns` switch (PR 29, `4eea583`), off as shipped and never switched on anywhere; its QA pass was stopped when the user chose an Archive sub-tab instead ("a better thing to do with accepted tickets is to slip them into an archive subtab"). No refactor pass was run.
