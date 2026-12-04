@@ -15,6 +15,7 @@ from .handlers import api, healthz, notes, release, settings, static, status, vi
 from .handlers import harness as harness_page
 from .handlers import presses as press_handlers
 from .handlers import signin as signin_page
+from .handlers import switches as switch_handlers
 from .errors import ConfigError
 from .refresh import Refresher
 from .registry import Registry, normalise_host
@@ -50,6 +51,8 @@ ROUTES[RELEASE_PATH + "/recheck"] = {"POST": release.recheck}
 # The settings page: its one page and a post for each change.
 ROUTES["/settings"] = {"GET": settings.get}
 ROUTES.update({path: {"POST": settings.post} for path in settings.ACTIONS})
+# A feature switch is in the project's store, not its files: its own handler, behind the same gates.
+ROUTES["/settings/switch"] = {"POST": switch_handlers.post}
 
 # What a project's own build or job calls, with the project's token as a bearer header and not a browser's
 # session. These paths are the only ones exempt from the origin and form-token check, and each is refused

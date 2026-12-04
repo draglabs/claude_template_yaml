@@ -176,6 +176,17 @@ code { word-break: break-all; }
 <label>Add a presser (a username) <input name="username" value="{{ v('/settings/presser', 'username', '') }}" required></label>
 <button type="submit">Add</button></form>
 
+<h2>Feature switches</h2>
+{% if switches %}<p class="note">Work not yet accepted ships switched off. A switch is this project's alone and changes the next request, with no restart; if switching one on breaks something, switch it off again.</p>
+<table>
+<tr><th>Switch</th><th>State</th><th>Change it</th></tr>
+{% for one in switches %}<tr><td>{{ one.name }}<br>{{ one.sentence }}<br><span class="note">Added by {{ one.item }} on {{ one.added }}.</span></td>
+<td>{{ 'On.' if one.on else 'Off.' }}</td>
+<td><form method="post" action="/settings/switch" class="inline">{{ token(csrf) }}<input type="hidden" name="name" value="{{ one.name }}"><input type="hidden" name="state" value="{{ 'off' if one.on else 'on' }}"><button type="submit">Switch {{ 'off' if one.on else 'on' }}</button></form></td></tr>
+{% endfor %}
+</table>
+{% else %}<p>No feature switch is declared in this version of the service.</p>{% endif %}
+
 <h2>The record</h2>
 <p class="note">Who changed what and when, newest first. A value is never in it.</p>
 <table>
