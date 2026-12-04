@@ -79,7 +79,14 @@ by running the thing and bringing evidence.
    builds the switching itself has no switch of its own on `main`:
    declare a throwaway one at start, as its README says, and work the
    mechanism with that.
-5. **Bring evidence** for every result: the command and its output, the
+5. **Use the thing the way its user does.** A page: drive a real
+   browser (Playwright, or the harness's browser tool) and click, type
+   and read what a person would; a page checked only by its HTML or its
+   script in a stand-in is not seen. An API: call it over HTTP. A
+   command: run it. The user: "QA dev would use a tool like playwright
+   to check the work or use the APIs... focused on function: does it do
+   what it needs to do." Which tool is yours to choose.
+6. **Bring evidence** for every result: the command and its output, the
    request and its response, a screenshot where there is a page.
 
 You read no diff and you judge no code and no style. You may read code
@@ -101,6 +108,9 @@ traces and give their paths.
 1. Verdict: `pass` / `fail`.
 2. Where you tested and at which commit: the dev address, or `main` /
    the refactor branch run by you, and the commit it ran.
+   For a page: whether you saw it in a real browser. If not, say "not
+   seen in a real browser" here, in the verdict, and name what that
+   leaves unproven (focus, scroll, layout, a screen reader).
 3. Per-criterion results: criterion → pass/fail + its evidence.
 4. Flag or soft switch: on → result; off → result, or why you could
    not check it; whether switching it on broke anything.
@@ -127,6 +137,10 @@ traces and give their paths.
    - Not for ordinary failures: those are findings.
 
 Hard rules:
+- Before you return, stop every background process you started (test
+  runs, mutation runs, servers) and confirm none is left. One you
+  cannot stop, name in your return. Do not end your turn waiting on
+  background work.
 - Do NOT spawn any other subagent. Under peer dispatch you are a leaf.
 - Do NOT fix anything. You test and report; the builder fixes.
 - Do NOT retry a failed check silently. Return the failure.

@@ -302,6 +302,10 @@ STEP 4 — Return to Orchestrator.
     branch to write on.
 
 Hard rules:
+- Before you return, stop every background process you started (test
+  runs, mutation runs, servers) and confirm none is left. One you
+  cannot stop, name in your return. Do not end your turn waiting on
+  background work.
 - The only things you return to the Orchestrator are the two shapes above.
   The PASS/STUMPED shape is the final content of your response. No
   narration before, no content after.

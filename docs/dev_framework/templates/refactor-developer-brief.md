@@ -274,6 +274,10 @@ no PR.
     docs/framework_exceptions/process-exceptions.md.
 
 Hard rules:
+- Before you return, stop every background process you started (test
+  runs, mutation runs, servers) and confirm none is left. One you
+  cannot stop, name in your return. Do not end your turn waiting on
+  background work.
 - Do NOT spawn any other subagent. You are a leaf.
 - Do NOT send anything to the builder, and do NOT ask for a re-code.
 - Do NOT revert the merged item.
