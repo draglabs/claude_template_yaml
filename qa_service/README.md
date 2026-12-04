@@ -513,7 +513,7 @@ and protected release tags that only the service's release token may create. Wha
   the age, when it failed and what the board answered.
 - **As few calls as the board allows.** One refresh is: who the key is; the labels' ids
   (`fdr_qa_1`, `fdr_qa_2`, `lead_review`, `fdr_question`; not asked for when the store has them,
-  and asked again only after an hour when nothing was found with the kept ids or one is
+  and asked again only after an hour when one of the three lists came back empty with the kept ids or one is
   missing; `lead_review`, which this read does not need, is asked for by the status page's read at most once an
   hour); the tickets carrying each of the waiting labels and the planning label, side by
   side; then in one wave the newest 20 comments of each waiting and planning ticket that needs them read (below), the project names
@@ -542,11 +542,16 @@ and protected release tags that only the service's release token may create. Wha
   ended one kept as history), so a restart changes nothing. **A stay ends** when the ticket is seen without the label:
   - a board read whose list of that label was read whole (a list too large to read fails the read, and the label list takes no limit) and
     does not list it. A list that came back empty ends nothing unless the read had the label's id from the board itself (a label made
-    again on the board has a new id, and the kept one finds nothing until the ids are asked again); a label whose list was not read
-    (its id not known) ends nothing; a failed read ends nothing;
-  - the board answering a press's update, which takes the label off; a press's or a finish's re-read, a settling read, or a press's own
-    fresh read, finding the label gone. The press's own comment with the label still on (the board still applying it) ends nothing, so
-    Finish this press stays for that stay;
+    again on the board has a new id, and the kept one finds nothing until the ids are asked again); a read that finds any of the three
+    lists empty asks the ids again once an hour (`LABELS_RECHECK_S`), so a stay whose ticket was the only one under its label, and
+    left by another hand, ends within the hour whatever the other lists hold; a label whose list was not read (its id not known) ends
+    nothing; a failed read ends nothing;
+  - the board answering a press's update, which takes the label off; a press's or a finish's re-read, a settling read, a press's own
+    fresh read, or the read of a pressed ticket that has left the lists (`Refresher._keep_runs`, at each refresh while its section
+    stands), finding the label gone. The last is what ends the stay of a press whose comment landed alone and whose label the board
+    took off later, when its list is then empty: without it the ticket, back for another round within the hour, would be shown as
+    already pressed. The press's own comment with the label still on (the board still applying it) ends nothing, so Finish this
+    press stays for that stay;
   - the board blocking it anew: the row's `blockedTransitionAt` is set and is not the one the stay was first seen with (board time
     compared with board time; a stay first seen with none ends at the first one set). A null one says nothing (the board nulls it when a
     comment wakes the holder). This is the only use of `blockedTransitionAt` in a stay's identity: it catches a ticket that left and came
@@ -691,9 +696,12 @@ and protected release tags that only the service's release token may create. Wha
   - `superseded`: a `done` press that the ticket has since come back from, or a held press whose button was given back (`given_back_at`):
     history, still counted.
   A refused update takes the record back, so it can be pressed again. Before any board call, a `done` record of the stay the kept
-  list shows refuses a second press, and a press from a page drawn before an earlier press of that round (each press
-  form carries `stay`, the number of presses of that round that have stood) is refused, one sentence and no write. A ticket the kept list
-  shows with no stay is refused as out of date.
+  list shows refuses a second press, and a press from a page that is out of date is refused, one sentence and no write: a page drawn
+  before an earlier press of that round, or drawn in an earlier stay of the ticket (it left and came back by another hand, so no
+  press of this service came between: he would be pressing a round whose what-to-try his page does not show). Each press form carries
+  `stay` (`view.stay_token`): the number of presses of that round that have stood and the stay the section shows (`began_at`). The press makes it again from its own record and kept list and compares the two as text;
+  what the form sent is never parsed, so any other value (forged, mistyped, digits of another script, missing) is refused the same
+  way. A ticket the kept list shows with no stay is refused as out of date.
 - **A ticket comes back into a round only in a new stay.** A `done` press is superseded, and the ticket can be pressed again, only when
   the kept list shows the ticket in a later stay than the press's and the fresh row still carries the round's label. Nothing is
   inferred from `updatedAt` or from a comment. Otherwise the answer is "already pressed" and nothing is sent.

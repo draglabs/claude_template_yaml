@@ -118,9 +118,9 @@ def read_board(board: Board, company: str, prefix: str, previous: Optional[Snaps
         else:
             return found
     rows = _rows(board, labels)
-    if not asked and stale and rows.ok and not any(rows.value.get(name) for name in waiting.LABELS):
-        # A label recreated on the board has a new id and the kept one finds nothing: ask the board again, but
-        # not on every read of a board with nothing waiting.
+    if not asked and stale and rows.ok and not all(rows.value.get(name) for name in stays.LABELS):
+        # A list that came back empty: a label recreated on the board has a new id and the kept one finds nothing, and an empty list ends
+        # a stay only when its label's id is the board's own (qa/stays.py). Ask the board again, but not on every such read: once an hour.
         fresh = _labels(board)
         labels_at = now
         confirmed = set(fresh.value) if fresh.ok else confirmed
@@ -459,6 +459,11 @@ class Refresher:
                 closed[ticket] = began
         with self._held(project) as current:
             if current:
+                # A pressed ticket that has left the lists, read alone and found without its label: its stay is over (qa/stays.py). The
+                # list that no longer holds it could not always say so (an empty list read with a kept label id ends nothing).
+                for one in standing:
+                    if one.ticket in reads and reads[one.ticket].ok:
+                        settle.seen_alone(store, one, reads[one.ticket].value, began)
                 store.save_board_runs(began, pressed.RunsRead(found, tuple(closed.items()), window).to_json())
 
     def _keep_accepted(self, project: Project, deadline: Deadline) -> None:
