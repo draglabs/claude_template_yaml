@@ -114,6 +114,7 @@ def part(registration: "Registration", snapshot: Optional[Snapshot], held: Held,
     found, more = archive.after(mine, "", shown)
     problem = kept.problem if kept and kept.problem and (kept.read_at is None or (kept.tried_at or 0) >= kept.read_at) else ""
     return {"tab": tab, "label": label, "state": "list" if listed is not None else "reading", "problem": problem, "framed": framed,
+            "unreadable": view.unreadable_words(listed.unreadable) if listed is not None else "",
             "age": "Read %s ago." % how_long(max(0.0, now - kept.read_at)) if kept and kept.read_at is not None else "",
             "tickets": [item(one, tab, viewer, registration, held, pulls, now, framed, shown, opened) for one in found],
             "foot": foot(tab, found, mine[len(found)].key if more else "", len(mine), bool(listed and listed.cut), framed, shown),

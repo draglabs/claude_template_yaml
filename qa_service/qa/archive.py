@@ -97,9 +97,11 @@ class Kept:
     entries: Tuple[Entry, ...]
     projects: Tuple[Tuple[str, str], ...] = ()
     cut: bool = False
+    unreadable: int = 0          # closed tickets the board sent that could not be used (board_http: Answer.dropped), said on the Archive
 
     def to_json(self) -> str:
-        return json.dumps({"entries": [asdict(one) for one in self.entries], "projects": [list(one) for one in self.projects], "cut": self.cut})
+        return json.dumps({"entries": [asdict(one) for one in self.entries], "projects": [list(one) for one in self.projects], "cut": self.cut,
+                           "unreadable": self.unreadable})
 
     @classmethod
     def from_json(cls, body: Optional[str]) -> Optional["Kept"]:
@@ -109,7 +111,7 @@ class Kept:
             names = {one.name for one in fields(Entry)}
             entries = tuple(Entry(**{key: value for key, value in one.items() if key in names}) for one in data["entries"])
             projects = tuple((str(a), str(b)) for a, b in data.get("projects", []))
-            return cls(entries, projects, bool(data.get("cut")))
+            return cls(entries, projects, bool(data.get("cut")), int(data.get("unreadable") or 0))
         except (ValueError, RecursionError, TypeError, AttributeError, KeyError):
             return None
 

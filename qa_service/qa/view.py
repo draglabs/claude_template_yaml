@@ -82,6 +82,12 @@ def press_tab(one: "PressRow", snapshot: Snapshot) -> str:
     return tab_rules.tab_of_press(one.project_id, one.project, one.round == PLANNING_ROUND, snapshot.projects, snapshot.planning_project_id)
 
 
+def unreadable_words(count: int) -> str:
+    """The one sentence for the tickets the board sent that could not be shown (no identifier, or an id or identifier that cannot be
+    used: board_http); "" for none."""
+    return "%d ticket%s from the board could not be read." % (count, "" if count == 1 else "s") if count else ""
+
+
 def _waiting(registration: "Registration", kept: Optional["KeptList"], snapshot: Optional[Snapshot], now: float,
              left: Sequence["PressRow"] = ()) -> Dict[str, Any]:
     board = registration.board
@@ -107,11 +113,7 @@ def _waiting(registration: "Registration", kept: Optional["KeptList"], snapshot:
                 "url": issue_url(board.base_url, board.ticket_prefix, one.identifier), "waited": "", "since": one.since or None,
                 "pressed_only": True, "tab": press_tab(one, snapshot)})
     tickets.sort(key=lambda entry: (not entry["since"], entry["since"] or 0.0, entry["ticket"].identifier))
-    unreadable = ""
-    if snapshot.unreadable:
-        unreadable = ("%d ticket%s carrying one of the two labels could not be shown: the board's answer for %s carried no "
-                      "identifier. Look on the board." % (snapshot.unreadable, "" if snapshot.unreadable == 1 else "s",
-                                                           "it" if snapshot.unreadable == 1 else "them"))
+    unreadable = unreadable_words(snapshot.unreadable)
     return {"state": "list", "tickets": tickets, "empty": NOTHING_WAITING, "unreadable": unreadable,
             "age": "Read %s ago." % how_long(now - kept.read_at), "problem": problem, "problem_ago": problem_ago,
             "board_base": api_base(board.base_url), "ticket_prefix": board.ticket_prefix}
