@@ -538,7 +538,7 @@ and protected release tags that only the service's release token may create. Wha
   the first board read that lists the ticket carrying the label opens the stay, and its time (the service's clock, `began_at`) is the
   stay's identity. Nothing on the ticket moves it: not a comment, not the press's own comment, not a note, not an agent's reply. A press
   is recorded under it (`presses.since`), and a section shows a press as its own only when that press's `since` is the stay the list
-  shows. Kept in the project's store (`stays`: ticket, label, `began_at`, `blocked`, `ended_at`; one open stay per ticket and label, an
+  shows. Kept in the project's store (`stays`: ticket, label, `began_at`, `blocked`, `ended_at`, `updated`; one open stay per ticket and label, an
   ended one kept as history), so a restart changes nothing. **A stay ends** when the ticket is seen without the label:
   - a board read whose list of that label was read whole (a list too large to read fails the read, and the label list takes no limit) and
     does not list it. A list that came back empty ends nothing unless the read had the label's id from the board itself (a label made
@@ -556,8 +556,10 @@ and protected release tags that only the service's release token may create. Wha
   A ticket seen with the label after its stay ended is in a new stay, which began later. A read that began before a stay ended never
   opens one from what it listed (it is older than the end), and shows the ticket in the stay it was in; with 8 threads, one writer wins
   (one transaction per read, an open stay is never moved). **How long a ticket has waited**, shown as "Waiting N" and used for the order
-  of the lists and the tab opened first, is from the board's `blockedTransitionAt` as the stay was first seen with it, else from the
-  stay's first sighting; that is a duration for a person, never which stay it is. A kept list says each ticket's stay (`stay_began`); a
+  of the lists and the tab opened first, is from the board's `blockedTransitionAt` as the stay was first seen with it; with none, it is
+  "Waiting at least N" from the row's `updatedAt` as it stood at the stay's first sighting (W-H12: kept with the stay as `updated`, never
+  later than the sighting, so a later comment does not move it; a stay opened before W-H12 has none and counts from its first sighting).
+  That is a duration for a person, never which stay it is. A kept list says each ticket's stay (`stay_began`); a
   list kept by a version before W-H10 says none and is no list: the first open reads the board in its request.
 - **A store from before W-H10 is carried over** at its first read. It has no `stays`, and its presses carry the old `since`
   (`blockedTransitionAt`, else `updatedAt`, as read when pressed). The table is made when the store is opened, with every waiting label
@@ -565,7 +567,9 @@ and protected release tags that only the service's release token may create. Wha
   presses of that ticket and round that belong to it: on a row with a blocked time, those recorded under that time; on a row with none,
   the newest, unless it fully landed (`done` with no comment-only state, or with the rest applied: the label went, so the one there now
   came back). A press of an earlier stay keeps its old `since`, which is before every stay, so the ticket is offered again. Presses of
-  tickets no longer listed keep theirs: their sections stand as before, and a late landing of a given-back one is still found.
+  tickets no longer listed keep theirs: their sections stand as before, and a late landing of a given-back one is still found. Before
+  upgrading a live store from before W-H10, list `presses where state='done' and comment_seen_at is not null and rest_at is null` for
+  tickets now waiting, and supersede stale ones by hand.
 - **The key is checked on every refresh, before anything else is read.** A key that
   reports more than one company, a company other than the registration's `board.company`
   (the company's id, as in the board's paths), or an instance admin is not used: the
@@ -573,7 +577,10 @@ and protected release tags that only the service's release token may create. Wha
   replaces any list kept before it.
 - **Tickets are found by label, and the comments on them by a first line.** The one place that looks at a
   comment's author is the planning stage (see "Notes and presses"). A ticket whose identifier does not
-  start with the registration's `board.ticket_prefix` and a dash is not shown.
+  start with the registration's `board.ticket_prefix` and a dash is not shown. A board answer that names a ticket (its id or
+  identifier) in text that is not well formed, a lone surrogate or a control character, is refused whole by `board_http` like one that
+  is not JSON (the label lists, the accepted and closed lists, the single-ticket read): the list kept stays, the view says the board
+  could not be read, and the next read is tried as usual.
 - **The board's framework commit** is the commit of the agents stamped last (`metadata.stamped_at`) among those that carry
   one (`metadata.framework_commit`). Agents stamped within `waiting.SYNC_WINDOW_S` (60 seconds) of the latest stamp are the
   sync; an agent with an earlier stamp, or with a commit and no stamp while another is stamped, was not in it: the footer names
