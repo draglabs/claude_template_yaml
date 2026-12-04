@@ -26,7 +26,7 @@ ALREADY = "%s has already been pressed for this round (%s, by %s), so nothing wa
 OUT_OF_DATE = ("This page is out of date for %s: it was drawn before that round was pressed. Nothing was sent. "
                "Reload to see where it is now.")
 HOLD = ("The earlier press of this ticket got no answer from the board, and the ticket still carries %s and does not show its comment, "
-        "so it may still land. Nothing was sent. Do not press again: the page settles it by itself.")
+        "so it may still land. Nothing was sent.")
 UNREAD = ("Nothing was sent: the earlier press of this ticket got no answer from the board, and the ticket could not be read to see whether it landed (%s). "
           "Try again in a moment; nothing is lost.")
 # A refusal with one of these statuses may be about a label or an agent the board no longer has.
@@ -58,14 +58,17 @@ def _carries(row, label: str) -> bool:
 
 
 def result(press, kind: presses.Kind, still_applying: bool = False) -> str:
-    """What a press that landed says, from its record: the ordinary sentence, with the notes it carried counted once."""
-    sentence = "%s posted on %s.%s %s" % (kind.first_line, press.identifier, _with_notes(len(press.draft_ids)), _done(kind))
-    return sentence + (" The board is still applying the label and the hand-over." if still_applying else "")
+    """What a press that landed says, from its record: the ordinary sentence, with the notes it carried counted once. While only
+    its comment is on the ticket (the board is still applying the rest) it says that, and not that the rest is done."""
+    if still_applying:
+        return ("%s is on %s.%s The board is still applying the rest of it: the label change and the hand-over. Do not press again."
+                % (kind.first_line, press.identifier, _with_notes(len(press.draft_ids))))
+    return "%s posted on %s.%s %s" % (kind.first_line, press.identifier, _with_notes(len(press.draft_ids)), _done(kind))
 
 
 def given_back_words(first_line: str) -> str:
-    return ("The board did not apply %s, and two minutes after this page stopped waiting for it neither the label change nor the comment "
-            "was on the ticket, so it did not land. It can be pressed again now. Your notes are safe here." % first_line)
+    return ("The board showed no sign of %s two minutes after this page stopped waiting for it, so the button is back: it can be "
+            "pressed again. Your notes are safe here." % first_line)
 
 
 def _not_done(kind: presses.Kind, ticket, known: str, outcome: str) -> None:
@@ -203,7 +206,6 @@ def _press_locked(request: Request, kind: presses.Kind, where: str, ticket) -> s
         # with a read's own short time (the press's time went to the update). The label gone, or the press's own comment on
         # the ticket, means it landed; neither means it is held and the page settles it.
         known = _known("the update", answered)
-        gave = "The board did not answer" if answered.unknown else "The board answered with an error"
         reread = section.board_for_reread(request)             # one short time for both reads after the update
         again = reread.issue(ticket.id)
         if not again.ok:
@@ -212,9 +214,7 @@ def _press_locked(request: Request, kind: presses.Kind, where: str, ticket) -> s
             store.release_claim(token)
             settled = True
             _not_done(kind, ticket, known, "held, to be settled by a read")
-            return ("%s (%s), and the ticket could not be read again, so it is not known whether %s landed. Do not press again. "
-                    "This page asks the board again by itself and settles on its own; your notes were sent with it and are kept here until it does. "
-                    "You can look at the ticket (%s)." % (gave, answered.what_is_known, plan.first_line, section.ticket_url(request, ticket.identifier)))
+            return "%s It is not known whether %s landed." % (presses.person_words(known), plan.first_line)
         carried = _carries(again.value, kind.remove)
         found, why = False, ""
         if carried:
@@ -226,19 +226,19 @@ def _press_locked(request: Request, kind: presses.Kind, where: str, ticket) -> s
             settled = True
             sent = store.delete_claimed(token)
             carried_note = _with_notes(sent)
-            applying = " The board is still applying the label and the hand-over." if carried else ""
-            return ("%s was recorded: the board's answer was lost, but %s, so it landed.%s %s%s"
-                    % (plan.first_line, "the ticket no longer carries %s" % kind.remove if not carried else "its comment is on the ticket",
-                       carried_note, _done(kind), applying))
+            if carried:
+                return ("%s was recorded: the board's answer was lost, but its comment is on the ticket, so it landed.%s "
+                        "The board is still applying the rest of it: the label change and the hand-over. Do not press again."
+                        % (plan.first_line, carried_note))
+            return ("%s was recorded: the board's answer was lost, but the ticket no longer carries %s, so it landed.%s %s"
+                    % (plan.first_line, kind.remove, carried_note, _done(kind)))
         # Still there and no comment: not landed yet, but a slow board may land it. Held; the page settles it by reading the ticket.
         known += "; the re-read: the ticket still carried %s" % kind.remove + ("; " + why if found is None else "")
         store.mark_unconfirmed(recorded, gave_up, known)
         store.release_claim(token)
         settled = True
         _not_done(kind, ticket, known, "held, to be settled by a read")
-        return ("%s (%s), and when the ticket was read again it still carried %s and did not show the comment, so %s has not landed yet. "
-                "Do not press again: the board may still apply it. This page asks the board again by itself and settles on its own; "
-                "your notes were sent with it and are kept here until it does." % (gave, answered.what_is_known, kind.remove, plan.first_line))
+        return "%s %s has not landed yet." % (presses.person_words(known), plan.first_line)
     except BaseException:
         if not settled:                      # something failed on our side before the board's answer was dealt with
             if recorded is not None:

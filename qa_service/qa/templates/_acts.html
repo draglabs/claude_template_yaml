@@ -42,6 +42,12 @@
     <p class="qa-body">{{ note.text|addresses }}</p>
   </div>
 {% endfor %}
+{% for draft in acts.get("riding", []) %}
+  <div class="qa-note">
+    <span class="qa-who">Sent with this press, kept here until it settles</span>
+    <p class="qa-body">{{ draft.body|addresses }}</p>
+  </div>
+{% endfor %}
 {% for draft in acts.drafts %}
   <div class="qa-note">
     <span class="qa-who">Your draft, not sent</span>
@@ -132,9 +138,11 @@
 {% else %}
   {% if acts.press %}
   <p class="qa-problem" role="status"><strong>{{ acts.press.first_line }}</strong> &mdash; pressed by {{ acts.press.by }} on {{ acts.press.when }}. The board has not said whether it landed.
-    <strong>Do not press again:</strong> it was sent once, the board may still be applying it, and your notes went with it. This page asks the board again by itself (reload it to ask now) and settles by itself, with nothing for you to do.
-    If the board has still not applied it two minutes after the service stopped waiting for it, the press button comes back here.
-    {% if acts.press.known %}What is known: {{ acts.press.known }}. {% endif %}You can look at {% if acts.url %}<a href="{{ acts.url }}" target="_blank" rel="noopener noreferrer">{{ acts.identifier }}</a>{% else %}the ticket{% endif %}.</p>
+    <strong>Do not press again:</strong> it was sent once and the board may still be applying it{% if acts.press.mine and acts.press.notes %}, and {% if acts.press.notes == 1 %}your note went{% else %}your notes went{% endif %} with it{% endif %}.
+    {% if acts.press.known %}{{ acts.press.known }} {% endif %}Reload this page to ask the board again. If the board shows no sign of it two minutes after the service stopped waiting for it, the press button comes back here.
+    You can look at {% if acts.url %}<a href="{{ acts.url }}" target="_blank" rel="noopener noreferrer">{{ acts.identifier }}</a>{% else %}the ticket{% endif %}.</p>
+  {% elif acts.get("given_back") %}
+  <p class="qa-problem" role="status">{{ acts.given_back }}</p>
   {% endif %}
   {% if acts.may_press %}
   {# One form: what is typed in the note box goes with whichever button is pressed. Each button names where it goes. #}

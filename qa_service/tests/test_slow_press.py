@@ -94,8 +94,9 @@ class AppliedAfterADelayTest(Slow):
         self.assertIn("fdr_qa_1", [one["name"] for one in self.board.issues["id-1"]["labels"]])
         text = self.section_now()
         self.assertEqual(self.row().state, "done")
-        self.assertIn("posted on ACM-1", text)
-        self.assertIn("still applying", text)
+        self.assertIn("QA complete is on ACM-1", text)
+        self.assertIn("still applying the rest", text)
+        self.assertNotIn("is cleared", text)                # it does not say the rest is done
         self.assertNotIn('name="kind"', text)              # no button: the round cannot be pressed again
         self.assertIn("This round cannot be pressed again", text)
         again = self.press()
@@ -124,7 +125,7 @@ class AppliedAfterADelayTest(Slow):
         self.assertIsNone(self.registry_store().live_press("id-1", "1"))
         self.assertIn('name="kind" value="complete"', text)
         self.assertNotIn("data-qa-pending", text)
-        self.assertIn("did not land", text)                                   # said once, to the page that was showing the hold
+        self.assertIn("showed no sign of QA complete", text)                  # said once, to the page that was showing the hold
         self.assertEqual([d.body for d in self.drafts()], ["carried"])         # the notes are still his, for the next press
         self.assertEqual(self.board.count("update_issue"), 1)
 
@@ -182,7 +183,7 @@ class EveryKindSettlesByThePollTest(Slow):
                 self.assertEqual(self.row(ticket, round_).state, "unconfirmed", kind)
                 text = self.poll_until(40, key=key)
                 self.assertEqual(self.row(ticket, round_).state, "done", kind)
-                self.assertIn("posted on", text)
+                self.assertRegex(text, r"posted on|is on ACM")                  # the comment first, then the rest
                 self.assertEqual(self.board.count("update_issue"), 1, kind)
                 self.assertEqual(len(self.writes()), 1, kind)
                 self.assertEqual(self.row(ticket, round_).kind, kind)
@@ -358,13 +359,14 @@ class WhatTheSectionSaysTest(Slow):
 
     def test_the_held_sentence_says_not_to_press_again_and_that_the_page_settles_itself(self):
         response = self.held()
-        self.assertIn("Do not press again", response.text)
-        self.assertIn("settles by itself", response.text)
+        self.assertEqual(response.text.count("Do not press again"), 1)
+        self.assertIn("Reload this page to ask the board again", response.text)
+        self.assertIn("The board did not answer in 30 seconds. When the ticket was read again it still had the fdr_qa_1 label.", response.text)
         self.assertIn("two minutes", response.text)
         self.assertIn('data-qa-pending="held"', response.text)
         self.assertNotIn('name="kind"', response.text)
         self.assertNotIn("Notify the team", response.text)          # his notes went with the press: they are not sent a second way
-        self.assertIn("no answer after 30 s", response.text)
+        self.assertIn("your note went with it", response.text)
 
     def test_the_page_draws_the_same_held_section_and_the_notes_are_not_sent_a_second_way_by_a_post_either(self):
         self.held()

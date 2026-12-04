@@ -331,6 +331,8 @@ class Refresher:
                 self._settle_presses(project, answer.value, began, signs)
             else:
                 project.store.save_problem(self._clock(), answer.problem)
+        if current and answer.ok:
+            self._settle_late(project, board)
 
     def _held_presses(self, project: Project, snapshot: Snapshot, began: float):
         """The presses this read may speak for: held, or left in flight by a crash, whose round the kept list can speak for, and
@@ -366,6 +368,15 @@ class Refresher:
         for one, _ in self._held_presses(project, snapshot, began):
             if one.id in signs:
                 settle.apply(store, one, signs[one.id], began, now)
+
+    def _settle_late(self, project: Project, board: Board) -> None:
+        """A press whose button was given back may have landed after all: its comment on the ticket, the label on or gone, settles
+        it as done and takes the drafts it carried out of the page's unsent notes. One ticket read, then its comments, for each
+        such press, for an hour after it was given back."""
+        now = self._clock()
+        for one in project.store.all_presses():
+            if settle.given_back_press(project.store, one.ticket, one.round, now) is not None and one.state == "superseded":
+                _one_ask(lambda: Answer(value=settle.settle_late(project.store, board, one.ticket, one.round, now)), "reading a given-back press's ticket")
 
     def _keep_runs(self, project: Project, deadline: Deadline) -> None:
         """Where the pressed tickets are: one read of the board's runs, and one read of each pressed ticket that has left

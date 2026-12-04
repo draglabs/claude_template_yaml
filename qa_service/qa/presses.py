@@ -152,3 +152,28 @@ def returned(row: Mapping[str, Any], pressed_at: float, comments_after: Sequence
         if at is not None and at > pressed_at and (comments.author_kind(one) == "agent" or first.startswith(("## What to try", "## Review"))):
             return True
     return False
+
+
+def person_words(known: str) -> str:
+    """What is known of a held press (the terse form kept on the row and in the log) said for a person, a sentence for each part."""
+    said = []
+    for part in [one.strip() for one in (known or "").split(";") if one.strip()]:
+        call, _, what = part.partition(": ")
+        if call == "the update":
+            if what.startswith("no answer after "):
+                said.append("The board did not answer in %s." % what[len("no answer after "):].replace(" s", " seconds"))
+            elif what == "connection lost":
+                said.append("The connection to the board was lost.")
+            elif what.startswith("HTTP") and ", answer" in what:
+                said.append("The board answered, but its answer could not be read (%s)." % what.split(",")[0])
+            elif what.startswith("HTTP"):
+                said.append("The board answered with an error of its own (%s)." % what)
+            else:
+                said.append("The board gave no usable answer.")
+        elif call == "the re-read" and what.startswith("the ticket still carried "):
+            said.append("When the ticket was read again it still had the %s label." % what[len("the ticket still carried "):])
+        elif call == "the re-read":
+            said.append("The ticket could not be read again.")
+        elif call == "the comments read":
+            said.append("The ticket's comments could not be read.")
+    return " ".join(said)

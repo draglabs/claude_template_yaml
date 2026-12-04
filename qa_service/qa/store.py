@@ -894,6 +894,13 @@ class Store:
             except sqlite3.IntegrityError:
                 return False
 
+    def riding_draft_ids(self, username: str) -> set:
+        """The ids of the user's drafts that rode in the update of a press the board has not answered: they are on their way to
+        the board in its comment, so they are not changed or deleted until the press settles."""
+        with closing(self._connect()) as conn:
+            rows = conn.execute("select draft_ids from presses where username = ? and state in ('unconfirmed', 'inflight')", (username,)).fetchall()
+        return {int(one) for row in rows for one in json.loads(row[0])}
+
     def mark_comment_seen(self, press_id: int, at: float) -> None:
         """The press's own comment was seen on the ticket: the first time is kept (the label is given time to follow)."""
         with closing(self._connect()) as conn:

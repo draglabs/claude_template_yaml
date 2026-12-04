@@ -10,6 +10,9 @@ def get(request: Request) -> Response:
     if not request.user:
         return Response.redirect("/signin" + request.frame_suffix)
     app, project = request.app, request.project
+    for held in project.store.all_presses():          # a held press is settled before the page is drawn, so one reload tells the truth
+        if settle.held_by(held, request.now):
+            settle_press(request, held)
     app.refresher.on_open(project, with_git=False, with_pulls=True)       # the git host is read behind this page, never in its request
     kept = project.store.load_list()
     said = project.store.take_results(request.session_token, request.now)       # what a press without script came back with
@@ -74,6 +77,14 @@ def _settle_held(request: Request, acts) -> Optional[str]:
     applying = False
     if press is not None and settle.held_by(press, request.now):
         applying = settle_press(request, press)
+    elif press is None:
+        back = settle.given_back_press(store, ticket_id, round_, request.now)
+        if back is not None and store.touch_read(back.id, request.now, settle.READ_EVERY_S):
+            late = settle.settle_late(store, section.board_for_press(request), ticket_id, round_, request.now)
+            if late == settle.LATE_WORDS and request.query.get("held") == "1" and back.username == request.user:
+                return late
+        elif back is None and request.query.get("held") != "1":
+            return None
     elif request.query.get("held") != "1":
         return None
     if request.query.get("held") != "1":

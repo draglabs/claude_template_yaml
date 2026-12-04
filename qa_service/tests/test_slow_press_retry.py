@@ -104,3 +104,168 @@ class WiringTest(Slow):
         self.clock.forward(6)
         self.section_now()
         self.assertEqual(self.board.count("issue"), 2)
+
+
+def posted_to(test, path, **fields):
+    return test.post(path, inplace=True, **fields)
+
+
+class CarriedNotesTest(Slow):
+    def held(self):
+        self.page()
+        self.save(note="carried")
+        self.slow(60, 70)
+        return self.press()
+
+    def draft_id(self):
+        return self.drafts()[0].id
+
+    def test_a_note_that_rode_in_the_update_is_shown_as_sent_with_the_press_and_cannot_be_changed_or_deleted(self):
+        self.held()
+        text = n.section(self.page(), KEYS)
+        self.assertIn("Sent with this press", text)
+        self.assertIn("carried", text)
+        self.assertNotIn("Your draft, not sent", text)
+        self.assertNotIn("Change this draft", text)
+        self.assertNotIn("Delete this draft", text)
+
+    def test_a_forged_change_or_delete_of_it_is_refused_in_words_and_the_text_is_kept(self):
+        self.held()
+        said = self.post("/note", ticket="id-1", round="1", do="update", note_id=str(self.draft_id()), note="carried AND MORE", inplace=True).text
+        self.assertIn("went with a press the board has not answered", said)
+        self.assertNotIn("has still gone nowhere", said)
+        gone = self.post("/note", ticket="id-1", round="1", do="delete", note_id=str(self.draft_id()), inplace=True).text
+        self.assertIn("went with a press the board has not answered", gone)
+        self.assertEqual([d.body for d in self.drafts()], ["carried"])
+
+    def test_a_note_typed_during_the_hold_is_a_new_draft_the_settle_never_deletes(self):
+        self.held()
+        self.save(note="written during the hold")
+        self.assertEqual(len(self.drafts()), 2)
+        self.clock.forward(65)
+        text = self.section_now()
+        self.assertEqual(self.row().state, "done")
+        self.assertEqual([d.body for d in self.drafts()], ["written during the hold"])
+        self.assertIn("Your draft, not sent", n.section(self.page(), KEYS))
+        self.assertEqual(self.writes()[0]["body"].count("carried"), 1)
+
+    def test_when_the_button_is_given_back_the_notes_are_ordinary_drafts_again(self):
+        self.page()
+        self.save(note="carried")
+        self.slow(NEVER, NEVER)
+        self.press()
+        self.clock.forward(200)
+        self.section_now()
+        text = n.section(self.page(), KEYS)
+        self.assertIn("Change this draft", text)
+        self.assertIn("Delete this draft", text)
+        self.assertNotIn("Sent with this press", text)
+
+    def test_notify_during_the_hold_keeps_a_new_note_as_a_draft_and_says_when_it_can_be_sent(self):
+        self.held()
+        other = self.post("/notify", ticket="id-1", round="1", inplace=True).text
+        self.assertIn("went with it, in its comment", other)
+        said = self.post("/notify", ticket="id-1", round="1", note="a new thought", inplace=True).text
+        self.assertIn("will be there to send once the press settles", said)
+        self.assertNotIn("could send them twice", said)
+        self.assertEqual(sorted(d.body for d in self.drafts()), ["a new thought", "carried"])
+        self.assertEqual(self.board.count("add_comment"), 0)
+
+
+class GivenBackThenLandedTest(Slow):
+    def given_back(self, comment_at, rest_at):
+        self.page()
+        self.save(note="carried")
+        self.slow(comment_at, rest_at)
+        self.press()
+        self.clock.now = self.row().gave_up_at + 121
+        self.section_now()
+        self.assertEqual(self.row().state, "superseded")
+
+    def test_notify_after_the_button_came_back_and_the_press_landed_late_sends_nothing_and_records_it_done(self):
+        self.given_back(160, 300)
+        self.clock.forward(19)                                   # the comment is on the ticket, the labels are not yet
+        self.board._tick()
+        self.assertEqual(count_pressed(self.board), 1)
+        said = self.post("/notify", ticket="id-1", round="1", inplace=True).text
+        self.assertIn("did land after all: your notes are on the ticket already", said)
+        self.assertEqual(self.board.count("add_comment"), 0)
+        self.assertEqual(self.row().state, "done")
+        self.assertEqual(self.drafts(), [])
+
+    def test_the_board_step_settles_a_given_back_press_whose_comment_is_found_label_on_or_gone(self):
+        self.given_back(160, 300)
+        self.clock.forward(150)                                  # labels applied too: the ticket has left the list
+        self.page()
+        self.fake.run_behind()
+        self.assertEqual(self.row().state, "done")
+        self.assertEqual(self.drafts(), [])
+        self.assertNotIn("have not been sent", self.page())
+
+    def test_the_section_poll_settles_it_too_when_the_comment_is_there_with_the_label_on(self):
+        self.given_back(160, 300)
+        self.clock.forward(19)
+        self.section_now(held=False)
+        self.assertEqual(self.row().state, "done")
+
+    def test_the_first_press_landing_wholly_after_the_give_back_is_recorded_when_the_second_is_made(self):
+        self.given_back(200, 250)
+        self.clock.forward(120)
+        self.board._tick()
+        said = self.press().text
+        self.assertIn("did land after all", said)
+        self.assertEqual(self.row().state, "done")
+        self.assertEqual(self.board.count("update_issue"), 1)
+
+    def test_the_sentence_for_a_press_given_back_is_not_false_later(self):
+        self.given_back(NEVER, NEVER)
+        self.assertIn("showed no sign", self.page())
+        self.assertNotIn("did not land", n.section(self.page(), KEYS))
+
+    def test_giving_back_is_logged(self):
+        self.page()
+        self.slow(NEVER, NEVER)
+        self.press()
+        self.clock.now = self.row().gave_up_at + 121
+        with self.assertLogs("qa", level="WARNING") as logged:
+            self.section_now()
+        self.assertIn("press given back: kind=complete ticket=ACM-1 no sign after 121 s", "\n".join(logged.output))
+
+
+class WordsAndReloadTest(Slow):
+    def test_one_reload_of_the_page_settles_a_held_press_before_drawing_it(self):
+        self.page()
+        self.slow(55, 60)
+        self.press()
+        self.clock.forward(35)
+        text = n.section(self.page(), KEYS)                   # no board step has run: the page's own read did it
+        self.assertEqual(self.row().state, "done")
+        self.assertNotIn("Do not press again", text)
+
+    def test_one_reload_gives_the_button_back_with_the_reason_in_the_section(self):
+        self.page()
+        self.slow(NEVER, NEVER)
+        self.press()
+        self.clock.now = self.row().gave_up_at + 121
+        text = n.section(self.page(), KEYS)
+        self.assertIn('name="kind" value="complete"', text)
+        self.assertIn("showed no sign on the board two minutes after the service stopped waiting for it", text)
+
+    def test_the_held_section_says_nothing_of_notes_when_there_were_none_nor_to_another_viewer(self):
+        self.page()
+        self.slow(NEVER, NEVER)
+        self.press()
+        self.assertNotIn("went with it", n.section(self.page(), KEYS))
+        self.page()
+        self.board.label_ids["x"] = "x"
+        self.save(note="n")
+        carol = self.sign_in("carol")
+        self.assertNotIn("went with it", n.section(carol.get("/", n.HOST).text, KEYS))
+
+    def test_an_error_of_the_boards_own_is_not_said_to_be_no_answer(self):
+        self.page()
+        self.board.update_issue = lambda *a, **k: Answer(problem="x: the board answered HTTP 502", status=502, unknown=True)
+        text = self.press().text
+        self.assertIn("The board answered with an error of its own (HTTP 502).", text)
+        self.assertNotIn("did not answer (HTTP 502)", text)
+        self.assertEqual(self.row().answer.split(";")[0], "the update: HTTP 502")

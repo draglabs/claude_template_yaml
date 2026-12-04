@@ -127,6 +127,8 @@ class Viewer:
     now: float = 0.0
     said: Mapping[str, str] = field(default_factory=dict)                                  # section key -> a sentence to show in it
     runs: Optional["KeptList"] = None                                                      # the board's runs as last kept, for where a pressed ticket is
+    # (ticket id, round) -> the newest press record, when it is one whose button was given back: the section says why it is back
+    given_back: Mapping[Tuple[str, str], "PressRow"] = field(default_factory=dict)
 
 
 def key_of(identifier: str) -> str:
@@ -200,6 +202,10 @@ def acts(key: str, kind: str, ticket_id: str, identifier: str, round_: str, sinc
          said: str = "", agents: Optional[Mapping[str, str]] = None, tab: str = "") -> Dict[str, Any]:
     """One section's block of notes and buttons. It is drawn the same whether it is part of the page or the answer to a press."""
     mine = [one for one in viewer.drafts if (one.ticket, one.round) == (ticket_id, round_)] if viewer.may_press else []
+    held_row = viewer.presses.get((ticket_id, round_), (0, None))[1] if ticket_id else None
+    riding_ids = set(held_row.draft_ids) if held_row is not None and held_row.state == "unconfirmed" else set()
+    riding = [one for one in mine if one.id in riding_ids]
+    mine = [one for one in mine if one.id not in riding_ids]
     # His drafts for this ticket from another round follow the ticket: shown here, under the round they were written in.
     carried = _round_groups([one for one in viewer.drafts if ticket_id and one.ticket == ticket_id and one.round != round_
                              and one.round in ROUND_WORDS]) if viewer.may_press else []
@@ -213,12 +219,16 @@ def acts(key: str, kind: str, ticket_id: str, identifier: str, round_: str, sinc
     return {
         "key": key, "kind": kind, "tab": tab, "ticket_id": ticket_id, "identifier": identifier, "round": round_, "url": url, "stay": stay,
         "may_press": viewer.may_press, "said": said or viewer.said.get(key, ""), "sent": shown,
+        "riding": [{"id": one.id, "body": one.body} for one in riding],
         "drafts": [{"id": one.id, "body": one.body} for one in mine if not one.held],
         "held": [{"id": one.id, "body": one.body} for one in mine if one.held],
         "press": {"first_line": comments.FIRST_LINES.get(pressed.kind, pressed.kind), "by": pressed.username,
                   "when": when_words(pressed.pressed_at), "unconfirmed": pressed.state == "unconfirmed",
                   # What is known of the board's answer to a held press, in this service's own words (a status, or no answer after N s).
-                  "known": pressed.answer if pressed.state == "unconfirmed" else ""} if pressed else None,
+                  "known": press_rules.person_words(pressed.answer) if pressed.state == "unconfirmed" else "",
+                  "mine": viewer.user == pressed.username, "notes": len(pressed.draft_ids)} if pressed else None,
+        "given_back": ("The earlier press (%s) showed no sign on the board two minutes after the service stopped waiting for it, so it "
+                       "can be pressed again." % comments.FIRST_LINES.get(back.kind, back.kind)) if (back := viewer.given_back.get((ticket_id, round_))) and pressed is None else "",
         "button": button, "keep_flag": bool(button and button["kind"] == "accept"),
         "carried": carried, "place": place_of(pressed, viewer, agents or {}) if pressed is not None and pressed.state == "done" else None,
     }
