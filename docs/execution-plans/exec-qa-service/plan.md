@@ -65,7 +65,7 @@ Items started before 2026-12-04 (through W-H4 and W-H6) ran the earlier cycle: a
 | W-H9 | [A closed ticket's rundown is read, and cleared, on the view](w-h9.md) | S | — | done | Orchestrator (template orchestrator) | — |
 | W-H10 | [A ticket's stay in a round is not moved by a comment](w-h10.md) | S | ⚠️ | merged | Orchestrator (template orchestrator) | — |
 | W-H11 | [Accepted tickets in an Archive sub-tab, reopened by a note](w-h11.md) | M | — | merged | Orchestrator (template orchestrator) | — |
-| W-H12 | [How long a ticket has waited is not understated; a malformed board answer is refused in words](w-h12.md) | XS | — | pending | — | — |
+| W-H12 | [How long a ticket has waited is not understated; a malformed board answer is refused in words](w-h12.md) | XS | — | merged | Orchestrator (template orchestrator) | — |
 
 ## Notes
 
