@@ -11,6 +11,12 @@ class SummaryTextTest(tv.helpers.unittest.TestCase):
         self.assertEqual(waiting.summary_of(DESC), "Adds the footer and fixes the count. Second line.")
         self.assertEqual(waiting.summary_of("**What:** The __bold__ one and fdr_qa_1 kept."), "The bold one and fdr_qa_1 kept.")
 
+    def test_every_emphasis_mark_goes_strikethrough_and_runs_of_three_included(self):
+        for written, shown in (("**What:** ~~x~~ kept.", "x kept."), ("**What:** ***both*** kept.", "both kept."), ("**What:** ~~**a**~~ b.", "a b."),
+                               ("**What:** a __two__ and fdr_qa_1 and _lone_.", "a two and fdr_qa_1 and _lone_."),
+                               ("**What:** ****four**** end.", "four end."), ("**What:** a * b * c and 2*3*4.", "a * b * c and 2*3*4.")):
+            self.assertEqual(waiting.summary_of(written), shown, written)
+
     def test_a_description_with_no_what_paragraph_gives_nothing(self):
         self.assertEqual(waiting.summary_of("Just text. **What** is not the marker."), "")
 
