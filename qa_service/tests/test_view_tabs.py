@@ -70,6 +70,20 @@ class TabRowTest(TabsCase):
         self.assertIn("No ticket carries fdr_qa_1 or fdr_qa_2.", text)
         self.assertIn("A planning ticket is waiting", text)
 
+    def test_a_planning_ticket_that_is_pressed_and_has_left_is_not_waiting_so_the_page_still_says_no_ticket_carries_the_labels(self):
+        self.waiting(planning=True)
+        self.page()
+        self.post("/press", ticket="id-20", kind="write", inplace=True)
+        self.board.rows_by_label["label-4"] = []
+        self.clock.forward(30)
+        self.page()
+        self.fake.run_behind()
+        text = self.page()
+        self.assertIn('id="acts-t-ACM-20"', panels(text)[PLAN][1])                # its section is kept, pressed
+        self.assertEqual([one[1] for one in links(text)], ["Planning 0 waiting"])
+        self.assertIn("Nothing is waiting for you.", text)
+        self.assertNotIn("A planning ticket is waiting", text)
+
     def test_the_planning_tab_holds_the_planning_tickets_and_the_new_ticket_box_and_no_other_tab_does(self):
         self.waiting(project(1, "p1"))
         found = panels(self.page())
@@ -121,6 +135,23 @@ class TabRowTest(TabsCase):
         text = self.page()
         self.assertEqual([(one[0], one[1]) for one in links(text)], [("unknown", "Project not known 1 waiting"), (PLAN, "Planning 1 waiting")])
         self.assertIn("ACM-1", panels(text)["unknown"][1])
+
+    def test_a_ticket_whose_project_id_cannot_be_written_can_be_pressed_and_its_section_stays_under_project_not_known(self):
+        bad = "a\ud800b"
+        self.board.project_names[bad] = "Broken id"
+        self.waiting(project(1, bad), project(3, "p2"))
+        self.page()
+        response = self.post("/press", ticket="id-1", kind="complete", inplace=True)
+        self.assertEqual(response.status, 200)
+        self.assertEqual(len(self.board.writes), 1)                                  # it landed: the board was written
+        self.assertEqual(self.registry_store().live_press("id-1", "1").project_id, "")
+        self.board.rows_by_label["label-1"] = [r for r in self.board.rows_by_label["label-1"] if r["id"] != "id-1"]
+        self.clock.forward(30)
+        self.page()
+        self.fake.run_behind()
+        text = self.page()
+        self.assertIn('id="acts-t-ACM-1"', panels(text)["unknown"][1])
+        self.assertEqual(links(text)[-2][:2], ("unknown", "Project not known 0 waiting"))
 
     def test_the_count_is_the_tickets_waiting_in_the_tab_a_pressed_one_keeps_its_section_and_tab_and_is_not_counted(self):
         self.waiting(project(1, "p1"), project(3, "p2"))

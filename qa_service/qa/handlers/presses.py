@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import secrets
 
-from .. import comments, presses
+from .. import comments, presses, tabs
 from ..web import Request, Response
 from . import section
 
@@ -138,7 +138,7 @@ def _press_locked(request: Request, kind: presses.Kind, where: str, ticket) -> s
                                       now=request.now, commit=" ".join(sha for _, sha in commits if sha),
                                       draft_ids=[one.id for one in drafts], identifier=ticket.identifier, title=ticket.title,
                                       project=getattr(ticket, "project_words", ""), summary=getattr(ticket, "summary", ""),
-                                      project_id=getattr(ticket, "project_id", ""))
+                                      project_id=tabs.writable_id(getattr(ticket, "project_id", "")))
         if recorded is None:
             settled = True
             store.release_claim(token)

@@ -18,13 +18,14 @@ UNKNOWN_WORDS = "Project not known"
 PLANNING_WORDS = "Planning"
 
 
-def _writable(text: str) -> bool:
-    """Whether the id can be written in an address and a page. A lone surrogate cannot: such a ticket is placed with the unknown."""
+def writable_id(text: str) -> str:
+    """The project id as it may be written to an address, a page or the store; "" when it cannot be (a lone surrogate).
+    One rule for every place an id is kept or drawn: a ticket whose id is not writable is placed with the unknown."""
     try:
         text.encode("utf-8")
     except UnicodeEncodeError:
-        return False
-    return True
+        return ""
+    return text
 
 
 def tab_of(project_id: str, name: str, planning_project_id: str) -> str:
@@ -32,7 +33,7 @@ def tab_of(project_id: str, name: str, planning_project_id: str) -> str:
     its project has no name the board has given, else the project's own."""
     if planning_project_id and project_id == planning_project_id:
         return PLANNING_TAB
-    if project_id and name and _writable(project_id):
+    if project_id and name and writable_id(project_id):
         return PROJECT_PREFIX + project_id
     return UNKNOWN_TAB
 
