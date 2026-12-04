@@ -1,7 +1,6 @@
 """POST /chat: one message of the board chat (W-H5), answered as a stream of JSON lines.
 
-It exists only while the project's `board-chat` switch is on (wsgi answers it as an unknown path otherwise), and it has passed
-the gate every post passes (same origin, the session's form token, a signed-in user). Any signed-in user of the project may ask.
+It has passed the gate every post passes (same origin, the session's form token, a signed-in user). Any signed-in user of the project may ask.
 The page sends the whole conversation in the form field `conversation` (JSON); the service keeps none of it and logs none of it.
 Over a limit, or without a key, the answer is one JSON line with one sentence, and nothing is called.
 """

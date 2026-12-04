@@ -104,7 +104,7 @@ class PageTest(SettingsCase):
         self.act("secret", {"kind": "app_token", "value": GOOD})
         text = self.client.get("/settings", ALPHA).text
         self.assertIn("Changed 2027-01-15 09:00 UTC by alice", text)
-        self.assertEqual(text.count("Not set."), 1)         # the release token: this project has none
+        self.assertEqual(text.count("Not set."), 2)         # the release token and the chat key: this project has neither
         self.assertIn("Release token", text)
 
     def test_a_secret_that_is_not_set_says_so(self):

@@ -1,7 +1,6 @@
 """POST /settings/chat-ceiling: a presser sets the board chat's daily ceiling for the project (W-H5).
 
-It exists only while the project's `board-chat` switch is on (wsgi answers it as an unknown path otherwise). It passes the gate
-every post passes and the settings page's own (the QA host, a presser), and is answered with the settings page. The ceiling is in
+It passes the gate every post passes and the settings page's own (the QA host, a presser), and is answered with the settings page. The ceiling is in
 the project's store, set and recorded in one transaction, like a feature switch.
 """
 import logging

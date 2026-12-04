@@ -29,7 +29,7 @@ row is a link to the Release Manager (see "The Release Manager"). A signed-in us
 Write the ticket and Cut the ticket, and opens a new planning ticket (below). The status page at `/status` shows what is
 running where, `POST /api/status` takes a build's status and `POST /api/harness` a harness run (below). The view's header and flags read the same status.
 `/settings` is the page where a project's pressers change its keys, tokens, facts and users (below).
-Behind the `board-chat` switch, the view carries a chat bubble that answers simple questions about the board's tickets (see "The board chat").
+For a project with a chat key, the view carries a chat bubble that answers simple questions about the board's tickets (see "The board chat").
 
 | Address | What is there |
 |---|---|
@@ -941,7 +941,7 @@ and protected release tags that only the service's release token may create. Wha
 the sign-in; any other user gets 403 and one sentence. Each
 change is a form post to its own address under `/settings/` (`secret`, `token`, `webhook-secret/remove`, `app`,
 `app/edit`, `app/remove`, `board`, `git-api`, `harness-webhook`, `links`, `releases`, `look`, `user`,
-`user/remove`, `password`, `presser`, `presser/remove`, `switch`, and `chat-ceiling` while the `board-chat` switch is on) and passes the same gate as every post: the form
+`user/remove`, `password`, `presser`, `presser/remove`, `switch`, `chat-ceiling`) and passes the same gate as every post: the form
 token tied to the session, the origin check, and a signed-in user. None is in the bearer-token set. The page
 works with no script. An answer to a post is the page itself, never a redirect (a reload asks again), except
 that a change to your own password or your own user ends your session and answers a redirect to the sign-in.
@@ -980,7 +980,7 @@ that a change to your own password or your own user ends your session and answer
   | App token | project | Not tried: nothing certain to try it against. Kept when printable ASCII with no space, up to 512 characters |
   | Project token | project | Made by the service (`secrets.token_urlsafe`), never typed |
   | Webhook secret | name | Not tried. Kept on the same rule as the app token |
-  | QA chatbot API key (Anthropic) | project | Only while the `board-chat` switch is on (off, the page has no such kind). `Model.try_key`: one token count of one word at Anthropic's API, which is free; a refusal (401, 403) or no answer is the sentence. It goes to Anthropic's API (`model.API_ADDRESS`, fixed in code) and to nothing else |
+  | QA chatbot API key (Anthropic) | project | `Model.try_key`: one token count of one word at Anthropic's API, which is free; a refusal (401, 403) or no answer is the sentence. It goes to Anthropic's API (`model.API_ADDRESS`, fixed in code) and to nothing else |
 
   A status address is asked once with the current app token (`AppSite.status`) and kept only if it answers in
   the status shape for that app and that environment; an address that is not changed is not asked, and an empty
@@ -1073,10 +1073,10 @@ the running service with no deploy and no restart. If switching one on breaks so
   one log line names what was removed.
 
 **Adding a switch.** Add one entry to `SWITCHES`, for example
-`Switch("board-chat", "Draws the chat bubble on the view.", "W-H5", "2026-12-05")`, in the item that builds the
+`Switch("new-thing", "Draws the new thing on the view.", "W-X1", "2026-12-05")` (a made-up one), in the item that builds the
 feature. No migration and no setting: it ships off.
 
-**Building behind one.** Every branch of the feature asks `switches.is_on(request.project, "board-chat")` (or the
+**Building behind one.** Every branch of the feature asks `switches.is_on(request.project, "new-thing")` (or the
 `Project` a background task holds), and off, the service behaves exactly as it did before the feature. Test both
 states with the helper in `tests/switch_help.py`: `declared(name)` puts a switch on the list for one `with` block
 (the shipped list is never edited by a test), and `each_state(test, project, name, check)` runs `check(False)` with
@@ -1158,14 +1158,12 @@ on for the project on the settings page. The numbers are in one place, `qa/fresh
 
 ### The board chat
 
-Behind the `board-chat` feature switch (W-H5). It ships off. A presser switches it on for the project on the settings page.
 A chat bubble sits at the lower right of the view. A signed-in person uses it to ask simple questions about what is on the board.
 It reads the tickets the person names (each one's title, description and newest comment, with whether an agent or a person wrote it and when) and answers through Claude Sonnet 5.5. It advises and cannot act.
 
-- **The switch.** Off, everything is as it was before the item: the view, the window and the settings page draw nothing of the chat,
-  and `/chat`, `/chat.js` and `/settings/chat-ceiling` answer exactly as an unknown path does (`wsgi.SWITCHED_ROUTES`, checked before
-  any gate). The settings page's feature-switch list shows the switch itself. On, the chat is drawn only when the project also has a
-  chat key. Without one there is no bubble, and `/chat` answers one sentence.
+- **The key decides.** The chat is drawn only when the project has a chat key. Without one there is no bubble, and `/chat` answers
+  one sentence. The settings page always shows the chat's section, so a presser can set the key there. The chat has no feature
+  switch: the one it was built behind (W-H5) was removed when the feature was accepted.
 - **Where.** On every tab of the view and in the bubble's window: one fixed element at the lower right, outside the tabs' panels.
   - Closed, it is a button labelled "Ask about the board". The page keeps 7rem of room at its end, so its last button scrolls clear of
     the bubble.
@@ -1540,7 +1538,7 @@ Every stated limit, in one list.
   - Requests to the sign-in page (it writes nothing), and to the public scripts.
   - `POST /api/status` and `POST /api/harness` beyond their body caps (64 kB and 1 MiB). Both need the project's token.
   - Run it again beyond its per-app interval of 30 seconds (`ASK_AGAIN_S`); only a presser can press it.
-- **The board chat** (behind its switch): a message is at most 2,000 characters, a conversation carries at most 20 messages and 12,000
+- **The board chat**: a message is at most 2,000 characters, a conversation carries at most 20 messages and 12,000
   characters, a person sends at most 6 messages a minute, a project at most its daily ceiling (200 messages a UTC day until a presser sets
   another), at most 3 tickets are read into one conversation, at most `cli.THREADS // 2` answers stream at once and half that per
   project (2 and 1 with 4 server threads; 4 and 2 with 8), and an answer is stopped after 60 seconds. Each limit is one sentence and no call. See "The board chat".
@@ -1748,7 +1746,7 @@ qa_service/
                             /view/board also draws alone
     static/bubble.js        the bubble and the overlay, served at /bubble.js
     static/view.js          inside the view: a press redraws its own block; the frame messages; the view keeping itself current
-    static/chat.js          the board chat's panel: posts a question, reads the answer as it streams (behind its switch)
+    static/chat.js          the board chat's panel: posts a question, reads the answer as it streams
   tests/
 ```
 

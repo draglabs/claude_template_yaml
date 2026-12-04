@@ -6,7 +6,6 @@ import logging
 from urllib.parse import urlencode
 
 import helpers
-from qa import chat, switches
 from settings_case import ALPHA, COOKIE, PW_BOB, SettingsCase
 
 L1 = {"id": "label-1", "name": "fdr_qa_1"}
@@ -65,16 +64,11 @@ class ChatCase(SettingsCase):
     def project(self):
         return self.registry.by_host(ALPHA)
 
-    def switch_on(self, on=True):
-        self.project().store.set_switch(chat.SWITCH, on)
-        self.assertEqual(switches.is_on(self.project(), chat.SWITCH), on)
-
     def set_key(self, key=CHAT_KEY):
         return self.act("secret", {"kind": "chat_key", "value": key})
 
     def ready(self):
-        """Switch on and a key set through the settings page (its try goes to the fake model)."""
-        self.switch_on()
+        """A key set through the settings page (its try goes to the fake model)."""
         response = self.set_key()
         self.assertEqual(response.status, 200, response.text)
 
