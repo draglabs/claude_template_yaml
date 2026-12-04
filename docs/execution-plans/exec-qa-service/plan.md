@@ -58,11 +58,14 @@ Items started before 2026-12-04 (through W-H4 and W-H6) ran the earlier cycle: a
 | W-H6 | [Markdown from the board is drawn as Markdown](w-h6.md) | S | ⚠️ | done | Orchestrator (template orchestrator) | W-H3 |
 | W-H7 | [The open view keeps itself current](w-h7.md) | M | ⚠️ | merged | Orchestrator (template orchestrator) | W-H4 |
 | W-H8 | [Feature switches on the settings page](w-h8.md) | S | — | done | Orchestrator (template orchestrator) | W-H4 |
-| W-H9 | [A closed ticket's rundown is read, and cleared, on the view](w-h9.md) | S | — | merged | Orchestrator (template orchestrator) | — |
+| W-H9 | [A closed ticket's rundown is read, and cleared, on the view](w-h9.md) | S | — | done | Orchestrator (template orchestrator) | — |
 | W-H10 | [A ticket's stay in a round is not moved by a comment](w-h10.md) | S | ⚠️ | merged | Orchestrator (template orchestrator) | — |
-| W-H11 | [Accepted tickets in an Archive sub-tab, reopened by a note](w-h11.md) | M | — | pending | — | — |
+| W-H11 | [Accepted tickets in an Archive sub-tab, reopened by a note](w-h11.md) | M | — | merged | Orchestrator (template orchestrator) | — |
 
 ## Notes
+
+### W-H9 — 2026-12-04
+Superseded by W-H11 before its refactor pass; its code is removed there. Built by opus and merged behind the `rundowns` switch (PR 29, `4eea583`), off as shipped and never switched on anywhere; its QA pass was stopped when the user chose an Archive sub-tab instead ("a better thing to do with accepted tickets is to slip them into an archive subtab"). No refactor pass was run.
 
 ### W-H5 — 2026-12-04
 **Done.** The installer gave the word after a real answer on the live service with a real key ("chat works great", the user): the `board-chat` switch is removed (a project with a chat key has the chat, one without does not), QA on the removal branch passed, and the README lists the key's header, the key try and a real streamed answer as proven. What follows is the item's history.
