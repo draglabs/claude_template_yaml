@@ -1797,7 +1797,8 @@ their own start scripts, proxy or test data. It is test support: not in the imag
 - **The standard data** (`tools/try/trydata.py`, `standard`): two projects, `north` (ticket prefix `NTH`, board projects App, Website
   and Planning) and `south` (`STH`, App and Planning). Tickets waiting in round 1, round 2 and planning, each kind with and without a
   blocked time; one pressed (QA complete) and one held (Accept, the board's answer lost), pressed through the service's own route at
-  start; 25 closed tickets with rundowns on `north`, 12 on `south`; a pull request on `NTH-1`; on each project a presser (`presser`)
+  start; 25 closed tickets with rundowns on `north`, 12 on `south`; an open pull request on `NTH-1`; every app answering its dev
+  and live status, dev 3 commits ahead (so the status page says nothing failed); on each project a presser (`presser`)
   and a user who may only look (`viewer`), their passwords made at start in `<dir>/users.json`. `north`'s board reopens a closed ticket
   on a comment, `south`'s does not; both add a comment they take to the ticket's comments, as the real board does.
 - **Its own directory.** Everything is written under the directory given (registrations, secrets, stores, log, pid, certificate,
@@ -1853,7 +1854,7 @@ token, which `ctl` reads from `<dir>/run.json`. Every answer says `clock_offset`
 | `counts` | (GET), `{"reset": true}` | the board's calls by name, per project |
 | `raw` | `{"project", "path", "status", "body"}`, `{"project", "clear": true}` | with `--board http`, the board answers that path (after `/api/`) with exactly that body: malformed JSON, `\ud800` |
 | `pull` | `{"project", "repo", "number", "identifier", "state"}` | a pull request on the stand-in git host, on the ticket by the prefix rule |
-| `restart` | `{}` | the service built again from its files and store, as after a restart; the board, the clock and the options are kept |
+| `restart` | `{}` | the service built again from its files and store, as after a restart; the board, the clock and the options are kept, and a timer the old app had asked for does nothing |
 
 There is no action that runs code: what a pass needs and the control lacks is said in its return, and added here.
 

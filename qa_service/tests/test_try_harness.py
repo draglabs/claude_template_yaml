@@ -170,6 +170,21 @@ class StartAndStopTest(unittest.TestCase):
 
 
 class RefusalsTest(unittest.TestCase):
+    def test_the_harness_names_no_real_project_and_no_address_outside_example_test(self):
+        import test_no_project_knowledge as knowledge
+        checked = 0
+        for name in sorted(os.listdir(TRY)):
+            if not name.endswith(".py"):
+                continue
+            with open(os.path.join(TRY, name), encoding="utf-8") as handle:
+                text = handle.read()
+            checked += 1
+            self.assertEqual([one for one in knowledge.REAL if one in text.lower()], [], name)
+            # A host built from a pattern ("https://dev.%s.%s") is left out: its parts are the made-up domain, checked at start.
+            hosts = {host.lower().rstrip(".") for host, pattern in re.findall(r"https?://([A-Za-z0-9.-]+)([%{]?)", text) if not pattern}
+            self.assertEqual(sorted(host for host in hosts if host not in ("example.test", "127.0.0.1") and not host.endswith(".example.test")), [], name)
+        self.assertGreaterEqual(checked, 7)
+
     def test_an_address_that_is_not_a_stand_in_is_refused(self):
         import trydata
         good = trydata.registration("north")
@@ -218,6 +233,36 @@ class ControlTest(unittest.TestCase):
             self.assertIn(identifier, page)
         status, page = self.signed_in("south").request("/")
         self.assertIn("STH-1", page)
+
+    def test_the_standard_pull_request_is_drawn_and_the_status_page_says_nothing_failed(self):
+        page = self.signed_in()
+        page.request("/")
+        self.try_run.ctl("read", {"project": "north"})
+        self.assertIn("The change for NTH-1", page.request("/")[1])
+        page.request("/status")
+        self.try_run.ctl("read", {"project": "north"})
+        status = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", page.request("/status")[1]))
+        for words in ("not answering", "the fake has no", "Not known"):
+            self.assertNotIn(words, status)
+
+    def test_a_pull_request_is_added_and_drawn_and_a_wrong_state_is_refused(self):
+        status, answer = self.try_run.ctl("pull", {"project": "north", "repo": "site", "number": 12, "identifier": "NTH-5", "state": "merged"})
+        self.assertEqual((status, answer["pulls"]), (200, [12]))
+        self.assertEqual(self.try_run.ctl("pull", {"project": "north", "repo": "site", "number": 13, "identifier": "NTH-5", "state": "opened"})[0], 400)
+        self.try_run.ctl("clock", {"forward": 700})          # the kept pull requests are read again after ten minutes
+        page = self.signed_in()
+        page.request("/")
+        self.try_run.ctl("read", {"project": "north"})
+        self.assertIn("The change for NTH-5", page.request("/")[1])
+
+    def test_a_board_call_made_to_wait_waits_for_real(self):
+        self.try_run.ctl("board", {"project": "south", "sleep": {"who_am_i": 1.5}})
+        try:
+            began = time.time()
+            self.assertEqual(self.try_run.ctl("read", {"project": "south"})[0], 200)
+            self.assertGreaterEqual(time.time() - began, 1.5)
+        finally:
+            self.try_run.ctl("board", {"project": "south", "sleep": {}})
 
     def test_the_clock_moves_forward_and_says_where_it_is(self):
         before = self.try_run.ctl("clock")[1]["clock_offset"]

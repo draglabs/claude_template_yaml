@@ -104,12 +104,11 @@ class Run:
             board.clock = self.clock
             board.reopens_on_comment = spec["reopens_on_comment"]
             self.boards[name] = board
-            for repo, _ in spec["repos"]:
-                self.fake.appsite(name).set(repo, trydata.DEPLOYED)
         self.githosts = {name: self.fake.githost(name) for name in names}
+        self.appsites = {name: self.fake.appsite(name) for name in names}
         self.transports = {name: StandInTransport(self.boards[name], trydata.PROJECTS[name]["company"]) for name in names} \
             if self.info["board"] == "http" else {}
-        world = trydata.World(self.boards, self.githosts, self.clock.now)
+        world = trydata.World(self.boards, self.githosts, self.appsites, self.clock.now)
         trydata.fill(world, self.info["with"])
         self.planned_seeds = world.seeds
         self.seeded = {name: {} for name in names}
@@ -119,6 +118,7 @@ class Run:
                                             page_periods=periods)
         self.wsgi = Switchable()
         self._running, self._running_lock = set(), threading.Lock()
+        self.generation = 0          # how many times the app was built again (restart): a timer of an older app does nothing
 
     # --- what the service is given ---
 
@@ -160,9 +160,14 @@ class Run:
                 thread.join(max(0.0, deadline - time.time()))
         return False
 
-    @staticmethod
-    def _later(seconds, task):
-        timer = threading.Timer(seconds, task)
+    def _later(self, seconds, task):
+        """A task the app asks for after a wait. One asked for by the app before a restart is dropped, as a real restart drops it."""
+        built = self.generation
+
+        def run():
+            if self.generation == built:
+                task()
+        timer = threading.Timer(seconds, run)
         timer.daemon = True
         timer.start()
 
@@ -182,6 +187,7 @@ class Run:
 
     def restart(self) -> None:
         def swap(app, host, port):
+            self.generation += 1
             self.wsgi.app = app
         self._build(swap)
 

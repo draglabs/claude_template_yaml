@@ -175,7 +175,10 @@ class Control:
         repo, number, identifier = body.get("repo"), body.get("number"), body.get("identifier")
         if repo not in [one for one, _ in trydata.PROJECTS[name]["repos"]] or not isinstance(number, int) or not isinstance(identifier, str):
             raise Refused("pull is {project, repo (a registered repo), number, identifier, state}")
-        trydata.pull_request(self.run.githosts[name], name, repo, number, identifier, body.get("state", "opened"))
+        try:
+            trydata.pull_request(self.run.githosts[name], name, repo, number, identifier, body.get("state", "open"))
+        except ValueError as error:
+            raise Refused(str(error))
         return {"project": name, "repo": repo, "pulls": [one.number for one in self.run.githosts[name].pulls[repo].value]}
 
     def restart(self, body):

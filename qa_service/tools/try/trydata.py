@@ -27,8 +27,10 @@ AGENTS = [{"id": "a-builder", "name": "FW_Developer"}, {"id": "a-ref", "name": "
           {"id": "a-lead", "name": "FW_Paperclip_Lead"}, {"id": "a-strat", "name": "FW_Strategist"}]
 # The two users of every project: one may press, one may only look.
 PRESSER, VIEWER = "presser", "viewer"
-# The commit every app says is deployed on dev.
+# The commit every app says is deployed on dev, the one live, and how many commits dev is ahead of live.
 DEPLOYED = "0123456789abcdef0123456789abcdef01234567"
+LIVE = "fedcba9876543210fedcba9876543210fedcba98"
+AHEAD = 3
 
 # The two projects. `tabs`: the board projects (id -> name) the view draws a tab for; `repos`: (repo, board project).
 PROJECTS: Dict[str, Dict[str, Any]] = {
@@ -200,9 +202,12 @@ def closed(board, now: float, identifier: str, tab: str = "p1", days: float = 1.
                        "createdAt": when} if rundown else None)
 
 
-def pull_request(githost, project: str, repo: str, number: int, identifier: str, state: str = "opened") -> None:
-    """A pull request on the stand-in git host whose branch starts with the ticket's identifier (the prefix rule)."""
-    from qa.githost import PullRequest
+def pull_request(githost, project: str, repo: str, number: int, identifier: str, state: str = "open") -> None:
+    """A pull request on the stand-in git host whose branch starts with the ticket's identifier (the prefix rule). `state`: open, merged
+    or closed (qa.githost)."""
+    from qa.githost import CLOSED, MERGED, OPEN, PullRequest
+    if state not in (OPEN, MERGED, CLOSED):
+        raise ValueError("a pull request is %s, %s or %s, not %r" % (OPEN, MERGED, CLOSED, state))
     listed = tuple(githost.pulls[repo].value) if repo in githost.pulls and githost.pulls[repo].ok else ()
     diff = "%s/%s/%s/-/merge_requests/%d/diffs" % (GIT_API_URL.split("/api/")[0], project, repo, number)
     githost.set_pulls(repo, *(listed + (PullRequest(repo, number, state, "%s-the-change" % identifier, "The change for %s" % identifier, diff),)))
@@ -210,12 +215,26 @@ def pull_request(githost, project: str, repo: str, number: int, identifier: str,
 
 # --- the layers: the standard data, and what later items add ---
 
-class World:
-    """What a layer fills: each project's stand-in board and git host, the time, and the presses to make once the service is up
-    (`seeds`: project -> [(what, identifier, kind)], made through the service's own press route)."""
+def apps_answering(world: "World", name: str) -> None:
+    """Every app of the project answers its dev and live status, and the git host its pull requests (none) and how far dev is ahead,
+    so the status page and the view say nothing failed that a layer did not make fail."""
+    from qa.answer import Answer
+    from qa.appsite import PRODUCTION
+    from qa.githost import Ahead
+    for repo, _ in PROJECTS[name]["repos"]:
+        world.appsites[name].set(repo, DEPLOYED)
+        world.appsites[name].set(repo, LIVE, environment=PRODUCTION)
+        world.githosts[name].ahead[repo] = Answer(value=Ahead(AHEAD, False))
+        if repo not in world.githosts[name].pulls:
+            world.githosts[name].set_pulls(repo)
 
-    def __init__(self, boards: Mapping[str, Any], githosts: Mapping[str, Any], now: float):
-        self.boards, self.githosts, self.now = boards, githosts, now
+
+class World:
+    """What a layer fills: each project's stand-in board, git host and app sites, the time, and the presses to make once the service
+    is up (`seeds`: project -> [(what, identifier, kind)], made through the service's own press route)."""
+
+    def __init__(self, boards: Mapping[str, Any], githosts: Mapping[str, Any], appsites: Mapping[str, Any], now: float):
+        self.boards, self.githosts, self.appsites, self.now = boards, githosts, appsites, now
         self.seeds: Dict[str, List[tuple]] = {name: [] for name in boards}
 
 
@@ -223,8 +242,9 @@ def standard(world: World) -> None:
     """Both projects. Identifiers 1-49 and 101-125 are this layer's.
     north: round 1 (NTH-1 in review, NTH-2 blocked, NTH-5 on the Website tab), round 2 (NTH-3 in review, NTH-4 blocked), planning
     (NTH-20 in review, NTH-21 blocked); NTH-6 pressed (QA complete) and NTH-7 held (Accept, the board's answer lost); 25 closed tickets
-    with rundowns (NTH-101..125, the last five on the Website tab); a pull request on NTH-1; the board reopens a closed ticket on a comment.
-    south: round 1 (STH-1, STH-2 blocked), round 2 (STH-3), planning (STH-20); 12 closed tickets (STH-101..112); its board does not reopen."""
+    with rundowns (NTH-101..125, the last five on the Website tab); an open pull request on NTH-1; the board reopens a closed ticket on a comment.
+    south: round 1 (STH-1, STH-2 blocked), round 2 (STH-3), planning (STH-20); 12 closed tickets (STH-101..112); its board does not reopen.
+    Both: every app answers its dev and live status (dev 3 commits ahead), and no other pull request."""
     now = world.now
     north, south = world.boards["north"], world.boards["south"]
     waiting(north, now, "NTH-1", "1")
@@ -246,6 +266,8 @@ def standard(world: World) -> None:
     planning(south, now, "STH-20")
     for n in range(101, 113):
         closed(south, now, "STH-%d" % n, days=(113 - n) * 0.5)
+    for name in world.boards:
+        apps_answering(world, name)
 
 
 # A later item adds its layer here: "w_xx": w_xx. QA asks for it with `--with w_xx`.
