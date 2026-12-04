@@ -182,10 +182,13 @@
           var fresh = sectionId(html) === old.id ? new deps.DOMParser().parseFromString(html, "text/html").body.firstElementChild : null;
           if (!fresh) return 1;
           if (busy(old)) return 1;
+          // Where focus was before the swap: in the replaced section, or nowhere (the page itself), it goes to the new result
+          // sentence, so how it ended is heard; in a field, button or link of any other section it is left where he put it.
+          var active = doc.activeElement;
+          var follow = !active || active === doc.body || (old.contains && old.contains(active));
           var imported = doc.importNode(fresh, true);
           old.replaceWith(imported);
-          // The sentence of how it ended is heard: focus goes to it (he is not typing: a section he is busy in is not replaced).
-          var said = imported.querySelector ? imported.querySelector(".qa-result") : null;
+          var said = follow && imported.querySelector ? imported.querySelector(".qa-result") : null;
           if (said && said.focus) { said.setAttribute("tabindex", "-1"); said.focus({ preventScroll: true }); }
           return imported.hasAttribute("data-qa-pending") ? 1 : 0;
         });

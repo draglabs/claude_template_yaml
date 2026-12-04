@@ -574,3 +574,51 @@ test("when the held schedule has run out the section says the page has stopped a
   await new Promise((resolve) => setImmediate(resolve));
   assert.match(section.line.textContent, /stopped asking the board; reload it to ask again/);
 });
+
+// --- W-H4 retry 2 (R4): the poll moves focus to the new result sentence only when focus was in the replaced section or nowhere ---
+
+function focusSetup(active) {
+  const body = { name: "body" };
+  const said = { focused: 0, attrs: {}, setAttribute(name, value) { this.attrs[name] = value; }, focus() { this.focused += 1; } };
+  const inside = { name: "a box in the held section" };
+  const old = {
+    id: "acts-t-ACM-1", replaced: null,
+    getAttribute: (name) => (name === "data-qa-pending" ? "held" : null),
+    hasAttribute: (name) => name === "data-qa-pending",
+    querySelectorAll: () => [],
+    contains: (one) => one === inside,
+    closest: () => null,
+  };
+  old.replaceWith = (other) => { old.replaced = other; };
+  const fresh = { id: "acts-t-ACM-1" };
+  const imported = { hasAttribute: () => false, querySelector: (selector) => (selector === ".qa-result" ? said : null) };
+  const targets = { nothing: null, body, inside, other: { name: "ticket B's notes box" } };
+  const doc = {
+    body, activeElement: targets[active],
+    querySelectorAll: (selector) => (selector === "[data-qa-pending]" && !old.replaced ? [old] : []),
+    importNode: () => imported,
+  };
+  const deps = {
+    doc, sectionUrl: (key) => "/section?key=" + key + "&held=1",
+    DOMParser: class { parseFromString() { return { body: { firstElementChild: fresh } }; } },
+    fetch: () => Promise.resolve({ ok: true, text: () => Promise.resolve('<div class="qa-acts" id="acts-t-ACM-1"></div>') }),
+  };
+  return { deps, said, old };
+}
+
+test("a poll that replaces a section leaves focus alone when it sits in a field, button or link of another section", async () => {
+  const { deps, said, old } = focusSetup("other");
+  assert.equal(await api.refreshPressed(deps), 0);
+  assert.notEqual(old.replaced, null);
+  assert.equal(said.focused, 0);
+});
+
+test("a poll that replaces a section moves focus to its new result sentence when focus was inside it, on the body, or nowhere", async () => {
+  for (const where of ["inside", "body", "nothing"]) {
+    const { deps, said, old } = focusSetup(where);
+    assert.equal(await api.refreshPressed(deps), 0, where);
+    assert.notEqual(old.replaced, null, where);
+    assert.equal(said.focused, 1, where);
+    assert.equal(said.attrs.tabindex, "-1", where);
+  }
+});
