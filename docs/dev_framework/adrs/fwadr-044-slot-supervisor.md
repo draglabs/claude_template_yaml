@@ -1,85 +1,65 @@
-# FWADR-044: Dev slots are handed out by a slot supervisor the framework owns
+# FWADR-044: No slot server: work is checked on dev after it merges
 
-**Status:** accepted; running on one slot server with no project template yet
-**Date:** 2026-11-23
+**Status:** withdrawn
+**Date:** 2026-12-04
 **Deciders:** user (framework author) + Template Developer
-**Piloted in:** none yet. ThankMu is the first project to add a slot template.
+**Piloted in:** none. The merge-first cycle it rests on runs on two projects' boards ([FWADR-045](fwadr-045-feature-flags-two-qa-rounds.md)).
 
 ## Context
 
-On a Paperclip board every builder tries its work somewhere. With one shared dev site,
-two tickets cannot be tried at once, and agents that needed a database of their own
-started one by hand: two Postgres containers from finished tickets were still running on
-ThankMu's server weeks later, one published on every interface. The user's model comes
-from how slots worked on his own machine ([FWADR-019](fwadr-019-dev-slots-and-deploy-stubs.md)):
-the agent brings its branch up on a slot where "services like Postgres would already be
-running and seeded… If there was a problem, it could restart the dev slot, no big deal."
+A slot server would give each ticket a short-lived copy of the app on a shared server: a
+builder asks a supervisor for a blank, seeded runtime, deploys its branch there, and the
+work is tried before it merges. It protects dev from an unmerged branch.
+
+The framework merges first. A builder builds behind a feature flag, tests its own work
+and merges; every practical check happens on dev, which deploys `main`
+([FWADR-045](fwadr-045-feature-flags-two-qa-rounds.md) on a board,
+[FWADR-049](fwadr-049-local-cycle-qa-then-refactor.md) in a local session). Nothing is
+left for a slot to hold apart.
+
+The user: "does the way we are merging quickly to dev, and testing with QA agent right on
+dev make the slots server ... obsolete? ... If the agent just works the code on a branch,
+merges to main and the act of merging to main triggers a streamlined CI to dev, then the
+QA agent can just check its work on dev... worst case what? they break dev? best case we
+have a much faster evolving codebase". And for high-risk work: "My instinct is yes, even
+in high risk situations... its better to have lots of smaller merges to main and a shared
+dev environment than lots of spinups and spindowns... its faster and ensures all teams
+are working the code that is moving together."
 
 ## Decision
 
-1. **A slot is started on request and lives a fixed 8 hours from start.** A ticket that
-   outlasts it asks again. Nothing on a slot is precious.
-2. **A slot supervisor hands slots out.** The user: "we can expand the reaper over time
-   to be a slot supervisor with a restful contract… a launch script simply has to go to
-   the dev endpoint… and restfully request a dev slot; then the slot supervisor spins one
-   up, tracks, and tells the developer what it needs to know." Five verbs — request,
-   check, reset, release, list — and a reaper; specified in
-   [`slot-supervisor.md`](../slot-supervisor.md).
-3. **The record lives on the slot server,** rebuilt from what is actually running.
-4. **The builder deploys its own branch.** The supervisor hands over a blank seeded slot
-   and a way in, and knows nothing about how a project builds.
-5. **The framework owns the supervisor.** It serves every project on a server, so it is
-   no project's. The code is in the template repo under `slot_supervisor/`, and every
-   change to it goes through the Template Developer.
-6. **It runs as a service on the slot server's host,** under systemd, with a timer for
-   the reaper — not as a container. A container that starts containers needs the Docker
-   socket, which is the same power as the host, and compose resolves bind paths on the
-   host.
-6a. **A host name per slot.** A running slot is `<slot>.<slot server>`, under a wildcard
-   DNS record, served at the root path. A path per slot (`/<slot>/`) was built first and
-   dropped the same day: most apps assume they sit at `/`, a single-page app fixes its
-   base path at build time so one image could not serve every slot, and slots on one
-   host shared cookies. Certificates are per slot name, issued at a name's first start.
-7. **Built for scale:** one template and one cap per project, a limit on running slots
-   per server, a token per project, and a slot that is off reserves nothing. The user:
-   "we will end up having dozens of slots. Maybe 6 for this one project but 10 projects
-   later… the vast majority offline at any one time."
-8. **A project owns its template; the framework owns the format and the access.** The
-   template is one `slot.yaml` in a format the framework defines, uploaded by the
-   project with its own token; the supervisor writes the compose file from it. The
-   Template Developer issues the token and sets the project's ceiling. The user: "each
-   project owns its own template and you own the contract and access to the service",
-   and, on the old shape (a compose file and a seed command copied onto the server by
-   hand): "focus on code cleanness not backward compatibility." There is one format.
+1. **There is no slot server in the process.** No role requests, uses or waits for a
+   per-ticket copy of the app on a shared server.
+2. **A builder tests its own work on its branch:** the project's tests, and the app run
+   in its own workspace where the project can do that with no shared server.
+3. **It merges behind its flag on green CI, and the practical check is on dev** after
+   the deploy of `main`: the QA subagent, the founder or the user.
+4. **A broken dev is fixed before anything else merges.** Whoever's merge broke it fixes
+   it forward first; other merges wait.
+5. **Dev is cheap to rebuild.** Its database can be recreated from migrations plus seed,
+   so a bad migration costs a rebuild, not data. Rules 4 and 5 are specified in
+   [`dev-environment.md`](../dev-environment.md) §"Dev is shared: two rules".
+6. **The `slot_supervisor/` code in this repo, and any running install, are removed when
+   no project runs on them.** The Template Developer removes them.
+7. **Slots on a developer's own machine are a different thing and stay**
+   ([FWADR-019](fwadr-019-dev-slots-and-deploy-stubs.md)).
 
 ## Honest ceiling
 
-- **No project's app has run on a slot.** On 2026-11-23 the first slot server started,
-  reused, reset and released a slot from the example template; that is all.
-- **Container labels are the record, and a deploy can lose them.** A deploy that
-  recreates every container without the supervisor's override file hides the slot.
-- **An app that picks a site by host name** needs more than one name per slot; not
-  handled.
-- **A certificate per slot name** counts against the certificate authority's weekly
-  limit for the domain. A fixed set of slot names is a fixed set of certificates; a
-  project that churned through many new names would hit it.
-- **No check makes a project use slots.** A builder with no slot server tries its work
-  on dev, as before.
-- **Laptop slots (FWADR-019) are not yet under this contract.**
-
-## Consequences
-
-- An agent no longer starts its own database on a shared host; the leftovers stop with
-  the reaper.
-- The slot server needs a front door with a certificate, and a limit that leaves room
-  for the CI runner and the agents where they share the host.
-- **Coherence surfaces:** this ADR; `slot-supervisor.md`; `paperclip-mode.md` §"Dev
-  slots"; the Parallel Developer's agent file; `slot_supervisor/`.
+- **A broken dev blocks everyone** until it is fixed.
+- **A bad migration lands on dev's database, and a flag does not guard it.** The answer
+  is the rebuild.
+- **The builder's first real run of the app may be on dev,** where the project cannot run
+  in a workspace.
+- **Rules 4 and 5 are English only.** No check stops a merge while dev is broken, and
+  none proves a project's dev database rebuilds.
 
 ## Alternatives considered
 
-- **Each project builds its own slots:** as many reapers as projects, on one server.
-- **The supervisor as a container:** ships as an image, but adds no safety and makes
-  templates awkward.
-- **Slots that live as long as their ticket:** needs the supervisor to read the board,
-  and a stuck ticket holds a slot for days.
+- **Keep slots as an optional tool:** rejected. A tool that is rarely used rots, and
+  each project still pays for a template and a server to keep it.
+- **Keep slots as a step before the merge:** rejected. It is a spin-up and a spin-down
+  per ticket, and it keeps teams on copies that drift apart from the code moving on
+  `main`.
+- **Keep slots for high-risk work only:** rejected by the user, quoted above; high-risk
+  work goes in as smaller merges behind a flag.

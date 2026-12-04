@@ -271,7 +271,7 @@ Once an item's QA has passed and its refactor pass has finished (Status `done`),
 - Next item has unresolved dependencies.
 - Orchestrator confidence is `low`.
 - User explicitly asked to pause.
-- CI on `main` (remote-hosted mode) is still running or has reported failure — wait for green before starting the next item, so `main` doesn't accumulate broken commits.
+- CI on `main` (remote-hosted mode) is still running or has reported failure — wait for green before starting the next item, so `main` doesn't accumulate broken commits. A broken dev is fixed before anything else merges ([`dev-environment.md`](dev-environment.md) §"Dev is shared: two rules").
 
 **Auto-advance does NOT apply to the release.** After the user approves it, pause. Wait for production CI confirmation; wait for the user to confirm prod landed cleanly before starting the next phase.
 

@@ -1672,7 +1672,7 @@ Deliberately not dependencies:
 
 ### Layout
 
-As in the slot supervisor: what the service decides is kept apart from what it
+What the service decides is kept apart from what it
 touches. A module in the first group makes no request, opens no file and reads
 no clock; it is given what it needs and answers with a value.
 

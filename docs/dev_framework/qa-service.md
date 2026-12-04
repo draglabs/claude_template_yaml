@@ -155,9 +155,9 @@ address share a registrable domain, it opens the view as an overlay in a frame;
 elsewhere it opens the view as a page. The service allows framing by the project's
 `dev_origins` only and by no other origin.
 
-**The script draws nothing on a page whose origin is not in `dev_origins`.** A dev slot
-runs a branch, and the view speaks for the commit on dev: a bubble there would sign a
-press with the wrong commit. Slots are not in the first version.
+**The script draws nothing on a page whose origin is not in `dev_origins`.** A page
+that runs a branch is not dev, and the view speaks for the commit on dev: a bubble there
+would sign a press with the wrong commit.
 
 **Across the frame,** the page and the view exchange three messages, each checked
 against the other's origin: the view posts `qa:ready` when it has drawn and `qa:close`
@@ -441,7 +441,7 @@ service with an error that names it.
 Python, SQLite, tests that never touch the network. Dependencies are few and pinned: a
 template engine that escapes by default (the view shows text agents and people wrote),
 and a production server for the app. No web framework that assumes one site and one
-database. As in the slot supervisor, what the service decides is kept apart from what
+database. What the service decides is kept apart from what
 it touches: the board, the git host, an app's endpoints, a webhook and the chat's model
 are each one interface with a fake the tests use. ThankMu's view is the reference for behaviour, and
 the source for the parts that do not depend on its framework.
@@ -461,5 +461,5 @@ board").
 
 ## Not in the first version
 
-The bubble on a dev slot; secrets encrypted at rest; a page to manage users (they are added on the server); more
+Secrets encrypted at rest; a page to manage users (they are added on the server); more
 than one server; anything a project's webhook should do.

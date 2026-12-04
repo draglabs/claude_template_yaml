@@ -52,8 +52,7 @@ it does not send the work back.
 
 ## What to do
 
-- **Take the relevant screenshots.** Open the dev site (or the ticket's slot, while it is
-  still up) and capture the thing that was asked for, at phone and desktop width where it
+- **Take the relevant screenshots.** Open the dev site and capture the thing that was asked for, at phone and desktop width where it
   can be seen. Nothing a human can see → no screenshot.
 - **Acceptance, lightly.** Read the criteria against the builder's evidence and what your
   screenshots show. Do not re-test each one; the harness and the builder's self-test did.

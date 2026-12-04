@@ -2,6 +2,8 @@
 
 ## Executive summary
 
+**Closed, 2026-12-04.** The slot server is not part of the process ([FWADR-044](../../dev_framework/adrs/fwadr-044-slot-supervisor.md)): work is checked on dev after it merges. W-A1 merged; W-A2 and W-A3 are not built.
+
 **Mode:** orchestrator
 
 **Goal:** Make the slot template a single file in a format the framework defines, installed by the project itself through the supervisor's API, as [FWADR-044](../../dev_framework/adrs/fwadr-044-slot-supervisor.md) decision 8 and [`slot-supervisor.md`](../../dev_framework/slot-supervisor.md) §"Who owns what" say.
