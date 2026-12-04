@@ -262,6 +262,22 @@ class PressTest(PressCase):
         self.assertIn("already been pressed", response.text)
         self.assertEqual(len(self.writes()), 1)
 
+    def test_reopened_closed_again_and_labelled_again_is_a_new_stay_that_can_be_pressed(self):
+        self.press()
+        stay = self.registry_store().latest_press("id-30", rundowns.ROUND).since
+        listed = self.board.rows_by_label["label-7"]
+        self.board.rows_by_label["label-7"] = [one for one in listed if one["id"] != "id-30"]
+        self.refresh()                                       # it left the list (reopened): what was kept of it, its stay too, goes
+        self.clock.forward(3600)
+        self.board.rows_by_label["label-7"] = listed
+        self.refresh()                                       # closed again with the label: seen again, a new stay
+        self.assertGreater(rundowns.from_json(self.project.store.load_rundowns().body)[-1].first_seen, stay)
+        response = self.press(stay="1")
+        self.assertIn("fdr_review_pending is removed from ACM-30", response.text)
+        self.assertEqual(len(self.writes()), 2)
+        rows = [one for one in self.registry_store().all_presses() if one.ticket == "id-30"]
+        self.assertEqual(sorted(one.state for one in rows), ["done", "superseded"])
+
     def test_a_non_presser_is_refused_and_nothing_is_read_or_written(self):
         bob = self.sign_in("bob")
         response = self.press(client=bob, stay="0")
