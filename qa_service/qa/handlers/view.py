@@ -21,7 +21,7 @@ def get(request: Request) -> Response:
     page = view.build(project.registration, kept, project.store.load_statuses(), request.now, app.framework_commit,
                       section.viewer_for(request, said), held=section.held_pulls(project),
                       tab=request.query.get("tab", ""), framed=bool(request.frame_suffix),
-                      archive_tabs=archive_handlers.tabs_for(request, section.snapshot(request)), sub=sub,
+                      archive_tabs=archive_handlers.tabs_for(request, section.snapshot(request), archive_handlers.asked_tab(request)), sub=sub,
                       **harness_runs.parts_for_view(request, said))
     refresh = fresh_handlers.page_part(request, page) if fresh_handlers.on(project) else None       # W-H7: the page keeps itself current
     archive_part = archive_handlers.view_part(request, page, sub, said)

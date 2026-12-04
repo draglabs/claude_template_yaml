@@ -23,7 +23,7 @@ def board_page(request: Request, tab: str) -> Dict[str, Any]:
     project = request.project
     return view.build(project.registration, project.store.load_list(), project.store.load_statuses(), request.now,
                       request.app.framework_commit, section.viewer_for(request), held=section.held_pulls(project), tab=tab,
-                      framed=bool(request.frame_suffix), archive_tabs=archive_handlers.tabs_for(request, section.snapshot(request)),
+                      framed=bool(request.frame_suffix), archive_tabs=archive_handlers.tabs_for(request, section.snapshot(request), archive_handlers.asked_tab(request)),
                       sub=archive_handlers.sub_of(request))
 
 

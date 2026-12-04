@@ -170,6 +170,11 @@ def archive_acts(request: Request, key: str) -> Dict[str, Dict]:
     kept = request.store.load_archive()
     listed = archive.Kept.from_json(kept.body if kept else None)
     entry = next((one for one in listed.entries if one.key == key), None) if listed else None
+    if entry is None and request.environ.get(IN_PLACE_HEADER) == "1":
+        # A post for an archived ticket whose block is on the page: a read made since (a note sent reopens the ticket, and the list is
+        # read again at once) may no longer list it, and the answer is still that block, drawn from the ticket as the post found it.
+        held = getattr(request, "archive_entry", None)
+        entry = held if held is not None and held.key == key else None
     if entry is None:
         return {}
     found = snapshot(request)

@@ -1267,7 +1267,9 @@ in `qa/handlers/archive.py`, the templates `_subtabs.html`, `_archive*.html`.
   the tab its board project gives it, by the rule of the waiting tickets (`tabs.tab_of`): the **Planning tab has an Archive** (the
   Planning project's closed tickets), and **"Project not known"** holds the closed tickets with no project, or one the board gives no
   name. A board project with nothing waiting has a tab (counting 0) once the kept Archive holds one of its tickets; its Waiting
-  sub-tab says that nothing of it is waiting and that its closed tickets are under Archive.
+  sub-tab says that nothing of it is waiting and that its closed tickets are under Archive. An address that opens the Archive of a board
+  project the board has named (`/?tab=p-<id>&sub=archive`) lands on that project's own Archive even before its list is first read
+  ("being read"), never on another tab's.
 - **The list: one board call, bounded at 200.** `GET companies/<id>/issues?status=done&limit=200` (`Board.closed_tickets`,
   `archive.LIST_BOUND`), for the whole company. The board is known to take `status` and `limit` (and `labelId`) on this call, with
   `limit=100` seen working on a real board; it is **not** known to sort or to page a list call, nor whether it honours 200. So which 200
@@ -1307,12 +1309,17 @@ in `qa/handlers/archive.py`, the templates `_subtabs.html`, `_archive*.html`.
   still sent, as what was asked, and the answer says it is now an ordinary note on an open ticket. It is recorded as every note is (the
   drafts go only when the board took the comment; what was posted is shown under the box), and who sent it on which closing of the
   ticket (`archive_sent`). A board that does not answer: the drafts are held, marked as possibly sent, and sent again only by the
-  person's Send again, never by themselves (the rule of every note). Beside the box one sentence, written in one place
+  person's Send again, never by themselves (the rule of every note). Send again and Discard these notes answer in that ticket's own
+  block, in place (with script) or back at it (without), even when the read the send asks for has already taken the reopened ticket out
+  of the list: the block is drawn from the ticket as the post found it, saying "Sent to the team by ..."; without script, a ticket that
+  has left the Archive by then has the sentence at the top of its Archive. Beside the box one sentence, written in one place
   (`archive.SENDING_SAYS`), says that it posts the note on the closed ticket, changes nothing else, and that by the board's rule a
   comment on a closed ticket reopens it for the team, and if this board does not, the ticket stays marked as sent.
 - **After a send** the ticket shows "Sent to the team by <user> on <when>" while the Archive lists it on that closing; the list is read
   again behind the answer, and a ticket the board no longer has `done` leaves the Archive. It appears among the waiting tickets when it
-  next carries a waiting label, its notes among the notes already sent. That a comment reopens a closed ticket is the board's rule
+  next carries a waiting label, the note sent from the Archive shown in its block as "Sent from the Archive <when>" (from what the
+  service posted, kept a day) until the ticket's comments as read hold it, and then among the notes already sent, once. (The fake board
+  records a comment it is sent as a write, not as a comment on the ticket: there the note is shown from what was posted.) That a comment reopens a closed ticket is the board's rule
   ([`paperclip-mode.md`](../docs/dev_framework/paperclip-mode.md) §"After the ticket is closed") and is **not proven on Paperclip
   v2026.1202.0**: the first real note will say. If it does not reopen, the ticket stays in the Archive marked as sent; the service never
   changes a ticket's status. The view neither shows nor changes `fdr_review_pending`.
@@ -1349,7 +1356,15 @@ board.comments_by_issue["id-125"] = [{"id": "c1", "body": "## Rundown\n**All met
 project.store.set_switch("archive", True)
 # the board reopens XYZ-125 after a note: it is no longer in the closed list
 board.rows_by_status["done"] = rows[:-1]
+# a pull request on an archived ticket, by the prefix rule (a branch starting XYZ-124-), on the registered repo `app`
+from qa.githost import PullRequest
+# (`fake` is the FakeServices; the diff address must be https on the origin of the registered git_api_url and end in /diffs)
+fake.githost("<project>").set_pulls("app", PullRequest("app", 7, "merged", "XYZ-124-fix", "The fix", "https://<git host>/<group>/app/-/merge_requests/7/diffs"))
 ```
+
+**In a real browser** (as QA did): the service with the stand-in board, behind made-up `*.example.test` hosts and a self-signed TLS proxy
+on a local port; Chromium with `--host-resolver-rules="MAP *.example.test 127.0.0.1:<port>"` and certificate errors ignored, so the
+page has an https origin with no port; a hidden tab must be emulated in headless Chromium, and every wait (the poll, the retries) is real time.
 
 ### The board chat
 
