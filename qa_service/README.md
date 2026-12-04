@@ -931,10 +931,10 @@ that a change to your own password or your own user ends your session and answer
 - **The record.** Each change is a row in the project's SQLite file (`settings_changes`): when, who, and the
   name of what changed ("board key", "git token of website", "presser added: dana", "app website: dev status
   address"), never a value. A secret's "last changed" is the latest row that set it. The page shows the latest 50, newest first.
-- **Not framable.** `/settings` and every post under it are answered with `frame-ancestors 'none'`. Asked for with the
-  frame marker (`/settings?frame=1`), the page is a link to the settings page with `target="_top"` and carries no
-  form and no secret state, under the project's usual policy so the window can show it. The navigation shows
-  "Settings" to pressers only, with the marker kept when framed.
+- **Never framable.** `/settings` and everything under it (GET or POST, any query, errors) are answered with
+  `frame-ancestors 'none'`, with or without the frame marker. Asked for with `/settings?frame=1`, the page is still a link to the
+  settings page with `target="_top"` and carries no form and no secret state, but it is not framable either. The navigation shows
+  "Settings" to pressers only; in the framed view it opens in the whole tab (`target="_top"`, no frame marker).
 - **Tested** with the fakes and no connection: access, the origin and token on every post, every kind of secret tried
   and refused, the files written loadable and private, a change seen on the next request, two threads changing at
   once, users and their sessions, the last-presser rule, the record, and a search of every response, template
@@ -1129,7 +1129,8 @@ A project's dev page includes one line: `<script src="https://qa.<domain>/bubble
   with every page kind (sign-in, the view, the framed view, a section answered in place, status, harness, settings, the Release
   Manager, the 403, 404 and 500 pages, `view.js`, `bubble.js`, the health check); they differ only in `frame-ancestors`: the dev
   origins for the view, the framed view, sign-in, status, harness and the section answer, and `'none'` for the Release Manager
-  (every path under `/release`) and the settings page and its posts, as before. Why each allowance exists:
+  (every path under `/release`) and for everything under `/settings`, with or without `?frame=1`, GET or POST, errors included. In the
+  framed view the Settings entry therefore opens in the whole tab (`target="_top"`). Why each allowance exists:
   `script-src 'self'`: the pages' one script, `/view.js`; no page has an inline script. `style-src 'unsafe-inline'`: every page has
   its own `<style>` element (the rules differ page to page, so one served stylesheet would have to merge them; that was left alone
   and the allowance is stated instead); `style-src-attr 'none'` forbids style attributes, and the five in the settings page became
@@ -1248,26 +1249,36 @@ and repaired. It has no recursion that input can deepen: blocks recurse to at mo
   parentheses, and be followed by a `"title"` or `'title'` (dropped); an empty link is drawn as its address. Entity- and percent-encoded schemes are
   never decoded, so they never match. Reference-style links and their definitions are not drawn at all, so none can carry an
   address in. A link opens in a new tab with `rel="noopener noreferrer"`. When a link's words are themselves an address that is not
-  where it goes, the page adds "goes to <address>": whenever the words (an image's alt words too) hold any token that is a scheme
-  address or a dot-separated name ending in 2-24 letters, with or without port, path, query, fragment, userinfo or the punctuation
-  around it, and its host is not the target's host (`www.` ignored). When in doubt it is shown. Characters that draw nothing
-  (zero-width, bidi, format and control) are taken out of link words. An image is a link to its address (`class="qa-image"`, its alt words, or the
+  where it goes, the page adds "goes to <address>". The rule, for link words and an image's alt words alike: take the words, drop what
+  draws nothing or a blank (zero-width, bidi, format, control, private, unassigned, variation selectors, U+2800, U+3164 and the like),
+  fold them with NFKC (full-width letters and dots, `。` read as a dot), drop every combining mark, and read a backslash as a slash. Then
+  search the result, with one linear regex and whatever characters adjoin, for host-shaped runs: dot-separated labels (letters, digits,
+  hyphens) ending in 2-24 letters or starting `xn--`, an IPv4 literal, or `localhost`; `://` with no host after it counts as one. If ANY
+  run's host is not the target's host (`www.` ignored; a subdomain, a suffix or a longer name is another host), "goes to" is shown.
+  A false alarm (`README.md`) is only noise. The invisible characters are also not drawn in link words. An image is a link to its address (`class="qa-image"`, its alt words, or the
   word "image") and nothing loads: no `img`, no `srcset`, no CSS `url`.
 - **Links and images off** (`links=False`, for the chat's answers): link and image words stay as text, the address is dropped, a
   bare address and an autolink stay as text, and no ticket identifier is linked.
 - **A ticket identifier** with the project's own prefix (`ticket_prefix`) is a link to the ticket on the board (made by
-  `board.issue_url`), only when it stands as its own word in prose: `(PFX-1)`, `PFX-1.`, `**PFX-1**`. Inside an address or a path
-  (`www.x.test/PFX-1`, `mailto:PFX-1@x`), as a mention (`@PFX-1`), with another prefix, or inside code, it stays text. Notes are
+  `board.issue_url`), only when what is written on each side of it is white space, the start or end of the text, a line break, a
+  formatting mark that became bold or italic, or sentence punctuation (`. , ; : ! ?`) then white space or the end, or it is in a pair
+  of parentheses that stands so: `PFX-1`, `(PFX-1)`, `PFX-1.`, `**PFX-1**`. Beside any other character, including a mark that splits it
+  out of an address (`/~PFX-1`, `/[PFX-1]`, `<PFX-1>`), inside an address or a path (`www.x.test/PFX-1`, `mailto:PFX-1@x`), as a
+  mention (`@PFX-1`), with another prefix, or inside code, it stays text. Notes are
   drawn with the board address and the prefix, exactly as comments are. The one-line summary in a section's header is plain text with
   its marks stripped (`~~x~~`, `***x***` and the rest), and no link is made in it.
 - **A single newline** is a line break (`markdown.SINGLE_NEWLINE_IS_BREAK`, one constant). The board's own rendering could not be
   checked from here; agents type a newline to start a new line, and a reader would notice it vanish.
 - **Headings** are drawn below the section's own: `render(text, level=3)` draws `#` as `h4`, capped at `h6`.
 - **Bounds:** a text over **100,000 characters** (`MAX_CHARS`, far above any real comment; a guard against a hostile or runaway
-  text) is drawn in part, cut at a block boundary that is not inside a fence (a fence in a quote or a list item counts), with a
-  sentence. **A page has a budget of 400,000 characters** (`PAGE_BUDGET`, opened by `pages.render` for every page): once the texts
-  drawn on one page add up past it, each further text is shown escaped and plain with a sentence, so a page of thirty hostile tickets
-  costs about four of them. Quotes and list items nested over 6 levels, and emphasis nested over 6 levels, are shown without
+  text) is drawn in part, with a sentence that says about how much is not shown. It is cut at the last block boundary at or before the
+  limit that is not inside a fence (a fence in a quote or a list item counts); when that would keep less than half of the limit, at the
+  last line end outside a fence that keeps half, else at the limit, backed off to a space so no word is cut. **A page has a budget of
+  2,000,000 characters** (`PAGE_BUDGET`, opened by `pages.render` for every page, kept per thread): at the measured 0.2 seconds per
+  100,000 characters of hostile text that is about 4 seconds of drawing at worst. Once the texts drawn on one page add up past it,
+  each further text is shown escaped and plain with a sentence. Every tab's panel is in the page, so the panel of the tab that is shown
+  may spend all of the budget and the other tabs stop at half of it: what the person is looking at is the last to go plain. An
+  ordinary board (200 tickets of 3,000 characters) uses 600,000 and is drawn whole. Quotes and list items nested over 6 levels, and emphasis nested over 6 levels, are shown without
   their formatting; a table over 20 columns or 300 rows is shown as written. Each says so in a sentence under the text. Address
   scanning is linear (each character is looked at a bounded number of times), and the tests check that time at twice the text is under
   2.5 times the time. Any error while drawing shows the whole text escaped, with a sentence, and is never a 500. Hostile text (10,000 `>` or

@@ -367,7 +367,10 @@ class FramedLinksTest(AppCase):
         self.sign_in()
         text = self.client.get("/?frame=1", ALPHA).text
         for tag in self.anchors(text):
-            if 'href="/' in tag:
+            if tag.startswith('<a href="/settings"'):
+                # The settings are never framed (W-H6): the entry opens in the whole tab, so it carries no frame marker.
+                self.assertIn('target="_top"', tag)
+            elif 'href="/' in tag:
                 self.assertIn("?frame=1", tag)
 
 

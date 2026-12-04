@@ -1051,7 +1051,11 @@ class SafeMarkupTest(unittest.TestCase):
 
 
 def markup_points(source):
-    """Every place a module brings in, names or makes marked-safe text: imports of markupsafe or Markup (aliased or not), any name or
+    """What this check does and does not catch: it parses each module and finds every import of markupsafe or Markup (aliased or not), every
+    name or attribute Markup, mark_safe, SafeString and `__html__`, so a second call, an alias or a re-import cannot hide from a text search.
+    It does not catch deliberate obfuscation by someone editing the code (`__import__("markupsafe")`, `type(escape(""))(x)`, getattr
+    tricks): that is out of scope for a test and is what review is for.
+    Every place a module brings in, names or makes marked-safe text: imports of markupsafe or Markup (aliased or not), any name or
     attribute Markup, mark_safe, SafeString, a `__html__`."""
     import ast
     found = []
