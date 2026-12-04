@@ -23,10 +23,15 @@
 
 ## How this plan runs in the template repo
 
-- **Done means merged with tests green.** There is no dev deploy of this repo and no QA view for it. The live check on the dev server is the Template Developer's step, reported here under Notes.
-- **The gate is `python3 -m unittest discover -s qa_service/tests`,** run by the Executor and again by the Reviewer. W-E2 adds the same as CI.
-- **The Orchestrator merges** its PRs on GitHub once the Reviewer ships, as `session-policy.md` says. The user is not asked to merge each one.
-- **Status changes ride in the W-item's own PR.** No plan-only push to `main`.
+Items started before 2026-12-04 (through W-H4 and W-H6) ran the earlier cycle: a Reviewer before the merge. Items started from W-H8 on run the local cycle of [FWADR-049](../../dev_framework/adrs/fwadr-049-local-cycle-qa-then-refactor.md):
+
+- **Build behind a soft switch, self-test, merge.** This repo has no dev instance, so a feature ships behind a per-project switch on the settings page (W-H8), off by default; an item marked `flag: none` builds without one. The Executor answers the two self-test questions with evidence; on that and the gate green the Orchestrator merges the item's PR itself. The PR is the record; nobody is asked to read it first.
+- **The gate is `python3 -m unittest discover -s qa_service/tests`** (with the three pinned packages) and the Node tests under `qa_service/tests/js/`. There is no CI yet (W-E2 is on hold), so the Executor runs the gate and the Orchestrator runs it again before the merge.
+- **Practical QA after the merge.** A fresh QA subagent runs `main` at the merge commit in a worktree, over HTTP on localhost, switches the feature on and works it; it reads no code. The Orchestrator decides pass or fail from its evidence. A fail is fixed forward by a new PR (`w-<id>/fix-<n>`).
+- **One refactor pass after QA passes,** by a fresh Refactor Developer, landing by its own PR after QA tries its branch; it removes the item's switch last.
+- **Statuses:** `pending`, `in_progress`, `merged` (on main; QA or the refactor pass outstanding), `done`.
+- **Status changes ride in a PR.** No direct push to `main`: `in_progress → merged` rides in the item's own PR, `merged → done` in the refactor PR (or, when the pass changes nothing, in the next PR that lands).
+- **The live install on the servers is the Template Developer's step,** after the item is done, reported here under Notes. For a switched feature it is installed with the switch off and switched on per project.
 - **Not the Orchestrator's:** `docs/dev_framework/`, `.claude/hooks/`, `paperclip/`, `scripts/`, the ADR and the specification. A W-item that finds the specification wrong stops and says so to the Template Developer.
 - **No secret, password, token or server address** in the repo, a fixture or a log. `paperclip-feedback/` is never committed.
 
@@ -52,7 +57,7 @@
 | W-H5 | [The board chat](w-h5.md) | M | ⚠️ | pending | — | W-H3 |
 | W-H6 | [Markdown from the board is drawn as Markdown](w-h6.md) | S | ⚠️ | pending | — | W-H3 |
 | W-H7 | [The open view keeps itself current](w-h7.md) | M | ⚠️ | pending | — | W-H4 |
-| W-H8 | [Feature switches on the settings page](w-h8.md) | S | — | pending | — | W-H4 |
+| W-H8 | [Feature switches on the settings page](w-h8.md) | S | — | merged | Orchestrator (template orchestrator) | W-H4 |
 
 ## Notes
 
