@@ -57,9 +57,14 @@ Items started before 2026-12-04 (through W-H4 and W-H6) ran the earlier cycle: a
 | W-H5 | [The board chat](w-h5.md) | M | ⚠️ | pending | — | W-H3 |
 | W-H6 | [Markdown from the board is drawn as Markdown](w-h6.md) | S | ⚠️ | pending | — | W-H3 |
 | W-H7 | [The open view keeps itself current](w-h7.md) | M | ⚠️ | pending | — | W-H4 |
-| W-H8 | [Feature switches on the settings page](w-h8.md) | S | — | merged | Orchestrator (template orchestrator) | W-H4 |
+| W-H8 | [Feature switches on the settings page](w-h8.md) | S | — | done | Orchestrator (template orchestrator) | W-H4 |
 
 ## Notes
+
+### W-H8 — 2026-12-04
+First item of the FWADR-049 cycle. Executor: opus. Merged on its self-test and the gate (PR 17, `3c7bb6c`). Practical QA on main at that commit: pass, all six criteria with evidence, no retry. Refactor pass (claude-fable-5-2): 6 findings, 1 acted on (a test for the store that cannot be written), 5 declined; the item's tests 17 → 11; no product code changed; QA on the refactor branch: pass.
+For later builders: add `Switch(name, sentence, item, date)` to `SWITCHES` in `qa/switches.py`; ask `switches.is_on(project, name)`; tests use `tests/switch_help.py`.
+Carried: `scripts/check-touches.sh` could not parse `w-h8.md` (unquoted `purpose:` values holding a colon and quotes), so scope was judged by hand: only `qa_service/` and this file. Declined by the refactor pass and left: opening a store with an older release drops newer switches' stored state (the result is off).
 
 ### W-H3 — 2026-12-03
 Executor: sonnet. Reviewer: `fix` twice, then `ship` (retries 2 of 2). No QA pass (size S, no marker).
