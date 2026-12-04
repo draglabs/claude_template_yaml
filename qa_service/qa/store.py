@@ -112,7 +112,8 @@ create table if not exists presses (
     identifier text not null default '',  -- the ticket's head as it was pressed: what its section is drawn from once the
     title     text not null default '',   -- ticket has left the labelled lists
     project   text not null default '',
-    summary   text not null default ''
+    summary   text not null default '',
+    project_id text not null default ''   -- the board project's id, which says which tab its section stays in
 );
 -- One press per ticket and round that is in flight or stands; a superseded one is history.
 create unique index if not exists presses_live on presses (ticket, round) where state != 'superseded';
@@ -289,6 +290,7 @@ class PressRow(NamedTuple):
     title: str = ""
     project: str = ""
     summary: str = ""
+    project_id: str = ""      # the board project's id as pressed; "" in a row made before it was kept
 
 
 class ReleaseRow(NamedTuple):
@@ -336,9 +338,9 @@ class Posted(NamedTuple):
 # What Notify the team posted is shown from here until the board has been read again, and kept no longer than this.
 POSTED_KEPT_S = 86400
 PRESS_COLUMNS = ("id, ticket, round, since, kind, username, pressed_at, commit_sha, answer, state, draft_ids, "
-                 "identifier, title, project, summary")
+                 "identifier, title, project, summary, project_id")
 # Columns the presses table gained after it was first made; a file made before has to get them.
-PRESS_HEAD_COLUMNS = ("identifier", "title", "project", "summary")
+PRESS_HEAD_COLUMNS = ("identifier", "title", "project", "summary", "project_id")
 
 
 def _press(row) -> PressRow:
@@ -817,15 +819,15 @@ class Store:
 
     def record_press(self, *, ticket: str, round: str, since: float, kind: str, username: str, now: float, commit: str,
                      draft_ids: Sequence[int] = (), identifier: str = "", title: str = "", project: str = "",
-                     summary: str = "") -> Optional[int]:
+                     summary: str = "", project_id: str = "") -> Optional[int]:
         """Records a press before it is sent, in flight, which is what stops a second one. None when this ticket's round
         has a press in flight or standing: the unique index decides, whatever `since` says."""
         with closing(self._connect()) as conn:
             try:
                 return conn.execute("insert into presses (ticket, round, since, kind, username, pressed_at, commit_sha, draft_ids, "
-                                    "identifier, title, project, summary) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                                    "identifier, title, project, summary, project_id) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                                     (ticket, round, since, kind, username, now, commit, json.dumps(list(draft_ids)),
-                                     identifier, title, project, summary)).lastrowid
+                                     identifier, title, project, summary, project_id)).lastrowid
             except sqlite3.IntegrityError:
                 return None
 

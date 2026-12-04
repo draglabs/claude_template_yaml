@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import secrets
 
-from .. import comments, presses
+from .. import comments, presses, tabs
 from ..web import Request, Response
 from . import section
 
@@ -35,6 +35,11 @@ def _done(kind: presses.Kind) -> str:
     if kind.add:
         return "fdr_qa_2 is replaced by %s and the ticket is handed to %s, in progress." % (kind.add, kind.agent)
     return "fdr_question is cleared and the ticket stays with its holder, in progress."
+
+
+def _with_notes(sent: int) -> str:
+    """What a press that landed says of the notes it carried: the count of drafts the board write took, which is what was sent."""
+    return "" if not sent else " Sent, with your note." if sent == 1 else " Sent, with your %d notes." % sent
 
 
 def _first(kind_name: str) -> str:
@@ -132,7 +137,8 @@ def _press_locked(request: Request, kind: presses.Kind, where: str, ticket) -> s
         recorded = store.record_press(ticket=ticket.id, round=kind.round, since=plan.since, kind=kind.name, username=user,
                                       now=request.now, commit=" ".join(sha for _, sha in commits if sha),
                                       draft_ids=[one.id for one in drafts], identifier=ticket.identifier, title=ticket.title,
-                                      project=getattr(ticket, "project_words", ""), summary=getattr(ticket, "summary", ""))
+                                      project=getattr(ticket, "project_words", ""), summary=getattr(ticket, "summary", ""),
+                                      project_id=tabs.writable_id(getattr(ticket, "project_id", "")))
         if recorded is None:
             settled = True
             store.release_claim(token)
@@ -144,7 +150,7 @@ def _press_locked(request: Request, kind: presses.Kind, where: str, ticket) -> s
             store.finish_press(recorded, json.dumps(answered.value)[:ANSWER_KEPT_MAX])
             settled = True
             sent = store.delete_claimed(token)
-            carried_note = " %d note%s of yours went with it." % (sent, "" if sent == 1 else "s") if sent else ""
+            carried_note = _with_notes(sent)
             return "%s posted on %s.%s %s" % (plan.first_line, ticket.identifier, carried_note, _done(kind))
         if not answered.unknown and answered.status != 500:
             store.take_back_press(recorded)
@@ -177,7 +183,7 @@ def _press_locked(request: Request, kind: presses.Kind, where: str, ticket) -> s
         store.finish_press(recorded, "the board's answer was lost; the ticket no longer carried %s" % kind.remove)
         settled = True
         sent = store.delete_claimed(token)
-        carried_note = " %d note%s of yours went with it." % (sent, "" if sent == 1 else "s") if sent else ""
+        carried_note = _with_notes(sent)
         return ("%s was recorded: the board's answer was lost, but the ticket no longer carries %s, so it landed.%s %s"
                 % (plan.first_line, kind.remove, carried_note, _done(kind)))
     except BaseException:
