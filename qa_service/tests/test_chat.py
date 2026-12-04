@@ -1,4 +1,4 @@
-"""The board chat (W-H5) through the WSGI app, as a signed-in person uses it, with the fake model: the switch off and on, the key,
+"""The board chat (W-H5) through the WSGI app, as a signed-in person uses it, with the fake model: no key and a key,
 the bubble, a streamed answer, exactly what the model is sent, every way an answer ends, the limits, and what is kept and logged."""
 import json
 import os
@@ -6,64 +6,22 @@ import re
 import sqlite3
 
 import helpers  # noqa: F401  (puts the service on the path)
-import switch_help
 from chat_case import ALPHA, CHAT_KEY, MARKER, ChatCase, comment, row
 from qa import chat, chat_flow, model as m
 
 ORIGIN = "https://dev.alpha.example.test"
 
 
-class SwitchedOffTest(ChatCase):
-    def test_off_the_chat_paths_answer_exactly_as_an_unknown_path(self):
-        for path, like in (("/chat", "/nothing-here"), ("/chat.js", "/nothing-here"), ("/settings/chat-ceiling", "/settings/nothing-here")):
-            unknown_get = self.client.get(like, ALPHA)
-            unknown_post = self.client.post(like, ALPHA, {"csrf_token": "wrong"}, origin="https://evil.example.test")
-            with self.subTest(path=path):
-                got = self.client.get(path, ALPHA)
-                self.assertEqual((got.status, got.headers, got.body), (unknown_get.status, unknown_get.headers, unknown_get.body))
-                posted = self.client.post(path, ALPHA, {"csrf_token": "wrong"}, origin="https://evil.example.test")
-                self.assertEqual((posted.status, posted.body), (unknown_post.status, unknown_post.body))
-                no_token = self.client.post(path, ALPHA, {"conversation": "[]"})
-                self.assertEqual(no_token.status, 404)
-        self.assertEqual(self.model.requests, [])
-
-    def test_off_with_a_key_set_by_hand_the_view_draws_nothing_of_the_chat(self):
-        # a key in the file but the switch off: the view is as it was
-        self.switch_on()
+class DrawnTest(ChatCase):
+    def test_with_a_key_the_view_draws_the_chat_and_its_script_on_every_tab(self):
         self.set_key()
-        self.switch_on(False)
-        for path in ("/", "/?frame=1", "/?tab=planning"):
+        for path in ("/", "/?frame=1", "/?tab=p-p1", "/?tab=planning"):
             text = self.client.get(path, ALPHA).text
-            for needle in ("qa-chat", "/chat.js", "Ask about the board"):
-                self.assertNotIn(needle, text, path)
-
-    def test_off_the_settings_page_has_no_chat_section_and_refuses_the_key_as_an_unknown_kind(self):
-        text = self.client.get("/settings", ALPHA).text
-        self.assertNotIn("The board chat</h2>", text)
-        self.assertNotIn("chat_key", text)
-        refused = self.set_key()
-        self.assertEqual(refused.status, 400)
-        self.assertIn("That is not a kind of secret this page sets.", refused.text)
-        self.assertEqual(self.files()[1].get("qa_chatbot_api_key_anthropic"), None)
-        self.assertEqual(self.model.key_tries, 0)
-
-
-class BothStatesTest(ChatCase):
-    def test_the_view_draws_the_chat_only_with_the_switch_on_and_a_key(self):
-        self.switch_on()
-        self.set_key()
-        self.switch_on(False)
-
-        def check(on):
-            for path in ("/", "/?frame=1", "/?tab=p-p1", "/?tab=planning"):
-                text = self.client.get(path, ALPHA).text
-                self.assertEqual("data-qa-chat" in text, on, path)
-                self.assertEqual('<script src="/chat.js" defer></script>' in text, on, path)
-            self.assertEqual(self.client.get("/chat.js", ALPHA).status, 200 if on else 404)
-        switch_help.each_state(self, self.project(), chat.SWITCH, check)
+            self.assertIn("data-qa-chat", text, path)
+            self.assertIn('<script src="/chat.js" defer></script>', text, path)
+        self.assertEqual(self.client.get("/chat.js", ALPHA).status, 200)
 
     def test_the_panel_says_what_is_sent_for_a_named_ticket(self):
-        self.switch_on()
         self.set_key()
         text = self.client.get("/", ALPHA).text
         note = re.sub(r"\s+", " ", re.search(r'<p class="qa-chat-note">.*?</p>', text, re.S).group(0))
@@ -73,18 +31,25 @@ class BothStatesTest(ChatCase):
 
 
 class NoKeyTest(ChatCase):
-    def test_on_without_a_key_there_is_no_bubble_and_the_chat_says_so_in_one_sentence(self):
-        self.switch_on()
-        self.assertNotIn("data-qa-chat", self.client.get("/", ALPHA).text)
+    def test_without_a_key_there_is_no_bubble_and_the_chat_says_so_in_one_sentence(self):
+        for path in ("/", "/?frame=1", "/?tab=planning"):
+            text = self.client.get(path, ALPHA).text
+            for needle in ("data-qa-chat", "/chat.js", "Ask about the board"):
+                self.assertNotIn(needle, text, path)
         status, lines, _, _ = self.ask("hello")
         self.assertEqual(status, 400)
         self.assertEqual(lines, [{"t": "stop", "sentence": chat.NO_KEY}])
         self.assertEqual(self.model.requests, [])
 
+    def test_without_a_key_the_settings_page_shows_the_chat_section_and_its_key_form(self):
+        page = self.client.get("/settings", ALPHA).text
+        self.assertIn("The board chat</h2>", page)
+        self.assertIn('value="chat_key"', page)
+        self.assertIn('action="/settings/chat-ceiling"', page)
+
 
 class KeyOnTheSettingsPageTest(ChatCase):
     def test_the_key_is_tried_kept_recorded_by_name_and_never_shown(self):
-        self.switch_on()
         page = self.client.get("/settings", ALPHA).text
         self.assertIn("The board chat</h2>", page)
         note = re.sub(r"\s+", " ", re.search(r'<p class="note">When a signed-in person asks the chat.*?</p>', page, re.S).group(0))
@@ -103,7 +68,6 @@ class KeyOnTheSettingsPageTest(ChatCase):
 
     def test_a_key_anthropic_refuses_is_not_kept(self):
         from qa.answer import Answer
-        self.switch_on()
         for answer, words in ((Answer(problem="x", status=401), "Anthropic answered, but refused the key"),
                               (Answer(problem="x"), "Anthropic did not answer")):
             with self.subTest(words=words):
@@ -115,7 +79,6 @@ class KeyOnTheSettingsPageTest(ChatCase):
                 self.assertNotIn("qa_chatbot_api_key_anthropic", self.files()[1])
 
     def test_only_a_presser_sets_it_and_the_ceiling(self):
-        self.switch_on()
         self.sign_in_bob()
         self.assertEqual(self.set_key().status, 403)
         self.assertEqual(self.act("chat-ceiling", {"ceiling": "5"}).status, 403)
@@ -123,7 +86,6 @@ class KeyOnTheSettingsPageTest(ChatCase):
         self.assertIsNone(self.store().chat_ceiling())
 
     def test_the_ceiling_is_shown_set_and_recorded(self):
-        self.switch_on()
         self.assertIn('value="%d"' % chat.DAILY_CEILING_DEFAULT, self.client.get("/settings", ALPHA).text)
         response = self.act("chat-ceiling", {"ceiling": "35"})
         self.assertEqual(response.status, 200)

@@ -98,7 +98,7 @@ def build(registration: Registration, secrets: Secrets, users: Sequence[str], la
 
 
 def chat_part(secrets: Secrets, last: Mapping[str, Tuple[float, str]], ceiling: int, used: int, rows: Sequence[Any]) -> Dict[str, Any]:
-    """The board chat's part of the page (W-H5), drawn only while its switch is on: the key as set or not (never its value), the
+    """The board chat's part of the page (W-H5): the key as set or not (never its value), the
     daily ceiling, today's count, and the latest messages as counts (who, when, how it ended, tokens): no text is kept to show."""
     return {"key": _row(rules.kind_of("chat_key"), "", secrets.chat_key, last), "ceiling": ceiling, "used": used,
             "max": chat.DAILY_CEILING_MAX,

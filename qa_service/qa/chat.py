@@ -19,9 +19,6 @@ from typing import Any, List, Mapping, Optional, Sequence, Tuple
 
 from . import model as m
 
-# The switch the whole feature sits behind (qa/switches.py).
-SWITCH = "board-chat"
-
 # --- limits; over any of them: one sentence, and no call ---
 MAX_MESSAGE_CHARS = 2000           # one message a person types
 MAX_TURNS = 20                     # messages carried in one conversation, the person's and the model's together

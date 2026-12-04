@@ -305,13 +305,11 @@ class BubbleAndFramingTest(PolicyCase):
 
 
 class ChatPageKindsTest(PolicyCase):
-    """The board chat's responses (W-H5), with its switch on and a chat key: the view and window that draw it, its script, a streamed
+    """The board chat's responses (W-H5), with a chat key: the view and window that draw it, its script, a streamed
     answer, a one-sentence refusal, and the settings page's chat part. The same one policy; nothing it loads comes from elsewhere."""
 
     def setUp(self):
         super().setUp()
-        project = self.registry.by_host(rc.QA)
-        project.store.set_switch("board-chat", True)
         response = self.client.post("/settings/secret", rc.QA, {"kind": "chat_key", "value": "fake-chat-key-for-the-policy-1",
                                                                "csrf_token": self.csrf()})
         self.assertEqual(response.status, 200)

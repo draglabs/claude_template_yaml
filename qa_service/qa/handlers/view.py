@@ -26,7 +26,7 @@ def get(request: Request) -> Response:
 
 
 def _chat(project):
-    """The board chat's part of the page (W-H5): None, and nothing drawn, unless its switch is on and the project has a chat key."""
+    """The board chat's part of the page (W-H5): None, and nothing drawn, unless the project has a chat key."""
     if not chat_flow.drawn(project):
         return None
     return {"max_message": chat.MAX_MESSAGE_CHARS, "max_turns": chat.MAX_TURNS}
