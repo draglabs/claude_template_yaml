@@ -8,7 +8,8 @@ project's store, and it lasts until the ticket is seen without that label. Its i
 
 - Seen with the label: a complete read of the label's list (a board read) that lists it. A first sighting opens a stay.
 - Seen without it: a complete read of the label's list that does not list it; the board accepting a press's update, which takes the
-  label off; a read of the ticket alone (a press's re-read, a settle, a finish) that finds the label gone. That ends the stay.
+  label off; a read of the ticket alone (a press's re-read, a settle, a finish, the read of a pressed ticket that has left the lists)
+  that finds the label gone. That ends the stay.
 - A stay also ends when the board says the ticket entered the round again: the row's `blockedTransitionAt` is set and is not the one
   the stay was first seen with (board time compared with board time; a stay first seen with none ends at the first one set). A null
   `blockedTransitionAt` (the board nulls it when a comment wakes the holder) says nothing. This catches a ticket that left and came

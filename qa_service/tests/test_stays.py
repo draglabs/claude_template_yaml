@@ -251,6 +251,39 @@ class StayTest(Slow):
                 self.assertIsNone(self.registry_store().latest_press(ticket, n.ROUNDS[kind]))
                 self.assertIn("posted on", self.post("/press", ticket=ticket, kind=kind, inplace=True).text)     # the page as it is now
 
+    def test_a_press_whose_label_goes_after_its_comment_ends_its_stay_though_its_list_is_then_empty(self):
+        """The board answers nothing in time: the press's comment is seen with the label still on, and the board takes the label off
+        later. id-2 was the only ticket under fdr_qa_2, so the list that no longer holds it is empty and ends nothing by itself: the
+        read of the pressed ticket alone does. Back for another round twenty minutes later, it is pressed again, not shown as pressed."""
+        again, held = dict(self.board.rows_by_label["label-2"][0]), dict(self.board.issues["id-2"])
+        self.page()
+        first = self.stay_now("id-2", L2)
+        self.slow(5, 45)                                               # the comment at 5 s, the rest at 45 s: past the press's 30 s
+        self.assertIn("its comment is on the ticket", self.post("/press", ticket="id-2", kind="accept", inplace=True).text)
+        self.clock.forward(60)
+        self.board._tick()                                             # the board has taken the label off
+        self.board.slow = None
+        self.read()
+        self.read()
+        self.assertIsNotNone(self.registry_store().latest_stay("id-2", L2).ended_at)
+        self.clock.forward(1200)
+        self.board.rows_by_label["label-2"] = [again]
+        self.board.issues["id-2"] = held
+        self.read()
+        self.assertGreater(self.stay_now("id-2", L2), first)
+        self.assertTrue(self.offered("t-ACM-2", "accept"))
+        self.assertIn("posted on", self.post("/press", ticket="id-2", kind="accept", inplace=True).text)
+
+    def test_a_ticket_that_left_by_another_hand_ends_its_stay_within_the_hour_though_its_list_is_then_empty(self):
+        self.page()
+        first = self.stay_now("id-2", L2)
+        self.board.rows_by_label["label-2"] = []                        # an agent took fdr_qa_2 off; fdr_qa_1 still holds id-1
+        self.read()
+        self.assertIsNone(self.registry_store().latest_stay("id-2", L2).ended_at)      # an empty list read with a kept id says nothing
+        self.read(3600)                                                 # the hourly ask: the label's id is the board's own
+        self.assertIsNotNone(self.registry_store().latest_stay("id-2", L2).ended_at)
+        self.assertEqual(self.stay_now("id-1", L1), first)
+
     def test_a_restart_between_the_first_sighting_and_the_press_keeps_the_stay(self):
         self.page()
         began = self.stay_now("id-1", L1)
