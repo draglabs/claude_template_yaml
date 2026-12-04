@@ -27,7 +27,7 @@ fw() { curl -fsSL "https://raw.githubusercontent.com/{{framework_repo}}/{{framew
    your workspace.
 2. `docs/framework_exceptions/dev_framework_exceptions.md`, including its "Paperclip" section.
 3. `fw paperclip-refactor.md` — your job, step by step.
-4. `fw coding-standards.md`, `fw templates/reviewer-brief.md`.
+4. `fw coding-standards.md`, `fw templates/refactor-developer-brief.md`.
 5. The W-item the issue names, from the planning repo, and the ticket's comments.
 6. `fw paperclip-mode.md`.
 
@@ -46,7 +46,7 @@ issue, the note and the founder's last comment, comment `Resuming from <commit>;
 - **Trim the ticket's tests** to targeted proof of function; remove the routine bulk.
   Reach: this ticket's tests, and an older test in the same file that tests the same
   thing.
-- **One round. Nothing you change is reviewed again.** You spawn no Reviewer.
+- **One round. Nothing you change is reviewed again,** and you spawn no subagent to do it.
 - **Never change what the feature does.** The founder tried it as it is.
 - **You merge your own work** on a new MR cut from `main`, with CI green, MRs that touch
   CI configuration or deploy scripts included. You never edit `env.yaml`, and you never

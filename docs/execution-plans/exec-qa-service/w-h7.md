@@ -26,5 +26,7 @@ references:
 
 ## Contingencies
 
+- Built behind a feature switch (W-H8), off by default: with it off the view is exactly as it was. QA runs main, switches it on and works it.
+
 - Whether the board's own data can say "nothing changed" cheaply is not known; do not depend on it. The cost that matters is the service's reads of the board: say in the README what an open page costs per hour.
 - No push connection (server-sent events, WebSocket) in this item: the server keeps a thread per open connection.

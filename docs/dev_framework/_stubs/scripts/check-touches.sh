@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# check-touches.sh — mechanical scope check for the Reviewer subagent.
+# check-touches.sh — mechanical scope check, run by the Refactor Developer
+# after a W-item has merged.
 # FRAMEWORK-OWNED — overwritten on every sync; do not edit (FWADR-014).
 #
 # Reads the `touches:` list from a W-item file's YAML frontmatter, runs
@@ -10,18 +11,20 @@
 # Usage:
 #   check-touches.sh <w-item-file> <base-ref>
 #
-# Example (Reviewer running in the Executor's worktree):
-#   cd /tmp/worktrees/myproj/w-a1-auth
+# Example (Refactor Developer in its own worktree, cut from main after the
+# item's merge, before it changes anything; <merge-sha> is the item's merge
+# commit, so <merge-sha>^1 is where main stood before the item landed):
+#   cd /tmp/worktrees/myproj/w-a1-refactor
 #   /path/to/scripts/check-touches.sh \
 #     docs/execution-plans/exec-phase-1/w-a1.md \
-#     origin/${INTEGRATION_BRANCH}   (always main)
+#     <merge-sha>^1
 #
 # Exit codes:
 #   0 — every modified file is within `touches`.
 #   1 — at least one modified file is out of scope. Out-of-scope file paths
 #       are written to stdout, one per line.
 #   2 — usage error, missing file, or no YAML frontmatter / no `touches`
-#       field. The Reviewer falls back to manual judgment in this case.
+#       field. The Refactor Developer judges scope by hand in this case.
 #
 # Canonical doctrine: docs/dev_framework/adrs/fwadr-020-yaml-frontmatter-w-items.md
 

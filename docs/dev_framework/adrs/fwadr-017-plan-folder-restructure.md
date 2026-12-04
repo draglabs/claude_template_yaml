@@ -105,7 +105,7 @@ Single move, all artifacts preserved. The plan-folder structure is the same in `
 **What this buys:**
 
 - **Zero Status drift.** Status appears once. STEP 0 CHECK 1 ("summary-table drift") in the Orchestrator bootstrap retires.
-- **Targeted reads.** Executor / Reviewer / Integrator-QA load the W-item file (≤200 lines) instead of the full plan. Per-dispatch context is bounded by the actual work, not the size of unrelated W-items in the same phase.
+- **Targeted reads.** Executor / QA subagent / Refactor Developer / Integrator-QA load the W-item file (≤200 lines) instead of the full plan. Per-dispatch context is bounded by the actual work, not the size of unrelated W-items in the same phase.
 - **Smaller write contention surfaces.** Plan-write discipline now operates on smaller files; concurrent edits between the Strategist (drafting new W-items in a W-item file) and the Orchestrator (flipping Status on the index) target different files entirely. Stale-read failures on the index decrease structurally.
 - **`held` clarity.** A held W-item is named at the Status level rather than via a Notes-field side channel. The Orchestrator's reconciliation, the Strategist's triage, and any agent reading the ledger see the same truth.
 
@@ -120,7 +120,7 @@ Single move, all artifacts preserved. The plan-folder structure is the same in `
 
 - **Does not change FWADR-013 or FWADR-016 dispatch flow.** Per-task and batch modes both still apply. Sequential-mode peer chain unchanged. Batch-mode Integrator-QA unchanged. Only the *plan storage shape* and the *Status state machine* change.
 - **Does not change retry caps, phase-exit QA, or post-promotion smoke.** Those flows reference Status and the plan path; both work unchanged once the path-detection step routes correctly.
-- **Does not change role boundaries.** Strategist drafts plans, Orchestrator dispatches, Integrator-QA integrates, Reviewer reviews per-task. The new write authorities (Integrator on `held`-entry, Strategist on `held`-exit) are scoped narrowly to claim-driven transitions; routine Status flips remain the Orchestrator's.
+- **Does not change role boundaries.** Strategist drafts plans, Orchestrator dispatches, Integrator-QA integrates, the Refactor Developer reviews after the merge. The new write authorities (Integrator on `held`-entry, Strategist on `held`-exit) are scoped narrowly to claim-driven transitions; routine Status flips remain the Orchestrator's.
 - **Does not delete or migrate adopter plans.** Soft migration means existing single-file plans keep working. Strategists migrate on their own schedule.
 
 ## Alternatives considered
@@ -139,7 +139,7 @@ Single move, all artifacts preserved. The plan-folder structure is the same in `
 - `docs/dev_framework/templates/orchestrator-bootstrap.md` STEP 0 PRELUDE routes by format detection (before reconciliation); STEP 0 CHECK 1 conditional on single-file format; new CHECK 6 covers `held` items (must have an open IC-NNN); plan-write sites use new path conventions.
 - `docs/dev_framework/templates/integrator-qa-brief.md` claim-filing step writes `claims.md` and flips index Status to `held` atomically; PLAN-WRITE DISCIPLINE inlined.
 - `docs/dev_framework/strategist.md` claim disposition flips index Status `held → in_progress / blocked` atomically; PLAN-WRITE DISCIPLINE inlined.
-- `docs/dev_framework/templates/executor-brief.md` and `reviewer-brief.md` reference the W-item file path under the new structure.
+- `docs/dev_framework/templates/executor-brief.md` and `refactor-developer-brief.md` reference the W-item file path under the new structure.
 - `docs/dev_framework/session-policy.md §"Status ledger"` ownership clause names the three writing agents.
 - `docs/dev_framework/context-management.md` plan-budget rules updated for the new structure.
 - `docs/dev_framework/dev_framework.md` references survive the path change.

@@ -1,5 +1,6 @@
 ---
 parallel-safe: false
+flag: none
 touches:
   - slot_supervisor/
 references:

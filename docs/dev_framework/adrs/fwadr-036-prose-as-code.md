@@ -114,13 +114,12 @@ defect, the same way dead code is.**
      *structure*, not words — prose that discusses the anti-pattern (this ADR,
      `curator.md`) does not trip it. A deliberate exception carries
      `dead-prose: allow` on the line.
-   - **Review gate:** new finding class **`dead-prose`** in
-     [`reviewer-brief.md`](../templates/reviewer-brief.md) and
-     [`integrator-qa-brief.md`](../templates/integrator-qa-brief.md). When a
-     diff touches spec prose: appended revision markers, or a statement the
-     change contradicts left standing → `block` (class `execution` — the fix
-     is a rewrite, continuation handles it). A decision-changing spec commit
-     without trailers → `ship-with-concerns`.
+   - **Refactor pass:** finding class **`dead-prose`** in
+     [`refactor-developer-brief.md`](../templates/refactor-developer-brief.md).
+     When a merged diff touches spec prose: appended revision markers, or a
+     statement the change contradicts left standing → a finding the Refactor
+     Developer always acts on, by rewriting in place. A decision-changing
+     spec commit without trailers → reported in its return.
 
 7. **The corpus is rewritten in this change.** The nine framework ADRs with
    appended revisions or addenda (FWADR-012, 013, 014, 017, 018, 019, 026,
@@ -149,7 +148,7 @@ rationale.
 
 **Mechanism honesty.** The heading/tag check is mechanical. The contradiction
 rule (Decision 3) and trailer discipline (Decision 4) are English-only at
-authoring time; the Reviewer's `dead-prose` finding and the audit's
+authoring time; the Refactor Developer's `dead-prose` finding and the audit's
 `(no decider recorded)` are the after-the-fact backstops. Semantic dead prose
 — a paragraph contradicted without any marker — cannot be grepped for; it is
 caught by review or by the Curator, not by a script.

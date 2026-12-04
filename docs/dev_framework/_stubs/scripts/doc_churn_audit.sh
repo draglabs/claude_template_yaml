@@ -178,7 +178,7 @@ found=0
 for p in docs/execution-plans/*/plan.md; do
   [[ -e "$p" ]] || continue
   total="$(grep -cE '^\|+.*\bW-' "$p" 2>/dev/null || true)"
-  open="$(grep -ciE 'pending|in_progress|code_review|blocked|held' "$p" 2>/dev/null || true)"
+  open="$(grep -E '^\|+.*\bW-' "$p" 2>/dev/null | grep -ciE '\|[[:space:]]*(pending|in_progress|merged|blocked|held)[[:space:]]*\|' || true)"
   if [[ "${total:-0}" -gt 0 && "${open:-0}" -eq 0 ]]; then
     echo "  ALL-CLOSED  $(dirname "$p")  — no open W-items; archive candidate"
     found=1

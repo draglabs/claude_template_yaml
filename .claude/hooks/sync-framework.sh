@@ -552,7 +552,7 @@ fi
 #     each code repo, run the template's copy of the check (always present,
 #     unlike the just-seeded scripts/ copy on a first sync) and NOTICE while
 #     the pipeline is unmigrated. Detection only — the Developer fixes the
-#     pipeline file; the Reviewer blocks on a diff that fails it.
+#     pipeline file; the Refactor Developer reports a diff that fails it.
 # ---------------------------------------------------------------------------
 
 CI_CHECK="$TEMPLATE_ROOT/docs/dev_framework/_stubs/scripts/check-ci-placement.sh"

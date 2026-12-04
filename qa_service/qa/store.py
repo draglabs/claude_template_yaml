@@ -6,12 +6,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import sqlite3
 from contextlib import closing
 from typing import TYPE_CHECKING, Callable, Dict, List, NamedTuple, Optional, Sequence, Tuple
 
-from . import signin
+from . import signin, switches
 from .runs import Case, RunDetail, RunRow, Suite
 from .signin import LockState
 
@@ -206,6 +207,10 @@ create table if not exists release_facts (
     body      text,               -- what the git host said about the tab, as JSON (release_read.Facts)
     problem   text not null default '',
     tried_at  real
+);
+create table if not exists feature_switches (
+    name      text primary key,   -- a name on qa/switches.py's list; one no longer on it is deleted at open
+    state     integer not null check (state in (0, 1))
 );
 create table if not exists failures (
     username     text primary key,
@@ -414,6 +419,7 @@ class Store:
             # A claim belongs to a request. One left by an earlier process may have been sent, and no one is sending it
             # now: it is held for its owner to choose, never released as if it had not gone and never hidden.
             conn.execute("update drafts set claim = '', held = 1 where claim != ''")
+        self._clean_switches()
 
     def _connect(self) -> sqlite3.Connection:
         # One connection per call: the server is threaded and a connection is not shared.
@@ -591,6 +597,45 @@ class Store:
             rows = conn.execute("select secret, at, username from settings_changes where id in "
                                 "(select max(id) from settings_changes where secret is not null group by secret)").fetchall()
         return {name: (at, who) for name, at, who in rows}
+
+    # --- feature switches (qa/switches.py is the list; a feature asks switches.is_on) ---
+
+    def _clean_switches(self) -> None:
+        """At open: a stored switch whose name is no longer on the list is deleted, and its name said once in the log."""
+        with closing(self._connect()) as conn:
+            conn.execute("begin immediate")
+            declared = set(switches.names())
+            gone = sorted(name for (name,) in conn.execute("select name from feature_switches") if name not in declared)
+            conn.executemany("delete from feature_switches where name = ?", [(name,) for name in gone])
+            conn.execute("commit")
+        if gone:
+            logging.getLogger("qa").info("%s: feature switches no longer on the list were removed: %s",
+                                         os.path.basename(self.path), ", ".join(ascii(name) for name in gone))
+
+    def switch_on(self, name: str) -> bool:
+        """The stored state of one switch, read now; off when none is stored. switches.is_on is the call a feature makes."""
+        with closing(self._connect()) as conn:
+            row = conn.execute("select state from feature_switches where name = ?", (name,)).fetchone()
+        return bool(row and row[0])
+
+    def switch_states(self) -> Dict[str, bool]:
+        with closing(self._connect()) as conn:
+            return {name: bool(state) for name, state in conn.execute("select name, state from feature_switches")}
+
+    def set_switch(self, name: str, on: bool, change: Optional[Tuple[float, str, str]] = None) -> bool:
+        """Sets one switch; with `change` (when, who, what), records it in the same transaction. False, and nothing
+        written, when it already had that state."""
+        with closing(self._connect()) as conn:
+            conn.execute("begin immediate")
+            row = conn.execute("select state from feature_switches where name = ?", (name,)).fetchone()
+            if bool(row and row[0]) == on:
+                conn.execute("commit")
+                return False
+            conn.execute("insert or replace into feature_switches (name, state) values (?, ?)", (name, int(on)))
+            if change is not None:
+                conn.execute("insert into settings_changes (at, username, what, secret) values (?, ?, ?, null)", change)
+            conn.execute("commit")
+        return True
 
     # --- the last list read from the board ---
 

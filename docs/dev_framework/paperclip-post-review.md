@@ -56,7 +56,7 @@ it does not send the work back.
   still up) and capture the thing that was asked for, at phone and desktop width where it
   can be seen. Nothing a human can see → no screenshot.
 - **Acceptance, lightly.** Read the criteria against the builder's evidence and what your
-  screenshots show. Do not re-test each one; the harness and the builder's Reviewer did.
+  screenshots show. Do not re-test each one; the harness and the builder's self-test did.
 - **Rate your confidence that the ticket is done,** 0–100%, with the one thing that
   holds it down.
 - **A miss is a line, not a hand-off.** A criterion not met, work that is not on dev, a
