@@ -1281,13 +1281,16 @@ It reads the tickets the person names (each one's title, description and newest 
   `tests/test_model_http.py` drives the real side through the installed SDK with an in-memory httpx2 transport. It checks the exact
   address, header and body sent, that nothing is retried or redirected, and every way a stream ends, from canned server-sent events.
   It found that this SDK sends the key as `Authorization: Bearer`, not `x-api-key`.
-- **Not yet proven** (no real key has been used; no call has been made to Anthropic):
-  - that the API accepts this exact body for `claude-sonnet-5-5`, and answers at low effort as fast as hoped;
-  - that the API takes the key the way this SDK sends it (`Authorization: Bearer`, not `x-api-key`);
+- **Proven on the live service** (a real Anthropic key, tried from the live container, with the chat switched on):
+  - the API takes the key the way this SDK sends it: `api_key` goes out as `Authorization: Bearer`, not `x-api-key`, and was accepted;
+  - the key try answers for a good key: `count_tokens` accepted it, so the settings page kept it;
+  - a real answer was made and streamed: the API accepts this body for `claude-sonnet-5-5`.
+- **Not yet proven:**
+  - that the answer comes at low effort as fast as hoped;
+  - that the key try refuses a bad key in the shape the tests replay (only a good key was tried);
   - that the timer's close unblocks a read waiting on a real socket (tested only on an in-memory stream);
   - that a real refusal, overload and rate limit arrive in the shapes the tests replay;
   - that the cache is hit (read `cache_read` in the counts on the settings page);
-  - that `count_tokens` accepts and refuses keys as expected;
   - that the board answers `GET issues/<identifier>` for a ticket that is not in the kept list (if it does not, such a ticket is said
     to be not found);
   - that the front door passes the chunks on as they come;
