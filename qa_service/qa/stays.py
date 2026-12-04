@@ -15,7 +15,7 @@ project's store, and it lasts until the ticket is seen without that label. Its i
   back between two reads, which no read saw without the label.
 - A read that began before a stay ended never opens one from what it saw: what it listed is older than the end.
 
-What a person is shown as the time a ticket has waited is the board's `blockedTransitionAt` as the stay kept it, else the stay's
+What a person is shown as the time a ticket has waited is the board's `blockedTransitionAt` the stay was first seen with, else the stay's
 first sighting. That is a duration, never an identity.
 """
 from __future__ import annotations

@@ -240,7 +240,7 @@ create table if not exists stays (
     ticket    text not null,      -- the board's id of the ticket
     label     text not null,      -- fdr_qa_1, fdr_qa_2 or fdr_question
     began_at  real not null,      -- the first sighting (the service's clock): the stay's identity, a press's `since`
-    blocked   real,               -- the row's blockedTransitionAt as the stay kept it; null when none was seen in it
+    blocked   real,               -- the row's blockedTransitionAt when the stay was first seen; null when it had none
     ended_at  real                -- when it was seen without the label; null while it lasts
 );
 create unique index if not exists stays_open on stays (ticket, label) where ended_at is null;
