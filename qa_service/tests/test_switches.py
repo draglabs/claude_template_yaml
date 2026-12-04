@@ -203,6 +203,22 @@ class PageTest(SettingsCase):
         with self.assertRaises(switches.UndeclaredSwitch):
             switches.is_on(self.store_project(), "gone-feature")
 
+    def test_the_very_next_request_on_another_thread_does_what_the_switch_now_says_and_only_on_its_project(self):
+        path = "/test-asks-a-switch"
+        wsgi.ROUTES[path] = {"GET": lambda request: Response.html(str(switches.is_on(request.project, NAME)))}
+        self.addCleanup(wsgi.ROUTES.pop, path)
+        with switch_help.declared(NAME):
+            self.assertEqual(self.client.get(path, ALPHA).text, "False")
+            self.switch(NAME, "on")
+            answered = []
+            thread = threading.Thread(target=lambda: answered.append(self.client.get(path, ALPHA).text))
+            thread.start()
+            thread.join()
+            self.assertEqual(answered, ["True"])
+            self.assertEqual(self.client.get(path, OTHER).text, "False")
+            self.switch(NAME, "off")
+            self.assertEqual(self.client.get(path, ALPHA).text, "False")
+
     def test_an_undeclared_name_asked_inside_a_request_is_the_ordinary_error_page_and_the_name_is_logged(self):
         path = "/test-asks-an-undeclared-switch"
         wsgi.ROUTES[path] = {"GET": lambda request: Response.html(str(switches.is_on(request.project, "never-declared")))}
