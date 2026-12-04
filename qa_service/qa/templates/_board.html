@@ -59,7 +59,8 @@
         {% with pulls = entry.pulls %}{% include "_pulls.html" %}{% endwith %}
         {% with acts = entry.acts %}{% include "_acts.html" %}{% endwith %}
       </article>
-      {% endfor %}
+      {% endfor %}{% if page.get("archive_on") and tab.id != "planning" and not (waiting.tickets|selectattr("tab", "equalto", tab.id)|list) %}
+      <p class="qa-empty">Nothing of this board project is waiting for you. Its closed tickets are under Archive.</p>{% endif %}
 
   {% endif %}
   {% if tab.id == "planning" %}
@@ -95,4 +96,4 @@
   </div>
   {% endfor %}{% if archived %}
   </div>
-  <div data-qa-archives>{% if archived.section %}{% with part = archived.section %}{% include "_archive.html" %}{% endwith %}{% endif %}</div>{% endif %}
+  <div data-qa-archives data-qa-archive-config="{{ archived.config }}">{% if archived.section %}{% with part = archived.section %}{% include "_archive.html" %}{% endwith %}{% endif %}</div>{% endif %}

@@ -429,4 +429,5 @@ def build(registration: "Registration", kept: Optional["KeptList"], rows: Mappin
             "site_url": registration.dev_origins[0] if registration.dev_origins else "",
             "release_url": "https://%s/release" % registration.qa_host if registration.releases else "",
             "no_result": NO_RESULT, "rerun": rerun or {"state": "absent"}, "harness_said": harness_said or {},
-            **_tabs(registration, snapshot, waiting, planning, tab, framed, archive_tabs, sub)}
+            **_tabs(registration, snapshot, waiting, planning, tab, framed, archive_tabs, sub),
+            **({"archive_on": True} if archive_tabs is not None else {})}       # W-H11: with the switch on, a tab may have only an Archive

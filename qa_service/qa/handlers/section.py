@@ -45,7 +45,12 @@ class PressedHead:
     identifier: str
 
 
-ROUNDS = ("1", "2", view.PLANNING_ROUND, archive.ROUND)
+ROUNDS = ("1", "2", view.PLANNING_ROUND)
+
+
+def rounds(request: Request) -> Tuple[str, ...]:
+    """The rounds a post may name: with the `archive` switch on (W-H11), the Archive's too."""
+    return ROUNDS + ((archive.ROUND,) if switches.is_on(request.project, archive.SWITCH) else ())
 # How many drafts one user may hold for tickets no list held and the board has not confirmed.
 MAX_UNVERIFIED_DRAFTS = 50
 TOO_MANY_UNVERIFIED = ("You already hold %d notes on tickets this page could not confirm, so this one was not saved. "
@@ -95,7 +100,7 @@ def left_the_list(request: Request, ticket_id: str, round_: str) -> str:
     """A post for a ticket no list and no press record holds. Nothing is sent, and what was typed in the note box is kept
     as a draft, never dropped."""
     body = request.form.get("note", "").replace("\r\n", "\n").replace("\r", "\n").strip()
-    if not (body and ticket_id and round_ in ROUNDS and request.user):
+    if not (body and ticket_id and round_ in rounds(request) and request.user):
         return LEFT_THE_LIST
     if request.store.count_unverified(request.user) >= MAX_UNVERIFIED_DRAFTS:
         return TOO_MANY_UNVERIFIED % MAX_UNVERIFIED_DRAFTS

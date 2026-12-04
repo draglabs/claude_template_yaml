@@ -176,7 +176,8 @@ test("a rundown is fetched when its opener is opened, asked again while it is be
   await settle();
   assert.equal(details.querySelector("[data-qa-rundown-body]").getAttribute("data-qa-rundown-state"), "reading");
   assert.equal(h.timers.length, 1);
-  assert.equal(h.timers[0].ms, api.ARCHIVE_RETRY_MS[0]);
+  const config = JSON.parse(h.doc.querySelector("[data-qa-archives]").getAttribute("data-qa-archive-config"));
+  assert.equal(h.timers[0].ms, config.retry_ms[0]);                          // the service's numbers, read from the page
   read = true;
   await h.runTimers();
   assert.equal(details.querySelector("[data-qa-rundown-body]").getAttribute("data-qa-rundown-state"), "read");

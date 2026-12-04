@@ -1259,7 +1259,8 @@ in `qa/handlers/archive.py`, the templates `_subtabs.html`, `_archive*.html`.
   its own word: `done`, its identifier with the registration's prefix and, when it names a company, the registration's. A ticket is in
   the tab its board project gives it, by the rule of the waiting tickets (`tabs.tab_of`): the **Planning tab has an Archive** (the
   Planning project's closed tickets), and **"Project not known"** holds the closed tickets with no project, or one the board gives no
-  name. A board project with nothing waiting has a tab (counting 0) once the kept Archive holds one of its tickets.
+  name. A board project with nothing waiting has a tab (counting 0) once the kept Archive holds one of its tickets; its Waiting
+  sub-tab says that nothing of it is waiting and that its closed tickets are under Archive.
 - **The list: one board call, bounded at 200.** `GET companies/<id>/issues?status=done&limit=200` (`Board.closed_tickets`,
   `archive.LIST_BOUND`), for the whole company. The board is known to take `status` and `limit` (and `labelId`) on this call, with
   `limit=100` seen working on a real board; it is **not** known to sort or to page a list call, nor whether it honours 200. So which 200
@@ -1270,7 +1271,7 @@ in `qa/handlers/archive.py`, the templates `_subtabs.html`, `_archive*.html`.
   the open view's poll naming an open Archive) when the kept list is 5 minutes old (`archive.LIST_EVERY_S`), and right after a note is
   sent from it; a read that failed is not tried again for a minute (`LIST_RETRY_S`) and leaves the last list, said under the heading.
   The first open with nothing kept says the Archive is being read: with script it fills in place when the read lands (asked again after
-  1.5, 3, 6, 12 and 24 seconds), without script at the next load. So the list call is **one per 5 minutes while an Archive is shown,
+  1.5, 3, 6, 12 and 24 seconds: `archive.RETRY_MS`, given to the page by the service), without script at the next load. So the list call is **one per 5 minutes while an Archive is shown,
   plus one after each note sent from it**, not one per ten shown: paging costs nothing.
 - **Ten at a time.** The first ten, then ten more each time the list's end comes into view (an IntersectionObserver on the foot of the
   list): exactly one load per reach of the end (a reach while one is in flight is ignored), the new ten added after the last one from
@@ -1310,7 +1311,8 @@ in `qa/handlers/archive.py`, the templates `_subtabs.html`, `_archive*.html`.
   changes a ticket's status. The view neither shows nor changes `fdr_review_pending`.
 - **Drafts.** A note saved in the Archive is a draft of the round `archive`: it is in that ticket's box in the Archive, follows the
   ticket like any round's ("written in the Archive of ...", with Notify the team) when it is waiting again, and is under "Notes on
-  tickets that are no longer waiting" only when the Archive no longer holds the ticket (or the switch is off).
+  tickets that are no longer waiting" only when the Archive no longer holds the ticket (or the switch is off). With the switch off, a
+  post naming the round `archive` is answered as any post for a ticket no list holds was, and keeps nothing.
 - **The open view keeps it current** (with `self-refresh` on too). The poll names the open Archive (`/view/version?tab=<id>&sub=archive`)
   and its answer carries `archive`, a print of that tab's first ten and their sent marks. When it moved, the page fetches the first ten
   and draws again each one nobody is in; a new one is put where the service has it; one that left the Archive goes, or, while he is in

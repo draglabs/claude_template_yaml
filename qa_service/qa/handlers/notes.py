@@ -97,7 +97,7 @@ def notify(request: Request) -> Response:
     too_long = section.typed_note(request, ticket_id, round_, ticket.identifier if ticket else "",
                                   verified=kind != "orphan")          # what is typed goes with it, kept first
     draft_round = request.form.get("draft_round", "").strip() or round_      # drafts written in another round travel with the ticket
-    if draft_round != round_ and draft_round not in section.ROUNDS:
+    if draft_round != round_ and draft_round not in section.rounds(request):
         return section.answer(request, key, NOT_A_NOTE)
     if request.form.get("resend") == "yes" and (draft_round != round_ or kind == "orphan"):
         return section.answer(request, key, ONLY_DELETE)

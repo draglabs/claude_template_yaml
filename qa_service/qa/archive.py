@@ -45,6 +45,8 @@ RUNDOWN_COMMENTS = 20
 # The longest rundown kept and drawn, after redaction; a longer one is cut, with a mark.
 TEXT_MAX = 20000
 CUT_MARK = "\n\n…"
+# While the service is still reading a tab's Archive or a rundown, the page asks again after each of these waits, then stops.
+RETRY_MS = (1500, 3000, 6000, 12000, 24000)
 # The most rundowns one step reads (each is a ticket a person opened).
 RUNDOWNS_AT_ONCE = 10
 
@@ -204,6 +206,11 @@ def list_due(read_at: Optional[float], tried_at: Optional[float], problem: str, 
     if asked_at is not None and (read_at is None or asked_at >= read_at):
         return True
     return read_at is None or now - read_at >= LIST_EVERY_S
+
+
+def config() -> str:
+    """What the page's script needs of the numbers above, so the two cannot drift: it reads them from the page."""
+    return json.dumps({"retry_ms": list(RETRY_MS)}, sort_keys=True)
 
 
 def sub_of(raw: Any) -> str:

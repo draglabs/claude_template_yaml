@@ -85,6 +85,17 @@ class OffTest(Case):
         self.assertEqual(self.names("closed_tickets"), [])
 
 
+class OffRoundTest(Case):
+    def test_off_a_note_or_notify_for_the_archives_round_is_answered_as_main_answers_it_and_keeps_nothing(self):
+        from qa.handlers import notes, section
+        saved = self.post("/note", ticket="id-125", round=archive.ROUND, note="typed", do="save", inplace=True)
+        self.assertIn(section.LEFT_THE_LIST, saved.text)
+        self.assertEqual(self.store().drafts_of("alice"), [])
+        sent = self.post("/notify", ticket="id-1", round="1", draft_round=archive.ROUND, inplace=True)
+        self.assertIn(notes.NOT_A_NOTE, sent.text)
+        self.assertEqual(self.board.writes, [])
+
+
 class SubTabsTest(Case):
     def calls_of_an_open(self):
         self.clock.forward(60)
@@ -218,6 +229,10 @@ class TabsTest(Case):
         # A project with nothing waiting has a tab once its closed tickets are known: it counts nothing waiting.
         self.assertIn('data-qa-tab="p-p9">Quiet project <span class="qa-count">0<', text)
         self.assertIn('data-qa-tab="unknown">Project not known <span class="qa-count">0<', text)
+        quiet = self.page(path="/?tab=p-p9")
+        self.assertIn("Nothing of this board project is waiting for you. Its closed tickets are under Archive.", quiet)
+        app_panel = self.page(path="/?tab=p-p1").split('data-qa-panel="p-p1"', 1)[1].split("data-qa-panel=", 1)[0]
+        self.assertNotIn("Nothing of this board project", app_panel)                # App has a ticket waiting
 
 
 class RundownTest(Case):

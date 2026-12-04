@@ -887,8 +887,7 @@
   // fetched the first time it is shown. An open Archive shows ten closed tickets; reaching its end (the "Show 10 more" link at its foot
   // coming into view, or pressed) fetches the next ten once, which are added after the last: nothing above them is drawn again, and the
   // focus stays where it was. A ticket's rundown is fetched when its opener is opened. Everything inserted is the service's own HTML.
-  var ARCHIVE_RETRY_MS = [1500, 3000, 6000, 12000, 24000];
-  var MORE_FAILED = "The next ten could not be loaded just now. Show 10 more tries again.";
+  var MORE_FAILED = "The next ones could not be loaded just now. The link here tries again.";
   var MORE_SIGNED_OUT = "You have been signed out, so no more can be loaded here. Copy anything you typed, then sign in again.";
   var ARCHIVE_LOADING = "The Archive is being loaded.";
   var LEFT_ARCHIVE = " has left the Archive: it was reopened. What you typed is still in the box: Save note keeps it as a draft.";
@@ -903,6 +902,9 @@
     var holder = doc.querySelectorAll("[data-qa-archives]")[0];          // (querySelectorAll: the smallest stand-ins of the tests have only that)
     var waiting = doc.querySelectorAll("[data-qa-waiting]")[0];
     if (!holder || !waiting) return null;
+    // The page size and the waits are the service's (archive.config), read from the page so the two cannot drift.
+    var config = JSON.parse(holder.getAttribute("data-qa-archive-config"));
+    var ARCHIVE_RETRY_MS = config.retry_ms;
     var frame = /(^|[?&])frame=1(&|$)/.test(win.location.search) ? "&frame=1" : "";
     var later = deps.later || function (fn, ms) { return win.setTimeout(fn, ms); };
     var Observer = deps.IntersectionObserver || win.IntersectionObserver;
@@ -1219,6 +1221,6 @@
                        refreshPressed: refreshPressed, watchPressed: watchPressed, hasTypedText: hasTypedText, HELD_DELAYS_MS: HELD_DELAYS_MS,
                        busy: busy, markInFlight: markInFlight, watchLine: watchLine, WATCHING: WATCHING, STOPPED: STOPPED,
                        showTab: showTab, tabClick: tabClick, start: start, startRefresh: startRefresh, drawBoard: drawBoard,
-                       nextDelay: nextDelay, SHOW_NEWER: SHOW_NEWER, startArchive: startArchive, withSub: withSub, ARCHIVE_RETRY_MS: ARCHIVE_RETRY_MS };
+                       nextDelay: nextDelay, SHOW_NEWER: SHOW_NEWER, startArchive: startArchive, withSub: withSub };
   }
 })(this);
