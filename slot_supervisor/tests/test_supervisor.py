@@ -1,6 +1,6 @@
 import os
 
-from helpers import SupervisorCase, write_template
+from helpers import GONE, SupervisorCase, write_template
 from slots.errors import Forbidden, Invalid, NotFound, ProjectCapReached, RuntimeFailed, ServerLimitReached
 from slots.supervisor import Supervisor
 
@@ -74,7 +74,8 @@ class RequestTests(SupervisorCase):
         self.assertEqual(len(self.runtime.projects), 3)
 
     def test_no_free_port_refuses(self):
-        write_template(self.templates, "alpha", ports=["app"] + ["p%d" % n for n in range(10)], database=None)
+        services = {"p%d" % n: {"image": "busybox:1", "port": 80 + n} for n in range(10)}
+        write_template(self.templates, "alpha", services=services, database=GONE)
         with self.assertRaises(ServerLimitReached):
             self.supervisor.request("alpha", "T-1", "a")
         self.assertEqual(self.runtime.projects, {})
@@ -92,13 +93,13 @@ class RequestTests(SupervisorCase):
             with self.assertRaises(Invalid, msg=name):
                 self.supervisor.check(name)
         longest = "a" * 61  # "<61>-1" is 63 characters: the longest label DNS allows
-        write_template(self.templates, longest, cap=1)
+        write_template(self.templates, longest, slots=1)
         self.assertEqual(self.supervisor.request(longest, "T-1", "a")["slot"], longest + "-1")
         self.assertEqual(self.supervisor.check(longest + "-1")["state"], "running")
         with self.assertRaises(Invalid):
             self.supervisor.check("a" * 62 + "-1")
         # A cap that would make a later name too long is refused before anything starts.
-        write_template(self.templates, "b" * 61, cap=10)
+        write_template(self.templates, "b" * 61, slots=10)
         with self.assertRaises(Invalid) as caught:
             self.supervisor.request("b" * 61, "T-1", "a")
         self.assertIn("at most 63", str(caught.exception))
@@ -196,6 +197,23 @@ class LifecycleTests(SupervisorCase):
         self.assertEqual(second["ports"], {"app": 20002, "db": 20003})
         self.clock.forward(hours=9)
         self.assertEqual(restarted.reap()["stopped"], ["alpha-1", "alpha-2"])
+
+
+class ResetPortsTests(SupervisorCase):
+    def test_reset_keeps_each_port_by_name_not_by_position(self):
+        self.supervisor.request("alpha", "T-1", "a")
+        before = self.supervisor.check("alpha-1")["ports"]
+        self.assertEqual(before, {"app": 20000, "db": 20001})
+        # The new template puts another service with a port ahead of db: positions shift, names do not.
+        services = {"cache": {"image": "redis:7", "port": 6379}, "db": {"image": "postgres:18", "port": 5432}}
+        write_template(self.templates, "alpha", services=services, database=GONE, seed=False)
+        after = self.supervisor.reset("alpha-1")["ports"]
+        self.assertEqual(after["app"], 20000)
+        self.assertEqual(after["db"], 20001)
+        self.assertEqual(after["cache"], 20002)
+        # Ports of the slots that stay running are never taken.
+        other = self.supervisor.request("beta", "T-1", "a")["ports"]
+        self.assertFalse(set(other.values()) & set(after.values()))
 
 
 class ScopeTests(SupervisorCase):

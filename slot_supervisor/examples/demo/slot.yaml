@@ -1,0 +1,27 @@
+# Example slot template (format version 1). The README's "A project template" says what every key means.
+version: 1
+slots: 6
+app:
+  internal_port: 80
+  health_path: /
+env:
+  QA_VIEW: "off"
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: app
+    port: 5432
+    healthcheck:
+      # Over TCP: the first-start init server has no TCP, so the seed would run while it restarts.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U app -d app"]
+      interval: 2s
+      timeout: 3s     # each try may take this long, so 30 x (2 + 3) = 150 s at worst (at most 600 s is accepted)
+      retries: 30
+    data: [/var/lib/postgresql/data]
+    seed:
+      mount: /seed
+      command: ["sh", "-c", "psql -U app -d app -f /seed/seed.sql"]
+database: "postgres://app:app@{host}:{port_db}/app"
