@@ -4,7 +4,7 @@ from __future__ import annotations
 import hmac
 import json
 from http.cookies import SimpleCookie
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, Iterable, List, Optional, Tuple
 from urllib.parse import parse_qs, urlsplit
 
 from . import signin
@@ -15,6 +15,7 @@ SESSION_COOKIE = "__Host-qa_session"   # the prefix makes a browser keep it Secu
 SIGNIN_FORM_COOKIE = "__Host-qa_signin"   # holds the nonce of a sign-in form; nothing is stored for it
 MAX_BODY_BYTES = 64 * 1024
 FRAME_MARKER = "?frame=1"
+NDJSON_TYPE = "application/x-ndjson; charset=utf-8"
 
 STATUS = {200: "OK", 303: "See Other", 304: "Not Modified", 400: "Bad Request", 403: "Forbidden", 404: "Not Found", 405: "Method Not Allowed",
           413: "Payload Too Large", 401: "Unauthorized", 429: "Too Many Requests", 500: "Internal Server Error"}
@@ -29,6 +30,7 @@ class Response:
         self.status = status
         self.body = body
         self.headers = list(headers or [])
+        self.stream: Optional[Iterable[bytes]] = None     # a body sent as it is made (the board chat's answer); then `body` is unused
 
     @classmethod
     def html(cls, text: str, status: int = 200) -> "Response":
@@ -37,6 +39,14 @@ class Response:
     @classmethod
     def json(cls, value, status: int = 200) -> "Response":
         return cls(status, json.dumps(value).encode("utf-8"), [("Content-Type", "application/json")])
+
+    @classmethod
+    def ndjson_stream(cls, lines: Iterable[bytes], status: int = 200) -> "Response":
+        """A body of JSON lines, sent as each is made: no Content-Length, so the server sends it in chunks. The iterable's
+        `close()` is called by the server when it is done or the browser went away."""
+        response = cls(status, b"", [("Content-Type", NDJSON_TYPE)])
+        response.stream = lines
+        return response
 
     @classmethod
     def redirect(cls, location: str) -> "Response":

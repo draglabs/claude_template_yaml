@@ -114,7 +114,8 @@ def make_secrets(name, apps):
             "app_token": word + "-app-token-b20e55",
             "harness_token": word + "-harness-token-3d8a09",
             "webhook_secrets": {"harness": word + "-hook-harness-secret-6e41f7", "release": word + "-hook-release-secret-a9c3e8"},
-            "release_tokens": {app["name"]: "%s-release-%s-c5e712" % (word, app["name"]) for app in apps}}
+            "release_tokens": {app["name"]: "%s-release-%s-c5e712" % (word, app["name"]) for app in apps},
+            "qa_chatbot_api_key_anthropic": word + "-chat-key-anthropic-4b19e0"}
 
 
 def app_of(name, board_project, dev, old, dev_status=True, prod_status=True, version=None):
@@ -311,7 +312,9 @@ class TwinCase(helpers.Workspace):
 
     def calls(self, spec):
         board, git, site, hook = (self.fake.board(spec.name), self.fake.githost(spec.name), self.fake.appsite(spec.name), self.fake.webhook(spec.name))
-        return repr((board.calls, board.writes, git.calls, git.read_calls, git.release_calls, git.pull_calls, git.created, site.calls, hook.asks))
+        model = self.fake.model(spec.name)
+        return repr((board.calls, board.writes, git.calls, git.read_calls, git.release_calls, git.pull_calls, git.created, site.calls, hook.asks,
+                     model.requests, model.key_tries))
 
     def snapshot(self, spec):
         return {"store": self.dump(spec), "files": self.files(spec), "calls": self.calls(spec), "project": id(self.registry.current(spec.name))}
@@ -362,6 +365,8 @@ class TwinCase(helpers.Workspace):
                              (expect["app_token"], [r["dev_status_url"] for r in spec.registration()["repos"] if "dev_status_url" in r]))
         elif kind == "githost":
             self.assertEqual((registration.git_api_url, secrets.repo_tokens), (spec.git_url, expect["repo_tokens"]))
+        elif kind == "model":
+            self.assertEqual(secrets.chat_key, expect["qa_chatbot_api_key_anthropic"])
         elif kind == "webhook":
             self.assertEqual((registration.harness_webhook, secrets.webhook_secrets["harness"]),
                              (spec.hook_url, expect["webhook_secrets"]["harness"]))

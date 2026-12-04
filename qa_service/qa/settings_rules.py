@@ -20,7 +20,7 @@ from urllib.parse import urlsplit
 from . import releases as release_rules, signin
 from .errors import ConfigError
 from .webhook import HARNESS_WEBHOOK_SECRET, SECRET_MIN
-from .registry import (JSON_MAX_DEPTH, REGISTRATION_WHERE, SECRETS_WHERE, https_url, parse_registration,
+from .registry import (CHAT_KEY, JSON_MAX_DEPTH, REGISTRATION_WHERE, SECRETS_WHERE, https_url, parse_registration,
                        parse_secrets)
 
 SECRET_MAX = 512
@@ -60,14 +60,19 @@ KINDS = (
                "Made by the service and shown once. The old one stops working at once.", "project token", generated=True),
     SecretKind("webhook_secret", "Webhook secret", "webhook",
                "Kept when it is well formed.", "webhook secret %s"),
+    # The board chat's key (W-H5): set only while the project's board-chat switch is on (Base.chat_on).
+    SecretKind("chat_key", "QA chatbot API key (Anthropic)", "project",
+               "Tried first: one free call to Anthropic's API (counting the tokens of one word) must accept it. It is sent to Anthropic's "
+               "API and to no other address.", "chat key"),
 )
+NOT_A_KIND = "That is not a kind of secret this page sets."
 
 
 def kind_of(key: str) -> SecretKind:
     for kind in KINDS:
         if kind.key == key:
             return kind
-    raise Refused("That is not a kind of secret this page sets.")
+    raise Refused(NOT_A_KIND)
 
 
 def mark_name(kind: SecretKind, subject: str = "") -> str:
@@ -85,12 +90,13 @@ class Base:
     salt: bytes
     token: str              # a fresh project token, used only if one is asked for
     releases_in_flight: Mapping[str, str] = field(default_factory=dict)    # tab name -> its state, for each tab with a release in flight
+    chat_on: bool = False   # the project's board-chat switch (W-H5): off, the chat key is not a kind this page sets
 
 
 @dataclass(frozen=True)
 class Try:
     """A new value to try before it is kept: the board key, a repo's git token, or an app's status address."""
-    kind: str               # "board", "git" or "status"
+    kind: str               # "board", "git", "status" or "chat"
     subject: str = ""       # the app
     environment: str = ""   # "dev" or "production", for a status address
 
@@ -209,6 +215,8 @@ def _again(secret: str, why: str) -> Refused:
 
 def set_secret(base: Base, form: Mapping[str, str]) -> Change:
     kind = kind_of(_field(form, "kind"))
+    if kind.key == "chat_key" and not base.chat_on:
+        raise Refused(NOT_A_KIND)
     if kind.generated:
         raise Refused("The %s is made by the service: use its own button." % kind.label.lower())
     reg, sec = _copy(base)
@@ -220,6 +228,8 @@ def set_secret(base: Base, form: Mapping[str, str]) -> Change:
         sec["board_key"], tries = value, (Try("board"),)
     elif kind.key == "app_token":
         sec["app_token"] = value
+    elif kind.key == "chat_key":
+        sec[CHAT_KEY], tries = value, (Try("chat"),)
     elif kind.key == "release_token":
         if subject not in sec["repo_tokens"]:
             raise Refused("There is no app called %s here." % subject if _APP_NAME.fullmatch(subject) else "There is no such app here.")

@@ -154,8 +154,11 @@ class DockerfileTest(unittest.TestCase):
         self.assertIn("--no-cache-dir", installs[0])
         self.assertIn("-r requirements.txt", installs[0])
         pins = [line for line in read("requirements.txt").splitlines() if line.strip()]
-        self.assertEqual(len(pins), 3)
-        self.assertTrue(all(re.fullmatch(r"[A-Za-z0-9]+==[0-9.]+", pin) for pin in pins), pins)
+        # Jinja2 with MarkupSafe, waitress, and the Anthropic SDK (W-H5) with every package it brings, each pinned exactly.
+        self.assertEqual(len(pins), 19)
+        self.assertTrue(all(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*==[0-9.]+", pin) for pin in pins), pins)
+        names = {pin.split("==")[0].lower().replace("_", "-") for pin in pins}
+        self.assertTrue({"jinja2", "markupsafe", "waitress", "anthropic", "httpx2", "pydantic"} <= names, names)
 
     def test_the_settings_are_in_the_image_and_no_secret_is(self):
         for line in ("QA_LISTEN=0.0.0.0:8080", "QA_PROJECTS_DIR=/etc/qa-service/projects",

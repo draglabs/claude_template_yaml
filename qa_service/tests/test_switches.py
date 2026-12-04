@@ -78,7 +78,8 @@ class PageTest(SettingsCase):
         return text.split("<h2>Feature switches</h2>", 1)[1].split("<h2>", 1)[0]
 
     def test_with_no_switch_declared_the_section_says_so_in_one_line(self):
-        with switch_help.none_declared():
+        # The board chat's part of the page asks its own switch, which this block takes off the list: it is held off here.
+        with switch_help.none_declared(), mock.patch("qa.chat_flow.enabled", return_value=False):
             text = self.client.get("/settings", ALPHA).text
         self.assertIn("No feature switch is declared in this version of the service.", self.section(text))
         self.assertNotIn("<form", self.section(text))
