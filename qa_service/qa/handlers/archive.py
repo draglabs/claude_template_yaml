@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, Optional, Tuple
 
-from .. import archive, archive_page, fresh, pages, switches, view
+from .. import archive, archive_page, fresh, pages, switches, tabs, view
 from ..waiting import Snapshot
 from ..web import Request, Response
 from . import section
@@ -31,9 +31,23 @@ def held(project) -> archive_page.Held:
     return archive_page.Held(store.load_archive(), store.archive_rundowns(), store.archive_sent())
 
 
-def tabs_for(request: Request, snapshot: Optional[Snapshot]) -> Optional[Dict[str, str]]:
-    """The tabs the kept Archive adds to the row (a project with nothing waiting), or None with the switch off."""
-    return archive_page.extra_tabs(snapshot, archive_page.Held(request.store.load_archive())) if on(request.project) else None
+def tabs_for(request: Request, snapshot: Optional[Snapshot], asked: str = "") -> Optional[Dict[str, str]]:
+    """The tabs the kept Archive adds to the row (a project with nothing waiting), or None with the switch off. `asked` is the tab an
+    open Archive's address names: a board project the board has named (in the kept list's names) has its tab even before its Archive is
+    read, so the address lands on its own Archive. Anything else asked adds nothing."""
+    if not on(request.project):
+        return None
+    found = archive_page.extra_tabs(snapshot, archive_page.Held(request.store.load_archive()))
+    project_id = asked[len(tabs.PROJECT_PREFIX):] if asked.startswith(tabs.PROJECT_PREFIX) else ""
+    names = snapshot.projects if snapshot is not None else {}
+    if project_id and names.get(project_id) and tabs.tab_of(project_id, names[project_id], snapshot.planning_project_id) == asked:
+        found.setdefault(asked, names[project_id])
+    return found
+
+
+def asked_tab(request: Request) -> str:
+    """The tab an address asks for when it opens the Archive; "" otherwise."""
+    return request.query.get("tab", "") if sub_of(request) == archive.SUB_ARCHIVE else ""
 
 
 def read_behind(request: Request) -> None:
@@ -70,7 +84,7 @@ def _page(request: Request, tab: str) -> Dict[str, Any]:
     snapshot = section.snapshot(request)
     return view.build(project.registration, project.store.load_list(), project.store.load_statuses(), request.now,
                       request.app.framework_commit, section.viewer_for(request), held=section.held_pulls(project), tab=tab,
-                      framed=bool(request.frame_suffix), archive_tabs=tabs_for(request, snapshot), sub=archive.SUB_ARCHIVE)
+                      framed=bool(request.frame_suffix), archive_tabs=tabs_for(request, snapshot, tab), sub=archive.SUB_ARCHIVE)
 
 
 def _not_found(request: Request) -> Response:
@@ -129,7 +143,10 @@ def locate(request: Request, ticket_id: str, round_: str) -> Optional[Tuple[str,
     kept = request.store.load_archive()
     listed = archive.Kept.from_json(kept.body if kept else None)
     entry = listed.find(ticket_id) if listed else None
-    return ("archive", section.PressedHead(entry.id, entry.identifier)) if entry is not None else None
+    if entry is None:
+        return None
+    request.archive_entry = entry          # its block is answered from this, whatever a read made during the post keeps (section.archive_acts)
+    return ("archive", section.PressedHead(entry.id, entry.identifier))
 
 
 def entry_of(request: Request, ticket_id: str) -> Optional[archive.Entry]:

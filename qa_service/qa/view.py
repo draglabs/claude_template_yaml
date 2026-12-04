@@ -276,6 +276,11 @@ def acts(key: str, kind: str, ticket_id: str, identifier: str, round_: str, sinc
     known = {one["text"] for one in sent}
     shown += [{"text": one.text, "when": when_words(one.at)} for one in viewer.posted
               if (one.ticket, one.round) == (ticket_id, round_) and one.text not in known]
+    # W-H11: a note sent from the Archive is on the ticket; where the ticket waits again it is shown, said as sent from there, until
+    # the ticket's comments as read hold it (then it is among them, once).
+    if round_ != archive_rules.ROUND:
+        shown += [{"text": one.text, "when": when_words(one.at), "where": "from the Archive"} for one in viewer.posted
+                  if (one.ticket, one.round) == (ticket_id, archive_rules.ROUND) and one.text not in known]
     return {
         "key": key, "kind": kind, "tab": tab, "ticket_id": ticket_id, "identifier": identifier, "round": round_, "url": url,
         "stay": stay_token(stay, since if listed else None),

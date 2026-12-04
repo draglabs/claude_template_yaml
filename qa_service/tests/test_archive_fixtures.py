@@ -38,6 +38,15 @@ class ArchiveFixturesTest(ta.Case):
         self.client.get("/view/version?tab=p-p1&sub=archive", HOST)
         self.fake.run_behind()
         self.keep("archive_section_moved.html", self.client.get("/archive/items?tab=p-p1", HOST))
+        # A held note on ACM-117 (the board kept the comment's answer), then Send again once the board answers, on a board that reopens
+        # a closed ticket on a comment, the list read again at once (W-H11 fix-1 F1).
+        self.board.answer_lost.add("add_comment")
+        self.post("/notify", ticket="id-117", round=ta.archive.ROUND, note="held one", tab="p-p1", sub="archive")
+        self.board.answer_lost.clear()
+        self.keep("archive_held_page.html", self.client.get("/?tab=p-p1&sub=archive", HOST))
+        ta.SendTest.reopening_board_read_at_once(self)
+        self.keep("archive_resend_answer.html", self.post("/notify", ticket="id-117", round=ta.archive.ROUND, resend="yes", tab="p-p1",
+                                                          sub="archive", inplace=True))
         writing = os.environ.get("QA_WRITE_FIXTURES") == "1"
         for name, text in self.found.items():
             path = os.path.join(FIXTURES, name)
