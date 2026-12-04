@@ -65,3 +65,33 @@ class FixturesTest(n.Case):
                     handle.write(text)
             with open(path, encoding="utf-8") as handle:
                 self.assertEqual(handle.read(), text, name + " is not what the service draws now: run with QA_WRITE_FIXTURES=1 and look at the diff")
+
+
+class RundownFixturesTest(FixturesTest):
+    """W-H9: the same, with the `rundowns` switch on too: a page whose App tab ends with a rundown, and the fragment after one rundown
+    arrived and another left."""
+    test_the_fixtures_are_what_the_service_draws = None       # the parent's own, run once there
+
+    def test_the_rundown_fixtures_are_what_the_service_draws(self):
+        import test_rundowns as r
+        from qa import rundowns
+        self.board.label_ids["fdr_review_pending"] = "label-7"
+        self.board.rows_by_label["label-7"] = [r.closed(30)]
+        self.board.issues["id-30"] = r.closed(30)
+        self.board.comments_by_issue["id-30"] = [n.agent_comment("## Rundown\nthirty is done", "2026-12-02T09:00:00Z")]
+        self.board.comments_by_issue["id-32"] = [n.agent_comment("## Rundown\nthirty-two is done", "2026-12-03T09:00:00Z")]
+        self.app.registry._projects["alpha"].store.set_switch(rundowns.SWITCH, True)
+        self.read()
+        self.keep("rundowns_page.html", self.client.get("/?tab=p-p1", n.HOST))
+        # ACM-30 was read and left (its label taken off); ACM-32 arrived, closed with its rundown.
+        self.board.rows_by_label["label-7"] = [r.closed(32, at="2026-12-03T12:00:00Z")]
+        self.read()
+        self.keep("rundowns_fragment.html", self.client.get("/view/board?tab=p-p1", n.HOST))
+        writing = os.environ.get("QA_WRITE_FIXTURES") == "1"
+        for name, text in self.found.items():
+            path = os.path.join(FIXTURES, name)
+            if writing:
+                with open(path, "w", encoding="utf-8") as handle:
+                    handle.write(text)
+            with open(path, encoding="utf-8") as handle:
+                self.assertEqual(handle.read(), text, name + " is not what the service draws now: run with QA_WRITE_FIXTURES=1 and look at the diff")
