@@ -474,6 +474,32 @@ class GuardedRulesTest(FinishCase):
         self.assertNotIn("did land after all", said)
         self.assertEqual(self.row().state, "superseded")
 
+    def test_a_late_comment_after_the_ticket_left_and_came_back_is_no_landing_with_no_blocked_time_to_say_so(self):
+        """The stays the store keeps say it (a later stay than the press's, qa/stays.py): the row need not."""
+        again, held = dict(self.board.rows_by_label["label-1"][0]), dict(self.board.issues["id-1"])
+        self.page()
+        self.slow(600, NEVER)
+        self.press()
+        self.clock.now = self.row().gave_up_at + 121
+        self.section_now()
+        self.assertEqual(self.row().state, "superseded")
+        self.board.rows_by_label["label-1"] = [n.tv.row(7, (n.L1,))]   # it left the round by another hand
+        self.board.issues["id-1"] = dict(held, labels=[n.OTHER], labelIds=["label-9"])
+        self.clock.forward(60)
+        self.page()
+        self.fake.run_behind()
+        self.board.rows_by_label["label-1"] = [again]                  # and came back: another stay
+        self.board.issues["id-1"] = held
+        self.clock.forward(60)
+        self.page()
+        self.fake.run_behind()
+        self.clock.now = self.row().pressed_at + 601                   # the comment of the press that was given back is there now
+        self.page()
+        self.fake.run_behind()
+        said = self.post("/notify", ticket="id-1", round="1", inplace=True).text
+        self.assertNotIn("did land after all", said)
+        self.assertEqual(self.row().state, "superseded")
+
     def test_while_only_the_comment_is_there_the_section_says_so_once(self):
         self.page()
         self.slow(5, NEVER)
