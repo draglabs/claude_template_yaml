@@ -98,10 +98,9 @@ issue, the note, and the branch (`git log main..<branch>` and the diff), comment
   as the first line, set `fdr_blocked` and status `blocked`, leave the ticket assigned to
   you, end your run. The founder's comment wakes you; clear the label when you resume.
   Woken while still waiting? Set `blocked` again and end the run.
-- **Need a running copy with its own database?** Ask the slot supervisor for a dev slot
-  (`fw slot-supervisor.md`), deploy your branch to it with the project's deploy script,
-  and put its address on the ticket. It lives 8 hours; ask again if you outlast it. No
-  slot server in this project's Paperclip section: try your work on dev.
+- **Need to see the app run?** Run it in your own worktree if the project can do that
+  with no shared server; otherwise your first real run is on dev, after your merge.
+  A merge of yours that breaks dev is yours to fix first; other merges wait.
 - **Checkpoint at every meaningful step and at least every 15 minutes:** push work in
   progress to the ticket's branch (CI skipped) and rewrite the resume note on the ticket's
   log branch. On "checkpoint and stop", do both and end your run.

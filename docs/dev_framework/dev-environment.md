@@ -101,6 +101,13 @@ The user doesn't interact with dev-environment details again unless:
 - The local redirect breaks (usually `/etc/hosts` edit was lost, or DNS changed).
 - The remote dev server goes down (different kind of problem — probably escalate to the user).
 
+## Dev is shared: two rules
+
+Work merges to `main` behind its flag and is checked on dev; no per-ticket copy of the app runs anywhere else ([FWADR-044](adrs/fwadr-044-slot-supervisor.md)). Two rules keep one shared dev workable:
+
+1. **A broken dev is fixed before anything else merges.** Whoever's merge broke it fixes it forward first, and every other merge waits until dev is green again.
+2. **Dev is cheap to rebuild.** Its database can be recreated from the migrations plus the seed, so a bad migration costs a rebuild, not data. Nothing that exists only on dev is precious.
+
 ## Port allocation (local-hosted)
 
 Each project gets a fixed port range at first-time setup, recorded as `{{ports}}` in CLAUDE.md (e.g. `3050-3060` or `305*`). Local dev runtimes — Docker containers, native dev servers (`npm run dev`, `vite`, etc.), reverse proxies — bind within that range and nowhere else. The reverse-proxy config in §"Local-hosted bootstrap walkthrough" step 4 maps the project's subdomain to a chosen port within the range.

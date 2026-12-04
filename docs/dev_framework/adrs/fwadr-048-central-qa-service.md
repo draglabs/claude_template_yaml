@@ -24,8 +24,7 @@ project at draglabs."
 
 ## Decision
 
-1. **The QA view is one service the framework owns and runs,** on the precedent of the
-   slot supervisor ([FWADR-044](fwadr-044-slot-supervisor.md)). Its code is in the
+1. **The QA view is one service the framework owns and runs.** Its code is in the
    template repo under `qa_service/`, and every change to it goes through the Template
    Developer. Specified in [`qa-service.md`](../qa-service.md).
 2. **`qa.<project domain>` goes straight to it, and it picks the project from the host
@@ -35,8 +34,7 @@ project at draglabs."
    username and password that i hand pass to you here specific to that project. its a
    combo of the domain, the un, and the pw." The service keeps a hash, never the
    password.
-4. **It runs on the dev server,** not on the slot server. The user: "it runs on the dev
-   server, not the ephemeral server with slot supervisor."
+4. **It runs on the dev server.** The user: "it runs on the dev server".
 5. **It is not built on Django.** ThankMu's view is the reference for what it does. The
    user: "there will be an api configuration and new agreements used to render the
    interface so thankmu can still have its overlay, you do not need to build on
@@ -84,8 +82,7 @@ project at draglabs."
   hand-off reaches the view at once and the agents only at their board's next sync. The
   service shows the board's framework commit beside its own when they differ; nothing
   stops a press.
-- **No bubble on a dev slot** in the first version: the view speaks for the commit on
-  dev, and a slot runs a branch.
+- **No bubble on a page that runs a branch:** the view speaks for the commit on dev.
 - **The Template Developer's wording, not the user's:** the directory name, registration by a file on the server,
   the build order, which dependencies, the four checks before a tag, and the release
   states.
@@ -117,5 +114,3 @@ project at draglabs."
 - **A shared package each project installs:** still one deployment and one upgrade per
   project, and the approval keys stay in the apps.
 - **Stay with the guide:** two builds, both off it, and every change ported by ticket.
-- **On the slot server beside the supervisor:** the routing was already there, but the
-  user placed it on the dev server.

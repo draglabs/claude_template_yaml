@@ -473,15 +473,14 @@ that label, and can reopen the ticket. The Lead never sends a
 ticket back: a miss is a line in the rundown, and the Strategist decides whether it
 becomes work.
 
-## Dev slots
+## Where work is tried
 
-A builder that needs a running copy of the app with its own database asks the **slot
-supervisor** for a dev slot: a blank, seeded runtime that lives a fixed 8 hours, onto
-which the builder deploys its own branch with the project's deploy script. A ticket that
-outlasts its slot asks again. Nothing on a slot is precious: the code is in git and the
-data is the seed. The contract is in [`slot-supervisor.md`](slot-supervisor.md)
-([FWADR-044](adrs/fwadr-044-slot-supervisor.md)). A project with no slot server tries
-its work on dev, as before.
+A builder tests its work on its branch with the project's tests, and by running the app
+in its own worktree where the project can do that with no shared server. The practical
+check is on dev, after the merge. A broken dev is fixed before anything else merges, and
+dev's database can be rebuilt from migrations and seed
+([`dev-environment.md`](dev-environment.md) §"Dev is shared: two rules",
+[FWADR-044](adrs/fwadr-044-slot-supervisor.md)).
 
 ## The agents
 
