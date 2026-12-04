@@ -380,11 +380,11 @@ test("the service not answering backs the asking off to its ceiling and the firs
   assert.equal(h.doc.querySelector("[data-qa-heard]").textContent, "Heard from the board 3 minutes ago.");
 });
 
-test("the board not answering backs off too, and the page says so in the service's words", async () => {
+test("the board not answering: the page says so in the service's words and keeps its period (the service's own reads back off)", async () => {
   const h = start(harness());
   h.answers.version = () => ({ status: 200, body: JSON.stringify({ version: current(h.doc).version, ages: 6000000, heard: "The board has not answered: it was last heard from 4 minutes ago.", board_ok: false, signed_in: true }) });
   await h.tick();
-  assert.equal(h.live()[0].ms, 40000);
+  assert.equal(h.live()[0].ms, 20000);
   assert.equal(h.doc.querySelector("[data-qa-heard]").textContent, "The board has not answered: it was last heard from 4 minutes ago.");
 });
 

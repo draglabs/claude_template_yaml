@@ -8,8 +8,10 @@
   again when it moves; only what is not busy is re-drawn for an age, and nothing is marked for one.
 - A poll that finds the board last tried BOARD_EVERY_S ago or more has the refresher read it behind the request (`Refresher.on_poll`):
   the service reads the board only while a page asks, at most once a period per project, however many pages ask.
-- The page backs off when the service or the board does not answer: each ask waits twice as long as the one before, up to
-  BACKOFF_CEILING_S, and the first good answer brings it back to POLL_EVERY_S. These numbers reach the page from here (`config`).
+- The page backs off when this service does not answer it: each ask waits twice as long as the one before, up to BACKOFF_CEILING_S,
+  and the first good answer brings it back to POLL_EVERY_S. These numbers reach the page from here (`config`). When the board does not
+  answer, the page keeps asking (an ask costs the board nothing) and says so; it is the service's reads of the board that back off
+  (`board_due`), so the page hears of the board's return at its next ask after the read that found it.
 
 A unit of the page (a ticket's article, the New Ticket box, the notes on tickets no longer waiting) and the block of notes and buttons in
 it carry a print (`print_of`): "<without ages>.<whole>". The page compares the first half to know a unit changed, and the second to know
@@ -28,12 +30,16 @@ SWITCH = "self-refresh"
 POLL_EVERY_S = 20
 # How often the service reads the board while some page of the project asks: a poll queues a read when the board was last tried this long ago.
 BOARD_EVERY_S = 60
-# The longest a page waits between asks when the service or the board does not answer.
+# The longest a page waits between asks when this service does not answer it.
 BACKOFF_CEILING_S = 120
+# While the board does not answer, the service waits before trying it again as long as it has been failing (at least BOARD_EVERY_S),
+# and never longer than this: 60, 120, 240, then 300 seconds. A good read brings it back to BOARD_EVERY_S at once.
+BOARD_BACKOFF_CEILING_S = 300
 # How often the ages on the page ("waiting 3 hours", "as of 5 minutes ago") are drawn again when nothing else changed.
 AGES_EVERY_S = 300
 
-# The words waiting.how_long writes: an age, taken out of the first half of a print.
+# The words waiting.how_long writes: an age, taken out of the first half of a print, with the "as of ... ago" a kept read is drawn with.
+_AS_OF = re.compile(r" as of (?:less than a minute|\d+ (?:minute|hour|day)s?) ago")
 _AGE = re.compile(r"less than a minute|\b\d+ (?:minute|hour|day)s?\b")
 
 
@@ -44,7 +50,7 @@ def _digest(text: str) -> str:
 def print_of(value: Any) -> str:
     """The print of what a part of the page is drawn from: the digest without its ages, a dot, the digest of the whole."""
     whole = repr(value)
-    return "%s.%s" % (_digest(_AGE.sub("~", whole)), _digest(whole))
+    return "%s.%s" % (_digest(_AGE.sub("~", _AS_OF.sub("", whole))), _digest(whole))
 
 
 def head_print(entry: Mapping[str, Any]) -> str:
@@ -99,6 +105,21 @@ def heard(read_at: Optional[float], problem: str, tried_at: Optional[float], now
     if read_at is None:
         return NEVER_READ, True
     return HEARD % how_long(max(0.0, now - read_at)), True
+
+
+def board_due(read_at: Optional[float], problem: str, tried_at: Optional[float], now: float) -> bool:
+    """Whether a poll should have the board read now: BOARD_EVERY_S after its latest try when that went well, and while it is failing,
+    as long after the latest try as it has been failing since the last good read (at least BOARD_EVERY_S, at most
+    BOARD_BACKOFF_CEILING_S). Never tried: due."""
+    tried = [one for one in (read_at, tried_at) if one is not None]
+    if not tried:
+        return True
+    latest = max(tried)
+    _, ok = heard(read_at, problem, tried_at, now)
+    wait = BOARD_EVERY_S
+    if not ok and read_at is not None and tried_at is not None:
+        wait = min(max(BOARD_EVERY_S, tried_at - read_at), BOARD_BACKOFF_CEILING_S)
+    return now - latest >= wait
 
 
 def config() -> Dict[str, int]:

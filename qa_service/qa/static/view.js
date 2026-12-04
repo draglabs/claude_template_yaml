@@ -691,7 +691,7 @@
         if (refused(response)) return undefined;
         return response.json().then(function (found) {
           heard(String(found.heard || ""));
-          state.delay = nextDelay(state.delay, config, Boolean(found.board_ok));
+          state.delay = nextDelay(state.delay, config, true);       // the service answered; a board that did not is the service's to back off
           if (String(found.version) === state.version && String(found.ages) === state.ages) return release(doc, ctx, win);
           return draw();
         });

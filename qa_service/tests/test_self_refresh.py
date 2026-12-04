@@ -144,10 +144,30 @@ class ThePollTest(RefreshCase):
             self.poll()
         self.fake.run_behind()
         self.assertEqual(self.reads(), 1)                    # the latest try counts, not the latest good read
-        self.clock.forward(fresh.BOARD_EVERY_S)
+
+    def test_while_the_board_does_not_answer_the_services_reads_back_off_to_their_ceiling_and_a_good_read_ends_it(self):
+        self.board.problems["who_am_i"] = "the board did not answer within 5 seconds"
+        tried = []
+        for _ in range(40 * 60 // fresh.POLL_EVERY_S):         # forty minutes of one page asking at its period
+            self.clock.forward(fresh.POLL_EVERY_S)
+            before = self.reads()
+            self.poll()
+            self.fake.run_behind()
+            if self.reads() > before:
+                tried.append(self.clock.now)
+        gaps = [round(b - a) for a, b in zip(tried, tried[1:])]
+        self.assertEqual(gaps[:3], [60, 120, 240])             # each wait as long as the board has been failing, from the period
+        self.assertEqual(set(gaps[3:]), {fresh.BOARD_BACKOFF_CEILING_S})
+        del self.board.problems["who_am_i"]
+        self.clock.forward(fresh.BOARD_BACKOFF_CEILING_S)
         self.poll()
         self.fake.run_behind()
-        self.assertEqual(self.reads(), 2)
+        self.assertTrue(version_of(self.poll())["board_ok"])
+        self.clock.forward(fresh.BOARD_EVERY_S)
+        before = self.reads()
+        self.poll()
+        self.fake.run_behind()
+        self.assertEqual(self.reads(), before + 1)             # back to the period at once
 
     def test_signed_out_the_poll_and_the_fragment_answer_401_json_never_a_redirect(self):
         stranger = helpers.Client(self.app)
@@ -318,6 +338,16 @@ class TheFragmentTest(RefreshCase):
         after = unit_prints(self.fragment().text)["t-ACM-1"]
         self.assertEqual(before.split(".")[0], after.split(".")[0])
         self.assertNotEqual(before.split(".")[1], after.split(".")[1])
+
+    def test_a_list_drawn_late_as_of_its_read_and_drawn_fresh_has_the_same_first_halves(self):
+        self.clock.forward(5 * 60)                            # "Waiting 44 days as of 5 minutes ago": an age, not a change
+        late = unit_prints(self.page())
+        self.clock.forward(fresh.BOARD_EVERY_S)
+        self.poll()
+        self.fake.run_behind()
+        drawn = unit_prints(self.fragment().text)
+        self.assertEqual({key: value.split(".")[0] for key, value in late.items()}, {key: value.split(".")[0] for key, value in drawn.items()})
+        self.assertNotEqual(late["t-ACM-1"], drawn["t-ACM-1"])
 
     def test_a_tab_it_does_not_have_draws_the_default_and_echoes_nothing(self):
         text = self.fragment(tab="p-zz%22%3E%3Cb%3E").text

@@ -742,13 +742,12 @@ class Refresher:
 
     def on_poll(self, project: Project) -> bool:
         """A page of this project asked for the view's version (W-H7). The board is read behind the request, by the view's steps, when it
-        was last tried (a good read or a failed one) fresh.BOARD_EVERY_S ago or more, and no poll had a read queued within that time: so
-        it is read only while some page asks, and at most once a period however many pages ask, on any thread. With a read running
+        is due (fresh.board_due: a period after its latest try, longer while it fails) and no poll had a read queued within the period:
+        so it is read only while some page asks, and at most once a period however many pages ask, on any thread. With a read running
         nothing is queued (its list is the one the next poll sees). True when a read was queued."""
         name, now = project.registration.project, self._clock()
         kept = project.store.load_list()
-        tried = [one for one in ((kept.read_at, kept.tried_at) if kept else ()) if one is not None]
-        if tried and now - max(tried) < fresh.BOARD_EVERY_S:
+        if kept is not None and not fresh.board_due(kept.read_at, kept.problem, kept.tried_at, now):
             return False
         with self._guard:
             claimed = self._polled.get(name)
