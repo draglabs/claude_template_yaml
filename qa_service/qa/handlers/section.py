@@ -13,6 +13,7 @@ from typing import Dict, List, Optional, Tuple
 from .. import comments, pages, presses, pressed as pressed_module, tabs, view
 from ..answer import Deadline
 from ..board import Board, issue_url
+from ..services import BOARD_TIMEOUT_S
 from ..waiting import Snapshot, Ticket, snapshot_of
 from ..web import Request, Response
 
@@ -182,6 +183,13 @@ def commits(request: Request) -> List[Tuple[str, Optional[str]]]:
 def board_for_press(request: Request) -> Board:
     services = request.app.services
     return services.board_for(request.project, Deadline(presses.PRESS_BUDGET_S, services.monotonic))
+
+
+def board_for_reread(request: Request) -> Board:
+    """The board for the one read a press makes after its update got no answer: the press's time went to the update, so the
+    read has its own, the time any read is given."""
+    services = request.app.services
+    return services.board_for(request.project, Deadline(BOARD_TIMEOUT_S, services.monotonic))
 
 
 def with_names(request: Request, board: Board, found: Snapshot, labels: Tuple[str, ...], agents: Tuple[str, ...],

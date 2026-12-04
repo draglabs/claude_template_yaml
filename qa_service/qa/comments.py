@@ -20,6 +20,10 @@ TITLE_MAX = 80
 MAX_NOTE = 8000
 NO_TITLE = "New ticket from the QA view"
 CLOSING = "By: "
+# The press's comment is looked for among the ticket's comments written no earlier than the press began, less this much for
+# the board's clock and the service's not agreeing. A comment of the same kind from an earlier stay in the round was written
+# long before (an agent's work lies between two presses of one round), so this does not let it through.
+CLOCK_ALLOWANCE_S = 60
 
 Commits = Sequence[Tuple[str, Optional[str]]]      # each app's name and its deployed commit, None when not known
 
@@ -99,6 +103,24 @@ def stakeholder_said(listed: Sequence[Mapping[str, Any]], first: str) -> bool:
     """A comment of the stakeholder starts with `first`: that first line, alone, and an author who is a user. A row that
     does not say who wrote it counts by its first line alone."""
     return any(first_line(one["body"]) == first and author_kind(one) in (None, "user") for one in _live(listed))
+
+
+def press_comment_found(listed: Sequence[Mapping[str, Any]], first: str, closing: Sequence[str], began: float) -> bool:
+    """Whether the ticket's comments hold the comment of a press: a live one by a board user (not an agent; a row that does
+    not say who wrote it counts, as for `stakeholder_said`), whose first line is `first`, whose LAST lines are `closing` (the
+    "By" line and the commit line(s) the press wrote, which his quoted words cannot forge: they all start with "> "), and
+    whose creation time reads and is not before `began` less CLOCK_ALLOWANCE_S."""
+    wanted = [line for line in closing]
+    if not wanted:
+        return False
+    for one in _live(listed):
+        at = parse_time(one.get("createdAt"))
+        if at is None or at < began - CLOCK_ALLOWANCE_S or author_kind(one) not in (None, "user") or first_line(one["body"]) != first:
+            continue
+        lines = one["body"].replace("\r\n", "\n").rstrip().split("\n")
+        if len(lines) > len(wanted) and [line.rstrip() for line in lines[-len(wanted):]] == wanted:
+            return True
+    return False
 
 
 def newest(rows: Sequence[Mapping[str, Any]]) -> Optional[Mapping[str, Any]]:

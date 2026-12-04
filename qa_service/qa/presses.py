@@ -18,9 +18,13 @@ from .waiting import since_of
 IN_PROGRESS = "in_progress"
 # A press is sent at once, in the request: its board calls share this much time, and its update is given all that is left of it.
 PRESS_BUDGET_S = 30
-# A press the board did not answer may still land. While the ticket still shows the label, it is not taken as "did not
-# land" until this long after the press, and the ticket is not pressed again before then.
-LANDING_HOLD_S = 30
+# A press the board did not answer may still land, long after the service stopped waiting (13, 25 and 60 seconds were all
+# seen or tried). Its button comes back only when a read begun this long after the service STOPPED WAITING for the update
+# finds neither sign of it (the label gone, the press's own comment on the ticket).
+GIVE_BACK_AFTER_S = 120
+# An in-flight record this much older than its press is one a crash left: no request holds it any more. The press's time, and
+# the one re-read after it (which has its own 5 seconds), and the wait for the ticket's lock.
+STALE_INFLIGHT_S = PRESS_BUDGET_S + 15
 LANDED, NOT_LANDED, WAIT = "landed", "not landed", "wait"
 PLANNING_ROUND = "planning"
 
@@ -116,17 +120,20 @@ def decide(kind_name: str, row: Mapping[str, Any], board_labels: Mapping[str, st
         label_ids=tuple(ids), assignee=agent_id, status=IN_PROGRESS, since=since_of(row)))
 
 
-def settle(pressed_at: float, carries: bool, now: float) -> str:
-    """What a press that got no answer came to, from whether the ticket still carries the round's label now.
-    No longer carrying it: it landed. Carrying it: it did not land, once the hold has passed; before that, wait."""
-    if not carries:
+def gave_up_of(pressed_at: float, gave_up_at: Optional[float]) -> float:
+    """When the service stopped waiting for the update. A row with no such time (one a crash left in flight, or one made
+    before it was kept) is taken to have given up when its press's time ran out, the latest it could have."""
+    return gave_up_at if gave_up_at else pressed_at + PRESS_BUDGET_S
+
+
+def settle(gave_up: float, began: float, carries: bool, commented: bool) -> str:
+    """What a press that got no answer came to. `began` is when the read that looked began, `gave_up` when the service stopped waiting.
+    The label gone, or the press's own comment on the ticket: it landed (the comment with the label still on means the board is
+    still applying it, which is landed for the purpose of never pressing again). Neither: it is waited for until a read begun
+    GIVE_BACK_AFTER_S after the give-up (never after the request began) still finds neither. A read that failed is not asked here."""
+    if not carries or commented:
         return LANDED
-    return WAIT if now - pressed_at < LANDING_HOLD_S else NOT_LANDED
-
-
-def hold_left(pressed_at: float, now: float) -> int:
-    """Whole seconds of the hold that remain; 0 when it has passed."""
-    return max(0, int(LANDING_HOLD_S - (now - pressed_at) + 0.999))
+    return NOT_LANDED if began - gave_up >= GIVE_BACK_AFTER_S else WAIT
 
 
 def returned(row: Mapping[str, Any], pressed_at: float, comments_after: Sequence[Mapping[str, Any]]) -> bool:

@@ -731,17 +731,21 @@ class LostAnswerTest(Case):
     def test_when_the_re_read_still_shows_the_label_the_press_is_held_for_a_short_while_and_then_it_can_be_pressed_again(self):
         response = self.press_with_lost_answer(landed=False)
         self.assertIn("has not landed yet", response.text)
-        self.assertIn("30 seconds", response.text)
+        self.assertIn("Do not press again", response.text)
         self.assertEqual(self.registry_store().live_press("id-1", "1").state, "unconfirmed")
         self.assertEqual([d.body for d in self.drafts()], ["carried"])
         self.assertNotIn('name="kind"', section(self.page(), "t-ACM-1"))            # held: no button yet
         self.board.answer_lost.clear()
         again = self.post("/press", ticket="id-1", kind="complete", inplace=True)
-        self.assertIn("in 30 seconds", again.text)                                  # still held, and nothing is sent
+        self.assertIn("Do not press again", again.text)                             # still held, and nothing is sent
         self.assertEqual(len(self.writes()), 1)
-        self.clock.forward(31)
+        self.clock.forward(31)                                                      # the old 30 seconds are not enough any more
+        self.assertNotIn('name="kind"', section(self.page(), "t-ACM-1"))
+        self.clock.forward(100)                                                     # two minutes after the service stopped waiting
+        self.page()
+        self.fake.run_behind()                                                      # the read behind the page gives the button back
         self.assertIn('name="kind" value="complete"', section(self.page(), "t-ACM-1"))
-        self.post("/press", ticket="id-1", kind="complete")                           # settles first: the label is there, so it did not land
+        self.post("/press", ticket="id-1", kind="complete")                           # the label is still there: it did not land, so it is pressed
         self.assertEqual(len(self.writes()), 2)
         self.assertEqual(self.registry_store().live_press("id-1", "1").state, "done")
 
@@ -761,7 +765,7 @@ class LostAnswerTest(Case):
         self.assertIn("https://board.example.test/ACM/issues/ACM-1", response.text)
         self.assertEqual(self.registry_store().live_press("id-1", "1").state, "unconfirmed")
         self.assertEqual([d.body for d in self.drafts()], ["carried"])
-        self.assertIn("Look at the ticket", response.text)
+        self.assertIn("look at the ticket", response.text)
         self.assertNotIn("Nothing was sent", response.text)
 
     def test_the_page_offers_the_press_again_on_an_unconfirmed_ticket_and_pressing_from_it_settles_first(self):
@@ -779,8 +783,10 @@ class LostAnswerTest(Case):
         text = section(self.page(), "t-ACM-1")
         self.assertIn("not known whether", text)
         self.assertIn("https://board.example.test/ACM/issues/ACM-1", text)
-        self.assertNotIn('name="kind"', text)                                        # held for a short while first
-        self.clock.forward(31)
+        self.assertNotIn('name="kind"', text)                                        # held first
+        self.clock.forward(125)
+        self.page()
+        self.fake.run_behind()
         text = section(self.page(), "t-ACM-1")
         self.assertIn('name="kind" value="complete"', text)
         stay = re.search(r'name="stay" value="(\d+)"', text).group(1)
@@ -807,7 +813,7 @@ class LostAnswerTest(Case):
         store = self.registry_store()
         press = store.record_press(ticket="id-1", round="1", since=tv_since(1), kind="complete", username="alice", now=1.0, commit="", draft_ids=[])
         store.mark_unconfirmed(press)
-        self.clock.forward(31)
+        self.clock.forward(125)
         self.post("/press", ticket="id-1", kind="complete", stay="1")           # the label is still there: the old record is taken back
         self.assertEqual(len(self.writes()), 1)
 

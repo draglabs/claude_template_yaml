@@ -113,7 +113,10 @@ create table if not exists presses (
     title     text not null default '',   -- ticket has left the labelled lists
     project   text not null default '',
     summary   text not null default '',
-    project_id text not null default ''   -- the board project's id, which says which tab its section stays in
+    project_id text not null default '',  -- the board project's id, which says which tab its section stays in
+    gave_up_at real,                      -- when the service stopped waiting for the update (a held press); null otherwise
+    given_back_at real,                   -- when a held press was given back (the button came back); a row so kept is history
+    closing   text not null default ''    -- the "By" and commit lines the press's comment ends with, which is how it is known on the board
 );
 -- One press per ticket and round that is in flight or stands; a superseded one is history.
 create unique index if not exists presses_live on presses (ticket, round) where state != 'superseded';
@@ -291,6 +294,9 @@ class PressRow(NamedTuple):
     project: str = ""
     summary: str = ""
     project_id: str = ""      # the board project's id as pressed; "" in a row made before it was kept
+    gave_up_at: Optional[float] = None       # see the presses table
+    given_back_at: Optional[float] = None
+    closing: str = ""         # "" in a row made before it was kept: only the label can settle such a row
 
 
 class ReleaseRow(NamedTuple):
@@ -338,9 +344,10 @@ class Posted(NamedTuple):
 # What Notify the team posted is shown from here until the board has been read again, and kept no longer than this.
 POSTED_KEPT_S = 86400
 PRESS_COLUMNS = ("id, ticket, round, since, kind, username, pressed_at, commit_sha, answer, state, draft_ids, "
-                 "identifier, title, project, summary, project_id")
+                 "identifier, title, project, summary, project_id, gave_up_at, given_back_at, closing")
 # Columns the presses table gained after it was first made; a file made before has to get them.
 PRESS_HEAD_COLUMNS = ("identifier", "title", "project", "summary", "project_id")
+PRESS_SETTLE_COLUMNS = (("gave_up_at", "real"), ("given_back_at", "real"), ("closing", "text not null default ''"))
 
 
 def _press(row) -> PressRow:
@@ -389,6 +396,9 @@ class Store:
             for name in PRESS_HEAD_COLUMNS:
                 if name not in have:
                     conn.execute("alter table presses add column %s text not null default ''" % name)
+            for name, kind in PRESS_SETTLE_COLUMNS:
+                if name not in have:
+                    conn.execute("alter table presses add column %s %s" % (name, kind))
             # A claim belongs to a request. One left by an earlier process may have been sent, and no one is sending it
             # now: it is held for its owner to choose, never released as if it had not gone and never hidden.
             conn.execute("update drafts set claim = '', held = 1 where claim != ''")
@@ -819,15 +829,15 @@ class Store:
 
     def record_press(self, *, ticket: str, round: str, since: float, kind: str, username: str, now: float, commit: str,
                      draft_ids: Sequence[int] = (), identifier: str = "", title: str = "", project: str = "",
-                     summary: str = "", project_id: str = "") -> Optional[int]:
+                     summary: str = "", project_id: str = "", comment_end: str = "") -> Optional[int]:
         """Records a press before it is sent, in flight, which is what stops a second one. None when this ticket's round
         has a press in flight or standing: the unique index decides, whatever `since` says."""
         with closing(self._connect()) as conn:
             try:
                 return conn.execute("insert into presses (ticket, round, since, kind, username, pressed_at, commit_sha, draft_ids, "
-                                    "identifier, title, project, summary, project_id) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                                    "identifier, title, project, summary, project_id, closing) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                                     (ticket, round, since, kind, username, now, commit, json.dumps(list(draft_ids)),
-                                     identifier, title, project, summary, project_id)).lastrowid
+                                     identifier, title, project, summary, project_id, comment_end)).lastrowid
             except sqlite3.IntegrityError:
                 return None
 
@@ -841,9 +851,42 @@ class Store:
         with closing(self._connect()) as conn:
             conn.execute("update presses set state = 'done', answer = ? where id = ?", (answer, press_id))
 
-    def mark_unconfirmed(self, press_id: int) -> None:
+    def mark_unconfirmed(self, press_id: int, gave_up_at: Optional[float] = None, answer: str = "") -> None:
+        """The board did not say whether it landed: held. `gave_up_at` is when the service stopped waiting for the update,
+        and `answer` what is known (a status or "no answer after N s", and which call), never anything the board wrote."""
         with closing(self._connect()) as conn:
-            conn.execute("update presses set state = 'unconfirmed' where id = ?", (press_id,))
+            conn.execute("update presses set state = 'unconfirmed', gave_up_at = ?, answer = ? where id = ?", (gave_up_at, answer, press_id))
+
+    def finish_held(self, press_id: int, answer: str) -> bool:
+        """A held (or crash-left) press that a read found landed: done. False when it was no longer held, so a read that
+        was slower than another's changes nothing."""
+        with closing(self._connect()) as conn:
+            return conn.execute("update presses set state = 'done', answer = ? where id = ? and state in ('inflight', 'unconfirmed')",
+                                (answer, press_id)).rowcount > 0
+
+    def give_back_press(self, press_id: int, at: float) -> bool:
+        """A held press that never landed: the button comes back. The row stays as history (it is not counted as pressed, and a
+        new press can be recorded), so that a press that lands late is still known by the next press. False when it was no
+        longer held."""
+        with closing(self._connect()) as conn:
+            return conn.execute("update presses set state = 'superseded', given_back_at = ? where id = ? and state in ('inflight', 'unconfirmed')",
+                                (at, press_id)).rowcount > 0
+
+    def restore_done(self, press_id: int, answer: str) -> bool:
+        """A press that was given back landed after all: it stands again. False when it was not a given-back row, or when
+        another press now stands for its round."""
+        with closing(self._connect()) as conn:
+            try:
+                return conn.execute("update presses set state = 'done', answer = ? where id = ? and state = 'superseded' and given_back_at is not null",
+                                    (answer, press_id)).rowcount > 0
+            except sqlite3.IntegrityError:
+                return False
+
+    def latest_press(self, ticket: str, round: str) -> Optional[PressRow]:
+        """The newest press record of this round of this ticket, whatever state it is in."""
+        with closing(self._connect()) as conn:
+            row = conn.execute("select %s from presses where ticket = ? and round = ? order by id desc limit 1" % PRESS_COLUMNS, (ticket, round)).fetchone()
+        return _press(row) if row else None
 
     def supersede_press(self, press_id: int) -> None:
         """The ticket came back into the round after this press: it is history, and the ticket can be pressed again."""

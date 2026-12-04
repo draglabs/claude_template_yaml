@@ -74,7 +74,7 @@ class PressNoteWordsTest(Case):
         self.board.write_lost.add("update_issue")
         sentence = said(self.go("id-1", "complete", "1", NOTE))
         self.assertNotIn("Sent, with your note", sentence)
-        self.assertIn("Your notes", sentence)
+        self.assertIn("your notes were sent with it and are kept", sentence)
 
     def test_a_press_whose_answer_was_lost_but_which_landed_says_the_note_went_with_it(self):
         self.page()

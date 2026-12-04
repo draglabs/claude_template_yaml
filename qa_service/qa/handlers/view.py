@@ -1,6 +1,8 @@
 """The signed-in page: the kept list at once, the board and the apps read again behind it."""
-from .. import pages, pulls, view
-from . import harness as harness_runs, section
+from typing import Optional
+
+from .. import pages, presses as presses_rules, pulls, settle, view
+from . import harness as harness_runs, presses as press_handlers, section
 from ..web import Request, Response
 
 
@@ -28,15 +30,50 @@ def _held(project) -> pulls.Held:
 
 def one_section(request: Request) -> Response:
     """One section's HTML, from what is kept: what `view.js` asks for to show where a pressed ticket is, so no full page
-    is drawn and no board refresh is started. The board's runs are queued behind it, the one step it needs."""
+    is drawn and no board refresh is started. The board's runs are queued behind it, the one step it needs. A section that
+    holds a press the board did not answer is settled here first, by reading that one ticket (never by sending the update
+    again); the script says it was showing the hold (`held=1`), so the sentence of how it ended is said once, to that page."""
     if not request.user:
         return Response.redirect("/signin" + request.frame_suffix)
     project = request.project
     kept = project.store.load_list()
-    sections = view.all_acts(section.snapshot(request), section.viewer_for(request), project.registration)
     key = request.query.get("key", "")
+    sections = view.all_acts(section.snapshot(request), section.viewer_for(request), project.registration)
     if key in (view.TOP_KEY, "") or key not in sections:
         return Response.html(pages.render_for(request, "error.html", project="QA", heading="Not Found", detail="There is no such section."), 404)
-    if kept is not None:
-        request.app.refresher.read_behind(project, ("runs",))
-    return Response.html(pages.render_for(request, "_acts.html", acts=sections[key], csrf=request.session.csrf))
+    held = _settle_held(request, sections[key]) if kept is not None else None
+    if held is not None:
+        sections = view.all_acts(section.snapshot(request), section.viewer_for(request, {key: held}), project.registration)
+    shown = sections[key]
+    if kept is not None and not (shown.get("press") or {}).get("unconfirmed"):
+        request.app.refresher.read_behind(project, ("runs",))        # a held section has no place to look for: nothing is queued for it
+    return Response.html(pages.render_for(request, "_acts.html", acts=shown, csrf=request.session.csrf))
+
+
+def _settle_held(request: Request, acts) -> Optional[str]:
+    """Settles the section's press when it is held, by reading its ticket alone. None when nothing of the kind was held here;
+    otherwise the sentence to show (empty unless the page said it was showing the hold, and the hold has ended)."""
+    ticket_id, round_ = acts.get("ticket_id"), acts.get("round")
+    store = request.store
+    if not ticket_id or not round_:
+        return None
+    press = store.live_press(ticket_id, round_)
+    applying = False
+    if press is not None and settle.held_by(press, request.now):
+        signs, _ = settle.read(section.board_for_press(request), press)
+        if signs is not None:
+            settle.apply(store, press, signs, request.now, request.app.clock())
+            applying = signs.carries and signs.commented
+    elif request.query.get("held") != "1":
+        return None
+    if request.query.get("held") != "1":
+        return ""
+    latest = store.latest_press(ticket_id, round_)
+    kind = presses_rules.KINDS.get(latest.kind) if latest else None
+    if latest is None or kind is None:
+        return ""
+    if latest.state == "done":
+        return press_handlers.result(latest, kind, applying)
+    if latest.state == "superseded" and latest.given_back_at is not None:
+        return press_handlers.given_back_words(kind.first_line)
+    return ""

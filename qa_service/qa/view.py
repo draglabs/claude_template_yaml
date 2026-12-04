@@ -217,7 +217,8 @@ def acts(key: str, kind: str, ticket_id: str, identifier: str, round_: str, sinc
         "held": [{"id": one.id, "body": one.body} for one in mine if one.held],
         "press": {"first_line": comments.FIRST_LINES.get(pressed.kind, pressed.kind), "by": pressed.username,
                   "when": when_words(pressed.pressed_at), "unconfirmed": pressed.state == "unconfirmed",
-                  "hold": press_rules.hold_left(pressed.pressed_at, viewer.now) if pressed.state == "unconfirmed" else 0} if pressed else None,
+                  # What is known of the board's answer to a held press, in this service's own words (a status, or no answer after N s).
+                  "known": pressed.answer if pressed.state == "unconfirmed" else ""} if pressed else None,
         "button": button, "keep_flag": bool(button and button["kind"] == "accept"),
         "carried": carried, "place": place_of(pressed, viewer, agents or {}) if pressed is not None and pressed.state == "done" else None,
     }

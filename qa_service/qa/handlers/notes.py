@@ -61,6 +61,10 @@ def note(request: Request) -> Response:
     return section.answer(request, key, "Note saved. It is a draft: nothing has gone to the team. Notify the team sends it, and so does a press.")
 
 
+HELD_PRESS = ("Nothing was sent: the press of this ticket is held, it went with your notes, and sending them a second way could send them twice. "
+              "The page settles it by itself. What you typed is saved as a draft.")
+
+
 def notify(request: Request) -> Response:
     """Notify the team: the person's drafts of one section as ONE comment on its ticket, or, for the New Ticket box,
     as one new ticket."""
@@ -92,6 +96,9 @@ def notify(request: Request) -> Response:
         store.confirm_ticket(user, ticket.id, confirmed)
     if too_long:
         return section.answer(request, key, too_long)
+    held = store.live_press(ticket_id, round_) if ticket_id else None
+    if held is not None and held.state == "unconfirmed":
+        return section.answer(request, key, HELD_PRESS)
     token = secrets.token_hex(8)
     returned = False          # the board has answered: a failure after that may be of a comment that went
     try:
