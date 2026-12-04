@@ -251,7 +251,7 @@ no PR.
 
 1. First line: `changed` or `nothing to change`; plus any first-line
    report named above (`env.yaml`, a production deploy).
-2. **Flag:** removed in <commit>, or "none (`flag: none`)".
+2. **Flag:** removed in <commit>, or "none (`flag: none`)", or "kept by decision; removal waits for the installer" with the list of what the removal takes out, when your brief says to keep it.
 3. **Findings:** <F> found, <A> acted on, <D> declined.
 4. **Changed:** per finding acted on: what changed, the commit, the
    test that proves it.
