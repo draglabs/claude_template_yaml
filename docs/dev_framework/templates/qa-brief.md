@@ -86,6 +86,11 @@ by running the thing and bringing evidence.
    command: run it. The user: "QA dev would use a tool like playwright
    to check the work or use the APIs... focused on function: does it do
    what it needs to do." Which tool is yours to choose.
+   Other QA passes may run beside yours: keep your browser in a
+   directory of your own (for Playwright, your own
+   `PLAYWRIGHT_BROWSERS_PATH`), never install into or clean a shared
+   one. What a headless browser cannot do for real (a hidden tab, a
+   screen reader), emulate and say so in the verdict.
 6. **Bring evidence** for every result: the command and its output, the
    request and its response, a screenshot where there is a page.
 

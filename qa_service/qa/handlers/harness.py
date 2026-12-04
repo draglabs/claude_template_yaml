@@ -10,8 +10,8 @@ from datetime import datetime, timezone
 from typing import Any, Dict, Mapping, Optional
 from urllib.parse import urlencode
 
-from .. import harness, pages, tabs, view
-from . import section
+from .. import archive, harness, pages, tabs, view
+from . import archive as archive_handlers, section
 from ..webhook import Ask
 from ..web import Request, Response
 
@@ -120,7 +120,9 @@ def _asked_run(query: str):
 
 def tab_ids(request: Request):
     """The tabs the view has, which is all a posted tab may select among."""
-    return view.tab_ids(view.all_acts(section.snapshot(request), section.viewer_for(request), request.project.registration))
+    found = section.snapshot(request)
+    extra = sorted(archive_handlers.tabs_for(request, found) or ())          # W-H11: a project whose tickets are all in the Archive
+    return sorted(set(view.tab_ids(view.all_acts(found, section.viewer_for(request), request.project.registration))) | set(extra))
 
 
 def _answer(request: Request, app: str, back: str, sentence: str) -> Response:
@@ -128,7 +130,8 @@ def _answer(request: Request, app: str, back: str, sentence: str) -> Response:
     request.store.put_result(request.session_token, RESULT_KEY + app, sentence, request.now)
     if back == "harness":
         return Response.redirect("/harness/" + request.frame_suffix)
-    return Response.redirect(tabs.address(tabs.chosen(request.form.get("tab", ""), tab_ids(request), ""), bool(request.frame_suffix), "harness-" + app))
+    return Response.redirect(tabs.address(tabs.chosen(request.form.get("tab", ""), tab_ids(request), ""), bool(request.frame_suffix), "harness-" + app,
+                                          sub=archive.sub_of(request.form.get(archive.SUB)) if archive_handlers.on(request.project) else ""))
 
 
 def again(request: Request) -> Response:

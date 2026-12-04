@@ -10,7 +10,7 @@ import threading
 from dataclasses import dataclass, replace
 from typing import Dict, List, Optional, Tuple
 
-from .. import comments, fresh, pages, presses, pressed as pressed_module, pulls, rundowns, switches, tabs, view
+from .. import archive, archive_page, comments, fresh, pages, presses, pressed as pressed_module, pulls, switches, tabs, view
 from ..answer import Deadline
 from ..board import Board, issue_url
 from ..services import BOARD_TIMEOUT_S
@@ -48,22 +48,9 @@ class PressedHead:
 ROUNDS = ("1", "2", view.PLANNING_ROUND)
 
 
-def rundowns_on(request: Request) -> bool:
-    return switches.is_on(request.project, rundowns.SWITCH)
-
-
-def rounds_for(request: Request) -> Tuple[str, ...]:
-    """The rounds a note may be kept for: the rundown's too while its switch is on (W-H9)."""
-    return ROUNDS + ((rundowns.ROUND,) if rundowns_on(request) else ())
-
-
-def rundown_list(request: Request) -> Tuple[Optional[Tuple[rundowns.Rundown, ...]], str]:
-    """The rundowns to read as last kept, and why the latest read of them failed ("" when it did not); (None, "") while the switch is
-    off, and then nothing of them is drawn, found or asked."""
-    if not rundowns_on(request):
-        return None, ""
-    kept = request.store.load_rundowns()
-    return (rundowns.from_json(kept.body) if kept and kept.body else None) or (), kept.problem if kept else ""
+def rounds(request: Request) -> Tuple[str, ...]:
+    """The rounds a post may name: with the `archive` switch on (W-H11), the Archive's too."""
+    return ROUNDS + ((archive.ROUND,) if switches.is_on(request.project, archive.SWITCH) else ())
 # How many drafts one user may hold for tickets no list held and the board has not confirmed.
 MAX_UNVERIFIED_DRAFTS = 50
 TOO_MANY_UNVERIFIED = ("You already hold %d notes on tickets this page could not confirm, so this one was not saved. "
@@ -71,10 +58,10 @@ TOO_MANY_UNVERIFIED = ("You already hold %d notes on tickets this page could not
 SAVED_AS_DRAFT = " What you typed is saved as a draft, and is shown to you under the ticket or under the notes on tickets that are no longer waiting."
 
 
-def locate(found: Optional[Snapshot], ticket_id: str, round_: str, store=None, user: Optional[str] = None, listed_rundowns=None):
+def locate(found: Optional[Snapshot], ticket_id: str, round_: str, store=None, user: Optional[str] = None):
     """(kind, ticket) of the section a post names: a waiting ticket in the round it is in, a planning ticket, the
-    New Ticket box, a rundown to read (`listed_rundowns`, given only while its switch is on), or, given the store, a ticket this
-    service pressed that has left the lists ("pressed"); None when none holds it."""
+    New Ticket box, or, given the store, a ticket this service pressed that has left the lists ("pressed");
+    None when none holds it."""
     if found is None:
         return None
     if not ticket_id:
@@ -85,12 +72,8 @@ def locate(found: Optional[Snapshot], ticket_id: str, round_: str, store=None, u
     for one in found.planning:
         if one.id == ticket_id and round_ == view.PLANNING_ROUND:
             return "planning", one
-    for one in listed_rundowns or ():
-        if one.id == ticket_id and round_ == rundowns.ROUND:
-            return view.RUNDOWN_KIND, one
     live = store.live_press(ticket_id, round_) if store is not None else None
-    # A Rundown read keeps no pressed section (its ticket is closed): a post for one that left the list is never put in another section.
-    if live is not None and live.state in pressed_module.STANDING and live.identifier and round_ != rundowns.ROUND:
+    if live is not None and live.state in pressed_module.STANDING and live.identifier:
         return "pressed", PressedHead(live.ticket, live.identifier)
     mine = store.drafts_for(user, ticket_id, round_) if store is not None and user else []
     if mine:
@@ -101,8 +84,8 @@ def locate(found: Optional[Snapshot], ticket_id: str, round_: str, store=None, u
 def key_for(kind: str, ticket) -> str:
     if kind == "orphan":
         return view.ORPHANS_KEY
-    if kind == view.RUNDOWN_KIND:
-        return rundowns.key_of(ticket.identifier)
+    if kind == "archive":
+        return archive.key_of(ticket.identifier)
     return view.NEW_KEY if kind == "new" else view.key_of(ticket.identifier)
 
 
@@ -117,7 +100,7 @@ def left_the_list(request: Request, ticket_id: str, round_: str) -> str:
     """A post for a ticket no list and no press record holds. Nothing is sent, and what was typed in the note box is kept
     as a draft, never dropped."""
     body = request.form.get("note", "").replace("\r\n", "\n").replace("\r", "\n").strip()
-    if not (body and ticket_id and round_ in rounds_for(request) and request.user):
+    if not (body and ticket_id and round_ in rounds(request) and request.user):
         return LEFT_THE_LIST
     if request.store.count_unverified(request.user) >= MAX_UNVERIFIED_DRAFTS:
         return TOO_MANY_UNVERIFIED % MAX_UNVERIFIED_DRAFTS
@@ -144,9 +127,13 @@ def viewer_for(request: Request, said: Optional[Dict[str, str]] = None) -> view.
         count, live = pressed.get((one.ticket, one.round), (0, None))
         pressed[(one.ticket, one.round)] = (count + (one.state in ("done", "unconfirmed", "superseded")),
                                             one if one.state != "superseded" else live)
-    listed, problem = rundown_list(request)
+    archived = frozenset()
+    if switches.is_on(request.project, archive.SWITCH):
+        kept = request.store.load_archive()
+        listed = archive.Kept.from_json(kept.body if kept else None)
+        archived = frozenset(one.id for one in listed.entries) if listed else frozenset()
     return view.Viewer(
-        rundowns=listed, rundowns_problem=problem,
+        archived=archived,
         user=request.user or "", may_press=mine, drafts=request.store.drafts_of(request.user) if mine and request.user else (),
         presses=pressed, posted=request.store.posted_all(), said=said or {}, now=request.now, runs=request.store.load_board_runs(),
         given_back={key: one for key, one in newest.items() if one.state == "superseded" and one.given_back_at is not None})
@@ -164,6 +151,7 @@ def answer(request: Request, key: str, sentence: str) -> Response:
     """The sentence, shown in the place of the button. With script: that one section's HTML. Without: back to it.
     A section the list no longer holds is answered at the top of the page."""
     sections = view.all_acts(snapshot(request), viewer_for(request), request.project.registration)
+    sections.update(archive_acts(request, key))
     target = key if key in sections else view.TOP_KEY
     where = tab_of_answer(request, sections, target)
     if request.environ.get(IN_PLACE_HEADER) == "1":
@@ -172,7 +160,32 @@ def answer(request: Request, key: str, sentence: str) -> Response:
                                                                                 draft_saved=sentence.endswith(SAVED_AS_DRAFT)),
                                               csrf=request.session.csrf, refresh=switches.is_on(request.project, fresh.SWITCH)))
     request.store.put_result(request.session_token, target, sentence, request.now)
-    return Response.redirect(tabs.address(where, bool(request.frame_suffix), "acts-" + target))
+    return Response.redirect(tabs.address(where, bool(request.frame_suffix), "acts-" + target, sub=sub_of_answer(request, sections, target)))
+
+
+def archive_acts(request: Request, key: str) -> Dict[str, Dict]:
+    """The block of an archived ticket (W-H11), by its key, when the switch is on and the kept Archive holds it; else nothing."""
+    if not key.startswith(archive.KEY_PREFIX) or not switches.is_on(request.project, archive.SWITCH):
+        return {}
+    kept = request.store.load_archive()
+    listed = archive.Kept.from_json(kept.body if kept else None)
+    entry = next((one for one in listed.entries if one.key == key), None) if listed else None
+    if entry is None:
+        return {}
+    found = snapshot(request)
+    names, planning = archive_page.names_of(found, listed)
+    things = archive_page.Held(kept, {}, request.store.archive_sent())
+    return {key: archive_page.acts_for(entry, archive.tab_of(entry, names, planning), viewer_for(request), request.project.registration, things)}
+
+
+def sub_of_answer(request: Request, sections, target: str) -> str:
+    """The sub-tab a no-script answer goes back to: the Archive for an archived ticket's block; at the top of the page, the one the form
+    came from, when the switch is on."""
+    if sections[target].get("sub"):
+        return sections[target]["sub"]
+    if target == view.TOP_KEY and switches.is_on(request.project, archive.SWITCH):
+        return archive.sub_of(request.form.get(archive.SUB))
+    return ""
 
 
 def tab_of_answer(request: Request, sections, target: str) -> str:
@@ -275,21 +288,22 @@ NOT_CONFIRMED = ("Nothing was sent: this page could not confirm that %s is one o
 
 
 def confirm_ticket(request: Request, board: Board, ticket_id: str) -> Tuple[Optional[str], str]:
+    identifier, said, _ = confirm_ticket_row(request, board, ticket_id)
+    return identifier, said
+
+
+def confirm_ticket_row(request: Request, board: Board, ticket_id: str) -> Tuple[Optional[str], str, Dict]:
     """(the board's identifier, "") when the board returns the ticket and it is this project's, else (None, a sentence).
     The service never writes to a ticket it has not itself read from this project's board and found to be this project's:
     its identifier carries the registration's ticket prefix and, when the row names a company, it is the registration's."""
     read = board.issue(ticket_id)
     if not read.ok:
-        return None, NOT_CONFIRMED % ("that ticket", "the board did not return it")
-    return row_is_ours(request, read.value)
-
-
-def row_is_ours(request: Request, row) -> Tuple[Optional[str], str]:
-    """(the board's identifier, "") when a row just read from the board is this project's ticket, else (None, a sentence)."""
+        return None, NOT_CONFIRMED % ("that ticket", "the board did not return it"), {}
+    row = read.value
     identifier = identifier_of(request, row.get("identifier") if isinstance(row.get("identifier"), str) else "")
     company = row.get("companyId")
     if not identifier:
-        return None, NOT_CONFIRMED % ("that ticket", "it is not one of this board's ticket numbers")
+        return None, NOT_CONFIRMED % ("that ticket", "it is not one of this board's ticket numbers"), row
     if isinstance(company, str) and company != request.project.registration.board.company:
-        return None, NOT_CONFIRMED % (identifier, "it is in another company")
-    return identifier, ""
+        return None, NOT_CONFIRMED % (identifier, "it is in another company"), row
+    return identifier, "", row

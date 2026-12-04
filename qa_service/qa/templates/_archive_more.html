@@ -1,0 +1,6 @@
+<div data-qa-archive-part="{{ part.tab }}">
+  <ol>
+    {% for it in part.tickets %}{% include "_archive_item.html" %}{% endfor %}
+  </ol>
+  {% with f = part.foot %}{% include "_archive_foot.html" %}{% endwith %}
+</div>

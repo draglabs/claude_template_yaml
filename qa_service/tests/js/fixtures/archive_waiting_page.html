@@ -100,7 +100,16 @@ body { max-width: none; margin: 0; padding: 0; }
 @media (max-width: 34rem) { .qa dl { grid-template-columns: minmax(0, 1fr); } .qa dd { margin-bottom: .4rem; } }
 </style>
 
-
+<style>
+.qa-subtabs ul { list-style: none; margin: .6rem 0 0; padding: 0; display: flex; gap: .25rem .75rem; }
+.qa-subtabs a { display: inline-block; padding: .3rem .6rem; min-height: 1.6rem; font: 600 .9rem/1.4 system-ui, sans-serif; color: inherit; }
+.qa-subtabs a:focus-visible { outline: 3px solid #a33f00; outline-offset: 2px; }
+.qa-subtabs a[aria-current="page"] { box-shadow: inset 0 -3px 0 #1d4e89; text-decoration: none; }
+.qa-waiting[hidden], .qa-archive[hidden] { display: none; }
+.qa-archive-list { list-style: none; margin: 0; padding: 0; }
+.qa-ticket-archived { border-left-color: #5b5b5b; }
+.qa-archive-foot { margin: 1rem 0 3rem; font-size: .95rem; }
+</style>
 </head>
 <body data-qa-origins="https://dev.alpha.example.test">
 
@@ -134,7 +143,7 @@ body { max-width: none; margin: 0; padding: 0; }
   <div class="qa-acts" id="acts-top" tabindex="-1" data-qa-fp="d52067a5ded55371.d52067a5ded55371">
 
 
-</div><!-- refresh --><div id="qa-refresh" hidden data-qa-refresh="{&#34;ceiling_ms&#34;: 120000, &#34;poll_ms&#34;: 20000, &#34;said_ms&#34;: 60000}" data-qa-version="c6cf11182c87a672" data-qa-ages="6000000"></div>
+</div><!-- refresh --><div id="qa-refresh" hidden data-qa-refresh="{&#34;ceiling_ms&#34;: 120000, &#34;poll_ms&#34;: 20000, &#34;said_ms&#34;: 60000}" data-qa-version="8e0ae1db1496f155" data-qa-ages="6000000"></div>
   <p class="qa-sub" data-qa-heard>Heard from the board less than a minute ago.</p>
   <p class="qa-sub" data-qa-held></p>
   <p class="qa-sub" data-qa-said role="status" aria-live="polite"></p><!-- /refresh -->
@@ -149,23 +158,29 @@ body { max-width: none; margin: 0; padding: 0; }
   </div><!-- board head -->
 
   <nav class="qa-tabs" aria-label="Board projects"><ul>
-    <li><a href="/?tab=p-p1" data-qa-tab="p-p1" aria-current="page">App <span class="qa-count">2<span class="qa-sr"> waiting</span></span> <span class="qa-count qa-count-read">1 to read</span></a></li>
+    <li><a href="/?tab=p-p1" data-qa-tab="p-p1" aria-current="page">App <span class="qa-count">2<span class="qa-sr"> waiting</span></span></a></li>
     <li><a href="/?tab=planning" data-qa-tab="planning">Planning <span class="qa-count">1<span class="qa-sr"> waiting</span></span></a></li>
     
   </ul></nav>
+
+  <nav class="qa-subtabs" aria-label="Waiting tickets or the Archive" data-qa-subtabs><ul>
+    <li><a href="/?tab=p-p1" data-qa-sub="waiting" aria-current="page">Waiting</a></li>
+    <li><a href="/?tab=p-p1&amp;sub=archive" data-qa-sub="archive">Archive</a></li>
+  </ul></nav>
+  <div class="qa-waiting" data-qa-waiting>
   
   
   <div class="qa-panel" id="qa-tab-0" data-qa-panel="p-p1">
   
       
-      <article class="qa-ticket qa-ticket-1" data-qa-unit="t-ACM-1" data-qa-fp="2c0c5523176188e0.54e26c68d4a4294a">
+      <article class="qa-ticket qa-ticket-1" data-qa-unit="t-ACM-1" data-qa-fp="5edfedd495b1d96c.ac644e8ff73a20da">
         <h3>
           <a href="https://board.example.test/ACM/issues/ACM-1" target="_blank" rel="noopener noreferrer">ACM-1</a>
           <span class="qa-tag qa-project">App</span>
           Ticket 1
         </h3>
         
-        <p class="qa-sub">First look. Waiting 44 days.</p>
+        <p class="qa-sub">First look. Waiting less than a minute.</p>
         
         
         <details class="qa-more">
@@ -211,14 +226,14 @@ body { max-width: none; margin: 0; padding: 0; }
 </div>
       </article>
       
-      <article class="qa-ticket qa-ticket-2" data-qa-unit="t-ACM-2" data-qa-fp="38efd0db7887acb3.3e80ebbd7bc551f1">
+      <article class="qa-ticket qa-ticket-2" data-qa-unit="t-ACM-2" data-qa-fp="26661ca6d1463e38.86ce9b84a582d26f">
         <h3>
           <a href="https://board.example.test/ACM/issues/ACM-2" target="_blank" rel="noopener noreferrer">ACM-2</a>
           <span class="qa-tag qa-project">App</span>
           Ticket 2
         </h3>
         
-        <p class="qa-sub">Final accept. Waiting 44 days.</p>
+        <p class="qa-sub">Final accept. Waiting less than a minute.</p>
         
         
         <details class="qa-more">
@@ -272,57 +287,7 @@ body { max-width: none; margin: 0; padding: 0; }
 
   
   
-  
-  <h2>Rundowns to read</h2>
-  <p class="qa-sub">Tickets the Lead has closed with a rundown you have not read yet. Rundown read takes the <code>fdr_review_pending</code> label off the ticket and changes nothing else.</p>
-  
-  
-  <article class="qa-ticket qa-ticket-rundown" data-qa-unit="r-ACM-30" data-qa-fp="6d454ee1b3252a6f.6d454ee1b3252a6f">
-    <h3>
-      <a href="https://board.example.test/ACM/issues/ACM-30" target="_blank" rel="noopener noreferrer">ACM-30</a>
-      <span class="qa-tag qa-project">App</span>
-      Ticket 30
-    </h3>
-    <p class="qa-sub">Closed 2026-12-02 10:00 UTC. The Lead's rundown:</p>
-    <div class="qa-try"><h5>Rundown</h5><p>thirty is done</p></div>
-    
-    
-    <div class="qa-acts" id="acts-r-ACM-30" tabindex="-1" data-qa-fp="b8b33cc10f7c461e.b8b33cc10f7c461e">
-
-
-
-
-
-
-
-
-  
-  
-  
-  <form class="qa-form" method="post" action="/note" data-qa-inplace="1">
-    <input type="hidden" name="csrf_token" value="CSRF">
-    <input type="hidden" name="tab" value="p-p1">
-    <input type="hidden" name="ticket" value="id-30">
-    <input type="hidden" name="round" value="rundown">
-    <input type="hidden" name="stay" value="0">
-    <input type="hidden" name="identifier" value="ACM-30">
-    <label class="qa-label" for="note-r-ACM-30">A note on ACM-30 (saved here; nothing is sent)</label>
-    <p class="qa-sub">Notify the team sends your notes as a comment on ACM-30, and a note reopens the ticket for the Lead: a comment on a closed ticket does that. Rundown read sends no note: what you type here stays as your draft.</p>
-    <textarea id="note-r-ACM-30" name="note" rows="3" maxlength="8000"></textarea>
-    
-    <div class="qa-buttons">
-      <button class="qa-btn" type="submit" name="do" value="save">Save note</button>
-      
-      <button class="qa-btn qa-btn-go" type="submit" formaction="/press" name="kind" value="rundown">Rundown read</button>
-    </div>
-  </form>
-  
-
-
-</div>
-  </article>
-  
-</div>
+  </div>
   
   <div class="qa-panel" id="qa-tab-1" data-qa-panel="planning" hidden>
   
@@ -377,10 +342,10 @@ body { max-width: none; margin: 0; padding: 0; }
       
       
       
-      <article class="qa-ticket qa-ticket-planning" data-qa-unit="t-ACM-20" data-qa-fp="45a91395fa6ad2a2.e81b4e5645fb33b2">
+      <article class="qa-ticket qa-ticket-planning" data-qa-unit="t-ACM-20" data-qa-fp="9c04f79e80366042.dad21580b6f1c9dd">
         <h3><a href="https://board.example.test/ACM/issues/ACM-20" target="_blank" rel="noopener noreferrer">ACM-20</a> Ticket 20</h3>
         
-        <p class="qa-sub">Planning. Waiting 44 days.</p>
+        <p class="qa-sub">Planning. Waiting less than a minute.</p>
         <div class="qa-try"><p>the LAST thing the Strategist said</p></div>
         
         
@@ -423,6 +388,8 @@ body { max-width: none; margin: 0; padding: 0; }
   
   </div>
   
+  </div>
+  <div data-qa-archives data-qa-archive-config="{&#34;retry_ms&#34;: [1500, 3000, 6000, 12000, 24000]}"></div>
 
   <h2>What was tested</h2>
   

@@ -1,0 +1,160 @@
+"""The Archive (W-H11, the `archive` switch): its part of the view, the next ten, a rundown opened, and where a note on an archived
+ticket goes. Every GET here answers from what is kept and never calls the board in its request: a read it needs is queued behind it.
+"""
+from __future__ import annotations
+
+from typing import Any, Dict, Optional, Tuple
+
+from .. import archive, archive_page, fresh, pages, switches, view
+from ..waiting import Snapshot
+from ..web import Request, Response
+from . import section
+
+SIGNED_OUT: Dict[str, Any] = {"signed_in": False}
+
+
+def on(project) -> bool:
+    return switches.is_on(project, archive.SWITCH)
+
+
+def fresh_on(project) -> bool:
+    return switches.is_on(project, fresh.SWITCH)
+
+
+def sub_of(request: Request) -> str:
+    """The sub-tab the address asks for; always the waiting tickets ("") with the switch off."""
+    return archive.sub_of(request.query.get(archive.SUB)) if on(request.project) else ""
+
+
+def held(project) -> archive_page.Held:
+    store = project.store
+    return archive_page.Held(store.load_archive(), store.archive_rundowns(), store.archive_sent())
+
+
+def tabs_for(request: Request, snapshot: Optional[Snapshot]) -> Optional[Dict[str, str]]:
+    """The tabs the kept Archive adds to the row (a project with nothing waiting), or None with the switch off."""
+    return archive_page.extra_tabs(snapshot, archive_page.Held(request.store.load_archive())) if on(request.project) else None
+
+
+def read_behind(request: Request) -> None:
+    """The Archive's step, behind the request: it reads the list only when that is due, and the rundowns a person opened."""
+    request.app.refresher.read_behind(request.project, ("archive",))
+
+
+def view_part(request: Request, page: Dict[str, Any], sub: str, said: Optional[Dict[str, str]] = None) -> Optional[Dict[str, Any]]:
+    """What the view draws of the Archive: the sub-tab row, and the open Archive of the tab on view. None with the switch off. A
+    ticket asked open (`open`, without script) whose rundown is not kept for it as listed now is read behind the page."""
+    if not on(request.project):
+        return None
+    tab = page["tab"]
+    framed = bool(request.frame_suffix)
+    found = {"subtabs": archive_page.subtabs(tab, sub, framed), "open": sub == archive.SUB_ARCHIVE, "section": None, "config": archive.config()}
+    if sub != archive.SUB_ARCHIVE:
+        return found
+    things = held(request.project)
+    opened = request.query.get("open", "")
+    entry = next((one for one in archive_page.entries_of(section.snapshot(request), things, tab) if one.identifier == opened), None)
+    if entry is not None and archive_page.rundown_state(entry, things.rundowns.get(entry.id))["state"] in ("unread", "failed"):
+        request.store.ask_rundown(entry.id, request.now)
+        things = held(request.project)
+    read_behind(request)
+    label = next((one["label"] for one in page["tabs"] if one["id"] == tab), "")
+    found["section"] = archive_page.part(request.project.registration, section.snapshot(request), things, section.viewer_for(request, said),
+                                         section.held_pulls(request.project), request.now, tab, label, framed,
+                                         archive.shown_count(request.query.get("shown")), opened if entry is not None else "")
+    return found
+
+
+def _page(request: Request, tab: str) -> Dict[str, Any]:
+    project = request.project
+    snapshot = section.snapshot(request)
+    return view.build(project.registration, project.store.load_list(), project.store.load_statuses(), request.now,
+                      request.app.framework_commit, section.viewer_for(request), held=section.held_pulls(project), tab=tab,
+                      framed=bool(request.frame_suffix), archive_tabs=tabs_for(request, snapshot), sub=archive.SUB_ARCHIVE)
+
+
+def _not_found(request: Request) -> Response:
+    return Response.html(pages.render_for(request, "error.html", project="QA", heading="Not Found", detail="There is no such part of the Archive."), 404)
+
+
+def items(request: Request) -> Response:
+    """`GET /archive/items?tab=<id>`: the open Archive of a tab (its first ten), drawn as the page draws it; with `after=<key>` (the
+    last one the page holds) and `count` (how many it holds), the ten after it and the end of the list. The tab is looked up among the
+    page's own; anything else is "no such part"."""
+    if not request.user:
+        return Response.json(SIGNED_OUT, 401)
+    asked = request.query.get("tab", "")
+    page = _page(request, asked)
+    if page["tab"] != asked:
+        return _not_found(request)
+    framed = bool(request.frame_suffix)
+    if "after" not in request.query:
+        read_behind(request)
+        label = next((one["label"] for one in page["tabs"] if one["id"] == asked), "")
+        part = archive_page.part(request.project.registration, section.snapshot(request), held(request.project), section.viewer_for(request),
+                                 section.held_pulls(request.project), request.now, asked, label, framed, archive.PAGE, "")
+        return Response.html(pages.render_for(request, "_archive.html", part=part, csrf=request.session.csrf, refresh=fresh_on(request.project)))
+    count = request.query.get("count", "")
+    loaded = int(count) if count.isdigit() and len(count) <= 4 else 0
+    found = archive_page.more(request.project.registration, section.snapshot(request), held(request.project), section.viewer_for(request),
+                              section.held_pulls(request.project), request.now, asked, request.query.get("after", ""), loaded, framed)
+    return Response.html(pages.render_for(request, "_archive_more.html", part=found, csrf=request.session.csrf, refresh=fresh_on(request.project)))
+
+
+def rundown(request: Request) -> Response:
+    """`GET /archive/rundown?ticket=<id>`: an archived ticket's rundown, when it was opened. The id must be one the kept Archive of THIS
+    project holds. Kept for the ticket as listed now: drawn. Otherwise it is asked for (once: an ask already waiting is not asked
+    again) and read behind this request, one read of the ticket's comments, and the answer says it is being read."""
+    if not request.user:
+        return Response.json(SIGNED_OUT, 401)
+    things = held(request.project)
+    listed = things.listed
+    entry = listed.find(request.query.get("ticket", "")) if listed else None
+    if entry is None:
+        return _not_found(request)
+    state = archive_page.rundown_state(entry, things.rundowns.get(entry.id))
+    if state["state"] in ("unread", "failed"):
+        request.store.ask_rundown(entry.id, request.now)
+        read_behind(request)
+        state = {"state": "reading", "text": "", "problem": ""}
+    elif state["state"] == "reading":
+        read_behind(request)
+    return Response.html(pages.render_for(request, "_archive_rundown.html", r=state, script=True, href=""))
+
+
+def locate(request: Request, ticket_id: str, round_: str) -> Optional[Tuple[str, Any]]:
+    """A note posted for the Archive's round on a ticket the kept Archive of this project holds: ("archive", its head)."""
+    if round_ != archive.ROUND or not ticket_id or not on(request.project):
+        return None
+    kept = request.store.load_archive()
+    listed = archive.Kept.from_json(kept.body if kept else None)
+    entry = listed.find(ticket_id) if listed else None
+    return ("archive", section.PressedHead(entry.id, entry.identifier)) if entry is not None else None
+
+
+def entry_of(request: Request, ticket_id: str) -> Optional[archive.Entry]:
+    kept = request.store.load_archive()
+    listed = archive.Kept.from_json(kept.body if kept else None)
+    return listed.find(ticket_id) if listed else None
+
+
+def sent(request: Request, ticket_id: str) -> None:
+    """A note went from the Archive: who and when, on this closing of the ticket, and the list is read again behind the answer (it may
+    have reopened the ticket)."""
+    entry = entry_of(request, ticket_id)
+    if entry is not None:
+        request.store.record_archive_sent(entry.id, entry.completed_at or entry.updated_at, request.user, request.now)
+    request.store.ask_archive(request.now)
+    read_behind(request)
+
+
+def poll(request: Request) -> Dict[str, Any]:
+    """What the open view's poll adds for an open Archive (`tab` and `sub=archive` in its address): the print of that tab's first ten,
+    so the page draws them again when it moves. The list is read behind it when it is due (the step decides). Nothing otherwise."""
+    if sub_of(request) != archive.SUB_ARCHIVE:
+        return {}
+    read_behind(request)
+    tab = request.query.get("tab", "")
+    things = held(request.project)
+    mine = archive_page.entries_of(section.snapshot(request), things, tab)
+    return {"archive": archive.first_print(mine, archive_page.sent_marks(mine, things))}

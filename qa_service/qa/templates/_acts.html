@@ -14,7 +14,7 @@
     <div class="qa-body">{{ draft.body|markdown(3, qa.board_base, qa.ticket_prefix) }}</div>
     <form class="qa-form" method="post" action="/note{{ qa.suffix }}" data-qa-inplace="1">
       <input type="hidden" name="csrf_token" value="{{ csrf }}">
-      <input type="hidden" name="tab" value="{{ acts.tab }}">
+      <input type="hidden" name="tab" value="{{ acts.tab }}">{% if acts.get("sub") %}<input type="hidden" name="sub" value="{{ acts.sub }}" data-qa-sub-field>{% endif %}
       <input type="hidden" name="ticket" value="{{ group.ticket_id }}">
       <input type="hidden" name="round" value="{{ round.round }}">
       <input type="hidden" name="note_id" value="{{ draft.id }}">
@@ -24,7 +24,7 @@
     {% if round.drafts and acts.may_press %}
     <form class="qa-form" method="post" action="/notify{{ qa.suffix }}" data-qa-inplace="1">
       <input type="hidden" name="csrf_token" value="{{ csrf }}">
-      <input type="hidden" name="tab" value="{{ acts.tab }}">
+      <input type="hidden" name="tab" value="{{ acts.tab }}">{% if acts.get("sub") %}<input type="hidden" name="sub" value="{{ acts.sub }}" data-qa-sub-field>{% endif %}
       <input type="hidden" name="ticket" value="{{ group.ticket_id }}">
       <input type="hidden" name="round" value="{{ round.round }}">
       <input type="hidden" name="draft_round" value="{{ round.round }}">
@@ -35,7 +35,8 @@
   </div>
   {% endfor %}
 {% endif %}
-{% elif acts.kind != "top" %}
+{% elif acts.kind != "top" %}{% if acts.get("sent_to_team") %}
+  <p class="qa-pressed" role="status"><strong>Sent to the team</strong> by {{ acts.sent_to_team.by }} on {{ acts.sent_to_team.when }}.</p>{% endif %}
 {% for note in acts.sent %}
   <div class="qa-note">
     <span class="qa-who">Sent{% if note.when %} {{ note.when }}{% endif %}</span>
@@ -54,7 +55,7 @@
     <div class="qa-body">{{ draft.body|markdown(3, qa.board_base, qa.ticket_prefix) }}</div>
     <form class="qa-form" method="post" action="/note{{ qa.suffix }}" data-qa-inplace="1">
       <input type="hidden" name="csrf_token" value="{{ csrf }}">
-      <input type="hidden" name="tab" value="{{ acts.tab }}">
+      <input type="hidden" name="tab" value="{{ acts.tab }}">{% if acts.get("sub") %}<input type="hidden" name="sub" value="{{ acts.sub }}" data-qa-sub-field>{% endif %}
       <input type="hidden" name="ticket" value="{{ acts.ticket_id }}">
       <input type="hidden" name="round" value="{{ acts.round }}">
       <input type="hidden" name="note_id" value="{{ draft.id }}">
@@ -74,7 +75,7 @@
     <div class="qa-body">{{ draft.body|markdown(3, qa.board_base, qa.ticket_prefix) }}</div>
     <form class="qa-form" method="post" action="/note{{ qa.suffix }}" data-qa-inplace="1">
       <input type="hidden" name="csrf_token" value="{{ csrf }}">
-      <input type="hidden" name="tab" value="{{ acts.tab }}">
+      <input type="hidden" name="tab" value="{{ acts.tab }}">{% if acts.get("sub") %}<input type="hidden" name="sub" value="{{ acts.sub }}" data-qa-sub-field>{% endif %}
       <input type="hidden" name="ticket" value="{{ acts.ticket_id }}">
       <input type="hidden" name="round" value="{{ acts.round }}">
       <input type="hidden" name="note_id" value="{{ draft.id }}">
@@ -84,7 +85,7 @@
     {% if group.drafts and acts.may_press %}
     <form class="qa-form" method="post" action="/notify{{ qa.suffix }}" data-qa-inplace="1">
       <input type="hidden" name="csrf_token" value="{{ csrf }}">
-      <input type="hidden" name="tab" value="{{ acts.tab }}">
+      <input type="hidden" name="tab" value="{{ acts.tab }}">{% if acts.get("sub") %}<input type="hidden" name="sub" value="{{ acts.sub }}" data-qa-sub-field>{% endif %}
       <input type="hidden" name="ticket" value="{{ acts.ticket_id }}">
       <input type="hidden" name="round" value="{{ acts.round }}">
       <input type="hidden" name="draft_round" value="{{ group.round }}">
@@ -102,7 +103,7 @@
     {% if acts.may_press %}
     <form class="qa-form" method="post" action="/notify{{ qa.suffix }}" data-qa-inplace="1">
       <input type="hidden" name="csrf_token" value="{{ csrf }}">
-      <input type="hidden" name="tab" value="{{ acts.tab }}">
+      <input type="hidden" name="tab" value="{{ acts.tab }}">{% if acts.get("sub") %}<input type="hidden" name="sub" value="{{ acts.sub }}" data-qa-sub-field>{% endif %}
       <input type="hidden" name="ticket" value="{{ acts.ticket_id }}">
       <input type="hidden" name="round" value="{{ acts.round }}">
       <input type="hidden" name="resend" value="yes">
@@ -110,7 +111,7 @@
     </form>
     <form class="qa-form" method="post" action="/note{{ qa.suffix }}" data-qa-inplace="1">
       <input type="hidden" name="csrf_token" value="{{ csrf }}">
-      <input type="hidden" name="tab" value="{{ acts.tab }}">
+      <input type="hidden" name="tab" value="{{ acts.tab }}">{% if acts.get("sub") %}<input type="hidden" name="sub" value="{{ acts.sub }}" data-qa-sub-field>{% endif %}
       <input type="hidden" name="ticket" value="{{ acts.ticket_id }}">
       <input type="hidden" name="round" value="{{ acts.round }}">
       <div class="qa-buttons"><button class="qa-btn" type="submit" name="do" value="discard_held">Discard these notes</button></div>
@@ -128,7 +129,7 @@
   {% if acts.get("finish") and acts.may_press and acts.finish.button %}
   <form class="qa-form" method="post" action="/finish{{ qa.suffix }}" data-qa-inplace="1">
     <input type="hidden" name="csrf_token" value="{{ csrf }}">
-    <input type="hidden" name="tab" value="{{ acts.tab }}">
+    <input type="hidden" name="tab" value="{{ acts.tab }}">{% if acts.get("sub") %}<input type="hidden" name="sub" value="{{ acts.sub }}" data-qa-sub-field>{% endif %}
     <input type="hidden" name="ticket" value="{{ acts.ticket_id }}">
     <input type="hidden" name="round" value="{{ acts.round }}">
     <p class="qa-problem" role="status">{{ acts.finish.words }} Look at <a href="{{ acts.url }}" target="_blank" rel="noopener noreferrer">{{ acts.identifier }}</a>.</p>
@@ -140,7 +141,7 @@
   {% if acts.drafts and acts.may_press %}
   <form class="qa-form" method="post" action="/notify{{ qa.suffix }}" data-qa-inplace="1">
     <input type="hidden" name="csrf_token" value="{{ csrf }}">
-    <input type="hidden" name="tab" value="{{ acts.tab }}">
+    <input type="hidden" name="tab" value="{{ acts.tab }}">{% if acts.get("sub") %}<input type="hidden" name="sub" value="{{ acts.sub }}" data-qa-sub-field>{% endif %}
     <input type="hidden" name="ticket" value="{{ acts.ticket_id }}">
     <input type="hidden" name="round" value="{{ acts.round }}">
     <p class="qa-problem">This round was already pressed, so the notes above did not go with a press. Send them as a QA notes comment on {{ acts.identifier }}, or delete them.</p>
@@ -160,18 +161,18 @@
   {# One form: what is typed in the note box goes with whichever button is pressed. Each button names where it goes. #}
   <form class="qa-form" method="post" action="/note{{ qa.suffix }}" data-qa-inplace="1">
     <input type="hidden" name="csrf_token" value="{{ csrf }}">
-    <input type="hidden" name="tab" value="{{ acts.tab }}">
+    <input type="hidden" name="tab" value="{{ acts.tab }}">{% if acts.get("sub") %}<input type="hidden" name="sub" value="{{ acts.sub }}" data-qa-sub-field>{% endif %}
     <input type="hidden" name="ticket" value="{{ acts.ticket_id }}">
     <input type="hidden" name="round" value="{{ acts.round }}">
     <input type="hidden" name="stay" value="{{ acts.stay }}">
     <input type="hidden" name="identifier" value="{{ acts.identifier }}">
-    <label class="qa-label" for="note-{{ acts.key }}">{% if acts.kind == "new" %}A note for a new ticket (saved here; nothing is sent){% else %}A note on {{ acts.identifier }} (saved here; nothing is sent){% endif %}</label>{% if acts.kind == "rundown" %}
-    <p class="qa-sub">Notify the team sends your notes as a comment on {{ acts.identifier }}, and a note reopens the ticket for the Lead: a comment on a closed ticket does that. Rundown read sends no note: what you type here stays as your draft.</p>{% endif %}
+    <label class="qa-label" for="note-{{ acts.key }}">{% if acts.kind == "new" %}A note for a new ticket (saved here; nothing is sent){% else %}A note on {{ acts.identifier }} (saved here; nothing is sent){% endif %}</label>
     <textarea id="note-{{ acts.key }}" name="note" rows="3" maxlength="{{ max_note }}"></textarea>
-    {% if acts.keep_flag and not acts.press %}<label class="qa-keep"><input type="checkbox" name="keep_flag" value="yes"> Keep the flag</label>{% endif %}
+    {% if acts.keep_flag and not acts.press %}<label class="qa-keep"><input type="checkbox" name="keep_flag" value="yes"> Keep the flag</label>{% endif %}{% if acts.get("says") %}
+    <p class="qa-sub">{{ acts.says }}</p>{% endif %}
     <div class="qa-buttons">
       <button class="qa-btn" type="submit" name="do" value="save">Save note</button>
-      {% if acts.drafts and not acts.press %}<button class="qa-btn" type="submit" formaction="/notify{{ qa.suffix }}">Notify the team ({{ acts.drafts|length }})</button>{% endif %}
+      {% if acts.kind == "archive" %}<button class="qa-btn qa-btn-go" type="submit" formaction="/notify{{ qa.suffix }}">Send to team</button>{% elif acts.drafts and not acts.press %}<button class="qa-btn" type="submit" formaction="/notify{{ qa.suffix }}">Notify the team ({{ acts.drafts|length }})</button>{% endif %}
       {% if acts.button and not acts.press %}<button class="qa-btn qa-btn-go" type="submit" formaction="/press{{ qa.suffix }}" name="kind" value="{{ acts.button.kind }}">{{ acts.button.label }}</button>{% endif %}
     </div>
   </form>

@@ -58,7 +58,7 @@ body { max-width: none; margin: 0; padding: 0; }
 @media (max-width: 34rem) { .qa dl { grid-template-columns: minmax(0, 1fr); } .qa dd { margin-bottom: .4rem; } }
 </style>
 {% endblock %}
-{% block head %}{% if chat %}{% include "_chat_style.html" %}{% endif %}{% endblock %}
+{% block head %}{% if chat %}{% include "_chat_style.html" %}{% endif %}{% if page.get("archive") %}{% include "_archive_style.html" %}{% endif %}{% endblock %}
 {% block body %}
 <main class="qa">
   <p class="qa-eyebrow">QA</p>
@@ -100,7 +100,7 @@ body { max-width: none; margin: 0; padding: 0; }
     {% else %}
       <p class="qa-empty"><span class="qa-tag">no result</span> {{ t.sentence }}</p>
     {% endif %}
-    {% with rerun=page.rerun, rerun_app=app.name, back="view", tab=page.tab, said=page.harness_said.get(app.name, "") %}{% include "_rerun.html" %}{% endwith %}
+    {% with rerun=page.rerun, rerun_app=app.name, back="view", tab=page.tab, said=page.harness_said.get(app.name, ""), sub=page.archive.subtabs.sub if page.get("archive") else none %}{% include "_rerun.html" %}{% endwith %}
   {% endfor %}
   <p class="qa-sub"><a href="/harness/{{ qa.suffix }}">Every harness run</a></p>
 

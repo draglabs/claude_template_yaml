@@ -28,6 +28,10 @@ Items started before 2026-12-04 (through W-H4 and W-H6) ran the earlier cycle: a
 - **Build behind a soft switch, self-test, merge.** This repo has no dev instance, so a feature ships behind a per-project switch on the settings page (W-H8), off by default; an item marked `flag: none` builds without one. The Executor answers the two self-test questions with evidence; on that and the gate green the Orchestrator merges the item's PR itself. The PR is the record; nobody is asked to read it first.
 - **The gate is `python3 -m unittest discover -s qa_service/tests`** (with the three pinned packages) and the Node tests under `qa_service/tests/js/`. There is no CI yet (W-E2 is on hold), so the Executor runs the gate and the Orchestrator runs it again before the merge.
 - **Practical QA after the merge.** A fresh QA subagent runs `main` at the merge commit in a worktree, over HTTP on localhost, switches the feature on and works it; it reads no code. The Orchestrator decides pass or fail from its evidence. A fail is fixed forward by a new PR (`w-<id>/fix-<n>`).
+- **A page is tried in a real browser** (Playwright's Chromium, installed in the pass's own venv with its own `PLAYWRIGHT_BROWSERS_PATH`, so two passes side by side never share one). What the passes so far needed:
+  - The service runs with the stand-in board behind made-up hosts (`qa.<project>.example.test`) and a self-signed TLS reverse proxy; Chromium is started with `--host-resolver-rules="MAP *.example.test 127.0.0.1:<port>"` and `ignore_https_errors`, so the page has an https origin with no port (the session cookie and the Origin check need one).
+  - Headless Chromium does not change `visibilityState` when a tab is hidden; a hidden tab has to be emulated.
+  - Waits are real time (a 20 s poll, a 120 s give-back, a 600 s finish), so a browser pass takes far longer than an HTTP pass; give it the time.
 - **One refactor pass after QA passes,** by a fresh Refactor Developer, landing by its own PR after QA tries its branch; it removes the item's switch last.
 - **Statuses:** `pending`, `in_progress`, `merged` (on main; QA or the refactor pass outstanding), `done`.
 - **Status changes ride in a PR.** No direct push to `main`: `in_progress → merged` rides in the item's own PR, `merged → done` in the refactor PR (or, when the pass changes nothing, in the next PR that lands).
@@ -58,11 +62,14 @@ Items started before 2026-12-04 (through W-H4 and W-H6) ran the earlier cycle: a
 | W-H6 | [Markdown from the board is drawn as Markdown](w-h6.md) | S | ⚠️ | done | Orchestrator (template orchestrator) | W-H3 |
 | W-H7 | [The open view keeps itself current](w-h7.md) | M | ⚠️ | merged | Orchestrator (template orchestrator) | W-H4 |
 | W-H8 | [Feature switches on the settings page](w-h8.md) | S | — | done | Orchestrator (template orchestrator) | W-H4 |
-| W-H9 | [A closed ticket's rundown is read, and cleared, on the view](w-h9.md) | S | — | merged | Orchestrator (template orchestrator) | — |
+| W-H9 | [A closed ticket's rundown is read, and cleared, on the view](w-h9.md) | S | — | done | Orchestrator (template orchestrator) | — |
 | W-H10 | [A ticket's stay in a round is not moved by a comment](w-h10.md) | S | ⚠️ | merged | Orchestrator (template orchestrator) | — |
-| W-H11 | [Accepted tickets in an Archive sub-tab, reopened by a note](w-h11.md) | M | — | pending | — | — |
+| W-H11 | [Accepted tickets in an Archive sub-tab, reopened by a note](w-h11.md) | M | — | merged | Orchestrator (template orchestrator) | — |
 
 ## Notes
+
+### W-H9 — 2026-12-04
+Superseded by W-H11 before its refactor pass; its code is removed there. Built by opus and merged behind the `rundowns` switch (PR 29, `4eea583`), off as shipped and never switched on anywhere; its QA pass was stopped when the user chose an Archive sub-tab instead ("a better thing to do with accepted tickets is to slip them into an archive subtab"). No refactor pass was run.
 
 ### W-H5 — 2026-12-04
 **Done.** The installer gave the word after a real answer on the live service with a real key ("chat works great", the user): the `board-chat` switch is removed (a project with a chat key has the chat, one without does not), QA on the removal branch passed, and the README lists the key's header, the key try and a real streamed answer as proven. What follows is the item's history.

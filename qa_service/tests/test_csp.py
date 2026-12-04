@@ -151,23 +151,6 @@ class PageKindsTest(PolicyCase):
         self.assertEqual(response.status, 200)
         self.check(response, "/section", DEV_ORIGIN)
 
-    def test_the_view_and_a_section_with_rundowns_to_read(self):
-        from qa import rundowns
-        self.board.label_ids["fdr_review_pending"] = "label-7"
-        closed = tv.row(30, ({"id": "label-7", "name": "fdr_review_pending"},), status="done")
-        self.board.rows_by_label["label-7"] = [closed]
-        self.board.comments_by_issue["id-30"] = [{"body": "## Rundown\n[a](https://a.example.test/) ![i](https://a.example.test/i.png) "
-                                                          "<img src=https://evil.example.test/x>", "createdAt": "2026-12-01T09:00:00Z",
-                                                  "authorType": "agent"}]
-        self.client.app.registry._projects["alpha"].store.set_switch(rundowns.SWITCH, True)
-        for _ in range(2):
-            self.client.get("/", rc.QA)
-            self.fake.run_behind()
-        response = self.client.get("/", rc.QA)
-        self.assertIn("Rundowns to read", response.text)
-        self.check(response, "/ with rundowns", DEV_ORIGIN)
-        self.check(self.client.get("/section?key=r-ACM-30", rc.QA), "/section rundown", DEV_ORIGIN)
-
     def test_status(self):
         self.check(self.client.get("/status", rc.QA), "/status", DEV_ORIGIN)
 
@@ -273,6 +256,9 @@ class WhatTheScriptsFetchTest(unittest.TestCase):
         self.assertIn('"/section?key="', body)                      # sectionUrl is a path on this origin
         # `url` is the refresh's own GET (W-H7): only ever one of its two paths on this origin
         self.assertEqual(sorted(set(re.findall(r'get\("([^"?]*)', body))), ["/view/board", "/view/version"])
+        # W-H11: the Archive's own fetches (fetchPage) go only to its two paths on this origin
+        self.assertEqual(sorted(set(re.findall(r'"(/archive/[^"?]*)', body))), ["/archive/items", "/archive/rundown"])
+        self.assertEqual(sorted(set(re.findall(r'fetchPage\((["/a-zA-Z]*)', body))), ['"/archive/rundown', "itemsUrl", "url"])
         self.assertIsNone(re.search(r"new (WebSocket|EventSource)|sendBeacon|XMLHttpRequest|importScripts|\.src\s*=", body))
 
     def test_the_request_url_is_the_forms_own_action_and_every_form_action_is_a_path(self):
@@ -372,6 +358,42 @@ class SelfRefreshKindsTest(PolicyCase):
     def test_signed_out(self):
         self.client.jars.clear()
         for path in ("/view/version", "/view/board"):
+            response = self.client.get(path, rc.QA)
+            self.assertEqual(response.status, 401, path)
+            self.check(response, path + " signed out", DEV_ORIGIN)
+
+
+class ArchiveKindsTest(PolicyCase):
+    """W-H11, the Archive, with its switch on: the view with an Archive open, its first ten and its next ten, a rundown being read and
+    read, a note's answer in place, and both of its addresses signed out. The same one policy; nothing it draws loads from elsewhere."""
+
+    def setUp(self):
+        super().setUp()
+        import test_archive as ta
+        store = self.registry.by_host(rc.QA).store
+        store.set_switch("archive", True)
+        store.set_switch("self-refresh", True)
+        self.board.rows_by_status = {"done": [ta.closed(number) for number in range(101, 125)]}
+        self.board.comments_by_issue["id-124"] = [ta.rundown("## Rundown\n[a](https://a.example.test/) ![i](https://a.example.test/i.png) <img src=x>")]
+        self.client.get("/?tab=p-p1&sub=archive", rc.QA)
+        self.fake.run_behind()
+
+    def test_the_archive_its_parts_and_a_note_answered_in_place(self):
+        for path in ("/?tab=p-p1&sub=archive", "/?frame=1&tab=p-p1&sub=archive&open=ACM-124", "/archive/items?tab=p-p1",
+                     "/archive/items?tab=p-p1&after=a-ACM-115&count=10&frame=1", "/archive/rundown?ticket=id-124"):
+            response = self.client.get(path, rc.QA)
+            self.assertEqual(response.status, 200, path)
+            self.check(response, path, DEV_ORIGIN)
+        self.fake.run_behind()
+        self.check(self.client.get("/archive/rundown?ticket=id-124", rc.QA), "rundown read", DEV_ORIGIN)
+        answer = self.client.post("/note", rc.QA, {"ticket": "id-124", "round": "archive", "note": "n", "do": "save", "csrf_token": self.csrf()},
+                                  headers={"X-Qa-Block": "1"})
+        self.assertIn('id="acts-a-ACM-124"', answer.text)
+        self.check(answer, "note in place", DEV_ORIGIN)
+
+    def test_signed_out(self):
+        self.client.jars.clear()
+        for path in ("/archive/items?tab=p-p1", "/archive/rundown?ticket=id-124"):
             response = self.client.get(path, rc.QA)
             self.assertEqual(response.status, 401, path)
             self.check(response, path + " signed out", DEV_ORIGIN)

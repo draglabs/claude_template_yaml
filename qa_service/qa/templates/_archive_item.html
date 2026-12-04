@@ -1,0 +1,12 @@
+    <li class="qa-archived" id="{{ it.key }}" data-qa-archived="{{ it.key }}" data-qa-fp="{{ it|head_print }}">
+      <article class="qa-ticket qa-ticket-archived" tabindex="-1">
+        <h3><a href="{{ it.url }}" target="_blank" rel="noopener noreferrer">{{ it.entry.identifier }}</a> {{ it.entry.title }}</h3>
+        <p class="qa-sub">{{ it.accepted }}</p>
+        <details class="qa-more" data-qa-rundown="{{ it.entry.id }}"{% if it.open %} open{% endif %}>
+          <summary>The Lead's rundown on {{ it.entry.identifier }}</summary>
+          {% with r = it.rundown, href = it.open_href, script = False %}{% include "_archive_rundown.html" %}{% endwith %}
+        </details>
+        {% with pulls = it.pulls %}{% include "_pulls.html" %}{% endwith %}
+        {% with acts = it.acts %}{% include "_acts.html" %}{% endwith %}
+      </article>
+    </li>

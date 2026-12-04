@@ -123,7 +123,7 @@ def apply(store: Store, press: PressRow, signs: Signs, began: float, now: float)
 def end_stay(store: Store, press: PressRow, at: float) -> None:
     """The press's ticket was seen without the label its round waits on, at `at`: its stay under that label ends (qa/stays.py)."""
     kind = presses.KINDS.get(press.kind)
-    if kind is not None and kind.remove in stays.LABELS:          # a rundown keeps its own stay (qa/rundowns.py)
+    if kind is not None:
         store.end_stay(press.ticket, kind.remove, at)
 
 
@@ -138,7 +138,7 @@ def of_another_stay(store: Store, press: PressRow, row: Mapping[str, Any]) -> bo
     """Whether the press belongs to an earlier stay of its ticket than the latest one (qa/stays.py), by the stays the store keeps and the
     ticket as just read."""
     kind = presses.KINDS.get(press.kind)
-    return kind is not None and kind.remove in stays.LABELS and stays.of_another_stay(press.since, store.latest_stay(press.ticket, kind.remove), row)
+    return kind is not None and stays.of_another_stay(press.since, store.latest_stay(press.ticket, kind.remove), row)
 
 
 def given_back_press(store: Store, ticket_id: str, round_: str, now: float) -> Optional[PressRow]:
