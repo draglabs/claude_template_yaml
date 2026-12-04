@@ -361,7 +361,8 @@ test("a hidden page asks nothing; coming back asks at once", async () => {
   h.doc.visibilityState = "visible";
   h.doc.dispatchEvent({ type: "visibilitychange" });
   await settle();
-  assert.deepEqual(h.fetched, ["/view/version"]);
+  // W-H7 fix 3: the ages were covered while it was hidden, so the answer is followed by one draw, which gives them afresh.
+  assert.deepEqual(h.fetched, ["/view/version", "/view/board?tab=p-p1"]);
   assert.equal(h.live().length, 1);
 });
 
@@ -643,4 +644,116 @@ test("polish 4: the signed-out sentence says what happens: sign-in opens in a ne
   assert.match(words, /still on this page/);
   assert.match(words, /new tab/);
   assert.match(words, /forms on this page will not send/);
+});
+
+// --- W-H7 fix 3 (QA 7a): no line claims a freshness that is no longer true, in any state where the page does not ask ---
+
+function freshness(doc) {
+  return { heard: doc.querySelector("[data-qa-heard]").textContent, read: doc.querySelector("[data-qa-read]").textContent };
+}
+const CLAIMS = /(Heard from the board|Read) (less than a minute|\d+ (minute|hour|day)s?) ago/;
+
+for (const [state, answer] of [["signed out", { status: 401, body: JSON.stringify({ signed_in: false }) }],
+                               ["the switch turned off", { status: 404, body: "<!doctype html>" }],
+                               ["the service not answering", "throw"]]) {
+  test("7a, " + state + ": for ten minutes no line claims the board was heard from or read a while ago", async () => {
+    const h = start(harness());
+    assert.match(freshness(h.doc).read, CLAIMS);
+    h.answers.version = () => answer;
+    await h.tick();
+    for (let minute = 0; minute <= 10; minute += 1) {
+      const now = freshness(h.doc);
+      assert.doesNotMatch(now.heard, CLAIMS, state + " at minute " + minute);
+      assert.doesNotMatch(now.read, CLAIMS, state + " at minute " + minute);
+      await h.wait(60000);
+    }
+  });
+}
+
+test("7a, hidden and shown again: until the next answer no line claims freshness; the answer's words then stand", async () => {
+  const h = start(harness());
+  h.doc.visibilityState = "hidden";
+  h.doc.dispatchEvent({ type: "visibilitychange" });
+  await h.wait(600000);
+  h.answers.version = () => ({ status: 200, body: JSON.stringify({ version: current(h.doc).version, ages: 6000000, heard: "Heard from the board 2 minutes ago.", read: "Read 2 minutes ago.", board_ok: true, signed_in: true }) });
+  h.doc.visibilityState = "visible";
+  h.doc.dispatchEvent({ type: "visibilitychange" });
+  assert.doesNotMatch(freshness(h.doc).heard, CLAIMS);          // asked again, not answered yet
+  assert.doesNotMatch(freshness(h.doc).read, CLAIMS);
+  await settle();
+  // The answer's heard line, and the head as the draw that follows it gives it: each true when it came.
+  assert.equal(freshness(h.doc).heard, "Heard from the board 2 minutes ago.");
+  assert.equal(freshness(h.doc).read, /<span data-qa-read>([^<]*)<\/span>/.exec(FIX("fragment_same.html"))[1]);
+});
+
+test("7a, while asking, the head's read line is re-worded at every answer", async () => {
+  const h = start(harness());
+  h.answers.version = () => ({ status: 200, body: JSON.stringify({ version: current(h.doc).version, ages: 6000000, heard: "Heard from the board 4 minutes ago.", read: "Read 4 minutes ago.", board_ok: true, signed_in: true }) });
+  await h.tick();
+  assert.equal(freshness(h.doc).read, "Read 4 minutes ago.");
+});
+
+// --- W-H7 fix 3 (QA 7b): a note saved from the section of a ticket that left ---
+
+async function goneWithText(h, text) {
+  const box = type(h.doc, "note-t-ACM-1", text);
+  changeTo(h, "fragment_changed.html");                        // ACM-1 has left the board
+  await h.tick();
+  assert.ok(unit(h.doc, "t-ACM-1").hasAttribute("data-qa-gone"));
+  return box;
+}
+function saveFrom(h, id) {
+  const form = h.doc.getElementById(id).closest("form");
+  h.doc.dispatchEvent({ type: "submit", target: form, submitter: form.querySelector('button[value="save"]') });
+}
+
+test("7b, QA's steps: Save note in a ticket that left says it IN that section, empties it, keeps focus there, and offers the way to the note", async () => {
+  const h = start(harness());
+  await goneWithText(h, "typed as it left");
+  const top = h.doc.getElementById("acts-top").textContent;
+  h.answers.post = () => ({ status: 200, body: FIX("answer_saved_gone.html") });
+  saveFrom(h, "note-t-ACM-1");
+  await settle();
+  const kept = unit(h.doc, "t-ACM-1");
+  assert.ok(kept, "the section is still there, saying what happened");
+  assert.match(kept.textContent, /saved as a draft/);
+  assert.equal(h.doc.getElementById("acts-top").textContent, top);          // not thrown to the top of the page
+  assert.ok(kept.contains(h.doc.activeElement) && h.doc.activeElement.matches(".qa-result"), "focus on the sentence in the section");
+  assert.ok(!kept.querySelector("textarea"));                      // its text is a kept draft now: no box, nothing to lose
+  assert.ok(!kept.querySelector("form"));                          // so no second Save from here
+  const show = kept.querySelector("button[data-qa-show-orphans]");
+  assert.ok(show);
+  assert.match(show.textContent, /Notes on tickets that are no longer waiting/);
+  show.click();
+  await settle();
+  assert.equal(h.doc.querySelector('a[aria-current="page"]').getAttribute("data-qa-tab"), "planning");
+  assert.ok(h.doc.activeElement === h.doc.getElementById("acts-orphans"), "focus on the notes block");
+});
+
+test("7b, the section goes when he leaves it, and the live line says where the note is", async () => {
+  const h = start(harness());
+  await goneWithText(h, "typed as it left");
+  h.answers.post = () => ({ status: 200, body: FIX("answer_saved_gone.html") });
+  saveFrom(h, "note-t-ACM-1");
+  await settle();
+  assert.ok(unit(h.doc, "t-ACM-1"));
+  await h.wait(30000);
+  assert.ok(unit(h.doc, "t-ACM-1"), "kept while focus rests in it");
+  h.doc.activeElement.blur();
+  await h.wait(0);
+  assert.ok(!unit(h.doc, "t-ACM-1"), "the section has gone");
+  assert.match(said(h.doc), /Notes on tickets that are no longer waiting/);
+});
+
+test("7b, a save the service refused keeps the text in the box and the section as it was", async () => {
+  const h = start(harness());
+  const box = await goneWithText(h, "must not be lost");
+  const refused = FIX("answer_saved_gone.html").replace(" data-qa-draft-saved", "")
+    .replace(/<p class="qa-result"[^>]*>[^<]*<\/p>/, '<p class="qa-result" role="status" tabindex="-1">You already hold 50 notes on tickets this page could not confirm, so this one was not saved.</p>');
+  h.answers.post = () => ({ status: 200, body: refused });
+  saveFrom(h, "note-t-ACM-1");
+  await settle();
+  assert.ok(h.doc.getElementById("note-t-ACM-1") === box, "the same box");
+  assert.equal(box.value, "must not be lost");
+  assert.ok(unit(h.doc, "t-ACM-1").querySelector(".qa-newer"));
 });

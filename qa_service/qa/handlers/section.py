@@ -141,8 +141,10 @@ def answer(request: Request, key: str, sentence: str) -> Response:
     target = key if key in sections else view.TOP_KEY
     where = tab_of_answer(request, sections, target)
     if request.environ.get(IN_PLACE_HEADER) == "1":
-        return Response.html(pages.render_for(request, "_acts.html", acts=dict(sections[target], said=sentence), csrf=request.session.csrf,
-                                              refresh=switches.is_on(request.project, fresh.SWITCH)))
+        # A draft kept from a ticket no list holds is marked as such (W-H7 fix 3): the page says so in the section it came from.
+        return Response.html(pages.render_for(request, "_acts.html", acts=dict(sections[target], said=sentence,
+                                                                                draft_saved=sentence.endswith(SAVED_AS_DRAFT)),
+                                              csrf=request.session.csrf, refresh=switches.is_on(request.project, fresh.SWITCH)))
     request.store.put_result(request.session_token, target, sentence, request.now)
     return Response.redirect(tabs.address(where, bool(request.frame_suffix), "acts-" + target))
 

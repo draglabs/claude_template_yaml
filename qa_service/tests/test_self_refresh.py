@@ -98,6 +98,7 @@ def strip_additions(text):
     """The page with the switch on, less everything the switch adds: what is left must be the page with it off, byte for byte."""
     text = re.sub(r' data-qa-(unit|fp)="[^"]*"', "", text)
     text = text.replace("<div data-qa-board-head>", "").replace("</div><!-- board head -->", "")
+    text = re.sub(r'<span data-qa-read>(.*?)</span>', r"\1", text)
     return re.sub(r"<!-- refresh -->.*?<!-- /refresh -->", "", text, flags=re.S)
 
 
@@ -112,7 +113,8 @@ class ThePollTest(RefreshCase):
         self.assertEqual(response.status, 200)
         self.assertEqual(response.header("Content-Type"), "application/json")
         found = version_of(response)
-        self.assertEqual(set(found), {"version", "ages", "heard", "board_ok", "signed_in"})
+        self.assertEqual(set(found), {"version", "ages", "heard", "read", "board_ok", "signed_in"})
+        self.assertEqual(found["read"], "Read 1 minute ago.")             # W-H7 fix 3: the head's age, re-worded at every answer
         self.assertTrue(found["signed_in"])
         self.assertTrue(found["board_ok"])
         self.assertEqual(found["heard"], "Heard from the board 1 minute ago.")

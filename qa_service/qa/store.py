@@ -853,9 +853,17 @@ class Store:
 
     def save_draft(self, username: str, ticket: str, round_: str, body: str, now: float, identifier: str = "",
                    verified: bool = True) -> int:
+        """Keeps a draft, and returns its id. The same words already kept for this person, ticket and round (unsent, not held back, not
+        being sent) are that draft: a second Save, a repeated post or a forged one never makes a second (W-H7 fix 3)."""
         with closing(self._connect()) as conn:
-            return conn.execute("insert into drafts (username, ticket, round, body, created, identifier, verified) values (?, ?, ?, ?, ?, ?, ?)",
-                                (username, ticket, round_, body, now, identifier, int(verified))).lastrowid
+            conn.execute("begin immediate")
+            same = conn.execute("select id from drafts where username = ? and ticket = ? and round = ? and body = ? and held = 0 and claim = ''",
+                                (username, ticket, round_, body)).fetchone()
+            found = same[0] if same else conn.execute(
+                "insert into drafts (username, ticket, round, body, created, identifier, verified) values (?, ?, ?, ?, ?, ?, ?)",
+                (username, ticket, round_, body, now, identifier, int(verified))).lastrowid
+            conn.execute("commit")
+            return found
 
     def count_unverified(self, username: str) -> int:
         """How many of the user's drafts are for tickets no list held and the board has not confirmed."""

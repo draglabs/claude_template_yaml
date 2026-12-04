@@ -108,6 +108,8 @@
         var old = id ? doc.getElementById(id) : null;
         var fresh = old ? new deps.DOMParser().parseFromString(html, "text/html").body.firstElementChild : null;
         if (!fresh) return failed(seen === 403 ? "refused" : !response.ok ? "error" : "unreadable");
+        // A note kept as a draft from the section of a ticket that has left is said in that section (W-H7 fix 3).
+        if (deps.elsewhere && deps.elsewhere(form, fresh)) return undefined;
         var imported = doc.importNode(fresh, true);
         old.replaceWith(imported);
         if (deps.watch && imported.hasAttribute && imported.hasAttribute("data-qa-pending")) deps.watch();
@@ -280,6 +282,14 @@
   var SIGNED_OUT = "You have been signed out, so this page has stopped looking for changes. What you typed is still on this page. Sign in "
     + "again in the new tab the link opens; the forms on this page will not send after that, so copy what you typed into the view there.";
   var SWITCHED_OFF = "This page no longer looks for changes by itself: reload it to see the latest.";
+  // While the page does not ask (signed out, the switch off, the service not answering, the page not in front), no line says how long
+  // ago the board was heard from or read: each such line says, without a clock, that what is shown may be old (W-H7 fix 3).
+  var STOPPED_SIGNED_OUT = "This page stopped looking for changes when you were signed out, so what it shows may be old.";
+  var STOPPED_HIDDEN = "This page stopped looking for changes while it was not in front and is asking again, so what it shows may be old until it hears back.";
+  var READ_STOPPED = "Read when this page last heard from this service; it may be old.";
+  var AS_OF_STOPPED = ", as of when this page last heard from this service.";
+  var SHOW_ORPHANS = "Show Notes on tickets that are no longer waiting";
+  var NOTE_IS_KEPT = "The note is kept under Notes on tickets that are no longer waiting, on the %s tab.";
   var NO_SERVICE = "This page could not reach this service just now, so what it shows may be out of date. It will ask again in %s seconds.";
   // Said once in the live line when a state begins, and once when it ends (W-H7 fix 1): the line under the heading shows it meanwhile.
   var SERVICE_LOST = "This page cannot reach this service just now. It keeps trying, and will say when it can again.";
@@ -315,6 +325,8 @@
   function holdsHim(unit, doc) {
     var acts = actsOf(unit);
     var active = doc.activeElement;
+    // A section of a ticket that left, now saying where its note was kept: kept while he is anywhere in it, sentence included.
+    if (unit.hasAttribute("data-qa-saved")) return Boolean(active && active !== doc.body && unit.contains(active));
     var resting = Boolean(active && (active === acts || (active.matches && active.matches(".qa-result"))));
     return Boolean(acts && busy(acts, { focus: true })) || Boolean(active && active !== doc.body && !resting && unit.contains(active));
   }
@@ -582,7 +594,12 @@
     list(doc.querySelectorAll("[data-qa-unit]")).forEach(function (one) {
       var key = keyOf(one);
       if (holdsHim(one, doc)) return;
-      if (one.hasAttribute("data-qa-gone")) { one.remove(); delete ctx.newer[key]; return; }
+      if (one.hasAttribute("data-qa-gone")) {
+        if (one.hasAttribute("data-qa-saved") && ctx.lines) ctx.lines.say(NOTE_IS_KEPT.replace("%s", tabLabel(doc, "planning") || "Planning"));
+        one.remove();
+        delete ctx.newer[key];
+        return;
+      }
       if (!ctx.newer[key]) return;
       var fresh = ctx.newer[key];
       var acts = actsOf(one);
@@ -648,6 +665,37 @@
     if (target && target.focus) target.focus({ preventScroll: true });
     if (ctx.lines) ctx.lines.count();
     if (ctx.pending && ctx.watch) { ctx.pending = false; ctx.watch(); }
+  }
+
+  // The section of a ticket that left, after its note was kept as a draft (the service's answer marks the sentence
+  // data-qa-draft-saved): the sentence is put in that section, where he was, with the focus; its box goes (its text is the draft now);
+  // a button shows the tab that holds the draft. False, and nothing done, for anything else (a refusal keeps the box and the text).
+  function savedElsewhere(doc, ctx, form, fresh) {
+    var said = fresh.querySelector ? fresh.querySelector("[data-qa-draft-saved]") : null;
+    var unit = form.closest ? form.closest("[data-qa-unit]") : null;
+    if (!said || !unit || !unit.hasAttribute("data-qa-gone")) return false;
+    var acts = actsOf(unit);
+    var block = doc.createElement("div");
+    block.className = "qa-acts";
+    if (acts && acts.getAttribute("id")) block.setAttribute("id", acts.getAttribute("id"));
+    var sentence = doc.importNode(said, true);
+    sentence.removeAttribute("data-qa-draft-saved");
+    var show = doc.createElement("button");
+    show.setAttribute("type", "button");
+    show.className = "qa-btn";
+    show.setAttribute("data-qa-show-orphans", "");
+    show.textContent = SHOW_ORPHANS;
+    block.appendChild(sentence);
+    block.appendChild(show);
+    removeMark(unit);
+    delete ctx.newer[keyOf(unit)];
+    unit.setAttribute("data-qa-saved", "");
+    if (acts) acts.replaceWith(block); else unit.appendChild(block);
+    sentence.setAttribute("tabindex", "-1");
+    sentence.focus({ preventScroll: true });
+    ctx.stale = true;              // the notes block on the other tab is drawn again at the next ask, with the draft in it
+    if (ctx.lines) ctx.lines.count();
+    return true;
   }
 
   // The page's two status lines (W-H7 fix 1). Each is true at every moment it is shown.
@@ -719,17 +767,39 @@
     var state = { version: el.getAttribute("data-qa-version"), ages: el.getAttribute("data-qa-ages"), delay: config.poll_ms, timer: null,
                   stopped: false, asking: false, serviceOk: true, boardOk: true, notes: [], notesHeld: false };
     var heard = function (text) { var line = doc.querySelector("[data-qa-heard]"); if (line) line.textContent = text; };
+    // The lines that say an age (the head's "Read N ago", a pull request list's, a place's "as of N ago"): covered while the page does not
+    // ask, each kept to be put back when an answer comes (a draw then gives the fresh ones).
+    var covered = [];
+    var cover = function (words) {
+      heard(words);
+      if (covered.length) return;
+      list(doc.querySelectorAll("[data-qa-read], .qa-age")).forEach(function (one) { covered.push([one, one.textContent]); one.textContent = READ_STOPPED; });
+      list(doc.querySelectorAll(".qa-place")).forEach(function (one) {
+        list(one.childNodes).forEach(function (text) {
+          if (text.nodeType !== 3 || !/, as of .* ago\./.test(text.textContent)) return;
+          covered.push([text, text.textContent]);
+          text.textContent = text.textContent.replace(/, as of .* ago\./, AS_OF_STOPPED);
+        });
+      });
+      ctx.stale = true;
+    };
+    var uncover = function (found) {
+      covered.forEach(function (pair) { if (doc.contains(pair[0])) pair[0].textContent = pair[1]; });
+      covered = [];
+      var read = doc.querySelector("[data-qa-read]");
+      if (read && found.read) read.textContent = String(found.read);
+    };
     var cancel = function () { if (state.timer) win.clearTimeout(state.timer); state.timer = null; };
     var schedule = function () { cancel(); if (!state.stopped && doc.visibilityState !== "hidden") state.timer = win.setTimeout(ask, state.delay); };
     var stop = function () { state.stopped = true; cancel(); };
     var failed = function () {
       state.delay = nextDelay(state.delay, config, false);
-      heard(NO_SERVICE.replace("%s", String(Math.round(state.delay / 1000))));
+      cover(NO_SERVICE.replace("%s", String(Math.round(state.delay / 1000))));
       if (state.serviceOk) { state.serviceOk = false; state.notes.push(SERVICE_LOST); }
     };
     var refused = function (response) {
-      if (response.status === 401) { stop(); lines.say(SIGNED_OUT, { keep: true, signIn: true }); return true; }
-      if (response.status === 404) { stop(); heard(SWITCHED_OFF); lines.say(SWITCHED_OFF, { keep: true }); return true; }
+      if (response.status === 401) { stop(); cover(STOPPED_SIGNED_OUT); lines.say(SIGNED_OUT, { keep: true, signIn: true }); return true; }
+      if (response.status === 404) { stop(); cover(SWITCHED_OFF); lines.say(SWITCHED_OFF, { keep: true }); return true; }
       if (!response.ok) { failed(); return true; }
       return false;
     };
@@ -762,6 +832,7 @@
       get("/view/version" + (frame ? "?frame=1" : "")).then(function (response) {
         if (refused(response)) return undefined;
         return response.json().then(function (found) {
+          uncover(found);
           heard(String(found.heard || ""));
           state.delay = nextDelay(state.delay, config, true);       // the service answered; a board that did not is the service's to back off
           if (!state.serviceOk) { state.serviceOk = true; state.notes.push(SERVICE_BACK); }
@@ -782,6 +853,15 @@
     doc.addEventListener("focusout", later);
     doc.addEventListener("toggle", later, true);          // an opener closing; toggle does not bubble, so it is heard on the way down
     doc.addEventListener("click", function (event) {
+      var orphans = event.target && event.target.closest ? event.target.closest("button[data-qa-show-orphans]") : null;
+      if (orphans) {
+        event.preventDefault();
+        var link = linksOf(doc).filter(function (one) { return one.getAttribute("data-qa-tab") === "planning"; })[0];
+        if (showTab(doc, "planning") && link && win.history && win.history.replaceState) win.history.replaceState(null, "", link.getAttribute("href"));
+        var block = doc.getElementById("acts-orphans");
+        if (block) block.focus({ preventScroll: false });
+        return;
+      }
       var button = event.target && event.target.closest ? event.target.closest("button[data-qa-show-newer]") : null;
       if (!button) return;
       event.preventDefault();
@@ -790,10 +870,12 @@
     doc.addEventListener("visibilitychange", function () {
       if (state.stopped) return;
       cancel();
-      if (doc.visibilityState !== "hidden") ask();          // back in front: ask at once
+      if (doc.visibilityState === "hidden") cover(STOPPED_HIDDEN);
+      else ask();                                            // back in front: ask at once
     });
     schedule();
-    return { stop: stop, release: function () { release(doc, ctx, win); } };
+    return { stop: stop, release: function () { release(doc, ctx, win); },
+             elsewhere: function (form, fresh) { return savedElsewhere(doc, ctx, form, fresh); } };
   }
 
   function inPlace(win, doc) {
@@ -817,7 +899,8 @@
       event.preventDefault();
       submitInPlace(form, event.submitter || null, {
         FormData: win.FormData, URLSearchParams: win.URLSearchParams, DOMParser: win.DOMParser, doc: doc,
-        fetch: win.fetch.bind(win), watch: watch, after: refresher ? refresher.release : null
+        fetch: win.fetch.bind(win), watch: watch, after: refresher ? refresher.release : null,
+        elsewhere: refresher ? refresher.elsewhere : null
       });
     });
     return refresher;

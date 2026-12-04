@@ -53,6 +53,9 @@ class FixturesTest(n.Case):
                                     "label-4": [n.prow(20)]}
         self.read()
         self.keep("fragment_no_app.html", self.client.get("/view/board?tab=p-p1", n.HOST))
+        # A note saved from the section of ACM-1, which has left (W-H7 fix 3): the in-place answer the page gets.
+        self.keep("answer_saved_gone.html", self.post("/note", ticket="id-1", round="1", note="typed as it left", do="save",
+                                                      identifier="ACM-1", inplace=True))
         writing = os.environ.get("QA_WRITE_FIXTURES") == "1"
         for name, text in self.found.items():
             path = os.path.join(FIXTURES, name)
