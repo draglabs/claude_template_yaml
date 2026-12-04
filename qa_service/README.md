@@ -1338,8 +1338,9 @@ in `qa/handlers/archive.py`, the templates `_subtabs.html`, `_archive*.html`.
   `archive.LIST_BOUND`), for the whole company. The board is known to take `status` and `limit` (and `labelId`) on this call, with
   `limit=100` seen working on a real board; it is **not** known to sort or to page a list call, nor whether it honours 200. So which 200
   closed tickets come back is the board's choice; the service sorts them by `completedAt` (else `updatedAt`), newest first, keeps them
-  in the project's store (`archive_list`), and pages from what it keeps. When the board gave 200, the end of the list says it may be
-  cut. With a row naming a board project whose name is not known, one more call reads the project names.
+  in the project's store (`archive_list`), and pages from what it keeps. A board that sends more than 200 is cut at 200 after the
+  sorting, so the newest accepted are the ones kept: what is kept, paged and counted is never more than 200. When the board gave 200 or
+  more, the end of the list says it may be cut. With a row naming a board project whose name is not known, one more call reads the project names.
 - **When it is read.** Never in a request: behind a page that shows an Archive (an open with `sub=archive`, a tab's Archive fetched,
   the open view's poll naming an open Archive) when the kept list is 5 minutes old (`archive.LIST_EVERY_S`), and right after a note is
   sent from it; a read that failed is not tried again for a minute (`LIST_RETRY_S`) and leaves the last list, said under the heading.
@@ -1363,7 +1364,9 @@ in `qa/handlers/archive.py`, the templates `_subtabs.html`, `_archive*.html`.
   ticket's newest 20 comments behind it (**one comments read per ticket opened**; two opens before it lands make one), takes the newest
   live one an agent wrote, redacts every secret of the project, cuts it at 20,000 characters, and keeps it (`archive_rundowns`) with the
   ticket's `updatedAt`. The page asks again (1.5, 3, 6, 12, 24 seconds) and draws it through `markdown.render`. It is read again only
-  when opened after the ticket's `updatedAt` moved (a new comment moves it). Without script the opener holds a link that loads the page
+  when opened after the ticket's `updatedAt` moved (a new comment moves it). A read that failed is said in the opener ("It could not be
+  read: ...") and is tried again only when the ticket is opened a minute or more after it (`archive.RUNDOWN_RETRY_S`): a board that is
+  failing is not asked once per open, by anyone. Without script the opener holds a link that loads the page
   with that ticket opened (`&open=<identifier>`, looked up among the listed tickets), which asks for it; the next load shows it.
 - **Send to team.** Each archived ticket has the note box of every section, Save note, and **Send to team**, which is Notify the team
   on this ticket: the same gate (the form token tied to the session, the Origin, a signed-in user) and the same presser check (a
@@ -1374,7 +1377,10 @@ in `qa/handlers/archive.py`, the templates `_subtabs.html`, `_archive*.html`.
   still sent, as what was asked, and the answer says it is now an ordinary note on an open ticket. It is recorded as every note is (the
   drafts go only when the board took the comment; what was posted is shown under the box), and who sent it on which closing of the
   ticket (`archive_sent`). A board that does not answer: the drafts are held, marked as possibly sent, and sent again only by the
-  person's Send again, never by themselves (the rule of every note). Send again and Discard these notes answer in that ticket's own
+  person's Send again, never by themselves (the rule of every note). A note that went with a press the board has not answered (an
+  Accept whose answer was lost, on a ticket the board did close) is shown in the archived ticket's block under its round, and Notify
+  there is refused as it is in the round itself until the press settles: it is on its way in the press's comment, and is never sent a
+  second way. A note written in the Archive meanwhile is its own, and goes. Send again and Discard these notes answer in that ticket's own
   block, in place (with script) or back at it (without), even when the read the send asks for has already taken the reopened ticket out
   of the list: the block is drawn from the ticket as the post found it, saying "Sent to the team by ..."; without script, a ticket that
   has left the Archive by then has the sentence at the top of its Archive. Beside the box one sentence, written in one place
@@ -1400,7 +1406,8 @@ in `qa/handlers/archive.py`, the templates `_subtabs.html`, `_archive*.html`.
 - **What it costs the board.** Switch off: nothing. On, no Archive shown: nothing (an open makes exactly the calls it makes with the
   switch off). An Archive shown: one list call (plus the project names when one is new) when the kept list is 5 minutes old, and one
   after each note sent from it, so at most about 12 an hour while it is open, however many tickets are paged; one comments read per
-  ticket opened whose rundown is not kept for it; Send to team: one ticket read and one comment.
+  ticket opened whose rundown is not kept for it (at most ten side by side, and for a ticket whose read fails, one a minute at most);
+  Send to team: one ticket read and one comment.
 - **Two projects:** the list, the rundowns, the notes, the drafts, the sent marks and the switch are per project; a ticket id of one
   project is refused on the other's addresses.
 - **Not shown without a real browser:** the IntersectionObserver's real timing and the real scroll geometry (the tests fire a stand-in
@@ -1536,10 +1543,11 @@ It reads the tickets the person names (each one's title, description and newest 
   `tests/test_model_http.py` drives the real side through the installed SDK with an in-memory httpx2 transport. It checks the exact
   address, header and body sent, that nothing is retried or redirected, and every way a stream ends, from canned server-sent events.
   It found that this SDK sends the key as `Authorization: Bearer`, not `x-api-key`.
-- **Proven on the live service** (a real Anthropic key, tried from the live container, with the chat switched on):
+- **Proven on the live service** (a real Anthropic key, tried from the live container):
   - the API takes the key the way this SDK sends it: `api_key` goes out as `Authorization: Bearer`, not `x-api-key`, and was accepted;
   - the key try answers for a good key: `count_tokens` accepted it, so the settings page kept it;
-  - a real answer was made and streamed: the API accepts this body for `claude-sonnet-5-5`.
+  - a real answer was made and streamed: the API accepts this body for `claude-sonnet-5-5`;
+  - the image builds with the new pins: the live container is that image.
 - **Not yet proven:**
   - that the answer comes at low effort as fast as hoped;
   - that the key try refuses a bad key in the shape the tests replay (only a good key was tried);
@@ -1549,8 +1557,7 @@ It reads the tickets the person names (each one's title, description and newest 
   - that the board answers `GET issues/<identifier>` for a ticket that is not in the kept list (if it does not, such a ticket is said
     to be not found);
   - that the front door passes the chunks on as they come;
-  - that the panel, its focus and its live region behave in a real browser and screen reader;
-  - that the image builds with the new pins.
+  - that the panel, its focus and its live region behave in a real browser and screen reader.
 - **Trying it without a real key.** The try harness (see "How to try it" under Developing) starts the service with
   `qa.fakes.model.FakeModel` in place of the real side and a made-up chat key, so the panel answers with the fake's two pieces.
 
@@ -1741,11 +1748,11 @@ A project's dev page includes one line: `<script src="https://qa.<domain>/bubble
   `default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; style-src-attr 'none'; img-src 'self'; connect-src 'self';
   form-action 'self'; frame-src 'none'; base-uri 'none'; object-src 'none'; frame-ancestors <framing>`. The same policy goes
   with every page kind (sign-in, the view, the framed view, a section answered in place, status, harness, settings, the Release
-  Manager, the 403, 404 and 500 pages, `view.js`, `bubble.js`, the health check, and with the board chat on `chat.js` and every `/chat` answer); they differ only in `frame-ancestors`: the dev
+  Manager, the 403, 404 and 500 pages, `view.js`, `bubble.js`, the health check, `chat.js` and every `/chat` answer); they differ only in `frame-ancestors`: the dev
   origins for the view, the framed view, sign-in, status, harness and the section answer, and `'none'` for the Release Manager
   (every path under `/release`) and for everything under `/settings`, with or without `?frame=1`, GET or POST, errors included. In the
   framed view the Settings entry therefore opens in the whole tab (`target="_top"`). Why each allowance exists:
-  `script-src 'self'`: the pages' scripts, `/view.js` and (with the board chat on) `/chat.js`; no page has an inline script. `style-src 'unsafe-inline'`: every page has
+  `script-src 'self'`: the pages' scripts, `/view.js` and `/chat.js`; no page has an inline script. `style-src 'unsafe-inline'`: every page has
   its own `<style>` element (the rules differ page to page, so one served stylesheet would have to merge them; that was left alone
   and the allowance is stated instead); `style-src-attr 'none'` forbids style attributes, and the five in the settings page became
   a class. `img-src 'self'`: no page loads an image; the browser's request for `/favicon.ico` is the only one. `connect-src 'self'`:

@@ -236,12 +236,6 @@ test("with the switch off the page has no Archive and nothing of it starts", () 
   assert.equal(api.startArchive({ location: { search: "" }, fetch: () => assert.fail("fetched") }, doc, {}), null);
 });
 
-test("withSub puts the Archive in a tab's address or takes it out", () => {
-  assert.equal(api.withSub("/?frame=1&tab=p-p1", true), "/?frame=1&tab=p-p1&sub=archive");
-  assert.equal(api.withSub("/?frame=1&tab=p-p1&sub=archive", false), "/?frame=1&tab=p-p1");
-  assert.equal(api.withSub("/?tab=p-p1&sub=archive", true), "/?tab=p-p1&sub=archive");
-});
-
 test("Send again on a held note in the Archive draws the ticket's own block back, sent, with the focus on what it said", async () => {
   const doc = dom.page(FIX("archive_held_page.html"));
   const block = doc.getElementById("acts-a-ACM-117");

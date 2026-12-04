@@ -73,6 +73,14 @@ def rundown_state(entry: archive.Entry, kept: Optional["ArchiveRundown"]) -> Dic
     return {"state": "unread", "text": "", "problem": ""}
 
 
+def rundown_wanted(state: Mapping[str, Any], kept: Optional["ArchiveRundown"], now: float) -> bool:
+    """Whether opening the ticket asks the board for its rundown: nothing is kept for it as listed now, or the last read failed and
+    that was RUNDOWN_RETRY_S ago (a board that is failing is not asked once per open)."""
+    if state["state"] == "failed":
+        return kept is None or kept.tried_at is None or now - kept.tried_at >= archive.RUNDOWN_RETRY_S
+    return state["state"] == "unread"
+
+
 def acts_for(entry: archive.Entry, tab: str, viewer: view.Viewer, registration: "Registration", held: Held) -> Dict[str, Any]:
     """An archived ticket's block of notes: the ordinary block of a section (drafts, notes already sent, his drafts of other rounds), with
     Send to team as its button, and who sent a note from here on this closing of the ticket."""

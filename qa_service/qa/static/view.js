@@ -1221,6 +1221,6 @@
                        refreshPressed: refreshPressed, watchPressed: watchPressed, hasTypedText: hasTypedText, HELD_DELAYS_MS: HELD_DELAYS_MS,
                        busy: busy, markInFlight: markInFlight, watchLine: watchLine, WATCHING: WATCHING, STOPPED: STOPPED,
                        showTab: showTab, tabClick: tabClick, start: start, startRefresh: startRefresh, drawBoard: drawBoard,
-                       nextDelay: nextDelay, SHOW_NEWER: SHOW_NEWER, startArchive: startArchive, withSub: withSub };
+                       nextDelay: nextDelay, SHOW_NEWER: SHOW_NEWER, startArchive: startArchive };
   }
 })(this);
