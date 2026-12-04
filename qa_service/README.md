@@ -1185,9 +1185,13 @@ It reads the tickets the person names (the ticket and its last comment) and answ
 - **Streaming and threads.**
   - Waitress sends each piece as the app yields it: `send_bytes` is 1 by default and there is no Content-Length, so the body goes in
     chunks.
-  - When the browser goes away, the next write raises inside waitress and waitress closes the body. That closes the model's stream and
-    frees the thread.
-  - A streamed answer holds one of the server's threads for its length, at most 60 seconds: the timer closes the call then.
+  - When the browser goes away, waitress learns of it only when a write to it fails (it does not read from a connection while its
+    request is being answered): a write after that raises inside waitress, and waitress closes the body. That closes the model's
+    stream, records the message as `gone` and frees the thread and the slot. While the model streams text that is a moment. A model
+    that is silent then (thinking, or slow) holds the thread and the slot until its next pieces or the 60-second limit, whichever
+    comes first. The bound on open answers below is what that can cost: never a thread the pages need.
+  - A streamed answer holds one of the server's threads for its length, at most 60 seconds: the timer closes the call then. An
+    answer ended at the limit is recorded as `stopped`, with the tokens the API had reported by then.
   - So at most `cli.THREADS // 2` answers stream at once, and at most half of that per project, with at least one. With 4 threads that
     is 2, and 1 per project; with 8 it is 4, and 2 per project. Over the bound is one sentence and no call.
   - A chat therefore costs one thread for a few seconds, and the pages always keep at least half the threads.
@@ -1499,6 +1503,7 @@ Node (`QA_NODE`, or `node` on the path); without it they are skipped with a reas
 To run the service by hand, set the four `QA_*` variables (`QA_LISTEN`, `QA_PROJECTS_DIR`, `QA_SECRETS_DIR`, `QA_DATA_DIR`) to a directory tree prepared as in Install step 2 (owned by your own
 user), register a project, and run `bin/qa-service serve`. The session cookie is always sent `Secure`, whatever the scheme, so a test over plain
 http must send the cookie by hand (a browser will not keep it).
+The first sign-in needs the same: `GET /signin` sets the form's own cookie, `__Host-qa_signin`, and `POST /signin` answers 403 unless that cookie is sent back by hand with the form's `csrf_token`.
 
 ### Dependencies
 
