@@ -840,6 +840,10 @@ class CutTest(unittest.TestCase):
         plain = "para\n\n```\none\n\ntwo\n```\n\nafter"
         self.assertEqual(markdown._cut(plain, 12), "para")
 
+    def test_a_fence_in_a_quote_or_a_list_item_is_a_fence_when_there_is_no_boundary_to_cut_at(self):
+        for text in ("> ```\n> aaa\n> bbb\n> ```", "- ```\n  aaa\n  bbb\n  ```", "1. ```\n   aaa\n   bbb\n   ```", "> - ```\n>   aaa\n>   bbb\n>   ```"):
+            self.assertEqual(len(markdown._cut(text, 8)), 8, text)          # no line end outside the fence: cut at the limit, not at the opening line
+
     def test_a_cut_is_at_the_last_block_boundary_within_the_limit(self):
         self.assertEqual(markdown._cut("one\n\ntwo\n\nthree", 9), "one\n\ntwo")
         self.assertEqual(markdown._cut("short", 100), "short")
