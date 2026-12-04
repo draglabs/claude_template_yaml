@@ -10,7 +10,7 @@ import logging
 import os
 import sqlite3
 from contextlib import closing
-from typing import TYPE_CHECKING, Callable, Dict, List, NamedTuple, Optional, Sequence, Tuple
+from typing import TYPE_CHECKING, Callable, Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
 from . import signin, switches
 from .runs import Case, RunDetail, RunRow, Suite
@@ -128,6 +128,15 @@ create table if not exists presses (
 );
 -- One press per ticket and round that is in flight or stands; a superseded one is history.
 create unique index if not exists presses_live on presses (ticket, round) where state != 'superseded';
+-- Each listed ticket's comments as last read (W-H7 fix 2): read again only when its row's updatedAt moved (qa/comment_reads.py).
+create table if not exists ticket_comments (
+    ticket     text primary key,  -- the board's id of the ticket
+    updated_at text not null default '',  -- the row's updatedAt when they were read
+    read_at    real not null,
+    newest     integer not null,  -- how many were asked for
+    body       text,              -- the comments as JSON; null when the read failed
+    problem    text not null default ''
+);
 create table if not exists board_runs (
     id        integer primary key check (id = 1),
     read_at   real,               -- when the read of the runs began; null while none has been
@@ -684,6 +693,20 @@ class Store:
         """A good read: replaces the list and forgets any earlier failure."""
         with closing(self._connect()) as conn:
             conn.execute("insert or replace into board_list values (1, ?, ?, '', ?)", (read_at, body, read_at))
+
+    def load_comment_reads(self) -> Dict[str, "Kept"]:
+        """Each listed ticket's comments as last read (qa/comment_reads.py)."""
+        from .comment_reads import Kept
+        with closing(self._connect()) as conn:
+            rows = conn.execute("select ticket, updated_at, read_at, newest, body, problem from ticket_comments").fetchall()
+        return {row[0]: Kept(*row[1:]) for row in rows}
+
+    def keep_comment_reads(self, reads: Mapping[str, "Kept"], listed) -> None:
+        """Keeps these reads and drops every ticket that is not `listed` (it left the lists: it is read again when it returns)."""
+        with closing(self._connect()) as conn, conn:
+            conn.execute("delete from ticket_comments where ticket not in (%s)" % ",".join("?" * len(listed)), tuple(listed))
+            conn.executemany("insert or replace into ticket_comments values (?, ?, ?, ?, ?, ?)",
+                             [(ticket, one.updated_at, one.read_at, one.newest, one.body, one.problem) for ticket, one in reads.items()])
 
     def save_problem(self, tried_at: float, problem: str) -> None:
         """A failed read: the list kept stays as it was, and the failure is kept beside it."""

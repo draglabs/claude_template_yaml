@@ -16,7 +16,7 @@ import json
 from dataclasses import asdict
 from typing import Callable, Collection, ContextManager, Dict, Iterator, Mapping, Optional, Set, Tuple
 
-from . import accepted, fresh, planning, presses, pressed, pulls, redact, release_follow, release_read, releases, settle, waiting
+from . import accepted, comment_reads, fresh, planning, presses, pressed, pulls, redact, release_follow, release_read, releases, settle, waiting
 from .appsite import DEV, PRODUCTION
 from .answer import Answer, Deadline
 from .board import Board, Identity
@@ -78,9 +78,10 @@ def key_refusal(identity: Identity, company: str) -> str:
 
 
 def read_board(board: Board, company: str, prefix: str, previous: Optional[Snapshot], now: float,
-               planning_project: str = "") -> Answer[Snapshot]:
+               planning_project: str = "", reads: Optional[comment_reads.Reads] = None) -> Answer[Snapshot]:
     """One read: who the key is, then the labels' tickets side by side, then everything about them in one wave.
-    `planning_project` is the name of the board's Planning project."""
+    `planning_project` is the name of the board's Planning project. With `reads`, a ticket's comments are read only when
+    comment_reads says so; the kept ones are used otherwise, and what was read or used is left in `reads.fresh`."""
     who = board.who_am_i()
     if not who.ok:
         return Answer(problem=who.problem, status=who.status)
@@ -136,13 +137,25 @@ def read_board(board: Board, company: str, prefix: str, previous: Optional[Snaps
         return planning.select(planning_rows, _project_id(project_names, planning_project), agent_ids.get(planning.STRATEGIST, ""), prefix)
 
     early = planned(names, agents_kept)
+
+    def ask(pool, row, newest):
+        """A ticket's comments: the kept ones when they need not be read, else a read (a future)."""
+        kept = reads.reuse(row, newest) if reads is not None else None
+        return kept if kept is not None else pool.submit(board.comments, row["id"], newest)
+
+    def got(row, newest, asked):
+        if isinstance(asked, Answer):
+            return asked
+        answer = asked.result()
+        return reads.read(row, newest, answer) if reads is not None else answer
+
     with ThreadPoolExecutor(max_workers=max(1, min(AT_ONCE, len(wanted) + len(early) + 2))) as pool:
-        comments = {row["id"]: pool.submit(board.comments, row["id"], waiting.COMMENTS_READ) for row in wanted}
-        early_comments = {row["id"]: pool.submit(board.comments, row["id"], planning.COMMENTS_READ) for row in early}
+        comments = {row["id"]: (row, ask(pool, row, waiting.COMMENTS_READ)) for row in wanted}
+        early_comments = {row["id"]: (row, ask(pool, row, planning.COMMENTS_READ)) for row in early}
         later_projects = pool.submit(board.projects) if need_projects else None
         later_agents = pool.submit(board.agents)
-        comments = {key: later.result() for key, later in comments.items()}
-        planning_comments = {key: later.result() for key, later in early_comments.items()}
+        comments = {key: got(row, waiting.COMMENTS_READ, asked) for key, (row, asked) in comments.items()}
+        planning_comments = {key: got(row, planning.COMMENTS_READ, asked) for key, (row, asked) in early_comments.items()}
         projects_answer = later_projects.result() if later_projects else None
         agents = later_agents.result()
     if projects_answer is not None and projects_answer.ok:
@@ -151,7 +164,11 @@ def read_board(board: Board, company: str, prefix: str, previous: Optional[Snaps
     final = planned(names, agent_ids)
     for row in final:        # the names were not known beforehand: the comments of the tickets they select, now
         if row["id"] not in planning_comments:
-            planning_comments[row["id"]] = board.comments(row["id"], planning.COMMENTS_READ)
+            kept = reads.reuse(row, planning.COMMENTS_READ) if reads is not None else None
+            if kept is None:
+                kept = board.comments(row["id"], planning.COMMENTS_READ)
+                kept = reads.read(row, planning.COMMENTS_READ, kept) if reads is not None else kept
+            planning_comments[row["id"]] = kept
     planning_problem = ""
     if wants_planning and _project_id(names, planning_project) == "":
         planning_problem = ("The board has no project named %s, so the planning tickets cannot be shown." % planning_project
@@ -322,13 +339,19 @@ class Refresher:
         kept = project.store.load_list()
         previous = waiting.snapshot_of(kept.body if kept else None)
         registered = project.registration.board
-        answer = read_board(board, registered.company, registered.ticket_prefix, previous, self._clock(), registered.planning_project)
+        now = self._clock()
+        # A ticket with a held press has its comments read at every refresh: W-H4 looks for the press's own comment there.
+        held = {one.ticket for one in project.store.all_presses() if settle.held_by(one, now)}
+        reads = comment_reads.Reads(project.store.load_comment_reads(), held, now)
+        answer = read_board(board, registered.company, registered.ticket_prefix, previous, now, registered.planning_project, reads)
         signs = self._read_signs(project, board, answer.value, began) if answer.ok else {}          # reads, so not under the swap lock
         with self._held(project) as current:
             if not current:
                 return
             if answer.ok:
                 project.store.save_list(self._clock(), answer.value.to_json())
+                if not answer.value.refusal:
+                    project.store.keep_comment_reads(reads.fresh, set(reads.fresh))
                 self._settle_presses(project, answer.value, began, signs)
             else:
                 project.store.save_problem(self._clock(), answer.problem)

@@ -516,9 +516,21 @@ and protected release tags that only the service's release token may create. Wha
   and asked again only after an hour when nothing was found with the kept ids or one is
   missing; `lead_review`, which this read does not need, is asked for by the status page's read at most once an
   hour); the tickets carrying each of the waiting labels and the planning label, side by
-  side; then in one wave every waiting ticket's and every planning ticket's newest 20 comments, the project names (only
-  when a ticket names one not yet known, or the Planning project's id is not) and the agents (kept by name, with their ids).
-  Three tickets cold: 9 calls; warm: 7 on a board with no `fdr_question` label. With the label and one planning ticket: 11 cold, 9 warm.
+  side; then in one wave the newest 20 comments of each waiting and planning ticket that needs them read (below), the project names
+  (only when a ticket names one not yet known, or the Planning project's id is not) and the agents (kept by name, with their ids).
+  Three tickets cold: 9 calls; warm and nothing moved: 4 on a board with no `fdr_question` label. With the label and one planning
+  ticket: 11 cold, 5 warm.
+- **A ticket's comments are read again only when they may have changed** (W-H7 fix 2, `qa/comment_reads.py`, kept per ticket in the
+  store's `ticket_comments` with the row's `updatedAt` they were read at). A refresh reads them when the row's `updatedAt` is not that
+  one (or the row has none), when the ticket has a press the board did not answer (W-H4 looks for the press's own comment there), when
+  the ticket is new to the lists or came back to them, when its last read failed, and, as a safety net, once every 30 minutes
+  (`comment_reads.SAFETY_S`) whatever, sooner by a share fixed per ticket (up to 15 minutes) so the tickets do not fall due together.
+  Otherwise the comments kept are used, and the page is drawn from them exactly as from a read. **The one assumption:** a new comment
+  moves its ticket's `updatedAt`. It rests on a read of a real board (2026-12-04): a new comment moved `updatedAt` on 251 of 251 tickets
+  read (none had an `updatedAt` older than its newest comment; 90 within 2 seconds of it). Whether an EDITED or a DELETED comment moves it
+  is not known: that is covered by the safety net alone, so such a change shows within 30 minutes. This applies to every refresh: an open
+  of the view, with the self-refresh switch off too, reads fewer comments behind it and draws the same page. The fake board moves a row's
+  `updatedAt` by a millisecond for each change a test makes to its comments.
   The reads for accepted tickets are not part of it (see "What is running where").
 - **The key is checked on every refresh, before anything else is read.** A key that
   reports more than one company, a company other than the registration's `board.company`
@@ -1113,14 +1125,18 @@ on for the project on the settings page. The numbers are in one place, `qa/fresh
   page asking no read is made, and the last read is the one the last poll queued. While the board does not answer, the service waits
   before trying again as long as the board has been failing (60, 120, 240 seconds, then every 300, `fresh.BOARD_BACKOFF_CEILING_S`);
   the first good read brings it back to the minute.
-- **What an open page costs the board.** A refresh reads each waiting ticket's and each planning ticket's comments, so its cost grows
-  with them. With W tickets waiting for him (both rounds) and P planning tickets, a warm refresh is **5 + W + P** board calls: who the key
-  is, the three labels' ticket lists, the agents, and one comment read per ticket (**4 + W** on a board with no `fdr_question` label;
-  a cold one adds the labels and the project names). Add, while a pressed ticket has a section, one read of the runs and one read of each
-  pressed ticket that left the lists. The apps' status addresses are asked in the same refresh (two GETs per app, not the board). An open
-  page in front makes about 60 refreshes an hour, so about **60 × (5 + W + P)** board calls an hour. Measured: 3 tickets, 8 calls a
-  refresh, 480 an hour (QA on the fake board, and the count above); 13 tickets, 18 calls a refresh and 19 with a runs read (QA measured
-  19), about 1,100 an hour. Any number of pages of the project in front: the same, one read a minute. A hidden
+- **What an open page costs the board.** A warm refresh is **5 + k** board calls: who the key is, the three labels' ticket lists, the
+  agents, and one comment read for each of the k tickets that need theirs read (above); **4 + k** on a board with no `fdr_question`
+  label; a cold one adds the labels and the project names. On an idle board k is the safety net's share only: each of the T waiting
+  and planning tickets is read once in 15 to 30 minutes, about **T × 2.7 an hour**. An open page in front makes about 60 refreshes an
+  hour, so an idle board costs about **300 + 2.7 × T** calls an hour, and a busy one about **300 + 60 × (tickets moved a minute) + the
+  safety share**. Measured on the fake board, an hour with the page asking: 3 tickets idle, 306 calls (60 who, 180 lists, 60 agents,
+  6 comment reads); 13 tickets idle, 331 (31 comment reads); one ticket gaining a comment every minute, 364 with 3 tickets and 389 with
+  13. Before this (W-H7 as first merged) the same idle hour was 480 with 3 tickets and about 1,100 with 13. Add, while a pressed ticket has
+  a section, one read of the runs and one read of each pressed ticket that left the lists, a refresh (about 60 + 60 an hour each);
+  a held press's ticket has its comments read at every refresh (60 an hour) until it settles, besides W-H4's own reads of that one ticket
+  (at most one in 5 seconds while the page shows the hold). The apps' status addresses are asked in the same refresh (two GETs per app,
+  not the board). Any number of pages of the project in front: the same, one read a minute. A hidden
   page, a closed overlay or no page: nothing. A board that is down: at most 12 tries an hour, about one call each (who the key is).
   The pull-request step rides the same reads, so while a page asks it runs as it did on an open, at most every 10 minutes: when a
   registered repo has a pull request, one board read of each waiting and planning ticket's branch (`GET issues/<id>`), about 6 an hour

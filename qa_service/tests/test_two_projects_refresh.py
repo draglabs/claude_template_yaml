@@ -72,3 +72,27 @@ class TwinRefreshTest(Flows):
         response = self.client.get("/view/version", BETA.qa)
         self.assertEqual(response.status, 401)
         self.assertEqual(json.loads(response.text), {"signed_in": False})
+
+
+class TwinCommentReadsTest(Flows):
+    """W-H7 fix 2: the comments kept, and when they are read again, are each project's own."""
+
+    def setUp(self):
+        super().setUp()
+        for spec in (ALPHA, BETA):
+            self.client.get("/", spec.qa)
+        self.drain()
+
+    def test_a_comment_on_one_projects_ticket_reads_that_ticket_there_and_nothing_on_the_other(self):
+        board = self.fake.board(ALPHA.name)
+        ticket = next(iter(board.comments_by_issue))
+        board.comments_by_issue[ticket].append({"body": "## What to try\nanother way", "createdAt": "2026-12-02T09:00:00Z"})
+        for spec in (ALPHA, BETA):
+            self.fake.board(spec.name).calls.clear()
+        self.clock.forward(60)
+        for spec in (ALPHA, BETA):
+            self.client.get("/", spec.qa)
+        self.drain()
+        self.assertEqual([args[0] for name, args in self.fake.board(ALPHA.name).calls if name == "comments"], [ticket])
+        self.assertEqual([args[0] for name, args in self.fake.board(BETA.name).calls if name == "comments"], [])
+        self.assertEqual(set(self.store(ALPHA).load_comment_reads()) & set(self.store(BETA).load_comment_reads()), set())
