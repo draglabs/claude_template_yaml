@@ -96,7 +96,7 @@ class Flows(TwinCase):
 
     def press_complete_and_accept(self, spec):
         board, store, apps = self.fake.board(spec.name), self.store(spec), spec.apps
-        self.post(spec, "/press", ticket=spec.tid(1), kind="complete", stay=str(store.stay_count(spec.tid(1), "1")))
+        self.post(spec, "/press", ticket=spec.tid(1), kind="complete", stay=helpers.drawn_stay(store, spec.tid(1), "1"))
         write, = board.writes
         self.assertEqual((write["call"], write["ticket"], write["assignee"], write["status"]),
                          ("update_issue", spec.tid(1), spec.key + "-ref", "in_progress"))
@@ -105,7 +105,7 @@ class Flows(TwinCase):
         self.assertIn(apps[0]["dev"], write["body"])
         self.assertNotIn(other_of(spec).apps[0]["dev"], write["body"])
         board.writes.clear()
-        self.post(spec, "/press", ticket=spec.tid(2), kind="accept", stay=str(store.stay_count(spec.tid(2), "2")))
+        self.post(spec, "/press", ticket=spec.tid(2), kind="accept", stay=helpers.drawn_stay(store, spec.tid(2), "2"))
         write, = board.writes
         self.assertEqual((write["call"], write["ticket"], write["assignee"]), ("update_issue", spec.tid(2), spec.key + "-lead"))
         self.assertIn(spec.key + "-l3", write["labels"])
@@ -122,7 +122,7 @@ class Flows(TwinCase):
         self.assertEqual((write["call"], write["project"], write["assignee"], write["title"]), ("create_issue", spec.key + "-plan", spec.key + "-strat", words))
         self.assertIn("%s-9" % spec.prefix, answer.text + str(board.calls))
         board.writes.clear()
-        self.post(spec, "/press", ticket=spec.tid(20), kind="write", stay=str(self.store(spec).stay_count(spec.tid(20), "planning")))
+        self.post(spec, "/press", ticket=spec.tid(20), kind="write", stay=helpers.drawn_stay(self.store(spec), spec.tid(20), "planning"))
         write, = board.writes
         self.assertEqual((write["call"], write["ticket"], write["assignee"]), ("update_issue", spec.tid(20), spec.key + "-strat"))
         self.assertEqual(write["body"].split("\n")[0], "Write the ticket")

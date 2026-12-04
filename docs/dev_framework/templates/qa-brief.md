@@ -65,7 +65,10 @@ by running the thing and bringing evidence.
 3. **Try to break it.** Empty input. Wrong input. The same action twice
    in a row. Signed out, where the item has sign-in. A slow or failing
    dependency, where the item has one. Anything else the item's own
-   words suggest.
+   words suggest. Try each kind once, as a user could meet it: the long
+   tables of forged and hostile input belong to the refactor pass,
+   which is the security review; after one has run, do not repeat its
+   list.
 4. **Check both states of the flag,** for a flagged item. With the
    flag on (as dev has it) the feature works as the criteria say.
    With the flag off the product behaves as it did before the item:
@@ -86,11 +89,16 @@ by running the thing and bringing evidence.
    command: run it. The user: "QA dev would use a tool like playwright
    to check the work or use the APIs... focused on function: does it do
    what it needs to do." Which tool is yours to choose.
-   Other QA passes may run beside yours: keep your browser in a
-   directory of your own (for Playwright, your own
-   `PLAYWRIGHT_BROWSERS_PATH`), never install into or clean a shared
-   one. What a headless browser cannot do for real (a hidden tab, a
-   screen reader), emulate and say so in the verdict.
+   **Use the project's try harness** where it has one (its README's
+   "how to try it" names it): the scripts that start the thing with
+   test data and open a signed-in page. Do not write your own start
+   scripts, proxy or test data when the harness has them; where it
+   lacks something you needed, say so in your return so it is added.
+   Other QA passes may run beside yours: share the installed browser
+   read-only, keep your profile, ports and process ids in a directory
+   of your own, and never clean a shared one. What a headless browser
+   cannot do for real (a hidden tab, a screen reader), emulate and say
+   so in the verdict.
 6. **Bring evidence** for every result: the command and its output, the
    request and its response, a screenshot where there is a page.
 
