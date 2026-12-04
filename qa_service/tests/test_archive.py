@@ -216,6 +216,21 @@ class ListTest(Case):
 
 
 class TabsTest(Case):
+    def test_the_archive_of_a_project_with_nothing_waiting_opens_on_its_own_tab_before_its_list_is_read(self):
+        self.board.rows_by_label = {"label-1": [], "label-2": [], "label-4": [n.prow(20)]}
+        self.clock.forward(60)
+        self.page()
+        self.fake.run_behind()
+        self.on()
+        first = self.archive("/?tab=p-p1&sub=archive")
+        self.assertIn('data-qa-archive="p-p1"', first)
+        self.assertIn('data-qa-tab="p-p1" aria-current="page"', first)
+        self.assertIn(archive.BEING_READ, first)
+        self.fake.run_behind()
+        self.assertEqual(self.shown(self.archive("/?tab=p-p1&sub=archive"))[:1], ["ACM-125"])
+        # Only a board project the board named: anything else is the default tab, as before.
+        self.assertNotIn('data-qa-tab="p-nope"', self.archive("/?tab=p-nope&sub=archive"))
+
     def test_planning_has_an_archive_and_a_ticket_with_no_project_is_in_project_not_known(self):
         self.on()
         self.board.rows_by_status["done"] = [closed(201, project="pp"), closed(202, project=""), closed(203, project="p9")]
@@ -233,6 +248,20 @@ class TabsTest(Case):
         self.assertIn("Nothing of this board project is waiting for you. Its closed tickets are under Archive.", quiet)
         app_panel = self.page(path="/?tab=p-p1").split('data-qa-panel="p-p1"', 1)[1].split("data-qa-panel=", 1)[0]
         self.assertNotIn("Nothing of this board project", app_panel)                # App has a ticket waiting
+
+
+class PullsTest(Case):
+    def test_an_archived_ticket_links_its_pull_requests_by_the_prefix_rule(self):
+        from qa.githost import PullRequest
+        self.fake.githost("alpha").set_pulls("app", PullRequest("app", 7, "merged", "ACM-125-fix", "The fix",
+                                                                "https://git.example.test/acme/app/-/merge_requests/7/diffs"))
+        self.opened()
+        self.clock.forward(3600)
+        self.archive()
+        self.fake.run_behind()
+        item = self.archive().split('id="a-ACM-125"', 1)[1].split("</li>", 1)[0]
+        self.assertIn('href="https://git.example.test/acme/app/-/merge_requests/7/diffs"', item)
+        self.assertIn("Pull request 7, merged: the diff", item)
 
 
 class RundownTest(Case):
@@ -335,6 +364,51 @@ class SendTest(Case):
         self.fake.run_behind()
         self.assertEqual(len(self.names("closed_tickets")), 3)
 
+    def reopening_board_read_at_once(self):
+        """As the real service runs it: the read a send queues runs on a thread at once, and this board reopens a closed ticket on a
+        comment (its rule), so the list that read keeps no longer holds the ticket when the answer is drawn."""
+        self.fake.run_behind()
+        self.app.refresher._services = dataclasses.replace(self.app.refresher._services, behind=lambda task: task())
+        add = self.board.add_comment
+
+        def add_comment(issue_id, body):
+            answer = add(issue_id, body)
+            if answer.ok:
+                self.board.rows_by_status["done"] = [one for one in self.board.rows_by_status["done"] if one["id"] != issue_id]
+            return answer
+        self.board.add_comment = add_comment
+
+    def test_send_again_on_a_held_archive_note_answers_in_its_own_block_even_when_the_ticket_has_just_left(self):
+        self.board.answer_lost.add("add_comment")
+        self.send()
+        self.board.answer_lost.clear()
+        self.reopening_board_read_at_once()
+        answer = self.post("/notify", ticket="id-125", round=archive.ROUND, resend="yes", tab="p-p1", sub="archive", inplace=True)
+        self.assertIn('id="acts-a-ACM-125"', answer.text)
+        self.assertIn("<strong>Sent to the team</strong> by alice on ", answer.text)
+        self.assertNotIn("may already have been sent", answer.text)
+        self.assertEqual(len(self.board.writes), 2)
+
+    def test_send_again_without_script_comes_back_to_the_archive_and_says_it_where_it_is_drawn(self):
+        self.board.answer_lost.add("add_comment")
+        self.send()
+        self.board.answer_lost.clear()
+        self.reopening_board_read_at_once()
+        answer = self.post("/notify", ticket="id-125", round=archive.ROUND, resend="yes", tab="p-p1", sub="archive")
+        self.assertEqual(answer.status, 303)
+        self.assertTrue(answer.header("Location").startswith("/?tab=p-p1&sub=archive"), answer.header("Location"))
+        self.assertIn("Sent to the team: 1 note on ACM-125", self.client.get(answer.header("Location").split("#")[0], HOST).text)
+
+    def test_discard_on_a_held_archive_note_answers_in_its_own_block_with_its_box(self):
+        self.board.answer_lost.add("add_comment")
+        self.send()
+        answer = self.post("/note", ticket="id-125", round=archive.ROUND, do="discard_held", tab="p-p1", sub="archive", inplace=True)
+        self.assertIn('id="acts-a-ACM-125"', answer.text)
+        self.assertIn('id="note-a-ACM-125"', answer.text)
+        self.assertIn("Discarded 1 note", answer.text)
+        plain = self.post("/note", ticket="id-125", round=archive.ROUND, do="discard_held", tab="p-p1", sub="archive")
+        self.assertEqual(plain.header("Location"), "/?tab=p-p1&sub=archive#acts-a-ACM-125")
+
     def test_only_a_presser_and_only_through_the_gate(self):
         bob = self.sign_in("bob")
         self.assertEqual(self.send(client=bob).status, 403)
@@ -356,6 +430,27 @@ class SendTest(Case):
         waiting = self.page(path="/?tab=p-p1")
         self.assertIn('id="acts-t-ACM-125"', waiting)
         self.assertIn("please look again", waiting.split('<a href="https://board.example.test/ACM/issues/ACM-125"', 1)[1])
+
+    def waiting_block(self):
+        self.board.rows_by_status["done"] = self.rows[:-1]
+        self.board.rows_by_label["label-1"].append(tv.row(125, (n.L1,)))
+        self.clock.forward(60)
+        self.page()
+        self.fake.run_behind()
+        return self.page(path="/?tab=p-p1").split('id="acts-t-ACM-125"', 1)[1].split('id="acts-', 1)[0]
+
+    def test_the_note_sent_from_the_archive_is_shown_on_the_ticket_when_it_waits_again_said_as_sent_from_the_archive(self):
+        self.send()
+        block = self.waiting_block()                                     # before the board's comments show it
+        self.assertIn("Sent from the Archive", block)
+        self.assertIn("please look again", block)
+
+    def test_once_the_boards_comments_hold_it_the_note_is_shown_once(self):
+        self.send()
+        self.board.comments_by_issue["id-125"] = [{"id": "c-1", "body": self.board.writes[0]["body"], "createdAt": "2027-01-15T08:00:00Z",
+                                                   "authorType": "user"}]
+        block = self.waiting_block()
+        self.assertEqual(block.count("please look again"), 1)
 
     def test_a_board_that_does_not_answer_holds_the_note_and_nothing_is_sent_twice(self):
         self.board.answer_lost.add("add_comment")

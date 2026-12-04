@@ -1,0 +1,913 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Waiting for you - alpha - QA</title>
+<style>
+body { font: 16px/1.5 system-ui, sans-serif; margin: 2rem auto; max-width: 32rem; padding: 0 1rem; }
+label { display: block; margin-top: 1rem; }
+input { font: inherit; padding: .4rem; width: 100%; box-sizing: border-box; }
+button { font: inherit; margin-top: 1rem; padding: .4rem 1rem; }
+.message { color: #8a1c1c; }
+body.qa-framed { padding-top: 4rem; }  /* clears the bubble, which stays over the panel */
+.qa-tag.qa-result-failed { background: #8a1c1c; }
+.qa-tag.qa-result-passed { background: #0a6b3d; }
+.qa-tag.qa-result-skipped { background: #6a5a00; }
+.qa-suite { margin: .9rem 0 0; font-size: .95rem; }
+.qa-nav ul { list-style: none; margin: 0; padding: .5rem 1rem; display: flex; flex-wrap: wrap; gap: .25rem 1.25rem; border-bottom: 1px solid rgba(128,128,128,.35); font: 600 .9rem/1.8 system-ui, sans-serif; }
+/* Text from the board, drawn as Markdown (markdown.py): the elements it can make, and nothing inline. */
+.qa-try > :first-child, .qa-body > :first-child { margin-top: 0; }
+.qa-try > :last-child, .qa-body > :last-child { margin-bottom: 0; }
+.qa-try :is(h4, h5, h6), .qa-body :is(h4, h5, h6) { margin: .8rem 0 .25rem; }
+.qa-try h4, .qa-body h4 { font-size: 1rem; font-weight: 700; }
+.qa-try h5, .qa-body h5 { font-size: .95rem; font-weight: 700; font-style: italic; }
+.qa-try h6, .qa-body h6 { font-size: .85rem; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; }
+.qa-taskitem { list-style: none; margin-left: -1.2rem; }
+.qa-try p, .qa-body p { margin: .4rem 0; }
+.qa-try :is(ul, ol), .qa-body :is(ul, ol) { margin: .4rem 0; padding-left: 1.4rem; }
+.qa-try blockquote, .qa-body blockquote { margin: .5rem 0; padding: .1rem .75rem; border-left: 3px solid rgba(128,128,128,.5); opacity: .9; }
+.qa-try code, .qa-body code { font: .85em ui-monospace, SFMono-Regular, Menlo, monospace; background: rgba(128,128,128,.18); padding: .05rem .25rem; border-radius: .2rem; }
+.qa-try pre, .qa-body pre { margin: .5rem 0; padding: .5rem .7rem; overflow-x: auto; background: rgba(128,128,128,.14); border-radius: .3rem; }
+.qa-try pre code, .qa-body pre code { background: none; padding: 0; }
+.qa-try hr, .qa-body hr { border: 0; border-top: 1px solid rgba(128,128,128,.5); margin: .8rem 0; }
+.qa-table { overflow-x: auto; margin: .5rem 0; }
+.qa-table table { border-collapse: collapse; font-size: .9rem; }
+.qa-table :is(th, td) { border: 1px solid rgba(128,128,128,.45); padding: .25rem .5rem; text-align: left; vertical-align: top; }
+.qa-table th { background: rgba(128,128,128,.15); }
+.qa-table .qa-right { text-align: right; }
+.qa-table .qa-center { text-align: center; }
+.qa-task { margin-right: .15rem; }
+.qa-where { font-size: .85em; opacity: .8; overflow-wrap: anywhere; }
+.qa-plain { white-space: pre-wrap; overflow-wrap: anywhere; }
+.qa-bound { font-size: .85rem; opacity: .8; font-style: italic; }
+</style>
+
+<style>
+body { max-width: none; margin: 0; padding: 0; }
+.qa { --qa-measure: 40rem; margin: 0 auto; max-width: var(--qa-measure); padding: 1.5rem 1rem 4rem; overflow-wrap: break-word; }
+.qa-eyebrow { margin: 0; font: 700 .8rem/1.4 system-ui, sans-serif; text-transform: uppercase; letter-spacing: .14em; opacity: .75; }
+.qa h1 { margin: .1rem 0 .75rem; font-size: 1.6rem; }
+.qa h2 { margin: 2.5rem 0 .35rem; font-size: 1.2rem; }
+.qa h3 { margin: 0 0 .15rem; font-size: 1.05rem; }
+.qa-sub { margin: 0 0 1rem; opacity: .75; font-size: .9rem; }
+.qa-tag { display: inline-block; border-radius: .25rem; padding: .1rem .45rem; font: 700 .75rem/1.5 system-ui, sans-serif; text-transform: uppercase; letter-spacing: .04em; background: #4a4a4a; color: #fff; }
+.qa-project { background: #3b2d7a; text-transform: none; letter-spacing: .01em; }
+.qa dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .35rem 1rem; margin: 0; }
+.qa dt { opacity: .7; font-size: .9rem; }
+.qa dd { margin: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .85rem; overflow-wrap: anywhere; }
+.qa-problem { border-left: 3px solid #8a6100; margin: .75rem 0; padding: .5rem .75rem; font-size: .95rem; }
+.qa-empty { opacity: .8; font-size: .95rem; }
+.qa-list { list-style: none; margin: .5rem 0 0; padding: 0; }
+.qa-list > li { border-top: 1px solid rgba(128,128,128,.35); padding: .7rem 0; }
+.qa-title { font: 600 1rem/1.4 system-ui, sans-serif; display: block; }
+.qa-from { display: block; font-size: .8rem; opacity: .65; margin-top: .3rem; }
+.qa-ticket { border: 1px solid rgba(128,128,128,.4); border-left-width: 4px; border-radius: .5rem; padding: .9rem 1rem; margin: 1rem 0; }
+.qa-ticket-1 { border-left-color: #1d4e89; }
+.qa-ticket-2 { border-left-color: #0a6b3d; }
+.qa-summary { margin: .1rem 0 .6rem; font-size: .95rem; }
+.qa-more > summary { font: 600 .9rem/1.6 system-ui, sans-serif; cursor: pointer; min-height: 2.2rem; opacity: .85; }
+.qa-more > summary:focus-visible { outline: 3px solid #a33f00; outline-offset: 2px; }
+.qa-try { font-size: .95rem; border-left: 2px solid rgba(128,128,128,.4); margin: .6rem 0; padding: .1rem .7rem; }
+.qa-signed-in { display: flex; flex-wrap: wrap; align-items: baseline; gap: .5rem; margin: .75rem 0; font-size: .9rem; }
+.qa-signed-in form { display: inline; margin: 0; }
+.qa-linkish { margin: 0; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; font: 600 .85rem/1.5 system-ui, sans-serif; text-decoration: underline; width: auto; }
+.qa-acts { margin-top: .75rem; }
+.qa-result { border-left: 3px solid #0a6b3d; margin: .5rem 0; padding: .4rem .75rem; font-size: .95rem; }
+.qa-pressed { margin: .5rem 0; font-size: .95rem; }
+.qa-place { margin: .5rem 0; font-size: .95rem; border-left: 3px solid #1d4e89; padding: .3rem .75rem; }
+.qa-age { opacity: .7; font-size: .85rem; }
+.qa-note { border-top: 1px solid rgba(128,128,128,.3); padding: .5rem 0; }
+.qa-who { font-size: .8rem; opacity: .7; }
+.qa-body { margin: .2rem 0 .4rem; }
+.qa-form { margin: .5rem 0; }
+.qa-label { display: block; font-size: .9rem; margin-bottom: .2rem; }
+.qa-form textarea { width: 100%; box-sizing: border-box; font: inherit; padding: .4rem; }
+.qa-buttons { margin: .4rem 0; }
+.qa-btn { font: 600 .95rem/1.4 system-ui, sans-serif; padding: .45rem 1rem; min-height: 2.5rem; cursor: pointer; }
+.qa-btn-go { background: #0a6b3d; color: #fff; border: 1px solid #0a6b3d; border-radius: .3rem; }
+.qa-keep { display: block; font-size: .9rem; margin-top: .4rem; }
+.qa-ticket-new { border-left-color: #6b4ea1; }
+.qa-ticket-planning { border-left-color: #8a6100; }
+.qa-tabs ul { list-style: none; margin: 1rem 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: .25rem .5rem; border-bottom: 2px solid rgba(128,128,128,.35); }
+.qa-tabs a { display: inline-block; padding: .45rem .8rem; min-height: 1.6rem; border: 1px solid transparent; border-radius: .4rem .4rem 0 0; font: 600 .95rem/1.4 system-ui, sans-serif; text-decoration: none; color: inherit; }
+.qa-tabs a:focus-visible { outline: 3px solid #a33f00; outline-offset: 2px; }
+.qa-tabs a[aria-current="page"] { border-color: rgba(128,128,128,.55); border-bottom-color: transparent; box-shadow: inset 0 -3px 0 #1d4e89; }
+.qa-count { display: inline-block; min-width: 1.4em; padding: 0 .35em; border-radius: 1em; background: #4a4a4a; color: #fff; font-size: .8rem; text-align: center; }
+.qa-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.qa-panel[hidden] { display: none; }
+.qa-footer { margin-top: 3rem; font-size: .8rem; opacity: .7; }
+@media (max-width: 34rem) { .qa dl { grid-template-columns: minmax(0, 1fr); } .qa dd { margin-bottom: .4rem; } }
+</style>
+
+<style>
+.qa-subtabs ul { list-style: none; margin: .6rem 0 0; padding: 0; display: flex; gap: .25rem .75rem; }
+.qa-subtabs a { display: inline-block; padding: .3rem .6rem; min-height: 1.6rem; font: 600 .9rem/1.4 system-ui, sans-serif; color: inherit; }
+.qa-subtabs a:focus-visible { outline: 3px solid #a33f00; outline-offset: 2px; }
+.qa-subtabs a[aria-current="page"] { box-shadow: inset 0 -3px 0 #1d4e89; text-decoration: none; }
+.qa-waiting[hidden], .qa-archive[hidden] { display: none; }
+.qa-archive-list { list-style: none; margin: 0; padding: 0; }
+.qa-ticket-archived { border-left-color: #5b5b5b; }
+.qa-archive-foot { margin: 1rem 0 3rem; font-size: .95rem; }
+</style>
+</head>
+<body data-qa-origins="https://dev.alpha.example.test">
+
+<nav class="qa-nav" aria-label="QA"><ul>
+<li><a href="/">QA view</a></li>
+<li><a href="/status">What is running where</a></li>
+<li><a href="/harness/">Harness runs</a></li>
+<li><a href="/settings">Settings</a></li>
+</ul></nav>
+
+
+<main class="qa">
+  <p class="qa-eyebrow">QA</p>
+  <h1>Waiting for you</h1>
+  <dl>
+    
+    <dt>Commit</dt>
+    <dd>0123456789abcdef0123456789abcdef01234567</dd>
+    
+  </dl>
+  
+  <p class="qa-sub"><a href="https://dev.alpha.example.test">Back to the site</a> &middot; Links out of this page open in a new tab.</p>
+  <div class="qa-signed-in">
+    <span>Signed in as <strong>alice</strong> on qa.alpha.example.test.</span>
+    <form method="post" action="/signout">
+      <input type="hidden" name="csrf_token" value="CSRF">
+      <button class="qa-linkish" type="submit">Sign out</button>
+    </form>
+  </div>
+
+  <div class="qa-acts" id="acts-top" tabindex="-1" data-qa-fp="d52067a5ded55371.d52067a5ded55371">
+
+
+</div><!-- refresh --><div id="qa-refresh" hidden data-qa-refresh="{&#34;ceiling_ms&#34;: 120000, &#34;poll_ms&#34;: 20000, &#34;said_ms&#34;: 60000}" data-qa-version="dc9aff98c49a197e" data-qa-ages="6000001"></div>
+  <p class="qa-sub" data-qa-heard>Heard from the board less than a minute ago.</p>
+  <p class="qa-sub" data-qa-held></p>
+  <p class="qa-sub" data-qa-said role="status" aria-live="polite"></p><!-- /refresh -->
+
+  
+  <h2>Waiting for you</h2><div data-qa-board-head>
+  
+    <p class="qa-sub"><span data-qa-read>Read less than a minute ago.</span>
+      </p>
+    
+    
+  </div><!-- board head -->
+
+  <nav class="qa-tabs" aria-label="Board projects"><ul>
+    <li><a href="/?tab=p-p1&amp;sub=archive" data-qa-tab="p-p1" aria-current="page">App <span class="qa-count">2<span class="qa-sr"> waiting</span></span></a></li>
+    <li><a href="/?tab=planning&amp;sub=archive" data-qa-tab="planning">Planning <span class="qa-count">1<span class="qa-sr"> waiting</span></span></a></li>
+    
+  </ul></nav>
+
+  <nav class="qa-subtabs" aria-label="Waiting tickets or the Archive" data-qa-subtabs><ul>
+    <li><a href="/?tab=p-p1" data-qa-sub="waiting">Waiting</a></li>
+    <li><a href="/?tab=p-p1&amp;sub=archive" data-qa-sub="archive" aria-current="page">Archive</a></li>
+  </ul></nav>
+  <div class="qa-waiting" data-qa-waiting hidden>
+  
+  
+  <div class="qa-panel" id="qa-tab-0" data-qa-panel="p-p1">
+  
+      
+      <article class="qa-ticket qa-ticket-1" data-qa-unit="t-ACM-1" data-qa-fp="3b602fa6f9456f8c.5b633186424d7550">
+        <h3>
+          <a href="https://board.example.test/ACM/issues/ACM-1" target="_blank" rel="noopener noreferrer">ACM-1</a>
+          <span class="qa-tag qa-project">App</span>
+          Ticket 1
+        </h3>
+        
+        <p class="qa-sub">First look. Waiting 44 days.</p>
+        
+        
+        <details class="qa-more">
+          <summary>What to try on ACM-1</summary>
+          
+            <div class="qa-try"><h5>What to try</h5><p>try one</p></div>
+          
+          
+        </details>
+        
+        
+        <div class="qa-acts" id="acts-t-ACM-1" tabindex="-1" data-qa-fp="4ec2f2c73c40fd46.4ec2f2c73c40fd46">
+
+
+
+
+
+
+
+
+  
+  
+  
+  <form class="qa-form" method="post" action="/note" data-qa-inplace="1">
+    <input type="hidden" name="csrf_token" value="CSRF">
+    <input type="hidden" name="tab" value="p-p1">
+    <input type="hidden" name="ticket" value="id-1">
+    <input type="hidden" name="round" value="1">
+    <input type="hidden" name="stay" value="0">
+    <input type="hidden" name="identifier" value="ACM-1">
+    <label class="qa-label" for="note-t-ACM-1">A note on ACM-1 (saved here; nothing is sent)</label>
+    <textarea id="note-t-ACM-1" name="note" rows="3" maxlength="8000"></textarea>
+    
+    <div class="qa-buttons">
+      <button class="qa-btn" type="submit" name="do" value="save">Save note</button>
+      
+      <button class="qa-btn qa-btn-go" type="submit" formaction="/press" name="kind" value="complete">QA complete</button>
+    </div>
+  </form>
+  
+
+
+</div>
+      </article>
+      
+      <article class="qa-ticket qa-ticket-2" data-qa-unit="t-ACM-2" data-qa-fp="1a9a6f4be3c7b93c.f76d993ae017e0b6">
+        <h3>
+          <a href="https://board.example.test/ACM/issues/ACM-2" target="_blank" rel="noopener noreferrer">ACM-2</a>
+          <span class="qa-tag qa-project">App</span>
+          Ticket 2
+        </h3>
+        
+        <p class="qa-sub">Final accept. Waiting 44 days.</p>
+        
+        
+        <details class="qa-more">
+          <summary>What to try on ACM-2</summary>
+          
+            <div class="qa-try"><h5>What to try</h5><p>try two</p></div>
+          
+          
+          <details class="qa-more">
+            <summary>The review of ACM-2</summary>
+            <p class="qa-empty">No <code>## Review</code> comment was found on this ticket.</p>
+          </details>
+          
+        </details>
+        
+        
+        <div class="qa-acts" id="acts-t-ACM-2" tabindex="-1" data-qa-fp="e4cbf145fd4aa6d7.e4cbf145fd4aa6d7">
+
+
+
+
+
+
+
+
+  
+  
+  
+  <form class="qa-form" method="post" action="/note" data-qa-inplace="1">
+    <input type="hidden" name="csrf_token" value="CSRF">
+    <input type="hidden" name="tab" value="p-p1">
+    <input type="hidden" name="ticket" value="id-2">
+    <input type="hidden" name="round" value="2">
+    <input type="hidden" name="stay" value="0">
+    <input type="hidden" name="identifier" value="ACM-2">
+    <label class="qa-label" for="note-t-ACM-2">A note on ACM-2 (saved here; nothing is sent)</label>
+    <textarea id="note-t-ACM-2" name="note" rows="3" maxlength="8000"></textarea>
+    <label class="qa-keep"><input type="checkbox" name="keep_flag" value="yes"> Keep the flag</label>
+    <div class="qa-buttons">
+      <button class="qa-btn" type="submit" name="do" value="save">Save note</button>
+      
+      <button class="qa-btn qa-btn-go" type="submit" formaction="/press" name="kind" value="accept">Accept</button>
+    </div>
+  </form>
+  
+
+
+</div>
+      </article>
+      
+
+  
+  
+  </div>
+  
+  <div class="qa-panel" id="qa-tab-1" data-qa-panel="planning" hidden>
+  
+      
+
+  
+  
+  <h2>New ticket, and planning tickets</h2>
+    
+      <p class="qa-sub">A note here that belongs to no waiting ticket opens one new ticket in the Planning project.</p>
+      <article class="qa-ticket qa-ticket-new" data-qa-unit="new" data-qa-fp="2e38e77b22c314a4.2e38e77b22c314a4">
+        <h3>New Ticket</h3>
+        <div class="qa-acts" id="acts-new" tabindex="-1" data-qa-fp="c6625e76981f40a7.c6625e76981f40a7">
+
+
+
+
+
+
+
+
+  
+  
+  
+  <form class="qa-form" method="post" action="/note" data-qa-inplace="1">
+    <input type="hidden" name="csrf_token" value="CSRF">
+    <input type="hidden" name="tab" value="planning">
+    <input type="hidden" name="ticket" value="">
+    <input type="hidden" name="round" value="new">
+    <input type="hidden" name="stay" value="0">
+    <input type="hidden" name="identifier" value="">
+    <label class="qa-label" for="note-new">A note for a new ticket (saved here; nothing is sent)</label>
+    <textarea id="note-new" name="note" rows="3" maxlength="8000"></textarea>
+    
+    <div class="qa-buttons">
+      <button class="qa-btn" type="submit" name="do" value="save">Save note</button>
+      
+      
+    </div>
+  </form>
+  
+
+
+</div>
+      </article>
+      <div class="qa-acts" id="acts-orphans" tabindex="-1" data-qa-unit="orphans" data-qa-fp="43290a0fa6bd63b1.43290a0fa6bd63b1">
+
+
+
+
+</div>
+      
+      
+      
+      <article class="qa-ticket qa-ticket-planning" data-qa-unit="t-ACM-20" data-qa-fp="d4ceb62de4b289a4.bccea031c6f0edbd">
+        <h3><a href="https://board.example.test/ACM/issues/ACM-20" target="_blank" rel="noopener noreferrer">ACM-20</a> Ticket 20</h3>
+        
+        <p class="qa-sub">Planning. Waiting 44 days.</p>
+        <div class="qa-try"><p>the LAST thing the Strategist said</p></div>
+        
+        
+        
+        <div class="qa-acts" id="acts-t-ACM-20" tabindex="-1" data-qa-fp="a09ef5d650db20f2.a09ef5d650db20f2">
+
+
+
+
+
+
+
+
+  
+  
+  
+  <form class="qa-form" method="post" action="/note" data-qa-inplace="1">
+    <input type="hidden" name="csrf_token" value="CSRF">
+    <input type="hidden" name="tab" value="planning">
+    <input type="hidden" name="ticket" value="id-20">
+    <input type="hidden" name="round" value="planning">
+    <input type="hidden" name="stay" value="0">
+    <input type="hidden" name="identifier" value="ACM-20">
+    <label class="qa-label" for="note-t-ACM-20">A note on ACM-20 (saved here; nothing is sent)</label>
+    <textarea id="note-t-ACM-20" name="note" rows="3" maxlength="8000"></textarea>
+    
+    <div class="qa-buttons">
+      <button class="qa-btn" type="submit" name="do" value="save">Save note</button>
+      
+      <button class="qa-btn qa-btn-go" type="submit" formaction="/press" name="kind" value="write">Write the ticket</button>
+    </div>
+  </form>
+  
+
+
+</div>
+      </article>
+      
+    
+  
+  </div>
+  
+  </div>
+  <div data-qa-archives data-qa-archive-config="{&#34;retry_ms&#34;: [1500, 3000, 6000, 12000, 24000]}"><section class="qa-archive" aria-label="Archive of App" data-qa-archive="p-p1" data-qa-archive-state="list" data-qa-archive-version="81fe8a43c1073a5d" data-qa-archive-keys="a-ACM-126 a-ACM-125 a-ACM-123 a-ACM-122 a-ACM-121 a-ACM-120 a-ACM-119 a-ACM-118 a-ACM-117 a-ACM-116 a-ACM-115 a-ACM-114 a-ACM-113 a-ACM-112 a-ACM-111 a-ACM-110 a-ACM-109 a-ACM-108 a-ACM-107 a-ACM-106 a-ACM-105 a-ACM-104 a-ACM-103 a-ACM-102 a-ACM-101">
+  <h2>Archive: App</h2>
+  <p class="qa-sub">The closed tickets of this board project, the most recently accepted first. Read less than a minute ago.</p>
+  
+  
+  <ol class="qa-archive-list" data-qa-archive-list>
+        <li class="qa-archived" id="a-ACM-126" data-qa-archived="a-ACM-126" data-qa-fp="ba5215e61a6bdb1d.f46730e567cea144">
+      <article class="qa-ticket qa-ticket-archived" tabindex="-1">
+        <h3><a href="https://board.example.test/ACM/issues/ACM-126" target="_blank" rel="noopener noreferrer">ACM-126</a> Closed ticket 126</h3>
+        <p class="qa-sub">Accepted 2026-11-26 10:00 UTC, 49 days before this was drawn.</p>
+        <details class="qa-more" data-qa-rundown="id-126">
+          <summary>The Lead's rundown on ACM-126</summary>
+          <div class="qa-try" data-qa-rundown-body data-qa-rundown-state="unread">
+
+<p class="qa-empty">It is read from the board when this is opened. <a href="/?tab=p-p1&amp;sub=archive&amp;shown=10&amp;open=ACM-126#a-ACM-126">Read it</a></p>
+</div>
+        </details>
+        
+        <div class="qa-acts" id="acts-a-ACM-126" tabindex="-1" data-qa-fp="66f90a2b78ebe63e.66f90a2b78ebe63e">
+
+
+
+
+
+
+
+
+  
+  
+  
+  <form class="qa-form" method="post" action="/note" data-qa-inplace="1">
+    <input type="hidden" name="csrf_token" value="CSRF">
+    <input type="hidden" name="tab" value="p-p1"><input type="hidden" name="sub" value="archive" data-qa-sub-field>
+    <input type="hidden" name="ticket" value="id-126">
+    <input type="hidden" name="round" value="archive">
+    <input type="hidden" name="stay" value="0">
+    <input type="hidden" name="identifier" value="ACM-126">
+    <label class="qa-label" for="note-a-ACM-126">A note on ACM-126 (saved here; nothing is sent)</label>
+    <textarea id="note-a-ACM-126" name="note" rows="3" maxlength="8000"></textarea>
+    
+    <p class="qa-sub">Send to team posts your note as one comment on this closed ticket and changes nothing else on it. By the board&#39;s rule a comment on a closed ticket reopens it for the team; if this board does not, the ticket stays here, marked as sent.</p>
+    <div class="qa-buttons">
+      <button class="qa-btn" type="submit" name="do" value="save">Save note</button>
+      <button class="qa-btn qa-btn-go" type="submit" formaction="/notify">Send to team</button>
+      
+    </div>
+  </form>
+  
+
+
+</div>
+      </article>
+    </li>    <li class="qa-archived" id="a-ACM-125" data-qa-archived="a-ACM-125" data-qa-fp="b8cf17241c8cf5d8.8d44c328e873fbcf">
+      <article class="qa-ticket qa-ticket-archived" tabindex="-1">
+        <h3><a href="https://board.example.test/ACM/issues/ACM-125" target="_blank" rel="noopener noreferrer">ACM-125</a> Closed ticket 125</h3>
+        <p class="qa-sub">Accepted 2026-11-25 10:00 UTC, 50 days before this was drawn.</p>
+        <details class="qa-more" data-qa-rundown="id-125">
+          <summary>The Lead's rundown on ACM-125</summary>
+          <div class="qa-try" data-qa-rundown-body data-qa-rundown-state="read">
+<h5>Rundown</h5><p><strong>All met.</strong></p>
+</div>
+        </details>
+        
+        <div class="qa-acts" id="acts-a-ACM-125" tabindex="-1" data-qa-fp="9bbf65e5e9894d96.9bbf65e5e9894d96">
+
+
+
+
+
+
+
+
+  
+  
+  
+  <form class="qa-form" method="post" action="/note" data-qa-inplace="1">
+    <input type="hidden" name="csrf_token" value="CSRF">
+    <input type="hidden" name="tab" value="p-p1"><input type="hidden" name="sub" value="archive" data-qa-sub-field>
+    <input type="hidden" name="ticket" value="id-125">
+    <input type="hidden" name="round" value="archive">
+    <input type="hidden" name="stay" value="0">
+    <input type="hidden" name="identifier" value="ACM-125">
+    <label class="qa-label" for="note-a-ACM-125">A note on ACM-125 (saved here; nothing is sent)</label>
+    <textarea id="note-a-ACM-125" name="note" rows="3" maxlength="8000"></textarea>
+    
+    <p class="qa-sub">Send to team posts your note as one comment on this closed ticket and changes nothing else on it. By the board&#39;s rule a comment on a closed ticket reopens it for the team; if this board does not, the ticket stays here, marked as sent.</p>
+    <div class="qa-buttons">
+      <button class="qa-btn" type="submit" name="do" value="save">Save note</button>
+      <button class="qa-btn qa-btn-go" type="submit" formaction="/notify">Send to team</button>
+      
+    </div>
+  </form>
+  
+
+
+</div>
+      </article>
+    </li>    <li class="qa-archived" id="a-ACM-123" data-qa-archived="a-ACM-123" data-qa-fp="cb771c7ed8bb0cf8.884de7329e6443a3">
+      <article class="qa-ticket qa-ticket-archived" tabindex="-1">
+        <h3><a href="https://board.example.test/ACM/issues/ACM-123" target="_blank" rel="noopener noreferrer">ACM-123</a> Closed ticket 123</h3>
+        <p class="qa-sub">Accepted 2026-11-23 10:00 UTC, 52 days before this was drawn.</p>
+        <details class="qa-more" data-qa-rundown="id-123">
+          <summary>The Lead's rundown on ACM-123</summary>
+          <div class="qa-try" data-qa-rundown-body data-qa-rundown-state="unread">
+
+<p class="qa-empty">It is read from the board when this is opened. <a href="/?tab=p-p1&amp;sub=archive&amp;shown=10&amp;open=ACM-123#a-ACM-123">Read it</a></p>
+</div>
+        </details>
+        
+        <div class="qa-acts" id="acts-a-ACM-123" tabindex="-1" data-qa-fp="29fb8410fb83b9f2.29fb8410fb83b9f2">
+
+
+
+
+
+
+
+
+  
+  
+  
+  <form class="qa-form" method="post" action="/note" data-qa-inplace="1">
+    <input type="hidden" name="csrf_token" value="CSRF">
+    <input type="hidden" name="tab" value="p-p1"><input type="hidden" name="sub" value="archive" data-qa-sub-field>
+    <input type="hidden" name="ticket" value="id-123">
+    <input type="hidden" name="round" value="archive">
+    <input type="hidden" name="stay" value="0">
+    <input type="hidden" name="identifier" value="ACM-123">
+    <label class="qa-label" for="note-a-ACM-123">A note on ACM-123 (saved here; nothing is sent)</label>
+    <textarea id="note-a-ACM-123" name="note" rows="3" maxlength="8000"></textarea>
+    
+    <p class="qa-sub">Send to team posts your note as one comment on this closed ticket and changes nothing else on it. By the board&#39;s rule a comment on a closed ticket reopens it for the team; if this board does not, the ticket stays here, marked as sent.</p>
+    <div class="qa-buttons">
+      <button class="qa-btn" type="submit" name="do" value="save">Save note</button>
+      <button class="qa-btn qa-btn-go" type="submit" formaction="/notify">Send to team</button>
+      
+    </div>
+  </form>
+  
+
+
+</div>
+      </article>
+    </li>    <li class="qa-archived" id="a-ACM-122" data-qa-archived="a-ACM-122" data-qa-fp="f55981083775ab1b.f9b5cace111179b0">
+      <article class="qa-ticket qa-ticket-archived" tabindex="-1">
+        <h3><a href="https://board.example.test/ACM/issues/ACM-122" target="_blank" rel="noopener noreferrer">ACM-122</a> Closed ticket 122</h3>
+        <p class="qa-sub">Accepted 2026-11-22 10:00 UTC, 53 days before this was drawn.</p>
+        <details class="qa-more" data-qa-rundown="id-122">
+          <summary>The Lead's rundown on ACM-122</summary>
+          <div class="qa-try" data-qa-rundown-body data-qa-rundown-state="unread">
+
+<p class="qa-empty">It is read from the board when this is opened. <a href="/?tab=p-p1&amp;sub=archive&amp;shown=10&amp;open=ACM-122#a-ACM-122">Read it</a></p>
+</div>
+        </details>
+        
+        <div class="qa-acts" id="acts-a-ACM-122" tabindex="-1" data-qa-fp="894b906957a258d8.894b906957a258d8">
+
+
+
+
+
+
+
+
+  
+  
+  
+  <form class="qa-form" method="post" action="/note" data-qa-inplace="1">
+    <input type="hidden" name="csrf_token" value="CSRF">
+    <input type="hidden" name="tab" value="p-p1"><input type="hidden" name="sub" value="archive" data-qa-sub-field>
+    <input type="hidden" name="ticket" value="id-122">
+    <input type="hidden" name="round" value="archive">
+    <input type="hidden" name="stay" value="0">
+    <input type="hidden" name="identifier" value="ACM-122">
+    <label class="qa-label" for="note-a-ACM-122">A note on ACM-122 (saved here; nothing is sent)</label>
+    <textarea id="note-a-ACM-122" name="note" rows="3" maxlength="8000"></textarea>
+    
+    <p class="qa-sub">Send to team posts your note as one comment on this closed ticket and changes nothing else on it. By the board&#39;s rule a comment on a closed ticket reopens it for the team; if this board does not, the ticket stays here, marked as sent.</p>
+    <div class="qa-buttons">
+      <button class="qa-btn" type="submit" name="do" value="save">Save note</button>
+      <button class="qa-btn qa-btn-go" type="submit" formaction="/notify">Send to team</button>
+      
+    </div>
+  </form>
+  
+
+
+</div>
+      </article>
+    </li>    <li class="qa-archived" id="a-ACM-121" data-qa-archived="a-ACM-121" data-qa-fp="569c78e9625d123e.fa4178540f40436a">
+      <article class="qa-ticket qa-ticket-archived" tabindex="-1">
+        <h3><a href="https://board.example.test/ACM/issues/ACM-121" target="_blank" rel="noopener noreferrer">ACM-121</a> Closed ticket 121</h3>
+        <p class="qa-sub">Accepted 2026-11-21 10:00 UTC, 54 days before this was drawn.</p>
+        <details class="qa-more" data-qa-rundown="id-121">
+          <summary>The Lead's rundown on ACM-121</summary>
+          <div class="qa-try" data-qa-rundown-body data-qa-rundown-state="unread">
+
+<p class="qa-empty">It is read from the board when this is opened. <a href="/?tab=p-p1&amp;sub=archive&amp;shown=10&amp;open=ACM-121#a-ACM-121">Read it</a></p>
+</div>
+        </details>
+        
+        <div class="qa-acts" id="acts-a-ACM-121" tabindex="-1" data-qa-fp="afea1cd305443c28.afea1cd305443c28">
+
+
+
+
+
+
+
+
+  
+  
+  
+  <form class="qa-form" method="post" action="/note" data-qa-inplace="1">
+    <input type="hidden" name="csrf_token" value="CSRF">
+    <input type="hidden" name="tab" value="p-p1"><input type="hidden" name="sub" value="archive" data-qa-sub-field>
+    <input type="hidden" name="ticket" value="id-121">
+    <input type="hidden" name="round" value="archive">
+    <input type="hidden" name="stay" value="0">
+    <input type="hidden" name="identifier" value="ACM-121">
+    <label class="qa-label" for="note-a-ACM-121">A note on ACM-121 (saved here; nothing is sent)</label>
+    <textarea id="note-a-ACM-121" name="note" rows="3" maxlength="8000"></textarea>
+    
+    <p class="qa-sub">Send to team posts your note as one comment on this closed ticket and changes nothing else on it. By the board&#39;s rule a comment on a closed ticket reopens it for the team; if this board does not, the ticket stays here, marked as sent.</p>
+    <div class="qa-buttons">
+      <button class="qa-btn" type="submit" name="do" value="save">Save note</button>
+      <button class="qa-btn qa-btn-go" type="submit" formaction="/notify">Send to team</button>
+      
+    </div>
+  </form>
+  
+
+
+</div>
+      </article>
+    </li>    <li class="qa-archived" id="a-ACM-120" data-qa-archived="a-ACM-120" data-qa-fp="f278308414c7b674.1763d396b0fdf5ba">
+      <article class="qa-ticket qa-ticket-archived" tabindex="-1">
+        <h3><a href="https://board.example.test/ACM/issues/ACM-120" target="_blank" rel="noopener noreferrer">ACM-120</a> Closed ticket 120</h3>
+        <p class="qa-sub">Accepted 2026-11-20 10:00 UTC, 55 days before this was drawn.</p>
+        <details class="qa-more" data-qa-rundown="id-120">
+          <summary>The Lead's rundown on ACM-120</summary>
+          <div class="qa-try" data-qa-rundown-body data-qa-rundown-state="unread">
+
+<p class="qa-empty">It is read from the board when this is opened. <a href="/?tab=p-p1&amp;sub=archive&amp;shown=10&amp;open=ACM-120#a-ACM-120">Read it</a></p>
+</div>
+        </details>
+        
+        <div class="qa-acts" id="acts-a-ACM-120" tabindex="-1" data-qa-fp="a3b4d3f62ee3669c.a3b4d3f62ee3669c">
+
+
+
+
+
+
+
+
+  
+  
+  
+  <form class="qa-form" method="post" action="/note" data-qa-inplace="1">
+    <input type="hidden" name="csrf_token" value="CSRF">
+    <input type="hidden" name="tab" value="p-p1"><input type="hidden" name="sub" value="archive" data-qa-sub-field>
+    <input type="hidden" name="ticket" value="id-120">
+    <input type="hidden" name="round" value="archive">
+    <input type="hidden" name="stay" value="0">
+    <input type="hidden" name="identifier" value="ACM-120">
+    <label class="qa-label" for="note-a-ACM-120">A note on ACM-120 (saved here; nothing is sent)</label>
+    <textarea id="note-a-ACM-120" name="note" rows="3" maxlength="8000"></textarea>
+    
+    <p class="qa-sub">Send to team posts your note as one comment on this closed ticket and changes nothing else on it. By the board&#39;s rule a comment on a closed ticket reopens it for the team; if this board does not, the ticket stays here, marked as sent.</p>
+    <div class="qa-buttons">
+      <button class="qa-btn" type="submit" name="do" value="save">Save note</button>
+      <button class="qa-btn qa-btn-go" type="submit" formaction="/notify">Send to team</button>
+      
+    </div>
+  </form>
+  
+
+
+</div>
+      </article>
+    </li>    <li class="qa-archived" id="a-ACM-119" data-qa-archived="a-ACM-119" data-qa-fp="cf2504123e87570e.6914e0350ccdd8f5">
+      <article class="qa-ticket qa-ticket-archived" tabindex="-1">
+        <h3><a href="https://board.example.test/ACM/issues/ACM-119" target="_blank" rel="noopener noreferrer">ACM-119</a> Closed ticket 119</h3>
+        <p class="qa-sub">Accepted 2026-11-19 10:00 UTC, 56 days before this was drawn.</p>
+        <details class="qa-more" data-qa-rundown="id-119">
+          <summary>The Lead's rundown on ACM-119</summary>
+          <div class="qa-try" data-qa-rundown-body data-qa-rundown-state="unread">
+
+<p class="qa-empty">It is read from the board when this is opened. <a href="/?tab=p-p1&amp;sub=archive&amp;shown=10&amp;open=ACM-119#a-ACM-119">Read it</a></p>
+</div>
+        </details>
+        
+        <div class="qa-acts" id="acts-a-ACM-119" tabindex="-1" data-qa-fp="796be3c1cb25527e.796be3c1cb25527e">
+
+
+
+
+
+
+
+
+  
+  
+  
+  <form class="qa-form" method="post" action="/note" data-qa-inplace="1">
+    <input type="hidden" name="csrf_token" value="CSRF">
+    <input type="hidden" name="tab" value="p-p1"><input type="hidden" name="sub" value="archive" data-qa-sub-field>
+    <input type="hidden" name="ticket" value="id-119">
+    <input type="hidden" name="round" value="archive">
+    <input type="hidden" name="stay" value="0">
+    <input type="hidden" name="identifier" value="ACM-119">
+    <label class="qa-label" for="note-a-ACM-119">A note on ACM-119 (saved here; nothing is sent)</label>
+    <textarea id="note-a-ACM-119" name="note" rows="3" maxlength="8000"></textarea>
+    
+    <p class="qa-sub">Send to team posts your note as one comment on this closed ticket and changes nothing else on it. By the board&#39;s rule a comment on a closed ticket reopens it for the team; if this board does not, the ticket stays here, marked as sent.</p>
+    <div class="qa-buttons">
+      <button class="qa-btn" type="submit" name="do" value="save">Save note</button>
+      <button class="qa-btn qa-btn-go" type="submit" formaction="/notify">Send to team</button>
+      
+    </div>
+  </form>
+  
+
+
+</div>
+      </article>
+    </li>    <li class="qa-archived" id="a-ACM-118" data-qa-archived="a-ACM-118" data-qa-fp="9cd2e4271820b326.4628270e74551ee3">
+      <article class="qa-ticket qa-ticket-archived" tabindex="-1">
+        <h3><a href="https://board.example.test/ACM/issues/ACM-118" target="_blank" rel="noopener noreferrer">ACM-118</a> Closed ticket 118</h3>
+        <p class="qa-sub">Accepted 2026-11-18 10:00 UTC, 57 days before this was drawn.</p>
+        <details class="qa-more" data-qa-rundown="id-118">
+          <summary>The Lead's rundown on ACM-118</summary>
+          <div class="qa-try" data-qa-rundown-body data-qa-rundown-state="unread">
+
+<p class="qa-empty">It is read from the board when this is opened. <a href="/?tab=p-p1&amp;sub=archive&amp;shown=10&amp;open=ACM-118#a-ACM-118">Read it</a></p>
+</div>
+        </details>
+        
+        <div class="qa-acts" id="acts-a-ACM-118" tabindex="-1" data-qa-fp="d94b95c8c296da81.d94b95c8c296da81">
+
+
+
+
+
+
+
+
+  
+  
+  
+  <form class="qa-form" method="post" action="/note" data-qa-inplace="1">
+    <input type="hidden" name="csrf_token" value="CSRF">
+    <input type="hidden" name="tab" value="p-p1"><input type="hidden" name="sub" value="archive" data-qa-sub-field>
+    <input type="hidden" name="ticket" value="id-118">
+    <input type="hidden" name="round" value="archive">
+    <input type="hidden" name="stay" value="0">
+    <input type="hidden" name="identifier" value="ACM-118">
+    <label class="qa-label" for="note-a-ACM-118">A note on ACM-118 (saved here; nothing is sent)</label>
+    <textarea id="note-a-ACM-118" name="note" rows="3" maxlength="8000"></textarea>
+    
+    <p class="qa-sub">Send to team posts your note as one comment on this closed ticket and changes nothing else on it. By the board&#39;s rule a comment on a closed ticket reopens it for the team; if this board does not, the ticket stays here, marked as sent.</p>
+    <div class="qa-buttons">
+      <button class="qa-btn" type="submit" name="do" value="save">Save note</button>
+      <button class="qa-btn qa-btn-go" type="submit" formaction="/notify">Send to team</button>
+      
+    </div>
+  </form>
+  
+
+
+</div>
+      </article>
+    </li>    <li class="qa-archived" id="a-ACM-117" data-qa-archived="a-ACM-117" data-qa-fp="77e0d145b3212d0a.f6d3d92515ba1629">
+      <article class="qa-ticket qa-ticket-archived" tabindex="-1">
+        <h3><a href="https://board.example.test/ACM/issues/ACM-117" target="_blank" rel="noopener noreferrer">ACM-117</a> Closed ticket 117</h3>
+        <p class="qa-sub">Accepted 2026-11-17 10:00 UTC, 58 days before this was drawn.</p>
+        <details class="qa-more" data-qa-rundown="id-117">
+          <summary>The Lead's rundown on ACM-117</summary>
+          <div class="qa-try" data-qa-rundown-body data-qa-rundown-state="unread">
+
+<p class="qa-empty">It is read from the board when this is opened. <a href="/?tab=p-p1&amp;sub=archive&amp;shown=10&amp;open=ACM-117#a-ACM-117">Read it</a></p>
+</div>
+        </details>
+        
+        <div class="qa-acts" id="acts-a-ACM-117" tabindex="-1" data-qa-fp="623f662476aa168c.623f662476aa168c">
+  <p class="qa-result" role="status" tabindex="-1">The board did not answer, so this may have been sent: it is not known. Nothing was deleted: your notes are kept below, held back. Look at the ticket, then send them again or discard them.</p>
+
+
+
+
+
+
+
+  <div class="qa-note">
+    <p class="qa-problem">These notes may already have been sent: the board did not answer, so it is not known. Look at
+      <a href="https://board.example.test/ACM/issues/ACM-117" target="_blank" rel="noopener noreferrer">ACM-117</a>
+      before choosing. They are not sent again unless you say so.</p>
+    <div class="qa-body"><p>held one</p></div>
+    
+    <form class="qa-form" method="post" action="/notify" data-qa-inplace="1">
+      <input type="hidden" name="csrf_token" value="CSRF">
+      <input type="hidden" name="tab" value="p-p1"><input type="hidden" name="sub" value="archive" data-qa-sub-field>
+      <input type="hidden" name="ticket" value="id-117">
+      <input type="hidden" name="round" value="archive">
+      <input type="hidden" name="resend" value="yes">
+      <div class="qa-buttons"><button class="qa-btn" type="submit">Send again</button></div>
+    </form>
+    <form class="qa-form" method="post" action="/note" data-qa-inplace="1">
+      <input type="hidden" name="csrf_token" value="CSRF">
+      <input type="hidden" name="tab" value="p-p1"><input type="hidden" name="sub" value="archive" data-qa-sub-field>
+      <input type="hidden" name="ticket" value="id-117">
+      <input type="hidden" name="round" value="archive">
+      <div class="qa-buttons"><button class="qa-btn" type="submit" name="do" value="discard_held">Discard these notes</button></div>
+    </form>
+    
+  </div>
+
+
+  
+  
+  
+  <form class="qa-form" method="post" action="/note" data-qa-inplace="1">
+    <input type="hidden" name="csrf_token" value="CSRF">
+    <input type="hidden" name="tab" value="p-p1"><input type="hidden" name="sub" value="archive" data-qa-sub-field>
+    <input type="hidden" name="ticket" value="id-117">
+    <input type="hidden" name="round" value="archive">
+    <input type="hidden" name="stay" value="0">
+    <input type="hidden" name="identifier" value="ACM-117">
+    <label class="qa-label" for="note-a-ACM-117">A note on ACM-117 (saved here; nothing is sent)</label>
+    <textarea id="note-a-ACM-117" name="note" rows="3" maxlength="8000"></textarea>
+    
+    <p class="qa-sub">Send to team posts your note as one comment on this closed ticket and changes nothing else on it. By the board&#39;s rule a comment on a closed ticket reopens it for the team; if this board does not, the ticket stays here, marked as sent.</p>
+    <div class="qa-buttons">
+      <button class="qa-btn" type="submit" name="do" value="save">Save note</button>
+      <button class="qa-btn qa-btn-go" type="submit" formaction="/notify">Send to team</button>
+      
+    </div>
+  </form>
+  
+
+
+</div>
+      </article>
+    </li>    <li class="qa-archived" id="a-ACM-116" data-qa-archived="a-ACM-116" data-qa-fp="02d07280cf12e886.47773e0437114535">
+      <article class="qa-ticket qa-ticket-archived" tabindex="-1">
+        <h3><a href="https://board.example.test/ACM/issues/ACM-116" target="_blank" rel="noopener noreferrer">ACM-116</a> Closed ticket 116</h3>
+        <p class="qa-sub">Accepted 2026-11-16 10:00 UTC, 59 days before this was drawn.</p>
+        <details class="qa-more" data-qa-rundown="id-116">
+          <summary>The Lead's rundown on ACM-116</summary>
+          <div class="qa-try" data-qa-rundown-body data-qa-rundown-state="unread">
+
+<p class="qa-empty">It is read from the board when this is opened. <a href="/?tab=p-p1&amp;sub=archive&amp;shown=10&amp;open=ACM-116#a-ACM-116">Read it</a></p>
+</div>
+        </details>
+        
+        <div class="qa-acts" id="acts-a-ACM-116" tabindex="-1" data-qa-fp="50c251fa2dc55c6d.50c251fa2dc55c6d">
+
+
+
+
+
+
+
+
+  
+  
+  
+  <form class="qa-form" method="post" action="/note" data-qa-inplace="1">
+    <input type="hidden" name="csrf_token" value="CSRF">
+    <input type="hidden" name="tab" value="p-p1"><input type="hidden" name="sub" value="archive" data-qa-sub-field>
+    <input type="hidden" name="ticket" value="id-116">
+    <input type="hidden" name="round" value="archive">
+    <input type="hidden" name="stay" value="0">
+    <input type="hidden" name="identifier" value="ACM-116">
+    <label class="qa-label" for="note-a-ACM-116">A note on ACM-116 (saved here; nothing is sent)</label>
+    <textarea id="note-a-ACM-116" name="note" rows="3" maxlength="8000"></textarea>
+    
+    <p class="qa-sub">Send to team posts your note as one comment on this closed ticket and changes nothing else on it. By the board&#39;s rule a comment on a closed ticket reopens it for the team; if this board does not, the ticket stays here, marked as sent.</p>
+    <div class="qa-buttons">
+      <button class="qa-btn" type="submit" name="do" value="save">Save note</button>
+      <button class="qa-btn qa-btn-go" type="submit" formaction="/notify">Send to team</button>
+      
+    </div>
+  </form>
+  
+
+
+</div>
+      </article>
+    </li>
+  </ol>
+    <p class="qa-archive-foot" data-qa-archive-foot data-qa-archive-after="a-ACM-116"><a href="/?tab=p-p1&amp;sub=archive&amp;shown=20#a-ACM-115" data-qa-archive-more>Show 10 more</a></p>
+  
+</section></div>
+
+  <h2>What was tested</h2>
+  
+    
+    
+    
+      <p class="qa-empty"><span class="qa-tag">no result</span> There is no harness result for this commit. Nothing was tested on it, as far as this service knows: this is not a pass.</p>
+    
+    
+  
+  <p class="qa-sub"><a href="/harness/">Every harness run</a></p>
+
+  <h2>Still behind a flag</h2>
+  <p class="qa-sub">These are released switched off.</p>
+  
+    
+    <p class="qa-empty">Nothing is behind a flag at this commit.</p>
+  
+
+  
+
+  
+</main>
+
+<script src="/view.js" defer></script>
+</body>
+</html>

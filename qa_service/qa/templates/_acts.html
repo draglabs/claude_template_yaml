@@ -39,7 +39,7 @@
   <p class="qa-pressed" role="status"><strong>Sent to the team</strong> by {{ acts.sent_to_team.by }} on {{ acts.sent_to_team.when }}.</p>{% endif %}
 {% for note in acts.sent %}
   <div class="qa-note">
-    <span class="qa-who">Sent{% if note.when %} {{ note.when }}{% endif %}</span>
+    <span class="qa-who">Sent{% if note.get("where") %} {{ note.where }}{% endif %}{% if note.when %} {{ note.when }}{% endif %}</span>
     <div class="qa-body">{{ note.text|markdown(3, qa.board_base, qa.ticket_prefix) }}</div>
   </div>
 {% endfor %}

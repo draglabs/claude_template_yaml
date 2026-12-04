@@ -241,3 +241,26 @@ test("withSub puts the Archive in a tab's address or takes it out", () => {
   assert.equal(api.withSub("/?frame=1&tab=p-p1&sub=archive", false), "/?frame=1&tab=p-p1");
   assert.equal(api.withSub("/?tab=p-p1&sub=archive", true), "/?tab=p-p1&sub=archive");
 });
+
+test("Send again on a held note in the Archive draws the ticket's own block back, sent, with the focus on what it said", async () => {
+  const doc = dom.page(FIX("archive_held_page.html"));
+  const block = doc.getElementById("acts-a-ACM-117");
+  assert.match(block.textContent, /may already have been sent/);
+  const form = block.querySelectorAll("form").filter((one) => one.querySelector("input[name=resend]"))[0];
+  const posted = [];
+  const fields = (f) => ({ items: f.querySelectorAll("input").filter((one) => one.name).map((one) => [one.name, one.value]),
+                           append(name, value) { this.items.push([name, value]); }, [Symbol.iterator]() { return this.items[Symbol.iterator](); } });
+  await api.submitInPlace(form, form.querySelector("button"), {
+    doc, DOMParser: dom.DOMParser, URLSearchParams, FormData: function (f) { return fields(f); },
+    fetch: (url, init) => { posted.push([url, init.body]); return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(FIX("archive_resend_answer.html")) }); },
+  });
+  assert.equal(posted[0][0], "/notify");
+  assert.match(posted[0][1], /resend=yes/);
+  const now = doc.getElementById("acts-a-ACM-117");
+  assert.notEqual(now, block);
+  assert.match(now.textContent, /Sent to the team by alice on/);
+  assert.doesNotMatch(now.textContent, /may already have been sent/);
+  assert.ok(now.querySelector("textarea[name=note]"));                       // the box is back
+  assert.equal(doc.activeElement, now.querySelector(".qa-result"));
+  assert.equal(doc.getElementById("acts-top").textContent.trim(), "");       // nothing said out of view
+});
