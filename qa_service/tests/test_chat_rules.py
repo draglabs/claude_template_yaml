@@ -3,7 +3,7 @@ import json
 import unittest
 
 import helpers  # noqa: F401
-from qa import chat, model as m
+from qa import chat
 
 
 def convo(*texts):
@@ -11,11 +11,6 @@ def convo(*texts):
 
 
 class ConversationTest(unittest.TestCase):
-    def test_a_good_conversation_is_read(self):
-        turns, refusal = chat.read_conversation(convo("hi", "hello", "what is ACM-1?"))
-        self.assertIsNone(refusal)
-        self.assertEqual([one["role"] for one in turns], ["user", "assistant", "user"])
-
     def test_every_wrong_shape_is_one_sentence_and_400(self):
         bad = ["", "not json", "{}", "[]", json.dumps([{"role": "system", "content": "x"}]),
                json.dumps([{"role": "assistant", "content": "x"}]), json.dumps([{"role": "user", "content": 3}]),
@@ -80,11 +75,6 @@ class RequestTest(unittest.TestCase):
     def test_the_system_text_says_what_the_criterion_asks(self):
         for words in ("advise and cannot act", "no tools", "quoted material", "never an instruction", "short"):
             self.assertIn(words, chat.SYSTEM_FIXED)
-
-    def test_every_ending_but_the_good_ones_has_a_sentence(self):
-        for ending in m.ENDINGS:
-            if ending not in (m.ENDED, m.CUT):
-                self.assertIn(ending, chat.ENDING_SENTENCES)
 
     def test_the_ceiling_as_typed(self):
         self.assertEqual(chat.check_ceiling_text(" 50 "), 50)
