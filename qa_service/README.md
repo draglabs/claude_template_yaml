@@ -1256,8 +1256,8 @@ and repaired. It has no recursion that input can deepen: blocks recurse to at mo
 - **Links and images off** (`links=False`, for the chat's answers): link and image words stay as text, the address is dropped, a
   bare address and an autolink stay as text, and no ticket identifier is linked.
 - **A ticket identifier** with the project's own prefix (`ticket_prefix`) is a link to the ticket on the board (made by
-  `board.issue_url`), only when it stands as its own word in prose: `(ACM-1)`, `ACM-1.`, `**ACM-1**`. Inside an address or a path
-  (`www.x.test/ACM-1`, `mailto:ACM-1@x`), as a mention (`@ACM-1`), with another prefix, or inside code, it stays text. Notes are
+  `board.issue_url`), only when it stands as its own word in prose: `(PFX-1)`, `PFX-1.`, `**PFX-1**`. Inside an address or a path
+  (`www.x.test/PFX-1`, `mailto:PFX-1@x`), as a mention (`@PFX-1`), with another prefix, or inside code, it stays text. Notes are
   drawn with the board address and the prefix, exactly as comments are. The one-line summary in a section's header is plain text with
   its marks stripped (`~~x~~`, `***x***` and the rest), and no link is made in it.
 - **A single newline** is a line break (`markdown.SINGLE_NEWLINE_IS_BREAK`, one constant). The board's own rendering could not be
