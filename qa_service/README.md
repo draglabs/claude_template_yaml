@@ -697,7 +697,7 @@ and protected release tags that only the service's release token may create. Wha
   - **How it is asked.** The section is marked `data-qa-pending="held"`, and `view.js` asks for it again (`GET /section?key=...&held=1`):
     the first ask 5 seconds after the page was drawn, then every 10, thirty asks (5 minutes) at most, stopping at once when the section is no
     longer held. A section is replaced unless the person is busy in it (`busy()` in `view.js`: text in its notes box, a press or note of that
-    section in flight, or an opener (`<details>`) of its ticket open; where focus sits is not one of them). A section skipped because he
+    section in flight, or an opener (`<details>`) of its ticket open; where focus sits is not one of them; the view keeping itself current, W-H7, also counts a focused notes box). A section skipped because he
     is busy is tried again at the next ask. After a swap the focus goes to the new result sentence.
   - **The poll settles by reading one ticket.** That request reads the ticket (one call) and, when it still carries the label, its newest 100
     comments (one more). A held press is read for at most once in 5 seconds (`READ_EVERY_S`, kept on the row) whoever asks, so 50 asks in a
@@ -1086,11 +1086,81 @@ the switch off and `check(True)` with it on, each as a subTest.
 entry leaves `SWITCHES`, its off branches and its off-state tests go, and the feature is simply on. The row left in
 each project's store is deleted at the next start.
 
+### The open view keeps itself current
+
+Behind the `self-refresh` feature switch (W-H7). It ships off; off, the view, its script and every response are byte for byte as
+before, `/view/version` and `/view/board` answer as any unknown address does, and the page starts no timer. On, a presser switched it
+on for the project on the settings page. The numbers are in one place, `qa/fresh.py`, and reach the page from the service.
+
+- **The page asks.** While the view is in front (Page Visibility), `view.js` asks `GET /view/version` every 20 seconds
+  (`fresh.POLL_EVERY_S`). The answer is small JSON from the store: the version, the ages period, when the board was last heard from in
+  words ("Heard from the board 2 minutes ago.", or "The board has not answered: it was last heard from 9 minutes ago."), whether its
+  latest read went well, and `signed_in`. No board or git call is made in the request.
+- **The version** is a digest of what the board part of the view (its head, the tab row and counts, every ticket's section) would draw
+  for this person now, built from the store as the page is, with every age taken out (`fresh.version`). It moves when a ticket
+  arrives, leaves or changes stage, a count changes, a press is recorded, held, settled, given back or finished, a note is sent, a
+  draft of his changes, the pull requests or "where it is" change, or the clock itself makes a change (Finish this press offered, a
+  pressed ticket's section ending). A read that found nothing new does not move it, nor does a poll. Ages ("Waiting 3 hours", "as of 5
+  minutes ago") are drawn again on their own period: the answer's `ages` moves every 5 minutes (`fresh.AGES_EVERY_S`), and the page then
+  draws again, silently, only the sections nobody is in. A label recheck (once an hour) moves the version once; nothing is drawn for it.
+- **The service reads the board while a page asks.** A poll that finds the board due (a minute, `fresh.BOARD_EVERY_S`, after its
+  latest try) has the refresher read it behind the request, with the view's steps (`Refresher.on_poll`, built on the refresher's one
+  read at a time per project). A claim kept per project in memory, under the refresher's lock, lets one poll in a period queue the read,
+  however many pages ask and on whichever of the 8 threads; with a read running nothing is queued. There is no timer thread: with no
+  page asking no read is made, and the last read is the one the last poll queued. While the board does not answer, the service waits
+  before trying again as long as the board has been failing (60, 120, 240 seconds, then every 300, `fresh.BOARD_BACKOFF_CEILING_S`);
+  the first good read brings it back to the minute.
+- **What an open page costs the board.** One refresh is 7 to 11 board calls (see "How the view reads"), plus, while a pressed ticket
+  has a section, one read of the runs and one read of each pressed ticket that left the lists; the apps' status addresses are asked in the
+  same refresh (two GETs per app, not the board). An open page in front: about 60 refreshes an hour, so about 420 to 660 board calls an
+  hour, plus the runs while a pressed ticket shows. Any number of pages of the project in front: the same, one read a minute. A hidden
+  page, a closed overlay or no page: nothing. A board that is down: at most 12 tries an hour, about one call each (who the key is).
+  The pull-request step rides the same reads, so while a page asks it runs as it did on an open, at most every 10 minutes: when a
+  registered repo has a pull request, one board read of each waiting and planning ticket's branch (`GET issues/<id>`), about 6 an hour
+  per ticket; and on the git host, up to 5 pages per repo, about 30 calls an hour per repo at most (one a minute per repo while it fails).
+- **Drawn in place.** When the version or the ages period moved, the page fetches `GET /view/board?tab=<the tab on view>` (keeping
+  `frame=1`): the same templates' board part (`_board.html`), with the version it is of. Each unit (a ticket's article, the New Ticket
+  box, the notes on tickets no longer waiting) and its block of notes and buttons carry `data-qa-fp`, "<print without ages>.<whole print>".
+  The page keeps every unit whose print is the same, draws a changed head around its block (the block stays, with any focus in it),
+  replaces a changed block, adds the new units where the fragment has them and takes away those that left. The tab row is updated in
+  place: counts and labels in the same links, a new tab where it belongs, a tab that has gone taken away. The tab on view stays; when
+  it has gone, the page shows the tab the service would open (the one whose ticket has waited longest), puts it in the address and says
+  so. Nothing is drawn by the script itself: everything inserted is the service's own escaped HTML. A sentence a press or a note came
+  back with stays when its block is drawn again. The scroll position is kept: the focused element, or the first unit in view, is where it
+  was.
+- **Never under him.** A unit is not drawn while he is in it: text in its notes box (or any box he changed), focus in its notes box
+  (`busy(section, {focus: true})`), a press or note of it in flight, an opener of it open, or the focus anywhere in it. It is marked
+  "This ticket has changed since you began here..." with a button, **Show the newer state**, which draws it at once and puts what he
+  typed back in the box of the same name, with the focus (with no such box any more, it is shown above, to copy). Otherwise it is drawn
+  when he leaves it: focus leaving with the box empty, the send completing, the opener closing. An age alone never marks a unit. A ticket
+  that left while he was typing in it keeps its section: "<the ticket> is no longer waiting for you. What you typed is still in the box: Save
+  note keeps it as a draft, shown under "Notes on tickets that are no longer waiting" beside the New Ticket box, from where Notify the
+  team can still send it to the ticket." A tab whose last ticket left while he typed stays until he is done. The chat panel is outside
+  every unit and is never touched.
+- **Held presses** keep their own, faster watch (5 seconds, then every 10): the refresh never replaces a block marked
+  `data-qa-pending="held"`, so its once-only sentence ("Sent, with your note.") is said by that watch and then kept through later draws.
+  The fragment says nothing once-only (no `tell_once`, no kept result sentence). A block drawn with `data-qa-pending` starts that watch.
+- **Told once.** The page has one polite live region; after a draw it says what changed in one sentence ("1 ticket arrived and 1 left.",
+  "1 ticket is held back while you are in it."), and nothing for a poll that brought nothing or a draw of ages only.
+- **Hidden, closed, failing, signed out.** A hidden tab cancels the next ask and asks again at once when it is shown. In the bubble's
+  overlay the frame's visibility follows the tab; closing the overlay posts `qa:close` (already), on which the page stops asking, and the
+  frame is removed; opening it again loads the view afresh. When this service does not answer, the page waits twice as long each time
+  (40, 80, then every 120 seconds, `fresh.BACKOFF_CEILING_S`), says it could not reach the service, draws nothing and keeps everything;
+  the first good answer brings it back to 20 seconds. Signed out, both addresses answer 401 with `{"signed_in": false}` (never the
+  redirect a `fetch` would follow): the page says so once, with a sign-in link in a new tab, stops asking, and keeps everything typed.
+  The switch turned off while a page is open: the poll answers 404, and the page stops and says to reload.
+- **Two projects.** The version, the claim and the reads are per project (the Host header); one project's pages never cause or see the
+  other's reads.
+- **Not proven without a real browser:** the scroll anchoring against the browser's own (CSS scroll anchoring may already have moved the
+  page; the script then measures nothing to move), `toggle` heard on the capture phase, the frame's visibility following the top tab,
+  and a screen reader saying the region's sentence once. `tests/js/refresh.test.js` runs the real `view.js` against the service's own
+  pages and fragments (`tests/js/fixtures`, checked against the templates by `test_self_refresh_fixtures.py`) in a stand-in document.
+
 ### The board chat
 
 Behind the `board-chat` feature switch (W-H5). It ships off. A presser switches it on for the project on the settings page.
 A chat bubble sits at the lower right of the view. A signed-in person uses it to ask simple questions about what is on the board.
-It reads the tickets the person names (the ticket and its last comment) and answers through Claude Sonnet 5.5. It advises and cannot act.
+It reads the tickets the person names (each one's title, description and newest comment, with whether an agent or a person wrote it and when) and answers through Claude Sonnet 5.5. It advises and cannot act.
 
 - **The switch.** Off, everything is as it was before the item: the view, the window and the settings page draw nothing of the chat,
   and `/chat`, `/chat.js` and `/settings/chat-ceiling` answer exactly as an unknown path does (`wsgi.SWITCHED_ROUTES`, checked before
@@ -1662,6 +1732,7 @@ qa_service/
     chat_flow.py            the board chat's touching side: the tickets read from the project's board (kept briefly), open answers, the stream
     refresh.py              reads a project's board behind an open page and writes the last list;
                             the only place the reads go out side by side
+    fresh.py                the open view keeps itself current (W-H7): its periods, the version, the prints
     store.py                SQLite, one file per project: every read and write, and the rules
     signin.py               users, the password hash, the lockout, sessions
     wsgi.py                 host routing, the routes, the origin and token check, the frame policy
@@ -1670,9 +1741,10 @@ qa_service/
     cli.py                  serve, and user (the password comes from standard input)
     handlers/               one module per address: healthz, signin, view, notes, presses,
                             harness, api, static, settings, switches; section.py is what notes and presses share
-    templates/              Jinja2 pages and the blocks a press redraws
+    templates/              Jinja2 pages and the blocks a press redraws; _board.html is the view's board part, which
+                            /view/board also draws alone
     static/bubble.js        the bubble and the overlay, served at /bubble.js
-    static/view.js          inside the view: a press redraws its own block; the frame messages
+    static/view.js          inside the view: a press redraws its own block; the frame messages; the view keeping itself current
     static/chat.js          the board chat's panel: posts a question, reads the answer as it streams (behind its switch)
   tests/
 ```

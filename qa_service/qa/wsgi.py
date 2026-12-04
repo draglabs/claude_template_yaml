@@ -13,6 +13,8 @@ from typing import Callable, Dict, Optional, Tuple
 from . import pages, signin, switches
 from .handlers import api, healthz, notes, release, settings, static, status, view
 from .handlers import chat as chat_handler, chat_settings
+from .handlers import fresh as fresh_handlers
+from .fresh import SWITCH as REFRESH_SWITCH
 from .chat import SWITCH as CHAT_SWITCH
 from .chat_flow import ChatState
 from .handlers import harness as harness_page
@@ -73,6 +75,9 @@ SWITCHED_ROUTES: Dict[str, Tuple[str, Dict[str, Callable[[Request], Response]]]]
     "/chat": (CHAT_SWITCH, {"POST": chat_handler.post}),
     "/chat.js": (CHAT_SWITCH, {"GET": static.chat_js}),
     "/settings/chat-ceiling": (CHAT_SWITCH, {"POST": chat_settings.post}),
+    # W-H7, the open view keeps itself current: the page's poll and the part of the view it draws again.
+    "/view/version": (REFRESH_SWITCH, {"GET": fresh_handlers.version}),
+    "/view/board": (REFRESH_SWITCH, {"GET": fresh_handlers.board}),
 }
 
 # What a project's own build or job calls, with the project's token as a bearer header and not a browser's

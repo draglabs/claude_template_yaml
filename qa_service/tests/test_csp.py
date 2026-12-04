@@ -252,8 +252,10 @@ class WhatTheScriptsFetchTest(unittest.TestCase):
         self.assertIsNone(re.search(r"https?://", re.sub(r"/\*.*?\*/|//[^\n]*", "", body, flags=re.S)))
         calls = re.findall(r"fetch\(([^,)]*)", body)
         self.assertTrue(calls)
-        self.assertEqual(sorted(set(calls)), ["deps.sectionUrl(key", "request.url"], calls)
+        self.assertEqual(sorted(set(calls)), ["deps.sectionUrl(key", "request.url", "url"], calls)
         self.assertIn('"/section?key="', body)                      # sectionUrl is a path on this origin
+        # `url` is the refresh's own GET (W-H7): only ever one of its two paths on this origin
+        self.assertEqual(sorted(set(re.findall(r'get\("([^"?]*)', body))), ["/view/board", "/view/version"])
         self.assertIsNone(re.search(r"new (WebSocket|EventSource)|sendBeacon|XMLHttpRequest|importScripts|\.src\s*=", body))
 
     def test_the_request_url_is_the_forms_own_action_and_every_form_action_is_a_path(self):
@@ -334,6 +336,30 @@ class ChatPageKindsTest(PolicyCase):
     def test_the_settings_page_with_the_chat_part_is_never_framed(self):
         self.check(self.client.get("/settings", rc.QA), "/settings", "'none'")
         self.check(self.client.post("/settings/chat-ceiling", rc.QA, {"ceiling": "9", "csrf_token": self.csrf()}), "ceiling", "'none'")
+
+
+class SelfRefreshKindsTest(PolicyCase):
+    """The open view keeping itself current (W-H7), with its switch on: the view and window that carry it, the poll's JSON, the part of
+    the view it draws again, and both signed out. The same one policy; what the fragment draws loads nothing from elsewhere."""
+
+    def setUp(self):
+        super().setUp()
+        self.registry.by_host(rc.QA).store.set_switch("self-refresh", True)
+        self.client.get("/", rc.QA)                       # the first open keeps the list the fragment is drawn from
+
+    def test_the_view_the_window_the_poll_and_the_fragment(self):
+        for path in ("/", "/?frame=1", "/view/version", "/view/board", "/view/board?tab=planning&frame=1"):
+            response = self.client.get(path, rc.QA)
+            self.assertEqual(response.status, 200, path)
+            self.check(response, path, DEV_ORIGIN)
+        self.assertIn("data-qa-fragment", self.client.get("/view/board", rc.QA).text)
+
+    def test_signed_out(self):
+        self.client.jars.clear()
+        for path in ("/view/version", "/view/board"):
+            response = self.client.get(path, rc.QA)
+            self.assertEqual(response.status, 401, path)
+            self.check(response, path + " signed out", DEV_ORIGIN)
 
 
 class OnePolicyTest(unittest.TestCase):

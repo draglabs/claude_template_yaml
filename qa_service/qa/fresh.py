@@ -1,0 +1,127 @@
+"""The open view keeps itself current (W-H7), behind the `self-refresh` switch. Decides only: no request, no file, no clock.
+
+- The page asks for the view's version every POLL_EVERY_S while it is visible (`/view/version`). The version is a digest of what the
+  board part of the view would draw for this person now (`version`), with every age taken out: it moves when a ticket arrives or leaves,
+  a stage, a count, a press, a note or a draft changes, or the clock makes a change of its own (Finish this press offered, a pressed
+  ticket's section ending), and never for a read that found nothing new or an age that grew.
+- Ages are kept true on their own, slower period: `ages` is the number of AGES_EVERY_S periods since the epoch, and the page draws
+  again when it moves; only what is not busy is re-drawn for an age, and nothing is marked for one.
+- A poll that finds the board last tried BOARD_EVERY_S ago or more has the refresher read it behind the request (`Refresher.on_poll`):
+  the service reads the board only while a page asks, at most once a period per project, however many pages ask.
+- The page backs off when this service does not answer it: each ask waits twice as long as the one before, up to BACKOFF_CEILING_S,
+  and the first good answer brings it back to POLL_EVERY_S. These numbers reach the page from here (`config`). When the board does not
+  answer, the page keeps asking (an ask costs the board nothing) and says so; it is the service's reads of the board that back off
+  (`board_due`), so the page hears of the board's return at its next ask after the read that found it.
+
+A unit of the page (a ticket's article, the New Ticket box, the notes on tickets no longer waiting) and the block of notes and buttons in
+it carry a print (`print_of`): "<without ages>.<whole>". The page compares the first half to know a unit changed, and the second to know
+only an age did.
+"""
+from __future__ import annotations
+
+import hashlib
+import re
+from typing import Any, Dict, Mapping, Optional, Tuple
+
+from .waiting import how_long
+
+SWITCH = "self-refresh"
+# How often a visible page asks for the version.
+POLL_EVERY_S = 20
+# How often the service reads the board while some page of the project asks: a poll queues a read when the board was last tried this long ago.
+BOARD_EVERY_S = 60
+# The longest a page waits between asks when this service does not answer it.
+BACKOFF_CEILING_S = 120
+# While the board does not answer, the service waits before trying it again as long as it has been failing (at least BOARD_EVERY_S),
+# and never longer than this: 60, 120, 240, then 300 seconds. A good read brings it back to BOARD_EVERY_S at once.
+BOARD_BACKOFF_CEILING_S = 300
+# How often the ages on the page ("waiting 3 hours", "as of 5 minutes ago") are drawn again when nothing else changed.
+AGES_EVERY_S = 300
+
+# The words waiting.how_long writes: an age, taken out of the first half of a print, with the "as of ... ago" a kept read is drawn with.
+_AS_OF = re.compile(r" as of (?:less than a minute|\d+ (?:minute|hour|day)s?) ago")
+_AGE = re.compile(r"less than a minute|\b\d+ (?:minute|hour|day)s?\b")
+
+
+def _digest(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+
+
+def print_of(value: Any) -> str:
+    """The print of what a part of the page is drawn from: the digest without its ages, a dot, the digest of the whole."""
+    whole = repr(value)
+    return "%s.%s" % (_digest(_AGE.sub("~", _AS_OF.sub("", whole))), _digest(whole))
+
+
+def head_print(entry: Mapping[str, Any]) -> str:
+    """A ticket's head (everything of its entry but its block of notes and buttons)."""
+    return print_of(tuple(sorted((key, value) for key, value in entry.items() if key != "acts")))
+
+
+def acts_print(acts: Mapping[str, Any]) -> str:
+    """A block of notes and buttons, less the sentence a press or a note came back with: that is said once, and a block drawn with it
+    is the same block as one drawn without it."""
+    return print_of(tuple(sorted((key, value) for key, value in acts.items() if key != "said")))
+
+
+def _stable(value: Any) -> str:
+    return print_of(value).split(".")[0]
+
+
+def version(page: Mapping[str, Any]) -> str:
+    """The version of the board part of a page (view.build's value): its head, its tabs and their counts, and each unit's head and block,
+    every one without its ages. The tab on view is not part of it."""
+    waiting, planning = page["waiting"], page["planning"]
+    parts = [
+        _stable(tuple(sorted((key, value) for key, value in waiting.items() if key != "tickets"))),
+        _stable(tuple(sorted((key, value) for key, value in planning.items() if key not in ("tickets", "new", "orphans")))),
+        tuple((tab["id"], tab["label"], tab["count"]) for tab in page["tabs"]),
+    ]
+    for entry in list(waiting.get("tickets", ())) + list(planning.get("tickets", ())):
+        parts.append((entry["acts"]["key"], head_print(entry).split(".")[0], acts_print(entry["acts"]).split(".")[0]))
+    for key in ("new", "orphans"):
+        if key in planning:
+            parts.append((key, acts_print(planning[key]).split(".")[0]))
+    return _digest(repr(parts))
+
+
+def ages(now: float) -> int:
+    """Which period of AGES_EVERY_S `now` is in: when it moves, the page draws its ages again."""
+    return int(now // AGES_EVERY_S)
+
+
+NEVER_READ = "The board has not been read yet."
+HEARD = "Heard from the board %s ago."
+NOT_ANSWERING = "The board has not answered: it was last heard from %s ago."
+NEVER_ANSWERED = "The board has not answered: it has not been heard from yet."
+
+
+def heard(read_at: Optional[float], problem: str, tried_at: Optional[float], now: float) -> Tuple[str, bool]:
+    """When the board was last heard from, in words, and whether its latest read went well. A failure is the latest try when it left a
+    sentence and was made at or after the last good read."""
+    failed = bool(problem) and (read_at is None or (tried_at is not None and tried_at >= read_at))
+    if failed:
+        return (NOT_ANSWERING % how_long(max(0.0, now - read_at)) if read_at is not None else NEVER_ANSWERED), False
+    if read_at is None:
+        return NEVER_READ, True
+    return HEARD % how_long(max(0.0, now - read_at)), True
+
+
+def board_due(read_at: Optional[float], problem: str, tried_at: Optional[float], now: float) -> bool:
+    """Whether a poll should have the board read now: BOARD_EVERY_S after its latest try when that went well, and while it is failing,
+    as long after the latest try as it has been failing since the last good read (at least BOARD_EVERY_S, at most
+    BOARD_BACKOFF_CEILING_S). Never tried: due."""
+    tried = [one for one in (read_at, tried_at) if one is not None]
+    if not tried:
+        return True
+    latest = max(tried)
+    _, ok = heard(read_at, problem, tried_at, now)
+    wait = BOARD_EVERY_S
+    if not ok and read_at is not None and tried_at is not None:
+        wait = min(max(BOARD_EVERY_S, tried_at - read_at), BOARD_BACKOFF_CEILING_S)
+    return now - latest >= wait
+
+
+def config() -> Dict[str, int]:
+    """What the page's script needs of the numbers above, so the two cannot drift: it reads them from the page."""
+    return {"poll_ms": POLL_EVERY_S * 1000, "ceiling_ms": BACKOFF_CEILING_S * 1000}
