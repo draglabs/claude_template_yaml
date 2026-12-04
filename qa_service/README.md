@@ -735,7 +735,7 @@ and protected release tags that only the service's release token may create. Wha
     comment seen, by a non-presser, or for a press of an earlier stay (the ticket blocked in the round again since: by the list, or by the
     fresh read's blocked time), which is refused in words with nothing sent. Once a finish is answered, or a read finds the label gone
     (`rest_at` on the row), the section is the ordinary settled one at once, in the answer itself and on the next draw. While only the
-    comment is on the ticket, the section's "where it is" line says "The comment of this press is on ACM-1, but the board has not yet
+    comment is on the ticket, the section's "where it is" line says "The comment of this press is on <ticket>, but the board has not yet
     applied the label change and the hand-over, so it has not been handed on.", and before the ten minutes "If that is still so ten
     minutes after the comment appeared, Finish this press will be offered here." A second finish changes nothing (nothing in it is added
     twice).
