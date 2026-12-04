@@ -313,6 +313,38 @@ class WhatIsKeptTest(Slow):
         self.assertEqual(presses.PRESS_BUDGET_S, 30)
 
 
+class TheReadsAfterTheUpdateShareOneShortTimeTest(Slow):
+    def test_the_ticket_and_its_comments_are_read_after_the_update_on_one_five_second_budget_not_one_each(self):
+        self.page()
+        self.slow(NEVER, NEVER)
+        self.fake.built.clear()
+        self.board.calls.clear()
+        self.press()
+        self.assertEqual(len([one for one in self.fake.built if one[0] == "board"]), 2)    # the press's own, and the one for the reads after it
+        self.assertEqual(self.board.deadline.total_s, 5)
+        self.assertEqual(self.board.count("comments"), 1)
+
+
+class ALateLandingDoesNotBlockTheNextStayTest(Slow):
+    def test_a_press_landed_late_and_the_ticket_back_in_the_round_since_can_be_pressed_again(self):
+        self.page()
+        self.slow(300, 400)
+        self.press()
+        self.clock.forward(200)
+        self.section_now()                                         # given back at 230
+        self.clock.forward(190)                                    # 420: the first press landed late, labels and all
+        self.board._tick()
+        self.assertEqual(count_pressed(self.board), 1)
+        later = "2027-01-15T08:20:00Z"                             # after the press began (08:00:00): the ticket is blocked in the round again
+        self.board.issues["id-1"] = n.fresh(1, n.L1, n.OTHER, blockedTransitionAt=later, updatedAt=later)
+        self.board.rows_by_label["label-1"] = [dict(n.tv.row(1, (n.L1,)), blockedTransitionAt=later, updatedAt=later)]
+        self.board.slow = None
+        self.page()
+        self.fake.run_behind()
+        self.assertIn("posted on ACM-1", self.press().text)
+        self.assertEqual(self.board.count("update_issue"), 2)
+
+
 class WhatTheSectionSaysTest(Slow):
     def held(self):
         self.page()

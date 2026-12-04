@@ -28,7 +28,7 @@ OUT_OF_DATE = ("This page is out of date for %s: it was drawn before that round 
 HOLD = ("The earlier press of this ticket got no answer from the board, and the ticket still carries %s and does not show its comment, "
         "so it may still land. Nothing was sent. Do not press again: the page settles it by itself.")
 UNREAD = ("Nothing was sent: the earlier press of this ticket got no answer from the board, and the ticket could not be read to see whether it landed (%s). "
-          "Do not press again: try again in a moment.")
+          "Try again in a moment; nothing is lost.")
 LATE_UNREAD = ("Nothing was sent: the earlier press of this ticket was given back, and its comments could not be read to see that it "
                "did not land late (%s). Try again in a moment.")
 LATE = "settled by a read at the next press: the earlier press's own comment was on the ticket, so it landed late"
@@ -206,7 +206,8 @@ def _press_locked(request: Request, kind: presses.Kind, where: str, ticket) -> s
         # the ticket, means it landed; neither means it is held and the page settles it.
         known = _known("the update", answered)
         gave = "The board did not answer" if answered.unknown else "The board answered with an error"
-        again = section.board_for_reread(request).issue(ticket.id)
+        reread = section.board_for_reread(request)             # one short time for both reads after the update
+        again = reread.issue(ticket.id)
         if not again.ok:
             known += "; " + _known("the re-read", again)
             store.mark_unconfirmed(recorded, gave_up, known)
@@ -220,7 +221,7 @@ def _press_locked(request: Request, kind: presses.Kind, where: str, ticket) -> s
         found, why = False, ""
         if carried:
             held_row = store.live_press(ticket.id, kind.round)
-            found, why = settle.comment_sign(section.board_for_reread(request), held_row)
+            found, why = settle.comment_sign(reread, held_row)
         if not carried or found:
             sign = settle.LABEL_GONE if not carried else settle.COMMENT_THERE
             store.finish_press(recorded, "%s; settled by a read: %s" % (known, sign))
@@ -258,10 +259,12 @@ def _landed_late(request: Request, board, ticket, kind: presses.Kind, row) -> st
         return ""
     if not _carries(row, kind.remove):
         return ""
-    found, said = settle.comment_sign(board, latest)
-    if found is None:
+    listed, said = settle.read_comments(board, latest)
+    if listed is None:
         return LATE_UNREAD % said
-    if not found or not store.restore_done(latest.id, LATE):
+    # The ticket may have come back into the round since (blocked again after that press): that press's comment is then of an
+    # earlier stay, and this is a press of the next one.
+    if presses.returned(row, latest.pressed_at, listed) or not settle.sign_in(listed, latest) or not store.restore_done(latest.id, LATE):
         return ""
     store.delete_drafts(latest.username, latest.draft_ids)
     return ALREADY % (ticket.identifier, _first(latest.kind), latest.username)

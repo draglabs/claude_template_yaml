@@ -644,11 +644,13 @@ and protected release tags that only the service's release token may create. Wha
   - **The press's time.** A press has 30 seconds (`PRESS_BUDGET_S`) for all its board calls. Its one write, the update, is given
     all that is left of them as its timeout (`HttpBoard.update_issue`), not the 5 seconds a read has (reads are bounded by 5 and by
     what is left). Notify the team and a new ticket keep the 5 seconds. After an update that got no answer the ticket is read once
-    more, with its own 5 seconds, so a press that waited the whole 30 can take up to about 35. A board was seen taking 13 seconds.
+    more (and, if the label is still on, its comments), the two reads sharing one budget of 5 seconds, so a press that waited the whole 30
+    can take about 35, and about 40 with the wait for the ticket's lock. A board was seen taking 13 seconds.
   - **Fits the server.** waitress's `channel_timeout` (120 seconds, its default, not changed) closes only a connection with no request
-    in progress, so a request of 35 seconds is not cut. `view.js` posts a press with `fetch` and no timeout of its own, so it waits as
-    long as the server does. The Caddy block in `examples/Caddyfile.site` sets no timeout (this was read, not run against a Caddy; Caddy's
-    `reverse_proxy` has none by default). The service runs 4 threads: a press that waits holds one of them for that time, and a second
+    in progress (`maintenance` skips a channel that has requests, and a request stays queued on its channel until its task ends), so a
+    request of 40 seconds is not cut. `view.js` posts a press with `fetch` and no timeout of its own, so it waits as
+    long as the server does. The Caddy block in `examples/Caddyfile.site` sets no timeout; Caddy's own defaults were not looked up or run here, so a
+    deployment with a Caddy in front should be checked once for a response timeout shorter than 40 seconds. The service runs 4 threads: a press that waits holds one of them for that time, and a second
     press of the same ticket waits for its lock up to 5 seconds and then says so.
   - **Landed means either sign.** After an update that got no answer (or a 500) the ticket is read again. The round's label gone:
     landed. The label still on: the ticket's newest 20 comments are read, and the press's own comment among them also means landed.
@@ -684,8 +686,9 @@ and protected release tags that only the service's release token may create. Wha
     and the drafts stay for it. The page that was showing the hold is told once that it did not land.
   - **A late landing after that.** The next press of that round of that ticket, when the newest record is such a given-back press and the
     ticket still carries the label, reads the comments before it sends anything: the press's comment there means it landed late, the row
-    stands again as `done`, its drafts go, and nothing is sent ("already pressed"). One extra read, only in that case; a comment read that
-    fails refuses the press and says so.
+    stands again as `done`, its drafts go, and nothing is sent ("already pressed"). Unless the ticket entered the round again since
+    (`presses.returned`: blocked after that press, or an agent's comment after it): that comment is then of an earlier stay, and the
+    press goes on. One extra read, only in that case; a comment read that fails refuses the press and says so.
   - **When it settles done**, the section shows the press's ordinary result, from the record: "QA complete posted on <ticket>. Sent, with your
     note. ..." The notes that rode in the one update are counted from the record's drafts, so the sentence is the same whoever settled
     it first, and it is said once, to the page that was showing the hold. A note written while it was held stays a draft.

@@ -34,16 +34,25 @@ def held_by(press: PressRow, now: float) -> bool:
     return press.state == "unconfirmed" or (press.state == "inflight" and now - press.pressed_at > presses.STALE_INFLIGHT_S)
 
 
+def read_comments(board: Board, press: PressRow):
+    """The ticket's newest comments, for a press's sign: (the list, ""), or (None, what is known) when they could not be read."""
+    listed = board.comments(press.ticket, COMMENTS_READ)
+    return (listed.value, "") if listed.ok else (None, "the comments read: " + listed.what_is_known)
+
+
+def sign_in(listed, press: PressRow) -> bool:
+    """Whether those comments hold the press's own. A row with no stored closing lines (made before they were kept) has none."""
+    kind = presses.KINDS.get(press.kind)
+    return bool(press.closing) and comments.press_comment_found(listed, kind.first_line if kind else "", press.closing.split("\n"), press.pressed_at)
+
+
 def comment_sign(board: Board, press: PressRow) -> Tuple[Optional[bool], str]:
     """Whether the press's comment is on the ticket: (True or False, ""), or (None, what is known) when the comments could not be
-    read. A row with no stored closing lines (made before they were kept) has no comment sign: False."""
+    read. A row with no stored closing lines has no comment sign: False, and nothing is read."""
     if not press.closing:
         return False, ""
-    kind = presses.KINDS.get(press.kind)
-    listed = board.comments(press.ticket, COMMENTS_READ)
-    if not listed.ok:
-        return None, "the comments read: " + listed.what_is_known
-    return comments.press_comment_found(listed.value, kind.first_line if kind else "", press.closing.split("\n"), press.pressed_at), ""
+    listed, said = read_comments(board, press)
+    return (None, said) if listed is None else (sign_in(listed, press), "")
 
 
 def read(board: Board, press: PressRow, carries: Optional[bool] = None) -> Tuple[Optional[Signs], str]:
