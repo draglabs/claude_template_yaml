@@ -1147,8 +1147,15 @@ on for the project on the settings page. The numbers are in one place, `qa/fresh
 - **Held presses** keep their own, faster watch (5 seconds, then every 10): the refresh never replaces a block marked
   `data-qa-pending="held"`, so its once-only sentence ("Sent, with your note.") is said by that watch and then kept through later draws.
   The fragment says nothing once-only (no `tell_once`, no kept result sentence). A block drawn with `data-qa-pending` starts that watch.
-- **Told once.** The page has one polite live region; after a draw it says what changed in one sentence ("1 ticket arrived and 1 left.",
-  "1 ticket is held back while you are in it."), and nothing for a poll that brought nothing or a draw of ages only.
+- **Two status lines, each true whenever it is shown** (W-H7 fix 1). The live line (one polite live region) says an event once: what a
+  draw changed, in one sentence ("1 ticket arrived and 1 left.", "1 ticket is held back while you are in it."), and a state beginning or
+  ending ("The board has stopped answering…", "The board is answering again.", the same for this service, signed out, the switch turned
+  off). It says nothing for a poll that brought nothing or a draw of ages only. It is cleared, silently, a minute after it was said
+  (`fresh.SAID_KEPT_S`), and at once when a section it said was held back is released, so it never stays as a present claim; signed out
+  and switched off stay, as they stay true. The held line, not live, says what is held back now ("2 tickets are held back while you are
+  in them…"), counted from the page each time a section is drawn, marked or released, and is empty when none is; correcting it is not
+  announced. Focus resting on a result sentence (where a press or a note puts it) holds nothing back: the section is drawn and the focus
+  stays on the same sentence.
 - **Hidden, closed, failing, signed out.** A hidden tab cancels the next ask and asks again at once when it is shown. In the bubble's
   overlay the frame's visibility follows the tab; closing the overlay posts `qa:close` (already), on which the page stops asking, and the
   frame is removed; opening it again loads the view afresh. When this service does not answer, the page waits twice as long each time
