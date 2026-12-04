@@ -131,7 +131,7 @@ class FakeBoard(Board):
         listed = self.comments_by_issue.get(issue_id, [])
         # The board sends a ticket's comments newest first; so does the fake, whatever order a test wrote them in.
         newest_first = sorted(listed, key=lambda one: -(parse_time(one.get("createdAt")) or float("-inf")))
-        return failed or Answer(value=newest_first)
+        return failed or Answer(value=newest_first[:newest] if newest else newest_first)       # "the newest N", as the board does
 
     def issue(self, issue_id):
         failed = self._note("issue", issue_id)

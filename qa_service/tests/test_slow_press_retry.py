@@ -367,7 +367,6 @@ class FinishThisPressTest(Slow):
         self.assertEqual(forged.status, 403)
         self.page()
         row = self.registry_store().live_press("id-1", "1")
-        self.registry_store().finish_held  # (the row exists and is done)
         import sqlite3
         conn = sqlite3.connect(self.registry_store().path)
         conn.execute("update presses set comment_seen_at = null where id = ?", (row.id,))
@@ -390,3 +389,35 @@ class FinishThisPressTest(Slow):
                 sent = self.writes()[-1]
                 self.assertEqual((sent["body"], sent["labels"], sent["assignee"], sent["status"]),
                                  ("", original["labels"], original["assignee"], original["status"]))
+
+
+class BusyTicketAndAgentCommentsTest(Slow):
+    def test_a_busy_ticket_with_thirty_newer_comments_still_shows_the_press_s_comment(self):
+        self.page()
+        self.slow(40, NEVER)
+        self.press()
+        self.clock.forward(11)
+        self.board._tick()                                          # the press's comment is written at 40 s
+        for number in range(30):
+            self.board.comments_by_issue["id-1"].append({"id": "busy-%d" % number, "body": "an agent's note %d" % number,
+                                                        "createdAt": "2027-01-15T09:00:%02dZ" % number, "authorType": "agent"})
+        self.assertGreater(len(self.board.comments_by_issue["id-1"]), settle.COMMENTS_READ - 80)
+        self.section_now()
+        self.assertEqual(self.row().state, "done")                  # the newest 20 would have missed it
+        self.assertEqual(settle.COMMENTS_READ, 100)
+
+    def test_an_agent_s_comment_after_the_press_is_not_a_return_to_the_round_for_a_press_given_back(self):
+        self.page()
+        self.save(note="carried")
+        self.slow(200, 250)
+        self.press()
+        self.clock.now = self.row().gave_up_at + 121
+        self.section_now()                                         # given back
+        self.clock.forward(100)                                    # it landed late, and an agent wrote after it
+        self.board._tick()
+        self.board.comments_by_issue["id-1"].append({"id": "agent-1", "body": "## Review\nlooks fine", "createdAt": "2027-01-15T08:09:00Z",
+                                                    "authorType": "agent"})
+        self.board.issues["id-1"] = n.fresh(1, n.L1, n.OTHER)      # the label is on, no blocked time to say it was put back
+        said = self.press().text
+        self.assertIn("did land after all", said)
+        self.assertEqual(self.board.count("update_issue"), 1)

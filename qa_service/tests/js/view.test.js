@@ -558,3 +558,19 @@ test("a held section says that the page is asking by itself, and when it has sto
   api.watchLine(section, doc, api.STOPPED);
   assert.match(section.line.textContent, /stopped asking.*reload/);
 });
+
+test("when the held schedule has run out the section says the page has stopped asking and to reload", async () => {
+  const section = sectionNode();
+  section.appendChild = (one) => { section.line = one; };
+  section.querySelector = () => null;
+  const doc = { createElement: () => ({ className: "", textContent: "" }), querySelectorAll: () => [section] };
+  const queue = [];
+  const deps = { doc, sectionUrl: () => "/s", DOMParser: class { parseFromString() { return { body: { firstElementChild: null } }; } },
+                 fetch: () => Promise.resolve({ ok: false }) };
+  api.watchPressed(deps, [10], (task) => queue.push(task), null, null, [5]);
+  assert.match(section.line.textContent, /asking the board again by itself/);
+  queue.shift()();
+  await new Promise((resolve) => setImmediate(resolve));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.match(section.line.textContent, /stopped asking the board; reload it to ask again/);
+});

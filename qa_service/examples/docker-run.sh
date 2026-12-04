@@ -7,7 +7,7 @@ set -eu
 IMAGE="${IMAGE:-qa-service:latest}"
 
 # --network: no -p. The front door reaches the container by name on this network; nothing is published.
-# --memory: a sign-in holds about 128 MiB for the password hash and the server runs a few at once.
+# --memory: a sign-in holds about 128 MiB for the password hash and the server hashes at most two at once (eight threads, qa/signin.py HASH_AT_ONCE).
 # --init: a small init as PID 1 passes SIGTERM on. The service sets no signal handler; without --init
 #   `docker stop` took about 3 seconds here, with it 0.1 second.
 # --read-only, --tmpfs /tmp: the service writes only to its three directories (and /tmp, which SQLite may use).
