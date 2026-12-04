@@ -157,7 +157,7 @@ class AppliedAfterADelayTest(Slow):
         self.page()
         self.fake.run_behind()
         self.assertEqual(self.row().state, "unconfirmed")
-        self.board.comments_by_issue["id-1"] = [{"body": self.writes()[0]["body"], "createdAt": "2027-01-15T08:00:00Z", "authorType": "user"}]
+        self.board.comments_by_issue["id-1"] = [{"id": "c-late", "body": self.writes()[0]["body"], "createdAt": "2027-01-15T08:00:00Z", "authorType": "user"}]
         self.clock.now = gave_up + 125
         self.page()
         self.fake.run_behind()
