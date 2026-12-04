@@ -67,7 +67,7 @@ Items started before 2026-12-04 (through W-H4 and W-H6) ran the earlier cycle: a
 | W-H11 | [Accepted tickets in an Archive sub-tab, reopened by a note](w-h11.md) | M | — | merged | Orchestrator (template orchestrator) | — |
 | W-H12 | [How long a ticket has waited is not understated; a malformed board answer is refused in words](w-h12.md) | XS | — | done | Orchestrator (template orchestrator) | — |
 | W-H13 | [A try harness in the repo, so a QA pass does not build its own](w-h13.md) | S | — | merged | Orchestrator (template orchestrator) | — |
-| W-H14 | [Text from every outside source is made well-formed where it enters](w-h14.md) | XS | — | pending | — | — |
+| W-H14 | [Text from every outside source is made well-formed where it enters](w-h14.md) | XS | — | merged | Orchestrator (template orchestrator) | — |
 
 ## Notes
 

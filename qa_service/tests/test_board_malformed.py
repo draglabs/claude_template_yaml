@@ -158,6 +158,13 @@ class PageTest(n.Case):
         self.listed([self.row(1), self.row(2)])
         self.assertNotIn("from the board could not be read", self.drawn())
 
+    def test_rows_whose_id_has_outer_whitespace_or_is_a_dot_name_are_left_out_and_said(self):      # W-H14
+        self.listed([self.row(1), dict(self.row(7), id=" id-7 "), dict(self.row(8), id="."), dict(self.row(9), id=".."), self.row(2)])
+        text = self.drawn()
+        self.assertIn("3 tickets from the board could not be read.", text)
+        self.assertIn("ACM-2", text)
+        self.assertNotIn("ACM-7", text)
+
     def test_a_row_left_out_of_two_lists_is_counted_once(self):
         bad = dict(self.row(9), id="id-9" + LONE)
         self.listed([self.row(1), bad])

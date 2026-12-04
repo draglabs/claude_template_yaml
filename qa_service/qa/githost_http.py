@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any, Mapping, Optional, Sequence, Tuple
+from typing import Any, Callable, Mapping, Optional, Sequence, Tuple
 from urllib.parse import quote
 
 from . import redact
@@ -18,6 +18,7 @@ from .hostlink import DIFF_SUFFIX, own_link, plain_link
 from .githost import Ahead, CLOSED, GitHost, MERGED, OPEN, Pipeline, PullRequest, Tag, TagRead
 from .registry import Repo
 from .transport import Transport, TransportError, over_cap
+from .wellformed import usable_id, well_formed
 
 _SHA = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 # A transport failure of these kinds happened before any byte of the request was written: the host never saw it.
@@ -34,6 +35,16 @@ PULL_TEXT_MAX = 200
 # GitLab's states; `locked` is a merge request being merged and reads as open.
 _PULL_STATES = {"opened": OPEN, "locked": OPEN, "merged": MERGED, "closed": CLOSED}
 WORDS_MAX = 300
+
+
+def _pull_usable(entry: Any) -> bool:
+    """Whether a merge request row's number and branch may be used as sent: the number (GitLab's `iid`, a JSON number) a whole number
+    from 0, not a boolean and not text ("7" is not 7); the branch passes wellformed.usable_id. A row that is not an object is _pull_of's
+    to refuse."""
+    if not isinstance(entry, dict):
+        return True
+    number = entry.get("iid")
+    return isinstance(number, int) and not isinstance(number, bool) and number >= 0 and usable_id(entry.get("source_branch"))
 
 
 class HttpGitHost(GitHost):
@@ -72,7 +83,7 @@ class HttpGitHost(GitHost):
         if over_cap(reply):
             return Answer(problem="%s: the answer is larger than this service reads, so the commits were not counted" % what)
         try:
-            data = json.loads(reply.text)
+            data = well_formed(json.loads(reply.text))
         except (ValueError, RecursionError):
             return Answer(problem="%s: the git host's answer was not JSON" % what)
         commits = data.get("commits") if isinstance(data, dict) else None
@@ -103,7 +114,7 @@ class HttpGitHost(GitHost):
         if reply.status >= 300:
             return Answer(problem="%s: the git host answered HTTP %d" % (what, reply.status), status=reply.status)
         try:
-            data = json.loads(reply.text)
+            data = well_formed(json.loads(reply.text))
         except (ValueError, RecursionError):
             return Answer(problem="%s: the git host's answer was not JSON" % what)
         if not isinstance(data, dict):
@@ -114,8 +125,11 @@ class HttpGitHost(GitHost):
             return Answer(problem="%s: the git host answered with another project than the one registered" % what, status=200)
         return Answer(value=True)
 
-    def _json(self, repo: str, what: str, path: str, query: str = "") -> Answer[Any]:
-        """One GET of `<project>/<path>` with the repo's read-only token; the parsed JSON, or the one sentence."""
+    def _json(self, repo: str, what: str, path: str, query: str = "", usable: Optional[Callable[[Any], bool]] = None) -> Answer[Any]:
+        """One GET of `<project>/<path>` with the repo's read-only token; the parsed JSON made well-formed, or the one sentence.
+
+        `usable`: the answer is rows, and a row it refuses, as the host sent it, is left out; `dropped` holds one entry per row left
+        out, so a caller that pages still counts the whole page."""
         found = self._repos.get(repo)
         if found is None or repo not in self._tokens:
             return Answer(problem="%s was not asked: it needs a registered repo with a token" % what)
@@ -138,7 +152,12 @@ class HttpGitHost(GitHost):
         if over_cap(reply):
             return Answer(problem="%s: the answer is larger than this service reads" % what)
         try:
-            return Answer(value=json.loads(reply.text))
+            data = json.loads(reply.text)
+            dropped: Tuple[Tuple[str, str], ...] = ()
+            if usable is not None and isinstance(data, list):
+                dropped = tuple(("", "") for one in data if not usable(one))
+                data = [one for one in data if usable(one)]
+            return Answer(value=well_formed(data), dropped=dropped)
         except (ValueError, RecursionError):
             return Answer(problem="%s: the git host's answer was not JSON" % what)
 
@@ -246,7 +265,8 @@ class HttpGitHost(GitHost):
         secrets = list(self._tokens.values()) + list(self._secrets)
         found = []
         for page in range(1, PULL_PAGES_MAX + 1):
-            got = self._json(repo, what, "merge_requests", "state=all&order_by=updated_at&sort=desc&per_page=%d&page=%d" % (PER_PAGE, page))
+            got = self._json(repo, what, "merge_requests", "state=all&order_by=updated_at&sort=desc&per_page=%d&page=%d" % (PER_PAGE, page),
+                             usable=_pull_usable)
             if got.problem:
                 return Answer(problem=got.problem, status=got.status)
             if not isinstance(got.value, list):
@@ -256,7 +276,7 @@ class HttpGitHost(GitHost):
                 if one is None:
                     return Answer(problem="%s: a pull request in the git host's answer was not whole" % what)
                 found.append(one)
-            if len(got.value) < PER_PAGE:
+            if len(got.value) + len(got.dropped) < PER_PAGE:
                 break
         return Answer(value=tuple(found))
 
@@ -286,7 +306,7 @@ class HttpGitHost(GitHost):
         status = reply.status
         if 200 <= status < 300:
             try:
-                data = json.loads(reply.text)
+                data = well_formed(json.loads(reply.text))
             except (ValueError, RecursionError):
                 data = None
             made = self._tag_of(data)
@@ -303,7 +323,7 @@ class HttpGitHost(GitHost):
     def _words(text: str, secrets: Sequence[str]) -> str:
         """What the host said, in a short sentence with every token taken out."""
         try:
-            data = json.loads(text)
+            data = well_formed(json.loads(text))
             said = data.get("message") or data.get("error") if isinstance(data, dict) else None
             said = said if isinstance(said, str) else json.dumps(said) if said else ""
         except (ValueError, RecursionError):

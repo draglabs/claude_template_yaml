@@ -6,7 +6,6 @@ exception is reported by its class and never its text.
 from __future__ import annotations
 
 import json
-import unicodedata
 from dataclasses import replace
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 from urllib.parse import quote
@@ -15,6 +14,7 @@ from .answer import Answer, Deadline
 from . import redact
 from .board import NEW_ISSUE_STATUS, SETTABLE_STATUSES, Board, Identity, api_base
 from .transport import MAX_BODY_BYTES, Transport, TransportError, over_cap
+from .wellformed import text as _text_of, usable_id, well_formed
 
 
 def _problem(what: str, detail: str) -> str:
@@ -44,41 +44,11 @@ def _board_words(text: str, secrets: Sequence[str]) -> str:
     return ""
 
 
-REPLACEMENT = "\ufffd"
-
-
-def _text_of(text: str) -> str:
-    """The text with every code unit UTF-8 cannot encode (a lone surrogate: JSON's escapes allow one) replaced by U+FFFD."""
-    try:
-        text.encode("utf-8")
-        return text
-    except UnicodeEncodeError:
-        return "".join(REPLACEMENT if "\ud800" <= one <= "\udfff" else one for one in text)
-
-
-def well_formed(value: Any) -> Any:
-    """A decoded answer with every string in it, keys included, encodable: what every answer of the board is made into as it is read,
-    so no page or store can fail on a text the board sent."""
-    if isinstance(value, str):
-        return _text_of(value)
-    if isinstance(value, list):
-        return [well_formed(one) for one in value]
-    if isinstance(value, dict):
-        return {well_formed(key): well_formed(one) for key, one in value.items()}
-    return value
-
-
-def _usable_text(text: str) -> bool:
-    return not any(unicodedata.category(one) in ("Cs", "Cc") for one in text)
-
-
 def _usable(row: Mapping[str, Any]) -> bool:
-    """Whether a ticket row, as the board sent it, can be used: its id is non-empty text that the replacement would not change and that
-    holds no control character (it goes into addresses and the store as it is), and its identifier, when it is text, the same. A row
-    with no identifier is the caller's to count (waiting.tickets_from)."""
+    """Whether a ticket row, as the board sent it, can be used: its id passes wellformed.usable_id (it goes into addresses and the store
+    as it is), and its identifier, when it is text, the same. A row with no identifier is the caller's to count (waiting.tickets_from)."""
     ticket, identifier = row.get("id"), row.get("identifier")
-    return (isinstance(ticket, str) and bool(ticket.strip()) and _usable_text(ticket)
-            and (not isinstance(identifier, str) or _usable_text(identifier)))
+    return usable_id(ticket) and (not isinstance(identifier, str) or usable_id(identifier))
 
 
 def _dropped(row: Mapping[str, Any]) -> Tuple[str, str]:

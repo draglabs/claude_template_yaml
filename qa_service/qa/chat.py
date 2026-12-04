@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from typing import Any, List, Mapping, Optional, Sequence, Tuple
 
 from . import model as m
+from .wellformed import whole_number
 
 # --- limits; over any of them: one sentence, and no call ---
 MAX_MESSAGE_CHARS = 2000           # one message a person types
@@ -249,8 +250,4 @@ def ending_sentence(ending: str) -> str:
 
 def check_ceiling_text(text: Any) -> Optional[int]:
     """A daily ceiling as typed on the settings page: a whole number from 1 to DAILY_CEILING_MAX, or None."""
-    words = text.strip() if isinstance(text, str) else ""
-    if not re.fullmatch(r"[0-9]{1,6}", words):
-        return None
-    number = int(words)
-    return number if 1 <= number <= DAILY_CEILING_MAX else None
+    return whole_number(text.strip() if isinstance(text, str) else None, 1, DAILY_CEILING_MAX)

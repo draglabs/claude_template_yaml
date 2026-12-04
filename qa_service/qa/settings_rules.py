@@ -19,6 +19,7 @@ from urllib.parse import urlsplit
 
 from . import releases as release_rules, signin
 from .errors import ConfigError
+from .wellformed import whole_number
 from .webhook import HARNESS_WEBHOOK_SECRET, SECRET_MIN
 from .registry import (CHAT_KEY, JSON_MAX_DEPTH, REGISTRATION_WHERE, SECRETS_WHERE, https_url, parse_registration,
                        parse_secrets)
@@ -466,9 +467,20 @@ def set_harness_webhook(base: Base, form: Mapping[str, str]) -> Change:
     return _finish(base, reg, sec, records, force=bool(entered), done="The harness webhook address is saved.")
 
 
+# The highest row number a settings form's field names carry.
+ROW_MAX = 999
+
+
+def _rows(form: Mapping[str, str], pattern: str) -> List[int]:
+    """The row numbers the form's field names carry, each read by wellformed.whole_number (0 to ROW_MAX); a name with any other
+    number names no row."""
+    found = (whole_number(m.group(1), 0, ROW_MAX) for key in form for m in [re.fullmatch(pattern, key)] if m)
+    return sorted({row for row in found if row is not None})
+
+
 def set_links(base: Base, form: Mapping[str, str]) -> Change:
     reg, sec = _copy(base)
-    rows = sorted({int(m.group(1)) for key in form for m in [re.fullmatch(r"(?:label|url)_([0-9]{1,3})", key)] if m})
+    rows = _rows(form, r"(?:label|url)_([0-9]+)")
     links = []
     for row in rows[:LINK_ROWS_MAX]:
         label, url = _field(form, "label_%d" % row), _field(form, "url_%d" % row)
@@ -499,7 +511,7 @@ def set_releases(base: Base, form: Mapping[str, str]) -> Change:
     """The release tabs, from a row for each: its name, app, tag form, recipe, the things that count as unsettled (a checkbox each)
     and whether the target has feature flags. A row marked for removal, or left empty, is left out of the file."""
     reg, sec = _copy(base)
-    rows = sorted({int(m.group(1)) for key in form for m in [re.fullmatch(r"(?:name|repo|tag_form|recipe)_([0-9]{1,3})", key)] if m})
+    rows = _rows(form, r"(?:name|repo|tag_form|recipe)_([0-9]+)")
     found = []
     for row in rows[:release_rules.RELEASES_MAX + 1]:
         entry = {"name": _field(form, "name_%d" % row), "repo": _field(form, "repo_%d" % row), "tag_form": _field(form, "tag_form_%d" % row),

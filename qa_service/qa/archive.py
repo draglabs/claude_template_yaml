@@ -22,6 +22,7 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from . import comments, redact, tabs as tab_rules
 from .times import parse_time
+from .wellformed import whole_number
 
 SWITCH = "archive"
 # The sub-tab in the address, beside `tab`: absent (or anything else) is the waiting tickets.
@@ -167,16 +168,23 @@ def after(listed: Sequence[Entry], key: str, count: int) -> Tuple[List[Entry], b
     return list(listed[start:start + count]), start + count < len(listed)
 
 
-def shown_count(raw: Any) -> int:
-    """How many a page without script shows: `shown` from the address, digits only, rounded up to a whole PAGE, at least PAGE and at
-    most LIST_BOUND. Anything else is PAGE."""
-    text = raw if isinstance(raw, str) else ""
-    if not re.fullmatch(r"[0-9]+", text):
+def shown_count(raw: Any) -> Optional[int]:
+    """How many a page without script shows: `shown` from the address (None when there is none: PAGE), a whole number from 1 to
+    LIST_BOUND read by wellformed.whole_number, rounded up to a whole PAGE. None for anything else: the page refuses it (SHOWN_REFUSED)."""
+    if raw is None:
         return PAGE
-    asked = int(text) if len(text) <= 6 else LIST_BOUND
-    if asked <= 0:
-        return PAGE
-    return min(LIST_BOUND, -(-asked // PAGE) * PAGE)
+    asked = whole_number(raw, 1, LIST_BOUND)
+    return None if asked is None else min(LIST_BOUND, -(-asked // PAGE) * PAGE)
+
+
+def held_count(raw: Any) -> Optional[int]:
+    """How many of a tab's Archive the page holds when it asks for more (`count`): none when it is left out, else a whole number from
+    0 to LIST_BOUND read by wellformed.whole_number; None for anything else: refused (COUNT_REFUSED)."""
+    return 0 if raw is None else whole_number(raw, 0, LIST_BOUND)
+
+
+SHOWN_REFUSED = "The address asks for how many of the Archive to show with something that is not a whole number from 1 to %d." % LIST_BOUND
+COUNT_REFUSED = "The address gives the count the page holds with something that is not a whole number from 0 to %d." % LIST_BOUND
 
 
 def first_print(listed: Sequence[Entry], extra: Any = ()) -> str:

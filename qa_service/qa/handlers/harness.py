@@ -14,6 +14,7 @@ from .. import archive, harness, pages, tabs, view
 from . import archive as archive_handlers, section
 from ..webhook import Ask
 from ..web import Request, Response
+from ..wellformed import MAX_ID, whole_number
 
 # The most runs the page lists at once. When more match, it says so and asks for a narrower filter.
 RUNS_SHOWN = 100
@@ -114,8 +115,7 @@ def _asked_run(query: str):
     values = parse_qs(query).get("run")
     if not values:
         return None
-    text = values[0].strip()
-    return (int(text) if text.isascii() and text.isdigit() and len(text) < 18 else None,)
+    return (whole_number(values[0], 1, MAX_ID),)
 
 
 def tab_ids(request: Request):

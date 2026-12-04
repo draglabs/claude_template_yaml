@@ -15,6 +15,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 from . import redact
 from .answer import Answer
 from .waiting import parse_time        # the one reader of board and app timestamps
+from .wellformed import well_formed
 
 DEV, PRODUCTION = "dev", "production"
 ENVIRONMENTS = (DEV, PRODUCTION)
@@ -47,9 +48,10 @@ class Status:
 
     @classmethod
     def from_json(cls, text: Any) -> Optional["Status"]:
-        """A kept status, or None when what is kept is not one: a kept body is never trusted to be whole."""
+        """A kept status, or None when what is kept is not one: a kept body is never trusted to be whole, nor well-formed (a status
+        kept before W-H14 may hold half of a character)."""
         try:
-            data = json.loads(text)
+            data = well_formed(json.loads(text))
             return cls(app=data["app"], environment=data["environment"], commit=data["commit"],
                        committed_at=data["committed_at"], deployed_at=data["deployed_at"], version=data["version"],
                        flags=tuple(Flag(f["name"], f["ticket"], date.fromisoformat(f["added"])) for f in data["flags"]))
@@ -88,9 +90,9 @@ def parse_status(text: str, app: Optional[str], environment: Optional[str], subj
 
     `app` and `environment`, when given, are what was asked: an answer that names another is a fault, not a
     status. A posted status gives neither: the caller checks the names against the registration. `secrets` are every secret of the
-    project: what an answer repeats is redacted before it is cut and quoted."""
+    project: what an answer repeats is redacted before it is cut and quoted. The whole body is made well-formed first (wellformed.py)."""
     try:
-        data = json.loads(text)
+        data = well_formed(json.loads(text))
     except (ValueError, RecursionError):
         return Answer(problem="%s was not JSON" % subject)
     if not isinstance(data, dict):
