@@ -212,6 +212,10 @@ STEP 0 — Detect plan format, then reconcile the status ledger.
     List each one. Once the user confirms, discard any unfinished
     `w-<id>/fix-*` or `w-<id>/refactor` branch and resume each at
     STEP 5Q (QA is safe to repeat) BEFORE dispatching anything new.
+    Exception: an item whose plan Notes line says only its switch's
+    removal is outstanding, waiting for the installer's word (a soft
+    switch QA could work only against a stand-in; FWADR-049 4a). List
+    it and leave it; on that word, one removal PR, then `done`.
 
   Report format:
 
