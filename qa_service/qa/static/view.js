@@ -96,6 +96,7 @@
     var done = function () {
       inFlight.delete(form);
       buttons.forEach(function (one) { one.disabled = false; });
+      if (deps.after) deps.after();          // a unit held back while this was in flight may be drawn now (W-H7)
     };
     return deps.fetch(request.url, {
       method: "POST", credentials: "same-origin", body: request.body,
@@ -149,11 +150,16 @@
   // notes box (or a box he changed), a press or a note of that section is in flight, or one of its openers (<details>) is open.
   // Where focus sits is not one of them: after a press the focus is on the result sentence, and that must not stop the page from
   // settling. The section's ticket (its <article>) holds the openers. Nothing here is about held presses: the whole-view refresh
-  // that is to come uses it too. A section skipped because he is busy is tried again at the next ask; nothing he typed is touched.
-  function busy(section) {
+  // uses it too. A section skipped because he is busy is tried again at the next ask; nothing he typed is touched.
+  // With `options.focus` (the whole-view refresh, W-H7), a notes box that has focus counts too, with or without text in it: he is
+  // about to write there. The held poll does not ask for it, so its rule stays W-H4's.
+  function busy(section, options) {
     var whole = (section.closest && section.closest("article")) || section;
     var flying = Array.prototype.slice.call(section.querySelectorAll("form")).some(function (form) { return inFlight.has(form); });
-    return hasTypedText(section) || flying || Array.prototype.slice.call(whole.querySelectorAll("details[open]")).length > 0;
+    var doc = section.ownerDocument;
+    var active = options && options.focus && doc ? doc.activeElement : null;
+    var writing = Boolean(active && active.tagName === "TEXTAREA" && section.contains && section.contains(active));
+    return hasTypedText(section) || flying || writing || Array.prototype.slice.call(whole.querySelectorAll("details[open]")).length > 0;
   }
 
   // A line in a held section that says what the page is doing about it, replacing the one it said before.
@@ -257,6 +263,458 @@
     return true;
   }
 
+  // --- W-H7: the open view keeps itself current (the `self-refresh` switch; with it off the page has no #qa-refresh and none of this runs) ---
+  // While the page is in front it asks the service for the view's version, on the period the service names in #qa-refresh. When the
+  // version moved it fetches the board part of the view (/view/board: the service's own rendering, never one of this script's) and
+  // draws what differs, in place. Each unit ([data-qa-unit]: a ticket's article, the New Ticket box, the notes on tickets no longer
+  // waiting) and its block of notes and buttons carry a print, "<without ages>.<whole>": the first half moving is a change, the second
+  // alone only an age. A unit he is in (busy, with a focused notes box counting, or holding the focus) is never drawn under him: it is
+  // marked, and drawn when he leaves it or asks. A block that holds a press the board did not answer is left to the held watch.
+
+  var SHOW_NEWER = "Show the newer state";
+  var NEWER = "This ticket has changed since you began here. It is not drawn again while you are writing or reading in it; it will be "
+    + "when you leave it, or now:";
+  var GONE = " is no longer waiting for you. What you typed is still in the box: Save note keeps it as a draft, shown under \"Notes on "
+    + "tickets that are no longer waiting\" beside the New Ticket box, from where Notify the team can still send it to the ticket.";
+  var KEPT = "The newer state of this ticket has no box to put what you typed back in, so it is here: copy it before you reload.";
+  var SIGNED_OUT = "You have been signed out, so this page has stopped looking for changes. What you typed on it is still here: copy it "
+    + "before you sign in again.";
+  var SWITCHED_OFF = "This page no longer looks for changes by itself: reload it to see the latest.";
+  var NO_SERVICE = "This page could not reach this service just now, so what it shows may be out of date. It will ask again in %s seconds.";
+
+  // The wait before the next ask: the period after a good answer, else twice the last wait, up to the ceiling.
+  function nextDelay(delay, config, ok) {
+    return ok ? config.poll_ms : Math.min(Math.max(delay, config.poll_ms) * 2, config.ceiling_ms);
+  }
+
+  function list(nodes) { return Array.prototype.slice.call(nodes); }
+  function printOf(el) {
+    var halves = String((el && el.getAttribute("data-qa-fp")) || "").split(".");
+    return { stable: halves[0] || "", whole: halves[1] || halves[0] || "" };
+  }
+  function keyOf(unit) { return unit.getAttribute("data-qa-unit"); }
+  function actsOf(unit) { return unit.matches(".qa-acts") ? unit : unit.querySelector(".qa-acts"); }
+  function unitsIn(panel) { return list(panel.children).filter(function (one) { return one.hasAttribute("data-qa-unit"); }); }
+  function markOf(unit) { return list(unit.children).filter(function (one) { return one.hasAttribute("data-qa-newer"); })[0] || null; }
+  function removeMark(unit) { var mark = markOf(unit); if (mark) mark.remove(); }
+  function insertAfter(parent, node, after) { parent.insertBefore(node, after ? after.nextSibling : parent.firstChild); }
+  function heldPress(acts) { return Boolean(acts) && acts.getAttribute("data-qa-pending") === "held"; }
+
+  // Whether he is in this unit: busy in its block (text, a focused notes box, something in flight, an opener open), or the focus is
+  // anywhere in it (a link, a button, the opener's summary): drawing it again would drop that focus.
+  function holdsHim(unit, doc) {
+    var acts = actsOf(unit);
+    var active = doc.activeElement;
+    return Boolean(acts && busy(acts, { focus: true })) || Boolean(active && active !== doc.body && unit.contains(active));
+  }
+
+  function mark(unit, doc, words, button) {
+    removeMark(unit);
+    var note = doc.createElement("p");
+    note.className = "qa-newer qa-problem";
+    note.setAttribute("data-qa-newer", "");
+    note.textContent = words;
+    if (button) {
+      var show = doc.createElement("button");
+      show.setAttribute("type", "button");
+      show.className = "qa-btn";
+      show.setAttribute("data-qa-show-newer", keyOf(unit));
+      show.textContent = SHOW_NEWER;
+      note.appendChild(doc.createTextNode(" "));
+      note.appendChild(show);
+    }
+    unit.insertBefore(note, unit.firstChild);
+  }
+
+  function markGone(unit, doc) {
+    var named = unit.querySelector("h3 a");
+    unit.setAttribute("data-qa-gone", "");
+    mark(unit, doc, (named ? named.textContent : "This ticket") + GONE, false);
+  }
+
+  // A sentence a press or a note came back with is said once: when its block is drawn again, it stays.
+  function keepSentences(oldActs, freshActs, doc) {
+    if (freshActs.querySelector(".qa-result")) return;
+    list(oldActs.children).filter(function (one) { return one.matches(".qa-result"); }).reverse().forEach(function (one) {
+      freshActs.insertBefore(doc.importNode(one, true), freshActs.firstChild);
+    });
+  }
+
+  function placed(el, ctx) {
+    if (el.hasAttribute("data-qa-pending") || el.querySelector("[data-qa-pending]")) ctx.pending = true;
+  }
+
+  // Draws one unit again from its fresh copy: its head around its block (the block stays where it is when only the head changed, so
+  // focus in it is kept), and its block when the block changed, unless that holds a held press. The unit in the page afterwards.
+  function drawUnit(old, fresh, doc, ctx) {
+    var oldActs = actsOf(old), freshActs = actsOf(fresh);
+    var blockChanged = Boolean(oldActs && freshActs) && printOf(oldActs).whole !== printOf(freshActs).whole;
+    if (old === oldActs) {
+      if (!blockChanged || heldPress(oldActs)) return old;
+      var whole = doc.importNode(fresh, true);
+      keepSentences(old, whole, doc);
+      old.replaceWith(whole);
+      placed(whole, ctx);
+      return whole;
+    }
+    if (printOf(old).whole !== printOf(fresh).whole || markOf(old)) {
+      list(old.childNodes).forEach(function (child) { if (child !== oldActs) old.removeChild(child); });
+      var head = doc.importNode(fresh, true);
+      var headActs = actsOf(head);
+      var before = true;
+      list(head.childNodes).forEach(function (child) {
+        if (child === headActs) { before = false; return; }
+        if (before && oldActs) old.insertBefore(child, oldActs); else old.appendChild(child);
+      });
+      ["class", "data-qa-fp"].forEach(function (name) { old.setAttribute(name, fresh.getAttribute(name) || ""); });
+    }
+    if (blockChanged && !heldPress(oldActs)) {
+      var block = doc.importNode(freshActs, true);
+      keepSentences(oldActs, block, doc);
+      oldActs.replaceWith(block);
+      placed(block, ctx);
+    }
+    return old;
+  }
+
+  // A unit the page has, against its fresh copy. Unchanged: left alone. Changed and he is in it: marked, and its newer copy kept for
+  // when he leaves (only an age changed: left as it is, and not marked). Otherwise drawn again.
+  function updateUnit(old, fresh, doc, ctx, result) {
+    var key = keyOf(old);
+    var oldActs = actsOf(old), freshActs = actsOf(fresh);
+    var block = Boolean(oldActs && freshActs);
+    var gone = old.hasAttribute("data-qa-gone");
+    var changed = gone || printOf(old).stable !== printOf(fresh).stable || (block && printOf(oldActs).stable !== printOf(freshActs).stable);
+    var aged = printOf(old).whole !== printOf(fresh).whole || (block && printOf(oldActs).whole !== printOf(freshActs).whole);
+    old.removeAttribute("data-qa-gone");
+    if (!changed && !aged) {
+      delete ctx.newer[key];
+      removeMark(old);
+      return old;
+    }
+    if (holdsHim(old, doc)) {
+      if (changed) {
+        if (!ctx.newer[key] || gone) result.held += 1;
+        ctx.newer[key] = fresh;
+        mark(old, doc, NEWER, true);
+      }
+      return old;
+    }
+    if (changed) result.changed += 1;
+    delete ctx.newer[key];
+    removeMark(old);
+    return drawUnit(old, fresh, doc, ctx);
+  }
+
+  // One tab's panel against its fresh copy (or an empty one, for a tab that has gone). How many units were kept only because he is in
+  // them. A unit is matched by its key; one that is new is put where the fresh copy has it; what is not a unit is the fresh copy's.
+  function drawPanel(old, fresh, doc, ctx, result, everywhere) {
+    var mine = {};
+    unitsIn(old).forEach(function (one) { mine[keyOf(one)] = one; });
+    var others = list(old.children).filter(function (one) { return !one.hasAttribute("data-qa-unit"); });
+    var cursor = null, seen = {};
+    list(fresh ? fresh.children : []).forEach(function (one) {
+      var key = one.hasAttribute("data-qa-unit") ? keyOf(one) : null;
+      var at;
+      if (key !== null && mine[key]) {
+        seen[key] = true;
+        at = updateUnit(mine[key], one, doc, ctx, result);
+      } else if (key !== null && ctx.page[key] && holdsHim(ctx.page[key], doc)) {
+        return;                       // the ticket moved tabs while he is in it: it stays where he is until he leaves it
+      } else {
+        at = doc.importNode(one, true);
+        insertAfter(old, at, cursor);
+        if (key !== null && !ctx.page[key]) result.arrived += 1;
+        placed(at, ctx);
+      }
+      cursor = at;
+    });
+    others.forEach(function (one) { one.remove(); });
+    var kept = 0;
+    Object.keys(mine).forEach(function (key) {
+      if (seen[key]) return;
+      var one = mine[key];
+      var moved = Boolean(everywhere[key]);
+      if (!holdsHim(one, doc)) { one.remove(); delete ctx.newer[key]; if (!moved && !one.hasAttribute("data-qa-gone")) result.left += 1; return; }
+      kept += 1;
+      if (moved) { ctx.newer[key] = everywhere[key]; mark(one, doc, NEWER, true); return; }
+      if (!one.hasAttribute("data-qa-gone")) { result.left += 1; markGone(one, doc); }
+    });
+    return kept;
+  }
+
+  function tabLabel(doc, id) {
+    var link = linksOf(doc).filter(function (one) { return one.getAttribute("data-qa-tab") === id; })[0];
+    return link ? String(link.childNodes[0] ? link.childNodes[0].textContent : link.textContent).trim() : "";
+  }
+
+  function currentTab(doc) {
+    var link = linksOf(doc).filter(function (one) { return one.getAttribute("aria-current") === "page"; })[0];
+    return link ? link.getAttribute("data-qa-tab") : "";
+  }
+
+  // The tab row against the fresh one: a tab kept keeps its link (and the focus, if it has it), with the fresh label and count; a new
+  // tab is put where the fresh row has it; a tab that has gone goes, unless its panel was kept for him.
+  function drawTabs(doc, fragment, keep) {
+    var row = doc.querySelector("nav.qa-tabs ul"), freshRow = fragment.querySelector("nav.qa-tabs ul");
+    if (!row || !freshRow) return;
+    var mine = {};
+    list(row.children).forEach(function (item) { var link = item.querySelector("a[data-qa-tab]"); if (link) mine[link.getAttribute("data-qa-tab")] = item; });
+    var cursor = null, seen = {};
+    list(freshRow.children).forEach(function (item) {
+      var freshLink = item.querySelector("a[data-qa-tab]");
+      if (!freshLink) return;
+      var id = freshLink.getAttribute("data-qa-tab");
+      seen[id] = true;
+      if (mine[id]) {
+        var link = mine[id].querySelector("a[data-qa-tab]");
+        link.setAttribute("href", freshLink.getAttribute("href"));
+        list(link.childNodes).forEach(function (child) { link.removeChild(child); });
+        list(doc.importNode(freshLink, true).childNodes).forEach(function (child) { link.appendChild(child); });
+        cursor = mine[id];
+      } else {
+        var made = doc.importNode(item, true);
+        insertAfter(row, made, cursor);
+        cursor = made;
+      }
+    });
+    Object.keys(mine).forEach(function (id) { if (!seen[id] && !keep[id]) mine[id].remove(); });
+  }
+
+  // Keeps what is in view where it was: the focused element, else the first unit showing, is measured before and after.
+  function anchorOf(doc) {
+    var active = doc.activeElement;
+    var candidates = (active && active !== doc.body ? [active] : []).concat(list(doc.querySelectorAll("[data-qa-unit]"))
+      .filter(function (one) { return !one.closest("[hidden]"); }));
+    for (var i = 0; i < candidates.length; i += 1) {
+      var box = candidates[i].getBoundingClientRect ? candidates[i].getBoundingClientRect() : null;
+      if (box && box.bottom > 0) return { el: candidates[i], top: box.top };
+    }
+    return null;
+  }
+
+  // Draws the fresh board part (`fragment`, the parsed [data-qa-fragment]) into the page. What changed, for the one announcement.
+  function drawBoard(doc, fragment, ctx, win) {
+    var result = { arrived: 0, left: 0, changed: 0, held: 0, landed: "" };
+    ctx.pending = false;
+    ctx.page = {};
+    list(doc.querySelectorAll("[data-qa-unit]")).forEach(function (one) { ctx.page[keyOf(one)] = one; });
+    var everywhere = {};
+    list(fragment.querySelectorAll("[data-qa-unit]")).forEach(function (one) { everywhere[keyOf(one)] = one; });
+    var anchor = anchorOf(doc);
+    var current = currentTab(doc);
+    var wasNamed = tabLabel(doc, current);
+    var head = doc.querySelector("[data-qa-board-head]"), freshHead = fragment.querySelector("[data-qa-board-head]");
+    if (head && freshHead) head.replaceWith(doc.importNode(freshHead, true));
+    var mine = {};
+    panelsOf(doc).forEach(function (one) { mine[one.getAttribute("data-qa-panel")] = one; });
+    var last = panelsOf(doc).slice(-1)[0] || null;
+    var keep = {}, exists = {};
+    list(fragment.querySelectorAll("[data-qa-panel]")).forEach(function (fresh) {
+      var id = fresh.getAttribute("data-qa-panel");
+      exists[id] = true;
+      if (mine[id]) {
+        drawPanel(mine[id], fresh, doc, ctx, result, everywhere);
+        mine[id].setAttribute("id", fresh.getAttribute("id"));
+        last = mine[id];
+        return;
+      }
+      var made = doc.importNode(fresh, true);
+      if (id === current) made.removeAttribute("hidden"); else made.setAttribute("hidden", "");
+      if (last) insertAfter(last.parentNode, made, last);
+      unitsIn(made).forEach(function (one) { if (!ctx.page[keyOf(one)]) result.arrived += 1; });
+      placed(made, ctx);
+      last = made;
+    });
+    Object.keys(mine).forEach(function (id) {
+      if (exists[id]) return;
+      if (drawPanel(mine[id], null, doc, ctx, result, everywhere)) { keep[id] = true; mine[id].removeAttribute("id"); } else mine[id].remove();
+    });
+    drawTabs(doc, fragment, keep);
+    if (exists[current] || keep[current]) {
+      showTab(doc, current);
+    } else {
+      var landing = list(fragment.querySelectorAll("a[data-qa-tab]")).filter(function (one) { return one.getAttribute("aria-current") === "page"; })[0];
+      if (landing && showTab(doc, landing.getAttribute("data-qa-tab"))) {
+        if (win.history && win.history.replaceState) win.history.replaceState(null, "", landing.getAttribute("href"));
+        result.landed = wasNamed + " has no ticket waiting now, so this is " + tabLabel(doc, landing.getAttribute("data-qa-tab")) + ".";
+      }
+    }
+    if (anchor && doc.contains(anchor.el) && win.scrollBy) {
+      var moved = anchor.el.getBoundingClientRect().top - anchor.top;
+      if (moved) win.scrollBy(0, moved);
+    }
+    return result;
+  }
+
+  // A unit he has left is drawn now from the newer copy kept for it; a ticket that had left, and that he has left, goes. A tab kept only
+  // for him goes when its last unit has (and the page shows the tab the service would open, if that one was on view).
+  function release(doc, ctx, win) {
+    list(doc.querySelectorAll("[data-qa-unit]")).forEach(function (one) {
+      var key = keyOf(one);
+      if (holdsHim(one, doc)) return;
+      if (one.hasAttribute("data-qa-gone")) { one.remove(); delete ctx.newer[key]; return; }
+      if (!ctx.newer[key]) return;
+      var fresh = ctx.newer[key];
+      delete ctx.newer[key];
+      removeMark(one);
+      drawUnit(one, fresh, doc, ctx);
+    });
+    panelsOf(doc).forEach(function (panel) {
+      if (panel.hasAttribute("id") || unitsIn(panel).length) return;     // a kept panel has lost its id: it is one of these
+      var id = panel.getAttribute("data-qa-panel");
+      var was = currentTab(doc) === id;
+      linksOf(doc).forEach(function (link) { if (link.getAttribute("data-qa-tab") === id && link.closest("li")) link.closest("li").remove(); });
+      panel.remove();
+      var first = linksOf(doc)[0];
+      if (was && first && showTab(doc, first.getAttribute("data-qa-tab")) && win.history && win.history.replaceState) {
+        win.history.replaceState(null, "", first.getAttribute("href"));
+      }
+    });
+    if (ctx.pending && ctx.watch) { ctx.pending = false; ctx.watch(); }
+  }
+
+  // He asked for the newer state of a unit he is in: drawn at once. What he typed goes back in the box of the same name, with the focus;
+  // with no such box it is shown, to copy.
+  function showNewer(doc, ctx, key) {
+    var unit = list(doc.querySelectorAll("[data-qa-unit]")).filter(function (one) { return keyOf(one) === key; })[0];
+    var fresh = ctx.newer[key];
+    if (!unit || !fresh) return;
+    var typed = list(unit.querySelectorAll("textarea")).filter(function (one) { return one.value !== one.defaultValue; })
+      .map(function (one) { return { el: one, id: one.getAttribute("id"), value: one.value }; });
+    delete ctx.newer[key];
+    removeMark(unit);
+    var now = drawUnit(unit, fresh, doc, ctx);
+    var lost = [], focus = null;
+    typed.forEach(function (one) {
+      var box = one.id ? doc.getElementById(one.id) : null;
+      if (box && now.contains(box)) {
+        if (box !== one.el) box.value = one.value;
+        focus = focus || box;
+      } else {
+        lost.push(one.value);
+      }
+    });
+    if (lost.length) {
+      var kept = doc.createElement("div");
+      kept.className = "qa-kept qa-problem";
+      kept.setAttribute("tabindex", "-1");
+      var words = doc.createElement("p");
+      words.textContent = KEPT;
+      var text = doc.createElement("pre");
+      text.className = "qa-plain";
+      text.textContent = lost.join("\n\n");
+      kept.appendChild(words);
+      kept.appendChild(text);
+      now.insertBefore(kept, now.firstChild);
+      focus = focus || kept;
+    }
+    var target = focus || actsOf(now);
+    if (target && target.focus) target.focus({ preventScroll: true });
+    if (ctx.pending && ctx.watch) { ctx.pending = false; ctx.watch(); }
+  }
+
+  function say(doc, words, signIn) {
+    var region = doc.querySelector("[data-qa-said]");
+    if (!region) return;
+    region.textContent = words;
+    if (signIn) {
+      var link = doc.createElement("a");
+      link.setAttribute("href", "/signin");
+      link.setAttribute("target", "_blank");
+      link.setAttribute("rel", "noopener");
+      link.textContent = " Sign in again (opens in a new tab).";
+      region.appendChild(link);
+    }
+  }
+
+  // One sentence for a screen reader, said once for a draw: "2 tickets arrived, 1 left and 1 changed."; "" when nothing it would say
+  // changed (an age, the head's own words).
+  function announcement(result) {
+    var parts = [];
+    var noun = function (n) { return n === 1 ? " ticket " : " tickets "; };
+    [["arrived", "arrived"], ["left", "left"], ["changed", "changed"]].forEach(function (pair) {
+      var n = result[pair[0]];
+      if (n) parts.push(n + (parts.length ? " " : noun(n)) + pair[1]);
+    });
+    if (result.held) parts.push(result.held + (parts.length ? " " : noun(result.held)) + (result.held === 1 ? "is" : "are") + " held back while you are in it");
+    var words = parts.length > 1 ? parts.slice(0, -1).join(", ") + " and " + parts[parts.length - 1] + "." : parts.length ? parts[0] + "." : "";
+    return result.landed ? (words ? words + " " : "") + result.landed : words;
+  }
+
+  // Starts the asking, when the page carries #qa-refresh (the switch is on). `watch` starts the held and pending watch again, for a
+  // block drawn with data-qa-pending. Returns { stop, release }, or null with the switch off.
+  function startRefresh(win, doc, watch) {
+    var el = doc.querySelectorAll("#qa-refresh")[0];
+    if (!el) return null;
+    var config = JSON.parse(el.getAttribute("data-qa-refresh"));
+    var frame = /(^|[?&])frame=1(&|$)/.test(win.location.search);
+    var ctx = { newer: {}, page: {}, watch: watch, pending: false };
+    var state = { version: el.getAttribute("data-qa-version"), ages: el.getAttribute("data-qa-ages"), delay: config.poll_ms, timer: null,
+                  stopped: false, asking: false };
+    var heard = function (text) { var line = doc.querySelector("[data-qa-heard]"); if (line) line.textContent = text; };
+    var cancel = function () { if (state.timer) win.clearTimeout(state.timer); state.timer = null; };
+    var schedule = function () { cancel(); if (!state.stopped && doc.visibilityState !== "hidden") state.timer = win.setTimeout(ask, state.delay); };
+    var stop = function () { state.stopped = true; cancel(); };
+    var failed = function () { state.delay = nextDelay(state.delay, config, false); heard(NO_SERVICE.replace("%s", String(Math.round(state.delay / 1000)))); };
+    var refused = function (response) {
+      if (response.status === 401) { stop(); say(doc, SIGNED_OUT, true); return true; }
+      if (response.status === 404) { stop(); heard(SWITCHED_OFF); return true; }
+      if (!response.ok) { failed(); return true; }
+      return false;
+    };
+    var get = function (url) { return win.fetch(url, { method: "GET", credentials: "same-origin" }); };
+    var draw = function () {
+      var tab = currentTab(doc);
+      return get("/view/board?tab=" + encodeURIComponent(tab) + (frame ? "&frame=1" : "")).then(function (response) {
+        if (refused(response)) return undefined;
+        return response.text().then(function (html) {
+          var fragment = new win.DOMParser().parseFromString(html, "text/html").body.querySelector("[data-qa-fragment]");
+          if (!fragment) return failed();
+          var result = drawBoard(doc, fragment, ctx, win);
+          state.version = fragment.getAttribute("data-qa-version");
+          state.ages = fragment.getAttribute("data-qa-ages");
+          el.setAttribute("data-qa-version", state.version);
+          el.setAttribute("data-qa-ages", state.ages);
+          var words = announcement(result);
+          if (words) say(doc, words);
+          if (ctx.pending && watch) { ctx.pending = false; watch(); }
+          return undefined;
+        });
+      });
+    };
+    var ask = function () {
+      state.timer = null;
+      if (state.stopped || state.asking) return;
+      state.asking = true;
+      get("/view/version" + (frame ? "?frame=1" : "")).then(function (response) {
+        if (refused(response)) return undefined;
+        return response.json().then(function (found) {
+          heard(String(found.heard || ""));
+          state.delay = nextDelay(state.delay, config, Boolean(found.board_ok));
+          if (String(found.version) === state.version && String(found.ages) === state.ages) return release(doc, ctx, win);
+          return draw();
+        });
+      }).catch(failed).then(function () { state.asking = false; schedule(); });
+    };
+    var later = function () { win.setTimeout(function () { release(doc, ctx, win); }, 0); };
+    doc.addEventListener("focusout", later);
+    doc.addEventListener("toggle", later, true);          // an opener closing; toggle does not bubble, so it is heard on the way down
+    doc.addEventListener("click", function (event) {
+      var button = event.target && event.target.closest ? event.target.closest("button[data-qa-show-newer]") : null;
+      if (!button) return;
+      event.preventDefault();
+      showNewer(doc, ctx, button.getAttribute("data-qa-show-newer"));
+    });
+    doc.addEventListener("visibilitychange", function () {
+      if (state.stopped) return;
+      cancel();
+      if (doc.visibilityState !== "hidden") ask();          // back in front: ask at once
+    });
+    schedule();
+    return { stop: stop, release: function () { release(doc, ctx, win); } };
+  }
+
   function inPlace(win, doc) {
     doc.addEventListener("click", function (event) { tabClick(event, doc, win.history); });
     var latest = 0;
@@ -271,19 +729,21 @@
       watchPressed(deps, PENDING_DELAYS_MS, function (task, ms) { win.setTimeout(task, ms); }, null, function () { return mine === latest; }, HELD_DELAYS_MS);
     };
     watch();
+    var refresher = win.fetch ? startRefresh(win, doc, watch) : null;
     doc.addEventListener("submit", function (event) {
       var form = event.target;
       if (!form.matches || !form.matches("form[data-qa-inplace]") || !win.fetch) return;
       event.preventDefault();
       submitInPlace(form, event.submitter || null, {
         FormData: win.FormData, URLSearchParams: win.URLSearchParams, DOMParser: win.DOMParser, doc: doc,
-        fetch: win.fetch.bind(win), watch: watch
+        fetch: win.fetch.bind(win), watch: watch, after: refresher ? refresher.release : null
       });
     });
+    return refresher;
   }
 
   function start(win, doc) {
-    inPlace(win, doc);
+    var refresher = inPlace(win, doc);
     var body = doc.body;
     if (body.getAttribute("data-qa-framed") !== "1" || win.parent === win) return;
     var origins = parseOrigins(body.getAttribute("data-qa-origins"));
@@ -293,8 +753,11 @@
       if (event.key === "Escape") post(win.parent, CLOSE, targets);
     });
     win.addEventListener("message", function (event) {
-      // The page is closing the panel; no field keeps focus in a frame that is going away.
-      if (isClose(event, origins, win.parent) && doc.activeElement) doc.activeElement.blur();
+      // The page is closing the panel: no field keeps focus in a frame that is going away, and the page stops asking for changes (the
+      // frame is removed a moment later; opening the panel again loads the view afresh, which asks at once).
+      if (!isClose(event, origins, win.parent)) return;
+      if (refresher) refresher.stop();
+      if (doc.activeElement) doc.activeElement.blur();
     });
     post(win.parent, READY, targets);
     // The sign-in's first field, and nothing else: a note box must not take focus when the view opens.
@@ -310,6 +773,7 @@
     module.exports = { parseOrigins: parseOrigins, isClose: isClose, post: post, targetOrigins: targetOrigins, sectionId: sectionId, submitInPlace: submitInPlace,
                        refreshPressed: refreshPressed, watchPressed: watchPressed, hasTypedText: hasTypedText, HELD_DELAYS_MS: HELD_DELAYS_MS,
                        busy: busy, markInFlight: markInFlight, watchLine: watchLine, WATCHING: WATCHING, STOPPED: STOPPED,
-                       showTab: showTab, tabClick: tabClick, start: start };
+                       showTab: showTab, tabClick: tabClick, start: start, startRefresh: startRefresh, drawBoard: drawBoard,
+                       nextDelay: nextDelay, SHOW_NEWER: SHOW_NEWER };
   }
 })(this);
