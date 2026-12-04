@@ -2,9 +2,10 @@
 project), how many answers are open at once, and the streamed answer itself. What to send and what to say is decided in chat.py.
 
 A streamed answer holds one of the server's worker threads for as long as it runs. So open answers are bounded, per project and in
-all, to leave threads for the pages (cli.THREADS: 4 today, 2 of them at most answering a chat, 1 per project; with 8 threads, 4 and
-2), an answer is stopped after chat.ANSWER_BUDGET_S, and when the browser goes away the server closes the answer, which closes the
-model's stream and frees the thread.
+all, to leave threads for the pages (at most half of cli.THREADS answering a chat, and half of that per project: 4 and 2 with 8
+threads, 2 and 1 with 4), an answer is stopped after chat.ANSWER_BUDGET_S, and when the browser goes away the server closes the
+answer, which closes the model's stream and frees the thread. The server learns that the browser has gone only when a write to it
+fails, so a model that is silent then holds the thread and the slot until its next pieces or the limit, whichever comes first.
 """
 from __future__ import annotations
 
@@ -190,11 +191,14 @@ class Answering:
         """Yields a line for each piece of text; returns (how it ended, the tokens, the last line)."""
         ending, usage = GONE, m.Usage()
         for piece in self._pieces:
-            if self._monotonic() - began > chat.ANSWER_BUDGET_S:
-                ending = STOPPED
-                break
+            late = self._monotonic() - began > chat.ANSWER_BUDGET_S
             if piece.kind == m.END:
-                ending, usage = piece.ending, piece.usage or m.Usage()
+                # An end that comes past the limit (the real side's own timer ends the call there) is still stopped, and the
+                # tokens the API reported for it are still kept.
+                ending, usage = STOPPED if late else piece.ending, piece.usage or m.Usage()
+                break
+            if late:
+                ending = STOPPED
                 break
             parts.append(piece.text)
             yield line({"t": "text", "v": piece.text})

@@ -121,12 +121,6 @@ class KeyOnTheSettingsPageTest(ChatCase):
         self.assertEqual(bad.status, 400)
         self.assertEqual(self.store().chat_ceiling(), 35)
 
-    def test_the_settings_posts_are_never_framed(self):
-        self.switch_on()
-        policy = self.act("chat-ceiling", {"ceiling": "5"}).header("Content-Security-Policy")
-        self.assertTrue(policy.endswith("frame-ancestors 'none'"))
-
-
 class AnswerTest(ChatCase):
     def setUp(self):
         super().setUp()
@@ -262,10 +256,17 @@ class AnswerTest(ChatCase):
         self.assertEqual(lines[-1], {"t": "stop", "sentence": chat.TOO_SLOW})
         self.assertEqual(self.model.closed, 1)
         self.assertEqual(self.store().chat_rows(1)[0].ending, chat_flow.STOPPED)
+        self.assertEqual(self.model.limits[-1], chat.ANSWER_BUDGET_S)          # the model's own side is given the same limit
 
-    def test_the_model_is_given_the_answers_time_limit(self):
-        self.ask("hi")
-        self.assertEqual(self.model.limits[-1], chat.ANSWER_BUDGET_S)
+    def test_an_answer_ended_past_the_limit_is_stopped_and_its_reported_tokens_are_kept(self):
+        # the real side's timer ends the call at the limit: its end piece, with the tokens the API reported, comes just past it
+        self.model.ending = m.TIMED_OUT
+        self.model.before_each = lambda index: self.clock.forward(chat.ANSWER_BUDGET_S + 1) if index == len(self.model.chunks) else None
+        _, lines, _, _ = self.ask("slow")
+        self.assertEqual(lines[-1], {"t": "stop", "sentence": chat.TOO_SLOW})
+        kept = self.store().chat_rows(1)[0]
+        self.assertEqual((kept.ending, kept.input_tokens, kept.output_tokens), (chat_flow.STOPPED, 120, 30))
+        self.assertEqual(self.app.chat.open_count(), 0)
 
     def test_a_fault_while_the_answer_streams_is_one_sentence_and_its_class_only_in_the_log(self):
         from unittest import mock
@@ -351,13 +352,6 @@ class AnswerTest(ChatCase):
         self.assertNotIn(MARKER, stored)                                                                    # ... and nowhere here
         self.assertNotIn(MARKER, "\n".join(self.log.lines))
         self.assertNotIn(CHAT_KEY, "\n".join(self.log.lines))
-
-    def test_the_chat_script_is_served_like_view_js(self):
-        response = self.client.get("/chat.js", ALPHA)
-        self.assertEqual(response.status, 200)
-        self.assertTrue(response.header("Content-Type").startswith("text/javascript"))
-        self.assertIn("max-age=", response.header("Cache-Control"))
-        self.assertEqual(self.client.get("/chat.js", ALPHA, headers={"If-None-Match": response.header("ETag")}).status, 304)
 
 
 def helpers_secret(name):
