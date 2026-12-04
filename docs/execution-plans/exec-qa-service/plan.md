@@ -51,6 +51,7 @@
 | W-H4 | [A press the board is slow to answer settles by itself](w-h4.md) | S | ⚠️ | pending | — | W-H3 |
 | W-H5 | [The board chat](w-h5.md) | M | ⚠️ | pending | — | W-H3 |
 | W-H6 | [Markdown from the board is drawn as Markdown](w-h6.md) | S | ⚠️ | pending | — | W-H3 |
+| W-H7 | [The open view keeps itself current](w-h7.md) | M | ⚠️ | pending | — | W-H4 |
 
 ## Notes
 
