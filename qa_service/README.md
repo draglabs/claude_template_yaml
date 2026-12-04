@@ -314,8 +314,10 @@ Every key is required except `release_tokens`.
 | `users` | An object, username to password hash. Start with `{}` and add users with the command: the example ships no hash |
 
 The hash reads `scrypt$n$r$p$<salt>$<digest>`, both base64. New hashes use n=2^17, r=8, p=1
-(128 MiB and a fraction of a second a try; four sign-ins at once need about
-half a gigabyte). The service refuses to start, and the user command refuses to
+(128 MiB and a fraction of a second a try). At most two hashes run at once
+(`HASH_AT_ONCE`), whatever the number of server threads, so sign-ins need at
+most about a quarter of a gigabyte; a third sign-in at that moment waits up to
+5 seconds for a slot, then is told to try again, not counted as a try. The service refuses to start, and the user command refuses to
 write, when any stored hash has n below 2^14, and refuses any above the ceilings
 (n 2^20, r 32, p 16). Raising the default later needs no migration: the
 parameters are in each hash.
