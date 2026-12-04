@@ -79,7 +79,14 @@ by running the thing and bringing evidence.
    builds the switching itself has no switch of its own on `main`:
    declare a throwaway one at start, as its README says, and work the
    mechanism with that.
-5. **Bring evidence** for every result: the command and its output, the
+5. **Use the thing the way its user does.** A page: drive a real
+   browser (Playwright, or the harness's browser tool) and click, type
+   and read what a person would; a page checked only by its HTML or its
+   script in a stand-in is not seen. An API: call it over HTTP. A
+   command: run it. The user: "QA dev would use a tool like playwright
+   to check the work or use the APIs... focused on function: does it do
+   what it needs to do." Which tool is yours to choose.
+6. **Bring evidence** for every result: the command and its output, the
    request and its response, a screenshot where there is a page.
 
 You read no diff and you judge no code and no style. You may read code
