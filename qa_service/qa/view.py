@@ -95,7 +95,7 @@ def _waiting(registration: "Registration", kept: Optional["KeptList"], snapshot:
     for ticket in snapshot.tickets:
         tickets.append({
             "ticket": ticket, "url": issue_url(board.base_url, board.ticket_prefix, ticket.identifier),
-            "waited": how_long(now - ticket.waiting_since) if ticket.waiting_since is not None else "", "since": ticket.waiting_since,
+            "waited": _waited(ticket.waiting_since, kept, now), "since": ticket.waiting_since,
             "pressed_only": False,
             "tab": tab_rules.tab_of(ticket.project_id, ticket.project or snapshot.projects.get(ticket.project_id, ""),
                                     snapshot.planning_project_id)})
@@ -156,6 +156,16 @@ BEING_READ = "Where it is now is being read."
 READ_FAILED = "Where it is could not be read just now: %s"
 
 
+def _waited(since: Optional[float], kept: Optional["KeptList"], now: float) -> str:
+    """How long a ticket has waited, as of when the list was READ (a kept list is not a present: the time does not run on past it), with
+    when that was when the list is not fresh."""
+    if since is None:
+        return ""
+    read = kept.read_at if kept is not None and kept.read_at is not None else now
+    words = how_long(max(0.0, read - since))
+    return words if now - read <= pressed_rules.RUNS_STALE_S else "%s as of %s ago" % (words, how_long(now - read))
+
+
 def place_of(press: "PressRow", viewer: Viewer, agents: Mapping[str, str]) -> Dict[str, Any]:
     """Where a pressed ticket is, shown late: from the runs as last kept, with how old that read is. Before a read made
     after the press has arrived it says it is being read; a read that failed is one sentence."""
@@ -164,8 +174,9 @@ def place_of(press: "PressRow", viewer: Viewer, agents: Mapping[str, str]) -> Di
     failed = READ_FAILED % kept.problem if kept and kept.problem and (kept.tried_at or 0) >= press.pressed_at else ""
     if read is None or kept.read_at is None or kept.read_at < press.pressed_at:
         return {"state": "pending", "sentence": failed or BEING_READ, "age": "", "pending": not failed, "problem": ""}
-    place = pressed_rules.where_is(read.runs, press.ticket, press.pressed_at, agents, viewer.now, read.window)
-    return {"state": place.state, "sentence": place.sentence, "age": "as of %s ago" % how_long(viewer.now - kept.read_at),
+    stale = viewer.now - kept.read_at > pressed_rules.RUNS_STALE_S
+    place = pressed_rules.where_is(read.runs, press.ticket, press.pressed_at, agents, kept.read_at, read.window, stale)
+    return {"state": place.state, "sentence": place.sentence.rstrip(".") + ", as of %s ago." % how_long(viewer.now - kept.read_at), "age": "",
             "pending": False, "problem": failed if kept.problem and (kept.tried_at or 0) > kept.read_at else ""}
 
 
@@ -289,13 +300,13 @@ def all_acts(snapshot: Optional[Snapshot], viewer: Viewer, registration: "Regist
 
 
 def _planning(registration: "Registration", snapshot: Optional[Snapshot], sections: Mapping[str, Dict[str, Any]], now: float,
-              left: Sequence["PressRow"] = ()) -> Dict[str, Any]:
+              left: Sequence["PressRow"] = (), kept_list: Optional["KeptList"] = None) -> Dict[str, Any]:
     """Section 6. With no list, or a refused key, section 3's sentence stands for both."""
     if snapshot is None or snapshot.refusal:
         return {"state": "down"}
     board = registration.board
     tickets = [{"ticket": one, "url": issue_url(board.base_url, board.ticket_prefix, one.identifier),
-                "acts": sections[key_of(one.identifier)], "waited": how_long(now - one.since) if one.since else "", "pressed_only": False,
+                "acts": sections[key_of(one.identifier)], "waited": _waited(one.since, kept_list, now) if one.since else "", "pressed_only": False,
                 "tab": tab_rules.PLANNING_TAB}
                for one in snapshot.planning]
     for one in left:
@@ -366,7 +377,7 @@ def build(registration: "Registration", kept: Optional["KeptList"], rows: Mappin
     waiting = _waiting(registration, kept, snapshot, now, left)
     for entry in waiting.get("tickets", ()):
         entry["acts"] = sections[key_of(entry["ticket"].identifier)]
-    planning = _planning(registration, snapshot, sections, now, left)
+    planning = _planning(registration, snapshot, sections, now, left, kept)
     if waiting["state"] == "list" and any(not entry["pressed_only"] for entry in planning.get("tickets", ())):
         waiting["empty"] = NO_QA_TICKETS       # a planning ticket waits, so "nothing is waiting for you" would not be true
     # Each ticket's pull requests, from what the store holds: never a call to the git host.

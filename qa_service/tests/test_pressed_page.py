@@ -74,7 +74,7 @@ class SectionStaysTest(PressedCase):
         self.board.run_rows = [self.run_row(1, "id-9", status="running", started=self.clock.now - 500, created=self.clock.now - 500),
                                self.run_row(2, "id-1")]
         words = self.place(self.refresh(), "t-ACM-1")
-        self.assertIn("Waiting for FW_Refactor_Developer, 1 run ahead.", words)
+        self.assertIn("Waiting for FW_Refactor_Developer, 1 run ahead, as of", words)
         self.assertIn("as of less than a minute ago", words)
         self.clock.forward(5 * 60)
         self.assertIn("as of 5 minutes ago", self.place(self.page()))
@@ -83,7 +83,7 @@ class SectionStaysTest(PressedCase):
         self.press()
         self.applied()
         self.board.run_rows = [self.run_row(1, status="running", started=self.clock.now + 30 - 12 * 60, created=self.clock.now - 700)]
-        self.assertIn("Being worked on by FW_Refactor_Developer for 12 minutes.", self.place(self.refresh()))
+        self.assertIn("Being worked on by FW_Refactor_Developer for 12 minutes, as of", self.place(self.refresh()))
 
     def test_nobody_on_it_is_said_in_plain_words_with_the_link_but_only_after_the_few_minutes(self):
         self.press()
@@ -304,3 +304,46 @@ class SectionOnlyTest(PressedCase):
     def test_the_framed_form_keeps_the_marker_on_its_links(self):
         self.page()
         self.assertEqual(self.client.get("/section?key=t-ACM-1&frame=1", tv.HOST).status, 200)
+
+
+class KeptDataIsNotRunForwardTest(PressedCase):
+    """A duration or a present-tense state drawn from kept data is measured to when the data was READ, never to now."""
+
+    def running(self):
+        self.press()
+        self.applied()
+        self.board.run_rows = [self.run_row(1, status="running", started=self.clock.now + 30 - 4 * 60, created=self.clock.now - 700)]
+        return self.place(self.refresh())                       # read now: the run is 4 minutes old
+
+    def test_fresh_data_is_present_tense_and_does_not_grow_with_the_page_s_clock(self):
+        words = self.running()
+        self.assertIn("Being worked on by FW_Refactor_Developer for 4 minutes", words)
+        self.clock.forward(100)
+        self.assertIn("Being worked on by FW_Refactor_Developer for 4 minutes", self.place(self.page()))
+
+    def test_the_exact_case_data_52_minutes_old_says_was_and_the_duration_to_when_it_was_read(self):
+        self.running()
+        self.clock.forward(52 * 60)
+        words = self.place(self.page())                        # opened from data kept 52 minutes earlier
+        self.assertIn("Was being worked on by FW_Refactor_Developer for 4 minutes, as of 52 minutes ago.", words)
+        self.assertNotIn("Being worked on", words.replace("Was being worked on", ""))
+        self.assertNotIn("56 minutes", words)
+
+    def test_older_than_two_minutes_there_is_no_present_tense_claim_at_all(self):
+        self.press()
+        self.applied()
+        self.board.run_rows = []
+        self.refresh(30)
+        self.clock.forward(pressed.RUNS_STALE_S + 1)
+        words = self.place(self.page())
+        self.assertIn("Last known", words)
+        self.assertNotIn("Nobody is working", words)
+        self.assertEqual(pressed.RUNS_STALE_S, 120)
+
+    def test_a_ticket_waiting_is_measured_to_when_the_list_was_read(self):
+        self.page()
+        first = re.search(r"Waiting (?!for)[^.<]*", self.page()).group(0)
+        self.clock.forward(2 * 3600)
+        later = re.search(r"Waiting (?!for)[^.<]*", self.page()).group(0)
+        self.assertTrue(later.startswith(first), (first, later))
+        self.assertIn("as of 2 hours ago", later)
