@@ -105,10 +105,10 @@ Note the `**Mode:**` field in the plan's Executive summary — the Strategist's 
 Index only — no W-item files at boot.
 
 1. Read `plan.md`. Note every item at `in_progress` or `merged` and its **stream letter** (W-A1's is `A`).
-2. For each `pending` item in critical-path order (from the `Blocked by` column): skip it if its stream letter matches a claimed item's (same stream is assumed to share a code area — `execution-plans/README.md` §"Index fields"), or if anything in its `Blocked by` is not yet `done` or `shipped`. The first item left is the candidate.
+2. For each `pending` item in critical-path order (from the `Blocked by` column): skip it if its stream letter matches a claimed item's (same stream is assumed to share a code area — `execution-plans/README.md` §"Index fields"), or if anything in its `Blocked by` is not yet `merged` or later. The first item left is the candidate.
 3. Propose it. If none qualifies, REPORT: "no non-competing items available."
 
-The stream-letter convention is Strategist discipline, not a mechanical check: cross-stream collisions on shared files (`package.json`, migrations) surface as merge conflicts, caught in the loop. The asymmetry with Orchestrator batch mode's `Parallel-safe` gate is intentional (`execution-plans/README.md` §"Parallel-safe field"). Two Parallel Developers claiming the same item are resolved by PLAN-WRITE DISCIPLINE: the first push wins; the second pulls, re-scans, and picks something else.
+The stream-letter convention is Strategist discipline, not a mechanical check: cross-stream collisions on shared files (`package.json`, migrations) surface as merge conflicts, caught in the loop. Two Parallel Developers claiming the same item are resolved by PLAN-WRITE DISCIPLINE: the first push wins; the second pulls, re-scans, and picks something else.
 
 ## Mode coexistence (per item, not per phase)
 
@@ -222,7 +222,7 @@ The bootstrap reconciliation is the safety net for cleanup that did not run.
 
 The loop this closes: user orders X → Developer builds X → the Refactor Developer, a fresh subagent that **cannot see the conversation**, sees X diverge from an ADR and "fixes" the code back to the ADR → the order is undone and nobody says so.
 
-**Record the instruction when it is given,** not after the refactor pass: add a `## User-directed deviation` section to the W-item file naming the ADR, the instruction, and the date ([`../execution-plans/README.md`](../execution-plans/README.md) §"User-directed deviations"). That section is the only way the Refactor Developer and Integrator-QA can see the deviation was intended.
+**Record the instruction when it is given,** not after the refactor pass: add a `## User-directed deviation` section to the W-item file naming the ADR, the instruction, and the date ([`../execution-plans/README.md`](../execution-plans/README.md) §"User-directed deviations"). That section is the only way the Refactor Developer can see the deviation was intended.
 
 **On a `doc-conflict` finding the Developer may rewrite the ADR:**
 
@@ -284,7 +284,7 @@ Honest beats tidy: log a reversal as a reversal, and a consultant call that shif
 
 Most acceptance ambiguity resolves with the user in real time. File a claim when the fix would mean **changing acceptance criteria** on the W-item, and either your confidence in the change is ≥80% but the user isn't available to confirm, or it has cross-item implications the Strategist should weigh. A claim from the refactor pass proposes a new W-item and holds nothing: skip step 3.
 
-Protocol (the Integrator-QA's, FWADR-016):
+Protocol:
 
 1. Read `claims.md` fresh (the first claim creates it).
 2. Add `IC-NNN` under "## Open": filed-by (Developer), confidence, proposed scope change, why, what it blocks.

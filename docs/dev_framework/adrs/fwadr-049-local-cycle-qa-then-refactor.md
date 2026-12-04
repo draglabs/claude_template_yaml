@@ -84,8 +84,9 @@ get the main branch almost instantly in most cases."
    its own branch; whoever spawned it opens the PR. The pass runs straight after QA
    passes. A QA fail on its change goes back to it once;
    a second fail drops everything but the flag's removal, with a note on the plan.
-8a. **Items overlap; nothing waits.** An item starts as soon as its dependencies are
-   met, while others are in QA or in their refactor pass. The user: "The whole point is to promote overlapping work! there is no waiting, merge conflicts are expected and resolved last. By the merging agent, pulling, resolving, and then pushing to main."
+8a. **Items overlap; nothing waits.** An item starts as soon as the items in its
+   `Blocked by` are on `main`, while others are in QA or in their refactor pass. Only a
+   true dependency orders items ([FWADR-016](fwadr-016-batch-mode-integrator-qa.md)). The user: "The whole point is to promote overlapping work! there is no waiting, merge conflicts are expected and resolved last. By the merging agent, pulling, resolving, and then pushing to main."
    A branch that conflicts with a moved `main` is brought up to date by the agent that
    owns it (it merges `main` in, resolves, re-runs its tests, pushes) and then lands. A
    broken `main` holds merges, never builds.
@@ -98,10 +99,6 @@ get the main branch almost instantly in most cases."
     no merged doc is not dispatched. The refactor pass reports a `doc-conflict` where the
     code follows a live instruction and an ADR says otherwise
     ([FWADR-027](fwadr-027-living-architecture.md)); the ADR is then rewritten.
-12. **Batch mode keeps its integrator.** It integrates the batch behind the items' flags
-    and merges; the practical QA runs on the merged batch, and the review it used to
-    carry becomes one refactor pass over the batch
-    ([FWADR-016](fwadr-016-batch-mode-integrator-qa.md)).
 
 ## Mechanisms
 
@@ -137,8 +134,7 @@ get the main branch almost instantly in most cases."
 - **The Template Developer's wording, not the user's:** the Developer merging its own PR
   (3); what the two markers now mean (6); the flag removed by the refactor pass, QA
   again after it, and a twice-failed refactor change
-  being dropped (8); a release never waiting (10); the check at dispatch (11); batch
-  mode (12).
+  being dropped (8); a release never waiting (10); the check at dispatch (11).
 
 ## Consequences
 
@@ -153,7 +149,7 @@ get the main branch almost instantly in most cases."
 - **Coherence surfaces, all in this change:** this ADR; `session-policy.md`;
   `developer.md`; `coding-standards.md`; `dev_framework.md`; `context-management.md`;
   CLAUDE.md; `execution-plans/README.md`; the briefs in `templates/` (the Reviewer's
-  brief is now `refactor-developer-brief.md`); the re-orient hook; FWADR-013, -016,
+  brief is now `refactor-developer-brief.md`); the re-orient hook; FWADR-013,
   -018, -019, -020, -022, -027, -035 to -039; and, for the names only, the board's
   documents and agent files.
 

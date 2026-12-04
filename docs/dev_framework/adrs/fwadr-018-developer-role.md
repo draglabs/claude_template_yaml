@@ -75,12 +75,11 @@ The pass has four returns, and the Developer acts on each:
 
 The Implementation log lands on `main` with the item's merge, so it is part of the diff the Refactor Developer reads. The working log is not.
 
-### Developer as fourth Status writer
+### Developer as third Status writer
 
-Status writers expand from three to four:
+Three agents write Status:
 
 - **Orchestrator** — owns Orchestrator-mode transitions (unchanged).
-- **Integrator-QA** — owns `in_progress → held` in batch mode (unchanged).
 - **Strategist** — owns `held → in_progress / blocked` (unchanged).
 - **Developer** — owns Developer-mode transitions: `pending → in_progress`, `in_progress → merged` (with the item's PR merge), `in_progress → held` (rare), `in_progress → blocked`, `merged → blocked` (retry cap), `merged → done` (QA passed and refactor pass finished), `done → shipped` (when phase is Developer-driven).
 
@@ -125,9 +124,9 @@ The Developer has two named invocations sharing one role doc, lifecycle, and dis
 - **Default Developer** (`"you are the Developer"`) — works in the user's main checkout on a feature branch (`w-<id>/<slug>`). Bootstrap proposes the top critical-path `pending` item. The session the user collaborates with most actively.
 - **Parallel Developer** (`"you are the parallel developer"`) — works in a worktree at `/tmp/worktrees/<project>/w-<id>-<slug>` (same path scheme as Orchestrator-mode Executors per FWADR-013). Bootstrap does a **non-competing scan** that reads the index alone:
   1. Note claimed items' (Status `in_progress` or `merged`) stream letters (the letter in `W-<stream><number>`).
-  2. For each `pending` item in critical-path order: skip if its stream letter matches a claimed item's; skip if any `Blocked by` entry on the index isn't `done`/`shipped`; otherwise propose.
+  2. For each `pending` item in critical-path order: skip if its stream letter matches a claimed item's; skip if any `Blocked by` entry on the index isn't `merged` or later; otherwise propose.
 
-The scan depends on FWADR-017's single-source dependency data (the index's `Blocked by` column) and makes the W-id stream-letter convention load-bearing: same letter = assumed code-path overlap; different letter = assumed non-competing. `Touches` and `Parallel-safe considered` are not scan inputs; the `Parallel-safe` field gates Orchestrator batch-mode dispatch (FWADR-016) only. The asymmetry is intentional: batch mode is autonomous and benefits from explicit infra-collision curation; Parallel Dev is user-supervised, and a rare cross-stream infra collision surfaces as a merge conflict the user catches in the loop. Canonical procedure: `dev_framework/developer.md` §"Non-competing scan (Parallel Developer)"; data model: `execution-plans/README.md` §"Summary table" + §"Index fields".
+The scan depends on FWADR-017's single-source dependency data (the index's `Blocked by` column) and makes the W-id stream-letter convention load-bearing: same letter = assumed code-path overlap; different letter = assumed non-competing. `Touches` is not a scan input: Parallel Dev is user-supervised, and a rare cross-stream infra collision surfaces as a merge conflict the user catches in the loop. Canonical procedure: `dev_framework/developer.md` §"Non-competing scan (Parallel Developer)"; data model: `execution-plans/README.md` §"Summary table" + §"Index fields".
 
 Why two invocations instead of one role with conditional behavior: the working-directory model is fundamentally different (in-place vs worktree) and the bootstrap scan is fundamentally different (critical-path vs non-competing). Conditional behavior in one role would require the session to ask "am I parallel or not?" at boot — fragile. Two named triggers make the user's intent unambiguous and the session's behavior deterministic from session start.
 
@@ -151,7 +150,7 @@ Plus the spec/doc updates:
 
 6. `docs/execution-plans/README.md` — `merged` state (seven Status values: `pending`, `in_progress`, `merged`, `held`, `blocked`, `done`, `shipped`), Developer-owned transitions, Developer as Status writer and claim filer, Implementation log section template, Mode field as advisory recommendation, §"Mode signaling (per item, not per phase)", working log files (§"Working log files").
 7. `docs/dev_framework/session-policy.md` §"Status ledger" — Developer as fourth writer.
-8. `docs/dev_framework/strategist.md` and `templates/orchestrator-bootstrap.md` — claim-filer set (Integrator-QA OR Developer), four-writer note, STEP 0 MODE AWARENESS (prompt on explicit `Mode: developer`).
+8. `docs/dev_framework/strategist.md` and `templates/orchestrator-bootstrap.md` — claim-filer set (the Developer, or the spawner of a refactor pass), three-writer note, STEP 0 MODE AWARENESS (prompt on explicit `Mode: developer`).
 
 Half-shipping any of these creates an incoherent state — agents read a role doc that names a state the spec doesn't define, or vice versa. The mechanism and the rule ship together.
 
@@ -163,7 +162,7 @@ Half-shipping any of these creates an incoherent state — agents read a role do
 - **Fresh-eyes code review without losing ownership, and without holding the merge.** The Refactor Developer subagent gives fresh-eyes review by being a separate process, after the merged feature has the user's approval; the Developer remains the persistent owner because it merged the item, spawned the pass, reads its return, and lands its PR. Same brief Orchestrator mode uses (no new mechanism).
 - **Documented journey on the project.** The working log records what actually happened chronologically; the Implementation log curates it next to the W-item — pivots, advisor calls, decisions reversed — in places that survive session resets. Commit messages alone don't aggregate this.
 - **Cheap mid-item context shedding.** `/compact` at phase boundaries recovers from the working log + phase subsection instead of a full bootstrap reload.
-- **Disciplined escalation.** The Developer follows an **80/20 confidence ladder** at decision forks (self ≥80% → act; self <80% → advisor or consultant subagent; advisor <80% → escalate to user), consistent with Integrator-QA's claim-filing threshold. Mechanizes "when to interrupt the user" so the dialogue stays high-signal. Detail in `developer.md` §"Confidence-driven escalation (80/20 rule)".
+- **Disciplined escalation.** The Developer follows an **80/20 confidence ladder** at decision forks (self ≥80% → act; self <80% → advisor or consultant subagent; advisor <80% → escalate to user), the same threshold as claim filing. Mechanizes "when to interrupt the user" so the dialogue stays high-signal. Detail in `developer.md` §"Confidence-driven escalation (80/20 rule)".
 
 **What this costs:**
 
@@ -175,9 +174,9 @@ Half-shipping any of these creates an incoherent state — agents read a role do
 
 **What this does NOT do:**
 
-- **Does not change Orchestrator dispatch.** FWADR-013 sequential mode and FWADR-016 batch mode flow unchanged. Both modes share one Status path.
-- **Does not change claim semantics.** FWADR-016's claim shape and FWADR-017's claim location unchanged. Developer becomes a second filer (after Integrator-QA), but the protocol is identical.
-- **Does not add a second kind of code review.** The Refactor Developer is spawned by the Orchestrator once a merged sequential item has passed QA (FWADR-013), once per batch after the merged batch has passed QA (FWADR-016), AND by the Developer once the user has approved its merged item. Same brief, three invocation points. What it reads (diff + W-item file + canonical docs + `coding-standards.md`) does not include the working log.
+- **Does not change Orchestrator dispatch.** The FWADR-013 flow is unchanged. Both modes share one Status path.
+- **Does not change claim semantics.** The claim shape and FWADR-017's claim location are unchanged. The Developer files a claim mid-work; a refactor pass's claim is filed by whoever spawned it.
+- **Does not add a second kind of code review.** The Refactor Developer is spawned by the Orchestrator once a merged item has passed QA (FWADR-013), AND by the Developer once the user has approved its merged item. Same brief, two invocation points. What it reads (diff + W-item file + canonical docs + `coding-standards.md`) does not include the working log.
 - **Does not spawn a QA subagent.** In Developer mode the user answers for QA, on dev after the merge and again on what the refactor pass touched.
 - **Does not change phase exit gates.** Phase exit still requires QA against the dev environment + user authorization, regardless of mode. The Developer can run the phase-exit smoke pass itself or coordinate with the user to run it; the gate is not waived.
 
@@ -195,4 +194,4 @@ Half-shipping any of these creates an incoherent state — agents read a role do
 8. **Plan-writes on the feature branch** (Status flip committed alongside the sync). Rejected — invisible from `origin/main`, so concurrent plan-readers cannot see the claim. See §"Developer as fourth Status writer".
 9. **Push the rebased feature branch to `origin/<feature>` before its PR opens.** Rejected — nothing reads it there before the PR, and after a rebase it requires force-push, conflicting with the destructive-ops doctrine.
 10. **Working log embedded in the W-item file** — either distilled then removed at done (option A) or kept alongside the Implementation log (option B). Rejected in favor of a separate file (option C): A loses the honest chronological record; B breaks the W-item file's 200-line limit. See §"Working log and phase discipline".
-11. **Non-competing scan reading W-item files (`Touches` + Parallel-safe shared surfaces).** Rejected — it forced the Parallel Developer to fan out across multiple W-item files at boot, defeating the context-budget rationale of FWADR-017's index/SOW split, and the bulk content couldn't be selectively evicted from the persistent session by `/compact`. The index-only scan (stream letter + `Blocked by`) replaced it.
+11. **Non-competing scan reading W-item files (`Touches` + shared surfaces).** Rejected — it forced the Parallel Developer to fan out across multiple W-item files at boot, defeating the context-budget rationale of FWADR-017's index/SOW split, and the bulk content couldn't be selectively evicted from the persistent session by `/compact`. The index-only scan (stream letter + `Blocked by`) replaced it.

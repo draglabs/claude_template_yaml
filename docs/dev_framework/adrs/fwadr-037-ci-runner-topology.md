@@ -123,6 +123,6 @@ needs a database is not a CI test.
   §"CI runners", §"Test tiers and the dev harness" and step 5;
   `coding-standards.md` §"Test tiers and the CI gate"; `session-policy.md`
   §"Dispatch flow"; `developer.md` §"Phase discipline"; `paperclip-mode.md`
-  §"Tests and done"; `templates/refactor-developer-brief.md`, `executor-brief.md`,
-  `integrator-qa-brief.md`; `templates/first-contact-interview.md` Block 1;
+  §"Tests and done"; `templates/refactor-developer-brief.md`, `executor-brief.md`;
+  `templates/first-contact-interview.md` Block 1;
   `sync-framework.sh` 5c/5e; stubs `check-ci-placement.sh`, `dev_harness.sh`.

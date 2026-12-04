@@ -126,7 +126,6 @@ For multi-repo projects, W-item files gain an optional frontmatter field that co
 
 ```yaml
 ---
-parallel-safe: false
 touches:
   - src/auth/login.ts
 target-repo: api        # optional; defaults to DEFAULT_CODE_SUBDIR from $PROJECT_DIR/.env
@@ -221,7 +220,6 @@ The following docs have not been updated to reference `$CODE_ROOT` or the split-
 - `docs/dev_framework/coding-standards.md`
 - `docs/dev_framework/strategist.md`
 - `docs/dev_framework/templates/refactor-developer-brief.md`
-- `docs/dev_framework/templates/integrator-qa-brief.md`
 
 These files are not blockers for adopters working in split layout today — the cd discipline is defined in `developer.md §Working directory: $CODE_ROOT` and `context-management.md §Project layout`, and those are the primary references roles read. The above files will be updated in a follow-up pass once the split layout is validated across more adopters.
 

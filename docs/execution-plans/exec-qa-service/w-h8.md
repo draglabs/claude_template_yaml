@@ -1,5 +1,4 @@
 ---
-parallel-safe: false
 flag: none
 touches:
   - qa_service/

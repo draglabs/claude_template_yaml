@@ -31,7 +31,7 @@ Introduced by [FWADR-017](../dev_framework/adrs/fwadr-017-plan-folder-restructur
 Plans drafted before FWADR-017 are single-file at `docs/execution-plans/<plan>.md` (e.g. `exec-phase-1.md`). These continue to work — the Orchestrator detects format in STEP 0 PRELUDE before any reconciliation runs:
 
 - `docs/execution-plans/<plan>/plan.md` exists → **new format**. Read `plan.md` for ledger; read W-item files on demand; read `claims.md` for claims.
-- `docs/execution-plans/<plan>.md` exists (and no folder of the same name) → **old format**. Read as before — single file with summary table + per-W-item sections + inline Integration claims (FWADR-016 inline shape).
+- `docs/execution-plans/<plan>.md` exists (and no folder of the same name) → **old format**. Read as before — single file with summary table + per-W-item sections + inline Integration claims.
 
 Both formats coexist during transition. New plans drafted after FWADR-017 use the folder structure by default. Strategists migrate existing plans on a schedule that suits the project; the framework does not force migration.
 
@@ -108,7 +108,7 @@ The Strategist writes these at plan-draft time. They are not runtime ledger fiel
 
 `Mode` is the Strategist's recommended execution style for the plan. Allowed values:
 
-- **`orchestrator`** — drafted with Orchestrator dispatch in mind (FWADR-013 sequential or FWADR-016 batch via Executor / QA / Refactor Developer peer subagents).
+- **`orchestrator`** — drafted with Orchestrator dispatch in mind (FWADR-013: Executor / QA / Refactor Developer peer subagents).
 - **`developer`** — drafted with Developer mode in mind (FWADR-018 hands-on, user-invoked; the Developer merges its own PR, the user does the QA on dev, then a spawned Refactor Developer subagent).
 - **absent** — no recommendation expressed.
 
@@ -131,7 +131,7 @@ When claiming an item, record the claim in the plan's Notes section — `"W-A1 �
 | W-B1 | [Account profile](w-b1.md) | S | — | pending | — | — |
 ```
 
-The Title cell links to the W-item file. Dispatch-relevant fields (Effort, Markers, Status, Branch, Blocked by) sit on the index only. Branch is populated when Status becomes `in_progress`. `Blocked by` lists the W-ids that must reach `done` or `shipped` before this item is eligible to claim — Strategist authors at draft time, `—` when none. The dependency graph (used for critical-path ordering and for Parallel Developer's non-competing scan) is derived from this column on the index, not from a field on the W-item file.
+The Title cell links to the W-item file. Dispatch-relevant fields (Effort, Markers, Status, Branch, Blocked by) sit on the index only. Branch is populated when Status becomes `in_progress`. `Blocked by` lists the W-ids whose code must be on `main` (`merged` or later) before this item can start — a true dependency only (§"Index fields"); Strategist authors at draft time, `—` when none. The dependency graph (used for critical-path ordering and for Parallel Developer's non-competing scan) is derived from this column on the index, not from a field on the W-item file.
 
 ### Claims pointer
 
@@ -141,7 +141,7 @@ When the plan has any claims, the index links to `claims.md`:
 **Integration claims:** [`claims.md`](claims.md) — open: 2, resolved: 5
 ```
 
-The pointer is added by whichever agent files the first claim (Integrator-QA) and updated by the Strategist as dispositions move claims between Open and Resolved.
+The pointer is added by whichever agent files the first claim and updated by the Strategist as dispositions move claims between Open and Resolved.
 
 ### Notes (optional)
 
@@ -164,9 +164,9 @@ Notes capture stumped reasons + resolution, doc-conflicts and dropped refactor c
 | **Title** | Short title — cell links to the W-item file. | Strategist |
 | **Effort** | XS / S / M / L / XL — drives the tiered execution pattern in `session-policy.md`. | Strategist |
 | **Markers** | ⚠️ architectural/irreversible (bumps retry cap to 3). 🔍 spike/research (Orchestrator runs directly, 2h max); also applies to branch-topology work that cannot run inside a worktree. Combine with ⚠️ when destructive. 🧪 the practical QA must run the feature live; "nothing to run" is not an accepted return. | Strategist |
-| **Status** | One of `pending` / `in_progress` / `merged` / `held` / `blocked` / `done` / `shipped`. Multi-writer — see transition table below. | Orchestrator (most), Integrator-QA (`in_progress → held`), Strategist (`held → in_progress / blocked`), Developer (Developer-mode items) |
+| **Status** | One of `pending` / `in_progress` / `merged` / `held` / `blocked` / `done` / `shipped`. Multi-writer — see transition table below. | Orchestrator (most), Strategist (`held → in_progress / blocked`), Developer (Developer-mode items) |
 | **Branch** | `w-<id>/<slug>` — populated when Status becomes `in_progress`. | Orchestrator |
-| **Blocked by** | Comma-separated W-ids that must reach `done` or `shipped` before this item is eligible to claim. `—` if none. Forms the dependency graph; both critical-path ordering and Parallel Developer's non-competing scan read from this column. | Strategist |
+| **Blocked by** | Comma-separated W-ids whose code must be on `main` (Status `merged` or later) before this item can start. `—` if none, which is the usual case: every item is parallel unless truly blocked ([FWADR-016](../dev_framework/adrs/fwadr-016-batch-mode-integrator-qa.md)). **A true dependency only:** this item cannot be built without the other's code (the ladder before the roof). Sharing files, touching the same area, or "it would be tidier after" is not a block: such items overlap, and the conflict is resolved at merge by the landing branch's own agent. When unsure, leave it unblocked; a block is the exception and says why in a word or two (`W-A1 (its schema)`). Forms the dependency graph; both critical-path ordering and Parallel Developer's non-competing scan read from this column. | Strategist |
 
 ## W-item files
 
@@ -176,7 +176,6 @@ Each W-item file has at most 200 lines, a YAML frontmatter block at the top, and
 
 ```markdown
 ---
-parallel-safe: false
 touches:
   - src/foo.ts
   - src/bar.ts
@@ -222,11 +221,9 @@ Appended by the Developer before the item's PR, landing with the merge (`in_prog
 
 An item is built behind a feature flag unless its frontmatter says `flag: none` (optional; default: flagged). The Strategist sets it, never the builder.
 
-When `parallel-safe: true`, the frontmatter MUST also include a `parallel-safe-considered:` list naming the shared surfaces the Strategist evaluated (see §"Parallel-safe field" below). Omit the field entirely when `parallel-safe: false`.
+Introduced by [FWADR-020](../dev_framework/adrs/fwadr-020-yaml-frontmatter-w-items.md). The frontmatter is the structural-metadata surface; the body is prose. Tools that consume the metadata (the Refactor Developer's `scripts/check-touches.sh` mechanical scope check) read frontmatter without loading the full body. Pre-FWADR-020 plans use the prior `## Execution notes` prose shape — both formats coexist during transition.
 
-Introduced by [FWADR-020](../dev_framework/adrs/fwadr-020-yaml-frontmatter-w-items.md). The frontmatter is the structural-metadata surface; the body is prose. Tools that consume the metadata (the Refactor Developer's `scripts/check-touches.sh` mechanical scope check, the Orchestrator's batch-mode collision evaluation) read frontmatter without loading the full body. Pre-FWADR-020 plans use the prior `## Execution notes` prose shape — both formats coexist during transition.
-
-**No Status field on the W-item file.** Status lives only on the index. The W-item file is the static SOW; the index is the runtime ledger. This is the single-source rule introduced by FWADR-017 — there is no second place for Status to drift to. FWADR-020 preserves this: the frontmatter carries structural metadata only (`parallel-safe`, `touches`, `references`, `flag`), never `status`.
+**No Status field on the W-item file.** Status lives only on the index. The W-item file is the static SOW; the index is the runtime ledger. This is the single-source rule introduced by FWADR-017 — there is no second place for Status to drift to. FWADR-020 preserves this: the frontmatter carries structural metadata only (`touches`, `references`, `flag`), never `status`.
 
 **What is NOT in the W-item file (frontmatter or body) and why:**
 
@@ -241,11 +238,9 @@ The Implementation log is the one section that gets appended after draft, once, 
 
 | Field | Location | Purpose |
 |-------|----------|---------|
-| **parallel-safe** | Frontmatter | `true` = eligible for **Orchestrator batch-mode dispatch** (FWADR-016). `false` = per-task peer chain (FWADR-013). Owned by the Strategist; set at plan time. Default: `false`. **Does not gate Parallel Developer** (FWADR-018) — Parallel Dev relies on the stream-letter convention on the index instead. See §"Parallel-safe field" below. |
-| **parallel-safe-considered** | Frontmatter | Required when `parallel-safe: true`; list of shared-surface factors the Strategist evaluated (e.g., `package.json bumps`, `shared route registry`, `migration ordering`, `test fixtures`, `refactor-of-a-callee`). Forces the judgment to be recorded rather than mechanized. Omit the field when `parallel-safe: false`. |
 | **flag** | Frontmatter | Optional. `flag: none` = the item is built with no feature flag (a fix to a feature that is already live, CI, infrastructure; [`coding-standards.md`](../dev_framework/coding-standards.md) §"Feature flags"). Absent = flagged: on in dev, off in production, removed by the refactor pass. Owned by the Strategist; the builder never decides it. |
 | **touches** | Frontmatter | List of file paths the item will modify. Executor uses this as the scope boundary; the Refactor Developer runs `scripts/check-touches.sh` against this list to mechanically verify the diff stayed in scope (FWADR-020). |
-| **user-directed-deviation** | Body section | **Present only when the user's instruction knowingly conflicts with an existing ADR** ([FWADR-027](../dev_framework/adrs/fwadr-027-living-architecture.md)). Names the ADR, quotes the instruction, dates it. Load-bearing: the Refactor Developer and Integrator-QA are fresh subagents that **cannot see the conversation**, so without this field a user-ordered deviation is indistinguishable from an accidental one and gets "fixed" back to the ADR — reversing the user's order. See §"User-directed deviations" below. |
+| **user-directed-deviation** | Body section | **Present only when the user's instruction knowingly conflicts with an existing ADR** ([FWADR-027](../dev_framework/adrs/fwadr-027-living-architecture.md)). Names the ADR, quotes the instruction, dates it. Load-bearing: the Refactor Developer is a fresh subagent that **cannot see the conversation**, so without this field a user-ordered deviation is indistinguishable from an accidental one and gets "fixed" back to the ADR — reversing the user's order. See §"User-directed deviations" below. |
 | **references** | Frontmatter | Optional list of read-only orientation entries. Each: `path` (required), `lines` (optional, e.g. `"120-280"`), `purpose` (optional, short string). Intended for port / migration / refactor work where pre-existing structure must be understood. Modifying a References file is scope creep. |
 | **What** | Body §High level | One sentence — what artifact does this item produce? |
 | **Acceptance** | Body §High level | Checkboxes. All must be green before the item is `done`. |
@@ -270,7 +265,7 @@ When the user instructs something that conflicts with an accepted ADR, the devia
 - **Status:** ADR reconciliation pending | ADR rewritten (see commit <sha>)
 ```
 
-**Why this exists.** The Refactor Developer and Integrator-QA are fresh subagents. They read the diff, the W-item file, the canonical docs, and `coding-standards.md` — **never the conversation**. A user-ordered deviation and a careless one look identical to them, so without this field the refactor pass can only read it as canonical misalignment and "fix" the code back to the ADR, which quietly reverses the user's order. With it, the pass reports a `doc-conflict` and leaves the code alone. That is the failure [FWADR-027](../dev_framework/adrs/fwadr-027-living-architecture.md) fixes, and this field is the mechanism.
+**Why this exists.** The Refactor Developer is a fresh subagent. It reads the diff, the W-item file, the canonical docs, and `coding-standards.md` — **never the conversation**. A user-ordered deviation and a careless one look identical to them, so without this field the refactor pass can only read it as canonical misalignment and "fix" the code back to the ADR, which quietly reverses the user's order. With it, the pass reports a `doc-conflict` and leaves the code alone. That is the failure [FWADR-027](../dev_framework/adrs/fwadr-027-living-architecture.md) fixes, and this field is the mechanism.
 
 **Who writes it.** Whoever is holding the user's instruction at the time — the Developer in Developer mode, the Strategist when amending a plan. Write it **when the instruction is given**, not after the refactor pass.
 
@@ -343,33 +338,13 @@ The timestamp + short prose pattern is suggested, not required. The discipline t
 - Strategist on triage if a claim is filed mid-work and the log clarifies why.
 - The Refactor Developer subagent does **not** read it — it reads the diff + W-item file + canonical docs + `coding-standards.md` only (per `refactor-developer-brief.md`). The log is Developer working memory, not part of what the refactor pass reads.
 
-## Parallel-safe field
-
-The `Parallel-safe` field gates batch-mode dispatch (FWADR-016). When `true`, the Orchestrator may dispatch the item concurrently with other `Parallel-safe: true` items in a batch of up to ~3, with one Integrator-QA (Opus 1M) call integrating the batch for one merge, one QA pass on the merged batch, and one refactor pass over the whole batch after that QA passes. When `false` (or unset), the item flows through the per-task peer chain from FWADR-013: Executor → merge → QA subagent → Refactor Developer.
-
-**Judgment rule (Strategist-owned).** `Parallel-safe: true` requires the W-item to be independent of every other W-item in the same plan at the level of **every shared runtime and build surface**, not just `Touches`. Two items with disjoint `Touches` can still conflict on:
-
-- `package.json` / lockfile changes
-- Shared configuration (env schema, route registry, feature flag registry)
-- Database migration ordering
-- Schema changes that other items consume
-- Refactor of a callee that other items call
-- Shared test fixtures or test-DB seed
-- Dev-environment setup (dev-server port, docker-compose service names)
-
-The framework does NOT auto-derive `parallel-safe` from `touches`. The Strategist considers the shared surfaces above and decides explicitly. Whenever `parallel-safe: true`, the W-item file MUST include a `parallel-safe-considered:` list in frontmatter naming what was evaluated — this forces the judgment to be recorded rather than mechanized.
-
-**Default when unset:** `false`. Adopter plans that predate FWADR-016 (no parallel-safe data on any W-item) continue to flow through the per-task peer chain. Strategists backfill the field when they decide to opt items into batch mode. No plan breaks at sync time. Pre-FWADR-020 plans carry parallel-safe as a prose `**Parallel-safe:**` line under `## Execution notes`; both shapes are read by the framework during the soft-migration window.
-
-**Asymmetry: this field gates Orchestrator batch mode only.** Parallel Developer (Developer-mode parallel; FWADR-018) does NOT use `Parallel-safe`. Its non-competing scan reads the index alone — stream-letter clash check + `Blocked by` check — and trusts the stream-letter convention to imply collision risk (same letter = same code-path area = likely shares files). The asymmetry is intentional: Orchestrator batch mode is autonomous and benefits from explicit Strategist curation of shared-infra collisions across `Touches`-disjoint items; Parallel Developer is user-supervised, so the rare cross-stream shared-infra collision (lockfile bump, schema bump, registry edit) surfaces as a merge conflict the user catches in the loop.
-
 ## Status state machine
 
 Seven states: `pending`, `in_progress`, `merged`, `held`, `blocked`, `done`, `shipped`.
 
 Every W-item takes one order ([FWADR-049](../dev_framework/adrs/fwadr-049-local-cycle-qa-then-refactor.md)): build behind a feature flag and self-test → the merge to `main` → practical QA on what `main` deployed → one Refactor Developer pass, which removes the flag. `merged` means on `main` behind its flag with QA, the refactor pass or both outstanding; `done` means QA has passed and the refactor pass has finished. There is no review and no QA before the item's merge: the builder's self-test and green CI are the gate.
 
-Orchestrator mode (FWADR-013 sequential, FWADR-016 batch) and Developer mode (FWADR-018) move an item through the same statuses. They differ in who merges and who answers for QA:
+Orchestrator mode (FWADR-013) and Developer mode (FWADR-018) move an item through the same statuses. They differ in who merges and who answers for QA:
 
 - **Orchestrator mode** — the Orchestrator merges on the Executor's self-test and green CI. A fresh QA subagent then does the practical pass on dev and the Orchestrator decides pass or fail from its evidence. On pass it spawns the Refactor Developer.
 - **Developer mode** — the Developer merges its own PR on its self-test and green CI and gives the user the link. The user does the QA on dev, inside `merged` (no separate `qa` state). When the user confirms the feature works the Developer spawns the Refactor Developer.
@@ -386,20 +361,17 @@ A given W-item runs under one mode at a time. The plan-level `Mode` field is the
       └────┬────┘
            │ Orchestrator dispatches Executor
            ▼
-    ┌─────────────┐  Integrator-QA files claim    ┌──────┐
-    │ in_progress │ ────────────────────────────▶ │ held │
-    └──┬──────────┘                               └──┬───┘
-       │  ▲                                          │
-       │  │                                          │ Strategist
-       │  │ Orchestrator                             │ disposes
-       │  │ re-dispatches                            │
-       │  │                                          │ approve/modify
-       │  │ ┌─────────┐                              ├─────────────▶ in_progress
-       │  └─│ blocked │ ◀─────────reject─────────────┤
-       │    └─────────┘                              │ reject
-       │      ▲                                      └─────────────▶ blocked
-       │      │ Executor stumped /
-       │      │ Integrator integration failure
+    ┌─────────────┐
+    │ in_progress │
+    └──┬──────────┘
+       │  ▲
+       │  │ Orchestrator
+       │  │ re-dispatches
+       │  │ ┌─────────┐
+       │  └─│ blocked │
+       │    └─────────┘
+       │      ▲
+       │      │ Executor stumped
        │
        │ Executor's self-test + CI green; Orchestrator merges the PR
        ▼
@@ -473,34 +445,28 @@ PLAN-WRITE DISCIPLINE applies to every transition: the writing agent reads the i
 |---|---|---|---|---|
 | `pending` → `in_progress` | Orch | Orchestrator about to spawn Executor | Orchestrator | Dispatch event (Status flip + Branch populate; commit before spawning) |
 | `pending` → `in_progress` | Dev | Developer claims item after user confirms "ready to start coding" | Developer | Branch creation + anchor message; one plan-write commit |
-| `in_progress` → `merged` | Orch | Executor returns its self-test with evidence and CI is green (batch: Integrator-QA returns `clean` or `partial`); Orchestrator lands the feature on `main` by PR, behind its flag | Orchestrator | The merge commit. QA on what `main` deployed follows |
+| `in_progress` → `merged` | Orch | Executor returns its self-test with evidence and CI is green; Orchestrator lands the feature on `main` by PR, behind its flag | Orchestrator | The merge commit. QA on what `main` deployed follows |
 | `in_progress` → `merged` | Dev | Developer has tested its own work and CI is green; Developer syncs feature with origin/main (rebase), writes Implementation log on W-item file, merges its own PR and gives the user the link | Developer | The PR merge, which carries the Implementation log onto `main`. The user's QA on dev follows |
 | `merged` (stays) | Both | QA fails on what `main` deployed: the builder fixes forward by a new PR to `main`; each fix counts against the item's retries | Orchestrator (Orch), Developer (Dev) | No flip. The fix-forward PR's merge; QA runs again on it |
 | `merged` → `done` | Orch | QA subagent returned `pass` and the Orchestrator decided pass; then the refactor pass finished: its PR (the flag's removal and any change) landed after a fresh QA subagent passed what it touched (a change that fails QA twice is dropped but for the flag's removal, with a Notes line), or it changed nothing on a `flag: none` item | Orchestrator | The refactor PR's merge, or the "nothing to change" return |
 | `merged` → `done` | Dev | User confirmed the feature works on dev; then the refactor pass finished: its own PR (the flag's removal and any change) merged after the user checked again what it touched, or it changed nothing on a `flag: none` item | Developer | The refactor PR's merge, or the "nothing to change" return. Cleanup (worktree + branches) follows |
 | `merged` → `blocked` | Both | Retry cap reached with QA still failing. The flag keeps the feature off in production; nothing is reverted | Orchestrator (Orch), Developer (Dev) | Stumped notice (Status flip + index Notes line) |
-| `in_progress` → `blocked` | Orch | Executor stumped, or Integrator-QA integration failure (confidence <80%) | Orchestrator | Stumped notice (Status flip + index Notes line) |
+| `in_progress` → `blocked` | Orch | Executor stumped | Orchestrator | Stumped notice (Status flip + index Notes line) |
 | `in_progress` → `blocked` | Dev | Unblockable issue; user can't move work forward | Developer | Stumped notice (Status flip + index Notes line) |
-| `in_progress` → `held` | Orch (batch) | Integrator-QA files a claim naming the W-item | Integrator-QA | Claim filing — one commit writes `claims.md` (IC-NNN under Open) + `plan.md` (Status flip) |
-| `in_progress` → `held` | Dev | Developer files a claim mid-work (rare; ≥80% confidence acceptance ambiguity) | Developer | Claim filing — same shape as Integrator-QA |
-| `held` → `in_progress` | Both | Strategist disposes claim `approve` / `modify` | Strategist | Disposition — one commit moves IC-NNN to Resolved + flips Status |
-| `held` → `blocked` | Both | Strategist disposes claim `reject` and W-item is un-actionable | Strategist | Same as above |
+| `in_progress` → `held` | Dev | Developer files a claim mid-work (rare; ≥80% confidence acceptance ambiguity) | Developer | Claim filing — one commit writes `claims.md` (IC-NNN under Open) + `plan.md` (Status flip) |
+| `held` → `in_progress` | Dev | Strategist disposes claim `approve` / `modify` | Strategist | Disposition — one commit moves IC-NNN to Resolved + flips Status |
+| `held` → `blocked` | Dev | Strategist disposes claim `reject` and W-item is un-actionable | Strategist | Same as above |
 | `blocked` → `in_progress` | Orch | Orchestrator re-dispatches with a sharpened brief (an item blocked before its merge) | Orchestrator | Re-dispatch (Status flip + updated Branch if changed) |
 | `blocked` → `merged` | Both | The user resolves an item that was blocked after its merge; it is fixed forward by a new PR and QA runs again | Orchestrator (Orch), Developer (Dev) | Re-dispatch (Status flip + index Notes line) |
 | `done` → `shipped` | Both | Phase-exit QA passes + user approves the release in the QA view on dev | Orchestrator (Orch-driven phase) or Developer (Dev-driven phase) | The release tag `v<X.Y.Z>` |
 
-The plan is a ledger — stale entries mean the ledger is lying and a future session will dispatch duplicate work or skip done work. PLAN-WRITE DISCIPLINE is the mechanism that keeps the ledger and git in lockstep across all four writing agents.
+The plan is a ledger — stale entries mean the ledger is lying and a future session will dispatch duplicate work or skip done work. PLAN-WRITE DISCIPLINE is the mechanism that keeps the ledger and git in lockstep across all three writing agents.
 
 ### `held` semantics
 
-A W-item enters `held` when an open Integration claim names it. Filer depends on mode:
+A W-item enters `held` when an open Integration claim names it in its Blocks line. The Developer files one mid-work when it identifies acceptance ambiguity at ≥80% confidence (FWADR-018, rare path; most ambiguity resolves with the user in real-time). A claim a refactor pass returns holds no item.
 
-- **Orchestrator (batch) mode:** Integrator-QA files when an integration fix would step outside acceptance (FWADR-016).
-- **Developer mode:** the Developer files mid-work when it identifies acceptance ambiguity at ≥80% confidence (FWADR-018, rare path; most ambiguity resolves with the user in real-time).
-
-In both cases: held items have a branch that exists, the branch is preserved during the hold (no Executor or Developer activity), held items do NOT merge to `main` until the claim is disposed. Strategist disposes per the standard claim flow (`held → in_progress / blocked`).
-
-The `held` state replaces the convention (used in earlier FWADR-016 drafts) of leaving claim-blocked items at `in_progress` with a Notes line — that approach left the Status field misleading.
+A held item has a branch that exists, the branch is preserved during the hold (no activity on it), and the item does NOT merge to `main` until the claim is disposed. Strategist disposes per the standard claim flow (`held → in_progress / blocked`).
 
 ### `merged` semantics
 
@@ -534,7 +500,12 @@ Summary-table-vs-W-item-section drift is structurally impossible under the folde
 
 ## Integration claims
 
-**Filed by the Integrator-QA in batch mode (FWADR-016), or by the Developer in Developer mode (FWADR-018), when a fix would require stepping outside a W-item's acceptance criteria.** The filer does NOT change scope unilaterally. When confidence in a proposed scope change is ≥80%, the filer adds an integration claim to `claims.md` and flips the named W-item(s) to `held`. The Strategist triages with the user. When confidence is <80%, the filer surfaces to the user immediately as a feature failure — no claim is filed; the W-item moves to `blocked` instead.
+A claim is a proposed change of scope that its finder does not make on its own. Two kinds:
+
+- **Filed by the Developer mid-work** (FWADR-018), when going on would require stepping outside a W-item's acceptance criteria. At ≥80% confidence in the proposed change the Developer adds a claim to `claims.md` and flips the named W-item(s) to `held`. Below 80% it surfaces to the user at once — no claim is filed; the W-item moves to `blocked` instead.
+- **Returned by a refactor pass** (FWADR-049): what the Refactor Developer cannot settle — a wrong approach, a change of scope, a doc that must change. The session that spawned the pass files it as an open entry that holds no item; the Strategist turns it into a new W-item or rejects it.
+
+The Strategist triages both with the user.
 
 In Developer mode the rare-path filing is described in [`developer.md`](../dev_framework/developer.md) §"Claim-filing (rare path)" — most acceptance ambiguity in Developer mode resolves with the user in real-time, but a claim is appropriate when the change has cross-W-item implications or the user isn't immediately available to confirm.
 
@@ -551,11 +522,11 @@ Integration claims live in `claims.md` inside the plan folder. Two sections — 
 
 ### IC-NNN — YYYY-MM-DD — {{W-id(s)}} — {{short title}}
 
-**Filed by:** Integrator-QA (batch <ids>) | Developer (Dev-mode session, FWADR-018)
+**Filed by:** Developer (Dev-mode session, FWADR-018) | Refactor Developer (W-<id>), via <Orchestrator | Developer>
 **Confidence:** <pct>
-**Proposed scope change:** <what Integrator wants to do but won't do unilaterally>
+**Proposed scope change:** <what the filer wants done but won't do unilaterally>
 **Why:** <what forced the proposal — test failing for X, acceptance ambiguous on Y>
-**Blocks:** <W-item ids whose merge is held pending resolution>
+**Blocks:** <W-item ids whose merge is held pending resolution, or "none">
 
 ## Resolved
 
@@ -568,36 +539,34 @@ Integration claims live in `claims.md` inside the plan folder. Two sections — 
 
 ### Numbering
 
-Sequential across the plan, `IC-001`, `IC-002`, etc. Numbers persist across open → resolved (the entry moves between sections; the number stays). The Integrator-QA assigns the next unused number when filing.
+Sequential across the plan, `IC-001`, `IC-002`, etc. Numbers persist across open → resolved (the entry moves between sections; the number stays). The filer assigns the next unused number.
 
 ### Blocking semantics
 
-An open claim blocks **only the named W-items** from merging — those items are at `held` Status. Other W-items in the same batch that aren't named proceed through merge normally. Other batches, sequential work, and Orchestrator forward progress are not blocked. If the Strategist's resolution modifies acceptance or opens a follow-up W-item, the held items either re-enter dispatch (with the updated acceptance, transitioning to `in_progress`) or move to `blocked` pending the follow-up — the Strategist records which in the claim's Resolution line.
+An open claim blocks **only the named W-items** from merging — those items are at `held` Status. Every other W-item proceeds normally. If the Strategist's resolution modifies acceptance or opens a follow-up W-item, the held items either re-enter dispatch (with the updated acceptance, transitioning to `in_progress`) or move to `blocked` pending the follow-up — the Strategist records which in the claim's Resolution line.
 
 ### Triage
 
 The Strategist reviews open claims at phase boundaries and on demand, in the same triage pass as `process-exceptions.md`. Dispositions:
 
-- **approve** — Integrator's proposed change is sound. Strategist updates the W-item's acceptance / SOW (in the W-item file), moves the claim to Resolved, flips index Status `held → in_progress`. Integrator-QA re-runs its fix pass on the affected items.
-- **reject** — Do not make the change. Strategist moves the claim to Resolved, flips index Status `held → blocked`. The Integrator-QA surfaces a revised plan (or a stumped return) instead.
-- **modify** — Strategist revises the proposal in the Resolution line, moves claim to Resolved, flips index Status `held → in_progress`. Integrator re-runs against the revised acceptance.
+- **approve** — the proposed change is sound. Strategist updates the W-item's acceptance / SOW (in the W-item file) or opens a new W-item, moves the claim to Resolved, flips any held item's index Status `held → in_progress`. Work resumes against the updated acceptance.
+- **reject** — Do not make the change. Strategist moves the claim to Resolved, flips any held item's index Status `held → blocked`.
+- **modify** — Strategist revises the proposal in the Resolution line, moves claim to Resolved, flips any held item's index Status `held → in_progress`. Work resumes against the revised acceptance.
 
 Every disposition is recorded in the Resolved section. Never delete — the history is the value.
 
 ### Atomicity
 
-Three writes touch claim state. Each is one commit:
+Two writes touch claim state. Each is one commit:
 
-- **Filing** (Integrator-QA) — `claims.md` (new IC-NNN under Open) AND `plan.md` (Status `in_progress → held` for named W-items). One commit, both files.
+- **Filing** — `claims.md` (new IC-NNN under Open) AND, for a claim that holds items, `plan.md` (Status `in_progress → held` for named W-items). One commit.
 - **Disposition** (Strategist) — `claims.md` (move IC-NNN from Open to Resolved with Disposition + Resolution) AND `plan.md` (Status `held → in_progress` or `held → blocked` for named W-items). One commit, both files. If the disposition also revises acceptance, the matching W-item file edit is part of the same commit.
-- **No partial states.** A `held` Status with no open claim, or an open claim with no `held` Status, is a ledger lie — see Reconciliation above.
+- **No partial states.** A `held` Status with no open claim, or an open claim whose Blocks items are not `held`, is a ledger lie — see Reconciliation above.
 
 ### When a claim is NOT appropriate
 
-- **Ordinary bugs within acceptance.** The Integrator fixes those inline; no claim.
-- **Standards violations** (hardcoded values, missing tests, silent fallbacks) within acceptance. Same — the Integrator writes a fix commit per `coding-standards.md`.
+- **Ordinary bugs and standards violations within acceptance.** The builder fixes those, or the refactor pass does; no claim.
 - **Confidence <80%.** Surface to the user directly; W-item goes to `blocked`, not `held`. Don't hand the user a low-confidence proposal to chew on.
-- **Issues the Integrator caught in its first-pass high-profile scan.** Those are surfaced immediately as feature integration failures, not claims — the distinction is that the first-pass scan catches problems that should halt the batch before deep work, whereas claims emerge from deep work that revealed an acceptance ambiguity.
 
 ## Server-work requests (`req-*`)
 

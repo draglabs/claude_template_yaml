@@ -18,9 +18,8 @@ THE CYCLE, for every W-item:
   Developer; Status: done).
 
 PLAN-WRITE DISCIPLINE (mandatory at every Orchestrator plan-update
-point: STEP 3 dispatch, STEP 3B.2 batch dispatch, STEP 4c blocked,
-STEP 5 merge-to-main, STEP 5R refactor pass, STEP 3B.5 batch ledger
-update, STEP 6 phase-exit release).
+point: STEP 3 dispatch, STEP 4c blocked, STEP 5 merge-to-main,
+STEP 5R refactor pass, STEP 6 phase-exit release).
 
   PLAN PATH RESOLUTION: below, "the plan" / "<active-plan>" /
   $PLAN_PATH resolve to the path STEP 0 PRELUDE determines.
@@ -69,14 +68,13 @@ update, STEP 6 phase-exit release).
   main, verified by git log -1."
 
   MULTI-WRITER NOTE (FWADR-017 + FWADR-018): you are not the only
-  Status writer. The Integrator-QA writes `in_progress → held`
+  Status writer. The Developer (FWADR-018) writes the Developer-mode
+  lifecycle for items it has claimed, including `in_progress → held`
   atomically with filing an IC-NNN claim (plan.md AND claims.md in
   one commit). The Strategist writes `held → in_progress`
   (approve/modify) and `held → blocked` (reject) atomically with claim
-  disposition. The Developer (FWADR-018) writes the Developer-mode
-  lifecycle for items it has claimed. PLAN-WRITE DISCIPLINE applies at
-  all four write sites. Your job: do NOT flip Status for items the
-  Integrator-QA already flipped to `held` (STEP 3B.5 partial), do NOT
+  disposition. PLAN-WRITE DISCIPLINE applies at all three write
+  sites. Your job: do NOT flip Status for a `held` item, do NOT
   touch claims.md except to file a Refactor Developer's claim
   (STEP 5R), and do NOT touch items the Developer has claimed (Notes
   lines reading `claimed by Developer`, at whatever Status).
@@ -170,8 +168,8 @@ STEP 0 — Detect plan format, then reconcile the status ledger.
     do not auto-fix.
 
     Inverse half (open claim with no held item): for every IC-NNN under
-    "## Open", every named W-id should be at Status `held`. Flag any
-    that are not.
+    "## Open", every W-id its Blocks line names should be at Status
+    `held`. Flag any that are not. A refactor pass's claim names none.
 
   CHECK 2 — Ledger ahead of git (git-behind-ledger).
     For each W-item with Status = in_progress, held, blocked, merged,
@@ -283,40 +281,32 @@ Do NOT read docs/dev_framework/coding-standards.md. That lives with the
 Executor and the Refactor Developer, not you.
 
 STEP 2 — Report back with:
-  a. The next W-item (W-id + title + effort tier + markers).
-     Eligible Status values for dispatch: `pending` and `blocked`
-     (the latter only if the user/Strategist has resolved the
-     blocker; an item that blocked after its merge resumes at
-     STEP 5Qd, not here). NEVER dispatch on `held` — that's a
-     claim-blocked item awaiting Strategist disposition. NEVER
-     re-dispatch on `in_progress` / `merged` / `done` / `shipped`.
-     If multiple W-items are eligible and carry `Parallel-safe: true`
-     on the plan (and every W-id in each item's `Blocked by` column on
-     the index is `done`/`shipped`, and none are at Status `held`),
-     report the full eligible batch —
-     up to ~3 items — as a single dispatch unit.
-  b. Dispatch mode: sequential (per-task, FWADR-013) or batch (FWADR-016).
-     Batch mode applies when the reported unit has ≥2 parallel-safe
-     items; otherwise sequential.
-  c. Your understanding of the acceptance criteria for each item, in your
+  a. The next W-items (W-id + title + effort tier + markers): every
+     item that may start, up to ~3. An item may start when its
+     Status is `pending`, or `blocked` once the user/Strategist has
+     resolved the blocker (an item that blocked after its merge
+     resumes at STEP 5Qd, not here), AND every W-id in its
+     `Blocked by` column on the index is `merged`, `done` or
+     `shipped`: that code is on main. Nothing else orders items.
+     Sharing files with an item in flight is not a reason to wait
+     (FWADR-016). NEVER dispatch on `held` — that's a claim-blocked
+     item awaiting Strategist disposition. NEVER re-dispatch on
+     `in_progress` / `merged` / `done` / `shipped`.
+  b. Your understanding of the acceptance criteria for each item, in your
      own words — not a quote.
-  d. Confidence: high / medium / low.
+  c. Confidence: high / medium / low.
        - medium → name what's unclear.
        - low → name what's blocking confidence.
-  e. The cycle parameters you'll run:
-       - Sequential mode: the item's flag (or `flag: none`); merge on
-         the Executor's self-test + green CI; QA subagent (work tier)
-         on what main deployed — say where (dev, or main itself) and
-         how you will confirm the deploy; Refactor Developer (top
-         tier) after QA passes. Retry cap: 2 (XS/S/M) / 3 (L/XL/⚠️).
-         🧪: QA must run the feature live.
-       - Batch mode: single Integrator-QA (top tier, long-context) call
-         at end of batch; after the merge, one QA subagent and ONE
-         Refactor Developer pass over the batch. See STEP 3B.
-  f. Locked decisions from CLAUDE.md that constrain the work (to include
-     in the Executor brief and any relevant QA / Refactor Developer /
-     Integrator-QA brief).
-  g. Docs before code: does the item add architecture (a new component,
+  d. The cycle parameters you'll run, per item: its flag (or
+     `flag: none`); merge on the Executor's self-test + green CI; QA
+     subagent (work tier) on what main deployed — say where (dev, or
+     main itself) and how you will confirm the deploy; Refactor
+     Developer (top tier) after QA passes. Retry cap: 2 (XS/S/M) /
+     3 (L/XL/⚠️). 🧪: QA must run the feature live.
+  e. Locked decisions from CLAUDE.md that constrain the work (to include
+     in the Executor brief and any relevant QA / Refactor Developer
+     brief).
+  f. Docs before code: does the item add architecture (a new component,
      service, dependency, MCP server)? If yes, name the merged doc that
      decides it. No merged doc → the item is NOT dispatched: leave it
      `pending`, tell the user it needs the Strategist, and report the
@@ -326,14 +316,10 @@ DO NOT dispatch until I review and approve your summary.
 
 STEP 3 — Dispatch the Executor.
 
-  (Sequential mode — for a single W-item, or Parallel-safe: false / unset.
-   For batch mode, see STEP 3B after STEP 5.)
-
-  ITEMS OVERLAP. "Sequential" is one item's steps, not the plan.
-  Dispatch every item whose dependencies are met, up to ~3 Executors
-  at once, and go on dispatching while other items are in QA or in
-  their refactor pass: nothing waits. Run each item's STEPS 4 to 5R
-  as its returns arrive. Merge conflicts are expected and are resolved
+  ITEMS OVERLAP. Dispatch every item that may start (STEP 2a), up to
+  ~3 Executors at once, and go on dispatching while other items are
+  in QA or in their refactor pass: nothing waits. Run each item's
+  STEPS 4 to 5R, in order, as its returns arrive. Merge conflicts are expected and are resolved
   last: when a PR conflicts with a moved main, continue the agent that
   owns the branch (Executor or Refactor Developer) to merge
   origin/main into it (never a rebase), resolve, re-run its tests and
@@ -519,7 +505,7 @@ STEP 5 — Merge + push + ledger update (in_progress → merged).
     4. Cleanup: `git worktree remove <path>`.
        Stop the item's finished subagents if the harness still lists
        them as waiting, and kill any process still running under the
-       removed worktree. The same after STEP 5R and a batch.
+       removed worktree. The same after STEP 5R.
 
     5. Go straight to STEP 5Q: the item is NOT finished at `merged`.
 
@@ -747,191 +733,6 @@ STEP 5R — Refactor pass (merged → done).
 
     7. Auto-advance: back to STEP 2 for the next W-item (subject to
        dev-CI green if remote-hosted).
-STEP 3B — Batch-mode dispatch (replaces STEPs 3–5R for parallel-safe batches).
-
-  Applies when STEP 2 reported a batch of ≥2 Parallel-safe: true W-items
-  whose `Blocked by` entries (on the index) are all done/shipped and
-  none are blocked by an open Integration claim. See session-policy.md
-  §"Batch mode" and FWADR-016.
-
-  STEP 3B.1 — Pre-create one worktree per item.
-
-    For each W-id in the batch:
-      git fetch origin
-      git worktree add -b w-<id>/<slug> <worktree-path> origin/${INTEGRATION_BRANCH}
-
-    Paths must be distinct — typically /tmp/worktrees/<project>/w-<id>-<slug>.
-    Do NOT use the Agent tool's isolation flag (same reason as STEP 3).
-
-  STEP 3B.2 — Plan-ledger update for every item in the batch.
-
-    Follow PLAN-WRITE DISCIPLINE for each update.
-
-    - Read the plan index file fresh ($PLAN_PATH).
-    - Edit: for every item in the batch, flip Status on the index from
-      `pending` (or `blocked` if re-dispatching after user-resolved
-      blocker) to `in_progress`. Populate Branch. Add a Notes
-      line referencing the batch (e.g., "W-X1 — 2026-04-25 — Batch B3,
-      with W-X2, W-X3"). Under single-file format keep the summary
-      table matched.
-    - Commit:
-        git add $PLAN_PATH
-        git commit -m "Batch <batch-id>: dispatch N items (pending → in_progress)"
-        git push origin main
-    - Verify per PLAN-WRITE DISCIPLINE. If any check fails, DO NOT
-      dispatch any Executor in this batch. Re-apply or surface.
-
-  STEP 3B.3 — Dispatch all N Executors concurrently.
-
-    Make N Agent-tool calls in a single message (independent calls,
-    parallel execution). For each:
-      - subagent_type: "general-purpose"
-      - model: <the build-tier model — set explicitly, per STEP 3>
-      - prompt: <filled-in executor-brief.md for this W-id — tier,
-                branch, worktree path, What/Acceptance/Touches/References/
-                Locked decisions/Feature flag, Retry cycle: no, empty
-                prior findings>
-      - DO NOT set isolation — worktrees are pre-created.
-
-    Wait for all N Executors to return. Do NOT inspect partial results or
-    spawn the Integrator-QA until all return. A PASS shape from each
-    includes Tests run, Test results, Self-check, and (if any) Scope
-    creep — preserve these verbatim for the Integrator brief.
-
-    If any Executor returned STUMPED (brief ambiguity):
-      → flip THAT item's Status to `blocked` per PLAN-WRITE DISCIPLINE,
-        append a Notes line with the unresolved question, commit, push.
-      → Continue with the Integrator-QA dispatch using only the remaining
-        (non-stumped) items. If ALL items stumped, skip Integrator-QA and
-        surface the batch to the user.
-
-  STEP 3B.4 — Spawn the Integrator-QA (single call).
-
-    Spawn via Agent tool with:
-      - subagent_type: "general-purpose"
-      - model: <the top-tier model, long-context variant if the harness
-        offers one — resolve per session-policy §"Model tiers">
-      - isolation: omit (Integrator reads the pre-created worktrees)
-      - prompt: <filled-in integrator-qa-brief.md with:
-                  * Batch ID,
-                  * For each item: W-id, branch, worktree path, latest
-                    commit SHA, full verbatim Executor PASS shape,
-                    References list if populated,
-                  * Locked decisions that constrain the batch,
-                  * Plan format (folder | single-file) and PLAN_PATH +
-                    CLAIMS_PATH (the Integrator writes claims itself
-                    and flips Status to `held` atomically — see
-                    integrator-qa-brief.md)>
-
-    The Integrator-QA integrates the batch behind the items' flags,
-    runs the full test suite as its own test of the integration, and
-    fixes within acceptance what it finds. It does not review the code
-    and does not do the practical QA: that follows the merge.
-
-    Wait for the Integrator-QA verdict.
-
-  STEP 3B.5 — Handle the Integrator-QA return.
-
-    The Integrator-QA opened ONE batch PR (FWADR-035 §"Landing on
-    main"). Before the ledger update below, land it exactly as STEP 5
-    step 2 does for a single item — merge it yourself and report it with
-    its link — then
-    `git checkout main && git pull --ff-only`.
-
-    Verdict: `clean`
-      → Every item in the batch is in the batch PR you just landed.
-        Your job is ledger update + cleanup, then QA and the refactor
-        pass.
-      → Plan-ledger update per PLAN-WRITE DISCIPLINE:
-          Read $PLAN_PATH fresh. For every merged W-id, flip Status
-          from `in_progress` to `merged`. Under single-file format keep
-          summary table matched. Copy the Integrator's Lessons learned
-          into the Notes section (one line per item). Commit:
-            git add $PLAN_PATH
-            git commit -m "Batch <batch-id>: merged to main (in_progress → merged)"
-            git push origin main
-          Verify.
-      → Cleanup: `git worktree remove <path>` for each.
-      → STEP 3B.7 (QA, then the refactor pass, over the batch), then
-        auto-advance.
-
-    Verdict: `partial`
-      → Some items are in the batch PR you just landed; others are
-        HELD by open Integration claims (IC-NNN) the Integrator-QA
-        filed.
-      → IMPORTANT (FWADR-017): the Integrator-QA already flipped
-        held items to `held` on the index AND wrote their IC-NNN
-        entries, one atomic commit per claim. DO NOT re-flip those
-        items — verify the index reads `held` and leave them alone.
-      → Plan-ledger update for the merged items only, as under
-        `clean` ("Batch <batch-id>: merged items → merged").
-      → Cleanup only merged items' worktrees — the Strategist's
-        disposition may re-dispatch a held item's worktree.
-      → Surface to user: one-liner naming the batch, merged items, held
-        items, and the IC-NNN numbers.
-      → STEP 3B.7 (QA, then the refactor pass, over the merged
-        items), then auto-advance. Held items stay as they are until
-        the Strategist disposes the claim and writes the flip
-        (`held → in_progress` or `held → blocked`).
-
-    Verdict: `integration-failure`
-      → Nothing merged. High-profile red flag in the first pass OR
-        low-confidence scope issue (Integrator confidence <80%, so no
-        claim was filed; the items go to `blocked`, not `held`).
-      → Plan-ledger update per PLAN-WRITE DISCIPLINE:
-          Read $PLAN_PATH fresh. For every item in the batch: flip
-          Status `in_progress` → `blocked`. Notes line: "Integration
-          failure (batch <id>) — see Integrator-QA return."
-          Commit + push.
-      → DO NOT cleanup worktrees — user may re-dispatch.
-      → Surface to user immediately: paste the Integrator-QA's return
-        verbatim. Do NOT propose a fix; the user decides.
-      → Pause. Do NOT auto-advance.
-
-    Verdict: `stumped`
-      → Nothing merged. Integrator hit an issue it couldn't resolve in
-        the deep pass.
-      → Same ledger update as integration-failure: `in_progress` →
-        `blocked` for every item in the batch, Notes line referencing
-        the Integrator's "what I'd need to proceed" note.
-      → Same worktree retention, same user surface.
-      → Pause. Do NOT auto-advance.
-
-  STEP 3B.6 — Relay Integrator-QA process exceptions (all verdicts).
-
-    The Integrator-QA returns any SOP-level friction it observed as
-    process-exception entries; it does not write them. Append each as
-    an Open entry to docs/framework_exceptions/process-exceptions.md
-    on main, as a standalone commit:
-      git add docs/framework_exceptions/process-exceptions.md
-      git commit -m "Batch <batch-id>: relay N process exceptions from Integrator-QA"
-      git push origin main
-
-  STEP 3B.7 — Practical QA, then ONE refactor pass, over the merged
-  batch (`clean` and `partial`).
-
-    QA, once for the batch:
-      - confirm what QA will test as STEP 5Qa, for the batch PR's
-        merge commit;
-      - one fresh QA subagent (STEP 5Qb), its brief carrying every
-        merged W-item's acceptance criteria; it returns a verdict per
-        item, and you decide per item as STEP 5Qc.
-    An item that fails leaves the batch: after the batch's refactor
-    pass, run STEP 5Qd for it alone, against its own tier's cap, and
-    then its own STEP 5R.
-
-    Refactor pass — STEP 5R once for the items that passed, not once
-    per item:
-      - one worktree, branch `batch/<batch-id>-refactor`, off the
-        current main;
-      - one Refactor Developer, its brief filled with every passed
-        W-item, the batch PR's merge commit and the flags to remove;
-      - one QA subagent on its branch, then one PR;
-      - claims and doc-conflicts handled per item, as STEP 5R step 3;
-      - one ledger commit flipping those W-ids `merged` → `done`
-          ("Batch <batch-id>: QA passed, refactor pass finished (merged → done)").
-    Held items take no part; they get their QA and their pass when
-    they merge.
 
 STEP 6 — Phase exit + release (when all W-items complete).
 
@@ -997,8 +798,7 @@ HARD RULES:
   QA has passed nothing goes back to the Executor: what the Refactor
   Developer cannot settle becomes a claim for a new W-item.
 - You run every peer call yourself — Executor, QA subagent, Refactor
-  Developer, Integrator-QA. Under peer
-  dispatch, subagents cannot spawn other subagents. If you catch a
+  Developer. Under peer dispatch, subagents cannot spawn other subagents. If you catch a
   subagent claiming it "spawned" another subagent, that's a fabrication
   (see FWADR-013).
 - Production only moves by a release the user approves (STEP 6) or

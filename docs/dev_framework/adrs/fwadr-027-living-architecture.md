@@ -28,8 +28,6 @@ Three framework properties combine to produce it, none of them a model defect:
    session where the instruction was given. A user-ordered deviation and a
    careless one are *the same observation* from inside that brief. It cannot
    distinguish them, so without a channel it applies the only rule it has.
-   The Integrator-QA ([FWADR-016](fwadr-016-batch-mode-integrator-qa.md)),
-   which writes fix commits on a batch, is blind in the same way.
 
 2. **A brief that treats every divergence alike closes the escape hatch.** An
    instruction such as *"call out any divergence, **even if it looks
@@ -77,8 +75,7 @@ outranks the user. When the two conflict, the ADR changes.**
    finding (an accepted ADR is violated). Present but narrower than the actual
    deviation → the part beyond it is an ordinary finding, named exactly. A
    `doc-conflict` blocks nothing: the item is already merged, and what follows
-   is the ADR's rewrite. Integrator-QA must not write a fix commit reverting
-   such code, nor file an integration claim against it.
+   is the ADR's rewrite.
 
 3. **Reconcile, never re-code.** A `doc-conflict` in the refactor pass's
    return routes to the ADR, not to the code. In Developer mode the Developer

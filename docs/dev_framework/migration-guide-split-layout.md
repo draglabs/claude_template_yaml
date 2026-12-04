@@ -161,7 +161,6 @@ In your plan's W-item files, add the optional frontmatter field for non-default 
 
 ```yaml
 ---
-parallel-safe: false
 touches:
   - src/routes/web/home.ts
 target-repo: web

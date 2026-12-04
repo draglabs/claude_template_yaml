@@ -1,5 +1,4 @@
 ---
-parallel-safe: true
 touches:
   - qa_service/
 references:

@@ -140,7 +140,7 @@ if [[ -n "$blocked_main" ]]; then
 [push-guard] BLOCKED: this push updates main in a code repo.
 
   Work lands on main by PR, merged on the git host — one PR per finished
-  W-item (or batch), never a direct push. Push your feature branch and open
+  W-item, never a direct push. Push your feature branch and open
   the PR:
 
     git push -u origin <w-id/slug>

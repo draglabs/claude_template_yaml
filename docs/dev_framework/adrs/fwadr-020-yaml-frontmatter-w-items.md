@@ -11,16 +11,14 @@ W-item files under [FWADR-017](fwadr-017-plan-folder-restructure.md) carry their
 ```markdown
 ## Execution notes
 
-**Parallel-safe:** false
 **Touches:** `src/foo.ts`, `src/bar.ts`
 **References:** `src/legacy/foo.py:120-280` (auth middleware pattern)
 ```
 
-Three problems with this shape:
+Two problems with this shape:
 
 1. **No mechanical scope check.** The code review (per [`refactor-developer-brief.md`](../templates/refactor-developer-brief.md)) includes "did the builder modify any file outside the Touches list?" With Touches as prose, the reader can only read and infer — no script can mechanically compare `git diff --name-only` against the Touches list. Scope creep that's only mentioned by an Executor itself in the PASS shape (per [`executor-brief.md`](../templates/executor-brief.md)) is the only mechanical signal; an Executor that touches an extra file and forgets to flag it gets through.
-2. **The Orchestrator's batch-mode dispatch (FWADR-016) reads multiple W-item files to evaluate `Parallel-safe: true` candidates** for collision risk. Each candidate's full prose body loads into context just to extract one boolean and one file list. The fields the dispatcher actually consumes are a small fraction of what gets read.
-3. **The Parallel Developer's non-competing scan (FWADR-018)** does not currently read W-item bodies — it relies on the index's `Blocked by` column and the stream-letter convention. But shared-infra collisions across streams (lockfile, route registry, schema migration) are exactly the cases the stream-letter convention misses. A mechanically-readable `touches` would let Parallel Dev sharpen the scan when the user asks it to.
+2. **The Parallel Developer's non-competing scan (FWADR-018)** does not currently read W-item bodies — it relies on the index's `Blocked by` column and the stream-letter convention. But shared-infra collisions across streams (lockfile, route registry, schema migration) are exactly the cases the stream-letter convention misses. A mechanically-readable `touches` would let Parallel Dev sharpen the scan when the user asks it to.
 
 The common thread: structural metadata is data, but it lives as prose. Tools that should consume it can't.
 
@@ -32,7 +30,6 @@ Add YAML frontmatter to W-item files. Move structural fields out of the "Executi
 
 ```markdown
 ---
-parallel-safe: false
 touches:
   - src/auth/login.ts
   - src/auth/session.ts
@@ -67,8 +64,6 @@ The "Execution notes" section header retires — every field that lived under it
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
-| `parallel-safe` | bool | Yes (defaults to `false` if omitted) | Gates Orchestrator batch-mode dispatch (FWADR-016). |
-| `parallel-safe-considered` | list of strings | Required when `parallel-safe: true`; omit otherwise | Names the shared surfaces the Strategist evaluated. |
 | `touches` | list of strings | Yes | File paths the item is permitted to modify; an entry ending in `/` is a directory and covers every file under it. The scope check reads from here. |
 | `flag` | string | Optional | `none` when the item is built without a feature flag ([FWADR-049](fwadr-049-local-cycle-qa-then-refactor.md)). Omitted: the item is flagged. The Strategist sets it. |
 | `references` | list of objects | Optional | Each entry: `path` (required), `lines` (optional, e.g. `"120-280"`), `purpose` (optional, short string). Read-only orientation material; modifying a References file is scope creep. |
@@ -115,7 +110,7 @@ No forced migration. New W-items drafted after FWADR-020 use frontmatter. Strate
 **What this buys:**
 
 - **Mechanical scope check.** The refactor pass gains a verified signal — `check-touches.sh` flags out-of-scope files with paths, before the Refactor Developer's own judgment. Forgotten scope creep that a self-reporting Executor missed gets caught.
-- **Cheap structured reads.** Orchestrator batch-mode collision evaluation can read just the frontmatter block (`head -N` until the second `---`), not the full prose body. Bytes-per-decision drops on the dispatcher's hot path.
+- **Cheap structured reads.** A tool or agent that needs only the metadata reads just the frontmatter block (`head -N` until the second `---`), not the full prose body.
 - **Schema discipline.** Strategists writing new W-items hit a shape with required fields, not free-form prose where "Touches:" might or might not appear. Authoring drift is structurally constrained.
 - **Token cost on the agent side falls** when the Refactor Developer or Orchestrator only needs the metadata — frontmatter is ~10 lines vs. a full prose body that may be 50+.
 

@@ -2,9 +2,9 @@
 
 Copy, fill in brackets, paste as the Agent tool's `prompt` argument. Do NOT set `isolation: "worktree"` on the Agent tool call — the Orchestrator pre-creates the worktree explicitly off `origin/${INTEGRATION_BRANCH}` and passes the path in this brief. The tool's built-in isolation machinery is bypassed on purpose so the branch base is a literal command-line argument, not a thing to remember.
 
-Under peer dispatch, the Executor is a single-cycle writer: it reads, writes, commits, tests its own work, and returns. It does NOT spawn a QA subagent, a Refactor Developer, or an Integrator-QA — the Orchestrator owns those peer calls. The Orchestrator merges the work on the Executor's self-test and green CI, and QA follows on dev. Iteration happens at the Orchestrator level: if QA fails, or the Integrator-QA files a claim / surfaces a failure, the Orchestrator runs a retry cycle — continuing the same Executor via SendMessage, or dispatching a fresh Executor, with the findings verbatim. See [`../session-policy.md`](../session-policy.md) §"Dispatch flow" for the full model.
+Under peer dispatch, the Executor is a single-cycle writer: it reads, writes, commits, tests its own work, and returns. It does NOT spawn a QA subagent or a Refactor Developer — the Orchestrator owns those peer calls. The Orchestrator merges the work on the Executor's self-test and green CI, and QA follows on dev. Iteration happens at the Orchestrator level: if QA fails, the Orchestrator runs a retry cycle — continuing the same Executor via SendMessage, or dispatching a fresh Executor, with the findings verbatim. See [`../session-policy.md`](../session-policy.md) §"Dispatch flow" for the full model.
 
-**Mode awareness.** This brief is used for both per-task mode (sequential W-items; a QA subagent tests the work on dev after the merge — [`qa-brief.md`](qa-brief.md)) and batch mode (parallel-safe W-items; the Integrator-QA integrates the batch and runs the practical QA over it — FWADR-016). The writing discipline is identical across both modes. In neither does anyone read the diff before the merge: QA is practical and reads no code, and the code is read once, after QA passes, by the Refactor Developer ([`refactor-developer-brief.md`](refactor-developer-brief.md)). The Executor's self-test is the gate to `main`, and its self-check is what stands behind the code until the refactor pass — it does not return on a hopeful self-assessment.
+**Items overlap.** Other Executors build other W-items while this one builds, possibly in the same files; a QA subagent tests the work on dev after the merge ([`qa-brief.md`](qa-brief.md)). If the branch conflicts with a moved `main` when it lands, the Orchestrator continues this Executor to merge `main` in, resolve, re-run its tests and push. No one reads the diff before the merge: QA is practical and reads no code, and the code is read once, after QA passes, by the Refactor Developer ([`refactor-developer-brief.md`](refactor-developer-brief.md)). The Executor's self-test is the gate to `main`, and its self-check is what stands behind the code until the refactor pass — it does not return on a hopeful self-assessment.
 
 ```
 ## {{W-id}} — {{title}}
@@ -59,7 +59,7 @@ STEP 1 — Orient. Read in this order:
   3. The W-item SOW. Path depends on plan format (per FWADR-017):
        - Folder format: docs/execution-plans/<plan>/w-{{id}}.md (the
          W-item file — YAML frontmatter for structural metadata under
-         FWADR-020 [touches, references, parallel-safe], plus prose body:
+         FWADR-020 [touches, references, flag], plus prose body:
          High level, Contingencies). Pre-FWADR-020 plans use a prose
          "## Execution notes" section instead of frontmatter; both
          shapes are valid during soft migration.
@@ -130,7 +130,7 @@ stall or return a question on it ([FWADR-039](../adrs/fwadr-039-builder-override
 {{only populated when Orchestrator is re-dispatching on a QA fail.
   The findings, verbatim:
 
-  FROM {{QA subagent | Integrator-QA}}:
+  FROM the QA subagent:
     <finding 1>
     <finding 2>
 
@@ -170,10 +170,10 @@ with evidence.
 
   Inside the worktree, run the project's Tier 1 test command
   ({{test_command}} from CLAUDE.md). Every test you write declares its
-  tier; Tier 2 and Tier 3 cases run in the dev harness, on dev (FWADR-037). Do NOT start a live dev server — in
-  batch mode multiple Executors run concurrently, and dev-server ports
+  tier; Tier 2 and Tier 3 cases run in the dev harness, on dev (FWADR-037). Do NOT start a live dev server —
+  several Executors run concurrently, and dev-server ports
   collide across worktrees. Live/Playwright/browser testing is the QA
-  subagent's job (the Integrator-QA's in batch mode), after the merge.
+  subagent's job, after the merge.
 
   If tests fail:
     - Read the failure, fix it, commit the fix on top, re-run.
@@ -313,14 +313,14 @@ Hard rules:
 - The only things you return to the Orchestrator are the two shapes above.
   The PASS/STUMPED shape is the final content of your response. No
   narration before, no content after.
-- Do NOT spawn a QA subagent, a Refactor Developer, an Integrator-QA, or
+- Do NOT spawn a QA subagent, a Refactor Developer, or
   any other subagent. That's
   not your job under peer dispatch. If you find yourself trying to invoke
   the Agent tool, stop — the Orchestrator will run the peer calls itself.
 - Do NOT merge. Do NOT push. The Orchestrator owns landing on `main`,
   and lands your work on your self-test: answer its two questions with
   evidence, not hope.
-- Do NOT start a live dev server in the worktree. In batch mode, parallel
+- Do NOT start a live dev server in the worktree. Concurrent
   Executors would collide on dev-server ports. Live/browser/Playwright
   testing runs in the QA pass, not here. Your tests are Tier 1 only via
   {{test_command}}; your own run of the feature is in-process.

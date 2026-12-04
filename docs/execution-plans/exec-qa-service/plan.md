@@ -208,7 +208,7 @@ Claimed by Orchestrator. Reviewer: ship-with-concerns, one fix cycle (accepted r
 6. `?status=done` on the board's issue list is unverified against a real board and unpaged (Template Developer to confirm); a wrong filter is harmless since each row is checked.
 
 ### W-C1 — 2026-12-03
-Claimed by Orchestrator; dispatched beside W-B4 (parallel-safe) and merged before it. Reviewer: ship-with-concerns after one retry (the bubble's style element was blocked by a strict host `style-src`; a machine path in a test). **The panel's behaviour in a browser has no automated test;** the first real check is on dev. Concerns carried to W-B2:
+Claimed by Orchestrator; dispatched beside W-B4 and merged before it. Reviewer: ship-with-concerns after one retry (the bubble's style element was blocked by a strict host `style-src`; a machine path in a test). **The panel's behaviour in a browser has no automated test;** the first real check is on dev. Concerns carried to W-B2:
 1. The home-path test walks untracked files under `qa_service/` and misses `/home/`; walk `git ls-files`.
 2. `bubble.js` is at 77% of its 12 KiB ceiling; the Release Manager button will add to it.
 3. `view.js` focuses the first visible input on every framed page; limit it to the sign-in form before notes add fields.
