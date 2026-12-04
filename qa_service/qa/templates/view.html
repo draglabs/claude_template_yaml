@@ -111,11 +111,11 @@ body { max-width: none; margin: 0; padding: 0; }
         </h3>
         {% if entry.pressed_only %}
         <p class="qa-sub">{{ t.round_words }}, pressed. Its next check is not ready yet.</p>
-        {% if t.summary %}<p class="qa-summary">{{ t.summary|markdown(inline=True, board=waiting.board_base, prefix=waiting.ticket_prefix) }}</p>{% endif %}
+        {% if t.summary %}<p class="qa-summary">{{ t.summary }}</p>{% endif %}
         {% else %}
         <p class="qa-sub">{{ t.round_words }}.{% if entry.waited %} Waiting {{ entry.waited }}.{% endif %}</p>
         {% if t.both_labels %}<p class="qa-problem">This ticket carries both <code>fdr_qa_1</code> and <code>fdr_qa_2</code>, which it should not. It is shown as the final accept, the later of the two.</p>{% endif %}
-        {% if t.summary %}<p class="qa-summary">{{ t.summary|markdown(inline=True, board=waiting.board_base, prefix=waiting.ticket_prefix) }}</p>{% endif %}
+        {% if t.summary %}<p class="qa-summary">{{ t.summary }}</p>{% endif %}
         <details class="qa-more">
           <summary>What to try on {{ t.identifier }}</summary>
           {% if t.comments_problem %}

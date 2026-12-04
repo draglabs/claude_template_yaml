@@ -19,7 +19,11 @@ body.qa-framed { padding-top: 4rem; }  /* clears the bubble, which stays over th
 /* Text from the board, drawn as Markdown (markdown.py): the elements it can make, and nothing inline. */
 .qa-try > :first-child, .qa-body > :first-child { margin-top: 0; }
 .qa-try > :last-child, .qa-body > :last-child { margin-bottom: 0; }
-.qa-try :is(h4, h5, h6), .qa-body :is(h4, h5, h6) { margin: .8rem 0 .25rem; font-size: 1rem; }
+.qa-try :is(h4, h5, h6), .qa-body :is(h4, h5, h6) { margin: .8rem 0 .25rem; }
+.qa-try h4, .qa-body h4 { font-size: 1rem; font-weight: 700; }
+.qa-try h5, .qa-body h5 { font-size: .95rem; font-weight: 700; font-style: italic; }
+.qa-try h6, .qa-body h6 { font-size: .85rem; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; }
+.qa-taskitem { list-style: none; margin-left: -1.2rem; }
 .qa-try p, .qa-body p { margin: .4rem 0; }
 .qa-try :is(ul, ol), .qa-body :is(ul, ol) { margin: .4rem 0; padding-left: 1.4rem; }
 .qa-try blockquote, .qa-body blockquote { margin: .5rem 0; padding: .1rem .75rem; border-left: 3px solid rgba(128,128,128,.5); opacity: .9; }

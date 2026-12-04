@@ -10,7 +10,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
-_ADDRESS = re.compile(r"https://\w[^\s<>\"'`]*", re.IGNORECASE)
+# Ends at whitespace, a quote, an angle bracket or a Markdown mark, so a run of text is scanned once whatever follows.
+_ADDRESS = re.compile(r"https://\w[^\s<>\"'`\[\]*~]*", re.IGNORECASE)
 _SENTENCE_END = ".,;:!?—–"
 _BRACKETS = {")": "(", "]": "[", "}": "{"}
 # Anything that is not a visible ASCII character, and the characters that end an attribute or start a tag.

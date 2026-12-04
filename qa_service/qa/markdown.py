@@ -19,18 +19,24 @@ MAX_DEPTH, the inline parser does not recurse, and any error while drawing shows
 """
 from __future__ import annotations
 
+import contextlib
 import re
 import string
+import threading
 import unicodedata
 from bisect import bisect_right
 from typing import Any, Dict, List, Optional, Tuple
+from urllib.parse import urlsplit
 
 from markupsafe import Markup, escape
 
 from . import text as address_rule
-from .board import api_base
+from .board import api_base, issue_url
 
-MAX_CHARS = 60000
+# A guard against a hostile or runaway text, far above any real comment; the page as a whole has a budget too (page_budget).
+MAX_CHARS = 100000
+PAGE_BUDGET = 400000
+CUT_WINDOW = 2000
 MAX_DEPTH = 6
 MAX_COLUMNS = 20
 MAX_ROWS = 300
@@ -38,20 +44,22 @@ MAX_ROWS = 300
 SINGLE_NEWLINE_IS_BREAK = True
 
 SIZE_SENTENCE = "This text is longer than %d characters, so only the first part is shown. Open the ticket to read all of it." % MAX_CHARS
-NESTING_SENTENCE = "Some of this text is nested more than %d levels deep, so that part is shown as it was written." % MAX_DEPTH
+NESTING_SENTENCE = "Some of this text is nested more than %d levels deep, so that part is shown without its formatting." % MAX_DEPTH
 TABLE_SENTENCE = "A table here is wider than %d columns or longer than %d rows, so it is shown as it was written." % (MAX_COLUMNS, MAX_ROWS)
 FALLBACK_SENTENCE = "This text could not be drawn as Markdown, so it is shown as it was written."
-FOLD_SUMMARY = "Show all of it"
-# A text this long is shown cut at a block boundary, with a fold that opens the whole (the view asks for it with `fold`).
-FOLD_CHARS = 1500
+BUDGET_SENTENCE = "This page has more text than is drawn as Markdown in one go, so this text is shown as it was written."
 
 _PUNCTUATION = frozenset(string.punctuation)
 _ASCII_DIGITS = "0123456789"
 _TICKS = re.compile(r"`+")
 _RUN = re.compile(r"\*+|_+|~+")
 _PIPE = re.compile(r"(?<!\\)\|")
-_DESTINATION = re.compile(r"\(\s*([^\s()<>]{1,2000})(?:\s+\"[^\"\n]{0,200}\")?\s*\)")
-_CUT_ADDRESS = re.compile(r"[\[\]*~]")
+_DESTINATION = re.compile(
+    r"\(\s*(?:<([^\s<>]{1,2000})>|((?:[^\s()<>]|\([^\s()<>]{0,2000}\)){1,2000}))(?:\s+(?:\"[^\"\n]{0,200}\"|'[^'\n]{0,200}'))?\s*\)")
+_WORD = re.compile(r"\S+")
+_TRIM = "()[]{}<>\"'.,;:!?*_~`|"
+_HIDDEN = frozenset(("Cf", "Cc", "Cs", "Co", "Zl", "Zp"))
+_PAGE = threading.local()
 _SPECIAL = re.compile(r"[\\`*_~<\[\]!\n]|https://", re.IGNORECASE)
 _SPECIAL_TEXT = re.compile(r"\n|https://", re.IGNORECASE)
 _LINK_OPEN = '<a href="%s" target="_blank" rel="noopener noreferrer"%s>'
@@ -92,25 +100,42 @@ class _Bracket:
         return "![" if self.image else "["
 
 
-def _looks_like_an_address(words: str) -> bool:
-    if not words or len(words) > 300 or " " in words:
-        return False
-    lower = words.lower()
-    if "://" in lower or lower.startswith("www."):
-        return True
-    parts = lower.split("/")[0].split(".")
-    return (len(parts) >= 2 and all(one and all(ch.isalnum() or ch == "-" for ch in one) for one in parts)
-            and parts[-1].isalpha() and len(parts[-1]) >= 2)
+def _visible(value: str) -> str:
+    """Link words without the characters that draw nothing (zero-width, bidi, format and control characters): they could hide a host."""
+    return "".join(one for one in value if unicodedata.category(one) not in _HIDDEN)
 
 
-def _same_place(words: str, href: str) -> bool:
-    def bare(one: str) -> str:
-        one = one.strip().lower()
-        for scheme in ("https://", "http://"):
-            if one.startswith(scheme):
-                one = one[len(scheme):]
-        return one.rstrip("/")
-    return bare(words) == bare(href)
+def _host_like(host: str) -> bool:
+    labels = host.split(".")
+    return (len(labels) >= 2 and all(one and all(ch.isalnum() or ch == "-" for ch in one) for one in labels)
+            and labels[-1].isalpha() and 2 <= len(labels[-1]) <= 24)
+
+
+def _hosts_in(words: str) -> List[str]:
+    """The host of every address-shaped token in link words: a scheme, or a dot-separated name ending in letters, with or without a port,
+    path, query, fragment, userinfo or the punctuation around it."""
+    found = []
+    for token in words.split():
+        word = token.strip(_TRIM)
+        if not word:
+            continue
+        host = word.split("://", 1)[1] if "://" in word else word
+        host = re.split(r"[/?#]", host, 1)[0]
+        host = host.rsplit("@", 1)[-1].split(":")[0].strip(".").lower()
+        if "://" in word or _host_like(host):
+            found.append(host)
+    return found
+
+
+def _same_host(one: str, href: str) -> bool:
+    def bare(host: str) -> str:
+        return host[4:] if host.startswith("www.") else host
+    return bare(one) == bare((urlsplit(href).hostname or "").lower().strip("."))
+
+
+def goes_somewhere_else(words: str, href: str) -> bool:
+    """Whether link words hold an address or a host that is not the host the link goes to: then the page says where it goes."""
+    return any(not _same_host(one, href) for one in _hosts_in(words))
 
 
 class _Scan:
@@ -182,9 +207,6 @@ class _Scan:
             self.items.append(s[start:start + 8])
             return start + 8
         written = found.group(0)
-        cut = _CUT_ADDRESS.search(written)
-        if cut:
-            written = written[:cut.start()]
         address, _ = address_rule._without_the_punctuation(written)
         address, _ = address_rule._without_the_punctuation(address.rstrip("_"))
         if address_rule.link_target(address):
@@ -268,7 +290,7 @@ class _Scan:
             self.items.append("]")
             return start + 1
         found = _DESTINATION.match(self.source, start + 1)
-        href = address_rule.link_target(found.group(1), self.draw.board) if found else ""
+        href = address_rule.link_target(found.group(1) or found.group(2), self.draw.board) if found else ""
         if not href:
             self._pop_bracket()
             self.items.append("]")
@@ -339,21 +361,13 @@ class _Scan:
         link: Optional[Dict[str, Any]] = None
         link_depth = 0
 
-        def words(value: str) -> None:
-            if link is not None:
-                link["words"].append(value)
-
         def text(value: str) -> None:
-            words(value)
-            if draw.ident is not None and link is None:
-                after = 0
-                for one in draw.ident.finditer(value):
-                    target = address_rule.link_target("/%s/issues/%s" % (draw.prefix, one.group(0)), draw.board)
-                    if target:
-                        out.append(_e(value[after:one.start()]))
-                        out.append(_LINK_OPEN % (_e(target), "") + _e(one.group(0)) + "</a>")
-                        after = one.end()
-                out.append(_e(value[after:]))
+            if link is not None:
+                value = _visible(value)
+                link["words"].append(value)
+                out.append(_e(value))
+            elif draw.ident is not None:
+                out.append(draw.with_identifiers(value))
             else:
                 out.append(_e(value))
 
@@ -388,18 +402,22 @@ class _Scan:
                 link_depth -= 1
                 if link_depth == 0 and link is not None:
                     written = "".join(link["words"])
-                    if item[1].image and not written.strip():
-                        out.append("image")
+                    if not written.strip():
+                        del out[link["mark"] + (1 if link["show"] else 0):]        # words that draw nothing are not drawn
+                        out.append("image" if item[1].image else _e(item[1].href) if link["show"] else "")
                     if link["show"]:
                         out.append("</a>")
-                        if not item[1].image and _looks_like_an_address(written.strip()) and not _same_place(written, item[1].href):
+                        if goes_somewhere_else(written, item[1].href):
                             out.append(' <span class="qa-where">goes to %s</span>' % _e(item[1].href))
                     link = None
             elif item[0] == "code":
-                words(item[1])
-                out.append("<code>%s</code>" % _e(item[1]))
+                code = _visible(item[1]) if link is not None else item[1]
+                if link is not None:
+                    link["words"].append(code)
+                out.append("<code>%s</code>" % _e(code))
             elif item[0] == "br":
-                words(" ")
+                if link is not None:
+                    link["words"].append(" ")
                 out.append("<br>")
             else:   # "addr"
                 if link_depth == 0 and draw.links:
@@ -514,6 +532,14 @@ def _starts_block(line: str) -> bool:
     return bool(found and found[4].strip() and (found[2] is None or found[2] == 1))
 
 
+def _table_at(lines: List[str], i: int) -> bool:
+    """Whether line `i` is a table's header row: it and the next line carry pipes and the next is a delimiter row of the same width."""
+    if i + 1 >= len(lines) or "|" not in lines[i] or "|" not in lines[i + 1]:
+        return False
+    aligns = _alignments(lines[i + 1])
+    return aligns is not None and len(_row(lines[i])) == len(aligns)
+
+
 def _gap(content: List[str]) -> bool:
     """Whether an item holds a blank line followed by another block of its own (not inside a fence): its list is loose."""
     fence = None
@@ -530,11 +556,11 @@ def _gap(content: List[str]) -> bool:
 
 class _Draw:
     def __init__(self, level: int, board: str, prefix: str, links: bool, marks: bool):
-        self.level, self.board, self.prefix, self.links, self.marks = level, board, prefix, links, marks
+        self.level, self.board, self.prefix, self.links, self.marks = max(1, min(6, level)), board, prefix, links, marks
         self.notes: List[str] = []
         self.ident = None
         if links and board and prefix:
-            self.ident = re.compile(r"(?<![\w-])" + re.escape(prefix) + r"-[0-9]{1,9}(?![\w-])")
+            self.ident = re.compile(re.escape(prefix) + r"-[0-9]{1,9}")
 
     def note(self, sentence: str) -> None:
         if sentence not in self.notes:
@@ -542,6 +568,29 @@ class _Draw:
 
     def inline(self, value: str) -> str:
         return _Scan(self, value).run()
+
+    def ticket_url(self, identifier: str) -> str:
+        """The board's address for a ticket, from the board's own builder, kept only when the address rule lets it be a link."""
+        url = issue_url(self.board, self.prefix, identifier)
+        return address_rule.link_target(url[len(self.board):], self.board) if url.startswith(self.board + "/") else ""
+
+    def with_identifiers(self, value: str) -> str:
+        """`value` escaped, with each ticket identifier of the project that stands as its own word (no address, path or mention around it) a link."""
+        pieces, after = [], 0
+        for token in _WORD.finditer(value):
+            word = token.group(0)
+            inner = word.strip(_TRIM)
+            if not self.ident.fullmatch(inner):
+                continue
+            target = self.ticket_url(inner)
+            if not target:
+                continue
+            start = token.start() + len(word) - len(word.lstrip(_TRIM))
+            pieces.append(_e(value[after:start]))
+            pieces.append(_LINK_OPEN % (_e(target), "") + _e(inner) + "</a>")
+            after = start + len(inner)
+        pieces.append(_e(value[after:]))
+        return "".join(pieces)
 
     def whole(self, value: str) -> str:
         return self.blocks(value.split("\n"), 0)
@@ -584,10 +633,22 @@ class _Draw:
                 out.append(self.plain(lines[i:]))
                 break
             if indent <= 3 and body[0] == ">":
-                inner = []
-                while i < n and _leading(lines[i]) <= 3 and lines[i].lstrip(" ").startswith(">"):
-                    content = lines[i].lstrip(" ")[1:]
-                    inner.append(content[1:] if content.startswith(" ") else content)
+                inner, open_fence = [], None
+                while i < n:
+                    one = lines[i]
+                    if _leading(one) <= 3 and one.lstrip(" ").startswith(">"):
+                        content = one.lstrip(" ")[1:]
+                        content = content[1:] if content.startswith(" ") else content
+                        if open_fence:
+                            open_fence = None if _fence_close(content, *open_fence) else open_fence
+                        elif content.strip():
+                            open_fence = _fence_open(content)
+                        inner.append(content)
+                    elif (inner and inner[-1].strip() and not open_fence and one.strip() and not _starts_block(one) and not _table_at(lines, i)
+                          and not _is_rule(inner[-1].strip()) and not _heading(inner[-1].lstrip(" ")) and not _fence_open(inner[-1])):
+                        inner.append(one.strip())      # a line that continues the quote's paragraph without its own `>`
+                    else:
+                        break
                     i += 1
                 out.append("<blockquote>%s</blockquote>" % self.blocks(inner, depth + 1))
                 continue
@@ -595,11 +656,11 @@ class _Draw:
             if first:
                 i = self._list(lines, i, first, depth, out)
                 continue
-            if "|" in line and i + 1 < n and _alignments(lines[i + 1]) is not None and len(_row(line)) == len(_alignments(lines[i + 1])):
+            if _table_at(lines, i):
                 i = self._table(lines, i, out)
                 continue
             j = i + 1
-            while j < n and lines[j].strip() and not _starts_block(lines[j]):
+            while j < n and lines[j].strip() and not _starts_block(lines[j]) and not _table_at(lines, j):
                 j += 1
             words = self.inline("\n".join(one.strip() for one in lines[i:j]))
             if lead:
@@ -639,11 +700,9 @@ class _Draw:
                     break
                 j += 1
             blanks = 0
-            while content and not content[-1].strip():
+            while len(content) > 1 and not content[-1].strip():
                 content.pop()
                 blanks += 1
-            if not content:
-                content = [""]
             following = _marker(lines[j]) if j < n else None
             more = following is not None and following[1] == kind and following[0] <= 3
             loose = loose or _gap(content) or (blanks > 0 and more)
@@ -653,7 +712,7 @@ class _Draw:
         tag = "ol" if number is not None else "ul"
         out.append("<%s%s>" % (tag, start))
         for content, lead in items:
-            out.append("<li>%s</li>" % self.blocks(content, depth + 1, tight=not loose, lead=lead))
+            out.append("<li%s>%s</li>" % (' class="qa-taskitem"' if lead else "", self.blocks(content, depth + 1, tight=not loose, lead=lead)))
         out.append("</%s>" % tag)
         return i
 
@@ -683,76 +742,133 @@ class _Draw:
 
 # ---------------------------------------------------------------------------------------------------------------- entry
 
-def _boundaries(value: str) -> List[int]:
-    """Where a text may be cut: the end of the last line of a block, at a blank line, never inside a fence."""
-    found: List[int] = []
+def _inside_containers(line: str) -> str:
+    """A line without the quote marks and list markers that begin it, so a fence in a quote or a list item is seen as a fence."""
+    at, n = 0, len(line)
+    while at < n:
+        while at < n and line[at] in " \t":
+            at += 1
+        if at >= n:
+            break
+        if line[at] == ">":
+            at += 1
+        elif line[at] in "-*+" and (at + 1 >= n or line[at + 1] in " \t"):
+            at += 1
+        elif line[at] in _ASCII_DIGITS:
+            end = at
+            while end < n and line[end] in _ASCII_DIGITS:
+                end += 1
+            if end - at <= 9 and end < n and line[end] in ".)" and (end + 1 >= n or line[end + 1] in " \t"):
+                at = end + 1
+            else:
+                break
+        else:
+            break
+    return line[at:]
+
+
+def _cut_points(value: str, limit: int):
+    """Where `value` may be cut, looking no further than `limit` characters: the end of a block (before a blank line, outside any fence)
+    and the end of any line outside a fence. A fence is seen in a quote or a list item too."""
+    blocks: List[int] = []
+    lines_out: List[int] = []
     fence = None
     offset = 0
     last_content_end = -1
     for line in value.split("\n"):
+        if offset > limit:
+            break
+        view = _inside_containers(line)
         if fence:
-            if _fence_close(line, *fence):
+            if _fence_close(view, *fence) if view.strip() else False:
                 fence = None
         elif not line.strip():
             if last_content_end >= 0:
-                found.append(last_content_end)
+                blocks.append(last_content_end)
                 last_content_end = -1
         else:
-            fence = _fence_open(line)
+            fence = _fence_open(view) if view.strip() else None
         if line.strip():
             last_content_end = offset + len(line)
+            if not fence:
+                lines_out.append(last_content_end)
         offset += len(line) + 1
-    return found
+    return blocks, lines_out
 
 
-def cut_before_rendering(value: str, limit: int) -> str:
-    """The first part of `value` for a fold: cut at the last block boundary within `limit`, else at the first one after it, else not cut.
-    A boundary is a blank line outside a fence, so no fence, table, link or emphasis run is split. Cut here, before the text is drawn."""
+def _cut(value: str, limit: int) -> str:
+    """The first part of `value`, at most about `limit` characters, cut so that no fence, table, link or emphasis run is split: at the last
+    block boundary within the limit, else at the first one after it (looking `CUT_WINDOW` further), else at the last line end outside a
+    fence, else at the limit. Cut before the text is drawn."""
     if len(value) <= limit:
         return value
-    boundaries = _boundaries(value)
-    within = [one for one in boundaries if one <= limit]
+    blocks, line_ends = _cut_points(value, limit + CUT_WINDOW)
+    within = [one for one in blocks if one <= limit]
     if within:
         return value[:within[-1]]
-    return value[:boundaries[0]] if boundaries else value
+    after = [one for one in blocks if one > limit]
+    if after:
+        return value[:after[0]]
+    ends = [one for one in line_ends if one <= limit]
+    return value[:ends[-1]] if ends else value[:limit]
 
 
-def _cut_to_size(value: str) -> str:
-    boundaries = [one for one in _boundaries(value) if one <= MAX_CHARS]
-    if boundaries:
-        return value[:boundaries[-1]]
-    newline = value.rfind("\n", 0, MAX_CHARS)
-    return value[:newline] if newline > 0 else value[:MAX_CHARS]
+@contextlib.contextmanager
+def page_budget(limit: int = PAGE_BUDGET):
+    """While a page is drawn, the characters of every text drawn as Markdown are added up; past `limit` the rest are shown escaped and plain,
+    with a sentence. One page's work is bounded however many texts it holds. `pages.render` opens one for every page."""
+    before = getattr(_PAGE, "left", None)
+    _PAGE.left = limit
+    try:
+        yield
+    finally:
+        _PAGE.left = before
 
 
-def render(value: Any, level: int = 3, board: Any = "", prefix: Any = "", links: bool = True, fold: Optional[int] = None,
-           inline: bool = False, marks: bool = True):
+def _spend(cost: int) -> bool:
+    left = getattr(_PAGE, "left", None)
+    if left is None:
+        return True
+    if cost > left:
+        _PAGE.left = 0           # once a text did not fit, none after it does
+        return False
+    _PAGE.left = left - cost
+    return True
+
+
+def render(value: Any, level: int = 3, board: Any = "", prefix: Any = "", links: bool = True, inline: bool = False, marks: bool = True):
     """`value` drawn as Markdown. `level` is the level of the heading of the section it sits in: a heading in the text is drawn below it
     (capped at h6). `board` is the board's address, for a root-relative link and for a ticket identifier with `prefix`. `links` False
-    draws link words and image words as text, drops the address, and links nothing. `fold` is a number of characters: a longer text
-    is drawn cut at a block boundary, followed by a fold that opens the whole. `inline` draws one line of marks without blocks.
-    `marks` False draws only addresses. Never raises: an error shows the text escaped, with a sentence saying so."""
+    draws link words and image words as text, drops the address, and links nothing. `inline` draws one line of marks without blocks.
+    `marks` False draws only addresses. A text over MAX_CHARS is drawn in part, and past the page's budget plain, each with a sentence.
+    Never raises: an error shows the text escaped, with a sentence saying so."""
     written = "" if value is None else value if isinstance(value, str) else str(value)
-    written = written.replace("\r\n", "\n").replace("\r", "\n").replace("\x00", "�")
+    if len(written) > MAX_CHARS + CUT_WINDOW + 1:
+        written = written[:MAX_CHARS + CUT_WINDOW + 1]          # the rest is never looked at
+    written = written.replace("\r\n", "\n").replace("\r", "\n").replace("\x00", "\ufffd")
     if "\t" in written:
         written = "\n".join(one.expandtabs(4) for one in written.split("\n"))
-    draw = _Draw(level if isinstance(level, int) else 3, api_base(str(board or "")), str(prefix or ""), bool(links), bool(marks))
+    level = level if isinstance(level, int) and not isinstance(level, bool) else 3
+    draw = _Draw(level, api_base(str(board or "")), str(prefix or ""), bool(links), bool(marks))
+    tag = "span" if inline else "p"
     try:
-        if inline:
+        if len(written) > MAX_CHARS:
+            written = _cut(written, MAX_CHARS)
+            draw.note(SIZE_SENTENCE)
+        if not _spend(len(written)):
+            draw.note(BUDGET_SENTENCE)
+            html = '<%s class="qa-plain">%s</%s>' % (tag, _e(written), tag) if written.strip() else ""
+        elif inline:
             html = draw.inline(" ".join(written.split()))
         else:
-            if len(written) > MAX_CHARS:
-                written = _cut_to_size(written)
-                draw.note(SIZE_SENTENCE)
-            html = ""
-            if written.strip():
-                head = cut_before_rendering(written, fold) if fold else written
-                if head.rstrip() != written.rstrip():
-                    html = (draw.whole(head) + '<details class="qa-more"><summary>%s</summary>%s</details>'
-                            % (FOLD_SUMMARY, draw.whole(written)))
-                else:
-                    html = draw.whole(written)
-            html += "".join('<p class="qa-bound">%s</p>' % _e(one) for one in draw.notes)
+            html = draw.whole(written) if written.strip() else ""
+        html += _notes(draw.notes, inline)
     except Exception:   # RecursionError included: whatever goes wrong, the text is shown, escaped, and never a 500
-        html = '<p class="qa-plain">%s</p><p class="qa-bound">%s</p>' % (_e(written[:MAX_CHARS]), _e(FALLBACK_SENTENCE))
+        html = '<%s class="qa-plain">%s</%s>%s' % (tag, _e(written[:MAX_CHARS]), tag, _notes([FALLBACK_SENTENCE], inline))
     return Markup(html)   # the one place in the service where text drawn from the board is marked safe: everything in `html` was escaped as written
+
+
+def _notes(sentences: List[str], inline: bool) -> str:
+    if inline:
+        return "".join(' <span class="qa-bound">%s</span>' % _e(one) for one in sentences)
+    return "".join('<p class="qa-bound">%s</p>' % _e(one) for one in sentences)
