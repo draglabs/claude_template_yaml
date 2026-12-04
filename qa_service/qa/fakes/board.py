@@ -43,6 +43,11 @@ class FakeBoard(Board):
         self.dead = False
         self.dead_reads: List[Tuple[float, str]] = []      # (when it began, which ticket) of each read a dead board was sent
         self.together: Optional[int] = None    # when set, `comments` waits until this many are asked at once
+        # As the real board is believed to (qa/comment_reads.py): a change to a ticket's comments moves its `updatedAt`. The rows the
+        # label lists answer carry it moved by a millisecond for each change seen to that ticket's comments (whatever a test did to
+        # `comments_by_issue`), so the time read from it is as good as unchanged. Off: it never moves.
+        self.comments_move_updated = True
+        self._comments_seen: Dict[str, Tuple[str, int]] = {}
         self._barrier: Optional[threading.Barrier] = None
         self._lock = threading.Lock()
 
@@ -125,8 +130,26 @@ class FakeBoard(Board):
     def agents(self):
         return self._note("agents") or Answer(value=list(self.agent_rows))
 
+    def _moved(self, row):
+        """The row as the board would answer it now: its `updatedAt` moved once for each change to the ticket's comments."""
+        issue = row.get("id") if isinstance(row, dict) else None
+        if not self.comments_move_updated or not isinstance(issue, str) or not isinstance(row.get("updatedAt"), str):
+            return row
+        # The comment a slow update writes itself (W-H4's tests) is left out: those tests' rows carry no blockedTransitionAt, so their
+        # waiting time (and a press's `since`) is the row's updatedAt, which a real board's rows would not leave to it.
+        now = repr([one for one in self.comments_by_issue.get(issue, []) if not str(one.get("id", "")).startswith("slow-")])
+        seen, moves = self._comments_seen.get(issue, (now, 0))
+        if seen != now:
+            moves += 1
+        self._comments_seen[issue] = (now, moves)
+        at = parse_time(row["updatedAt"])
+        if not moves or at is None:
+            return row
+        moved = datetime.datetime.fromtimestamp(at + moves / 1000.0, datetime.timezone.utc)
+        return dict(row, updatedAt=moved.strftime("%Y-%m-%dT%H:%M:%S.") + "%03dZ" % (moved.microsecond // 1000))
+
     def issues_with_label(self, label_id):
-        return self._note("issues_with_label", label_id) or Answer(value=list(self.rows_by_label.get(label_id, [])))
+        return self._note("issues_with_label", label_id) or Answer(value=[self._moved(one) for one in self.rows_by_label.get(label_id, [])])
 
     def issues_with_status(self, status):
         return self._note("issues_with_status", status) or Answer(value=list(self.rows_by_status.get(status, [])))

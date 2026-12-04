@@ -52,7 +52,10 @@ class CallCountTest(RefreshCase):
         self.board.calls.clear()
         self.assertTrue(self.refresher.read_behind(self.project))
         self.assertEqual(self.fake.run_behind(), 1)
-        self.assertEqual(len(self.board.calls), 7)       # the label ids and the project names come from the store
+        # The label ids and the project names come from the store, and (W-H7 fix 2) so do the three tickets' comments: no row's
+        # updatedAt moved since they were read, so none is read again. Who, two ticket lists, the agents.
+        self.assertEqual(len(self.board.calls), 4)
+        self.assertEqual(self.board.count("comments"), 0)
         self.assertEqual(self.board.count("labels"), 0)
         self.assertEqual(self.board.count("projects"), 0)
 
@@ -141,7 +144,7 @@ class PlanningReadTest(PlanningBoardCase):
         self.board.calls.clear()
         self.refresher.read_behind(self.project)
         self.fake.run_behind()
-        self.assertEqual(len(self.board.calls), 9)
+        self.assertEqual(len(self.board.calls), 5)          # W-H7 fix 2: no comments read again, as no ticket's updatedAt moved
         self.assertEqual(self.board.count("projects"), 0)
 
     def test_a_board_with_no_question_label_has_no_planning_read_and_no_extra_call(self):
@@ -619,7 +622,7 @@ class PressedRunsTest(RefreshCase):
     def test_with_no_pressed_ticket_the_runs_are_not_read_and_the_count_is_as_before(self):
         self.refresher.read_first(self.project)
         self.refresh()
-        self.assertEqual((self.board.count("runs"), len(self.board.calls)), (0, 7))
+        self.assertEqual((self.board.count("runs"), len(self.board.calls)), (0, 4))      # W-H7 fix 2: the comments kept are used
         self.assertIsNone(self.project.store.load_board_runs())
 
     def test_a_pressed_ticket_adds_one_read_of_the_runs_and_one_read_of_that_ticket(self):
@@ -628,7 +631,8 @@ class PressedRunsTest(RefreshCase):
         self.board.issues["id-9"] = {"id": "id-9", "status": "in_progress"}
         self.board.run_rows = [run_row(1, "id-9"), run_row(2, "id-5", status="running"), run_row(3, "id-5", status="succeeded")]
         self.refresh()
-        self.assertEqual((self.board.count("runs"), self.board.count("issue"), len(self.board.calls)), (1, 1, 9))
+        # W-H7 fix 2: the four calls of a refresh with the comments kept, the runs, the ticket that left
+        self.assertEqual((self.board.count("runs"), self.board.count("issue"), len(self.board.calls)), (1, 1, 6))
         self.assertEqual(self.board.calls[[name for name, _ in self.board.calls].index("runs")][1], (pressed.RUNS_LIMIT,))
         kept, read = self.runs()
         self.assertEqual(kept.read_at, self.clock.now)
