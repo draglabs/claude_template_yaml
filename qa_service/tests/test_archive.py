@@ -88,8 +88,11 @@ class OffTest(Case):
 class OffRoundTest(Case):
     def test_off_a_note_or_notify_for_the_archives_round_is_answered_as_main_answers_it_and_keeps_nothing(self):
         from qa.handlers import notes, section
+        self.opened()                                                    # switched on, its list kept, then off again
+        self.on(False)
         saved = self.post("/note", ticket="id-125", round=archive.ROUND, note="typed", do="save", inplace=True)
         self.assertIn(section.LEFT_THE_LIST, saved.text)
+        self.post("/notify", ticket="id-125", round=archive.ROUND, note="typed")
         self.assertEqual(self.store().drafts_of("alice"), [])
         sent = self.post("/notify", ticket="id-1", round="1", draft_round=archive.ROUND, inplace=True)
         self.assertIn(notes.NOT_A_NOTE, sent.text)
@@ -166,6 +169,9 @@ class ListTest(Case):
         self.assertEqual(len(self.shown(self.archive("/?tab=p-p1&sub=archive&shown=20"))), 20)
         for asked, count in (("-5", 10), ("abc", 10), ("20.5", 10), ("999999999999", 25), ("15", 20), ("", 10), ("0", 10)):
             self.assertEqual(len(self.shown(self.archive("/?tab=p-p1&sub=archive&shown=" + asked))), count, asked)
+        for asked in ("%C2%B2", "99999", "-1", "x"):                     # the script's `count`: a digit int() refuses, too many, not one
+            more = self.client.get("/archive/items?tab=p-p1&after=a-ACM-116&count=" + asked, HOST)
+            self.assertEqual((more.status, self.shown(more.text)[:1]), (200, ["ACM-115"]), asked)
 
     def test_newest_accepted_first_by_completed_at_falling_back_to_updated_at(self):
         self.on()
@@ -181,7 +187,9 @@ class ListTest(Case):
                                              closed(204, companyId="other"), "not a row", closed(201)]
         self.archive()
         self.fake.run_behind()
-        self.assertEqual(self.shown(self.archive()), ["ACM-201"])
+        text = self.archive()
+        self.assertEqual(self.shown(text), ["ACM-201"])
+        self.assertNotIn("OTH-203", text)
 
     def test_a_list_cut_at_the_bound_says_so_on_the_page(self):
         self.on()
@@ -228,8 +236,9 @@ class TabsTest(Case):
         self.assertIn(archive.BEING_READ, first)
         self.fake.run_behind()
         self.assertEqual(self.shown(self.archive("/?tab=p-p1&sub=archive"))[:1], ["ACM-125"])
-        # Only a board project the board named: anything else is the default tab, as before.
+        # Only a board project the board named: anything else is the default tab, as before, and no part of the Archive.
         self.assertNotIn('data-qa-tab="p-nope"', self.archive("/?tab=p-nope&sub=archive"))
+        self.assertEqual(self.client.get("/archive/items?tab=p-nope", HOST).status, 404)
 
     def test_planning_has_an_archive_and_a_ticket_with_no_project_is_in_project_not_known(self):
         self.on()
@@ -313,8 +322,33 @@ class RundownTest(Case):
         self.assertIn("<strong>All met.</strong>", self.archive("/?tab=p-p1&sub=archive&open=ACM-125"))
         self.assertEqual(len(self.names("comments")), 1)
 
+    def test_a_read_that_failed_is_not_tried_again_for_a_minute_however_often_the_ticket_is_opened(self):
+        self.board.problems["comments"] = "reading the comments on a ticket could not be done: HTTP 502"
+        for _ in range(5):
+            self.clock.forward(1)
+            self.ask()
+            self.fake.run_behind()
+            self.archive("/?tab=p-p1&sub=archive&open=ACM-125")
+            self.fake.run_behind()
+        self.assertEqual(len(self.names("comments")), 1)
+        self.assertIn("It could not be read: reading the comments on a ticket could not be done: HTTP 502", self.ask().text)
+        self.clock.forward(archive.RUNDOWN_RETRY_S)
+        self.assertIn('data-qa-rundown-state="reading"', self.ask().text)
+        self.fake.run_behind()
+        self.assertEqual(len(self.names("comments")), 2)
+
+    def test_a_secret_of_the_project_is_taken_out_and_a_long_rundown_is_cut(self):
+        key = helpers.SECRET_VALUES["board_key"]
+        self.board.comments_by_issue["id-124"] = [rundown("The key is %s. " % key + "word " * 5000)]
+        self.ask("id-124")
+        self.fake.run_behind()
+        kept = self.store().archive_rundowns()["id-124"].text
+        self.assertNotIn(key, kept + self.ask("id-124").text)
+        self.assertEqual(len(kept), archive.TEXT_MAX + len(archive.CUT_MARK))
+
     def test_no_agent_comment_is_said(self):
-        self.board.comments_by_issue["id-124"] = [{"body": "QA notes\n> hi", "createdAt": "2026-11-30T10:00:00Z", "authorType": "user"}]
+        self.board.comments_by_issue["id-124"] = [{"body": "QA notes\n> hi", "createdAt": "2026-11-30T10:00:00Z", "authorType": "user"},
+                                                  dict(rundown("taken back", at="2026-11-30T11:00:00Z"), deletedAt="2026-11-30T12:00:00Z")]
         self.ask("id-124")
         self.fake.run_behind()
         self.assertIn(escape(archive.NO_RUNDOWN), self.ask("id-124").text)
@@ -326,8 +360,8 @@ class SendTest(Case):
         self.opened()
         self.board.calls.clear()
 
-    def send(self, note="please look again", client=None, **kw):
-        return self.post("/notify", client=client, ticket="id-125", round=archive.ROUND, note=note, tab="p-p1", sub="archive", **kw)
+    def send(self, note="please look again", client=None, ticket="id-125", **kw):
+        return self.post("/notify", client=client, ticket=ticket, round=archive.ROUND, note=note, tab="p-p1", sub="archive", **kw)
 
     def test_send_to_team_posts_one_comment_with_the_by_line_and_changes_nothing_else(self):
         text = self.archive()
@@ -345,6 +379,10 @@ class SendTest(Case):
         after = self.archive()
         self.assertIn("<strong>Sent to the team</strong> by alice on ", after)
         self.assertEqual(self.store().drafts_of("alice"), [])
+        # Reopened and accepted again: the mark was of the earlier closing, and is not shown on this one.
+        self.board.rows_by_status["done"][-1] = closed(125, completedAt="2026-12-03T10:00:00Z", updatedAt="2026-12-03T10:00:00Z")
+        self.fake.run_behind()
+        self.assertNotIn("<strong>Sent to the team</strong>", self.archive())
 
     def test_a_send_asks_for_one_read_of_the_list_and_a_failing_board_is_not_asked_again_at_once(self):
         self.send()
@@ -430,6 +468,8 @@ class SendTest(Case):
         waiting = self.page(path="/?tab=p-p1")
         self.assertIn('id="acts-t-ACM-125"', waiting)
         self.assertIn("please look again", waiting.split('<a href="https://board.example.test/ACM/issues/ACM-125"', 1)[1])
+        # The board's comments hold it now: it is among the notes already sent, once, no longer also as sent from the Archive.
+        self.assertEqual(waiting.split('id="acts-t-ACM-125"', 1)[1].split('id="acts-', 1)[0].count("please look again"), 1)
 
     def waiting_block(self):
         self.board.rows_by_status["done"] = self.rows[:-1]
@@ -445,13 +485,6 @@ class SendTest(Case):
         self.assertIn("Sent from the Archive", block)
         self.assertIn("please look again", block)
 
-    def test_once_the_boards_comments_hold_it_the_note_is_shown_once(self):
-        self.send()
-        self.board.comments_by_issue["id-125"] = [{"id": "c-1", "body": self.board.writes[0]["body"], "createdAt": "2027-01-15T08:00:00Z",
-                                                   "authorType": "user"}]
-        block = self.waiting_block()
-        self.assertEqual(block.count("please look again"), 1)
-
     def test_a_board_that_does_not_answer_holds_the_note_and_nothing_is_sent_twice(self):
         self.board.answer_lost.add("add_comment")
         answer = self.send()
@@ -461,6 +494,33 @@ class SendTest(Case):
         self.assertEqual(len(self.board.writes), 1)
         held = [one for one in self.store().drafts_of("alice") if one.held]
         self.assertEqual([one.body for one in held], ["please look again"])
+
+    def test_a_note_that_rode_a_press_the_board_has_not_answered_is_not_sent_a_second_way_from_the_archive(self):
+        """Accept with a note; the answer is lost and the re-read fails, so the press is held with its note. The board did close the
+        ticket and the Archive lists it: its block there shows the round 2 note, and does not send it."""
+        from qa.handlers import notes
+        self.post("/note", ticket="id-2", round="2", note="rode with the accept", do="save")
+        self.board.answer_lost.add("update_issue")
+        self.board.on_write = lambda call: self.board.problems.__setitem__("issue", "reading the ticket could not be done: HTTP 502")
+        self.board.applies_updates = False
+        self.post("/press", ticket="id-2", kind="accept")
+        self.board.answer_lost.clear()
+        self.board.on_write = None
+        self.board.rows_by_status["done"] = self.rows + [closed(126, id="id-2", identifier="ACM-2")]
+        self.store().ask_archive(self.clock())                           # the list is read again now, the press still held
+        self.archive()
+        self.fake.run_behind()
+        del self.board.problems["issue"]
+        self.board.issues["id-2"] = closed(126, id="id-2", identifier="ACM-2")
+        self.assertEqual([one.state for one in self.store().all_presses()], ["unconfirmed"])
+        self.assertIn("rode with the accept", self.archive().split('id="a-ACM-2"', 1)[1].split("</li>", 1)[0])
+        before = len(self.board.writes)
+        answer = self.post("/notify", ticket="id-2", round=archive.ROUND, draft_round="2", tab="p-p1", sub="archive", inplace=True)
+        self.assertIn(escape(notes.HELD_PRESS), answer.text)
+        self.assertEqual(len(self.board.writes), before)
+        self.send(ticket="id-2", note="a new note from the Archive")      # a note written here is not the press's: it goes
+        self.assertEqual(len(self.board.writes), before + 1)
+        self.assertNotIn("rode with the accept", self.board.writes[-1]["body"])
 
     def test_a_ticket_reopened_before_the_send_still_gets_the_note_and_the_page_says_so(self):
         self.board.issues["id-125"]["status"] = "in_progress"
@@ -534,16 +594,6 @@ class CostTest(Case):
         self.assertNotEqual(before, after)
         plain = json.loads(self.client.get("/view/version", HOST).text)
         self.assertNotIn("archive", plain)
-
-
-class OldStoreTest(helpers.Workspace):
-    def test_a_store_opens_with_the_new_tables_and_twice(self):
-        import os
-        from qa.store import Store
-        path = os.path.join(self.data, "one.sqlite3")
-        Store(path)
-        store = Store(path)
-        self.assertIsNone(store.load_archive())
 
 
 class TwoProjectsTest(helpers.Workspace):

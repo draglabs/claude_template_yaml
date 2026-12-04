@@ -9,7 +9,7 @@ by a note. Decides only: no request, no file, no clock.
   names a company, the registration's. A row is placed in the tab of its board project, as a waiting ticket is (qa/tabs.py).
 - **A rundown** (the ticket's newest live comment written by an agent) is read only when the ticket is opened, from its newest
   RUNDOWN_COMMENTS comments, redacted and cut at TEXT_MAX, and kept with the `updatedAt` it was read at: it is read again only when
-  opened after that moved.
+  opened after that moved. A read that failed is tried again when opened RUNDOWN_RETRY_S after it, not before.
 - **A note** from the Archive is a draft of the round ROUND, sent by the ordinary Notify path as one `QA notes` comment.
 """
 from __future__ import annotations
@@ -40,6 +40,8 @@ PAGE = 10
 LIST_EVERY_S = 300
 # A list read that failed is not tried again for this long.
 LIST_RETRY_S = 60
+# A rundown read that failed is not tried again for this long, however often the ticket is opened.
+RUNDOWN_RETRY_S = 60
 # A rundown is the newest comment by an agent among this many of the ticket's newest comments.
 RUNDOWN_COMMENTS = 20
 # The longest rundown kept and drawn, after redaction; a longer one is cut, with a mark.

@@ -1304,7 +1304,9 @@ in `qa/handlers/archive.py`, the templates `_subtabs.html`, `_archive*.html`.
   ticket's newest 20 comments behind it (**one comments read per ticket opened**; two opens before it lands make one), takes the newest
   live one an agent wrote, redacts every secret of the project, cuts it at 20,000 characters, and keeps it (`archive_rundowns`) with the
   ticket's `updatedAt`. The page asks again (1.5, 3, 6, 12, 24 seconds) and draws it through `markdown.render`. It is read again only
-  when opened after the ticket's `updatedAt` moved (a new comment moves it). Without script the opener holds a link that loads the page
+  when opened after the ticket's `updatedAt` moved (a new comment moves it). A read that failed is said in the opener ("It could not be
+  read: ...") and is tried again only when the ticket is opened a minute or more after it (`archive.RUNDOWN_RETRY_S`): a board that is
+  failing is not asked once per open, by anyone. Without script the opener holds a link that loads the page
   with that ticket opened (`&open=<identifier>`, looked up among the listed tickets), which asks for it; the next load shows it.
 - **Send to team.** Each archived ticket has the note box of every section, Save note, and **Send to team**, which is Notify the team
   on this ticket: the same gate (the form token tied to the session, the Origin, a signed-in user) and the same presser check (a
@@ -1315,7 +1317,10 @@ in `qa/handlers/archive.py`, the templates `_subtabs.html`, `_archive*.html`.
   still sent, as what was asked, and the answer says it is now an ordinary note on an open ticket. It is recorded as every note is (the
   drafts go only when the board took the comment; what was posted is shown under the box), and who sent it on which closing of the
   ticket (`archive_sent`). A board that does not answer: the drafts are held, marked as possibly sent, and sent again only by the
-  person's Send again, never by themselves (the rule of every note). Send again and Discard these notes answer in that ticket's own
+  person's Send again, never by themselves (the rule of every note). A note that went with a press the board has not answered (an
+  Accept whose answer was lost, on a ticket the board did close) is shown in the archived ticket's block under its round, and Notify
+  there is refused as it is in the round itself until the press settles: it is on its way in the press's comment, and is never sent a
+  second way. A note written in the Archive meanwhile is its own, and goes. Send again and Discard these notes answer in that ticket's own
   block, in place (with script) or back at it (without), even when the read the send asks for has already taken the reopened ticket out
   of the list: the block is drawn from the ticket as the post found it, saying "Sent to the team by ..."; without script, a ticket that
   has left the Archive by then has the sentence at the top of its Archive. Beside the box one sentence, written in one place
@@ -1341,7 +1346,8 @@ in `qa/handlers/archive.py`, the templates `_subtabs.html`, `_archive*.html`.
 - **What it costs the board.** Switch off: nothing. On, no Archive shown: nothing (an open makes exactly the calls it makes with the
   switch off). An Archive shown: one list call (plus the project names when one is new) when the kept list is 5 minutes old, and one
   after each note sent from it, so at most about 12 an hour while it is open, however many tickets are paged; one comments read per
-  ticket opened whose rundown is not kept for it; Send to team: one ticket read and one comment.
+  ticket opened whose rundown is not kept for it (at most ten side by side, and for a ticket whose read fails, one a minute at most);
+  Send to team: one ticket read and one comment.
 - **Two projects:** the list, the rundowns, the notes, the drafts, the sent marks and the switch are per project; a ticket id of one
   project is refused on the other's addresses.
 - **Not shown without a real browser:** the IntersectionObserver's real timing and the real scroll geometry (the tests fire a stand-in

@@ -115,11 +115,14 @@ def notify(request: Request) -> Response:
             reopened = " " + archive_handlers.archive.NO_LONGER_CLOSED % confirmed
     if too_long:
         return section.answer(request, key, too_long)
-    held = store.live_press(ticket_id, round_) if ticket_id else None
-    if held is not None and held.state == "unconfirmed":
-        riding = store.riding_draft_ids(user)
-        fresh = [one for one in store.drafts_for(user, ticket_id, round_) if one.id not in riding]
-        return section.answer(request, key, HELD_NEW if fresh else HELD_PRESS)
+    # A held press of the round the drafts were written in holds them too, whichever section asks to send them (the Archive's block shows
+    # an accepted ticket's round 2 drafts): its notes rode with it, and are never sent a second way.
+    for each in dict.fromkeys([round_, draft_round]) if ticket_id else ():
+        held = store.live_press(ticket_id, each)
+        if held is not None and held.state == "unconfirmed":
+            riding = store.riding_draft_ids(user)
+            fresh = [one for one in store.drafts_for(user, ticket_id, each) if one.id not in riding]
+            return section.answer(request, key, HELD_NEW if fresh else HELD_PRESS)
     if ticket_id and kind != "new":
         for each in dict.fromkeys([round_, draft_round]):          # a press given back may have landed after all: nothing is sent twice
             late = settle.settle_late(store, section.board_for_press(request), ticket_id, each, request.now)

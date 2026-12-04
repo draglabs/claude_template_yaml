@@ -3,6 +3,7 @@ ticket goes. Every GET here answers from what is kept and never calls the board 
 """
 from __future__ import annotations
 
+import re
 from typing import Any, Dict, Optional, Tuple
 
 from .. import archive, archive_page, fresh, pages, switches, tabs, view
@@ -68,7 +69,8 @@ def view_part(request: Request, page: Dict[str, Any], sub: str, said: Optional[D
     things = held(request.project)
     opened = request.query.get("open", "")
     entry = next((one for one in archive_page.entries_of(section.snapshot(request), things, tab) if one.identifier == opened), None)
-    if entry is not None and archive_page.rundown_state(entry, things.rundowns.get(entry.id))["state"] in ("unread", "failed"):
+    kept = things.rundowns.get(entry.id) if entry is not None else None
+    if entry is not None and archive_page.rundown_wanted(archive_page.rundown_state(entry, kept), kept, request.now):
         request.store.ask_rundown(entry.id, request.now)
         things = held(request.project)
     read_behind(request)
@@ -109,7 +111,7 @@ def items(request: Request) -> Response:
                                  section.held_pulls(request.project), request.now, asked, label, framed, archive.PAGE, "")
         return Response.html(pages.render_for(request, "_archive.html", part=part, csrf=request.session.csrf, refresh=fresh_on(request.project)))
     count = request.query.get("count", "")
-    loaded = int(count) if count.isdigit() and len(count) <= 4 else 0
+    loaded = int(count) if re.fullmatch(r"[0-9]{1,4}", count) else 0
     found = archive_page.more(request.project.registration, section.snapshot(request), held(request.project), section.viewer_for(request),
                               section.held_pulls(request.project), request.now, asked, request.query.get("after", ""), loaded, framed)
     return Response.html(pages.render_for(request, "_archive_more.html", part=found, csrf=request.session.csrf, refresh=fresh_on(request.project)))
@@ -118,7 +120,8 @@ def items(request: Request) -> Response:
 def rundown(request: Request) -> Response:
     """`GET /archive/rundown?ticket=<id>`: an archived ticket's rundown, when it was opened. The id must be one the kept Archive of THIS
     project holds. Kept for the ticket as listed now: drawn. Otherwise it is asked for (once: an ask already waiting is not asked
-    again) and read behind this request, one read of the ticket's comments, and the answer says it is being read."""
+    again) and read behind this request, one read of the ticket's comments, and the answer says it is being read. A read that failed
+    less than archive.RUNDOWN_RETRY_S ago is not asked for again: the answer says why it failed."""
     if not request.user:
         return Response.json(SIGNED_OUT, 401)
     things = held(request.project)
@@ -126,8 +129,9 @@ def rundown(request: Request) -> Response:
     entry = listed.find(request.query.get("ticket", "")) if listed else None
     if entry is None:
         return _not_found(request)
-    state = archive_page.rundown_state(entry, things.rundowns.get(entry.id))
-    if state["state"] in ("unread", "failed"):
+    kept = things.rundowns.get(entry.id)
+    state = archive_page.rundown_state(entry, kept)
+    if archive_page.rundown_wanted(state, kept, request.now):
         request.store.ask_rundown(entry.id, request.now)
         read_behind(request)
         state = {"state": "reading", "text": "", "problem": ""}
