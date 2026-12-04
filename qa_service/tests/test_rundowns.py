@@ -330,6 +330,18 @@ class HttpBodyTest(PressCase):
         self.assertIsNotNone(project)
 
 
+class ListCallTest(helpers.unittest.TestCase):
+    def test_the_real_list_call_is_one_read_of_the_closed_tickets_with_the_label_bounded_to_the_newest_hundred(self):
+        from qa.answer import Deadline
+        transport = FakeTransport()
+        base = "https://board.example.test"
+        url = base + "/api/companies/acme/issues?labelId=l%2F7&status=done&limit=100"
+        transport.replies[url] = Reply(200, json.dumps([{"id": "i1"}, "junk"]))
+        board = HttpBoard(base + "/api/", "acme", "k" * 20, transport, Deadline(10, helpers.Clock()), 5, ["k" * 20])
+        self.assertEqual(board.closed_with_label("l/7", rundowns.LIST_LIMIT).value, [{"id": "i1"}])
+        self.assertEqual([one[0] for one in transport.calls], [url])
+
+
 class SlowTest(PressCase):
     def test_no_answer_is_held_settled_by_the_label_gone_and_never_sent_twice(self):
         self.board.answer_lost.add("update_issue")

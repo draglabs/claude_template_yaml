@@ -1,0 +1,452 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Waiting for you - alpha - QA</title>
+<style>
+body { font: 16px/1.5 system-ui, sans-serif; margin: 2rem auto; max-width: 32rem; padding: 0 1rem; }
+label { display: block; margin-top: 1rem; }
+input { font: inherit; padding: .4rem; width: 100%; box-sizing: border-box; }
+button { font: inherit; margin-top: 1rem; padding: .4rem 1rem; }
+.message { color: #8a1c1c; }
+body.qa-framed { padding-top: 4rem; }  /* clears the bubble, which stays over the panel */
+.qa-tag.qa-result-failed { background: #8a1c1c; }
+.qa-tag.qa-result-passed { background: #0a6b3d; }
+.qa-tag.qa-result-skipped { background: #6a5a00; }
+.qa-suite { margin: .9rem 0 0; font-size: .95rem; }
+.qa-nav ul { list-style: none; margin: 0; padding: .5rem 1rem; display: flex; flex-wrap: wrap; gap: .25rem 1.25rem; border-bottom: 1px solid rgba(128,128,128,.35); font: 600 .9rem/1.8 system-ui, sans-serif; }
+/* Text from the board, drawn as Markdown (markdown.py): the elements it can make, and nothing inline. */
+.qa-try > :first-child, .qa-body > :first-child { margin-top: 0; }
+.qa-try > :last-child, .qa-body > :last-child { margin-bottom: 0; }
+.qa-try :is(h4, h5, h6), .qa-body :is(h4, h5, h6) { margin: .8rem 0 .25rem; }
+.qa-try h4, .qa-body h4 { font-size: 1rem; font-weight: 700; }
+.qa-try h5, .qa-body h5 { font-size: .95rem; font-weight: 700; font-style: italic; }
+.qa-try h6, .qa-body h6 { font-size: .85rem; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; }
+.qa-taskitem { list-style: none; margin-left: -1.2rem; }
+.qa-try p, .qa-body p { margin: .4rem 0; }
+.qa-try :is(ul, ol), .qa-body :is(ul, ol) { margin: .4rem 0; padding-left: 1.4rem; }
+.qa-try blockquote, .qa-body blockquote { margin: .5rem 0; padding: .1rem .75rem; border-left: 3px solid rgba(128,128,128,.5); opacity: .9; }
+.qa-try code, .qa-body code { font: .85em ui-monospace, SFMono-Regular, Menlo, monospace; background: rgba(128,128,128,.18); padding: .05rem .25rem; border-radius: .2rem; }
+.qa-try pre, .qa-body pre { margin: .5rem 0; padding: .5rem .7rem; overflow-x: auto; background: rgba(128,128,128,.14); border-radius: .3rem; }
+.qa-try pre code, .qa-body pre code { background: none; padding: 0; }
+.qa-try hr, .qa-body hr { border: 0; border-top: 1px solid rgba(128,128,128,.5); margin: .8rem 0; }
+.qa-table { overflow-x: auto; margin: .5rem 0; }
+.qa-table table { border-collapse: collapse; font-size: .9rem; }
+.qa-table :is(th, td) { border: 1px solid rgba(128,128,128,.45); padding: .25rem .5rem; text-align: left; vertical-align: top; }
+.qa-table th { background: rgba(128,128,128,.15); }
+.qa-table .qa-right { text-align: right; }
+.qa-table .qa-center { text-align: center; }
+.qa-task { margin-right: .15rem; }
+.qa-where { font-size: .85em; opacity: .8; overflow-wrap: anywhere; }
+.qa-plain { white-space: pre-wrap; overflow-wrap: anywhere; }
+.qa-bound { font-size: .85rem; opacity: .8; font-style: italic; }
+</style>
+
+<style>
+body { max-width: none; margin: 0; padding: 0; }
+.qa { --qa-measure: 40rem; margin: 0 auto; max-width: var(--qa-measure); padding: 1.5rem 1rem 4rem; overflow-wrap: break-word; }
+.qa-eyebrow { margin: 0; font: 700 .8rem/1.4 system-ui, sans-serif; text-transform: uppercase; letter-spacing: .14em; opacity: .75; }
+.qa h1 { margin: .1rem 0 .75rem; font-size: 1.6rem; }
+.qa h2 { margin: 2.5rem 0 .35rem; font-size: 1.2rem; }
+.qa h3 { margin: 0 0 .15rem; font-size: 1.05rem; }
+.qa-sub { margin: 0 0 1rem; opacity: .75; font-size: .9rem; }
+.qa-tag { display: inline-block; border-radius: .25rem; padding: .1rem .45rem; font: 700 .75rem/1.5 system-ui, sans-serif; text-transform: uppercase; letter-spacing: .04em; background: #4a4a4a; color: #fff; }
+.qa-project { background: #3b2d7a; text-transform: none; letter-spacing: .01em; }
+.qa dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .35rem 1rem; margin: 0; }
+.qa dt { opacity: .7; font-size: .9rem; }
+.qa dd { margin: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .85rem; overflow-wrap: anywhere; }
+.qa-problem { border-left: 3px solid #8a6100; margin: .75rem 0; padding: .5rem .75rem; font-size: .95rem; }
+.qa-empty { opacity: .8; font-size: .95rem; }
+.qa-list { list-style: none; margin: .5rem 0 0; padding: 0; }
+.qa-list > li { border-top: 1px solid rgba(128,128,128,.35); padding: .7rem 0; }
+.qa-title { font: 600 1rem/1.4 system-ui, sans-serif; display: block; }
+.qa-from { display: block; font-size: .8rem; opacity: .65; margin-top: .3rem; }
+.qa-ticket { border: 1px solid rgba(128,128,128,.4); border-left-width: 4px; border-radius: .5rem; padding: .9rem 1rem; margin: 1rem 0; }
+.qa-ticket-1 { border-left-color: #1d4e89; }
+.qa-ticket-2 { border-left-color: #0a6b3d; }
+.qa-summary { margin: .1rem 0 .6rem; font-size: .95rem; }
+.qa-more > summary { font: 600 .9rem/1.6 system-ui, sans-serif; cursor: pointer; min-height: 2.2rem; opacity: .85; }
+.qa-more > summary:focus-visible { outline: 3px solid #a33f00; outline-offset: 2px; }
+.qa-try { font-size: .95rem; border-left: 2px solid rgba(128,128,128,.4); margin: .6rem 0; padding: .1rem .7rem; }
+.qa-signed-in { display: flex; flex-wrap: wrap; align-items: baseline; gap: .5rem; margin: .75rem 0; font-size: .9rem; }
+.qa-signed-in form { display: inline; margin: 0; }
+.qa-linkish { margin: 0; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; font: 600 .85rem/1.5 system-ui, sans-serif; text-decoration: underline; width: auto; }
+.qa-acts { margin-top: .75rem; }
+.qa-result { border-left: 3px solid #0a6b3d; margin: .5rem 0; padding: .4rem .75rem; font-size: .95rem; }
+.qa-pressed { margin: .5rem 0; font-size: .95rem; }
+.qa-place { margin: .5rem 0; font-size: .95rem; border-left: 3px solid #1d4e89; padding: .3rem .75rem; }
+.qa-age { opacity: .7; font-size: .85rem; }
+.qa-note { border-top: 1px solid rgba(128,128,128,.3); padding: .5rem 0; }
+.qa-who { font-size: .8rem; opacity: .7; }
+.qa-body { margin: .2rem 0 .4rem; }
+.qa-form { margin: .5rem 0; }
+.qa-label { display: block; font-size: .9rem; margin-bottom: .2rem; }
+.qa-form textarea { width: 100%; box-sizing: border-box; font: inherit; padding: .4rem; }
+.qa-buttons { margin: .4rem 0; }
+.qa-btn { font: 600 .95rem/1.4 system-ui, sans-serif; padding: .45rem 1rem; min-height: 2.5rem; cursor: pointer; }
+.qa-btn-go { background: #0a6b3d; color: #fff; border: 1px solid #0a6b3d; border-radius: .3rem; }
+.qa-keep { display: block; font-size: .9rem; margin-top: .4rem; }
+.qa-ticket-new { border-left-color: #6b4ea1; }
+.qa-ticket-planning { border-left-color: #8a6100; }
+.qa-tabs ul { list-style: none; margin: 1rem 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: .25rem .5rem; border-bottom: 2px solid rgba(128,128,128,.35); }
+.qa-tabs a { display: inline-block; padding: .45rem .8rem; min-height: 1.6rem; border: 1px solid transparent; border-radius: .4rem .4rem 0 0; font: 600 .95rem/1.4 system-ui, sans-serif; text-decoration: none; color: inherit; }
+.qa-tabs a:focus-visible { outline: 3px solid #a33f00; outline-offset: 2px; }
+.qa-tabs a[aria-current="page"] { border-color: rgba(128,128,128,.55); border-bottom-color: transparent; box-shadow: inset 0 -3px 0 #1d4e89; }
+.qa-count { display: inline-block; min-width: 1.4em; padding: 0 .35em; border-radius: 1em; background: #4a4a4a; color: #fff; font-size: .8rem; text-align: center; }
+.qa-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.qa-panel[hidden] { display: none; }
+.qa-footer { margin-top: 3rem; font-size: .8rem; opacity: .7; }
+@media (max-width: 34rem) { .qa dl { grid-template-columns: minmax(0, 1fr); } .qa dd { margin-bottom: .4rem; } }
+</style>
+
+
+</head>
+<body data-qa-origins="https://dev.alpha.example.test">
+
+<nav class="qa-nav" aria-label="QA"><ul>
+<li><a href="/">QA view</a></li>
+<li><a href="/status">What is running where</a></li>
+<li><a href="/harness/">Harness runs</a></li>
+<li><a href="/settings">Settings</a></li>
+</ul></nav>
+
+
+<main class="qa">
+  <p class="qa-eyebrow">QA</p>
+  <h1>Waiting for you</h1>
+  <dl>
+    
+    <dt>Commit</dt>
+    <dd>0123456789abcdef0123456789abcdef01234567</dd>
+    
+  </dl>
+  
+  <p class="qa-sub"><a href="https://dev.alpha.example.test">Back to the site</a> &middot; Links out of this page open in a new tab.</p>
+  <div class="qa-signed-in">
+    <span>Signed in as <strong>alice</strong> on qa.alpha.example.test.</span>
+    <form method="post" action="/signout">
+      <input type="hidden" name="csrf_token" value="CSRF">
+      <button class="qa-linkish" type="submit">Sign out</button>
+    </form>
+  </div>
+
+  <div class="qa-acts" id="acts-top" tabindex="-1" data-qa-fp="d52067a5ded55371.d52067a5ded55371">
+
+
+</div><!-- refresh --><div id="qa-refresh" hidden data-qa-refresh="{&#34;ceiling_ms&#34;: 120000, &#34;poll_ms&#34;: 20000, &#34;said_ms&#34;: 60000}" data-qa-version="4127b809f66468e4" data-qa-ages="6000000"></div>
+  <p class="qa-sub" data-qa-heard>Heard from the board less than a minute ago.</p>
+  <p class="qa-sub" data-qa-held></p>
+  <p class="qa-sub" data-qa-said role="status" aria-live="polite"></p><!-- /refresh -->
+
+  
+  <h2>Waiting for you</h2><div data-qa-board-head>
+  
+    <p class="qa-sub"><span data-qa-read>Read less than a minute ago.</span>
+      </p>
+    
+    
+  </div><!-- board head -->
+
+  <nav class="qa-tabs" aria-label="Board projects"><ul>
+    <li><a href="/?tab=p-p1" data-qa-tab="p-p1" aria-current="page">App <span class="qa-count">2<span class="qa-sr"> waiting</span></span> <span class="qa-count qa-count-read">1 to read</span></a></li>
+    <li><a href="/?tab=planning" data-qa-tab="planning">Planning <span class="qa-count">1<span class="qa-sr"> waiting</span></span></a></li>
+    
+  </ul></nav>
+  
+  
+  <div class="qa-panel" id="qa-tab-0" data-qa-panel="p-p1">
+  
+      
+      <article class="qa-ticket qa-ticket-1" data-qa-unit="t-ACM-1" data-qa-fp="3673164092a29157.5b695b8abfe87988">
+        <h3>
+          <a href="https://board.example.test/ACM/issues/ACM-1" target="_blank" rel="noopener noreferrer">ACM-1</a>
+          <span class="qa-tag qa-project">App</span>
+          Ticket 1
+        </h3>
+        
+        <p class="qa-sub">First look. Waiting 44 days.</p>
+        
+        
+        <details class="qa-more">
+          <summary>What to try on ACM-1</summary>
+          
+            <div class="qa-try"><h5>What to try</h5><p>try one</p></div>
+          
+          
+        </details>
+        
+        
+        <div class="qa-acts" id="acts-t-ACM-1" tabindex="-1" data-qa-fp="4ec2f2c73c40fd46.4ec2f2c73c40fd46">
+
+
+
+
+
+
+
+
+  
+  
+  
+  <form class="qa-form" method="post" action="/note" data-qa-inplace="1">
+    <input type="hidden" name="csrf_token" value="CSRF">
+    <input type="hidden" name="tab" value="p-p1">
+    <input type="hidden" name="ticket" value="id-1">
+    <input type="hidden" name="round" value="1">
+    <input type="hidden" name="stay" value="0">
+    <input type="hidden" name="identifier" value="ACM-1">
+    <label class="qa-label" for="note-t-ACM-1">A note on ACM-1 (saved here; nothing is sent)</label>
+    <textarea id="note-t-ACM-1" name="note" rows="3" maxlength="8000"></textarea>
+    
+    <div class="qa-buttons">
+      <button class="qa-btn" type="submit" name="do" value="save">Save note</button>
+      
+      <button class="qa-btn qa-btn-go" type="submit" formaction="/press" name="kind" value="complete">QA complete</button>
+    </div>
+  </form>
+  
+
+
+</div>
+      </article>
+      
+      <article class="qa-ticket qa-ticket-2" data-qa-unit="t-ACM-2" data-qa-fp="09cf0264b47c8dd2.d266837df0d51ee9">
+        <h3>
+          <a href="https://board.example.test/ACM/issues/ACM-2" target="_blank" rel="noopener noreferrer">ACM-2</a>
+          <span class="qa-tag qa-project">App</span>
+          Ticket 2
+        </h3>
+        
+        <p class="qa-sub">Final accept. Waiting 44 days.</p>
+        
+        
+        <details class="qa-more">
+          <summary>What to try on ACM-2</summary>
+          
+            <div class="qa-try"><h5>What to try</h5><p>try two</p></div>
+          
+          
+          <details class="qa-more">
+            <summary>The review of ACM-2</summary>
+            <p class="qa-empty">No <code>## Review</code> comment was found on this ticket.</p>
+          </details>
+          
+        </details>
+        
+        
+        <div class="qa-acts" id="acts-t-ACM-2" tabindex="-1" data-qa-fp="e4cbf145fd4aa6d7.e4cbf145fd4aa6d7">
+
+
+
+
+
+
+
+
+  
+  
+  
+  <form class="qa-form" method="post" action="/note" data-qa-inplace="1">
+    <input type="hidden" name="csrf_token" value="CSRF">
+    <input type="hidden" name="tab" value="p-p1">
+    <input type="hidden" name="ticket" value="id-2">
+    <input type="hidden" name="round" value="2">
+    <input type="hidden" name="stay" value="0">
+    <input type="hidden" name="identifier" value="ACM-2">
+    <label class="qa-label" for="note-t-ACM-2">A note on ACM-2 (saved here; nothing is sent)</label>
+    <textarea id="note-t-ACM-2" name="note" rows="3" maxlength="8000"></textarea>
+    <label class="qa-keep"><input type="checkbox" name="keep_flag" value="yes"> Keep the flag</label>
+    <div class="qa-buttons">
+      <button class="qa-btn" type="submit" name="do" value="save">Save note</button>
+      
+      <button class="qa-btn qa-btn-go" type="submit" formaction="/press" name="kind" value="accept">Accept</button>
+    </div>
+  </form>
+  
+
+
+</div>
+      </article>
+      
+
+  
+  
+  
+  <h2>Rundowns to read</h2>
+  <p class="qa-sub">Tickets the Lead has closed with a rundown you have not read yet. Rundown read takes the <code>fdr_review_pending</code> label off the ticket and changes nothing else.</p>
+  
+  
+  <article class="qa-ticket qa-ticket-rundown" data-qa-unit="r-ACM-30" data-qa-fp="6d454ee1b3252a6f.6d454ee1b3252a6f">
+    <h3>
+      <a href="https://board.example.test/ACM/issues/ACM-30" target="_blank" rel="noopener noreferrer">ACM-30</a>
+      <span class="qa-tag qa-project">App</span>
+      Ticket 30
+    </h3>
+    <p class="qa-sub">Closed 2026-12-02 10:00 UTC. The Lead's rundown:</p>
+    <div class="qa-try"><h5>Rundown</h5><p>thirty is done</p></div>
+    
+    
+    <div class="qa-acts" id="acts-r-ACM-30" tabindex="-1" data-qa-fp="3986db86417e6631.3986db86417e6631">
+
+
+
+
+
+
+
+
+  
+  
+  
+  <form class="qa-form" method="post" action="/note" data-qa-inplace="1">
+    <input type="hidden" name="csrf_token" value="CSRF">
+    <input type="hidden" name="tab" value="p-p1">
+    <input type="hidden" name="ticket" value="id-30">
+    <input type="hidden" name="round" value="rundown">
+    <input type="hidden" name="stay" value="0">
+    <input type="hidden" name="identifier" value="ACM-30">
+    <label class="qa-label" for="note-r-ACM-30">A note on ACM-30 (saved here; nothing is sent)</label>
+    <p class="qa-sub">Notify the team sends your notes as a comment on ACM-30, and a note reopens the ticket for the Lead: a comment on a closed ticket does that. Rundown read sends no note: what you type here stays as your draft.</p>
+    <textarea id="note-r-ACM-30" name="note" rows="3" maxlength="8000"></textarea>
+    
+    <div class="qa-buttons">
+      <button class="qa-btn" type="submit" name="do" value="save">Save note</button>
+      
+      <button class="qa-btn qa-btn-go" type="submit" formaction="/press" name="kind" value="rundown">Rundown read</button>
+    </div>
+  </form>
+  
+
+
+</div>
+  </article>
+  
+</div>
+  
+  <div class="qa-panel" id="qa-tab-1" data-qa-panel="planning" hidden>
+  
+      
+
+  
+  
+  <h2>New ticket, and planning tickets</h2>
+    
+      <p class="qa-sub">A note here that belongs to no waiting ticket opens one new ticket in the Planning project.</p>
+      <article class="qa-ticket qa-ticket-new" data-qa-unit="new" data-qa-fp="2e38e77b22c314a4.2e38e77b22c314a4">
+        <h3>New Ticket</h3>
+        <div class="qa-acts" id="acts-new" tabindex="-1" data-qa-fp="c6625e76981f40a7.c6625e76981f40a7">
+
+
+
+
+
+
+
+
+  
+  
+  
+  <form class="qa-form" method="post" action="/note" data-qa-inplace="1">
+    <input type="hidden" name="csrf_token" value="CSRF">
+    <input type="hidden" name="tab" value="planning">
+    <input type="hidden" name="ticket" value="">
+    <input type="hidden" name="round" value="new">
+    <input type="hidden" name="stay" value="0">
+    <input type="hidden" name="identifier" value="">
+    <label class="qa-label" for="note-new">A note for a new ticket (saved here; nothing is sent)</label>
+    <textarea id="note-new" name="note" rows="3" maxlength="8000"></textarea>
+    
+    <div class="qa-buttons">
+      <button class="qa-btn" type="submit" name="do" value="save">Save note</button>
+      
+      
+    </div>
+  </form>
+  
+
+
+</div>
+      </article>
+      <div class="qa-acts" id="acts-orphans" tabindex="-1" data-qa-unit="orphans" data-qa-fp="43290a0fa6bd63b1.43290a0fa6bd63b1">
+
+
+
+
+</div>
+      
+      
+      
+      <article class="qa-ticket qa-ticket-planning" data-qa-unit="t-ACM-20" data-qa-fp="6dde92e3f2d9d9f5.586525d9f6763569">
+        <h3><a href="https://board.example.test/ACM/issues/ACM-20" target="_blank" rel="noopener noreferrer">ACM-20</a> Ticket 20</h3>
+        
+        <p class="qa-sub">Planning. Waiting 44 days.</p>
+        <div class="qa-try"><p>the LAST thing the Strategist said</p></div>
+        
+        
+        
+        <div class="qa-acts" id="acts-t-ACM-20" tabindex="-1" data-qa-fp="a09ef5d650db20f2.a09ef5d650db20f2">
+
+
+
+
+
+
+
+
+  
+  
+  
+  <form class="qa-form" method="post" action="/note" data-qa-inplace="1">
+    <input type="hidden" name="csrf_token" value="CSRF">
+    <input type="hidden" name="tab" value="planning">
+    <input type="hidden" name="ticket" value="id-20">
+    <input type="hidden" name="round" value="planning">
+    <input type="hidden" name="stay" value="0">
+    <input type="hidden" name="identifier" value="ACM-20">
+    <label class="qa-label" for="note-t-ACM-20">A note on ACM-20 (saved here; nothing is sent)</label>
+    <textarea id="note-t-ACM-20" name="note" rows="3" maxlength="8000"></textarea>
+    
+    <div class="qa-buttons">
+      <button class="qa-btn" type="submit" name="do" value="save">Save note</button>
+      
+      <button class="qa-btn qa-btn-go" type="submit" formaction="/press" name="kind" value="write">Write the ticket</button>
+    </div>
+  </form>
+  
+
+
+</div>
+      </article>
+      
+    
+  
+  </div>
+  
+
+  <h2>What was tested</h2>
+  
+    
+    
+    
+      <p class="qa-empty"><span class="qa-tag">no result</span> There is no harness result for this commit. Nothing was tested on it, as far as this service knows: this is not a pass.</p>
+    
+    
+  
+  <p class="qa-sub"><a href="/harness/">Every harness run</a></p>
+
+  <h2>Still behind a flag</h2>
+  <p class="qa-sub">These are released switched off.</p>
+  
+    
+    <p class="qa-empty">Nothing is behind a flag at this commit.</p>
+  
+
+  
+
+  
+</main>
+
+<script src="/view.js" defer></script>
+</body>
+</html>

@@ -57,10 +57,11 @@ def rounds_for(request: Request) -> Tuple[str, ...]:
     return ROUNDS + ((rundowns.ROUND,) if rundowns_on(request) else ())
 
 
-def rundown_list(request: Request) -> Tuple[Tuple[rundowns.Rundown, ...], str]:
-    """The rundowns to read as last kept, and why the latest read of them failed ("" when it did not); ((), "") while the switch is off."""
+def rundown_list(request: Request) -> Tuple[Optional[Tuple[rundowns.Rundown, ...]], str]:
+    """The rundowns to read as last kept, and why the latest read of them failed ("" when it did not); (None, "") while the switch is
+    off, and then nothing of them is drawn, found or asked."""
     if not rundowns_on(request):
-        return (), ""
+        return None, ""
     kept = request.store.load_rundowns()
     return (rundowns.from_json(kept.body) if kept and kept.body else None) or (), kept.problem if kept else ""
 # How many drafts one user may hold for tickets no list held and the board has not confirmed.
@@ -70,7 +71,7 @@ TOO_MANY_UNVERIFIED = ("You already hold %d notes on tickets this page could not
 SAVED_AS_DRAFT = " What you typed is saved as a draft, and is shown to you under the ticket or under the notes on tickets that are no longer waiting."
 
 
-def locate(found: Optional[Snapshot], ticket_id: str, round_: str, store=None, user: Optional[str] = None, listed_rundowns=()):
+def locate(found: Optional[Snapshot], ticket_id: str, round_: str, store=None, user: Optional[str] = None, listed_rundowns=None):
     """(kind, ticket) of the section a post names: a waiting ticket in the round it is in, a planning ticket, the
     New Ticket box, a rundown to read (`listed_rundowns`, given only while its switch is on), or, given the store, a ticket this
     service pressed that has left the lists ("pressed"); None when none holds it."""
@@ -84,7 +85,7 @@ def locate(found: Optional[Snapshot], ticket_id: str, round_: str, store=None, u
     for one in found.planning:
         if one.id == ticket_id and round_ == view.PLANNING_ROUND:
             return "planning", one
-    for one in listed_rundowns:
+    for one in listed_rundowns or ():
         if one.id == ticket_id and round_ == rundowns.ROUND:
             return view.RUNDOWN_KIND, one
     live = store.live_press(ticket_id, round_) if store is not None else None
@@ -144,7 +145,7 @@ def viewer_for(request: Request, said: Optional[Dict[str, str]] = None) -> view.
                                             one if one.state != "superseded" else live)
     listed, problem = rundown_list(request)
     return view.Viewer(
-        rundowns=listed if rundowns_on(request) else None, rundowns_problem=problem,
+        rundowns=listed, rundowns_problem=problem,
         user=request.user or "", may_press=mine, drafts=request.store.drafts_of(request.user) if mine and request.user else (),
         presses=pressed, posted=request.store.posted_all(), said=said or {}, now=request.now, runs=request.store.load_board_runs(),
         given_back={key: one for key, one in newest.items() if one.state == "superseded" and one.given_back_at is not None})

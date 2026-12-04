@@ -757,3 +757,34 @@ test("7b, a save the service refused keeps the text in the box and the section a
   assert.equal(box.value, "must not be lost");
   assert.ok(unit(h.doc, "t-ACM-1").querySelector(".qa-newer"));
 });
+
+// W-H9: Rundowns to read, with its switch on. The page's App tab ends with ACM-30's rundown; the fragment has ACM-30 gone (read) and
+// ACM-32 arrived. Both drawn by the service (test_self_refresh_fixtures.py).
+test("W-H9: a rundown that arrives and one that leaves are drawn in place, with the to-read count, and no reload", async () => {
+  const h = start(harness({ html: FIX("rundowns_page.html") }));
+  const body = h.doc.body;
+  assert.ok(unit(h.doc, "r-ACM-30"));
+  assert.match(h.doc.querySelector('a[data-qa-tab="p-p1"]').textContent, /1 to read/);
+  changeTo(h, "rundowns_fragment.html");
+  await h.tick();
+  assert.equal(h.doc.body, body);
+  assert.equal(unit(h.doc, "r-ACM-30"), null);
+  assert.ok(unit(h.doc, "r-ACM-32"));
+  assert.match(unit(h.doc, "r-ACM-32").textContent, /thirty-two is done/);
+  assert.deepEqual(units(h.doc, "p-p1").filter((key) => key.startsWith("r-")), ["r-ACM-32"]);
+  assert.match(h.doc.querySelector('[data-qa-panel="p-p1"]').textContent, /Rundowns to read/);
+  assert.match(h.doc.querySelector('a[data-qa-tab="p-p1"]').textContent, /1 to read/);
+  assert.equal(said(h.doc), "1 ticket arrived and 1 left.");
+});
+
+test("W-H9: a rundown whose notes box holds text is not drawn under him: kept, marked, and his text stays", async () => {
+  const h = start(harness({ html: FIX("rundowns_page.html") }));
+  const box = type(h.doc, "note-r-ACM-30", "a thought on the rundown");
+  changeTo(h, "rundowns_fragment.html");
+  await h.tick();
+  assert.ok(unit(h.doc, "r-ACM-30"));
+  assert.equal(h.doc.getElementById("note-r-ACM-30"), box);
+  assert.equal(box.value, "a thought on the rundown");
+  assert.match(unit(h.doc, "r-ACM-30").textContent, /is no longer waiting for you/);
+  assert.ok(unit(h.doc, "r-ACM-32"));
+});
