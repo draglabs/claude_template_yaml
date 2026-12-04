@@ -260,7 +260,7 @@ function pendingNode(id, options = {}) {
   made.contains = (one) => Boolean(one) && one === made.focusInside;
   made.hasAttribute = (name) => name === "data-qa-pending" && made.pending;
   made.getAttribute = (name) => (name === "data-qa-pending" && made.pending ? (options.held ? "held" : "1") : null);
-  made.querySelectorAll = () => made.fields;
+  made.querySelectorAll = (selector) => (/details|form/.test(selector) ? [] : made.fields);
   return made;
 }
 
@@ -322,12 +322,13 @@ test("a section that is still pending after the swap is counted, so the next try
   assert.equal(await api.refreshPressed(deps), 1);
 });
 
-test("a section is not replaced when he has the focus in it, or when any box in it holds text that differs from what it started with", async () => {
-  for (const options of [{ typing: true }, { dirty: true }]) {
-    const { deps, olds } = pendingSetup(options);
-    assert.equal(await api.refreshPressed(deps), 1);
-    assert.equal(olds[0].replaced, null);
-  }
+test("a section is not replaced when a box in it holds text that differs from what it started with; focus alone does not stop it (W-H4: what he is doing, not where focus sits)", async () => {
+  const { deps, olds } = pendingSetup({ dirty: true });
+  assert.equal(await api.refreshPressed(deps), 1);
+  assert.equal(olds[0].replaced, null);
+  const focused = pendingSetup({ typing: true });
+  assert.equal(await api.refreshPressed(focused.deps), 0);
+  assert.notEqual(focused.olds[0].replaced, null);
   const clean = pendingSetup({ clean: true });
   assert.equal(await api.refreshPressed(clean.deps), 0);
   assert.notEqual(clean.olds[0].replaced, null);
@@ -444,4 +445,116 @@ test("a held press that settles stops the watch: nothing more is asked once the 
 
 test("the held schedule is five minutes", () => {
   assert.equal(api.HELD_DELAYS_MS.length, 30);
+});
+
+// --- what the person is doing (busy), and the real page's wiring ---
+
+function sectionNode(options = {}) {
+  const forms = (options.forms || []);
+  const node = {
+    id: "acts-t-ACM-1", replaced: null, pending: options.pending !== false, held: options.held !== false,
+    fields: options.fields || [], open: options.open || 0,
+    querySelectorAll: (selector) => {
+      if (selector === "form") return forms;
+      if (selector === "details[open]") return new Array(node.open).fill({});
+      if (selector === "textarea, input") return node.fields;
+      return [];
+    },
+    getAttribute: (name) => (name === "data-qa-pending" && node.pending ? (node.held ? "held" : "1") : null),
+    hasAttribute: (name) => name === "data-qa-pending" && node.pending,
+    contains: () => false,
+    replaceWith: (other) => { node.replaced = other; },
+  };
+  node.closest = () => node;
+  return node;
+}
+
+test("busy is true for text in the notes box, a press or note in flight, or an opener that is open, and for nothing else", () => {
+  assert.equal(api.busy(sectionNode()), false);
+  assert.equal(api.busy(sectionNode({ fields: [{ type: "textarea", value: "typed", defaultValue: "" }] })), true);
+  assert.equal(api.busy(sectionNode({ fields: [{ type: "textarea", value: "", defaultValue: "" }] })), false);
+  assert.equal(api.busy(sectionNode({ open: 1 })), true);
+  const form = {};
+  const flying = sectionNode({ forms: [form] });
+  assert.equal(api.busy(flying), false);
+  api.markInFlight(form);
+  assert.equal(api.busy(flying), true);
+});
+
+test("focus on the result sentence, or anywhere in the section, does not make it busy and does not stop the swap", async () => {
+  const section = sectionNode();
+  const sentence = {};
+  section.contains = (one) => one === sentence;
+  assert.equal(api.busy(section), false);
+  const { deps, olds } = pendingSetup({ held: true });
+  deps.doc.activeElement = "result";
+  olds[0].contains = (one) => one === "result";
+  assert.equal(await api.refreshPressed(deps), 0);
+  assert.notEqual(olds[0].replaced, null);
+});
+
+test("a section the person is busy in is not replaced, is tried again at the next ask, and nothing typed is lost", async () => {
+  const { deps, olds } = pendingSetup({ held: true, dirty: true });
+  assert.equal(await api.refreshPressed(deps), 1);
+  assert.equal(olds[0].replaced, null);
+  olds[0].fields[0].value = "";                        // he cleared the box (or sent it): the next ask replaces it
+  assert.equal(await api.refreshPressed(deps), 0);
+  assert.notEqual(olds[0].replaced, null);
+});
+
+function realPage(options = {}) {
+  const timers = [];
+  const fetched = [];
+  const held = sectionNode({ held: options.held !== false });
+  const doc = {
+    readyState: "complete", activeElement: null,
+    addEventListener: () => {},
+    querySelectorAll: (selector) => (selector === "[data-qa-pending]" ? [held] : []),
+    importNode: (one) => one,
+    body: { getAttribute: () => null },
+  };
+  held.id = "acts-t-ACM-1";
+  const win = {
+    document: doc, location: { search: "" }, history: null, addEventListener: () => {}, parent: null,
+    fetch: (url) => { fetched.push(url); return Promise.resolve({ ok: true, text: () => Promise.resolve('<div id="acts-t-ACM-1"></div>') }); },
+    setTimeout: (task, ms) => { timers.push([task, ms]); },
+    DOMParser: class { parseFromString() { return { body: { firstElementChild: sectionNode({ held: options.held !== false }) } }; } },
+    FormData: class {}, URLSearchParams: class {},
+  };
+  win.parent = win;
+  return { win, doc, timers, fetched, held };
+}
+
+test("the real page watches a held press on the held schedule: 5 seconds, then every 10, and asks for it as held", async () => {
+  const { win, doc, timers, fetched } = realPage();
+  api.start(win, doc);
+  assert.equal(timers.length, 1);
+  assert.equal(timers[0][1], 5000);
+  timers[0][0]();
+  await new Promise((resolve) => setImmediate(resolve));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.match(fetched[0], /^\/section\?key=t-ACM-1&held=1/);
+  assert.equal(timers.length, 2);
+  assert.equal(timers[1][1], 10000);
+});
+
+test("the real page watches a place that is being read on the short schedule and does not ask it as held", async () => {
+  const { win, doc, timers, fetched } = realPage({ held: false });
+  api.start(win, doc);
+  assert.equal(timers[0][1], 4000);
+  timers[0][0]();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.doesNotMatch(fetched[0], /held=1/);
+});
+
+test("a held section says that the page is asking by itself, and when it has stopped asking says to reload", () => {
+  const lines = [];
+  const doc = { createElement: () => { const p = { className: "", textContent: "" }; lines.push(p); return p; } };
+  const section = sectionNode();
+  section.appendChild = (one) => { section.line = one; };
+  section.querySelector = () => null;
+  api.watchLine(section, doc, api.WATCHING);
+  assert.match(section.line.textContent, /asking the board again by itself/);
+  api.watchLine(section, doc, api.STOPPED);
+  assert.match(section.line.textContent, /stopped asking.*reload/);
 });

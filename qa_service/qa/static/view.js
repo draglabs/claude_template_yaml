@@ -63,6 +63,7 @@
 
   // A form with a request in flight: a second submit is ignored, so nothing is sent twice.
   var inFlight = new WeakSet();
+  function markInFlight(form) { inFlight.add(form); }
 
   // Posts the form with fetch and puts the one section that comes back in the old one's place. The buttons are off
   // while the request is out. Whatever goes wrong, the form is not posted again (the press may have gone through) and
@@ -144,6 +145,30 @@
     });
   }
 
+  // Whether the person is in the middle of something in a section, so that it must not be replaced under him: there is text in its
+  // notes box (or a box he changed), a press or a note of that section is in flight, or one of its openers (<details>) is open.
+  // Where focus sits is not one of them: after a press the focus is on the result sentence, and that must not stop the page from
+  // settling. The section's ticket (its <article>) holds the openers. Nothing here is about held presses: the whole-view refresh
+  // that is to come uses it too. A section skipped because he is busy is tried again at the next ask; nothing he typed is touched.
+  function busy(section) {
+    var whole = (section.closest && section.closest("article")) || section;
+    var flying = Array.prototype.slice.call(section.querySelectorAll("form")).some(function (form) { return inFlight.has(form); });
+    return hasTypedText(section) || flying || Array.prototype.slice.call(whole.querySelectorAll("details[open]")).length > 0;
+  }
+
+  // A line in a held section that says what the page is doing about it, replacing the one it said before.
+  var WATCHING = "This page is asking the board again by itself.";
+  var STOPPED = "This page has stopped asking the board; reload it to ask again.";
+  function watchLine(section, doc, text) {
+    if (!doc.createElement || !section.appendChild) return;
+    var old = section.querySelector ? section.querySelector(".qa-watch") : null;
+    if (old && old.remove) old.remove();
+    var line = doc.createElement("p");
+    line.className = "qa-watch";
+    line.textContent = text;
+    section.appendChild(line);
+  }
+
   // Asks for each pending section and swaps in its new HTML; the number still pending afterwards.
   function refreshPressed(deps) {
     var doc = deps.doc;
@@ -156,9 +181,12 @@
         return response.text().then(function (html) {
           var fresh = sectionId(html) === old.id ? new deps.DOMParser().parseFromString(html, "text/html").body.firstElementChild : null;
           if (!fresh) return 1;
-          if ((doc.activeElement && old.contains(doc.activeElement)) || hasTypedText(old)) return 1;
+          if (busy(old)) return 1;
           var imported = doc.importNode(fresh, true);
           old.replaceWith(imported);
+          // The sentence of how it ended is heard: focus goes to it (he is not typing: a section he is busy in is not replaced).
+          var said = imported.querySelector ? imported.querySelector(".qa-result") : null;
+          if (said && said.focus) { said.setAttribute("tabindex", "-1"); said.focus({ preventScroll: true }); }
           return imported.hasAttribute("data-qa-pending") ? 1 : 0;
         });
       }).catch(function () { return 1; });
@@ -178,9 +206,11 @@
       var list = held ? heldDelays : delays;
       var at = held ? heldIndex : index;
       if (at >= list.length || !waiting.length) {
+        if (held) waiting.filter(isHeld).forEach(function (one) { watchLine(one, deps.doc, STOPPED); });
         if (done) done();
         return;
       }
+      if (held) waiting.filter(isHeld).forEach(function (one) { watchLine(one, deps.doc, WATCHING); });
       later(function () {
         if (alive && !alive()) return;
         refreshPressed(deps).then(function (left) {
@@ -276,6 +306,7 @@
   if (typeof module === "object" && module.exports) {
     module.exports = { parseOrigins: parseOrigins, isClose: isClose, post: post, targetOrigins: targetOrigins, sectionId: sectionId, submitInPlace: submitInPlace,
                        refreshPressed: refreshPressed, watchPressed: watchPressed, hasTypedText: hasTypedText, HELD_DELAYS_MS: HELD_DELAYS_MS,
+                       busy: busy, markInFlight: markInFlight, watchLine: watchLine, WATCHING: WATCHING, STOPPED: STOPPED,
                        showTab: showTab, tabClick: tabClick, start: start };
   }
 })(this);
