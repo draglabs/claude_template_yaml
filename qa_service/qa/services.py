@@ -5,7 +5,7 @@ from __future__ import annotations
 import threading
 import time
 from dataclasses import dataclass
-from typing import Callable
+from typing import Callable, Optional, Tuple
 
 from .answer import Deadline
 from .appsite import AppSite
@@ -29,6 +29,23 @@ WEBHOOK_TIMEOUT_S = 5
 
 
 @dataclass(frozen=True)
+class PagePeriods:
+    """Shorter timer periods for the page, in milliseconds: the poll, its longest backoff, how long a said sentence stays, and the
+    Archive's retries. Only the try harness (qa_service/tools/try) sets them, through the services it builds; `real()` never does,
+    and no setting, registration key or environment variable reaches them. Unset, the page has fresh.config() and archive.config()."""
+    poll_ms: int
+    ceiling_ms: int
+    said_ms: int
+    archive_retry_ms: Tuple[int, ...]
+
+    def __post_init__(self):
+        retries = self.archive_retry_ms
+        numbers = (self.poll_ms, self.ceiling_ms, self.said_ms) + (tuple(retries) if isinstance(retries, tuple) else ("not a tuple",))
+        if not retries or not all(type(one) is int and one > 0 for one in numbers):
+            raise ValueError("a page period is a positive whole number of milliseconds, and there is at least one Archive retry")
+
+
+@dataclass(frozen=True)
 class Services:
     board_for: Callable[[Project, Deadline], Board]
     appsite_for: Callable[[Project, Deadline], AppSite]
@@ -39,6 +56,8 @@ class Services:
     later: Callable[[float, Callable[[], None]], None]     # runs a task off the request after this many seconds
     # The board chat's model (W-H5): built with the project's chat key; the caller checks that the project has one.
     model_for: Callable[[Project], Model]
+    # The page's timer periods made shorter, for a try run only (PagePeriods); None, always, in the real services.
+    page_periods: Optional[PagePeriods] = None
 
 
 def _in_a_thread(task: Callable[[], None]) -> None:
