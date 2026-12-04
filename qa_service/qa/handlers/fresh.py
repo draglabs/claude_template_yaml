@@ -32,7 +32,7 @@ def page_part(request: Request, page: Dict[str, Any]) -> Dict[str, Any]:
     and when the board was last heard from."""
     kept = request.store.load_list()
     words, _ = fresh.heard(kept.read_at if kept else None, kept.problem if kept else "", kept.tried_at if kept else None, request.now)
-    return {"config": json.dumps(fresh.config(), sort_keys=True), "version": fresh.version(page), "ages": fresh.ages(request.now),
+    return {"config": json.dumps(fresh.config(request.app.services.page_periods), sort_keys=True), "version": fresh.version(page), "ages": fresh.ages(request.now),
             "heard": words}
 
 

@@ -63,7 +63,7 @@ def view_part(request: Request, page: Dict[str, Any], sub: str, said: Optional[D
         return None
     tab = page["tab"]
     framed = bool(request.frame_suffix)
-    found = {"subtabs": archive_page.subtabs(tab, sub, framed), "open": sub == archive.SUB_ARCHIVE, "section": None, "config": archive.config()}
+    found = {"subtabs": archive_page.subtabs(tab, sub, framed), "open": sub == archive.SUB_ARCHIVE, "section": None, "config": archive.config(request.app.services.page_periods)}
     if sub != archive.SUB_ARCHIVE:
         return found
     things = held(request.project)

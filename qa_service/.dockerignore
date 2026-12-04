@@ -2,6 +2,7 @@
 tests/
 examples/
 qa/fakes/
+tools/
 README.md
 Dockerfile
 .dockerignore

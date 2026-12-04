@@ -124,6 +124,9 @@ def board_due(read_at: Optional[float], problem: str, tried_at: Optional[float],
     return now - latest >= wait
 
 
-def config() -> Dict[str, int]:
-    """What the page's script needs of the numbers above, so the two cannot drift: it reads them from the page."""
+def config(shorter=None) -> Dict[str, int]:
+    """What the page's script needs of the numbers above, so the two cannot drift: it reads them from the page. `shorter`: a try run's
+    PagePeriods (services.PagePeriods, set only by the try harness), or None."""
+    if shorter is not None:
+        return {"poll_ms": shorter.poll_ms, "ceiling_ms": shorter.ceiling_ms, "said_ms": shorter.said_ms}
     return {"poll_ms": POLL_EVERY_S * 1000, "ceiling_ms": BACKOFF_CEILING_S * 1000, "said_ms": SAID_KEPT_S * 1000}

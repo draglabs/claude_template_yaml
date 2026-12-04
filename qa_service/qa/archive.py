@@ -213,9 +213,10 @@ def list_due(read_at: Optional[float], tried_at: Optional[float], problem: str, 
     return read_at is None or now - read_at >= LIST_EVERY_S
 
 
-def config() -> str:
-    """What the page's script needs of the numbers above, so the two cannot drift: it reads them from the page."""
-    return json.dumps({"retry_ms": list(RETRY_MS)}, sort_keys=True)
+def config(shorter=None) -> str:
+    """What the page's script needs of the numbers above, so the two cannot drift: it reads them from the page. `shorter`: a try run's
+    PagePeriods (services.PagePeriods, set only by the try harness), or None."""
+    return json.dumps({"retry_ms": list(shorter.archive_retry_ms if shorter is not None else RETRY_MS)}, sort_keys=True)
 
 
 def sub_of(raw: Any) -> str:
