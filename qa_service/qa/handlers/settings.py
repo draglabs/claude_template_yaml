@@ -78,9 +78,7 @@ CHAT_ROWS = 20
 
 
 def _chat_part(request: Request, project):
-    """The board chat's part of the page (W-H5): None, and nothing drawn, while its switch is off."""
-    if not chat_flow.enabled(project):
-        return None
+    """The board chat's part of the page (W-H5): its key, its daily ceiling, what was used today and the last messages' counts."""
     store = project.store
     return settings_page.chat_part(project.secrets, store.last_secret_changes(), store.chat_ceiling() or chat.DAILY_CEILING_DEFAULT,
                                    store.chat_used(chat_flow.day_of(request.now)), store.chat_rows(CHAT_ROWS))
@@ -101,8 +99,7 @@ def _base(request: Request) -> rules.Base:
     registry = request.registry
     registration, secrets = registry.read_files(request.project.registration.project)
     flying = {row.tab: row.state for row in request.store.releases_in_flight()}
-    return rules.Base(registration, secrets, request.user, registry.min_n, registry.hash_n, signin.new_salt(), signin.new_token(), flying,
-                      chat_on=chat_flow.enabled(request.registry.by_host(request.host)))
+    return rules.Base(registration, secrets, request.user, registry.min_n, registry.hash_n, signin.new_salt(), signin.new_token(), flying)
 
 
 def _finish_up(request: Request, store, change: rules.Change) -> list:

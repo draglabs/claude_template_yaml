@@ -54,7 +54,7 @@ Items started before 2026-12-04 (through W-H4 and W-H6) ran the earlier cycle: a
 | W-H2 | [A ticket's pull requests, linked to their diffs](w-h2.md) | S | — | done | Orchestrator (template orchestrator) | W-G1 |
 | W-H3 | [The view's tickets under one tab per board project](w-h3.md) | S | — | done | Orchestrator (template orchestrator) | W-H2 |
 | W-H4 | [A press the board is slow to answer settles by itself](w-h4.md) | S | ⚠️ | done | Orchestrator (template orchestrator) | W-H3 |
-| W-H5 | [The board chat](w-h5.md) | M | ⚠️ | merged | Orchestrator (template orchestrator) | W-H3 |
+| W-H5 | [The board chat](w-h5.md) | M | ⚠️ | done | Orchestrator (template orchestrator) | W-H3 |
 | W-H6 | [Markdown from the board is drawn as Markdown](w-h6.md) | S | ⚠️ | done | Orchestrator (template orchestrator) | W-H3 |
 | W-H7 | [The open view keeps itself current](w-h7.md) | M | ⚠️ | merged | Orchestrator (template orchestrator) | W-H4 |
 | W-H8 | [Feature switches on the settings page](w-h8.md) | S | — | done | Orchestrator (template orchestrator) | W-H4 |
@@ -63,6 +63,7 @@ Items started before 2026-12-04 (through W-H4 and W-H6) ran the earlier cycle: a
 ## Notes
 
 ### W-H5 — 2026-12-04
+**Done.** The installer gave the word after a real answer on the live service with a real key ("chat works great", the user): the `board-chat` switch is removed (a project with a chat key has the chat, one without does not), QA on the removal branch passed, and the README lists the key's header, the key try and a real streamed answer as proven. What follows is the item's history.
 FWADR-049 cycle. Executor: opus. Merged on its self-test and the gate (PR 20, `cf31d6d`), behind the `board-chat` switch, off as shipped. Practical QA on main with stand-ins for the model and the board: pass, all eleven criteria with evidence, no retry. Refactor pass (claude-fable-5-2): 14 findings, 4 acted on, 9 declined, 1 claim; the item's tests 85 → 71; QA on the refactor branch: pass.
 **Status stays `merged`: only the switch's removal is outstanding, and it waits for the installer's word** after the first real answer from Anthropic on the server (the Template Developer's decision). What the removal takes out is listed in the refactor PR's description.
 The claim, settled by the Template Developer as wording: a named ticket's material also carries its title and the newest comment's author kind and time; the item and the spec now say so. The settings page's sentence and the panel's note are to say it too (carried in W-H7's PR).

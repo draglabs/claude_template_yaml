@@ -36,9 +36,6 @@ class Switch:
 
 # The one list. Empty while no feature is waiting for acceptance.
 SWITCHES: tuple = (
-    Switch("board-chat", "Draws the board chat on the view: a bubble at the lower right where a signed-in person asks simple "
-           "questions about the board's tickets, answered by Claude through Anthropic's API with this project's chat key.",
-           "W-H5", "2026-12-04"),
     Switch("self-refresh", "Keeps the open view current by itself: while it is in front it asks this service for changes on a timer, "
            "the service reads the board again only while some page asks, and what changed is drawn in place without touching what "
            "anyone is typing.", "W-H7", "2026-12-04"),

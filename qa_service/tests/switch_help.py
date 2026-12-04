@@ -4,10 +4,10 @@ The shipped list (`qa.switches.SWITCHES`) is never edited by a test. `declared` 
 of a `with` block and takes it off again, whatever happens inside; `none_declared` empties the list the same way.
 `each_state` runs a check twice, switch off then on, as a subTest each, and leaves the switch as it found it:
 
-    with switch_help.declared("board-chat"):
+    with switch_help.declared("new-thing"):
         def check(on):
             ...                       # a request, then what it should show with the switch `on` or off
-        switch_help.each_state(self, project, "board-chat", check)
+        switch_help.each_state(self, project, "new-thing", check)
 """
 from contextlib import contextmanager
 
