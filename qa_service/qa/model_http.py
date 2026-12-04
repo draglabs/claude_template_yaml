@@ -6,8 +6,10 @@ The client is built for each call, explicitly, so nothing about where the key go
 - `api_key` is the project's own key, given as an argument, so the SDK reads no credential from the environment or a profile;
 - `base_url` is model.API_ADDRESS, given as an argument, so `ANTHROPIC_BASE_URL` is never consulted;
 - `max_retries=0`: nothing is retried without the person (a timeout included);
-- the HTTP client follows no redirect (the SDK's default client does, and `x-api-key` would go with it) and reads no proxy or
-  netrc setting from the environment (`trust_env=False`);
+- the HTTP client follows no redirect (the SDK's default client does, and the key's header would go with it: this SDK sends it
+  as `Authorization: Bearer`) and reads no proxy or netrc setting from the environment (`trust_env=False`);
+- a timer stops the call from outside at its time limit, even while a read waits (the SDK drops the API's keep-alive pings, so
+  during a long think nothing else would reach a check);
 - the SDK's and httpx2's loggers are held at WARNING, so no request line or body (message text) reaches the log, whatever
   `ANTHROPIC_LOG` says.
 No exception's text is ever used: an error becomes one of model.ENDINGS by its type, and a log line names only its class.
@@ -15,6 +17,7 @@ No exception's text is ever used: an error becomes one of model.ENDINGS by its t
 from __future__ import annotations
 
 import logging
+import threading
 from typing import Any, Dict, Iterator, Optional, Sequence
 
 from . import model as m
@@ -105,7 +108,7 @@ class AnthropicModel(m.Model):
                 return m.KEY_REFUSED
         return m.FAILED
 
-    def stream(self, request: m.Request) -> Iterator[m.Piece]:
+    def stream(self, request: m.Request, limit_s: float) -> Iterator[m.Piece]:
         try:
             import anthropic
             import httpx2
@@ -114,10 +117,25 @@ class AnthropicModel(m.Model):
             yield m.end(m.FAILED)
             return
         usage, started, client = m.Usage(), False, None
+        expired, opened = threading.Event(), []
+
+        def stop() -> None:
+            expired.set()
+            for one in opened:
+                try:
+                    one.close()        # unblocks a read that is waiting; the loop then ends as TIMED_OUT
+                except Exception:
+                    pass
+        timer = threading.Timer(limit_s, stop)
+        timer.daemon = True
         try:
             client = self._client(anthropic, READ_TIMEOUT_S)
+            timer.start()
             with client.messages.stream(**params_for(request)) as stream:
+                opened.append(stream)
                 for event in stream:
+                    if expired.is_set():
+                        break
                     kind = getattr(event, "type", "")
                     if kind == "message_start":
                         usage = _usage(getattr(event.message, "usage", None), usage)
@@ -126,6 +144,8 @@ class AnthropicModel(m.Model):
                     elif kind == "content_block_delta" and getattr(event.delta, "type", "") == "text_delta":
                         started = True
                         yield m.text(event.delta.text)
+                if expired.is_set():
+                    raise TimeoutError("the answer's time limit")
                 final = stream.get_final_message()
             usage = _usage(getattr(final, "usage", None), usage)
             # The stop reason is read before anything is called an answer: a refusal is never one, whatever text came before it.
@@ -134,9 +154,10 @@ class AnthropicModel(m.Model):
         except GeneratorExit:
             raise
         except Exception as error:      # every failure of the API, the network or the SDK: its class, never its text
-            ending = self._ending(anthropic, httpx2, error, started)
+            ending = m.TIMED_OUT if expired.is_set() else self._ending(anthropic, httpx2, error, started)
             log.warning("chat: the model's call ended as %s (%s)", ending, type(error).__name__)
         finally:
+            timer.cancel()
             if client is not None:
                 try:
                     client.close()

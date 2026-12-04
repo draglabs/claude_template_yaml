@@ -20,15 +20,17 @@ class FakeModel(m.Model):
         self.usage = m.Usage(input_tokens=120, output_tokens=30, cache_read=0, cache_write=100)
         self.before_each: Optional[Callable[[int], None]] = None
         self.requests: List[m.Request] = []
+        self.limits: List[float] = []
         self.key_answer: Answer = Answer(value=True)
         self.key_tries = 0
         self.closed = 0
         self.finished = 0
         self._lock = threading.Lock()
 
-    def stream(self, request):
+    def stream(self, request, limit_s):
         with self._lock:
             self.requests.append(request)
+            self.limits.append(limit_s)
         done = False
         try:
             for index, words in enumerate(self.chunks):

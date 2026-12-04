@@ -52,7 +52,7 @@ def post(request) -> Response:
         own, other = chat.named(turns, project.registration.board.ticket_prefix)
         reads = chat_flow.read_tickets(project, own, other, snapshot, request.app.services, state)
         sent = chat.build_request(name, chat.listed_from(snapshot, project.registration.board.planning_project), reads, turns)
-        pieces = request.app.services.model_for(project).stream(sent)
+        pieces = request.app.services.model_for(project).stream(sent, chat.ANSWER_BUDGET_S)
         answer = chat_flow.Answering(pieces, request.app.services.monotonic, _render, chat_flow.finisher(store, state, name, row))
         handed = True
         return Response.ndjson_stream(answer)

@@ -171,30 +171,44 @@ class Answering:
         parts: List[str] = []
         ending, usage = GONE, m.Usage()
         try:
-            for piece in self._pieces:
-                if self._monotonic() - began > chat.ANSWER_BUDGET_S:
-                    ending = STOPPED
-                    break
-                if piece.kind == m.END:
-                    ending, usage = piece.ending, piece.usage or m.Usage()
-                    break
-                parts.append(piece.text)
-                yield line({"t": "text", "v": piece.text})
-            words = "".join(parts)
-            if ending == STOPPED:
-                yield stop_line(chat.TOO_SLOW)
-            elif ending in (m.ENDED, m.CUT) and words.strip():
-                yield line({"t": "done", "html": self._render(words, chat.CUT_NOTE if ending == m.CUT else "")})
-            elif ending in (m.ENDED, m.CUT):
-                yield stop_line(chat.NO_ANSWER)
-            elif ending == GONE:
-                # The model's stream ended with no end piece: a fault of the real side, said as a failure.
-                ending = m.FAILED
-                yield stop_line(chat.ending_sentence(m.FAILED))
-            else:
-                yield stop_line(chat.ending_sentence(ending))
+            try:
+                tail = yield from self._pieces_as_lines(began, parts)
+            except Exception as error:
+                # Raised while the body is read, so past the app's own handler: said as a failure, its class only in the log.
+                frame = error.__traceback__
+                while frame.tb_next:
+                    frame = frame.tb_next
+                log.error("chat: the answer failed: %s at %s:%d", type(error).__name__, frame.tb_frame.f_code.co_filename.rsplit("/", 1)[-1],
+                          frame.tb_lineno)
+                tail = (m.FAILED, m.Usage(), stop_line(chat.ending_sentence(m.FAILED)))
+            ending, usage, last = tail
+            yield last
         finally:
             self._end(ending, usage)
+
+    def _pieces_as_lines(self, began: float, parts: List[str]):
+        """Yields a line for each piece of text; returns (how it ended, the tokens, the last line)."""
+        ending, usage = GONE, m.Usage()
+        for piece in self._pieces:
+            if self._monotonic() - began > chat.ANSWER_BUDGET_S:
+                ending = STOPPED
+                break
+            if piece.kind == m.END:
+                ending, usage = piece.ending, piece.usage or m.Usage()
+                break
+            parts.append(piece.text)
+            yield line({"t": "text", "v": piece.text})
+        words = "".join(parts)
+        if ending == STOPPED:
+            return ending, usage, stop_line(chat.TOO_SLOW)
+        if ending in (m.ENDED, m.CUT) and words.strip():
+            return ending, usage, line({"t": "done", "html": self._render(words, chat.CUT_NOTE if ending == m.CUT else "")})
+        if ending in (m.ENDED, m.CUT):
+            return ending, usage, stop_line(chat.NO_ANSWER)
+        if ending == GONE:
+            # The model's stream ended with no end piece: a fault of the real side, said as a failure.
+            return m.FAILED, usage, stop_line(chat.ending_sentence(m.FAILED))
+        return ending, usage, stop_line(chat.ending_sentence(ending))
 
     def _end(self, ending: str, usage: m.Usage) -> None:
         with self._lock:

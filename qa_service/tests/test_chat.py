@@ -263,6 +263,20 @@ class AnswerTest(ChatCase):
         self.assertEqual(self.model.closed, 1)
         self.assertEqual(self.store().chat_rows(1)[0].ending, chat_flow.STOPPED)
 
+    def test_the_model_is_given_the_answers_time_limit(self):
+        self.ask("hi")
+        self.assertEqual(self.model.limits[-1], chat.ANSWER_BUDGET_S)
+
+    def test_a_fault_while_the_answer_streams_is_one_sentence_and_its_class_only_in_the_log(self):
+        from unittest import mock
+        with mock.patch("qa.handlers.chat._render", side_effect=RuntimeError("secret words " + MARKER)):
+            _, lines, _, _ = self.ask("hi")
+        self.assertEqual(lines[-1], {"t": "stop", "sentence": chat.ENDING_SENTENCES[m.FAILED]})
+        self.assertEqual(self.store().chat_rows(1)[0].ending, m.FAILED)
+        self.assertEqual(self.app.chat.open_count(), 0)
+        self.assertTrue(any("RuntimeError" in one for one in self.log.lines))
+        self.assertNotIn(MARKER, "\n".join(self.log.lines))
+
     def test_when_the_browser_goes_away_the_model_is_closed_and_the_slot_freed(self):
         status, headers, body = self.call([{"role": "user", "content": "hi"}])
         next(body)

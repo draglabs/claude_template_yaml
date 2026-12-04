@@ -1051,7 +1051,9 @@ It reads the tickets the person names (the ticket and its last comment) and answ
   - a refusal (`stop_reason: "refusal"`, before or after some text);
   - a rate limit, an overload, a refused key, a bad request or any other API error, an error event in the middle of the stream;
   - no connection, a connection dropped in the middle, a timeout;
-  - an answer over 60 seconds (`chat.ANSWER_BUDGET_S`).
+  - an answer over 60 seconds (`chat.ANSWER_BUDGET_S`): the real side starts a timer that closes the call from outside, even while
+    a read waits (the SDK drops the API's keep-alive pings, so during a long think no piece arrives to be checked), and the stream
+    is also checked at each piece.
 
   Nothing is retried without the person. The SDK's retries are off.
 - **Server-side fallbacks are not used.** A refusal can be sent on to another model by the API (the `fallbacks: "default"` option, still a preview), but
@@ -1079,7 +1081,7 @@ It reads the tickets the person names (the ticket and its last comment) and answ
     chunks.
   - When the browser goes away, the next write raises inside waitress and waitress closes the body. That closes the model's stream and
     frees the thread.
-  - A streamed answer holds one of the server's threads for its length, at most 60 seconds plus one read timeout.
+  - A streamed answer holds one of the server's threads for its length, at most 60 seconds: the timer closes the call then.
   - So at most `cli.THREADS // 2` answers stream at once, and at most half of that per project, with at least one. With 4 threads that
     is 2, and 1 per project; with 8 it is 4, and 2 per project. Over the bound is one sentence and no call.
   - A chat therefore costs one thread for a few seconds, and the pages always keep at least half the threads.
@@ -1101,6 +1103,8 @@ It reads the tickets the person names (the ticket and its last comment) and answ
   It found that this SDK sends the key as `Authorization: Bearer`, not `x-api-key`.
 - **Not yet proven** (no real key has been used; no call has been made to Anthropic):
   - that the API accepts this exact body for `claude-sonnet-5-5`, and answers at low effort as fast as hoped;
+  - that the API takes the key the way this SDK sends it (`Authorization: Bearer`, not `x-api-key`);
+  - that the timer's close unblocks a read waiting on a real socket (tested only on an in-memory stream);
   - that a real refusal, overload and rate limit arrive in the shapes the tests replay;
   - that the cache is hit (read `cache_read` in the counts on the settings page);
   - that `count_tokens` accepts and refuses keys as expected;
@@ -1354,8 +1358,8 @@ Every stated limit, in one list.
   - Run it again beyond its per-app interval of 30 seconds (`ASK_AGAIN_S`); only a presser can press it.
 - **The board chat** (behind its switch): a message is at most 2,000 characters, a conversation carries at most 20 messages and 12,000
   characters, a person sends at most 6 messages a minute, a project at most its daily ceiling (200 messages a UTC day until a presser sets
-  another), at most 3 tickets are read into one conversation, at most 2 answers stream at once (1 per project) with 4 server threads,
-  and an answer is stopped after 60 seconds. Each limit is one sentence and no call. See "The board chat".
+  another), at most 3 tickets are read into one conversation, at most `cli.THREADS // 2` answers stream at once and half that per
+  project (2 and 1 with 4 server threads; 4 and 2 with 8), and an answer is stopped after 60 seconds. Each limit is one sentence and no call. See "The board chat".
 - **No CI.** The install is made by hand. Nothing builds or deploys the image on a push.
 - **Not built.** Store submissions (a recipe other than `tag`), a default branch other than `main`, ordering between releases ("must release before"). Secrets are not encrypted at rest (they are in files only the service's user can read). One server only.
 - **Not read yet.** The `look` key is kept and no page reads it.

@@ -79,7 +79,7 @@ class RealSideTest(unittest.TestCase):
         return AnthropicModel(KEY, (KEY,), transport=httpx2.MockTransport(handler))
 
     def run_stream(self):
-        return list(self.model().stream(request()))
+        return list(self.model().stream(request(), 30))
 
     def body(self, index=0):
         return json.loads(self.sent[index].content.decode("utf-8"))
@@ -190,9 +190,27 @@ class RealSideTest(unittest.TestCase):
                 self.assertEqual(self.run_stream()[-1].ending, ending)
 
     def test_closing_early_stops_the_call(self):
-        stream = self.model().stream(request())
+        stream = self.model().stream(request(), 30)
         self.assertEqual(next(stream).text, "Hello")
         stream.close()           # the browser went away: nothing more is read, and nothing raises
+
+    def test_past_its_time_limit_the_call_is_stopped_from_outside_and_ends_timed_out(self):
+        import time
+
+        def slow(req):
+            def body():
+                yield sse(start(), block())
+                for n in range(50):
+                    time.sleep(0.02)
+                    yield sse(delta("w%d " % n))
+                yield sse(stop_block(), *finish("end_turn"))
+            return httpx2.Response(200, headers={"content-type": "text/event-stream"}, content=body())
+        self.answer = slow
+        began = time.monotonic()
+        pieces = list(self.model().stream(request(), 0.15))
+        self.assertLess(time.monotonic() - began, 0.8)
+        self.assertEqual(pieces[-1].ending, m.TIMED_OUT)
+        self.assertLess(len(pieces), 50)
 
     # --- the try of a key ---
     def test_the_try_is_one_free_token_count_at_the_fixed_address(self):

@@ -78,7 +78,7 @@ class StartsAndChatsWithoutTheSdkTest(unittest.TestCase):
             import qa.services, qa.cli, qa.wsgi
             from qa.model_http import AnthropicModel
             from qa import model
-            pieces = list(AnthropicModel("fake-key-not-used-000000", ()).stream(model.Request("a", "b", ({"role": "user", "content": "c"},))))
+            pieces = list(AnthropicModel("fake-key-not-used-000000", ()).stream(model.Request("a", "b", ({"role": "user", "content": "c"},)), 5))
             assert pieces == [model.end(model.FAILED)], pieces
             assert not AnthropicModel("fake-key-not-used-000000", ()).try_key().ok
             print("ran", result.testsRun)

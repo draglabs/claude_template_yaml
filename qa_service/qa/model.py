@@ -78,9 +78,10 @@ def end(ending: str, usage: Optional[Usage] = None) -> Piece:
 
 
 class Model:
-    def stream(self, request: Request) -> Iterator[Piece]:
+    def stream(self, request: Request, limit_s: float) -> Iterator[Piece]:
         """The answer as it arrives: TEXT pieces, then one END piece. Never raises for anything the API or the network does:
-        that is an END piece with its ending. Nothing is retried. Closing the iterator early stops the call."""
+        that is an END piece with its ending. Nothing is retried. Closing the iterator early stops the call. Past `limit_s`
+        seconds from the start the call is stopped from outside, even while a read waits, and ends as TIMED_OUT."""
         raise NotImplementedError
 
     def try_key(self) -> Answer[bool]:
