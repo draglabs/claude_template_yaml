@@ -97,22 +97,22 @@ class HttpBoard(Board):
         # From here the board said 2xx: a write it answered badly was done, as far as anyone can tell, so it is "not known".
         if over_cap(reply):
             return Answer(problem=_problem(what, "its answer is larger than the %d kB this page reads" % (MAX_BODY_BYTES // 1000)),
-                          unknown=write, status=reply.status, cause="answer too large")
+                          unknown=write, http=reply.status, cause="answer too large")
         if not reply.text.strip():
-            return Answer(problem=_problem(what, "the board's answer was empty"), unknown=write, status=reply.status, cause="answer empty")
+            return Answer(problem=_problem(what, "the board's answer was empty"), unknown=write, http=reply.status, cause="answer empty")
         try:
             decoded = json.loads(reply.text)
         except (ValueError, RecursionError):
-            return Answer(problem=_problem(what, "the board's answer was not JSON"), unknown=write, status=reply.status, cause="answer not JSON")
+            return Answer(problem=_problem(what, "the board's answer was not JSON"), unknown=write, http=reply.status, cause="answer not JSON")
         if not isinstance(decoded, expect):
             return Answer(problem=_problem(what, "the board's answer was not %s" % ("a list" if expect is list else "an object")),
-                          unknown=write, status=reply.status, cause="answer of the wrong kind")
+                          unknown=write, http=reply.status, cause="answer of the wrong kind")
         return Answer(value=decoded)
 
     def who_am_i(self) -> Answer[Identity]:
         answered = self._get("cli-auth/me", "asking the board whose key this is", dict)
         if not answered.ok:
-            return Answer(problem=answered.problem, status=answered.status)
+            return replace(answered, value=None)
         companies, admin = answered.value.get("companyIds"), answered.value.get("isInstanceAdmin")
         if not isinstance(companies, list) or not all(isinstance(one, str) for one in companies) or not isinstance(admin, bool):
             return Answer(problem=_problem("asking the board whose key this is",
@@ -122,13 +122,13 @@ class HttpBoard(Board):
     def _rows(self, path: str, what: str) -> Answer[List[Dict[str, Any]]]:
         answered = self._get(path, what, list)
         if not answered.ok:
-            return Answer(problem=answered.problem, status=answered.status)
+            return replace(answered, value=None)
         return Answer(value=[row for row in answered.value if isinstance(row, dict)])
 
     def labels(self) -> Answer[Dict[str, str]]:
         answered = self._rows("companies/%s/labels" % self._company, "reading the board's labels")
         if not answered.ok:
-            return Answer(problem=answered.problem, status=answered.status)
+            return replace(answered, value=None)
         found: Dict[str, str] = {}
         for row in answered.value:
             name, label_id = row.get("name"), row.get("id")
@@ -139,7 +139,7 @@ class HttpBoard(Board):
     def projects(self) -> Answer[Dict[str, str]]:
         answered = self._rows("companies/%s/projects" % self._company, "reading the board's projects")
         if not answered.ok:
-            return Answer(problem=answered.problem, status=answered.status)
+            return replace(answered, value=None)
         found: Dict[str, str] = {}
         for row in answered.value:
             project_id, name = row.get("id"), row.get("name")

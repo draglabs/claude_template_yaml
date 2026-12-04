@@ -11,6 +11,7 @@ BOARD_OK = ("The new board key was not kept: the board did not answer. Nothing w
             "The new board key was not kept: the board answered, but refused the key or does not know this project's company. Nothing was changed.")
 GIT_OK = ("The new git token for app was not kept: the git host did not answer. Nothing was changed.",
           "The new git token for app was not kept: the git host answered, but the token cannot read that repo. Nothing was changed.")
+UNREADABLE = "The new board key was not kept: the board answered, but its answer could not be read. Nothing was changed."
 REASONS = ("more than one company", "does not reach this project's company", "instance admin")
 
 
@@ -95,3 +96,10 @@ class GitTokenTryTest(TrySentencesCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class UnreadableAnswerTest(TrySentencesCase):
+    def test_an_answer_that_could_not_be_read_says_so_and_is_neither_a_refusal_nor_silence(self):
+        for cause in ("answer empty", "answer not JSON", "answer too large", "answer of the wrong kind"):
+            self.board.identity = Answer(problem="x: the board's answer was not JSON", http=200, cause=cause)
+            self.assertEqual(self.run_try("board"), UNREADABLE, cause)

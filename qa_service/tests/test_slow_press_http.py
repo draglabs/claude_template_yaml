@@ -72,7 +72,8 @@ class WhatIsKnownTest(unittest.TestCase):
                               (Reply(200, json.dumps([1])), "answer of the wrong kind"),
                               (Reply(200, "x", too_large=True), "answer too large")):
             answer = self.update(canned)
-            self.assertEqual(answer.status, canned.status, words)
+            self.assertEqual(answer.status, 0, words)               # `status` still means a refusal or an error the board itself made
+            self.assertEqual(answer.http, canned.status, words)
             self.assertEqual(answer.what_is_known, "HTTP %d, %s" % (canned.status, words))
             self.assertTrue(answer.unknown)
 
@@ -83,7 +84,7 @@ class WhatIsKnownTest(unittest.TestCase):
     def test_a_read_that_cannot_be_used_carries_its_status_too(self):
         self.transport.replies[BASE + "/api/issues/i1"] = Reply(200, "not json at all")
         answer = self.board.issue("i1")
-        self.assertEqual(answer.status, 200)
+        self.assertEqual(answer.http, 200)
         self.assertEqual(answer.what_is_known, "HTTP 200, answer not JSON")
         self.transport.replies[BASE + "/api/issues/i1"] = TransportError(True, "timeout")
         self.assertEqual(self.board.issue("i1").what_is_known, "no answer after 5 s")
@@ -96,3 +97,19 @@ class WhatIsKnownTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CallersKeepTheirSentencesTest(unittest.TestCase):
+    def test_a_read_that_cannot_be_used_is_not_taken_by_a_caller_as_the_board_answering_with_a_status(self):
+        transport = FakeTransport()
+        board = HttpBoard(BASE + "/api/", "acme", KEY, transport, Deadline(30, helpers.Clock()), 5, [KEY])
+        for canned in (Reply(200, ""), Reply(200, "<html>"), Reply(200, "[1]"), Reply(200, "x", too_large=True)):
+            transport.replies[BASE + "/api/cli-auth/me"] = canned
+            self.assertEqual(board.who_am_i().status, 0)
+            self.assertEqual(board.who_am_i().http, 200)
+
+    def test_a_list_read_keeps_the_seconds_of_a_timeout(self):
+        transport = FakeTransport()
+        board = HttpBoard(BASE + "/api/", "acme", KEY, transport, Deadline(30, helpers.Clock()), 5, [KEY])
+        transport.replies[BASE + "/api/issues/i1/comments?limit=20"] = TransportError(True, "timeout")
+        self.assertEqual(board.comments("i1", 20).what_is_known, "no answer after 5 s")

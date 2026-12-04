@@ -51,6 +51,8 @@ def _try(one: rules.Try, tried: Project, services: Services, deadline: Deadline)
     if one.kind == "board":
         who = services.board_for(tried, deadline).who_am_i()
         if not who.ok:
+            if who.http and not who.status:
+                return "The new board key was not kept: the board answered, but its answer could not be read."
             return ("The new board key was not kept: the board answered, but refused the key or does not know this project's company."
                     if _answered(who.status) else "The new board key was not kept: the board did not answer.")
         refusal = key_refusal(who.value, tried.registration.board.company)
