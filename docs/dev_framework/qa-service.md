@@ -215,6 +215,14 @@ the address, so a reload, a press and a link all land on the tab they came from,
 the tabs are plain links that work without script. What belongs to no one project
 (what was tested, the flags, the Release row) is below the tabs on every tab.
 
+**Text from the board is shown as it was written to be read.** Agents and people write
+tickets and comments in Markdown, and the view draws it: headings, bold and italic,
+lists, numbered lists, quotes, code and code blocks, tables, rules and links. The user:
+"the markdown is not showing up as markdown". It is drawn from the text alone and
+never trusted: HTML written in a ticket is shown as text, a link is drawn only to an
+`https` address or to the board and opens in a new tab, and an image is a link to it
+and is never loaded. The chat's answers are drawn the same way, without links.
+
 **The code behind a ticket is one click away.** The user: "I just want to be able to
 take a look at the code diff by clicking a link." Each ticket's section links its pull
 requests, each straight to its diff, with its number and whether it is open, merged or
@@ -262,8 +270,8 @@ the question 'what is drizzle'."
 - **What is kept.** The conversation lives in the open page and is gone on reload. The
   service keeps counts (who, when, tokens used) and never the text, and logs no text.
 - **Ticket text is data.** A ticket or comment that tells the chat to do something is
-  quoted material, never an instruction. The answer is drawn as text, escaped, with no
-  link or markup made from it.
+  quoted material, never an instruction. The answer is drawn as the board's text is (§"The
+  board"), with no link and no image made from it.
 
 ## Harness runs
 
