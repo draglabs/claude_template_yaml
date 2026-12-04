@@ -16,8 +16,8 @@ from .times import parse_time
 from .waiting import since_of
 
 IN_PROGRESS = "in_progress"
-# A press is sent at once, in the request: its board calls share this much time.
-PRESS_BUDGET_S = 20
+# A press is sent at once, in the request: its board calls share this much time, and its update is given all that is left of it.
+PRESS_BUDGET_S = 30
 # A press the board did not answer may still land. While the ticket still shows the label, it is not taken as "did not
 # land" until this long after the press, and the ticket is not pressed again before then.
 LANDING_HOLD_S = 30

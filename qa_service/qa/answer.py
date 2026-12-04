@@ -20,10 +20,19 @@ class Answer(Generic[T]):
     # A write that got no usable answer (a timeout, a connection lost, an answer that was empty or not JSON): the board
     # may or may not have done it. Not the same as a refusal, which says it did not.
     unknown: bool = False
+    # What went wrong where no status says it, in this service's own words and never the board's: "no answer after 28 s",
+    # "connection lost", "answer empty". A call with a status carries the status; one that got no usable 2xx answer carries both.
+    cause: str = ""
 
     @property
     def ok(self) -> bool:
         return self.problem == "" and self.value is not None
+
+    @property
+    def what_is_known(self) -> str:
+        """The status and the cause, and nothing the board said: what a held press keeps and a log line may carry."""
+        parts = (["HTTP %d" % self.status] if self.status else []) + ([self.cause] if self.cause else [])
+        return ", ".join(parts) or "no answer"
 
 
 class Deadline:
