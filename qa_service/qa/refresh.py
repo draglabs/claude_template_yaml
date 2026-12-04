@@ -16,7 +16,7 @@ import json
 from dataclasses import asdict
 from typing import Callable, Collection, ContextManager, Dict, Iterator, List, Mapping, Optional, Set, Tuple
 
-from . import accepted, comment_reads, fresh, planning, presses, pressed, pulls, redact, release_follow, release_read, releases, rundowns, settle, stays, switches, waiting
+from . import accepted, comment_reads, fresh, planning, presses, pressed, pulls, redact, release_follow, release_read, releases, settle, stays, waiting
 from .appsite import DEV, PRODUCTION
 from .answer import Answer, Deadline
 from .board import Board, Identity
@@ -53,15 +53,14 @@ BRANCH_MAX = 200
 # open, which a person waits on, reads only the board and the apps in the request: the runs are read behind it.
 FIRST_OPEN_STEPS = ("board", "apps")
 PAGE_STEPS = ("board", "runs", "apps")
-# The view alone adds "rundowns" (W-H9: the closed tickets whose rundown is to be read; with its switch off it makes no call) and "pulls":
-# the pull requests of each ticket, read behind its page and never in its request.
-VIEW_STEPS = PAGE_STEPS + ("rundowns", "pulls")
+# The view alone adds "pulls": the pull requests of each ticket, read behind its page and never in its request.
+VIEW_STEPS = PAGE_STEPS + ("pulls",)
 STATUS_PAGE_STEPS = PAGE_STEPS + ("accepted", "git")
 # The Release Manager's steps: what the git host says about each tab ("release") and where a release in flight has got to ("follow").
 # Neither is in a step list of the view or the status page, which never reach them.
 RELEASE_PAGE_STEPS = ("board", "apps", "accepted", "release", "follow")
 FOLLOW_STEPS = ("apps", "follow")
-ALL_STEPS = ("board", "runs", "rundowns", "apps", "accepted", "git", "pulls", "release", "follow")
+ALL_STEPS = ("board", "runs", "apps", "accepted", "git", "pulls", "release", "follow")
 # A release in flight is followed this often, off any page, until it is live, failed or no longer followed.
 FOLLOW_EVERY_S = 30
 
@@ -80,14 +79,11 @@ def key_refusal(identity: Identity, company: str) -> str:
 
 def read_board(board: Board, company: str, prefix: str, previous: Optional[Snapshot], now: float,
                planning_project: str = "", reads: Optional[comment_reads.Reads] = None,
-               wanted: Tuple[str, ...] = WANTED_LABELS, ask_labels: bool = False,
                seen: Optional[List[stays.Seen]] = None) -> Answer[Snapshot]:
     """One read: who the key is, then the labels' tickets side by side, then everything about them in one wave.
     `planning_project` is the name of the board's Planning project. With `reads`, a ticket's comments are read only when
-    comment_reads says so; the kept ones are used otherwise, and what was read or used is left in `reads.fresh`.
-    `wanted` is the labels whose ids are kept (WANTED_LABELS, and a switched-on feature's own); `ask_labels`: one of them was never
-    asked for, so the labels are asked now when it is missing, not only at the hourly recheck. What the label lists showed is
-    appended to `seen`, for the stays (qa/stays.py): the tickets it returns carry none until they are stamped on."""
+    comment_reads says so; the kept ones are used otherwise, and what was read or used is left in `reads.fresh`. What the label lists
+    showed is appended to `seen`, for the stays (qa/stays.py): the tickets it returns carry none until they are stamped on."""
     who = board.who_am_i()
     if not who.ok:
         return Answer(problem=who.problem, status=who.status)
@@ -102,8 +98,8 @@ def read_board(board: Board, company: str, prefix: str, previous: Optional[Snaps
     asked = False
     confirmed: Set[str] = set()       # the labels whose ids this read had from the board itself
     usable = kept is not None and all(n in labels for n in waiting.LABELS)     # the kept ids still find the waiting tickets
-    if kept is None or labels_at == 0.0 or ((stale or ask_labels) and not all(n in labels for n in wanted)):
-        found = _labels(board, wanted)
+    if kept is None or labels_at == 0.0 or (stale and not all(n in labels for n in WANTED_LABELS)):
+        found = _labels(board)
         if usable:
             # Never drop ids the kept map holds: the answer is merged into it, and one that fails, or lacks a waiting label, is
             # not an ask that counts for more than the next recheck period (`labels_at` is kept with the list, across requests
@@ -121,7 +117,7 @@ def read_board(board: Board, company: str, prefix: str, previous: Optional[Snaps
     if not asked and stale and rows.ok and not any(rows.value.get(name) for name in waiting.LABELS):
         # A label recreated on the board has a new id and the kept one finds nothing: ask the board again, but
         # not on every read of a board with nothing waiting.
-        fresh = _labels(board, wanted)
+        fresh = _labels(board)
         labels_at = now
         confirmed = set(fresh.value) if fresh.ok else confirmed
         merged = _merged(labels, fresh.value) if fresh.ok else labels
@@ -213,11 +209,11 @@ def _agent_ids(agents) -> Dict[str, str]:
     return found
 
 
-def _labels(board: Board, wanted: Tuple[str, ...] = WANTED_LABELS) -> Answer:
+def _labels(board: Board) -> Answer:
     answered = board.labels()
     if not answered.ok:
         return Answer(problem=answered.problem, status=answered.status)
-    return Answer(value={name: answered.value[name] for name in wanted if name in answered.value})
+    return Answer(value={name: answered.value[name] for name in WANTED_LABELS if name in answered.value})
 
 
 def _merged(kept: Dict[str, str], found: Dict[str, str]) -> Dict[str, str]:
@@ -268,8 +264,6 @@ def read_accepted(board: Board, prefix: str, snapshot: Snapshot, board_projects:
 def _carries(snapshot: Snapshot, ticket_id: str, round_: str) -> Optional[bool]:
     """Whether the list shows the ticket in that round; None when this read cannot say (the labels, or the planning
     tickets, were not read)."""
-    if round_ == rundowns.ROUND:
-        return None        # the waiting lists say nothing of a rundown's label: its held press is settled by reading its ticket
     if round_ == presses.PLANNING_ROUND:
         if planning.LABEL not in snapshot.labels or snapshot.planning_problem or not snapshot.planning_project_id:
             return None
@@ -357,14 +351,8 @@ class Refresher:
         # A ticket with a held press has its comments read at every refresh: W-H4 looks for the press's own comment there.
         held = {one.ticket for one in project.store.all_presses() if settle.held_by(one, now)}
         reads = comment_reads.Reads(project.store.load_comment_reads(), held, now)
-        extra = rundowns.wanted_labels(switches.is_on(project, rundowns.SWITCH))
-        asked_at = project.store.rundown_label_asked_at() if extra else None
-        # A label wanted since the switch went on, and never asked for while wanted: asked at once, then by the hourly recheck alone.
-        ask = bool(extra) and previous is not None and not all(name in previous.labels for name in extra) and (
-            asked_at is None or now - asked_at >= LABELS_RECHECK_S)
         seen: List[stays.Seen] = []
-        answer = read_board(board, registered.company, registered.ticket_prefix, previous, now, registered.planning_project, reads,
-                            WANTED_LABELS + extra, ask, seen)
+        answer = read_board(board, registered.company, registered.ticket_prefix, previous, now, registered.planning_project, reads, seen)
         signs = self._read_signs(project, board, answer.value, began) if answer.ok else {}          # reads, so not under the swap lock
         with self._held(project) as current:
             if not current:
@@ -374,8 +362,6 @@ class Refresher:
                     # The stays first, then the list stamped with them: a list kept says which stay each ticket is in.
                     answer = Answer(value=stays.stamped(answer.value, project.store.see_stays(seen[0], began)))
                 project.store.save_list(self._clock(), answer.value.to_json())
-                if extra and not answer.value.refusal and answer.value.labels_at == now:
-                    project.store.note_rundown_label_asked(now)
                 if not answer.value.refusal:
                     project.store.keep_comment_reads(reads.fresh, set(reads.fresh))
                 self._settle_presses(project, answer.value, began, signs)
@@ -470,85 +456,6 @@ class Refresher:
         with self._held(project) as current:
             if current:
                 store.save_board_runs(began, pressed.RunsRead(found, tuple(closed.items()), window).to_json())
-
-    def _keep_rundowns(self, project: Project, deadline: Deadline) -> None:
-        """Rundowns to read (W-H9), only with its switch on: one list call for the closed tickets carrying fdr_review_pending, and, side by
-        side, the comments of each ticket new to the list (its rundown is read once and kept while it stays) and the project names when one
-        is not known. A board with no such label has none, and no call is made. A held Rundown read is settled first, by reading its ticket.
-        A failure keeps the last list and fails alone."""
-        if not switches.is_on(project, rundowns.SWITCH):
-            return
-        store = project.store
-        kept_list = store.load_list()
-        snapshot = waiting.snapshot_of(kept_list.body if kept_list else None)
-        if snapshot is None or snapshot.refusal or kept_list.problem:
-            return          # the board's latest read failed: nothing more is asked of it until one goes well
-        label_id = snapshot.labels.get(rundowns.LABEL, "")
-        kept = store.load_rundowns()
-        previous = {one.id: one for one in (rundowns.from_json(kept.body) if kept and kept.body else None) or ()}
-        began = self._clock()
-        if not label_id:
-            with self._held(project) as current:
-                if current:
-                    store.save_rundowns(began, rundowns.to_json(()))
-            return
-        board = self._services.board_for(project, deadline)
-        self._settle_rundown_presses(project, board)
-        listed = _one_ask(lambda: board.closed_with_label(label_id, rundowns.LIST_LIMIT), "reading the rundowns to read")
-        if not listed.ok:
-            with self._held(project) as current:
-                if current:
-                    store.save_rundowns_problem(began, listed.problem or NO_WORDS)
-            return
-        rows = rundowns.select(listed.value, project.registration.board.ticket_prefix, label_id)
-        names = {one.project_id: one.project for one in previous.values() if one.project_id and one.project}
-        names.update(snapshot.projects)
-        unknown = {row.get("projectId") for row in rows if isinstance(row.get("projectId"), str) and row.get("projectId")
-                   and row.get("projectId") not in names}
-        todo = [row["id"] for row in rows if not (row["id"] in previous and previous[row["id"]].read)]
-        reads: Dict[str, Answer] = {}
-        projects = None
-        if todo or unknown:
-            with ThreadPoolExecutor(max_workers=max(1, min(AT_ONCE, len(todo) + (1 if unknown else 0)))) as pool:
-                jobs = {ticket: pool.submit(_one_ask, lambda ticket=ticket: board.comments(ticket, rundowns.COMMENTS_READ),
-                                            "reading a rundown") for ticket in todo}
-                asked = pool.submit(_one_ask, board.projects, "reading the board's projects") if unknown else None
-                reads = {ticket: job.result() for ticket, job in jobs.items()}
-                projects = asked.result() if asked else None
-        if projects is not None and projects.ok:
-            names.update(projects.value)
-        secrets = project.secrets.all_values()
-        found = []
-        for row in rows:
-            old, answer = previous.get(row["id"]), reads.get(row["id"])
-            if answer is None:
-                text, problem, read = old.text, old.problem, old.read
-            elif answer.ok:
-                text, problem, read = rundowns.kept_text(rundowns.rundown_text(answer.value), secrets), "", True
-            else:
-                text, problem, read = (old.text if old else ""), answer.problem or NO_WORDS, False
-            project_id = row.get("projectId") if isinstance(row.get("projectId"), str) else ""
-            found.append(rundowns.Rundown(
-                id=row["id"].strip(), identifier=row["identifier"].strip(), title=(row.get("title") or "").strip() if isinstance(row.get("title"), str)
-                else "", project_id=project_id, project=names.get(project_id, "") if project_id else "",
-                closed_at=rundowns.closed_at(row), first_seen=rundowns.first_seen(old, began), text=text, problem=problem, read=read))
-        with self._held(project) as current:
-            if current:
-                store.save_rundowns(began, rundowns.to_json(rundowns.ordered(found)))
-
-    def _settle_rundown_presses(self, project: Project, board: Board) -> None:
-        """A Rundown read the board did not answer is settled by reading its ticket: its one sign is the label gone (it writes no comment).
-        The waiting lists cannot speak for it (_carries), so the board step leaves it to this."""
-        store = project.store
-        for one in store.all_presses():
-            if one.round != rundowns.ROUND or not settle.held_by(one, self._clock()):
-                continue
-            began = self._clock()
-            found = _one_ask(lambda: Answer(value=settle.read(board, one)), "reading a held press's ticket")
-            if found.ok and found.value[0] is not None:
-                with self._held(project) as current:
-                    if current:
-                        settle.apply(store, one, found.value[0], began, self._clock())
 
     def _keep_accepted(self, project: Project, deadline: Deadline) -> None:
         """The accepted tickets, from the kept list's label ids and project names. With no usable list there is
@@ -783,7 +690,7 @@ class Refresher:
     def _read_and_keep(self, project: Project, budget_s: float, steps: Tuple[str, ...]) -> None:
         """The steps asked for, in the order board, apps, accepted, git: each kept as it arrives, one failing alone."""
         deadline = Deadline(budget_s, self._services.monotonic)
-        for name, step in (("board", self._keep_board), ("runs", self._keep_runs), ("rundowns", self._keep_rundowns), ("apps", self._keep_statuses),
+        for name, step in (("board", self._keep_board), ("runs", self._keep_runs), ("apps", self._keep_statuses),
                            ("accepted", self._keep_accepted), ("git", self._keep_aheads), ("pulls", self._keep_pulls),
                            ("release", self._keep_release), ("follow", self._keep_follow)):
             if name in steps:
@@ -862,7 +769,6 @@ class Refresher:
         if waiting.snapshot_of(kept.body if kept else None) is None:
             self.read_first(project, FIRST_OPEN_STEPS)
             behind = (("runs",) if any(one.state in pressed.STANDING for one in project.store.all_presses()) else ()) \
-                + (("rundowns",) if with_pulls and switches.is_on(project, rundowns.SWITCH) else ()) \
                 + (("accepted", "git") if with_git else ())
             if behind:
                 self.read_behind(project, behind)

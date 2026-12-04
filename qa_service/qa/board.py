@@ -58,11 +58,6 @@ class Board:
         """The company's tickets in one status (`done`)."""
         raise NotImplementedError
 
-    def closed_with_label(self, label_id: str, limit: int) -> Answer[List[Dict[str, Any]]]:
-        """The company's closed tickets carrying one label, at most `limit` (W-H9's one list call). Whether the board applies both filters
-        is not known: the caller checks every row on its own word."""
-        raise NotImplementedError
-
     def runs(self, limit: int) -> Answer[List[Dict[str, Any]]]:
         """The company's newest `limit` heartbeat runs: one read, for where a pressed ticket is."""
         raise NotImplementedError

@@ -9,6 +9,7 @@ import json
 from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING, Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
+from . import presses as press_rules
 from .times import parse_time
 from .waiting import Snapshot, how_long
 
@@ -29,8 +30,6 @@ RUNS_STALE_S = 120
 # The ticket statuses that end a pressed section.
 CLOSED_STATUSES = ("done", "cancelled")
 STANDING = ("done", "unconfirmed")
-# The round of a press that keeps no pressed section: Rundown read's (qa/rundowns.py ROUND).
-ROUNDLESS = "rundown"
 
 QUEUED, RUNNING, NOBODY, HANDED_ON, NOT_KNOWN = "queued", "running", "nobody", "handed on", "not known"
 UNKNOWN_AGENT = "an agent"
@@ -167,7 +166,6 @@ def _still_shown_as_pressed(snapshot: Snapshot, press: "PressRow") -> bool:
 def standing(presses: Sequence["PressRow"], snapshot: Snapshot, now: float, closed: Mapping[str, float]) -> List["PressRow"]:
     """The presses whose sections are kept: pressed by this service (done, or not known to have landed), not older than
     PRESSED_KEPT_S, not closed since the press (`closed` is ticket id to when it was found closed), not back in a waiting
-    list, and with a kept head to draw. A Rundown read (W-H9) never keeps one: its ticket is closed, and it simply leaves its list."""
-    return [one for one in presses if one.state in STANDING and one.round != ROUNDLESS and now - one.pressed_at < PRESSED_KEPT_S
-            and one.identifier
+    list, and with a kept head to draw. A press of a kind this version does not make (a store kept by an older one) has none."""
+    return [one for one in presses if one.kind in press_rules.KINDS and one.state in STANDING and now - one.pressed_at < PRESSED_KEPT_S and one.identifier
             and closed.get(one.ticket, float("-inf")) < one.pressed_at and _still_shown_as_pressed(snapshot, one)]

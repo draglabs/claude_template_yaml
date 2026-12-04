@@ -519,7 +519,7 @@ and protected release tags that only the service's release token may create. Wha
   side; then in one wave the newest 20 comments of each waiting and planning ticket that needs them read (below), the project names
   (only when a ticket names one not yet known, or the Planning project's id is not) and the agents (kept by name, with their ids).
   Three tickets cold: 9 calls; warm and nothing moved: 4 on a board with no `fdr_question` label. With the label and one planning
-  ticket: 11 cold, 5 warm. With the `rundowns` switch on, the view's refresh adds one list call (see "Rundowns to read").
+  ticket: 11 cold, 5 warm.
 - **A ticket's comments are read again only when they may have changed** (W-H7 fix 2, `qa/comment_reads.py`, kept per ticket in the
   store's `ticket_comments` with the row's `updatedAt` they were read at). A refresh reads them when the row's `updatedAt` is not that
   one (or the row has none), when the ticket has a press the board did not answer (W-H4 looks for the press's own comment there), when
@@ -559,9 +559,6 @@ and protected release tags that only the service's release token may create. Wha
   of the lists and the tab opened first, is from the board's `blockedTransitionAt` as the stay was first seen with it, else from the
   stay's first sighting; that is a duration for a person, never which stay it is. A kept list says each ticket's stay (`stay_began`); a
   list kept by a version before W-H10 says none and is no list: the first open reads the board in its request.
-  A rundown to read (W-H9) is not one of these stays: it keeps its own first sighting in its own list (`rundown_list`), because that
-  list is of closed tickets, read by another call that is cut at a limit (a ticket missing from it is not seen without the label), and
-  its press is the label change alone. Nothing of the stays above (their ending, carry-over, the binding of old presses) runs on it.
 - **A store from before W-H10 is carried over** at its first read. It has no `stays`, and its presses carry the old `since`
   (`blockedTransitionAt`, else `updatedAt`, as read when pressed). The table is made when the store is opened, with every waiting label
   marked to be adopted (`stays_to_adopt`); the first read of each label opens a stay "now" for every ticket it lists and binds to it the
@@ -1175,8 +1172,7 @@ on for the project on the settings page. The numbers are in one place, `qa/fresh
   13. Before this (W-H7 as first merged) the same idle hour was 480 with 3 tickets and about 1,100 with 13. Add, while a pressed ticket has
   a section, one read of the runs and one read of each pressed ticket that left the lists, a refresh (about 60 + 60 an hour each);
   a held press's ticket has its comments read at every refresh (60 an hour) until it settles, besides W-H4's own reads of that one ticket
-  (at most one in 5 seconds while the page shows the hold). With the `rundowns` switch on, one more list call a refresh (about 60 an
-  hour), and one comment read for each closed ticket new to it (see "Rundowns to read"). The apps' status addresses are asked in the same refresh (two GETs per app,
+  (at most one in 5 seconds while the page shows the hold). The apps' status addresses are asked in the same refresh (two GETs per app,
   not the board). Any number of pages of the project in front: the same, one read a minute. A hidden
   page, a closed overlay or no page: nothing. A board that is down: at most 12 tries an hour, about one call each (who the key is).
   The pull-request step rides the same reads, so while a page asks it runs as it did on an open, at most every 10 minutes: when a
@@ -1238,89 +1234,6 @@ on for the project on the settings page. The numbers are in one place, `qa/fresh
   page; the script then measures nothing to move), `toggle` heard on the capture phase, the frame's visibility following the top tab,
   and a screen reader saying the region's sentence once. `tests/js/refresh.test.js` runs the real `view.js` against the service's own
   pages and fragments (`tests/js/fixtures`, checked against the templates by `test_self_refresh_fixtures.py`) in a stand-in document.
-
-### Rundowns to read
-
-Behind the `rundowns` feature switch (W-H9). It ships off; off, the view, its sections, its answers, their headers, its routes and
-its board calls are as they were: the label is not wanted, no list is read, and a post naming the press or its round is what any post
-for an unknown press or a ticket no list holds was. A ticket the Lead has closed with its rundown carries `fdr_review_pending` until the
-founder has read it ([`paperclip-mode.md`](../docs/dev_framework/paperclip-mode.md) §"Labels: who must act"). The user (2026-12-04):
-"MOS-62 has been stuck on the board after i clicked the second accept". The rules are in `qa/rundowns.py`.
-
-- **On the page.** Each tab ends with **Rundowns to read**: that board project's closed tickets that carry the label (a ticket with no
-  project, or one the board gives no name, goes to "Project not known"; one in the Planning project, to the Planning tab), newest closed
-  first, each with its identifier linked to the board, its project and title, when it closed, the Lead's rundown drawn as Markdown (the
-  one drawing, `markdown.render`, with the board's address and prefix, never `|safe`), its pull requests as other sections have them, the
-  notes box and, for a presser, **Rundown read**. A tab with none draws nothing of it. "When it closed" is the row's `completedAt` when it
-  reads, else its `updatedAt` (on this board anything but a label change reopens a closed ticket, so a closed ticket's last change is its
-  closing). Its section's key is `r-<identifier>`, never the `t-<identifier>` of the same ticket's other sections (an Accept pressed on
-  it may still be standing).
-- **The tab's count** says the two apart: "App 1 waiting, 2 to read" (the waiting count as before, then a second bubble, "2 to read").
-  A rundown never decides which tab the view opens on: that stays the tab whose ticket has waited longest, Planning when nothing waits.
-- **The rundown** is the ticket's newest live comment whose author is an agent (`authorAgentId`, or `authorType` `agent`), among its
-  newest 20. None: the section says so and links the ticket. It is redacted of every secret of the project, then cut at 20,000
-  characters (`rundowns.TEXT_MAX`), before it is kept or drawn. It is read **once** per ticket and kept (`rundown_list` in the project's
-  SQLite file) until the ticket leaves the list; a read that failed is tried again at the next refresh. No `updatedAt` rule is needed: a
-  comment on a closed ticket reopens it, so it leaves the list, and a ticket closed again with the label is read again.
-- **Pull requests** by the prefix rule only (`MOS-62-...`): the branch the board holds is read for waiting and planning tickets, never
-  for a closed one, so no per-ticket call is added.
-- **What it costs the board: one call a refresh**, `GET companies/<id>/issues?labelId=<fdr_review_pending>&status=done&limit=100`,
-  in the view's refresh only (the `rundowns` step, after the board), never in a request and never on the status page. Plus, side by
-  side with it and only for tickets new to the list, one comment read each, and the project names when a rundown names a project not yet
-  known. **The bound:** whether the board applies the label and the status filters together is not known, so every row is checked here
-  on its own word (it carries the label, it is `done`, its identifier has the registration's prefix): a board that ignores the label
-  filter gives the first 100 closed tickets it answers (`rundowns.LIST_LIMIT`; in what order is not known), and a rundown outside those
-  is not shown. A list read that fails keeps the last list and says so in the section ("The rundowns to read could not be read just
-  now..."), or, with none kept, under the board's head: a refused or failing list is never shown as "none to read". While the board's
-  own read is failing the step asks nothing. The label's id is
-  one of the wanted labels while the switch is on: switched on with a warm list, the labels are asked once at the next refresh; a board
-  with no such label has no section, makes no list call, and is asked again only by the hourly recheck that every wanted label has.
-  With a press held: one read of its ticket each refresh until it settles.
-- **Rundown read** is a press of its own kind (`rundown`) on the press machinery: the same gate (form token, Origin, signed in), the
-  presser check, the per-ticket lock, the stay check, and a fresh read of the ticket before the write. It is refused whole, in one
-  sentence, with nothing sent, when that read shows the ticket no longer carries the label, no longer `done` (reopened: a comment on a
-  closed ticket does that), or not this project's (its identifier's prefix, or a `companyId` that is not the registration's); the ticket
-  then leaves the section at the next read. Otherwise it sends **one** update, `PATCH issues/<id>` with `{"labelIds": [...]}` and nothing
-  else: the ticket's labels as the fresh read shows them, less `fdr_review_pending` (never a kept list, so a label added meanwhile is
-  kept). No comment, no status, no assignee. It is recorded like every press (`presses`: who, when, ticket, round `rundown`, its stay).
-- **A press of a ticket's stay.** The stay is the service's own first sighting of the ticket in the list, kept with it while it stays
-  there (`first_seen`): one Rundown read per stay. A ticket reopened, closed again and labelled again is a new stay. It never goes by
-  `updatedAt`, which a comment moves. `rundowns.first_seen` and `rundowns.new_stay` are the one place this is decided.
-- **Its one sign of landing is the label gone.** It writes no comment, so no comment rule runs on it: its comments are not read when it
-  begins, it keeps no closing lines, and nothing looks for its comment. A write with no usable answer is "not known": the ticket is read
-  again; the label gone means it landed, else it is held (the section says not to press again), never resent. A held one is settled by
-  a read of its ticket (an open of the view, the section's poll, and the `rundowns` step; the waiting lists cannot speak for it). The
-  button comes back only when a read begun two minutes or more after the service stopped waiting still shows the label. A late landing
-  after that is the label gone, and the ticket leaves the list at the next read; a second press then finds the label gone in its fresh
-  read and sends nothing. **Finish this press never applies** (nothing can be half done): `POST /finish` for it says so and sends nothing.
-  A done one keeps no pressed section and has no "where it is": its ticket is closed, and it leaves its list.
-- **Notes.** The box is the one every section has; beside it the section says that Notify the team sends the notes as a comment on the
-  ticket and that a note reopens the ticket for the Lead. Notify posts one `QA notes` comment on the closed ticket and does not touch the
-  label: the Lead clears it when he reassigns. **Rundown read carries no notes:** a note typed in the box when it is pressed is kept as a
-  draft (as anything typed is), not sent, and the answer says so; drafts follow the ticket and, when it leaves, are under "Notes on
-  tickets that are no longer waiting". While a Rundown read is held, Notify sends nothing and keeps the drafts.
-- **The open view keeps it current** (with `self-refresh` on too): each rundown is a unit (`data-qa-unit`, `data-qa-fp`) and part of the
-  version with the tab's to-read count, so one that arrives or leaves is drawn in place; a rundown whose box he is typing in is held back
-  like any other. With `self-refresh` off it appears at the next open.
-- **Two projects:** the list, the kept texts, the presses and the switch are per project.
-- **Not known without a real board:** whether the list call applies both filters, and in what order the board answers; whether it
-  accepts a label change on a closed ticket, and whether that change reopens it. If it refuses the change, the press says what it
-  answered and nothing else is tried: the service never reopens a ticket to clear its label.
-
-**Trying it.** On the settings page switch `rundowns` on (and `self-refresh`, to see it drawn without a reload). Then the next open of
-the view reads the label and the list. With the fake board (tests, or a scratch WSGI driver), a closed ticket carrying the label with
-the Lead's rundown as its last agent comment (its identifier with the registration's ticket prefix, here `XYZ`):
-
-```python
-board.label_ids["fdr_review_pending"] = "label-7"
-row = {"id": "id-30", "identifier": "XYZ-30", "title": "A closed ticket", "projectId": "p1", "status": "done",
-       "labels": [{"id": "label-7", "name": "fdr_review_pending"}], "labelIds": ["label-7"],
-       "updatedAt": "2026-12-02T10:00:00Z", "completedAt": "2026-12-02T10:00:00Z"}
-board.rows_by_label["label-7"] = [row]
-board.issues["id-30"] = dict(row)
-board.comments_by_issue["id-30"] = [{"body": "## Rundown\n**All met.**", "createdAt": "2026-12-02T09:00:00Z", "authorType": "agent"}]
-project.store.set_switch("rundowns", True)
-```
 
 ### The board chat
 
@@ -1868,7 +1781,6 @@ qa_service/
     switches.py             the one list of feature switches and is_on, the one call a feature asks
     chat.py                 the board chat: the conversation checked, the identifiers it names, the request built from a whitelist, the limits and sentences
     planning.py             section 6: New Ticket and the planning tickets
-    rundowns.py             Rundowns to read (W-H9): which closed tickets, which comment is the rundown, the stay, the order
     presses.py              what each press sends and changes; what makes a press refusable
     runs.py                 a run as kept: Run, Suite, Case and the rows the store returns
     harness.py              the run format and its caps: checking a posted run; the words for the latest run for a commit

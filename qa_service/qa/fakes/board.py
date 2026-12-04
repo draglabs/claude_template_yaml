@@ -42,9 +42,6 @@ class FakeBoard(Board):
         # budget it was handed, whichever is less), moving the test's clock, and fails; with nothing left it is not sent at all.
         self.dead = False
         self.dead_reads: List[Tuple[float, str]] = []      # (when it began, which ticket) of each read a dead board was sent
-        # The closed-with-a-label list (W-H9): True, the board applies both filters; False, it ignores them and answers every row of the
-        # label as it is (the service checks each row's own word).
-        self.list_filters = True
         self.together: Optional[int] = None    # when set, `comments` waits until this many are asked at once
         # As the real board is believed to (qa/comment_reads.py): a change to a ticket's comments moves its `updatedAt`. The rows the
         # label lists answer carry it moved by a millisecond for each change seen to that ticket's comments (whatever a test did to
@@ -86,7 +83,7 @@ class FakeBoard(Board):
         names.update({one.get("id"): one.get("name") for one in row.get("labels") or [] if isinstance(one, dict)})
         row["labelIds"] = list(labels)
         row["labels"] = [{"id": one, "name": names.get(one, one)} for one in labels]
-        row.update({key: value for key, value in (("assigneeAgentId", assignee), ("status", status)) if value})     # a rundown press sends neither
+        row.update(assigneeAgentId=assignee, status=status)
         self.issues[ticket] = row
         for label_id, rows in self.rows_by_label.items():
             if label_id not in labels:
@@ -174,12 +171,6 @@ class FakeBoard(Board):
 
     def issues_with_status(self, status):
         return self._note("issues_with_status", status) or Answer(value=list(self.rows_by_status.get(status, [])))
-
-    def closed_with_label(self, label_id, limit):
-        rows = [self._moved(one) for one in self.rows_by_label.get(label_id, [])]
-        if self.list_filters:
-            rows = [one for one in rows if one.get("status") == "done"]
-        return self._note("closed_with_label", label_id, limit) or Answer(value=rows[:limit])
 
     def runs(self, limit):
         # The board answers the newest runs first, cut at the limit; so does the fake, whatever order a test wrote them in.
