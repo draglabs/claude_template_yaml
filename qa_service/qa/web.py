@@ -17,7 +17,7 @@ MAX_BODY_BYTES = 64 * 1024
 FRAME_MARKER = "?frame=1"
 
 STATUS = {200: "OK", 303: "See Other", 304: "Not Modified", 400: "Bad Request", 403: "Forbidden", 404: "Not Found", 405: "Method Not Allowed",
-          413: "Payload Too Large", 401: "Unauthorized", 429: "Too Many Requests", 500: "Internal Server Error"}
+          413: "Payload Too Large", 401: "Unauthorized", 429: "Too Many Requests", 503: "Service Unavailable", 500: "Internal Server Error"}
 
 
 class BodyTooLarge(Exception):
