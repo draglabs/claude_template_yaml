@@ -26,7 +26,7 @@ TEMPLATE = {
             "environment": {"POSTGRES_USER": "app", "POSTGRES_PASSWORD": "app", "POSTGRES_DB": "app"},
             "port": 5432,
             "healthcheck": {"test": ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U app -d app"], "interval": "2s",
-                            "retries": 30},
+                            "timeout": "3s", "retries": 30},
             "data": ["/var/lib/postgresql/data"],
             "seed": {"mount": "/seed", "command": ["sh", "-c", "psql -U app -d app -f /seed/app.sql"]},
         },

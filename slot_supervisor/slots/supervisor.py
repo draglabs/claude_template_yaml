@@ -125,17 +125,19 @@ class Supervisor:
         _authorize(scope, project)
         with self.runtime.lock():
             self._reap()
-            slots = self._running()
+            slots, broken = self._scan()
             for slot in slots:
                 if slot.project == project and slot.ticket == ticket:
                     return dict(self._describe(slot, detail=True), created=False)
             template = load_template(self.settings.templates_dir, project)
             parse_slot_name("%s-%d" % (project, template.slots))  # every name this project can get
+            # A slot that cannot be read still exists: its number is taken and it counts toward both limits.
             taken = {slot.number for slot in slots if slot.project == project}
+            taken |= {number for owner, number in map(_owner, broken) if owner == project}
             if len(taken) >= template.slots:
                 raise ProjectCapReached("project %s already runs its %d slots (the template's `slots`)"
                                         % (project, template.slots))
-            if len(slots) >= self.settings.max_running:
+            if len(slots) + len(broken) >= self.settings.max_running:
                 raise ServerLimitReached("this server already runs its limit of %d slots"
                                          % self.settings.max_running)
             number = next(n for n in itertools.count(1) if n not in taken)
@@ -195,7 +197,7 @@ class Supervisor:
         out = {"now": _format_time(self.clock()), "max_running": self.settings.max_running,
                "slots": [self._describe(slot, detail=False) for slot in slots]}
         mine = [{"slot": name, "error": error} for name, error in sorted(broken.items())
-                if scope == ADMIN or name.startswith(scope + "-")]
+                if scope == ADMIN or _owner(name)[0] == scope]
         if mine:   # slots that exist but cannot be read; release one by name to clear it
             out["broken"] = mine
         return out
@@ -344,6 +346,14 @@ class Supervisor:
         out["database"] = slot.database or None
         out["logs"] = "docker compose -p %s logs" % slot.name
         return out
+
+
+def _owner(name: str) -> Tuple[Optional[str], Optional[int]]:
+    """(project, number) of a slot name, or (None, None) when it is not one."""
+    try:
+        return parse_slot_name(name)
+    except Invalid:
+        return None, None
 
 
 def _check_text(field: str, value) -> None:

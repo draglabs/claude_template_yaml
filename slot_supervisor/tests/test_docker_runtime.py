@@ -15,12 +15,14 @@ class Recorder:
 
     def __init__(self):
         self.calls = []
+        self.keeps = []       # whether each command's stdout was asked for
         self.envs = []        # the environment each command was given, as a dict of extras over os.environ
         self.containers = []  # what `docker inspect` returns
         self.fail = None      # a word; a command containing it fails
 
     def __call__(self, argv, env, cwd, timeout, keep_stdout=True):
         self.calls.append(argv)
+        self.keeps.append(keep_stdout)
         self.envs.append(env)
         if self.fail and self.fail in argv:
             return 1, "", "boom"
@@ -227,6 +229,21 @@ class DockerRuntimeTests(SupervisorCase):
         self.assertEqual(self.run.calls[-1], ["reload-proxy"])
         self.assertFalse(os.path.exists(self.slot_dir))
         self.assertFalse(os.path.exists(self.route))
+
+    def test_stdout_is_dropped_where_it_is_not_used_and_asked_for_where_it_is(self):
+        self.start()
+        self.supervisor.check("alpha-1")
+        self.supervisor.release("alpha-1")
+        kept = {}
+        for argv, keep in zip(self.run.calls, self.run.keeps):
+            verb = next((w for w in ("config", "up", "exec", "down", "rm", "ps", "inspect", "ls") if w in argv[:12]), None)
+            kept.setdefault(verb, set()).add(keep)
+        self.assertEqual(kept["up"], {False})       # `up --wait` output is never read
+        self.assertEqual(kept["exec"], {False})     # nor is the seed's
+        self.assertEqual(kept["down"], {False})
+        self.assertEqual(kept["config"], {True})    # the service names are
+        self.assertEqual(kept["inspect"], {True})
+        self.assertEqual(kept["ps"], {True})
 
     def test_a_failed_command_is_loud(self):
         self.run.fail = "up"

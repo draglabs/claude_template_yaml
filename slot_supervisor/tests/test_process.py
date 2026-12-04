@@ -61,6 +61,36 @@ class TimeoutTests(unittest.TestCase):
         self.assertEqual((threading.active_count(), descriptors()), (threads, fds))
 
 
+LINGER = r"""
+import subprocess, sys
+subprocess.Popen([sys.executable, "-c",
+    "import os, sys, time\nopen(sys.argv[1], 'w').write(str(os.getpid()))\ntime.sleep(60)", sys.argv[1]])
+"""   # exits at once, leaving a child that still holds the output pipes
+
+
+class LingeringHolderTests(unittest.TestCase):
+    def test_a_child_that_outlives_its_command_and_holds_the_pipes_is_killed(self):
+        from unittest import mock
+        from slots import docker_runtime
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(docker_runtime, "JOIN_SECONDS", 0.5):
+            pidfile = os.path.join(tmp, "child.pid")
+            threads, fds = threading.active_count(), descriptors()
+            started = time.time()
+            code, _, _ = _subprocess_run([sys.executable, "-c", LINGER, pidfile], os.environ, None, 30, True)
+            self.assertEqual(code, 0)
+            self.assertLess(time.time() - started, 10)
+            deadline = time.time() + 5
+            while not os.path.exists(pidfile) and time.time() < deadline:
+                time.sleep(0.05)
+            pid = int(open(pidfile).read())
+            for _ in range(60):
+                if not alive(pid):
+                    break
+                time.sleep(0.05)
+            self.assertFalse(alive(pid), "the pipe holder was left running")
+            self.assertEqual((threading.active_count(), descriptors()), (threads, fds))
+
+
 class FakeStream:
     def __init__(self, chunks, sink, seen):
         self.chunks, self.sink, self.seen = chunks, sink, seen

@@ -8,7 +8,7 @@ import helpers  # noqa: F401
 from helpers import SupervisorCase, write_template
 from slots import docker_runtime
 from slots.docker_runtime import DockerRuntime, OutputTooLarge, _subprocess_run
-from slots.errors import RuntimeFailed
+from slots.errors import ProjectCapReached, RuntimeFailed, ServerLimitReached
 from slots.supervisor import Supervisor
 
 
@@ -134,3 +134,141 @@ class OneOversizedInspectTests(SupervisorCase):
         self.assertNotIn("slots.broken", found["beta-1"])
         # one inspect per slot, of its first container only
         self.assertEqual(len([c for c in calls.calls if c[:2] == ["docker", "inspect"]]), 2)
+
+
+class EnvJsonTests(SupervisorCase):
+    """env.json is read as strictly as slot.yaml: no link, no pipe, no waiting, bounded, a plain shape."""
+
+    def setUp(self):
+        super().setUp()
+        from helpers import write_template
+        os.makedirs(self.settings.work_dir)
+        os.makedirs(self.settings.routes_dir)
+        self.docker = DockerRuntime(self.settings, run=lambda *a, **k: (0, "", ""), http_status=lambda u: (200, ""))
+        self.slot_dir = os.path.join(self.settings.work_dir, "alpha-1")
+        os.makedirs(self.slot_dir)
+        self.path = os.path.join(self.slot_dir, "env.json")
+
+    def read(self):
+        return self.docker.read_env("alpha-1", self.slot_dir)
+
+    def test_a_good_file_is_read(self):
+        with open(self.path, "w") as handle:
+            json.dump({"SLOT_NAME": "alpha-1"}, handle)
+        self.assertEqual(self.read(), {"SLOT_NAME": "alpha-1"})
+
+    def test_a_pipe_is_refused_and_never_waited_for(self):
+        from test_hardening import within
+        os.mkfifo(self.path)
+        with self.assertRaises(RuntimeFailed) as caught:
+            within(5, self.read)
+        self.assertIn("regular file", str(caught.exception))
+
+    def test_a_link_is_refused_and_its_target_never_read(self):
+        secret = os.path.join(self.tmp, "other.json")
+        with open(secret, "w") as handle:
+            json.dump({"TOPSECRET": "value"}, handle)
+        os.symlink(secret, self.path)
+        with self.assertRaises(RuntimeFailed) as caught:
+            self.read()
+        self.assertNotIn("TOPSECRET", str(caught.exception))
+
+    def test_a_directory_and_a_missing_file_are_refused_in_words(self):
+        with self.assertRaises(RuntimeFailed):
+            self.read()
+        os.makedirs(self.path)
+        with self.assertRaises(RuntimeFailed) as caught:
+            self.read()
+        self.assertIn("regular file", str(caught.exception))
+
+    def test_the_size_cap(self):
+        with open(self.path, "w") as handle:
+            json.dump({"A": "x" * (docker_runtime.MAX_ENV_JSON + 10)}, handle)
+        with self.assertRaises(RuntimeFailed) as caught:
+            self.read()
+        self.assertIn("over %d bytes" % docker_runtime.MAX_ENV_JSON, str(caught.exception))
+
+    def test_the_shape(self):
+        for text in ('[]', '{"A": 1}', '{"A": null}', '"x"', '{"A": ["b"]}', "not json", '{"A": "b"'):
+            with open(self.path, "w") as handle:
+                handle.write(text)
+            with self.assertRaises(RuntimeFailed, msg=text):
+                self.read()
+        with open(self.path, "wb") as handle:
+            handle.write(b"\xff\xfe")
+        with self.assertRaises(RuntimeFailed):
+            self.read()
+
+    def test_a_same_ticket_request_on_a_pipe_does_not_hang_holding_the_lock(self):
+        from test_hardening import within
+        write_template(self.templates, "alpha")
+        sup = Supervisor(self.settings, self.docker, self.clock)
+        labels = {}
+        # one running slot, as docker would report it, whose env.json has been swapped for a pipe
+        from slots.supervisor import Slot
+        slot = self.running_slot()
+        os.remove(self.path) if os.path.exists(self.path) else None
+        os.mkfifo(self.path)
+        self.docker.list_running = lambda: [slot.to_labels()]
+        with self.assertRaises(RuntimeFailed):
+            within(5, lambda: sup.request("alpha", "T-1", "a"))
+        with self.assertRaises(RuntimeFailed):
+            within(5, lambda: sup.check("alpha-1"))
+
+    def running_slot(self):
+        from slots.supervisor import Slot
+        return Slot(project="alpha", number=1, ticket="T-1", agent="a", started_at=self.clock(),
+                    expires_at=self.clock() + self.settings.ttl, ports={"app": 20000}, deploy_user="deploy",
+                    health_path="/", database="")
+
+
+class BrokenSlotsAreTakenTests(SupervisorCase):
+    max_running = 3
+
+    def setUp(self):
+        super().setUp()
+        self.supervisor.request("alpha", "T-1", "a")
+        self.runtime.projects["alpha-1"]["labels"]["slots.ports"] = "{"
+
+    def test_a_new_ticket_is_never_given_a_broken_slots_number(self):
+        events_before = list(self.runtime.events)
+        slot = self.supervisor.request("alpha", "T-2", "a")
+        self.assertEqual(slot["slot"], "alpha-2")
+        self.assertIn("alpha-1", self.runtime.projects)                      # not deleted, not started over
+        self.assertNotIn(("start", "alpha-1"), self.runtime.events[len(events_before):])
+        self.assertNotIn(("stop", "alpha-1"), self.runtime.events)
+
+    def test_a_broken_slot_counts_toward_the_projects_slots(self):
+        self.supervisor.request("alpha", "T-2", "a")        # alpha has `slots: 2`: broken 1 + running 2
+        with self.assertRaises(ProjectCapReached):
+            self.supervisor.request("alpha", "T-3", "a")
+        self.assertEqual(sorted(self.runtime.projects), ["alpha-1", "alpha-2"])
+
+    def test_a_broken_slot_counts_toward_the_servers_limit(self):
+        self.supervisor.request("beta", "T-1", "b")
+        self.supervisor.request("beta", "T-2", "b")         # 1 broken + 2 running = the limit of 3
+        with self.assertRaises(ServerLimitReached):
+            self.supervisor.request("alpha", "T-9", "a")
+        self.runtime.projects["beta-2"]["labels"]["slots.ports"] = "{"   # a second broken one counts too
+        with self.assertRaises(ServerLimitReached):
+            self.supervisor.request("alpha", "T-9", "a")
+
+    def test_releasing_the_broken_slot_frees_its_number_and_its_count(self):
+        self.supervisor.release("alpha-1")
+        self.assertEqual(self.supervisor.request("alpha", "T-2", "a")["slot"], "alpha-1")
+
+
+class BrokenEntriesAreScopedTests(SupervisorCase):
+    max_running = 6
+
+    def test_a_project_token_sees_only_its_own_broken_slots(self):
+        write_template(self.templates, "alpha-b")
+        for project in ("alpha", "alpha-b", "beta"):
+            self.supervisor.request(project, "T-1", "a")
+            self.runtime.projects[project + "-1"]["labels"]["slots.ports"] = "{"
+        names = lambda scope: sorted(b["slot"] for b in self.supervisor.list(scope=scope).get("broken", []))  # noqa: E731
+        self.assertEqual(names("*"), ["alpha-1", "alpha-b-1", "beta-1"])
+        self.assertEqual(names("alpha"), ["alpha-1"])          # not alpha-b-1, which only starts with "alpha-"
+        self.assertEqual(names("alpha-b"), ["alpha-b-1"])
+        self.assertEqual(names("beta"), ["beta-1"])
+        self.assertNotIn("broken", self.supervisor.list(scope="gamma"))

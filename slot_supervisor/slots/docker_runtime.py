@@ -15,6 +15,7 @@ from typing import Dict, List, Optional
 
 from .config import Settings
 from .errors import RuntimeFailed
+from .plainfile import NotAPlainFile, read_plain_file
 from .compose import render_compose
 from .dotenv import dotenv_text
 
@@ -202,14 +203,13 @@ class DockerRuntime(Runtime):
     def read_env(self, name, slot_dir):
         path = os.path.join(slot_dir, ENV_JSON_NAME)
         try:
-            with open(path, "rb") as handle:
-                raw = handle.read(MAX_ENV_JSON + 1)
+            raw = read_plain_file(path, MAX_ENV_JSON)
             if len(raw) > MAX_ENV_JSON:
                 raise ValueError("over %d bytes" % MAX_ENV_JSON)
             env = json.loads(raw.decode("utf-8"))
             if not (isinstance(env, dict) and all(isinstance(k, str) and isinstance(v, str) for k, v in env.items())):
                 raise ValueError("not a map of string to string")
-        except (OSError, ValueError) as exc:
+        except (NotAPlainFile, ValueError) as exc:
             raise RuntimeFailed("the env of slot %s cannot be read from %s (%s)" % (name, path, exc))
         return env
 

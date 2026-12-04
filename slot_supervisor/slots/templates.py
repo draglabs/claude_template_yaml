@@ -20,6 +20,7 @@ from typing import Dict, List, Optional, Tuple
 import yaml
 
 from .errors import ConfigError, NotFound, TemplateInvalid
+from .plainfile import NotAPlainFile, read_plain_file
 from .runtime import SEED_DIR_NAME
 from .seed import check_seed
 
@@ -69,7 +70,8 @@ DURATION_RE = re.compile(r"(0|[1-9][0-9]{0,5})(ms|s|m|h)")
 DURATION_UNITS = {"ms": 0.001, "s": 1, "m": 60, "h": 3600}
 MAX_INTERVAL = 60            # seconds, for interval and timeout
 MAX_START_PERIOD = 300
-MAX_HEALTH_WAIT = 1200       # start_period + retries * (interval + timeout), the defaults for what is left out
+MAX_HEALTH_WAIT = 600        # start_period + retries * (interval + timeout), the defaults for what is left out;
+                             # no more than the default command timeout, so a template never outlasts the cut-off
 DEFAULT_INTERVAL, DEFAULT_TIMEOUT, DEFAULT_RETRIES = 30, 30, 3   # what docker uses for a left-out or zero value
 SHM_RE = re.compile(r"([1-9][0-9]{0,9})([bkmg])")
 SHM_UNITS = {"b": 1, "k": 1024, "m": 1024 ** 2, "g": 1024 ** 3}
@@ -149,22 +151,11 @@ def load_template(templates_dir: str, project: str) -> Template:
 
 
 def _read_file(path: str) -> bytes:
-    """The file's bytes, refusing a link, anything but a regular file, and a file over the size limit.
-
-    Never blocks: opened non-blocking (a FIFO would otherwise wait for a writer, with the
-    supervisor's lock held), judged by the open descriptor, and always closed.
-    """
+    """The file's bytes (one more than the limit if it is over it): see plainfile.read_plain_file."""
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-    except OSError as exc:
-        raise TemplateInvalid(path, ["%s cannot be opened as a plain file (%s)" % (TEMPLATE_FILE_NAME, exc.strerror)])
-    try:
-        if not stat.S_ISREG(os.fstat(fd).st_mode):
-            raise TemplateInvalid(path, ["%s must be a regular file, not a directory, a pipe or a link"
-                                         % TEMPLATE_FILE_NAME])
-        return os.read(fd, MAX_FILE_BYTES + 1)
-    finally:
-        os.close(fd)
+        return read_plain_file(path, MAX_FILE_BYTES)
+    except NotAPlainFile as exc:
+        raise TemplateInvalid(path, ["%s %s" % (TEMPLATE_FILE_NAME, exc)])
 
 
 class _Refused(Exception):

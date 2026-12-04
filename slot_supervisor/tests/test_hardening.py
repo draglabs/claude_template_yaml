@@ -375,7 +375,7 @@ class SentenceTests(TemplateCase):
                            ("start_period", "1h"), ("interval", "1h")):
             self.refused(self.service(healthcheck={"test": ["NONE"], key: value}), "services.db.healthcheck.%s must be at most" % key)
         write_template(self.templates, "t", **self.service(healthcheck={
-            "test": ["CMD", "t"], "interval": "10s", "timeout": "10s", "start_period": "300s", "retries": 30}))
+            "test": ["CMD", "t"], "interval": "10s", "timeout": "10s", "start_period": "300s", "retries": 10}))
         load_template(self.templates, "t")
 
     def test_a_zero_interval_or_timeout_is_refused_because_docker_reads_it_as_30_seconds(self):
@@ -393,11 +393,18 @@ class SentenceTests(TemplateCase):
         self.refused(self.service(healthcheck=dict(hc, interval="1s", retries=600)), "would wait up to 18600 seconds")
         self.refused(self.service(healthcheck=dict(hc, interval="2s", retries=1000)), "would wait up to 32000 seconds")
         # compose's defaults (30 s interval, 30 s timeout) are what a left-out value counts as
-        self.refused(self.service(healthcheck=dict(hc, retries=21)), "would wait up to 1260 seconds")
+        self.refused(self.service(healthcheck=dict(hc, retries=11)), "would wait up to 660 seconds")
         write_template(self.templates, "t", **self.service(healthcheck=dict(hc, interval="2s", timeout="3s", retries=30)))
         load_template(self.templates, "t")
-        write_template(self.templates, "t", **self.service(healthcheck=dict(hc, retries=20)))
-        load_template(self.templates, "t")  # 20 x (30 + 30) = 1200, the bound
+        write_template(self.templates, "t", **self.service(healthcheck=dict(hc, retries=10)))
+        load_template(self.templates, "t")  # 10 x (30 + 30) = 600: the bound, the default command timeout
+        write_template(self.templates, "t", **self.service(healthcheck=dict(hc, start_period="60s", retries=9)))
+        load_template(self.templates, "t")  # 60 + 9 x 60 = 600
+
+    def test_the_worst_accepted_wait_is_no_more_than_the_default_command_timeout(self):
+        from slots.config import DEFAULT_COMMAND_TIMEOUT_SECONDS
+        from slots.templates import MAX_HEALTH_WAIT
+        self.assertLessEqual(MAX_HEALTH_WAIT, DEFAULT_COMMAND_TIMEOUT_SECONDS)
 
     def test_the_demo_still_loads(self):
         from test_template import DEMO
@@ -478,3 +485,30 @@ class NeverCrashOnAPlaceholderTests(SupervisorCase):
                 with self.assertRaises(ConfigError):
                     self.supervisor.request("alpha", "T-1", "a")
             self.assertEqual(self.runtime.projects, {})
+
+
+class LoadRefusesBracesTests(TemplateCase):
+    """A lone brace is a refusal at LOAD, with its own sentence, not a ConfigError later at a start."""
+
+    def test_each_form_is_refused_at_load_in_env_and_in_environment(self):
+        for value, sentence in (("{", "a single {"), ("}", "a single }"), ("a{b", "a single {"), ("x}", "a single }"),
+                                ("{{x}", "a single }"), ("{x}}", "a single }")):
+            problems = self.problems(env={"X": value})
+            self.assertTrue(any("env.X has " in p and sentence in p for p in problems), (value, problems))
+            problems = self.problems(**self.service(environment={"E": value}))
+            self.assertTrue(any("services.db.environment.E has " in p and sentence in p for p in problems),
+                            (value, problems))
+        self.assertEqual(self.supervisor.list()["slots"], [])    # and nothing was started along the way
+
+    def test_balanced_literal_braces_are_fine(self):
+        for value in ("{{", "}}", "{{x}}", "a{{b}}c"):
+            write_template(self.templates, "t", env={"X": value})
+            load_template(self.templates, "t")
+
+
+class ServiceCommandTests(TemplateCase):
+    def test_a_service_command_may_begin_with_a_dash_unlike_a_seed_command(self):
+        # an image with an entrypoint takes only flags
+        write_template(self.templates, "t", **self.service(command=["-c", "fsync=off"]))
+        self.assertEqual(load_template(self.templates, "t").services[0].command, ("-c", "fsync=off"))
+        self.refused(self.service(seed={"mount": "/seed", "command": ["-c", "x"]}), "must not begin with '-'")

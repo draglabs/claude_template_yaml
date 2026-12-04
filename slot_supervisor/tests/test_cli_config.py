@@ -22,6 +22,15 @@ class CliTests(SupervisorCase):
         code = main(list(argv), supervisor=self.supervisor, environ={}, out=out, err=err)
         return code, out.getvalue(), err.getvalue()
 
+    def test_reap_exits_non_zero_when_it_could_not_stop_everything(self):
+        self.supervisor.request("alpha", "T-1", "a")
+        code, out, _ = self.run_cli("reap")
+        self.assertEqual((code, json.loads(out)["failed"]), (0, []))
+        self.runtime.projects["alpha-1"]["labels"]["slots.ports"] = "{"
+        code, out, _ = self.run_cli("reap")
+        self.assertEqual(code, 1)
+        self.assertEqual([f["slot"] for f in json.loads(out)["failed"]], ["alpha-1"])
+
     def test_the_verbs(self):
         code, out, _ = self.run_cli("request", "--project", "alpha", "--ticket", "T-1", "--agent", "dev-agent")
         self.assertEqual((code, json.loads(out)["slot"]), (0, "alpha-1"))
