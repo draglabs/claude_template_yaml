@@ -322,7 +322,7 @@ class TheReadsAfterTheUpdateShareOneShortTimeTest(Slow):
         self.press()
         self.assertEqual(len([one for one in self.fake.built if one[0] == "board"]), 2)    # the press's own, and the one for the reads after it
         self.assertEqual(self.board.deadline.total_s, 5)
-        self.assertEqual(self.board.count("comments"), 1)
+        self.assertEqual(self.board.count("comments"), 2)          # what was there before the press, and the one read after the update
 
 
 class ALateLandingDoesNotBlockTheNextStayTest(Slow):

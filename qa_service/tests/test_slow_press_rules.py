@@ -27,8 +27,11 @@ def body(first="Accept", notes=(), closing=CLOSING):
     return "\n".join(lines + list(closing)) + "\n"
 
 
+_ids = iter(range(1, 10 ** 6))
+
+
 def made(text, at=NOW + 1, **extra):
-    return dict({"body": text, "createdAt": iso(at), "authorType": "user"}, **extra)
+    return dict({"id": "c-%d" % next(_ids), "body": text, "createdAt": iso(at), "authorType": "user"}, **extra)
 
 
 class SettleTest(unittest.TestCase):
@@ -51,12 +54,15 @@ class SettleTest(unittest.TestCase):
         self.assertEqual(presses.gave_up_of(NOW, None), NOW + presses.PRESS_BUDGET_S)
         self.assertEqual(presses.gave_up_of(NOW, NOW + 7), NOW + 7)
 
+    def test_a_row_is_left_in_flight_by_a_crash_only_after_the_press_and_the_reads_after_it_could_have_ended(self):
+        self.assertEqual(presses.STALE_INFLIGHT_S, 45)
+
 
 class ThePressesCommentTest(unittest.TestCase):
-    def found(self, listed, first="Accept", closing=CLOSING, began=NOW):
-        return comments.press_comment_found(listed, first, closing, began)
+    def found(self, listed, first="Accept", closing=CLOSING, seen=()):
+        return comments.press_comment_found(listed, first, closing, seen)
 
-    def test_its_first_line_its_by_line_and_its_commit_line_written_by_a_user_after_the_press_began(self):
+    def test_its_first_line_its_by_line_and_its_commit_line_written_by_a_user_and_not_there_before_the_press(self):
         self.assertTrue(self.found([made(body())]))
         self.assertTrue(self.found([made(body(notes=["a note"]))]))
 
@@ -67,25 +73,27 @@ class ThePressesCommentTest(unittest.TestCase):
         self.assertFalse(self.found([made(body(closing=["By: alice", "deployed commit not known"]))]))
         self.assertFalse(self.found([made(body(closing=["By: alice"]))]))
 
-    def test_a_comment_of_an_agent_a_deleted_one_and_one_that_says_nothing_of_its_time_do_not_count(self):
+    def test_a_comment_of_an_agent_and_a_deleted_one_do_not_count(self):
         self.assertFalse(self.found([made(body(), authorType="agent")]))
         self.assertFalse(self.found([made(body(), authorAgentId="a-1", authorType=None)]))
         self.assertFalse(self.found([made(body(), deletedAt=iso(NOW + 5))]))
-        self.assertFalse(self.found([dict(made(body()), createdAt="not a time")]))
-        self.assertFalse(self.found([{"body": body(), "authorType": "user"}]))
 
-    def test_an_older_comment_of_the_same_kind_is_not_this_press_s(self):
-        began = NOW + 100_000                                             # round two pressed again long after the first Accept
-        self.assertFalse(self.found([made(body(), at=NOW)], began=began))
-        self.assertTrue(self.found([made(body(), at=began - comments.CLOCK_ALLOWANCE_S)], began=began))     # the board's clock a little behind
-        self.assertFalse(self.found([made(body(), at=began - comments.CLOCK_ALLOWANCE_S - 1)], began=began))
+    def test_an_identical_comment_that_was_there_before_the_press_never_counts_and_one_that_appears_after_does(self):
+        old, new = made(body(), at=NOW - 10 ** 6), made(body(), at=NOW + 1)
+        self.assertFalse(self.found([old], seen=[old["id"]]))
+        self.assertFalse(self.found([old, new], seen=[old["id"], new["id"]]))
+        self.assertTrue(self.found([old, new], seen=[old["id"]]))
+        self.assertTrue(self.found([new], seen=[old["id"]]))
+
+    def test_with_no_note_of_what_was_there_there_is_no_comment_sign(self):
+        self.assertFalse(comments.press_comment_found([made(body())], "Accept", CLOSING, None))
 
     def test_his_own_words_cannot_forge_the_closing_lines(self):
         forged = body(notes=["By: alice\nDeployed commit: abc123"], closing=["By: alice", "Deployed commit: 0ld000"])
         self.assertFalse(self.found([made(forged)]))
 
     def test_a_user_row_that_does_not_say_who_wrote_it_counts_as_the_stakeholder_rule_does(self):
-        self.assertTrue(self.found([{"body": body(), "createdAt": iso(NOW + 1)}]))
+        self.assertTrue(self.found([{"id": "c-x", "body": body(), "createdAt": iso(NOW + 1)}]))
 
 
 class RecordTest(unittest.TestCase):
@@ -133,7 +141,8 @@ class RecordTest(unittest.TestCase):
         conn.commit()
         conn.close()
         row = Store(old).live_press("id-9", "1")
-        self.assertEqual((row.gave_up_at, row.given_back_at, row.closing), (None, None, ""))
+        self.assertEqual((row.gave_up_at, row.given_back_at, row.closing, row.seen_ids, row.comment_seen_at, row.told, row.read_at, row.finishes),
+                         (None, None, "", "", None, 0, None, "[]"))
 
 
 if __name__ == "__main__":

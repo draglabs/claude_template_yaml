@@ -54,7 +54,7 @@ class FakeBoard(Board):
         for at, part, ticket, what in due:
             if part == "comment":
                 self.comments_by_issue.setdefault(ticket, []).append(
-                    {"body": what["body"], "createdAt": datetime.datetime.fromtimestamp(at, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                    {"id": "slow-%d" % len(self.comments_by_issue.get(ticket, [])), "body": what["body"], "createdAt": datetime.datetime.fromtimestamp(at, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                      "authorType": "user"})
                 continue
             row = dict(self.issues.get(ticket) or {"id": ticket})

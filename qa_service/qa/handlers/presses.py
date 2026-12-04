@@ -29,9 +29,6 @@ HOLD = ("The earlier press of this ticket got no answer from the board, and the 
         "so it may still land. Nothing was sent. Do not press again: the page settles it by itself.")
 UNREAD = ("Nothing was sent: the earlier press of this ticket got no answer from the board, and the ticket could not be read to see whether it landed (%s). "
           "Try again in a moment; nothing is lost.")
-LATE_UNREAD = ("Nothing was sent: the earlier press of this ticket was given back, and its comments could not be read to see that it "
-               "did not land late (%s). Try again in a moment.")
-LATE = "settled by a read at the next press: the earlier press's own comment was on the ticket, so it landed late"
 # A refusal with one of these statuses may be about a label or an agent the board no longer has.
 ID_REFUSALS = (400, 404, 422)
 IDS_DROPPED = " The label and agent ids kept from the board were dropped, so they are looked up again at the next press."
@@ -153,7 +150,7 @@ def _press_locked(request: Request, kind: presses.Kind, where: str, ticket) -> s
         else:
             return ALREADY % (ticket.identifier, _first(live.kind), live.username)
     else:
-        late = _landed_late(request, board, ticket, kind, row)
+        late = settle.settle_late(store, board, ticket.id, kind.round, request.now)     # a press given back may have landed after all
         if late:
             return late
 
@@ -164,6 +161,7 @@ def _press_locked(request: Request, kind: presses.Kind, where: str, ticket) -> s
     try:
         drafts = store.claim_drafts(user, ticket.id, kind.round, token)
         commits = section.commits(request)
+        seen, _ = settle.ids_now(board, ticket.id)         # what was on the ticket when this press began: never its own comment
         planned = presses.decide(kind.name, row, snapshot.labels, snapshot.agents, [one.body for one in drafts], user, commits)
         if not planned.ok:
             settled = True
@@ -175,7 +173,7 @@ def _press_locked(request: Request, kind: presses.Kind, where: str, ticket) -> s
                                       draft_ids=[one.id for one in drafts], identifier=ticket.identifier, title=ticket.title,
                                       project=getattr(ticket, "project_words", ""), summary=getattr(ticket, "summary", ""),
                                       project_id=tabs.writable_id(getattr(ticket, "project_id", "")),
-                                      comment_end="\n".join(comments.closing_lines(user, commits)))
+                                      comment_end="\n".join(comments.closing_lines(user, commits)), seen_ids=seen)
         if recorded is None:
             settled = True
             store.release_claim(token)
@@ -247,27 +245,6 @@ def _press_locked(request: Request, kind: presses.Kind, where: str, ticket) -> s
                 store.take_back_press(recorded)
             store.release_claim(token)
         raise
-
-
-def _landed_late(request: Request, board, ticket, kind: presses.Kind, row) -> str:
-    """A press the service gave up on (the button came back) may have landed afterwards. When the newest record of this round of
-    this ticket is such a press and the ticket carries the label still, the press's own comment on the ticket means it landed
-    late and is still being applied: it stands again, and nothing is sent. The sentence, or "" when there is nothing of the kind."""
-    store = request.store
-    latest = store.latest_press(ticket.id, kind.round)
-    if latest is None or latest.state != "superseded" or latest.given_back_at is None or not latest.closing:
-        return ""
-    if not _carries(row, kind.remove):
-        return ""
-    listed, said = settle.read_comments(board, latest)
-    if listed is None:
-        return LATE_UNREAD % said
-    # The ticket may have come back into the round since (blocked again after that press): that press's comment is then of an
-    # earlier stay, and this is a press of the next one.
-    if presses.returned(row, latest.pressed_at, listed) or not settle.sign_in(listed, latest) or not store.restore_done(latest.id, LATE):
-        return ""
-    store.delete_drafts(latest.username, latest.draft_ids)
-    return ALREADY % (ticket.identifier, _first(latest.kind), latest.username)
 
 
 def _returned(board, ticket_id: str, row, live) -> bool:

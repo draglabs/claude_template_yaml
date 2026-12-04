@@ -6,17 +6,31 @@ page's poll of one section, the read of the board behind a page, and the next pr
 """
 from __future__ import annotations
 
+import json
+import logging
 from dataclasses import dataclass
-from typing import Any, Mapping, Optional, Tuple
+from typing import Any, List, Mapping, Optional, Tuple
 
 from . import comments, presses
 from .board import Board
 from .store import PressRow, Store
+from .times import parse_time
 
-# The ticket's newest comments read to find the press's own: it is among the newest, written by the update itself.
-COMMENTS_READ = 20
+log = logging.getLogger("qa")
+
+# The ticket's newest comments read to find the press's own, and to note what was there when a press began. A ticket that got
+# more than this many comments after a press began could hide its comment; the label is then the only sign.
+COMMENTS_READ = 100
+# A held press is read for at most once in this long, whoever asks (a page's poll, another page, the board step).
+READ_EVERY_S = 5
+# A press given back is looked for again (its comment, landing late) this long after it was given back.
+GIVEN_BACK_WATCH_S = 3600
 LABEL_GONE = "the ticket no longer carried the label"
 COMMENT_THERE = "the press's own comment was on the ticket"
+LATE_WORDS = "That press did land after all: your notes are on the ticket already. Nothing was sent."
+LATE_UNREAD = ("Nothing was sent: the earlier press of this ticket was given back, and its comments could not be read to see that it "
+               "did not land after all (%s). Try again in a moment.")
+LATE_ANSWER = "settled by a read: the press's own comment was on the ticket after the button had come back, so it landed late"
 
 
 @dataclass(frozen=True)
@@ -34,6 +48,15 @@ def held_by(press: PressRow, now: float) -> bool:
     return press.state == "unconfirmed" or (press.state == "inflight" and now - press.pressed_at > presses.STALE_INFLIGHT_S)
 
 
+def ids_now(board: Board, ticket_id: str) -> Tuple[str, str]:
+    """The ids of the ticket's comments as JSON, to be kept on a press as what was there when it began; ("", what is known) when
+    they could not be read (the press is then settled by the label alone)."""
+    listed = board.comments(ticket_id, COMMENTS_READ)
+    if not listed.ok:
+        return "", "the comments read: " + listed.what_is_known
+    return json.dumps([one["id"] for one in listed.value if isinstance(one.get("id"), str)]), ""
+
+
 def read_comments(board: Board, press: PressRow):
     """The ticket's newest comments, for a press's sign: (the list, ""), or (None, what is known) when they could not be read."""
     listed = board.comments(press.ticket, COMMENTS_READ)
@@ -41,15 +64,20 @@ def read_comments(board: Board, press: PressRow):
 
 
 def sign_in(listed, press: PressRow) -> bool:
-    """Whether those comments hold the press's own. A row with no stored closing lines (made before they were kept) has none."""
+    """Whether those comments hold the press's own. A row with no stored closing lines, or with no note of what was there
+    when it began, has no comment sign."""
     kind = presses.KINDS.get(press.kind)
-    return bool(press.closing) and comments.press_comment_found(listed, kind.first_line if kind else "", press.closing.split("\n"), press.pressed_at)
+    try:
+        seen = json.loads(press.seen_ids) if press.seen_ids else None
+    except ValueError:
+        seen = None
+    return bool(press.closing) and comments.press_comment_found(listed, kind.first_line if kind else "", press.closing.split("\n"), seen)
 
 
 def comment_sign(board: Board, press: PressRow) -> Tuple[Optional[bool], str]:
     """Whether the press's comment is on the ticket: (True or False, ""), or (None, what is known) when the comments could not be
-    read. A row with no stored closing lines has no comment sign: False, and nothing is read."""
-    if not press.closing:
+    read. A row with no comment sign possible has False, and nothing is read."""
+    if not press.closing or not press.seen_ids:
         return False, ""
     listed, said = read_comments(board, press)
     return (None, said) if listed is None else (sign_in(listed, press), "")
@@ -77,11 +105,53 @@ def read(board: Board, press: PressRow, carries: Optional[bool] = None) -> Tuple
 def apply(store: Store, press: PressRow, signs: Signs, began: float, now: float) -> str:
     """Acts on the record from what a read that began at `began` found. LANDED: the press stands and exactly the drafts it carried
     go. NOT_LANDED: the record is given back (the button returns, and the drafts stay for the next press). WAIT: nothing changes."""
-    outcome = presses.settle(presses.gave_up_of(press.pressed_at, press.gave_up_at), began, signs.carries, signs.commented)
+    gave_up = presses.gave_up_of(press.pressed_at, press.gave_up_at)
+    outcome = presses.settle(gave_up, began, signs.carries, signs.commented)
     if outcome == presses.LANDED:
         how = COMMENT_THERE if signs.commented and signs.carries else LABEL_GONE
         store.finish_held(press.id, "%s; settled by a read: %s" % (press.answer, how) if press.answer else "settled by a read: " + how)
+        if signs.carries and signs.commented:
+            store.mark_comment_seen(press.id, now)
         store.delete_drafts(press.username, press.draft_ids)
     elif outcome == presses.NOT_LANDED:
-        store.give_back_press(press.id, now)
+        if store.give_back_press(press.id, now):
+            log.warning("press given back: kind=%s ticket=%s no sign after %d s", press.kind, ascii(press.identifier)[1:-1], int(began - gave_up))
     return outcome
+
+
+def returned_since(row: Mapping[str, Any], pressed_at: float) -> bool:
+    """Whether the ticket entered the round again after a press: its blocked time is later than the press. Nothing is inferred
+    from comments, which an agent writes for many reasons."""
+    blocked = parse_time(row.get("blockedTransitionAt"))
+    return blocked is not None and blocked > pressed_at
+
+
+def given_back_press(store: Store, ticket_id: str, round_: str, now: float) -> Optional[PressRow]:
+    """The newest record of the round, when it is a press that was given back, lately enough to be looked at, with a comment sign."""
+    latest = store.latest_press(ticket_id, round_)
+    if (latest is None or latest.state != "superseded" or latest.given_back_at is None or not latest.closing or not latest.seen_ids
+            or now - latest.given_back_at > GIVEN_BACK_WATCH_S):
+        return None
+    return latest
+
+
+def settle_late(store: Store, board: Board, ticket_id: str, round_: str, now: float) -> str:
+    """A press that was given back may have landed after all. When the newest record of the round is such a press and its comment
+    is on the ticket (the label on or gone), it stands again as done, its drafts go, and "" is not returned: LATE_WORDS is, so a
+    caller that was about to send says so and sends nothing. LATE_UNREAD when the comments could not be read; "" when there is
+    nothing of the kind. The ticket having come back into the round since (blocked after that press) is no landing."""
+    latest = given_back_press(store, ticket_id, round_, now)
+    if latest is None:
+        return ""
+    listed, said = read_comments(board, latest)
+    if listed is None:
+        return LATE_UNREAD % said
+    if not sign_in(listed, latest):
+        return ""
+    got = board.issue(ticket_id)
+    if not got.ok:
+        return LATE_UNREAD % ("the re-read: " + got.what_is_known)
+    if returned_since(got.value, latest.pressed_at) or not store.restore_done(latest.id, LATE_ANSWER):
+        return ""
+    store.delete_drafts(latest.username, latest.draft_ids)
+    return LATE_WORDS

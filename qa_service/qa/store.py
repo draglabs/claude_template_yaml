@@ -116,7 +116,12 @@ create table if not exists presses (
     project_id text not null default '',  -- the board project's id, which says which tab its section stays in
     gave_up_at real,                      -- when the service stopped waiting for the update (a held press); null otherwise
     given_back_at real,                   -- when a held press was given back (the button came back); a row so kept is history
-    closing   text not null default ''    -- the "By" and commit lines the press's comment ends with, which is how it is known on the board
+    closing   text not null default '',   -- the "By" and commit lines the press's comment ends with, which is how it is known on the board
+    seen_ids  text not null default '',   -- JSON list of the ids of the ticket's comments when the press began; '' when they could not be read
+    comment_seen_at real,                 -- when the press's own comment was first seen on the ticket; null until then
+    told      integer not null default 0, -- 1: the page that was showing the hold has been told how it ended
+    read_at   real,                       -- when a read of the ticket for this held press was last made (bounds the asking)
+    finishes  text not null default '[]'  -- JSON list of the finishes of this press: {at, by, answer}
 );
 -- One press per ticket and round that is in flight or stands; a superseded one is history.
 create unique index if not exists presses_live on presses (ticket, round) where state != 'superseded';
@@ -297,6 +302,11 @@ class PressRow(NamedTuple):
     gave_up_at: Optional[float] = None       # see the presses table
     given_back_at: Optional[float] = None
     closing: str = ""         # "" in a row made before it was kept: only the label can settle such a row
+    seen_ids: str = ""
+    comment_seen_at: Optional[float] = None
+    told: int = 0
+    read_at: Optional[float] = None
+    finishes: str = "[]"
 
 
 class ReleaseRow(NamedTuple):
@@ -344,10 +354,12 @@ class Posted(NamedTuple):
 # What Notify the team posted is shown from here until the board has been read again, and kept no longer than this.
 POSTED_KEPT_S = 86400
 PRESS_COLUMNS = ("id, ticket, round, since, kind, username, pressed_at, commit_sha, answer, state, draft_ids, "
-                 "identifier, title, project, summary, project_id, gave_up_at, given_back_at, closing")
+                 "identifier, title, project, summary, project_id, gave_up_at, given_back_at, closing, seen_ids, comment_seen_at, told, read_at, finishes")
 # Columns the presses table gained after it was first made; a file made before has to get them.
 PRESS_HEAD_COLUMNS = ("identifier", "title", "project", "summary", "project_id")
-PRESS_SETTLE_COLUMNS = (("gave_up_at", "real"), ("given_back_at", "real"), ("closing", "text not null default ''"))
+PRESS_SETTLE_COLUMNS = (("gave_up_at", "real"), ("given_back_at", "real"), ("closing", "text not null default ''"),
+                         ("seen_ids", "text not null default ''"), ("comment_seen_at", "real"), ("told", "integer not null default 0"),
+                         ("read_at", "real"), ("finishes", "text not null default '[]'"))
 
 
 def _press(row) -> PressRow:
@@ -829,15 +841,15 @@ class Store:
 
     def record_press(self, *, ticket: str, round: str, since: float, kind: str, username: str, now: float, commit: str,
                      draft_ids: Sequence[int] = (), identifier: str = "", title: str = "", project: str = "",
-                     summary: str = "", project_id: str = "", comment_end: str = "") -> Optional[int]:
+                     summary: str = "", project_id: str = "", comment_end: str = "", seen_ids: str = "") -> Optional[int]:
         """Records a press before it is sent, in flight, which is what stops a second one. None when this ticket's round
         has a press in flight or standing: the unique index decides, whatever `since` says."""
         with closing(self._connect()) as conn:
             try:
                 return conn.execute("insert into presses (ticket, round, since, kind, username, pressed_at, commit_sha, draft_ids, "
-                                    "identifier, title, project, summary, project_id, closing) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                                    "identifier, title, project, summary, project_id, closing, seen_ids) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                                     (ticket, round, since, kind, username, now, commit, json.dumps(list(draft_ids)),
-                                     identifier, title, project, summary, project_id, comment_end)).lastrowid
+                                     identifier, title, project, summary, project_id, comment_end, seen_ids)).lastrowid
             except sqlite3.IntegrityError:
                 return None
 
@@ -881,6 +893,32 @@ class Store:
                                     (answer, press_id)).rowcount > 0
             except sqlite3.IntegrityError:
                 return False
+
+    def mark_comment_seen(self, press_id: int, at: float) -> None:
+        """The press's own comment was seen on the ticket: the first time is kept (the label is given time to follow)."""
+        with closing(self._connect()) as conn:
+            conn.execute("update presses set comment_seen_at = ? where id = ? and comment_seen_at is null", (at, press_id))
+
+    def touch_read(self, press_id: int, at: float, within: float) -> bool:
+        """Claims the right to read the board for this held press: True when no read was made in the last `within` seconds
+        (and notes this one), False when one was, so that however many ask, the board is read once in that time."""
+        with closing(self._connect()) as conn:
+            return conn.execute("update presses set read_at = ? where id = ? and (read_at is null or read_at <= ? or read_at > ?)",
+                                (at, press_id, at - within, at)).rowcount > 0
+
+    def tell_once(self, press_id: int) -> bool:
+        """True for the first caller only: the page that was showing the hold is told how it ended once."""
+        with closing(self._connect()) as conn:
+            return conn.execute("update presses set told = 1 where id = ? and told = 0", (press_id,)).rowcount > 0
+
+    def add_finish(self, press_id: int, at: float, by: str, answer: str) -> None:
+        """A finish of this press was sent: when, by whom and what the board answered (a status or words of ours, never its body)."""
+        with closing(self._connect()) as conn:
+            conn.execute("begin immediate")
+            kept = json.loads(conn.execute("select finishes from presses where id = ?", (press_id,)).fetchone()[0])
+            kept.append({"at": at, "by": by, "answer": answer})
+            conn.execute("update presses set finishes = ? where id = ?", (json.dumps(kept), press_id))
+            conn.execute("commit")
 
     def latest_press(self, ticket: str, round: str) -> Optional[PressRow]:
         """The newest press record of this round of this ticket, whatever state it is in."""
