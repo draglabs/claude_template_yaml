@@ -17,8 +17,10 @@ Read everything this ticket merged, against `main` as it is now: `git log` for t
 ticket's MRs, their diffs, the W-item and its acceptance criteria. Review as a defensive
 analyst, with the questions of
 [`templates/refactor-developer-brief.md`](templates/refactor-developer-brief.md): what breaks, leaks, slows
-or surprises under inputs and states nobody tried. Then read the tests the ticket added
-or changed.
+or surprises under inputs and states nobody tried. This review is the ticket's security
+review (the brief's question 6): attack what takes outside input, holds a secret or can
+be reached twice at once, unless the ticket is itself a security ticket. Then read the
+tests the ticket added or changed.
 
 Write every item down, numbered, one line each, as the class of problem and not one
 instance of it. **Judge nothing yet and change nothing yet.**
