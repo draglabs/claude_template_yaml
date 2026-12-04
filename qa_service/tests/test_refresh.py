@@ -642,7 +642,7 @@ class PressedRunsTest(RefreshCase):
 
     def test_a_pressed_ticket_still_in_the_list_costs_the_runs_read_only(self):
         self.refresher.read_first(self.project)
-        self.press(ticket="id-1", identifier="ACM-1", since=waiting.since_of(ticket_row(1)))
+        self.press(ticket="id-1", identifier="ACM-1", since=self.project.store.latest_stay("id-1", "fdr_qa_1").began_at)
         self.refresh()
         self.assertEqual((self.board.count("runs"), self.board.count("issue")), (1, 0))
 

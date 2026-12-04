@@ -280,13 +280,14 @@ class PressTest(PressCase):
         self.assertEqual(len(self.writes()), 1)
 
     def test_reopened_closed_again_and_labelled_again_is_a_new_stay_that_can_be_pressed(self):
+        # Before the press: the board takes the label off the ticket and the row out of the list (W-H10's honest fake).
+        listed, row = list(self.board.rows_by_label["label-7"]), dict(self.board.issues["id-30"])
         self.press()
         stay = self.registry_store().latest_press("id-30", rundowns.ROUND).since
-        listed = self.board.rows_by_label["label-7"]
         self.board.rows_by_label["label-7"] = [one for one in listed if one["id"] != "id-30"]
         self.refresh()                                       # it left the list (reopened): what was kept of it, its stay too, goes
         self.clock.forward(3600)
-        self.board.rows_by_label["label-7"] = listed
+        self.board.rows_by_label["label-7"], self.board.issues["id-30"] = listed, row
         self.refresh()                                       # closed again with the label: seen again, a new stay
         self.assertGreater(rundowns.from_json(self.project.store.load_rundowns().body)[-1].first_seen, stay)
         response = self.press(stay="1")
@@ -335,9 +336,10 @@ class PressTest(PressCase):
         self.assertEqual(len(self.writes()), 1)
 
     def test_an_accept_section_still_standing_and_the_rundown_of_the_same_ticket_have_their_own_keys(self):
-        self.board.rows_by_label["label-7"].append(closed(2, at="2026-12-04T10:00:00Z"))
         self.board.issues["id-2"] = n.fresh(2, n.L2, n.OTHER)
         self.post("/press", ticket="id-2", kind="accept")
+        # Closed later with its rundown waiting (W-H10: the fake applies the accept's labels to every list, so the row joins after it).
+        self.board.rows_by_label["label-7"].append(closed(2, at="2026-12-04T10:00:00Z"))
         self.board.rows_by_label["label-2"] = []
         self.refresh()
         page = self.page()
@@ -430,9 +432,10 @@ class SlowTest(PressCase):
 
 class ToldOnceTest(PressCase):
     def test_a_held_press_settled_by_a_read_is_told_once_in_its_own_section_or_at_the_top_never_in_another(self):
-        self.board.rows_by_label["label-7"].append(closed(2, at="2026-12-04T10:00:00Z"))
         self.board.issues["id-2"] = n.fresh(2, n.L2, n.OTHER)
-        self.post("/press", ticket="id-2", kind="accept")              # ACM-2's Accept section stands while its rundown is listed
+        self.post("/press", ticket="id-2", kind="accept")
+        # Closed later with its rundown waiting (W-H10: the fake applies the accept's labels to every list, so the row joins after it).
+        self.board.rows_by_label["label-7"].append(closed(2, at="2026-12-04T10:00:00Z"))              # ACM-2's Accept section stands while its rundown is listed
         self.board.rows_by_label["label-2"] = []
         self.refresh()
         self.board.issues["id-2"] = closed(2)

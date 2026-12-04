@@ -7,11 +7,11 @@ else of it, and one button: Write the ticket, then Cut the ticket.
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
-from typing import Any, Dict, List, Mapping, Sequence
+from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 from . import comments
 from .answer import Answer
-from .waiting import _label_names, _text, since_of
+from .waiting import _label_names, _text
 
 LABEL = "fdr_question"
 STRATEGIST = "FW_Strategist"
@@ -29,8 +29,9 @@ class PlanningTicket:
     title: str
     written: bool = False
     strategist_last: str = ""
-    since: float = 0.0
+    since: float = 0.0                   # shown as how long it has waited (qa/stays.py); never which stay it is
     comments_problem: str = ""
+    stay_began: Optional[float] = None   # which stay of the ticket under fdr_question the list shows (qa/stays.py)
 
     @property
     def stage_words(self) -> str:
@@ -58,7 +59,7 @@ def select(rows: Sequence[Mapping[str, Any]], project_id: str, strategist_id: st
 
 
 def tickets_from(rows: Sequence[Mapping[str, Any]], read: Mapping[str, Answer], strategist_id: str) -> List[PlanningTicket]:
-    """The selected rows as tickets, longest-waiting first. `read` holds each ticket's comments (or why not);
+    """The selected rows as tickets, longest-waiting first once their stays are stamped on (stays.stamped). `read` holds each ticket's comments (or why not);
     `strategist_id` is the id of the agent named FW_Strategist."""
     found = []
     for row in rows:
@@ -69,6 +70,6 @@ def tickets_from(rows: Sequence[Mapping[str, Any]], read: Mapping[str, Answer], 
         found.append(PlanningTicket(
             id=issue_id, identifier=_text(row["identifier"]), title=_text(row.get("title")) or _text(row["identifier"]),
             written=comments.stakeholder_said(listed, comments.WRITE), strategist_last=comments.strategists_last(listed, strategist_id),
-            since=since_of(row), comments_problem=problem))
+            comments_problem=problem))
     found.sort(key=lambda one: (one.since == 0.0, one.since, one.identifier))
     return found

@@ -487,10 +487,14 @@ class OldRowsTest(Slow):
     def test_a_held_row_made_before_the_closing_lines_were_kept_is_settled_by_the_label_alone(self):
         self.page()
         store = self.registry_store()
-        pid = store.record_press(ticket="id-1", round="1", since=n.tv_since(1), kind="complete", username="alice", now=self.clock.now - 500, commit="")
+        pid = store.record_press(ticket="id-1", round="1", since=self.stay_of(1), kind="complete", username="alice", now=self.clock.now - 500, commit="")
         store.mark_unconfirmed(pid)
         self.board.comments_by_issue["id-1"] = [{"body": "QA complete\n\nBy: alice\nDeployed commit: x\n", "createdAt": "2027-01-15T08:00:00Z", "authorType": "user"}]
         self.board.calls.clear()
         self.section_now()
         self.assertEqual(self.board.count("comments"), 0)         # no stored lines: there is no comment sign to look for
         self.assertIsNone(store.live_press("id-1", "1"))          # long past the two minutes, the label still on: given back
+
+
+# Every stay test again on blocked rows (W-H10).
+globals().update(n.on_a_blocked_row(AppliedAfterADelayTest, EveryKindSettlesByThePollTest, NeverSentAgainTest, WhatIsKeptTest, TheReadsAfterTheUpdateShareOneShortTimeTest, ALateLandingDoesNotBlockTheNextStayTest, WhatTheSectionSaysTest, TheLogLineTest, AccountedForOnceTest, ForgedPressWhileHeldTest, OldRowsTest))

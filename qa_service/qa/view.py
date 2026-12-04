@@ -234,10 +234,11 @@ FINISH_SENT_WORDS = ("A finish of this press was sent %s ago. %s It may still be
                      "minutes after it was sent, if the label is still there then.")
 
 
-def acts(key: str, kind: str, ticket_id: str, identifier: str, round_: str, since: float, viewer: Viewer, url: str = "",
+def acts(key: str, kind: str, ticket_id: str, identifier: str, round_: str, since: Optional[float], viewer: Viewer, url: str = "",
          sent: Sequence[Mapping[str, Any]] = (), button: Optional[Mapping[str, str]] = None,
          said: str = "", agents: Optional[Mapping[str, str]] = None, tab: str = "", listed: bool = False) -> Dict[str, Any]:
-    """One section's block of notes and buttons. It is drawn the same whether it is part of the page or the answer to a press."""
+    """One section's block of notes and buttons. It is drawn the same whether it is part of the page or the answer to a press. `since` is
+    which stay of the ticket the section shows (qa/stays.py): only a press of that stay is shown as its press."""
     mine = [one for one in viewer.drafts if (one.ticket, one.round) == (ticket_id, round_)] if viewer.may_press else []
     held_row = viewer.presses.get((ticket_id, round_), (0, None))[1] if ticket_id else None
     riding_ids = set(held_row.draft_ids) if held_row is not None and held_row.state == "unconfirmed" else set()
@@ -322,13 +323,13 @@ def all_acts(snapshot: Optional[Snapshot], viewer: Viewer, registration: "Regist
     for ticket in snapshot.tickets:
         button = ({"kind": "accept", "label": "Accept"} if ticket.is_second else {"kind": "complete", "label": "QA complete"})
         found[key_of(ticket.identifier)] = acts(
-            key_of(ticket.identifier), "waiting", ticket.id, ticket.identifier, ticket.round, ticket.waiting_since or 0.0, viewer,
+            key_of(ticket.identifier), "waiting", ticket.id, ticket.identifier, ticket.round, ticket.stay_began, viewer,
             issue_url(board.base_url, board.ticket_prefix, ticket.identifier), ticket.sent_notes, button, agents=agents, listed=True,
             tab=tab_rules.tab_of(ticket.project_id, ticket.project or snapshot.projects.get(ticket.project_id, ""), snapshot.planning_project_id))
     for one in snapshot.planning:
         button = {"kind": "cut", "label": "Cut the ticket"} if one.written else {"kind": "write", "label": "Write the ticket"}
         found[key_of(one.identifier)] = acts(
-            key_of(one.identifier), "planning", one.id, one.identifier, PLANNING_ROUND, one.since, viewer,
+            key_of(one.identifier), "planning", one.id, one.identifier, PLANNING_ROUND, one.stay_began, viewer,
             issue_url(board.base_url, board.ticket_prefix, one.identifier), (), button, agents=agents, tab=tab_rules.PLANNING_TAB, listed=True)
     for one in standing_presses(snapshot, viewer):
         found[key_of(one.identifier)] = acts(

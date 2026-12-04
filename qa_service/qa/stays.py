@@ -1,0 +1,165 @@
+"""A ticket's stay under a waiting label: which stay of a ticket a press belongs to (W-H10).
+
+Decides only: no request, no file, no clock. The store keeps the stays (`stays` table) and applies these rules in its transactions.
+
+A stay is the service's own first sighting of a ticket carrying a waiting label (fdr_qa_1, fdr_qa_2, fdr_question), kept in the
+project's store, and it lasts until the ticket is seen without that label. Its identity is the time of that first sighting
+(`began_at`, the service's clock), which nothing on the ticket moves: not a comment, not a note, not the press's own comment.
+
+- Seen with the label: a complete read of the label's list (a board read) that lists it. A first sighting opens a stay.
+- Seen without it: a complete read of the label's list that does not list it; the board accepting a press's update, which takes the
+  label off; a read of the ticket alone (a press's re-read, a settle, a finish) that finds the label gone. That ends the stay.
+- A stay also ends when the board says the ticket entered the round again: the row's `blockedTransitionAt` is set and is not the one
+  the stay was first seen with (board time compared with board time; a stay first seen with none ends at the first one set). A null
+  `blockedTransitionAt` (the board nulls it when a comment wakes the holder) says nothing. This catches a ticket that left and came
+  back between two reads, which no read saw without the label.
+- A read that began before a stay ended never opens one from what it saw: what it listed is older than the end.
+
+A rundown to read (W-H9, `fdr_review_pending` on a closed ticket) is not a stay here: it keeps its own first sighting in its own kept
+list (qa/rundowns.py `first_seen`, `new_stay`). Its list is of CLOSED tickets, read by another call (`closed_with_label`, cut at a
+limit), so a ticket missing from it is not "seen without the label", and its press is a label change alone with no comment to match.
+Nothing here runs on the `rundown` round: no stay is opened, ended or adopted for its label, and settle.end_stay / of_another_stay
+leave it alone.
+
+What a person is shown as the time a ticket has waited is the board's `blockedTransitionAt` the stay was first seen with, else the stay's
+first sighting. That is a duration, never an identity.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field, replace
+from typing import Any, Dict, List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple
+
+from .times import parse_time
+
+QA_LABELS = ("fdr_qa_1", "fdr_qa_2")
+PLANNING_LABEL = "fdr_question"
+LABELS = QA_LABELS + (PLANNING_LABEL,)
+# The label a round's ticket waits on: the one its press takes off (presses.KINDS[...].remove).
+LABEL_OF_ROUND = {"1": "fdr_qa_1", "2": "fdr_qa_2", "planning": PLANNING_LABEL}
+ROUND_OF_LABEL = {label: round_ for round_, label in LABEL_OF_ROUND.items()}
+
+
+class Stay(NamedTuple):
+    began_at: float                  # the service's first sighting: the stay's identity
+    blocked: Optional[float]         # the row's blockedTransitionAt when the stay was first seen; None when it had none
+    ended_at: Optional[float]        # when it was seen without the label; None while it lasts
+
+    @property
+    def waited_from(self) -> float:
+        """What a person is shown the waiting time from: the board's blocked time where the stay has one, else the first sighting."""
+        return self.blocked if self.blocked else self.began_at
+
+
+@dataclass(frozen=True)
+class Sighting:
+    """One ticket listed with one label by a read: its blocked time, and the stay the code before W-H10 would have recorded a press under
+    (`blockedTransitionAt`, else `updatedAt`), which is read only to carry an existing store over."""
+    ticket: str
+    label: str
+    blocked: Optional[float]
+    old_since: float
+
+
+@dataclass
+class Seen:
+    """What one board read saw of the waiting labels: every ticket it listed with one, and the labels whose list it read in full.
+    `confirmed`: the labels whose ids the read had from the board itself; only their lists may end stays when empty (a kept id of a
+    label made again on the board finds nothing, and that is not "nothing carries it")."""
+    sightings: List[Sighting]
+    complete: Set[str]
+    confirmed: Set[str] = field(default_factory=set)
+
+    def listed(self, label: str) -> Set[str]:
+        return {one.ticket for one in self.sightings if one.label == label}
+
+    def may_end(self, label: str) -> bool:
+        """Whether this read can say a ticket missing from the label's list does not carry it."""
+        return label in self.complete and (label in self.confirmed or bool(self.listed(label)))
+
+
+def blocked_of(row: Mapping[str, Any]) -> Optional[float]:
+    return parse_time(row.get("blockedTransitionAt")) if isinstance(row, Mapping) else None
+
+
+def _old_since(row: Mapping[str, Any]) -> float:
+    """The removed rule (W-H10): kept only so a store written before it can be carried over."""
+    return parse_time(row.get("blockedTransitionAt")) or parse_time(row.get("updatedAt")) or 0.0
+
+
+def _names(row: Mapping[str, Any]) -> List[str]:
+    found = row.get("labels")
+    if not isinstance(found, list):
+        return []
+    return [one["name"].strip() for one in found if isinstance(one, Mapping) and isinstance(one.get("name"), str)]
+
+
+def seen_in(rows_by_label: Mapping[str, Sequence[Mapping[str, Any]]], prefix: str, confirmed: Set[str]) -> Seen:
+    """What a read saw, from the lists it read (label name -> the rows the board answered, each list complete: a list too large to
+    read fails the read). A row counts for each waiting label it carries itself, whatever list it came in. Rows of another ticket
+    prefix are not this project's."""
+    sightings: Dict[Tuple[str, str], Sighting] = {}
+    for rows in rows_by_label.values():
+        for row in rows:
+            ticket, identifier = row.get("id"), row.get("identifier")
+            if not isinstance(ticket, str) or not ticket.strip():
+                continue
+            if isinstance(identifier, str) and identifier.strip() and not identifier.strip().startswith(prefix + "-"):
+                continue
+            for label in _names(row):
+                if label in LABELS and (ticket.strip(), label) not in sightings:
+                    sightings[(ticket.strip(), label)] = Sighting(ticket.strip(), label, blocked_of(row), _old_since(row))
+    return Seen(list(sightings.values()), set(rows_by_label), set(confirmed))
+
+
+def renewed(kept: Optional[float], blocked: Optional[float]) -> bool:
+    """Whether the board says the ticket entered the round again since the stay began: a blocked time that is set and is not the one
+    the stay was first seen with (none, for a stay first seen without one). A null blocked time says nothing."""
+    return blocked is not None and blocked != kept
+
+
+def of_another_stay(press_since: float, latest: Optional[Stay], row: Optional[Mapping[str, Any]] = None) -> bool:
+    """Whether a press belongs to a stay before the ticket's latest one: a stay began after it, or the fresh row says the ticket entered
+    the round again (renewed). With no stay known for the ticket there is no evidence that it came back."""
+    if latest is None:
+        return False
+    if latest.began_at != press_since:
+        return latest.began_at > press_since
+    return latest.ended_at is None and row is not None and renewed(latest.blocked, blocked_of(row))
+
+
+def bound_on_adoption(sighting: Sighting, presses: Sequence[Any]) -> List[int]:
+    """The ids of the press rows (of the sighting's ticket and the label's round, recorded before W-H10) that belong to the stay adopted
+    at the first read after the upgrade. A blocked row: those recorded under its blocked time, as the old rule computed it. A row
+    with none: the newest one, unless it fully landed (the label went, so the label there now came back): done with no comment-only
+    state, or with the rest applied."""
+    mine = sorted((one for one in presses if one.ticket == sighting.ticket and one.round == ROUND_OF_LABEL[sighting.label]),
+                  key=lambda one: one.id)
+    if sighting.blocked is not None:
+        return [one.id for one in mine if one.since == sighting.old_since]
+    if not mine:
+        return []
+    newest = mine[-1]
+    landed = newest.state == "done" and (newest.comment_seen_at is None or newest.rest_at is not None)
+    return [] if landed else [newest.id]
+
+
+def stay_waited(stays: Mapping[Tuple[str, str], Stay], ticket: str, label: str) -> Tuple[Optional[float], Optional[float]]:
+    """(the stay's identity, the time shown as when it began waiting) for a ticket listed with a label; (None, None) when none is known."""
+    found = stays.get((ticket, label))
+    return (found.began_at, found.waited_from) if found is not None else (None, None)
+
+
+def stamped(snapshot: Any, stays: Mapping[Tuple[str, str], Stay]) -> Any:
+    """The list a read made, with each ticket's stay on it (which stay it is, and the time shown as when it began waiting), longest-waiting
+    first. A waiting ticket's stay is the one of its round's label; a planning ticket's, the one of fdr_question."""
+    tickets = []
+    for one in snapshot.tickets:
+        began, waited = stay_waited(stays, one.id, LABEL_OF_ROUND[one.round])
+        tickets.append(replace(one, stay_began=began, waiting_since=waited))
+    tickets.sort(key=lambda one: (one.waiting_since is None, one.waiting_since or 0.0, one.identifier))
+    planning = []
+    for one in snapshot.planning:
+        began, waited = stay_waited(stays, one.id, PLANNING_LABEL)
+        planning.append(replace(one, stay_began=began, since=waited or 0.0))
+    planning.sort(key=lambda one: (one.since == 0.0, one.since, one.identifier))
+    return replace(snapshot, tickets=tuple(tickets), planning=tuple(planning))

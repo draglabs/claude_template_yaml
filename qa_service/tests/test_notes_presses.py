@@ -42,8 +42,20 @@ def user_comment(body, at):
     return {"body": body, "createdAt": at, "authorType": "user"}
 
 
+# The other kind of waiting row (W-H10): a blocked ticket, whose row carries the time it was blocked. The rows above carry none, as a
+# ticket in review has none. A stay test runs on both: its twin, made by `on_a_blocked_row`, runs every test on blocked rows.
+BLOCKED_AT = "2026-11-30T10:00:00Z"
+
+
+def on_a_blocked_row(*classes):
+    """For each test class, its twin whose board answers blocked rows: {name: class}, for the module's globals()."""
+    return {cls.__name__ + "OnABlockedRow": type(cls.__name__ + "OnABlockedRow", (cls,), {"blocked_at": BLOCKED_AT, "__module__": cls.__module__})
+            for cls in classes}
+
+
 class Case(helpers.Workspace):
     pressers = ["alice", "carol"]
+    blocked_at = None          # None: the board's rows carry no blockedTransitionAt; a time: every waiting row carries it
 
     def setUp(self):
         super().setUp()
@@ -51,6 +63,7 @@ class Case(helpers.Workspace):
         self.clock = helpers.Clock()
         self.fake = FakeServices(self.clock)
         self.board, self.site = self.fake.board("alpha"), self.fake.appsite("alpha")
+        self.board.blocked_at = self.blocked_at
         self.board.label_ids["fdr_question"] = "label-4"
         self.board.project_names = {"p1": "App", "pp": "Planning"}
         self.board.agent_rows = list(AGENTS)
@@ -98,6 +111,10 @@ class Case(helpers.Workspace):
 
     def registry_store(self):
         return self.app.registry._projects["alpha"].store
+
+    def stay_of(self, n, label="fdr_qa_1"):
+        """Which stay of ticket n under the label the service has seen it in (qa/stays.py): what a press of it is recorded under."""
+        return self.registry_store().latest_stay("id-%d" % n, label).began_at
 
 
 ROUNDS = {"complete": "1", "accept": "2", "accept_keep": "2", "write": "planning", "cut": "planning"}
@@ -221,6 +238,7 @@ class PressTest(Case):
         self.assertEqual(self.drafts(), [])
 
     def test_accept_swaps_the_label_and_goes_to_the_lead_and_the_tick_keeps_the_flag(self):
+        self.board.applies_updates = False          # the same ticket is pressed twice, to compare what each press sends
         self.page()
         self.post("/press", ticket="id-2", kind="accept")
         write, = self.writes()
@@ -334,17 +352,13 @@ class PressTest(Case):
     def test_a_ticket_that_comes_back_into_the_round_later_can_be_pressed_again(self):
         self.page()
         self.post("/press", ticket="id-1", kind="complete")
+        self.clock.forward(3600)
         self.board.issues["id-1"] = fresh(1, L1, OTHER, blockedTransitionAt="2027-01-16T10:00:00Z")
         self.board.rows_by_label["label-1"] = [tv.row(1, (L1,), blockedTransitionAt="2027-01-16T10:00:00Z")]
         self.page()
         self.fake.run_behind()
         self.post("/press", ticket="id-1", kind="complete")
         self.assertEqual(len(self.writes()), 2)
-
-
-def tv_since(n):
-    from qa import waiting
-    return waiting.since_of(tv.row(n))
 
 
 class NewTicketTest(Case):
@@ -597,6 +611,7 @@ class StayTest(Case):
         old = str(self.registry_store().stay_count("id-1", "1"))
         self.post("/press", ticket="id-1", kind="complete", stay=old)
         self.board.writes.clear()
+        self.clock.forward(3600)
         self.board.issues["id-1"] = fresh(1, L1, OTHER, blockedTransitionAt="2027-01-16T10:00:00Z")
         self.board.rows_by_label["label-1"] = [tv.row(1, (L1,), blockedTransitionAt="2027-01-16T10:00:00Z")]
         self.page()
@@ -800,7 +815,7 @@ class LostAnswerTest(Case):
         self.save(note="carried")
         store = self.registry_store()
         drafts = [d.id for d in self.drafts()]
-        press = store.record_press(ticket="id-1", round="1", since=tv_since(1), kind="complete", username="alice", now=1.0, commit="", draft_ids=drafts)
+        press = store.record_press(ticket="id-1", round="1", since=self.stay_of(1), kind="complete", username="alice", now=1.0, commit="", draft_ids=drafts)
         store.mark_unconfirmed(press)
         self.board.issues["id-1"] = fresh(1, OTHER)
         response = self.post("/press", ticket="id-1", kind="complete", stay="1", inplace=True)
@@ -812,7 +827,7 @@ class LostAnswerTest(Case):
     def test_the_next_successful_read_settles_an_unconfirmed_press_when_it_did_not_land(self):
         self.page()
         store = self.registry_store()
-        press = store.record_press(ticket="id-1", round="1", since=tv_since(1), kind="complete", username="alice", now=1.0, commit="", draft_ids=[])
+        press = store.record_press(ticket="id-1", round="1", since=self.stay_of(1), kind="complete", username="alice", now=1.0, commit="", draft_ids=[])
         store.mark_unconfirmed(press)
         self.clock.forward(125)
         self.post("/press", ticket="id-1", kind="complete", stay="1")           # the label is still there: the old record is taken back
@@ -885,14 +900,10 @@ class OurFailureTest(Case):
         self.assertEqual(len(self.writes()), 1)
 
 
-def agent_note_at(body, at):
-    return {"body": body, "createdAt": at, "authorType": "agent", "authorAgentId": "a-builder"}
-
-
 class SettledByTheRefreshTest(Case):
     def unconfirmed(self, state="unconfirmed", pressed_at=None, ticket="id-1", round_="1", drafts=()):
         store = self.registry_store()
-        press = store.record_press(ticket=ticket, round=round_, since=tv_since(1), kind="complete", username="alice",
+        press = store.record_press(ticket=ticket, round=round_, since=self.stay_of(1), kind="complete", username="alice",
                                    now=self.clock.now - 100 if pressed_at is None else pressed_at, commit="", draft_ids=list(drafts))
         if state == "unconfirmed":
             store.mark_unconfirmed(press)
@@ -979,7 +990,8 @@ class ClaimsAfterAFailureTest(Case):
 
 
 class ReturnedToTheRoundTest(Case):
-    """A done press is superseded only on evidence that the ticket entered the round again after it."""
+    """A done press is superseded only when the ticket is in a later stay (qa/stays.py): seen without the label and with it again, or
+    blocked anew by the board. Nothing is inferred from `updatedAt` or from a comment."""
 
     def pressed(self):
         self.page()
@@ -987,53 +999,26 @@ class ReturnedToTheRoundTest(Case):
         self.board.writes.clear()
         self.clock.forward(3600)
 
-    def move_the_kept_since(self):
-        self.board.rows_by_label["label-1"] = [tv.row(1, (L1,), updatedAt="2027-01-15T09:30:00Z")]
+    def back(self, **extra):
+        self.board.issues["id-1"] = fresh(1, L1, OTHER, **extra)
+        self.board.rows_by_label["label-1"] = [tv.row(1, (L1,), **extra)]
         self.page()
         self.fake.run_behind()
-        self.page()
 
-    def test_a_label_still_shown_with_nothing_new_since_the_press_sends_nothing_whatever_the_kept_time_says(self):
+    def test_a_ticket_seen_without_the_label_and_then_with_it_again_can_be_pressed(self):
         self.pressed()
-        self.move_the_kept_since()
-        response = self.post("/press", ticket="id-1", kind="complete", inplace=True)
-        self.assertIn("already", response.text)
-        self.assertEqual(self.writes(), [])
-        self.assertEqual(self.registry_store().live_press("id-1", "1").state, "done")
+        self.page()
+        self.fake.run_behind()                         # the read sees it without fdr_qa_1
+        self.clock.forward(3600)
+        self.back()
+        self.post("/press", ticket="id-1", kind="complete")
+        self.assertEqual(len(self.writes()), 1)
 
     def test_a_ticket_blocked_again_after_the_press_can_be_pressed(self):
         self.pressed()
-        later = "2027-01-15T09:00:00Z"                 # after the press at 08:00
-        self.board.issues["id-1"] = fresh(1, L1, OTHER, blockedTransitionAt=later)
-        self.board.rows_by_label["label-1"] = [tv.row(1, (L1,), blockedTransitionAt=later)]
-        self.page()
-        self.fake.run_behind()
+        self.back(blockedTransitionAt="2027-01-15T09:00:00Z")     # no read saw it without the label: the board's blocked time says it
         self.post("/press", ticket="id-1", kind="complete")
         self.assertEqual(len(self.writes()), 1)
-
-    def test_with_no_blocked_time_an_agent_comment_after_the_press_is_the_evidence(self):
-        self.pressed()
-        self.move_the_kept_since()
-        self.board.comments_by_issue["id-1"].append(agent_note_at("## What to try\nagain", "2027-01-15T08:30:00Z"))
-        self.post("/press", ticket="id-1", kind="complete")
-        self.assertEqual(len(self.writes()), 1)
-
-    def test_an_agent_comment_from_before_the_press_is_no_evidence(self):
-        self.pressed()
-        self.move_the_kept_since()
-        self.board.comments_by_issue["id-1"].append(agent_note_at("older", "2027-01-15T07:00:00Z"))
-        self.post("/press", ticket="id-1", kind="complete")
-        self.assertEqual(self.writes(), [])
-
-    def test_a_blocked_time_from_before_the_press_is_no_return_even_if_the_row_changed(self):
-        self.pressed()
-        old = "2027-01-15T06:00:00Z"
-        self.board.issues["id-1"] = fresh(1, L1, OTHER, blockedTransitionAt=old)
-        self.board.rows_by_label["label-1"] = [tv.row(1, (L1,), blockedTransitionAt=old)]
-        self.page()
-        self.fake.run_behind()
-        self.post("/press", ticket="id-1", kind="complete")
-        self.assertEqual(self.writes(), [])
 
 
 class TypedTwiceTest(Case):
@@ -1079,3 +1064,8 @@ class TheLockIsBoundedTest(Case):
         self.assertIn("in progress", response.text)
         self.assertEqual(self.writes(), [])
         self.assertEqual(self.board.count("issue"), 0)
+
+
+# Every stay test again on blocked rows (W-H10).
+globals().update(on_a_blocked_row(PressTest, PlanningTest, StayTest, OnlyOnceTest, LostAnswerTest, SettledByTheRefreshTest,
+                                  ReturnedToTheRoundTest))

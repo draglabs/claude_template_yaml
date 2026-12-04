@@ -184,15 +184,15 @@ class OpeningTabTest(TabsCase):
         return [one[0] for one in links(text) if one[3]], text
 
     def test_with_no_tab_asked_the_view_opens_on_the_tab_whose_ticket_has_waited_longest(self):
-        self.waiting(project(1, "p1", updatedAt="2026-12-01T10:00:00Z"), project(3, "p2", updatedAt="2026-11-01T10:00:00Z"))
+        self.waiting(project(1, "p1", blockedTransitionAt="2026-12-01T10:00:00Z"), project(3, "p2", blockedTransitionAt="2026-11-01T10:00:00Z"))
         now, text = self.current()
         self.assertEqual(now, ["p-p2"])
         self.assertEqual({i: hidden for i, (hidden, _) in panels(text).items()}, {"p-p1": True, "p-p2": False, PLAN: True})
 
     def test_a_planning_ticket_that_has_waited_longer_opens_planning(self):
-        self.board.rows_by_label["label-4"] = [prow(20, updatedAt="2026-10-01T10:00:00Z")]
-        self.waiting(project(1, "p1"))
-        self.board.rows_by_label["label-4"] = [prow(20, updatedAt="2026-10-01T10:00:00Z")]
+        self.board.rows_by_label["label-4"] = [prow(20, blockedTransitionAt="2026-10-01T10:00:00Z")]
+        self.waiting(project(1, "p1", blockedTransitionAt="2026-12-01T10:00:00Z"))
+        self.board.rows_by_label["label-4"] = [prow(20, blockedTransitionAt="2026-10-01T10:00:00Z")]
         self.assertEqual(self.current()[0], [PLAN])
 
     def test_with_nothing_waiting_it_opens_planning(self):

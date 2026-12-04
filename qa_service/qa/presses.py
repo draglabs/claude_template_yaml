@@ -13,8 +13,6 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 from . import comments
 from .answer import Answer
 from .comments import Commits
-from .times import parse_time
-from .waiting import since_of
 
 IN_PROGRESS = "in_progress"
 # A press is sent at once, in the request: its board calls share this much time, and its update is given all that is left of it.
@@ -68,7 +66,6 @@ class Planned:
     label_ids: Tuple[str, ...]        # the whole set the ticket carries after the press
     assignee: str
     status: str
-    since: float                      # when the ticket began waiting: which stay in the round this press is for
 
 
 def name_of(kind_name: str) -> str:
@@ -136,7 +133,7 @@ def decide(kind_name: str, row: Mapping[str, Any], board_labels: Mapping[str, st
     return Answer(value=Planned(
         kind=kind.name, round=kind.round, first_line=kind.first_line,
         comment=comments.press_comment(kind.first_line, drafts, by, commits),
-        label_ids=tuple(ids), assignee=agent_id, status=IN_PROGRESS, since=since_of(row)))
+        label_ids=tuple(ids), assignee=agent_id, status=IN_PROGRESS))
 
 
 def _label_only(kind: Kind, row: Mapping[str, Any], on_it: Mapping[str, str], ticket: str) -> Answer[Planned]:
@@ -147,8 +144,7 @@ def _label_only(kind: Kind, row: Mapping[str, Any], on_it: Mapping[str, str], ti
                               "waiting to be read now. Nothing was sent; it leaves this list at the next read of the board." % ticket)
     remove_id = on_it[kind.remove]
     return Answer(value=Planned(kind=kind.name, round=kind.round, first_line=kind.first_line, comment="",
-                                label_ids=tuple(one for one in _ids(row, on_it) if one != remove_id), assignee="", status="",
-                                since=0.0))
+                                label_ids=tuple(one for one in _ids(row, on_it) if one != remove_id), assignee="", status=""))
 
 
 def gave_up_of(pressed_at: float, gave_up_at: Optional[float]) -> float:
@@ -167,31 +163,13 @@ def settle(gave_up: float, began: float, carries: bool, commented: bool) -> str:
     return NOT_LANDED if began - gave_up >= GIVE_BACK_AFTER_S else WAIT
 
 
-def returned(row: Mapping[str, Any], pressed_at: float, comments_after: Sequence[Mapping[str, Any]]) -> bool:
-    """Whether a ticket that carries the round's label again entered the round after a press that stands.
-    With a blocked time (`blockedTransitionAt`) it is that time being later than the press. Without one nothing is
-    inferred from `updatedAt`: a comment an agent wrote after the press (an agent author, or a `## What to try` or
-    `## Review` comment) is the evidence that the label was set again; with none, it did not return."""
-    blocked = parse_time(row.get("blockedTransitionAt"))
-    if blocked:
-        return blocked > pressed_at
-    for one in comments_after:
-        if not isinstance(one, Mapping) or one.get("deletedAt"):
-            continue
-        at = parse_time(one.get("createdAt"))
-        first = comments.first_line(one.get("body"))
-        if at is not None and at > pressed_at and (comments.author_kind(one) == "agent" or first.startswith(("## What to try", "## Review"))):
-            return True
-    return False
-
-
 # What the section's press is, for "Finish this press" (one rule, for the page that offers it and the request that sends it).
 FINISH_OFFERED, FINISH_TOO_EARLY, FINISH_IN_FLIGHT = "offered", "too early", "in flight"
 FINISH_DONE, FINISH_OTHER_STAY, FINISH_NO_SIGN = "finished", "another stay", "no sign"
 
 
-def finish_state(press: Any, since: float, listed: bool, now: float) -> str:
-    """Whether Finish this press is offered for a section showing the ticket's stay that began at `since`, and if not, why.
+def finish_state(press: Any, since: Optional[float], listed: bool, now: float) -> str:
+    """Whether Finish this press is offered for a section showing the ticket's stay that began at `since` (qa/stays.py), and if not, why.
     `listed`: the ticket is in a list it waits in. The rest known applied (a finish the board answered, a read that found the
     label gone), or the ticket in no list, is FINISH_DONE; a press of an earlier stay is never finished from a later one."""
     if press is None or press.state != "done":

@@ -487,3 +487,7 @@ class GuardedRulesTest(FinishCase):
         text = self.section_now()                                  # the poll finds it
         self.assertIn("QA complete is on ACM-1", text)
         self.assertEqual(text.count("the label change and the hand-over"), 1)
+
+
+# Every stay test again on blocked rows (W-H10).
+globals().update(n.on_a_blocked_row(CommentWithNoIdTest, LateCommentIsNotedTest, FinishOnAnotherStayTest, AfterAFinishTest, CommentOnlyLineTest, FinishWordsTest, DeadBoardOnOpenTest, WordsTest, GuardedRulesTest))

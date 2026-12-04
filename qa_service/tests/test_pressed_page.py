@@ -6,7 +6,7 @@ import re
 import test_view_page as tv
 from qa import pressed
 from qa.answer import Answer
-from test_notes_presses import Case, OTHER, fresh, prow, section, user_comment
+from test_notes_presses import on_a_blocked_row, Case, OTHER, fresh, prow, section, user_comment
 
 
 def iso(at):
@@ -347,3 +347,7 @@ class KeptDataIsNotRunForwardTest(PressedCase):
         later = re.search(r"Waiting (?!for)[^.<]*", self.page()).group(0)
         self.assertTrue(later.startswith(first), (first, later))
         self.assertIn("as of 2 hours ago", later)
+
+
+# Every stay test again on blocked rows (W-H10).
+globals().update(on_a_blocked_row(SectionStaysTest, DraftWayOutTest, HeldPressTest, FiveHundredTest, UnknownIdTest, SectionOnlyTest, KeptDataIsNotRunForwardTest))
