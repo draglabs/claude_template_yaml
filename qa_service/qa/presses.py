@@ -39,6 +39,9 @@ class Kind:
     remove: str                 # the label the ticket waits on, which the press clears
     add: Optional[str]          # the label it gains
     agent: Optional[str]        # the agent it is handed to; None: the same holder is named again
+    # False: the press is the label change alone (Rundown read, W-H9). It writes no comment, sets no status and names no assignee, so its
+    # one sign of landing is the label gone: it carries no notes and has no comment sign, and Finish this press never applies to it.
+    comment: bool = True
 
 
 KINDS: Dict[str, Kind] = {
@@ -47,7 +50,11 @@ KINDS: Dict[str, Kind] = {
     "accept_keep": Kind("accept_keep", "2", comments.ACCEPT_KEEP, "fdr_qa_2", "lead_review", "FW_Paperclip_Lead"),
     "write": Kind("write", PLANNING_ROUND, comments.WRITE, "fdr_question", None, None),
     "cut": Kind("cut", PLANNING_ROUND, comments.CUT, "fdr_question", None, None),
+    # Behind the `rundowns` switch: the press handler does not take it while the switch is off.
+    "rundown": Kind("rundown", "rundown", "Rundown read", "fdr_review_pending", None, None, comment=False),
 }
+# A ticket whose rundown is read is closed: the one status Rundown read is for.
+CLOSED_STATUS = "done"
 
 
 @dataclass(frozen=True)
@@ -59,6 +66,12 @@ class Planned:
     label_ids: Tuple[str, ...]        # the whole set the ticket carries after the press
     assignee: str
     status: str
+
+
+def name_of(kind_name: str) -> str:
+    """A press's name on the page: its first line, or, for one that writes no comment (Rundown read), its name all the same."""
+    kind = KINDS.get(kind_name)
+    return kind.first_line if kind is not None else comments.FIRST_LINES.get(kind_name, kind_name)
 
 
 def behind(what: Sequence[str]) -> str:
@@ -104,6 +117,8 @@ def decide(kind_name: str, row: Mapping[str, Any], board_labels: Mapping[str, st
             missing.append("agent named %s" % kind.agent)
     if missing:
         return Answer(problem=behind(missing))
+    if not kind.comment:
+        return _label_only(kind, row, on_it, ticket)
     if not kind.agent:
         # The board refuses in_progress with no assignee in the same update, so the holder it has is named again.
         holder = row.get("assigneeAgentId")
@@ -119,6 +134,17 @@ def decide(kind_name: str, row: Mapping[str, Any], board_labels: Mapping[str, st
         kind=kind.name, round=kind.round, first_line=kind.first_line,
         comment=comments.press_comment(kind.first_line, drafts, by, commits),
         label_ids=tuple(ids), assignee=agent_id, status=IN_PROGRESS))
+
+
+def _label_only(kind: Kind, row: Mapping[str, Any], on_it: Mapping[str, str], ticket: str) -> Answer[Planned]:
+    """Rundown read: the ticket's labels as the fresh read shows them, less the one removed, and nothing else. Only a closed ticket: one
+    reopened since (a comment on a closed ticket does that) is not waiting for its rundown to be read."""
+    if row.get("status") != CLOSED_STATUS:
+        return Answer(problem="%s is no longer closed: it was reopened (a comment on a closed ticket does that), so its rundown is not "
+                              "waiting to be read now. Nothing was sent; it leaves this list at the next read of the board." % ticket)
+    remove_id = on_it[kind.remove]
+    return Answer(value=Planned(kind=kind.name, round=kind.round, first_line=kind.first_line, comment="",
+                                label_ids=tuple(one for one in _ids(row, on_it) if one != remove_id), assignee="", status=""))
 
 
 def gave_up_of(pressed_at: float, gave_up_at: Optional[float]) -> float:

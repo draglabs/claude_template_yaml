@@ -15,6 +15,12 @@ project's store, and it lasts until the ticket is seen without that label. Its i
   back between two reads, which no read saw without the label.
 - A read that began before a stay ended never opens one from what it saw: what it listed is older than the end.
 
+A rundown to read (W-H9, `fdr_review_pending` on a closed ticket) is not a stay here: it keeps its own first sighting in its own kept
+list (qa/rundowns.py `first_seen`, `new_stay`). Its list is of CLOSED tickets, read by another call (`closed_with_label`, cut at a
+limit), so a ticket missing from it is not "seen without the label", and its press is a label change alone with no comment to match.
+Nothing here runs on the `rundown` round: no stay is opened, ended or adopted for its label, and settle.end_stay / of_another_stay
+leave it alone.
+
 What a person is shown as the time a ticket has waited is the board's `blockedTransitionAt` the stay was first seen with, else the stay's
 first sighting. That is a duration, never an identity.
 """

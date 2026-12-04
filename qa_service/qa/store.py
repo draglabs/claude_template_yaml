@@ -145,6 +145,16 @@ create table if not exists board_runs (
     problem   text not null default '',
     tried_at  real
 );
+-- Rundowns to read (W-H9, the `rundowns` switch): the closed tickets carrying fdr_review_pending as last read, each with its rundown and
+-- its stay (qa/rundowns.py), and when the board's labels were last asked while that label was wanted.
+create table if not exists rundown_list (
+    id        integer primary key check (id = 1),
+    read_at   real,               -- when the list in `body` was read; null while none has been
+    body      text,               -- rundowns.to_json
+    problem   text not null default '',
+    tried_at  real,
+    label_asked_at real           -- when the labels were asked with fdr_review_pending wanted; null: never
+);
 create table if not exists posted_notes (
     ticket    text not null,
     round     text not null,
@@ -776,6 +786,40 @@ class Store:
             conn.execute("begin immediate")
             conn.execute("insert or ignore into board_runs (id) values (1)")
             conn.execute("update board_runs set problem = ?, tried_at = ? where id = 1", (problem, tried_at))
+            conn.execute("commit")
+
+    # --- rundowns to read (W-H9) ---
+
+    def load_rundowns(self) -> Optional[KeptList]:
+        with closing(self._connect()) as conn:
+            row = conn.execute("select read_at, body, problem, tried_at from rundown_list where id = 1").fetchone()
+        return KeptList(*row) if row else None
+
+    def save_rundowns(self, read_at: float, body: str) -> None:
+        """A good read: the list replaces the last (a ticket no longer in it is dropped with what was kept of it)."""
+        with closing(self._connect()) as conn:
+            conn.execute("begin immediate")
+            conn.execute("insert or ignore into rundown_list (id) values (1)")
+            conn.execute("update rundown_list set read_at = ?, body = ?, problem = '', tried_at = ? where id = 1", (read_at, body, read_at))
+            conn.execute("commit")
+
+    def save_rundowns_problem(self, tried_at: float, problem: str) -> None:
+        with closing(self._connect()) as conn:
+            conn.execute("begin immediate")
+            conn.execute("insert or ignore into rundown_list (id) values (1)")
+            conn.execute("update rundown_list set problem = ?, tried_at = ? where id = 1", (problem, tried_at))
+            conn.execute("commit")
+
+    def rundown_label_asked_at(self) -> Optional[float]:
+        with closing(self._connect()) as conn:
+            row = conn.execute("select label_asked_at from rundown_list where id = 1").fetchone()
+        return row[0] if row else None
+
+    def note_rundown_label_asked(self, at: float) -> None:
+        with closing(self._connect()) as conn:
+            conn.execute("begin immediate")
+            conn.execute("insert or ignore into rundown_list (id) values (1)")
+            conn.execute("update rundown_list set label_asked_at = ? where id = 1", (at,))
             conn.execute("commit")
 
     # --- what is running where ---
