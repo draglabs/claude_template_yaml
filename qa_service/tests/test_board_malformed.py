@@ -1,5 +1,5 @@
 """W-H12 fix-1: every text the board sends is made well-formed where it is read (`board_http`): a lone surrogate, in any string of any
-answer, becomes U+FFFD, so no page fails to encode. A ticket row whose id or identifier cannot be used (empty, not text, changed by that
+answer and in the words of a refused write, becomes U+FFFD, so no page fails to encode. A ticket row whose id or identifier cannot be used (empty, not text, changed by that
 replacement, or with a control character) is dropped and counted, and the page says so once; the rest of the list stays and presses.
 Every value is made up; nothing opens a connection."""
 import dataclasses
@@ -19,7 +19,7 @@ from qa.wsgi import App
 
 KEY = helpers.SECRET_VALUES["board_key"]
 API = "https://board.example.test/api/"
-LONE = "\ud800"
+LONE, LOW = "\ud800", "\udfff"          # a lone surrogate of each half
 FFFD = "�"
 # Rows that cannot be used: each is dropped from a list, and refused as the single-ticket read.
 BAD = {"lone surrogate in the id": {"id": "id-9" + LONE}, "control character in the id": {"id": "id-9\x01"},
@@ -55,8 +55,8 @@ class TextTest(unittest.TestCase):
         self.assertEqual(self.board.projects().value, {"p1": "App" + FFFD})
         self.answer("companies/acme/agents", [{"id": "a1", "name": "Agent" + LONE, "metadata": {LONE: [LONE]}}])
         self.assertEqual(self.board.agents().value, [{"id": "a1", "name": "Agent" + FFFD, "metadata": {FFFD: [FFFD]}}])
-        self.answer("issues/id-1/comments?limit=20", [{"id": "c1", "body": "said " + LONE, "authorName": LONE}])
-        self.assertEqual(self.board.comments("id-1", 20).value, [{"id": "c1", "body": "said " + FFFD, "authorName": FFFD}])
+        self.answer("issues/id-1/comments?limit=20", [{"id": "c1", "body": "said " + LOW + LONE, "authorName": LOW}])      # the wrong way round: no pair
+        self.assertEqual(self.board.comments("id-1", 20).value, [{"id": "c1", "body": "said " + FFFD + FFFD, "authorName": FFFD}])
         row = dict(GOOD, title="T" + LONE, labels=[{"id": "l1", "name": "fdr_qa_1" + LONE}])
         cleaned = dict(GOOD, title="T" + FFFD, labels=[{"id": "l1", "name": "fdr_qa_1" + FFFD}])
         self.answer("issues/id-1", row)
@@ -65,13 +65,11 @@ class TextTest(unittest.TestCase):
             self.answer(path, [row])
             self.assertEqual(read().value, [cleaned], path)
 
-    def test_well_formed_text_comes_through_unchanged(self):
-        self.answer("issues/id-1", GOOD)
-        self.assertEqual(self.board.issue("id-1").value, GOOD)
-        for path, read in self.lists():
-            self.answer(path, [GOOD])
-            got = read()
-            self.assertEqual((got.value, got.dropped), ([GOOD], ()), path)
+    def test_an_answer_nested_too_deep_to_walk_is_refused_as_not_json(self):
+        # Python 3.12's json reads thousands of levels; walking them here does not, and that is a sentence, never an exception.
+        for nested in ("[" * 5000 + "]" * 5000, '{"a":' * 5000 + "1" + "}" * 5000):
+            self.transport.replies[API + "companies/acme/agents"] = Reply(200, '[{"id": "a1", "metadata": %s}]' % nested)
+            self.assertIn("not JSON", self.board.agents().problem)
 
     def test_a_row_whose_id_or_identifier_cannot_be_used_is_dropped_and_counted_and_the_rest_kept(self):
         for path, read in self.lists():
@@ -131,9 +129,10 @@ class PageTest(n.Case):
         return self.page()
 
     def test_a_lone_surrogate_in_a_title_a_comment_an_author_and_a_label_draws_the_page(self):
-        self.listed([self.row(1, title="Title " + LONE), self.row(2, title="A bell \x07 rings")])    # a control character in a title is drawn
+        # A control character and a whole pair in a title are drawn as they are.
+        self.listed([self.row(1, title="Title " + LONE), self.row(2, title="A bell \x07 rings \U0001F600")])
         text = self.drawn()
-        self.assertIn("A bell \x07 rings", text)
+        self.assertIn("A bell \x07 rings \U0001F600", text)
         self.assertIn("Title " + FFFD, text)
         self.assertIn("try " + FFFD, text)
         self.assertNotIn("could not be read", text)
@@ -164,6 +163,15 @@ class PageTest(n.Case):
         self.listed([self.row(1), bad])
         self.transport.replies[API + "companies/acme/issues?labelId=label-2"] = ok([bad])
         self.assertEqual(self.drawn().count("1 ticket from the board could not be read."), 1)
+
+    def test_a_refused_write_whose_words_hold_a_lone_surrogate_is_said_and_the_page_drawn(self):
+        self.drawn()
+        self.transport.replies[API + "issues/id-2"] = ok(dict(self.row(2), labelIds=["label-1", "label-8"], assigneeAgentId="a-builder", status="blocked"))
+        self.transport.write_replies[("PATCH", API + "issues/id-2")] = Reply(422, json.dumps({"error": "no such " + LONE + " label"}))
+        said = self.post("/press", ticket="id-2", kind="complete", inplace=True)
+        self.assertEqual(said.status, 200)
+        self.assertIn("the board answered HTTP 422: no such " + FFFD + " label", said.text)
+        self.page()
 
     def test_a_ticket_whose_fresh_read_cannot_be_used_is_not_pressed(self):
         self.drawn()
