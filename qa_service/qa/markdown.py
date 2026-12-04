@@ -119,9 +119,9 @@ def _visible(value: str) -> str:
 
 def _for_looking(words: str) -> str:
     """Link words as a reader and a browser would read them for a host: nothing invisible, no combining mark, compatibility forms folded
-    (full-width letters and dots, `。`), a backslash a slash."""
+    (full-width letters and dots, `。`)."""
     folded = unicodedata.normalize("NFKC", _visible(words))
-    return "".join(one for one in folded if unicodedata.category(one)[0] != "M").translate(_DOTS).replace("\\", "/")
+    return "".join(one for one in folded if unicodedata.category(one)[0] != "M").translate(_DOTS)
 
 
 def _hosts_in(words: str) -> List[str]:

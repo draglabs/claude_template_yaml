@@ -777,6 +777,8 @@ class GoesToTest(unittest.TestCase):
         for words in ("good.example", "www.good.example", "GOOD.example.", "https://good.example:8443/x", "good.example/a?b#c"):
             self.assertFalse(markdown.goes_somewhere_else(words, "https://good.example/"), words)
         self.assertTrue(markdown.goes_somewhere_else("good.example", "https://www.good.example.evil.test/"))
+        self.assertTrue(markdown.goes_somewhere_else("good.example", "https://evilgood.example/"))        # the words' host a suffix of the target's
+        self.assertTrue(markdown.goes_somewhere_else("good.example", "https://x.good.example/"))
 
     def test_code_inside_link_words_counts_as_words(self):
         self.assertTrue(self.shows("`good.example`"))
@@ -815,6 +817,13 @@ class GoesToTest(unittest.TestCase):
         self.assertNotIn("\u200b", out)
         self.assertNotIn("\u202e", out)
         self.assertIn(">good.example</a>", out)
+
+    def test_every_invisible_character_is_left_out_of_what_is_drawn_in_link_words_and_alt_words(self):
+        for one in self.INVISIBLE[:-1] + ("\u200b", "\u202e", "\u2060", "\ufeff", "\U000e0001", "\x01"):
+            for shell in ("[a%sb](https://evil.test/)", "![a%sb](https://evil.test/)", "[`a%sb`](https://evil.test/)"):
+                out = R(shell % one)
+                self.assertNotIn(one, out, (shell, one))
+                self.assertIn("ab", out)
 
     def test_the_address_in_goes_to_is_escaped(self):
         out = R("[good.example](https://evil.example/?a=1&b=2)")
