@@ -210,6 +210,15 @@ def orphans(snapshot: Snapshot, viewer: Viewer, registration: "Registration", sh
             "may_press": viewer.may_press}
 
 
+COMMENT_ONLY = ("The comment of this press is on %s, but the board has not yet applied the label change and the hand-over, so it "
+                "has not been handed on.")
+FINISH_LATER = " If that is still so ten minutes after the comment appeared, Finish this press will be offered here."
+FINISH_WORDS = ("The board recorded the comment of this press but did not finish the rest of it (the label change and the hand-over) "
+                "%s after writing it. Finish this press sends the same update again, without the comment.")
+FINISH_SENT_WORDS = ("A finish of this press was sent %s ago and the board did not answer, so it may still be applied. Finish this press "
+                     "is offered here again two minutes after it was sent, if the label is still there then.")
+
+
 def acts(key: str, kind: str, ticket_id: str, identifier: str, round_: str, since: float, viewer: Viewer, url: str = "",
          sent: Sequence[Mapping[str, Any]] = (), button: Optional[Mapping[str, str]] = None,
          said: str = "", agents: Optional[Mapping[str, str]] = None, tab: str = "", listed: bool = False) -> Dict[str, Any]:
@@ -224,14 +233,15 @@ def acts(key: str, kind: str, ticket_id: str, identifier: str, round_: str, sinc
                              and one.round in ROUND_WORDS]) if viewer.may_press else []
     stay, live = viewer.presses.get((ticket_id, round_), (0, None)) if ticket_id else (0, None)
     pressed = live if live is not None and live.state in ("done", "unconfirmed") and live.since == since else None
-    finish = None
-    if (pressed is not None and pressed.state == "done" and listed and viewer.may_press and pressed.comment_seen_at is not None
-            and viewer.now - pressed.comment_seen_at >= press_rules.FINISH_AFTER_S):
-        tried = json.loads(pressed.finishes)
-        if not (tried and tried[-1].get("held") and viewer.now - tried[-1]["at"] < press_rules.GIVE_BACK_AFTER_S):
-            finish = {"words": "The board recorded the comment of this press but did not finish the rest of it (the label change and the hand-over) "
-                               "%s after writing it. Finish this press sends the same update again, without the comment."
-                               % how_long(viewer.now - pressed.comment_seen_at)}
+    finish, comment_only = None, None
+    state = press_rules.finish_state(pressed, since, listed, viewer.now) if pressed is not None else press_rules.FINISH_NO_SIGN
+    if state in (press_rules.FINISH_TOO_EARLY, press_rules.FINISH_OFFERED, press_rules.FINISH_IN_FLIGHT):
+        # Only the press's comment is on the ticket: the "where it is" line says that, never that it was handed on.
+        comment_only = COMMENT_ONLY % identifier + (FINISH_LATER if state == press_rules.FINISH_TOO_EARLY else "")
+    if state == press_rules.FINISH_OFFERED and viewer.may_press:
+        finish = {"button": True, "words": FINISH_WORDS % how_long(viewer.now - pressed.comment_seen_at)}
+    elif state == press_rules.FINISH_IN_FLIGHT and viewer.may_press:
+        finish = {"button": False, "words": FINISH_SENT_WORDS % how_long(viewer.now - json.loads(pressed.finishes)[-1]["at"])}
     # What the service posted stays shown from what it sent until the ticket's comments, as read, hold that text.
     shown = [{"text": one["text"], "when": when_words(one["at"]) if one.get("at") else ""} for one in sent]
     known = {one["text"] for one in sent}
@@ -252,7 +262,9 @@ def acts(key: str, kind: str, ticket_id: str, identifier: str, round_: str, sinc
         "given_back": ("The earlier press (%s) showed no sign on the board two minutes after the service stopped waiting for it, so it "
                        "can be pressed again." % comments.FIRST_LINES.get(back.kind, back.kind)) if (back := viewer.given_back.get((ticket_id, round_))) and pressed is None else "",
         "button": button, "keep_flag": bool(button and button["kind"] == "accept"),
-        "carried": carried, "place": place_of(pressed, viewer, agents or {}) if pressed is not None and pressed.state == "done" else None,
+        "carried": carried,
+        "place": ({"state": "applying", "sentence": comment_only, "age": "", "pending": False, "problem": ""} if comment_only
+                  else place_of(pressed, viewer, agents or {}) if pressed is not None and pressed.state == "done" else None),
     }
 
 

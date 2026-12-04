@@ -263,13 +263,22 @@ FINISH_EARLY = ("It is not time yet to finish that press: the board's comment mu
                 "label still there. Nothing was sent.")
 FINISH_NO_SIGN = "There is no sign of that press's comment on the ticket, so there is nothing to finish. Nothing was sent."
 FINISH_SOON = "A finish of that press was sent a moment ago and the board has not said. Nothing was sent; try again in two minutes."
+FINISH_OTHER_STAY = ("That press was for an earlier stay of %s in this round: the ticket came back into this round since, so there is "
+                     "nothing of that press to finish. Nothing was sent. Reload to see it.")
+FINISH_ALREADY = "The rest of that press is already applied: %s no longer carries %s. Nothing was sent."
+FINISH_DONE = "Finished: the label change and the hand-over of %s were sent again, without a second comment. %s"
+FINISH_REFUSED = "The board refused the finish: %s. The press stays as it was, and Finish this press is still offered."
+FINISH_HELD = "%s The finish may still be applied."
+_REFUSED_BY_STATE = {presses.FINISH_NO_SIGN: FINISH_NO_SIGN, presses.FINISH_TOO_EARLY: FINISH_EARLY, presses.FINISH_IN_FLIGHT: FINISH_SOON}
 
 
 def finish(request: Request) -> Response:
     """Finish this press: the board wrote the press's comment and, ten minutes on, has still not applied the label change and the
     hand-over. The same update again WITHOUT the comment (its labels, assignee and status, built from the original press's kind and
-    the ticket as it is now, never from the form); nothing in it is added twice. It makes the same fresh read first, and with the
-    label already gone sends nothing. It is recorded as a finish of the original row. Notes do not ride in it: they went in the comment."""
+    the ticket as it is now, never from the form); nothing in it is added twice. Whether it may be sent is the rule the page uses to
+    offer it (presses.finish_state), so a stale tab reaches nothing the page would not offer. It makes the same fresh read first,
+    and with the label already gone, or the ticket blocked in the round again since the press, sends nothing. It is recorded as a
+    finish of the original row. Notes do not ride in it: they went in the comment."""
     refused = section.gate(request)
     if refused:
         return refused
@@ -279,15 +288,15 @@ def finish(request: Request) -> Response:
         return section.answer(request, "", section.LEFT_THE_LIST.replace("Nothing was done.", "Nothing was sent."))
     where, ticket = found
     key = section.key_for(where, ticket)
-    store = request.store
-    live = store.live_press(ticket.id, round_)
-    if live is None or live.state != "done" or live.comment_seen_at is None:
-        return section.answer(request, key, FINISH_NO_SIGN)
-    if request.now - live.comment_seen_at < presses.FINISH_AFTER_S:
-        return section.answer(request, key, FINISH_EARLY)
-    tried = json.loads(live.finishes)
-    if tried and tried[-1].get("held") and request.now - tried[-1]["at"] < presses.GIVE_BACK_AFTER_S:
-        return section.answer(request, key, FINISH_SOON)
+    live = request.store.live_press(ticket.id, round_)
+    kept_since = (ticket.waiting_since if where == "waiting" else ticket.since) or 0.0
+    state = presses.finish_state(live, kept_since, True, request.now)
+    if state == presses.FINISH_OTHER_STAY:
+        return section.answer(request, key, FINISH_OTHER_STAY % ticket.identifier)
+    if state == presses.FINISH_DONE:
+        return section.answer(request, key, FINISH_ALREADY % (ticket.identifier, presses.KINDS[live.kind].remove))
+    if state != presses.FINISH_OFFERED:
+        return section.answer(request, key, _REFUSED_BY_STATE[state])
     kind = presses.KINDS[live.kind]
     lock = section.ticket_lock(request, ticket.id)
     if not lock.acquire(timeout=section.LOCK_WAIT_S):
@@ -306,8 +315,11 @@ def _finish_locked(request: Request, live, kind: presses.Kind, ticket) -> str:
     if not read.ok:
         return "Nothing was sent: %s" % read.problem
     row = read.value
+    if settle.returned_since(row, live.pressed_at):
+        return FINISH_OTHER_STAY % ticket.identifier
     if not _carries(row, kind.remove):
-        return "Nothing was sent: %s no longer carries %s, so the press is finished." % (ticket.identifier, kind.remove)
+        store.mark_rest_applied(live.id, request.app.clock())
+        return FINISH_ALREADY % (ticket.identifier, kind.remove)
     snapshot = section.with_names(request, board, section.snapshot(request), (kind.add,) if kind.add else (), (kind.agent,) if kind.agent else ())
     planned = presses.decide(kind.name, row, snapshot.labels, snapshot.agents, [], user, section.commits(request))
     if not planned.ok:
@@ -315,19 +327,20 @@ def _finish_locked(request: Request, live, kind: presses.Kind, ticket) -> str:
     plan = planned.value
     answered = board.update_issue(ticket.id, label_ids=list(plan.label_ids), assignee_agent_id=plan.assignee, status=plan.status)
     at = request.app.clock()
-    done = "Finished: the label change and the hand-over of %s were sent again, without a second comment. %s" % (ticket.identifier, _done(kind))
+    done = FINISH_DONE % (ticket.identifier, _done(kind))
     if answered.ok:
         store.add_finish(live.id, at, user, "answered")
+        store.mark_rest_applied(live.id, at)
         return done
     if not answered.unknown and answered.status != 500:
         store.add_finish(live.id, at, user, answered.what_is_known)
         log.warning("press finish refused: kind=%s ticket=%s the update: %s", kind.name, ascii(ticket.identifier)[1:-1], answered.what_is_known)
-        return "Nothing was sent: %s The press stays as it was, and the button is still offered." % answered.problem
+        return FINISH_REFUSED % presses.refusal_words(answered)
     again = section.board_for_reread(request).issue(ticket.id)
     if again.ok and not _carries(again.value, kind.remove):
         store.add_finish(live.id, at, user, "no usable answer, but the label was gone afterwards")
+        store.mark_rest_applied(live.id, request.app.clock())
         return done
     store.add_finish(live.id, at, user, _known("the update", answered), held=True)
     log.warning("press finish not done: kind=%s ticket=%s %s outcome=held", kind.name, ascii(ticket.identifier)[1:-1], _known("the update", answered))
-    return ("%s The finish may still be applied: it is not sent again for two minutes, and a reload asks the board again."
-            % presses.person_words(_known("the update", answered)))
+    return FINISH_HELD % presses.person_words(_known("the update", answered))

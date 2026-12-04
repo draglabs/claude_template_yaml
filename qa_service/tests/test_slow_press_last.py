@@ -76,3 +76,161 @@ class LateCommentIsNotedTest(Slow):
         self.given_back_then_comment()
         self.assertIn("did land after all", self.press().text)
         self.check_finish_offered()
+
+
+from test_slow_press_retry import FinishThisPressTest as _Finish
+
+FINISH_PARAGRAPH = "recorded the comment of this press but did not finish the rest"
+
+
+class FinishCase(Slow):
+    stuck, finish, section_text = _Finish.stuck, _Finish.finish, _Finish.section_text
+
+    def seen(self):
+        return self.registry_store().live_press("id-1", "1").comment_seen_at
+
+
+class FinishOnAnotherStayTest(FinishCase):
+    """R1: a finish for a row whose stay is not the ticket's current one is refused in words, and nothing is sent."""
+
+    def test_a_stale_tab_s_finish_after_the_ticket_came_back_into_the_round_sends_nothing(self):
+        self.page()
+        self.slow(10, 40)                                          # the comment at 10 s, the rest at 40 s
+        self.press()
+        row = self.row()
+        self.assertEqual((row.state, row.comment_seen_at is not None), ("done", True))
+        self.clock.now = row.pressed_at + 41
+        self.board._tick()                                         # the rest is applied at 40 s
+        self.assertNotIn("fdr_qa_1", [one["name"] for one in self.board.issues["id-1"]["labels"]])
+        self.clock.now = row.pressed_at + 1800                     # blocked in round one again: a new stay
+        later = "2027-01-15T08:29:00Z"
+        self.board.issues["id-1"] = n.fresh(1, n.L1, n.OTHER, blockedTransitionAt=later, updatedAt=later)
+        self.board.rows_by_label["label-1"] = [dict(n.tv.row(1, (n.L1,)), blockedTransitionAt=later, updatedAt=later)]
+        self.page()
+        self.fake.run_behind()
+        text = n.section(self.page(), KEYS)
+        self.assertIn('name="kind" value="complete"', text)        # the ordinary press, not Finish
+        self.assertNotIn("Finish this press", text)
+        updates = self.board.count("update_issue")
+        said = self.post("/finish", ticket="id-1", round="1", inplace=True).text
+        self.assertIn("came back into this round", said)
+        self.assertIn("Nothing was sent.", said)
+        self.assertEqual(self.board.count("update_issue"), updates)
+        self.assertEqual(json.loads(self.registry_store().latest_press("id-1", "1").finishes), [])
+
+    def test_the_fresh_read_showing_a_new_stay_refuses_it_too_when_the_kept_list_is_older(self):
+        self.stuck()
+        self.clock.now = self.seen() + 600
+        self.page()
+        later = "2027-01-15T08:09:00Z"                             # blocked again after the press, the list not yet read again
+        self.board.issues["id-1"] = n.fresh(1, n.L1, n.OTHER, blockedTransitionAt=later, updatedAt=later)
+        updates = self.board.count("update_issue")
+        said = self.finish().text
+        self.assertIn("came back into this round", said)
+        self.assertEqual(self.board.count("update_issue"), updates)
+
+
+class AfterAFinishTest(FinishCase):
+    """Q1: once a finish is answered usable, or a read finds the label gone, the section is the ordinary settled one at once."""
+
+    def check_clean(self, text):
+        self.assertNotIn("Finish this press", text)
+        self.assertNotIn(FINISH_PARAGRAPH, text)
+        self.assertNotIn("has not yet applied the label change", text)
+        self.assertIn("This round cannot be pressed again", text)
+
+    def test_a_finish_the_board_answered(self):
+        self.stuck()
+        self.clock.now = self.seen() + 600
+        self.page()
+        self.board.slow = (0, 1)
+        said = self.finish().text
+        self.assertIn("Finished", said)
+        self.check_clean(said)
+        self.check_clean(self.section_text(KEYS))
+
+    def test_the_board_finished_it_by_itself(self):
+        self.stuck()
+        self.clock.now = self.seen() + 600
+        self.page()
+        self.board.issues["id-1"] = n.fresh(1, n.OTHER)            # the label went by itself; the kept list still has the ticket
+        said = self.finish().text
+        self.assertIn("no longer carries fdr_qa_1", said)
+        self.check_clean(said)
+        self.check_clean(self.section_text(KEYS))
+
+    def test_a_finish_with_no_answer_but_the_label_gone_afterwards(self):
+        self.stuck()
+        self.clock.now = self.seen() + 600
+        self.page()
+        def lost(issue_id, **fields):                               # applied, and the answer lost
+            self.board.issues[issue_id] = n.fresh(1, n.OTHER)
+            return Answer(problem="updating the ticket could not be done: the board did not answer within 30 seconds", unknown=True,
+                          cause="no answer after 30 s")
+        self.board.update_issue = lost
+        said = self.finish().text
+        self.check_clean(said)
+        self.check_clean(self.section_text(KEYS))
+        self.clock.forward(200)                                     # and not offered again once the two minutes are over
+        self.check_clean(self.section_text(KEYS))
+
+
+class CommentOnlyLineTest(FinishCase):
+    """Q2: while only the comment is on the ticket, the "where it is" line says so, never that it was handed on."""
+
+    def test_at_one_and_five_minutes_and_then_with_finish_offered(self):
+        self.stuck()
+        seen = self.seen()
+        for minutes in (1, 5):
+            self.clock.now = seen + 60 * minutes
+            self.page()
+            self.fake.run_behind()
+            text = n.section(self.page(), KEYS)
+            self.assertNotIn("Handed on", text)
+            self.assertIn("The comment of this press is on ACM-1, but the board has not yet applied the label change and the hand-over", text)
+            self.assertIn("If that is still so ten minutes after the comment appeared, Finish this press will be offered here", text)
+            self.assertNotIn("Finish this press</button>", text)
+        self.clock.now = seen + 600
+        text = n.section(self.page(), KEYS)
+        self.assertIn("has not yet applied the label change", text)
+        self.assertNotIn("will be offered here", text)
+        self.assertIn("Finish this press</button>", text)
+
+
+class FinishWordsTest(FinishCase):
+    """Q3, the finish: a refusal says the board refused it, in plain words, the status after them; one with no answer says why the
+    button is gone for two minutes."""
+
+    def test_a_refused_finish(self):
+        self.stuck()
+        self.clock.now = self.seen() + 600
+        self.page()
+        self.board.update_issue = lambda *a, **k: Answer(problem="updating the ticket could not be done: the board answered HTTP 422: labels are wrong", status=422)
+        said = self.finish().text
+        self.assertIn('The board refused the finish: it said &#34;labels are wrong&#34; (HTTP 422). The press stays as it was', said.replace("&quot;", "&#34;"))
+        self.assertNotIn("Nothing was sent", said)
+
+    def test_a_refusal_with_no_words_of_the_board(self):
+        self.stuck()
+        self.clock.now = self.seen() + 600
+        self.page()
+        self.board.update_issue = lambda *a, **k: Answer(problem="updating the ticket could not be done: the board answered HTTP 409", status=409)
+        self.assertIn("The board refused the finish: it gave no reason (HTTP 409). The press stays as it was", self.finish().text)
+
+    def test_a_finish_with_no_answer_says_why_the_button_is_gone_for_two_minutes(self):
+        self.stuck()
+        self.clock.now = self.seen() + 600
+        self.page()
+        self.board.slow = (0, NEVER)
+        said = self.finish().text
+        self.assertNotIn("Finish this press</button>", said)
+        why = "A finish of this press was sent"
+        self.assertIn(why, said)
+        self.assertEqual(said.count("The board did not answer"), 1)
+        self.clock.forward(60)
+        text = self.section_text(KEYS)
+        self.assertIn(why, text)
+        self.assertIn("offered here again two minutes after it was sent", text)
+        self.assertNotIn("Finish this press</button>", text)
+        self.clock.forward(61)
+        self.assertIn("Finish this press</button>", self.section_text(KEYS))

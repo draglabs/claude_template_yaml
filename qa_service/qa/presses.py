@@ -6,6 +6,7 @@ one sentence saying why nothing is sent.
 """
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
@@ -155,6 +156,45 @@ def returned(row: Mapping[str, Any], pressed_at: float, comments_after: Sequence
         if at is not None and at > pressed_at and (comments.author_kind(one) == "agent" or first.startswith(("## What to try", "## Review"))):
             return True
     return False
+
+
+# What the section's press is, for "Finish this press" (one rule, for the page that offers it and the request that sends it).
+FINISH_OFFERED, FINISH_TOO_EARLY, FINISH_IN_FLIGHT = "offered", "too early", "in flight"
+FINISH_DONE, FINISH_OTHER_STAY, FINISH_NO_SIGN = "finished", "another stay", "no sign"
+
+
+def finish_state(press: Any, since: float, listed: bool, now: float) -> str:
+    """Whether Finish this press is offered for a section showing the ticket's stay that began at `since`, and if not, why.
+    `listed`: the ticket is in a list it waits in. The rest known applied (a finish the board answered, a read that found the
+    label gone), or the ticket in no list, is FINISH_DONE; a press of an earlier stay is never finished from a later one."""
+    if press is None or press.state != "done":
+        return FINISH_NO_SIGN
+    if press.since != since:
+        return FINISH_OTHER_STAY
+    if press.rest_at is not None or not listed:
+        return FINISH_DONE
+    if press.comment_seen_at is None:
+        return FINISH_NO_SIGN
+    if now - press.comment_seen_at < FINISH_AFTER_S:
+        return FINISH_TOO_EARLY
+    tried = json.loads(press.finishes or "[]")
+    if tried and tried[-1].get("held") and now - tried[-1]["at"] < GIVE_BACK_AFTER_S:
+        return FINISH_IN_FLIGHT
+    return FINISH_OFFERED
+
+
+def refusal_words(answer: Answer) -> str:
+    """A refusal said for a person: the board's refusal in plain words, then its status in brackets. Never the board's words beyond
+    what it gave as its own reason (already redacted and cut short on the real side)."""
+    if answer.status in (401, 403):
+        plain = "it refused this project's key"
+    elif answer.status == 404:
+        plain = "it has no such ticket"
+    else:
+        marker = "HTTP %d: " % answer.status
+        words = answer.problem.split(marker, 1)[1].strip() if marker in answer.problem else ""
+        plain = 'it said "%s"' % words.rstrip(".") if words else "it gave no reason"
+    return "%s (HTTP %d)" % (plain, answer.status) if answer.status else plain
 
 
 def person_words(known: str) -> str:

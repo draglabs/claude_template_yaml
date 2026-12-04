@@ -297,7 +297,7 @@ class FinishThisPressTest(Slow):
         seen = self.registry_store().live_press("id-1", "1").comment_seen_at
         self.assertEqual(self.registry_store().live_press("id-1", "1").state, "done")
         self.clock.now = seen + 599
-        self.assertNotIn("Finish this press", self.section_text(key))
+        self.assertNotIn("Finish this press</button>", self.section_text(key))
         self.clock.now = seen + 600
         text = self.section_text(key)
         self.assertIn("Finish this press", text)
@@ -353,8 +353,8 @@ class FinishThisPressTest(Slow):
         self.page()
         self.board.update_issue = lambda *a, **k: Answer(problem="x: the board answered HTTP 422: words", status=422)
         said = self.finish().text
-        self.assertIn("Nothing was sent", said)
-        self.assertIn("Finish this press", self.section_text(key))
+        self.assertIn("The board refused the finish", said)
+        self.assertIn("Finish this press</button>", self.section_text(key))
         self.assertEqual(self.registry_store().live_press("id-1", "1").state, "done")
 
     def test_a_forged_finish_before_the_time_by_a_non_presser_or_for_a_row_with_no_comment_seen_is_refused(self):

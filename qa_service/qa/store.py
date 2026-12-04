@@ -122,7 +122,9 @@ create table if not exists presses (
     comment_seen_at real,                 -- when the press's own comment was first seen on the ticket; null until then
     told      integer not null default 0, -- 1: the page that was showing the hold has been told how it ended
     read_at   real,                       -- when a read of the ticket for this held press was last made (bounds the asking)
-    finishes  text not null default '[]'  -- JSON list of the finishes of this press: {at, by, answer}
+    finishes  text not null default '[]', -- JSON list of the finishes of this press: {at, by, answer}
+    rest_at   real                        -- when the rest of it (the label change, the hand-over) was known applied: a finish the
+                                          -- board answered, or a read that found the label gone; null until then
 );
 -- One press per ticket and round that is in flight or stands; a superseded one is history.
 create unique index if not exists presses_live on presses (ticket, round) where state != 'superseded';
@@ -312,6 +314,7 @@ class PressRow(NamedTuple):
     told: int = 0
     read_at: Optional[float] = None
     finishes: str = "[]"
+    rest_at: Optional[float] = None
 
 
 class ReleaseRow(NamedTuple):
@@ -359,12 +362,12 @@ class Posted(NamedTuple):
 # What Notify the team posted is shown from here until the board has been read again, and kept no longer than this.
 POSTED_KEPT_S = 86400
 PRESS_COLUMNS = ("id, ticket, round, since, kind, username, pressed_at, commit_sha, answer, state, draft_ids, "
-                 "identifier, title, project, summary, project_id, gave_up_at, given_back_at, closing, seen_ids, comment_seen_at, told, read_at, finishes")
+                 "identifier, title, project, summary, project_id, gave_up_at, given_back_at, closing, seen_ids, comment_seen_at, told, read_at, finishes, rest_at")
 # Columns the presses table gained after it was first made; a file made before has to get them.
 PRESS_HEAD_COLUMNS = ("identifier", "title", "project", "summary", "project_id")
 PRESS_SETTLE_COLUMNS = (("gave_up_at", "real"), ("given_back_at", "real"), ("closing", "text not null default ''"),
                          ("seen_ids", "text not null default ''"), ("comment_seen_at", "real"), ("told", "integer not null default 0"),
-                         ("read_at", "real"), ("finishes", "text not null default '[]'"))
+                         ("read_at", "real"), ("finishes", "text not null default '[]'"), ("rest_at", "real"))
 
 
 def _press(row) -> PressRow:
@@ -950,6 +953,11 @@ class Store:
         """The press's own comment was seen on the ticket: the first time is kept (the label is given time to follow)."""
         with closing(self._connect()) as conn:
             conn.execute("update presses set comment_seen_at = ? where id = ? and comment_seen_at is null", (at, press_id))
+
+    def mark_rest_applied(self, press_id: int, at: float) -> None:
+        """The rest of the press (the label change and the hand-over) is known applied: the first time is kept."""
+        with closing(self._connect()) as conn:
+            conn.execute("update presses set rest_at = ? where id = ? and rest_at is null", (at, press_id))
 
     def touch_read(self, press_id: int, at: float, within: float) -> bool:
         """Claims the right to read the board for this held press: True when no read was made in the last `within` seconds
