@@ -25,6 +25,8 @@ ANSWER_KEPT_MAX = 2000
 ALREADY = "%s has already been pressed for this round (%s, by %s), so nothing was sent again. One press per ticket per round."
 OUT_OF_DATE = ("This page is out of date for %s: it was drawn before that round was pressed. Nothing was sent. "
                "Reload to see where it is now.")
+OUT_OF_DATE_STAY = ("This page is out of date for %s: the ticket came back into this round after the page was drawn, so what there is "
+                    "to try may have changed. Nothing was sent. Reload to see it as it is now.")
 HOLD = ("The earlier press of this ticket got no answer from the board, and the ticket still carries %s and does not show its comment, "
         "so it may still land. Nothing was sent.")
 HOLD_LABEL_ONLY = "The earlier press of this ticket got no answer from the board, and the ticket still carries %s, so it may still land. Nothing was sent."
@@ -138,9 +140,12 @@ def _press_locked(request: Request, kind: presses.Kind, where: str, ticket) -> s
     live = store.live_press(ticket.id, kind.round)
     if live and live.state == "done" and live.since == kept_since:
         return ALREADY % (ticket.identifier, _first(live.kind), live.username)            # no board call for this
-    stay = request.form.get("stay", "")
-    if kept_since is None or not stay.isdigit() or int(stay) != store.stay_count(ticket.id, kind.round):
-        return OUT_OF_DATE % ticket.identifier
+    # The page the press came from must have been drawn for this stay of the ticket, with no press of the round having stood since:
+    # what its form carries is compared as text with what a page drawn now would carry, and is never parsed (view.stay_token).
+    drawn, count = request.form.get("stay", ""), store.stay_count(ticket.id, kind.round)
+    if kept_since is None or drawn != view.stay_token(count, None if where == view.RUNDOWN_KIND else kept_since):
+        earlier_stay = kept_since is not None and drawn.startswith("%d:" % count)
+        return (OUT_OF_DATE_STAY if earlier_stay else OUT_OF_DATE) % ticket.identifier
 
     board = section.board_for_press(request)
     read = board.issue(ticket.id)

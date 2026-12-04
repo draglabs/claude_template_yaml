@@ -681,9 +681,13 @@ and protected release tags that only the service's release token may create. Wha
   - `superseded`: a `done` press that the ticket has since come back from, or a held press whose button was given back (`given_back_at`):
     history, still counted.
   A refused update takes the record back, so it can be pressed again. Before any board call, a `done` record of the stay the kept
-  list shows refuses a second press, and a press from a page drawn before an earlier press of that round (each press
-  form carries `stay`, the number of presses of that round that have stood) is refused, one sentence and no write. A ticket the kept list
-  shows with no stay is refused as out of date.
+  list shows refuses a second press, and a press from a page that is out of date is refused, one sentence and no write: a page drawn
+  before an earlier press of that round, or drawn in an earlier stay of the ticket (it left and came back by another hand, so no
+  press of this service came between: he would be pressing a round whose what-to-try his page does not show). Each press form carries
+  `stay` (`view.stay_token`): the number of presses of that round that have stood and the stay the section shows (`began_at`; a
+  rundown's form carries the number alone). The press makes it again from its own record and kept list and compares the two as text;
+  what the form sent is never parsed, so any other value (forged, mistyped, digits of another script, missing) is refused the same
+  way. A ticket the kept list shows with no stay is refused as out of date.
 - **A ticket comes back into a round only in a new stay.** A `done` press is superseded, and the ticket can be pressed again, only when
   the kept list shows the ticket in a later stay than the press's and the fresh row still carries the round's label. Nothing is
   inferred from `updatedAt` or from a comment. Otherwise the answer is "already pressed" and nothing is sent.

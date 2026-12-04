@@ -228,6 +228,29 @@ class StayTest(Slow):
                 self.assertGreater(self.stay_now(ticket, label), first)
                 self.assertTrue(self.offered(key, kind))
 
+    def test_a_page_drawn_in_an_earlier_stay_cannot_press_the_ticket_s_next_one(self):
+        """No press of this service came between the two stays, so the number of presses the form carries is still right: the stay it
+        was drawn for is not. He would be pressing a round whose what-to-try his page does not show."""
+        others = {"label-1": n.tv.row(7, (n.L1,)), "label-4": n.prow(21)}          # each list keeps a ticket: a list read whole ends a stay
+        for kind, ticket, key, label in self.CASES:
+            with self.subTest(kind=kind):
+                listed = "label-1" if label == L1 else "label-4"
+                again, held, writes = dict(self.board.rows_by_label[listed][0]), dict(self.board.issues[ticket]), len(self.writes())
+                self.board.rows_by_label[listed].append(others[listed])
+                self.page()
+                drawn = helpers.drawn_stay(self.registry_store(), ticket, n.ROUNDS[kind])
+                self.board.rows_by_label[listed] = [others[listed]]             # another hand took the label off
+                self.board.issues[ticket] = dict(held, labels=[n.OTHER], labelIds=["label-9"])
+                self.read(3600)
+                self.board.rows_by_label[listed] = [again, others[listed]]      # and it is back, for another round
+                self.board.issues[ticket] = held
+                self.read(3600)
+                answer = self.post("/press", ticket=ticket, kind=kind, drawn=drawn, inplace=True)
+                self.assertIn("came back into this round after the page was drawn", answer.text)
+                self.assertEqual(len(self.writes()), writes)
+                self.assertIsNone(self.registry_store().latest_press(ticket, n.ROUNDS[kind]))
+                self.assertIn("posted on", self.post("/press", ticket=ticket, kind=kind, inplace=True).text)     # the page as it is now
+
     def test_a_restart_between_the_first_sighting_and_the_press_keeps_the_stay(self):
         self.page()
         began = self.stay_now("id-1", L1)

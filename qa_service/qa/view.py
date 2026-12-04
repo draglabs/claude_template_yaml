@@ -234,6 +234,13 @@ FINISH_SENT_WORDS = ("A finish of this press was sent %s ago. %s It may still be
                      "minutes after it was sent, if the label is still there then.")
 
 
+def stay_token(count: int, since: Optional[float] = None) -> str:
+    """What a press form carries of the section it was drawn in (its `stay` field): how many presses of the round have stood and,
+    for a ticket in a waiting list, which stay of the ticket the section shows (qa/stays.py). The press makes it again from its own
+    record and kept list and compares the two as text: what the form sent is never parsed, and never used for anything else."""
+    return str(count) if since is None else "%d:%r" % (count, float(since))
+
+
 def acts(key: str, kind: str, ticket_id: str, identifier: str, round_: str, since: Optional[float], viewer: Viewer, url: str = "",
          sent: Sequence[Mapping[str, Any]] = (), button: Optional[Mapping[str, str]] = None,
          said: str = "", agents: Optional[Mapping[str, str]] = None, tab: str = "", listed: bool = False) -> Dict[str, Any]:
@@ -266,7 +273,9 @@ def acts(key: str, kind: str, ticket_id: str, identifier: str, round_: str, sinc
     shown += [{"text": one.text, "when": when_words(one.at)} for one in viewer.posted
               if (one.ticket, one.round) == (ticket_id, round_) and one.text not in known]
     return {
-        "key": key, "kind": kind, "tab": tab, "ticket_id": ticket_id, "identifier": identifier, "round": round_, "url": url, "stay": stay,
+        "key": key, "kind": kind, "tab": tab, "ticket_id": ticket_id, "identifier": identifier, "round": round_, "url": url,
+        # A rundown's form carries the count alone: its stay is its own list's (qa/rundowns.py).
+        "stay": stay_token(stay, since if listed and kind != RUNDOWN_KIND else None),
         "may_press": viewer.may_press, "said": said or viewer.said.get(key, ""), "sent": shown,
         "finish": finish,
         "riding": [{"id": one.id, "body": one.body} for one in riding],

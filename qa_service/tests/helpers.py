@@ -115,6 +115,17 @@ class Workspace(unittest.TestCase):
         return env
 
 
+def drawn_stay(store, ticket, round_, count=None):
+    """The `stay` a press form of this ticket's round carries when the page is drawn now, from the list the store keeps
+    (view.stay_token). `count`: the page was drawn when that many presses of the round had stood."""
+    from qa import view, waiting
+    kept = store.load_list()
+    snapshot = waiting.snapshot_of(kept.body if kept else None)
+    listed = [one.stay_began for one in (snapshot.tickets if snapshot else ()) if one.id == ticket and one.round == round_]
+    listed += [one.stay_began for one in (snapshot.planning if snapshot else ()) if one.id == ticket and round_ == "planning"]
+    return view.stay_token(store.stay_count(ticket, round_) if count is None else int(count), listed[0] if listed else None)
+
+
 class Response:
     def __init__(self, status, headers, body):
         self.status = int(status.split()[0])
