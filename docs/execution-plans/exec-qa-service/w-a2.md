@@ -4,7 +4,7 @@ touches:
   - qa_service/
 references:
   - path: docs/dev_framework/qa-service.md
-    purpose: §"Addresses", §"A project's registration", §"Sign-in", §"What the service keeps", §"Settings"
+    purpose: '§"Addresses", §"A project''s registration", §"Sign-in", §"What the service keeps", §"Settings"'
 ---
 
 # W-A2

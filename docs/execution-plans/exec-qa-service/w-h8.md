@@ -5,11 +5,11 @@ touches:
   - qa_service/
 references:
   - path: docs/dev_framework/qa-service.md
-    purpose: §"The settings page", "Feature switches"
+    purpose: '§"The settings page", "Feature switches"'
   - path: docs/dev_framework/coding-standards.md
-    purpose: §"Feature flags": the soft-switch form and the rules both forms share
+    purpose: '§"Feature flags": the soft-switch form and the rules both forms share'
   - path: docs/dev_framework/adrs/fwadr-049-local-cycle-qa-then-refactor.md
-    purpose: decision 4a
+    purpose: 'decision 4a'
 ---
 
 # W-H8
