@@ -13,7 +13,7 @@ import threading
 from contextlib import contextmanager, nullcontext
 from concurrent.futures import ThreadPoolExecutor
 import json
-from dataclasses import asdict, replace
+from dataclasses import asdict
 from typing import Callable, Collection, ContextManager, Dict, Iterator, Mapping, Optional, Set, Tuple
 
 from . import accepted, planning, presses, pressed, pulls, redact, release_follow, release_read, releases, waiting
@@ -34,8 +34,10 @@ FIRST_OPEN_BUDGET_S = 12
 AT_ONCE = 6
 # A board failure is not tried again for this long: opens in the meantime would each hold a thread up to the first-open budget.
 RETRY_AFTER_FAILURE_S = 10
-# A label's id is asked of the board again after this long when nothing was found with the kept one, or a label is missing.
+# A label's id is asked of the board again after this long when nothing was found with the kept one, or a wanted label is missing.
 LABELS_RECHECK_S = 3600
+# The labels the service wants the ids of: those it asks the board for, and those whose absence from the kept map is a reason to ask again.
+WANTED_LABELS = tuple(waiting.LABELS) + (accepted.LABEL, planning.LABEL)
 # A commit count is kept this long (the specification: ten minutes), and a failed read is not repeated sooner than the retry.
 AHEAD_KEPT_S = 600
 AHEAD_RETRY_S = 60
@@ -91,19 +93,31 @@ def read_board(board: Board, company: str, prefix: str, previous: Optional[Snaps
     labels_at = kept.labels_at if kept else 0.0
     stale = now - labels_at >= LABELS_RECHECK_S
     asked = False
-    if kept is None or labels_at == 0.0 or (stale and not all(n in labels for n in waiting.LABELS)):
+    usable = kept is not None and all(n in labels for n in waiting.LABELS)     # the kept ids still find the waiting tickets
+    if kept is None or labels_at == 0.0 or (stale and not all(n in labels for n in WANTED_LABELS)):
         found = _labels(board)
-        if not found.ok:
+        if usable:
+            # Never drop ids the kept map holds: the answer is merged into it, and one that fails, or lacks a waiting label, is
+            # not an ask that counts for more than the next recheck period (`labels_at` is kept with the list, across requests
+            # and restarts). No sentence is shown: the list is not stale for want of it.
+            if found.ok:
+                labels = _merged(labels, found.value)
+            if not found.ok or not all(n in found.value for n in waiting.LABELS):
+                log.warning("the board's labels could not be used in full; the kept ids are used")
+            labels_at, asked = now, True
+        elif found.ok:
+            labels, labels_at, asked = found.value, now, True
+        else:
             return found
-        labels, labels_at, asked = found.value, now, True
     rows = _rows(board, labels)
     if not asked and stale and rows.ok and not rows.value[0]:
         # A label recreated on the board has a new id and the kept one finds nothing: ask the board again, but
         # not on every read of a board with nothing waiting.
         fresh = _labels(board)
         labels_at = now
-        if fresh.ok and fresh.value != labels:
-            labels, rows = fresh.value, _rows(board, fresh.value)
+        merged = _merged(labels, fresh.value) if fresh.ok else labels
+        if merged != labels:
+            labels, rows = merged, _rows(board, merged)
     if not rows.ok:
         return Answer(problem=rows.problem, status=rows.status)
     qa_rows, planning_rows = rows.value
@@ -149,7 +163,7 @@ def read_board(board: Board, company: str, prefix: str, previous: Optional[Snaps
         labels=labels, projects=names, tickets=tuple(tickets), unreadable=unreadable,
         framework_commit=commit, framework_late=late,
         framework_problem="" if agents.ok else agents.problem, labels_at=labels_at,
-        lead_asked_at=kept.lead_asked_at if kept else 0.0, agents=agent_ids,
+        agents=agent_ids,
         planning=tuple(planning.tickets_from(final, planning_comments, agent_ids.get(planning.STRATEGIST, ""))),
         planning_project_id=_project_id(names, planning_project), planning_problem=planning_problem))
 
@@ -173,8 +187,14 @@ def _labels(board: Board) -> Answer:
     answered = board.labels()
     if not answered.ok:
         return Answer(problem=answered.problem, status=answered.status)
-    wanted = tuple(waiting.LABELS) + (accepted.LABEL, planning.LABEL)
-    return Answer(value={name: answered.value[name] for name in wanted if name in answered.value})
+    return Answer(value={name: answered.value[name] for name in WANTED_LABELS if name in answered.value})
+
+
+def _merged(kept: Dict[str, str], found: Dict[str, str]) -> Dict[str, str]:
+    """A complete answer (it carries every waiting label) replaces the kept ids, so a label deleted on the board is forgotten.
+    An incomplete one is merged over them: a label it carries is updated or added, one it lacks keeps its kept id (a press
+    refused for a bad id forgets ids by its own path)."""
+    return dict(found) if all(n in found for n in waiting.LABELS) else {**kept, **found}
 
 
 def _rows(board: Board, labels: Dict[str, str]) -> Answer:
@@ -384,7 +404,6 @@ class Refresher:
         if snapshot is None or snapshot.refusal:
             return
         board = self._services.board_for(project, deadline)
-        snapshot = self._ask_for_lead_review(project, board, kept, snapshot)
         answer = read_accepted(board, project.registration.board.ticket_prefix, snapshot,
                                {repo.board_project for repo in project.registration.repos})
         with self._held(project) as current:
@@ -394,20 +413,6 @@ class Refresher:
                 project.store.save_accepted(self._clock(), json.dumps([asdict(one) for one in answer.value]))
             else:
                 project.store.save_accepted_problem(self._clock(), answer.problem)
-
-    def _ask_for_lead_review(self, project: Project, board: Board, kept, snapshot: Snapshot) -> Snapshot:
-        """The label ids were read without lead_review, so the board has none, or made one since. Ask again at most
-        once an hour, and keep that the board was asked, so the next refresh does not ask again."""
-        now = self._clock()
-        if accepted.LABEL in snapshot.labels or now - max(snapshot.labels_at, snapshot.lead_asked_at) < LABELS_RECHECK_S:
-            return snapshot
-        found = board.labels()
-        labels = dict(snapshot.labels)
-        if found.ok and accepted.LABEL in found.value:
-            labels[accepted.LABEL] = found.value[accepted.LABEL]
-        snapshot = replace(snapshot, labels=labels, lead_asked_at=now)
-        project.store.save_list(kept.read_at, snapshot.to_json())
-        return snapshot
 
     def _keep_statuses(self, project: Project, deadline: Deadline) -> None:
         """Asks every status address the registration names, side by side, and keeps each answer or failure."""
