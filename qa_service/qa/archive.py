@@ -3,8 +3,8 @@ by a note. Decides only: no request, no file, no clock.
 
 - **The list** is ONE read of the board, `issues?status=done&limit=LIST_BOUND`, for the whole company: the board is not known to sort
   or page a list call, so which LIST_BOUND closed tickets it answers is the board's choice. The service sorts what came back by
-  `completedAt` (else `updatedAt`), newest first, keeps it in the project's store and pages from it, PAGE at a time. It is read again
-  behind a page that shows an Archive when it is LIST_EVERY_S old, and after a note is sent from it.
+  `completedAt` (else `updatedAt`), newest first, keeps at most LIST_BOUND of it in the project's store and pages from that, PAGE at a
+  time. It is read again behind a page that shows an Archive when it is LIST_EVERY_S old, and after a note is sent from it.
 - **Every row is checked on its own word:** closed (`done`), this board's (its identifier has the registration's prefix), and, when it
   names a company, the registration's. A row is placed in the tab of its board project, as a waiting ticket is (qa/tabs.py).
 - **A rundown** (the ticket's newest live comment written by an agent) is read only when the ticket is opened, from its newest
@@ -122,7 +122,8 @@ class Kept:
 
 
 def select(rows: Iterable[Any], prefix: str, company: str) -> List[Entry]:
-    """The closed tickets of this board, once each, newest accepted first (one whose time does not read, last)."""
+    """The closed tickets of this board, once each, newest accepted first (one whose time does not read, last), and at most LIST_BOUND
+    of them: a board that sends more than it was asked for is cut here, after the sorting, so the newest are the ones kept."""
     found: List[Entry] = []
     seen = set()
     for row in rows:
@@ -137,7 +138,7 @@ def select(rows: Iterable[Any], prefix: str, company: str) -> List[Entry]:
         project = _text(row.get("projectId"))
         found.append(Entry(issue_id, identifier, _text(row.get("title")) or identifier, tab_rules.writable_id(project),
                            _text(row.get("completedAt")), _text(row.get("updatedAt"))))
-    return sorted(found, key=lambda one: (one.accepted is None, -(one.accepted or 0.0), one.identifier))
+    return sorted(found, key=lambda one: (one.accepted is None, -(one.accepted or 0.0), one.identifier))[:LIST_BOUND]
 
 
 def unknown_projects(entries: Iterable[Entry], known: Mapping[str, str]) -> bool:

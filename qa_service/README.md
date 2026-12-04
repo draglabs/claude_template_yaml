@@ -1289,8 +1289,9 @@ in `qa/handlers/archive.py`, the templates `_subtabs.html`, `_archive*.html`.
   `archive.LIST_BOUND`), for the whole company. The board is known to take `status` and `limit` (and `labelId`) on this call, with
   `limit=100` seen working on a real board; it is **not** known to sort or to page a list call, nor whether it honours 200. So which 200
   closed tickets come back is the board's choice; the service sorts them by `completedAt` (else `updatedAt`), newest first, keeps them
-  in the project's store (`archive_list`), and pages from what it keeps. When the board gave 200, the end of the list says it may be
-  cut. With a row naming a board project whose name is not known, one more call reads the project names.
+  in the project's store (`archive_list`), and pages from what it keeps. A board that sends more than 200 is cut at 200 after the
+  sorting, so the newest accepted are the ones kept: what is kept, paged and counted is never more than 200. When the board gave 200 or
+  more, the end of the list says it may be cut. With a row naming a board project whose name is not known, one more call reads the project names.
 - **When it is read.** Never in a request: behind a page that shows an Archive (an open with `sub=archive`, a tab's Archive fetched,
   the open view's poll naming an open Archive) when the kept list is 5 minutes old (`archive.LIST_EVERY_S`), and right after a note is
   sent from it; a read that failed is not tried again for a minute (`LIST_RETRY_S`) and leaves the last list, said under the heading.

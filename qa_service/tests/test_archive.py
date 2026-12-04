@@ -200,6 +200,26 @@ class ListTest(Case):
         self.assertEqual(len(self.shown(text)), archive.LIST_BOUND)
         self.assertIn(escape(archive.CUT % archive.LIST_BOUND), text)
 
+    def test_a_board_that_ignores_the_limit_is_cut_at_the_bound_after_sorting(self):
+        """260 closed tickets sent whatever was asked, the oldest first: the newest 200 are kept, paged and counted, and no more."""
+        self.on()
+        rows = [closed(1000 + number, day=1, completedAt="2026-11-01T10:%02d:%02dZ" % divmod(number, 60)) for number in range(260)]
+        self.board.rows_by_status["done"] = rows
+        self.board.closed_tickets = lambda limit: Answer(value=[dict(one) for one in rows])
+        self.archive()
+        self.fake.run_behind()
+        kept = archive.Kept.from_json(self.store().load_archive().body)
+        self.assertEqual([one.identifier for one in kept.entries], ["ACM-%d" % number for number in range(1259, 1059, -1)])
+        text = self.archive("/?tab=p-p1&sub=archive&shown=%d" % archive.LIST_BOUND)
+        self.assertEqual(len(self.shown(text)), archive.LIST_BOUND)
+        self.assertIn(escape(archive.END % archive.LIST_BOUND), text)
+        self.assertIn(escape(archive.CUT % archive.LIST_BOUND), text)
+        self.assertNotIn("Show 10 more", text)
+        last = self.client.get("/archive/items?tab=p-p1&after=a-ACM-1060&count=%d" % archive.LIST_BOUND, HOST)
+        self.assertEqual((last.status, self.shown(last.text)), (200, []))               # the 201st is never served
+        self.assertNotIn("ACM-1059", last.text)
+        self.assertIn(escape(archive.END % archive.LIST_BOUND), last.text)
+
     def test_a_read_that_fails_keeps_the_last_list_and_says_so(self):
         self.opened()
         self.board.problems["closed_tickets"] = "reading the closed tickets could not be done: HTTP 502"
