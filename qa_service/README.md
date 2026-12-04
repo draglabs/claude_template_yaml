@@ -584,8 +584,9 @@ and protected release tags that only the service's release token may create. Wha
 - **Tickets are found by label, and the comments on them by a first line.** The one place that looks at a
   comment's author is the planning stage (see "Notes and presses"). A ticket whose identifier does not
   start with the registration's `board.ticket_prefix` and a dash is not shown. **Every text the board sends is made well-formed as it
-  is read** (`board_http.well_formed`, over every decoded answer, keys included): a lone surrogate becomes U+FFFD, so no page fails to
-  encode; a control character in a title or a comment is drawn as it is. **A ticket row whose id or identifier cannot be used** (an id
+  is read** (`board_http.well_formed`, over every decoded answer, keys included, and over the words of a refused write, which a press
+  repeats): a lone surrogate becomes U+FFFD, so no page fails to encode; a control character in a title or a comment is drawn as it is;
+  an answer nested too deep to walk is refused like one that is not JSON. **A ticket row whose id or identifier cannot be used** (an id
   empty or not text; either holding a lone surrogate or a control character, as sent) is left out of the label lists, the accepted list
   and the Archive's closed list, and the rest of the list stays and presses. The waiting page says once "N tickets from the board could
   not be read." (`Snapshot.unreadable`, kept with the list, so the page and the self-refresh fragment say the same; it also counts a

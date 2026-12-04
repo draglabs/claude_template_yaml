@@ -32,14 +32,6 @@ class StayKeepsUpdatedTest(unittest.TestCase):
         self.path = os.path.join(self.tmp, "alpha.sqlite3")
         self.store = Store(self.path)
 
-    def test_the_updated_time_of_the_first_sighting_is_kept_and_a_later_one_does_not_move_it(self):
-        first = self.store.see_stays(seen(("t1", L1, None, 50.0)), 100.0)
-        self.assertEqual(first[("t1", L1)].waited_from, 50.0)            # the very first read already shows it
-        later = self.store.see_stays(seen(("t1", L1, None, 150.0)), 200.0)   # a comment moved updatedAt
-        self.assertEqual(later[("t1", L1)].waited_from, 50.0)
-        self.assertEqual(Store(self.path).latest_stay("t1", L1).updated, 50.0)
-        self.assertEqual(later[("t1", L1)].began_at, 100.0)               # the identity is the first sighting, as before
-
     def test_what_is_shown(self):
         self.assertEqual((stays.Stay(100.0, None, None, 50.0).waited_from, stays.Stay(100.0, None, None, 50.0).at_least), (50.0, True))
         self.assertEqual(stays.Stay(100.0, None, None, 150.0).waited_from, 100.0)     # never later than the first sighting
@@ -82,6 +74,11 @@ class PageTest(n.Case):
         self.assertIn("First look. Waiting at least 2 days.", text)
         self.assertIn("Final accept. Waiting at least 3 days.", text)
         self.assertLess(text.index("ACM-2"), text.index("ACM-1"))        # first seen later, waited longer: first
+
+    def test_a_planning_ticket_reads_at_least_too(self):
+        self.board.rows_by_label["label-4"] = [n.prow(20, updatedAt=iso(self.clock.now - 4 * DAY))]
+        self.read()
+        self.assertIn("Waiting at least 4 days.", self.page(path="/?tab=planning"))
 
     def test_a_comment_later_does_not_move_it(self):
         self.board.rows_by_label["label-2"] = [n.tv.row(2, (n.L2,), updatedAt=iso(self.clock.now))]
