@@ -16,7 +16,7 @@ import threading
 from datetime import datetime, timezone
 from typing import Callable, Dict, Iterator, List, Mapping, Optional, Sequence, Tuple
 
-from . import chat, comments, model as m, switches
+from . import chat, comments, model as m
 from .answer import Deadline
 from .cli import THREADS
 from .times import parse_time
@@ -30,14 +30,9 @@ GONE = "gone"            # the browser went away before the answer was whole
 STOPPED = "stopped"      # the answer took longer than chat.ANSWER_BUDGET_S
 
 
-def enabled(project) -> bool:
-    """The feature's switch for this project, read now."""
-    return switches.is_on(project, chat.SWITCH)
-
-
 def drawn(project) -> bool:
-    """The bubble is drawn, and the chat answers, only with the switch on and a chat key set."""
-    return enabled(project) and bool(project.secrets.chat_key)
+    """The bubble is drawn, and the chat answers, only when the project has a chat key."""
+    return bool(project.secrets.chat_key)
 
 
 def day_of(now: float) -> str:

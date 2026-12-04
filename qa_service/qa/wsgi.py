@@ -15,7 +15,6 @@ from .handlers import api, healthz, notes, release, settings, static, status, vi
 from .handlers import chat as chat_handler, chat_settings
 from .handlers import fresh as fresh_handlers
 from .fresh import SWITCH as REFRESH_SWITCH
-from .chat import SWITCH as CHAT_SWITCH
 from .chat_flow import ChatState
 from .handlers import harness as harness_page
 from .handlers import presses as press_handlers
@@ -45,6 +44,9 @@ ROUTES: Dict[str, Dict[str, Callable[[Request], Response]]] = {
     "/harness/again": {"POST": harness_page.again},
     "/bubble.js": {"GET": static.bubble_js},
     "/view.js": {"GET": static.view_js},
+    # The board chat (W-H5): one message, answered as a stream; and its script.
+    "/chat": {"POST": chat_handler.post},
+    "/chat.js": {"GET": static.chat_js},
 }
 
 # The Release Manager: a page of the project's one host, with the QA host's own session. Everything it serves is under /release.
@@ -68,13 +70,12 @@ ROUTES["/settings"] = {"GET": settings.get}
 ROUTES.update({path: {"POST": settings.post} for path in settings.ACTIONS})
 # A feature switch is in the project's store, not its files: its own handler, behind the same gates.
 ROUTES["/settings/switch"] = {"POST": switch_handlers.post}
+# The board chat's daily ceiling is in the project's store too (W-H5).
+ROUTES["/settings/chat-ceiling"] = {"POST": chat_settings.post}
 
 # Paths that exist only while a feature switch is on for the project: with it off, each answers exactly as an unknown path does,
-# before any gate (W-H5, the board chat).
+# before any gate.
 SWITCHED_ROUTES: Dict[str, Tuple[str, Dict[str, Callable[[Request], Response]]]] = {
-    "/chat": (CHAT_SWITCH, {"POST": chat_handler.post}),
-    "/chat.js": (CHAT_SWITCH, {"GET": static.chat_js}),
-    "/settings/chat-ceiling": (CHAT_SWITCH, {"POST": chat_settings.post}),
     # W-H7, the open view keeps itself current: the page's poll and the part of the view it draws again.
     "/view/version": (REFRESH_SWITCH, {"GET": fresh_handlers.version}),
     "/view/board": (REFRESH_SWITCH, {"GET": fresh_handlers.board}),

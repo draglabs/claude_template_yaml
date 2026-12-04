@@ -177,7 +177,7 @@ code { word-break: break-all; }
 <label>Add a presser (a username) <input name="username" value="{{ v('/settings/presser', 'username', '') }}" required></label>
 <button type="submit">Add</button></form>
 
-{% if chat %}{% include "_chat_settings.html" %}{% endif %}<h2>Feature switches</h2>
+{% include "_chat_settings.html" %}<h2>Feature switches</h2>
 {% if switches %}<p class="note">Work not yet accepted ships switched off. A switch is this project's alone and changes the next request, with no restart; if switching one on breaks something, switch it off again.</p>
 <table>
 <tr><th>Switch</th><th>State</th><th>Change it</th></tr>

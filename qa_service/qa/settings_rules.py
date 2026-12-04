@@ -60,7 +60,7 @@ KINDS = (
                "Made by the service and shown once. The old one stops working at once.", "project token", generated=True),
     SecretKind("webhook_secret", "Webhook secret", "webhook",
                "Kept when it is well formed.", "webhook secret %s"),
-    # The board chat's key (W-H5): set only while the project's board-chat switch is on (Base.chat_on).
+    # The board chat's key (W-H5).
     SecretKind("chat_key", "QA chatbot API key (Anthropic)", "project",
                "Tried first: one free call to Anthropic's API (counting the tokens of one word) must accept it. It is sent to Anthropic's "
                "API and to no other address.", "chat key"),
@@ -90,7 +90,6 @@ class Base:
     salt: bytes
     token: str              # a fresh project token, used only if one is asked for
     releases_in_flight: Mapping[str, str] = field(default_factory=dict)    # tab name -> its state, for each tab with a release in flight
-    chat_on: bool = False   # the project's board-chat switch (W-H5): off, the chat key is not a kind this page sets
 
 
 @dataclass(frozen=True)
@@ -215,8 +214,6 @@ def _again(secret: str, why: str) -> Refused:
 
 def set_secret(base: Base, form: Mapping[str, str]) -> Change:
     kind = kind_of(_field(form, "kind"))
-    if kind.key == "chat_key" and not base.chat_on:
-        raise Refused(NOT_A_KIND)
     if kind.generated:
         raise Refused("The %s is made by the service: use its own button." % kind.label.lower())
     reg, sec = _copy(base)

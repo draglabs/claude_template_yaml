@@ -1,4 +1,4 @@
-"""The board chat (W-H5) with two projects in one process: one project's switch, key, tickets, kept reads, counts and limits are never
+"""The board chat (W-H5) with two projects in one process: one project's key, tickets, kept reads, counts and limits are never
 used for the other, and no secret of either leaks anywhere."""
 import json
 
@@ -15,8 +15,13 @@ class TwoProjectsChatTest(TwinCase):
             self.client.get("/", spec.qa)           # each keeps its own list
             self.drain()
 
-    def on(self, spec):
-        self.store(spec).set_switch(chat.SWITCH, True)
+    def without_key(self, spec):
+        """Takes the chat key out of one project's secrets file, as the registry keeps it."""
+        with self.registry.lock(spec.name):
+            _, secrets = self.registry.read_files(spec.name)
+            del secrets["qa_chatbot_api_key_anthropic"]
+            self.registry.commit(spec.name, None, secrets)
+        self.assertEqual(self.registry.current(spec.name).secrets.chat_key, "")
 
     def ask(self, spec, text):
         response = self.post(spec, "/chat", conversation=json.dumps([{"role": "user", "content": text}]))
@@ -28,19 +33,18 @@ class TwoProjectsChatTest(TwinCase):
         content = request.messages[-1]["content"]
         return request, [json.loads(one) for one in content[0]["text"].splitlines() if one.startswith("{")] if isinstance(content, list) else []
 
-    def test_one_projects_switch_draws_and_opens_nothing_on_the_other(self):
-        self.on(ALPHA)
+    def test_a_project_without_a_key_has_no_chat_while_the_other_with_its_key_works(self):
+        self.without_key(BETA)
         with self.only(ALPHA):
             self.assertIn("data-qa-chat", self.client.get("/", ALPHA.qa).text)
-            self.assertEqual(self.client.get("/chat.js", ALPHA.qa).status, 200)
+            self.assertEqual(self.ask(ALPHA, "hello")[0], 200)
         self.assertNotIn("data-qa-chat", self.client.get("/", BETA.qa).text)
-        self.assertEqual(self.client.get("/chat.js", BETA.qa).status, 404)
-        self.assertEqual(self.post(BETA, "/chat", conversation="[]").status, 404)
-        self.assertNotIn("The board chat</h2>", self.client.get("/settings", BETA.qa).text)
+        self.assertEqual(self.ask(BETA, "hello"), (400, [{"t": "stop", "sentence": chat.NO_KEY}]))
+        self.assertEqual(self.fake.model(BETA.name).requests, [])
+        self.assertEqual(len(self.fake.model(ALPHA.name).requests), 1)      # alpha's key was not used for beta's question
+        self.assertIn("The board chat</h2>", self.client.get("/settings", BETA.qa).text)
 
     def test_a_question_reads_only_its_own_board_with_its_own_key_and_asks_its_own_model(self):
-        self.on(ALPHA)
-        self.on(BETA)
         with self.only(ALPHA):
             status, lines = self.ask(ALPHA, "what are %s and %s?" % (ALPHA.ticket(1), BETA.ticket(1)))
         self.assertEqual(status, 200)
@@ -55,8 +59,6 @@ class TwoProjectsChatTest(TwinCase):
         self.assertEqual(self.fake.model(BETA.name).requests, [])
 
     def test_kept_reads_counts_ceilings_and_open_answers_are_each_projects_own(self):
-        self.on(ALPHA)
-        self.on(BETA)
         self.store(ALPHA).set_chat_ceiling(1, (self.clock(), "sam", "chat daily ceiling: 1 messages"))
         self.assertEqual(self.ask(ALPHA, ALPHA.ticket(1))[0], 200)
         self.assertEqual(self.ask(ALPHA, "again")[1], [{"t": "stop", "sentence": chat.CEILING % 1}])
@@ -73,7 +75,6 @@ class TwoProjectsChatTest(TwinCase):
         self.assertEqual(state.take("beta"), chat_flow.MAX_OPEN_TOTAL > chat_flow.MAX_OPEN_PER_PROJECT)
 
     def test_setting_one_projects_key_tries_and_writes_only_that_project(self):
-        self.on(ALPHA)
         new = "MK-alpha-new-chat-key-9d2e41"
         self.expect["alpha"]["qa_chatbot_api_key_anthropic"] = new      # the try is made with the new key, on the candidate
         with self.only(ALPHA):
@@ -85,8 +86,6 @@ class TwoProjectsChatTest(TwinCase):
         self.assert_no_marker_leaks({"alpha": [new]})
 
     def test_no_secret_of_either_project_leaks_through_the_chat(self):
-        self.on(ALPHA)
-        self.on(BETA)
         for spec in self.specs.values():
             self.ask(spec, "%s please" % spec.ticket(1))
         self.client.get("/settings", ALPHA.qa)
