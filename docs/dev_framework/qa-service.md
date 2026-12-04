@@ -270,7 +270,7 @@ the question 'what is drizzle'."
   asked to. Nothing it writes is ever sent to the board.
 - **What it is given,** and nothing more: the project's name; the tickets the view
   lists (identifier, title, board project, what each waits for); and, for each ticket
-  the person names in the conversation, **the original ticket and its last comment.**
+  the person names in the conversation, **the original ticket (its title and description) and its last comment, with whether an agent or a person wrote it and when.**
   The user: "It does not need access to the code, ADRs, planning repo etc." A named
   ticket must be on the project's own board; any other identifier is answered as not
   found. General questions ("what is Drizzle") are answered from what the model knows.
