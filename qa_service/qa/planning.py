@@ -32,6 +32,7 @@ class PlanningTicket:
     since: float = 0.0                   # shown as how long it has waited (qa/stays.py); never which stay it is
     comments_problem: str = ""
     stay_began: Optional[float] = None   # which stay of the ticket under fdr_question the list shows (qa/stays.py)
+    waited_at_least: bool = False        # since is a lower bound: shown as "at least" (qa/stays.py)
 
     @property
     def stage_words(self) -> str:
