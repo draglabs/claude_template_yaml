@@ -75,7 +75,10 @@ by running the thing and bringing evidence.
    **Soft switch** (you run `main` yourself): first use the product
    with the switch off, as it ships; then switch the feature on and
    work it. If switching it on breaks the program, switch it back
-   off: that is a `fail`, with what broke as its finding.
+   off: that is a `fail`, with what broke as its finding. An item that
+   builds the switching itself has no switch of its own on `main`:
+   declare a throwaway one at start, as its README says, and work the
+   mechanism with that.
 5. **Bring evidence** for every result: the command and its output, the
    request and its response, a screenshot where there is a page.
 

@@ -231,6 +231,10 @@ STEP 4 — Return to Orchestrator.
     Diff this dispatch: <1-line summary, e.g. "+42 / -5 across 3 files">
     Files touched: <list>
     Flag: <name> | none (brief says flag: none)
+    Switching it: <how QA turns it on and off: the setting, page or
+      command> | n/a
+    For later builders: <what another item needs to use what you
+      built: the call, the helper, the file> | n/a
     Tests run: <command>
     Test results: pass | <N failing: names>
     Ran it: <what you ran and what you saw> | nothing to run: <why>
