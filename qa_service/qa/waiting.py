@@ -88,6 +88,7 @@ class Ticket:
     both_labels: bool = False
     sent_notes: Tuple[Dict[str, Any], ...] = ()      # the QA notes comments already sent on it in this round, oldest first
     stay_began: Optional[float] = None               # which stay of the ticket in this round the list shows (qa/stays.py)
+    waited_at_least: bool = False                    # waiting_since is a lower bound: shown as "at least" (qa/stays.py)
 
     @property
     def round_words(self) -> str:

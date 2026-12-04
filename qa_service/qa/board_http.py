@@ -6,8 +6,9 @@ exception is reported by its class and never its text.
 from __future__ import annotations
 
 import json
+import unicodedata
 from dataclasses import replace
-from typing import Any, Dict, List, Mapping, Optional, Sequence
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence
 from urllib.parse import quote
 
 from .answer import Answer, Deadline
@@ -43,6 +44,19 @@ def _board_words(text: str, secrets: Sequence[str]) -> str:
     return ""
 
 
+def _well_formed(text: str) -> bool:
+    """Text with no lone surrogate and no control character: what a ticket's id or identifier must be to be kept, shown and stored."""
+    return not any(unicodedata.category(one) in ("Cs", "Cc") for one in text)
+
+
+def _tickets_readable(decoded: Any) -> bool:
+    """Whether every ticket row of an answer (a list of rows, or one row) names it in well-formed text. Only the id and the identifier
+    are checked, and only when they are text: a title or a description may hold a line break, and a row with no id is the caller's."""
+    rows = decoded if isinstance(decoded, list) else [decoded]
+    return all(_well_formed(row[key]) for row in rows if isinstance(row, dict) for key in ("id", "identifier")
+               if isinstance(row.get(key), str))
+
+
 class HttpBoard(Board):
     def __init__(self, base_url: str, company: str, key: str, transport: Transport, deadline: Deadline, timeout_s: float,
                  secrets: Sequence[str]):
@@ -52,20 +66,21 @@ class HttpBoard(Board):
         self._company = quote(company, safe="")
         self._key, self._transport, self._deadline, self._timeout_s = key, transport, deadline, timeout_s
 
-    def _get(self, path: str, what: str, expect: type) -> Answer[Any]:
-        return self._call("GET", path, what, expect)
+    def _get(self, path: str, what: str, expect: type, readable: Optional[Callable[[Any], bool]] = None) -> Answer[Any]:
+        """`readable`: a check of the decoded answer; one that fails it is an answer that cannot be read, like one that is not JSON."""
+        return self._call("GET", path, what, expect, readable=readable)
 
     def _redact(self, words: str) -> str:
         """The board's own words with every secret of the project, and any bearer token it repeats, taken out."""
         return redact.redact(words.replace(self._key, "[key removed]") if self._key else words, self._secrets)
 
     def _call(self, method: str, path: str, what: str, expect: type, body: Optional[Mapping[str, Any]] = None,
-              whole: bool = False) -> Answer[Any]:
-        answer = self._call_raw(method, path, what, expect, body, whole)
+              whole: bool = False, readable: Optional[Callable[[Any], bool]] = None) -> Answer[Any]:
+        answer = self._call_raw(method, path, what, expect, body, whole, readable)
         return replace(answer, problem=self._redact(answer.problem)) if answer.problem else answer
 
     def _call_raw(self, method: str, path: str, what: str, expect: type, body: Optional[Mapping[str, Any]] = None,
-                  whole: bool = False) -> Answer[Any]:
+                  whole: bool = False, readable: Optional[Callable[[Any], bool]] = None) -> Answer[Any]:
         """`whole`: the call is given all that is left of the budget, not the shorter timeout a read has. Only a press's update is."""
         write = method != "GET"
         left = self._deadline.remaining()
@@ -107,6 +122,9 @@ class HttpBoard(Board):
         if not isinstance(decoded, expect):
             return Answer(problem=_problem(what, "the board's answer was not %s" % ("a list" if expect is list else "an object")),
                           unknown=write, http=reply.status, cause="answer of the wrong kind")
+        if readable is not None and not readable(decoded):
+            return Answer(problem=_problem(what, "the board's answer named a ticket in text that cannot be read"),
+                          unknown=write, http=reply.status, cause="answer not readable text")
         return Answer(value=decoded)
 
     def who_am_i(self) -> Answer[Identity]:
@@ -119,8 +137,9 @@ class HttpBoard(Board):
                                            "its answer did not say which companies the key reaches and whether it is an instance admin"))
         return Answer(value=Identity(tuple(companies), admin))
 
-    def _rows(self, path: str, what: str) -> Answer[List[Dict[str, Any]]]:
-        answered = self._get(path, what, list)
+    def _rows(self, path: str, what: str, tickets: bool = False) -> Answer[List[Dict[str, Any]]]:
+        """`tickets`: the rows are tickets, and an answer that names one in text that is not well formed is refused whole."""
+        answered = self._get(path, what, list, _tickets_readable if tickets else None)
         if not answered.ok:
             return replace(answered, value=None)
         return Answer(value=[row for row in answered.value if isinstance(row, dict)])
@@ -152,14 +171,14 @@ class HttpBoard(Board):
 
     def issues_with_label(self, label_id: str) -> Answer[List[Dict[str, Any]]]:
         return self._rows("companies/%s/issues?labelId=%s" % (self._company, quote(label_id, safe="")),
-                          "reading the tickets waiting for you")
+                          "reading the tickets waiting for you", tickets=True)
 
     def issues_with_status(self, status: str) -> Answer[List[Dict[str, Any]]]:
         return self._rows("companies/%s/issues?status=%s" % (self._company, quote(status, safe="")),
-                          "reading the tickets in one status")
+                          "reading the tickets in one status", tickets=True)
 
     def closed_tickets(self, limit: int) -> Answer[List[Dict[str, Any]]]:
-        return self._rows("companies/%s/issues?status=done&limit=%d" % (self._company, int(limit)), "reading the closed tickets")
+        return self._rows("companies/%s/issues?status=done&limit=%d" % (self._company, int(limit)), "reading the closed tickets", tickets=True)
 
     def runs(self, limit: int) -> Answer[List[Dict[str, Any]]]:
         return self._rows("companies/%s/heartbeat-runs?limit=%d" % (self._company, int(limit)), "reading the board's runs")
@@ -172,7 +191,7 @@ class HttpBoard(Board):
     # --- the one ticket read and the three writes ---
 
     def issue(self, issue_id: str) -> Answer[Dict[str, Any]]:
-        return self._get("issues/%s" % quote(issue_id, safe=""), "reading the ticket", dict)
+        return self._get("issues/%s" % quote(issue_id, safe=""), "reading the ticket", dict, _tickets_readable)
 
     def add_comment(self, issue_id: str, body: str) -> Answer[Dict[str, Any]]:
         return self._call("POST", "issues/%s/comments" % quote(issue_id, safe=""), "posting the comment", dict, {"body": body})

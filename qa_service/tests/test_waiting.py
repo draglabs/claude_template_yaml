@@ -64,7 +64,7 @@ class TicketsTest(unittest.TestCase):
         self.assertTrue(next(t for t in tickets if t.identifier == "ACM-3").both_labels)
 
     def test_longest_waiting_first_by_the_stay_and_a_ticket_with_no_stay_known_last(self):
-        # Waited from: the stay's blocked time where it has one, else its first sighting (qa/stays.py); never updatedAt.
+        # Waited from: the stay's blocked time where it has one, else the updatedAt kept with it (none here, so its first sighting); never the row's own.
         rows = [row("ACM-1", updatedAt="2026-09-01T10:00:00Z"), row("ACM-2"), row("ACM-3"), row("ACM-4")]
         tickets, _ = build(rows)
         found = {("id-ACM-1", "fdr_qa_1"): stays.Stay(300.0, None, None), ("id-ACM-2", "fdr_qa_1"): stays.Stay(100.0, None, None),

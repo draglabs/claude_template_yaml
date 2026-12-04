@@ -95,7 +95,7 @@ def _waiting(registration: "Registration", kept: Optional["KeptList"], snapshot:
     for ticket in snapshot.tickets:
         tickets.append({
             "ticket": ticket, "url": issue_url(board.base_url, board.ticket_prefix, ticket.identifier),
-            "waited": _waited(ticket.waiting_since, kept, now), "since": ticket.waiting_since,
+            "waited": _waited(ticket.waiting_since, kept, now, ticket.waited_at_least), "since": ticket.waiting_since,
             "pressed_only": False,
             "tab": tab_rules.tab_of(ticket.project_id, ticket.project or snapshot.projects.get(ticket.project_id, ""),
                                     snapshot.planning_project_id)})
@@ -159,13 +159,13 @@ BEING_READ = "Where it is now is being read."
 READ_FAILED = "Where it is could not be read just now: %s"
 
 
-def _waited(since: Optional[float], kept: Optional["KeptList"], now: float) -> str:
+def _waited(since: Optional[float], kept: Optional["KeptList"], now: float, at_least: bool = False) -> str:
     """How long a ticket has waited, as of when the list was READ (a kept list is not a present: the time does not run on past it), with
-    when that was when the list is not fresh."""
+    when that was when the list is not fresh. "at least" when the board did not say when it began waiting (qa/stays.py)."""
     if since is None:
         return ""
     read = kept.read_at if kept is not None and kept.read_at is not None else now
-    words = how_long(max(0.0, read - since))
+    words = ("at least " if at_least else "") + how_long(max(0.0, read - since))
     return words if now - read <= pressed_rules.RUNS_STALE_S else "%s as of %s ago" % (words, how_long(now - read))
 
 
@@ -346,7 +346,7 @@ def _planning(registration: "Registration", snapshot: Optional[Snapshot], sectio
         return {"state": "down"}
     board = registration.board
     tickets = [{"ticket": one, "url": issue_url(board.base_url, board.ticket_prefix, one.identifier),
-                "acts": sections[key_of(one.identifier)], "waited": _waited(one.since, kept_list, now) if one.since else "", "pressed_only": False,
+                "acts": sections[key_of(one.identifier)], "waited": _waited(one.since, kept_list, now, one.waited_at_least) if one.since else "", "pressed_only": False,
                 "tab": tab_rules.PLANNING_TAB}
                for one in snapshot.planning]
     for one in left:

@@ -267,7 +267,9 @@ create table if not exists stays (
     label     text not null,      -- fdr_qa_1, fdr_qa_2 or fdr_question
     began_at  real not null,      -- the first sighting (the service's clock): the stay's identity, a press's `since`
     blocked   real,               -- the row's blockedTransitionAt when the stay was first seen; null when it had none
-    ended_at  real                -- when it was seen without the label; null while it lasts
+    ended_at  real,               -- when it was seen without the label; null while it lasts
+    updated   real                -- the row's updatedAt at the first sighting, for the waiting time shown; null when it had none or
+                                  -- the stay was opened before W-H12 (it is then shown from the first sighting)
 );
 create unique index if not exists stays_open on stays (ticket, label) where ended_at is null;
 create index if not exists stays_by_ticket on stays (ticket, label, began_at);
@@ -510,6 +512,8 @@ class Store:
             conn.executescript(SCHEMA)
             had_stays = conn.execute("select 1 from sqlite_master where type = 'table' and name = 'stays'").fetchone() is not None
             conn.executescript(STAYS_SCHEMA)
+            if "updated" not in {one[1] for one in conn.execute("pragma table_info(stays)")}:
+                conn.execute("alter table stays add column updated real")
             if not had_stays:
                 conn.executemany("insert or ignore into stays_to_adopt values (?)", [(label,) for label in stay_rules.LABELS])
             have_drafts = {one[1] for one in conn.execute("pragma table_info(drafts)")}
@@ -1219,7 +1223,7 @@ class Store:
 
     @staticmethod
     def _latest_stay(conn: sqlite3.Connection, ticket: str, label: str) -> Optional[Tuple[int, "stay_rules.Stay"]]:
-        row = conn.execute("select id, began_at, blocked, ended_at from stays where ticket = ? and label = ? order by began_at desc, id desc "
+        row = conn.execute("select id, began_at, blocked, ended_at, updated from stays where ticket = ? and label = ? order by began_at desc, id desc "
                            "limit 1", (ticket, label)).fetchone()
         return (row[0], stay_rules.Stay(*row[1:])) if row else None
 
@@ -1247,9 +1251,9 @@ class Store:
                     else:
                         stay = latest[1]          # it ended after this read began: what the read listed is older than that
                     if opened:
-                        conn.execute("insert into stays (ticket, label, began_at, blocked) values (?, ?, ?, ?)",
-                                     (one.ticket, one.label, began, one.blocked))
-                        stay = stay_rules.Stay(began, one.blocked, None)
+                        conn.execute("insert into stays (ticket, label, began_at, blocked, updated) values (?, ?, ?, ?, ?)",
+                                     (one.ticket, one.label, began, one.blocked, one.updated))
+                        stay = stay_rules.Stay(began, one.blocked, None, one.updated)
                         if one.label in adopting:
                             ids = stay_rules.bound_on_adoption(one, presses)
                             conn.executemany("update presses set since = ? where id = ?", [(began, press_id) for press_id in ids])

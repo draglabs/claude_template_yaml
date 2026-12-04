@@ -16,8 +16,9 @@ project's store, and it lasts until the ticket is seen without that label. Its i
   back between two reads, which no read saw without the label.
 - A read that began before a stay ended never opens one from what it saw: what it listed is older than the end.
 
-What a person is shown as the time a ticket has waited is the board's `blockedTransitionAt` the stay was first seen with, else the stay's
-first sighting. That is a duration, never an identity.
+What a person is shown as the time a ticket has waited is the board's `blockedTransitionAt` the stay was first seen with; else, as "at
+least", the row's `updatedAt` as it stood at the first sighting (kept with the stay, never later than the sighting; a stay kept before
+W-H12 has none and counts from the sighting). That is a duration, never an identity.
 """
 from __future__ import annotations
 
@@ -38,21 +39,32 @@ class Stay(NamedTuple):
     began_at: float                  # the service's first sighting: the stay's identity
     blocked: Optional[float]         # the row's blockedTransitionAt when the stay was first seen; None when it had none
     ended_at: Optional[float]        # when it was seen without the label; None while it lasts
+    updated: Optional[float] = None  # the row's updatedAt at the first sighting; None when it had none or the stay is from before W-H12
 
     @property
     def waited_from(self) -> float:
-        """What a person is shown the waiting time from: the board's blocked time where the stay has one, else the first sighting."""
-        return self.blocked if self.blocked else self.began_at
+        """What a person is shown the waiting time from: the board's blocked time where the stay has one, else the row's updatedAt at the
+        first sighting, never later than the sighting itself (a comment between the read's start and its answer moves updatedAt)."""
+        if self.blocked:
+            return self.blocked
+        return min(self.updated, self.began_at) if self.updated is not None else self.began_at
+
+    @property
+    def at_least(self) -> bool:
+        """Whether the waiting time shown is a lower bound: with no blocked time the board does not say when the ticket began waiting."""
+        return not self.blocked
 
 
 @dataclass(frozen=True)
 class Sighting:
     """One ticket listed with one label by a read: its blocked time, and the stay the code before W-H10 would have recorded a press under
-    (`blockedTransitionAt`, else `updatedAt`), which is read only to carry an existing store over."""
+    (`blockedTransitionAt`, else `updatedAt`), which is read only to carry an existing store over; and its `updatedAt`, kept with a stay it
+    opens for the waiting time shown."""
     ticket: str
     label: str
     blocked: Optional[float]
     old_since: float
+    updated: Optional[float] = None
 
 
 @dataclass
@@ -102,7 +114,8 @@ def seen_in(rows_by_label: Mapping[str, Sequence[Mapping[str, Any]]], prefix: st
                 continue
             for label in _names(row):
                 if label in LABELS and (ticket.strip(), label) not in sightings:
-                    sightings[(ticket.strip(), label)] = Sighting(ticket.strip(), label, blocked_of(row), _old_since(row))
+                    sightings[(ticket.strip(), label)] = Sighting(ticket.strip(), label, blocked_of(row), _old_since(row),
+                                                                    parse_time(row.get("updatedAt")))
     return Seen(list(sightings.values()), set(rows_by_label), set(confirmed))
 
 
@@ -138,10 +151,11 @@ def bound_on_adoption(sighting: Sighting, presses: Sequence[Any]) -> List[int]:
     return [] if landed else [newest.id]
 
 
-def stay_waited(stays: Mapping[Tuple[str, str], Stay], ticket: str, label: str) -> Tuple[Optional[float], Optional[float]]:
-    """(the stay's identity, the time shown as when it began waiting) for a ticket listed with a label; (None, None) when none is known."""
+def stay_waited(stays: Mapping[Tuple[str, str], Stay], ticket: str, label: str) -> Tuple[Optional[float], Optional[float], bool]:
+    """(the stay's identity, the time shown as when it began waiting, whether that is "at least") for a ticket listed with a label;
+    (None, None, False) when none is known."""
     found = stays.get((ticket, label))
-    return (found.began_at, found.waited_from) if found is not None else (None, None)
+    return (found.began_at, found.waited_from, found.at_least) if found is not None else (None, None, False)
 
 
 def stamped(snapshot: Any, stays: Mapping[Tuple[str, str], Stay]) -> Any:
@@ -149,12 +163,12 @@ def stamped(snapshot: Any, stays: Mapping[Tuple[str, str], Stay]) -> Any:
     first. A waiting ticket's stay is the one of its round's label; a planning ticket's, the one of fdr_question."""
     tickets = []
     for one in snapshot.tickets:
-        began, waited = stay_waited(stays, one.id, LABEL_OF_ROUND[one.round])
-        tickets.append(replace(one, stay_began=began, waiting_since=waited))
+        began, waited, at_least = stay_waited(stays, one.id, LABEL_OF_ROUND[one.round])
+        tickets.append(replace(one, stay_began=began, waiting_since=waited, waited_at_least=at_least))
     tickets.sort(key=lambda one: (one.waiting_since is None, one.waiting_since or 0.0, one.identifier))
     planning = []
     for one in snapshot.planning:
-        began, waited = stay_waited(stays, one.id, PLANNING_LABEL)
-        planning.append(replace(one, stay_began=began, since=waited or 0.0))
+        began, waited, at_least = stay_waited(stays, one.id, PLANNING_LABEL)
+        planning.append(replace(one, stay_began=began, since=waited or 0.0, waited_at_least=at_least))
     planning.sort(key=lambda one: (one.since == 0.0, one.since, one.identifier))
     return replace(snapshot, tickets=tuple(tickets), planning=tuple(planning))
