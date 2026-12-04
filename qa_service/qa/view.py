@@ -82,6 +82,12 @@ def press_tab(one: "PressRow", snapshot: Snapshot) -> str:
     return tab_rules.tab_of_press(one.project_id, one.project, one.round == PLANNING_ROUND, snapshot.projects, snapshot.planning_project_id)
 
 
+def unreadable_words(count: int) -> str:
+    """The one sentence for the tickets the board sent that could not be shown (no identifier, or an id or identifier that cannot be
+    used: board_http); "" for none."""
+    return "%d ticket%s from the board could not be read." % (count, "" if count == 1 else "s") if count else ""
+
+
 def _waiting(registration: "Registration", kept: Optional["KeptList"], snapshot: Optional[Snapshot], now: float,
              left: Sequence["PressRow"] = ()) -> Dict[str, Any]:
     board = registration.board
@@ -107,11 +113,7 @@ def _waiting(registration: "Registration", kept: Optional["KeptList"], snapshot:
                 "url": issue_url(board.base_url, board.ticket_prefix, one.identifier), "waited": "", "since": one.since or None,
                 "pressed_only": True, "tab": press_tab(one, snapshot)})
     tickets.sort(key=lambda entry: (not entry["since"], entry["since"] or 0.0, entry["ticket"].identifier))
-    unreadable = ""
-    if snapshot.unreadable:
-        unreadable = ("%d ticket%s carrying one of the two labels could not be shown: the board's answer for %s carried no "
-                      "identifier. Look on the board." % (snapshot.unreadable, "" if snapshot.unreadable == 1 else "s",
-                                                           "it" if snapshot.unreadable == 1 else "them"))
+    unreadable = unreadable_words(snapshot.unreadable)
     return {"state": "list", "tickets": tickets, "empty": NOTHING_WAITING, "unreadable": unreadable,
             "age": "Read %s ago." % how_long(now - kept.read_at), "problem": problem, "problem_ago": problem_ago,
             "board_base": api_base(board.base_url), "ticket_prefix": board.ticket_prefix}
@@ -161,11 +163,13 @@ READ_FAILED = "Where it is could not be read just now: %s"
 
 def _waited(since: Optional[float], kept: Optional["KeptList"], now: float, at_least: bool = False) -> str:
     """How long a ticket has waited, as of when the list was READ (a kept list is not a present: the time does not run on past it), with
-    when that was when the list is not fresh. "at least" when the board did not say when it began waiting (qa/stays.py)."""
+    when that was when the list is not fresh. "at least" when the board did not say when it began waiting (qa/stays.py), unless that bound is
+    itself under a minute: "at least less than a minute" says nothing."""
     if since is None:
         return ""
     read = kept.read_at if kept is not None and kept.read_at is not None else now
-    words = ("at least " if at_least else "") + how_long(max(0.0, read - since))
+    waited = max(0.0, read - since)
+    words = ("at least " if at_least and waited >= 60 else "") + how_long(waited)
     return words if now - read <= pressed_rules.RUNS_STALE_S else "%s as of %s ago" % (words, how_long(now - read))
 
 
