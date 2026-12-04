@@ -2,6 +2,7 @@
 the bubble, a streamed answer, exactly what the model is sent, every way an answer ends, the limits, and what is kept and logged."""
 import json
 import os
+import re
 import sqlite3
 
 import helpers  # noqa: F401  (puts the service on the path)
@@ -61,6 +62,15 @@ class BothStatesTest(ChatCase):
             self.assertEqual(self.client.get("/chat.js", ALPHA).status, 200 if on else 404)
         switch_help.each_state(self, self.project(), chat.SWITCH, check)
 
+    def test_the_panel_says_what_is_sent_for_a_named_ticket(self):
+        self.switch_on()
+        self.set_key()
+        text = self.client.get("/", ALPHA).text
+        note = re.sub(r"\s+", " ", re.search(r'<p class="qa-chat-note">.*?</p>', text, re.S).group(0))
+        for words in ("title", "description", "newest comment", "an agent or a person", "when", "sent to Anthropic"):
+            self.assertIn(words, note)
+        self.assertNotIn("last comment", note)
+
 
 class NoKeyTest(ChatCase):
     def test_on_without_a_key_there_is_no_bubble_and_the_chat_says_so_in_one_sentence(self):
@@ -77,7 +87,10 @@ class KeyOnTheSettingsPageTest(ChatCase):
         self.switch_on()
         page = self.client.get("/settings", ALPHA).text
         self.assertIn("The board chat</h2>", page)
-        self.assertIn("ticket's description and its last comment are sent to Anthropic", page)
+        note = re.sub(r"\s+", " ", re.search(r'<p class="note">When a signed-in person asks the chat.*?</p>', page, re.S).group(0))
+        # What a named ticket gives the chat, as chat.build_request sends it: its title, its description, its newest comment, who wrote it
+        for words in ("title", "description", "newest comment", "an agent or a person", "when"):
+            self.assertIn(words, note)
         response = self.set_key()
         self.assertEqual(response.status, 200)
         self.assertEqual(self.model.key_tries, 1)

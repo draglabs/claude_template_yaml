@@ -3,8 +3,8 @@ from typing import Optional
 
 from ..answer import Deadline
 
-from .. import chat, chat_flow, pages, presses as presses_rules, pulls, settle, view
-from . import harness as harness_runs, presses as press_handlers, section
+from .. import chat, chat_flow, pages, presses as presses_rules, settle, view
+from . import fresh as fresh_handlers, harness as harness_runs, presses as press_handlers, section
 from ..web import Request, Response
 
 
@@ -18,10 +18,11 @@ def get(request: Request) -> Response:
     said = project.store.take_results(request.session_token, request.now)       # what a press without script came back with
     said.update(_told_on_open(request))
     page = view.build(project.registration, kept, project.store.load_statuses(), request.now, app.framework_commit,
-                      section.viewer_for(request, said), held=_held(project),
+                      section.viewer_for(request, said), held=section.held_pulls(project),
                       tab=request.query.get("tab", ""), framed=bool(request.frame_suffix), **harness_runs.parts_for_view(request, said))
+    refresh = fresh_handlers.page_part(request, page) if fresh_handlers.on(project) else None       # W-H7: the page keeps itself current
     return Response.html(pages.render_for(request, "view.html", nav=True, project=project.registration.project, user=request.user,
-                                      host=request.host, csrf=request.session.csrf, page=page, chat=_chat(project)))
+                                      host=request.host, csrf=request.session.csrf, page=page, chat=_chat(project), refresh=refresh))
 
 
 def _chat(project):
@@ -44,14 +45,6 @@ def _told_on_open(request: Request) -> dict:
     return told
 
 
-def _held(project) -> pulls.Held:
-    """The pull requests and branches the store keeps, as the pure rules read them."""
-    lists = {repo: (found, row.read_at) for repo, row in project.store.load_pulls().items()
-             if row.read_at is not None and (found := pulls.from_json(row.body)) is not None}
-    # A board branch that redaction or the cut changed is left out: it is never compared for equality.
-    return pulls.Held(lists, {ticket: row.branch for ticket, row in project.store.load_branches().items() if row.branch and not row.branch_cut})
-
-
 def one_section(request: Request) -> Response:
     """One section's HTML, from what is kept: what `view.js` asks for to show where a pressed ticket is, so no full page
     is drawn and no board refresh is started. The board's runs are queued behind it, the one step it needs. A section that
@@ -71,7 +64,7 @@ def one_section(request: Request) -> Response:
     shown = sections[key]
     if kept is not None and not (shown.get("press") or {}).get("unconfirmed"):
         request.app.refresher.read_behind(project, ("runs",))        # a held section has no place to look for: nothing is queued for it
-    return Response.html(pages.render_for(request, "_acts.html", acts=shown, csrf=request.session.csrf))
+    return Response.html(pages.render_for(request, "_acts.html", acts=shown, csrf=request.session.csrf, refresh=fresh_handlers.on(project)))
 
 
 # All the reads a page open makes for held presses share this many seconds. What does not fit is left to the poll or the next open.
