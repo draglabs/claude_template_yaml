@@ -1501,10 +1501,11 @@ It reads the tickets the person names (each one's title, description and newest 
   `tests/test_model_http.py` drives the real side through the installed SDK with an in-memory httpx2 transport. It checks the exact
   address, header and body sent, that nothing is retried or redirected, and every way a stream ends, from canned server-sent events.
   It found that this SDK sends the key as `Authorization: Bearer`, not `x-api-key`.
-- **Proven on the live service** (a real Anthropic key, tried from the live container, with the chat switched on):
+- **Proven on the live service** (a real Anthropic key, tried from the live container):
   - the API takes the key the way this SDK sends it: `api_key` goes out as `Authorization: Bearer`, not `x-api-key`, and was accepted;
   - the key try answers for a good key: `count_tokens` accepted it, so the settings page kept it;
-  - a real answer was made and streamed: the API accepts this body for `claude-sonnet-5-5`.
+  - a real answer was made and streamed: the API accepts this body for `claude-sonnet-5-5`;
+  - the image builds with the new pins: the live container is that image.
 - **Not yet proven:**
   - that the answer comes at low effort as fast as hoped;
   - that the key try refuses a bad key in the shape the tests replay (only a good key was tried);
@@ -1514,8 +1515,7 @@ It reads the tickets the person names (each one's title, description and newest 
   - that the board answers `GET issues/<identifier>` for a ticket that is not in the kept list (if it does not, such a ticket is said
     to be not found);
   - that the front door passes the chunks on as they come;
-  - that the panel, its focus and its live region behave in a real browser and screen reader;
-  - that the image builds with the new pins.
+  - that the panel, its focus and its live region behave in a real browser and screen reader.
 - **Trying it without a real key.** The model is an interface: a wrapper of one's own can start the service with
   `qa.fakes.model.FakeModel` in place of the real side. The `services_factory` argument of `qa.cli.main` takes the services to use.
 
@@ -1706,11 +1706,11 @@ A project's dev page includes one line: `<script src="https://qa.<domain>/bubble
   `default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; style-src-attr 'none'; img-src 'self'; connect-src 'self';
   form-action 'self'; frame-src 'none'; base-uri 'none'; object-src 'none'; frame-ancestors <framing>`. The same policy goes
   with every page kind (sign-in, the view, the framed view, a section answered in place, status, harness, settings, the Release
-  Manager, the 403, 404 and 500 pages, `view.js`, `bubble.js`, the health check, and with the board chat on `chat.js` and every `/chat` answer); they differ only in `frame-ancestors`: the dev
+  Manager, the 403, 404 and 500 pages, `view.js`, `bubble.js`, the health check, `chat.js` and every `/chat` answer); they differ only in `frame-ancestors`: the dev
   origins for the view, the framed view, sign-in, status, harness and the section answer, and `'none'` for the Release Manager
   (every path under `/release`) and for everything under `/settings`, with or without `?frame=1`, GET or POST, errors included. In the
   framed view the Settings entry therefore opens in the whole tab (`target="_top"`). Why each allowance exists:
-  `script-src 'self'`: the pages' scripts, `/view.js` and (with the board chat on) `/chat.js`; no page has an inline script. `style-src 'unsafe-inline'`: every page has
+  `script-src 'self'`: the pages' scripts, `/view.js` and `/chat.js`; no page has an inline script. `style-src 'unsafe-inline'`: every page has
   its own `<style>` element (the rules differ page to page, so one served stylesheet would have to merge them; that was left alone
   and the allowance is stated instead); `style-src-attr 'none'` forbids style attributes, and the five in the settings page became
   a class. `img-src 'self'`: no page loads an image; the browser's request for `/favicon.ico` is the only one. `connect-src 'self'`:
