@@ -204,6 +204,16 @@ label or assigns an agent (QA complete, Accept, the planning presses), the servi
 checks that the label and the agent exist on that board. Missing: one sentence saying
 the board is behind the framework and needs a sync, and nothing is posted.
 
+**The open view keeps itself current.** The user: "i think i would prefer it refresh
+automatically". While the view is open and in front, the page asks the service on a
+timer whether anything changed, and the service reads the board again on its own timer
+for as long as some page is asking; a closed or hidden page costs the board nothing.
+What changed is drawn in place: a ticket that arrived, left, or moved stage, the counts
+on the tabs, where a pressed ticket is. **What he is typing is never touched:** a
+section whose notes box holds text or focus, or whose press is in flight, is left as
+it is and marked as having newer state until he is done. The page says when it last
+heard from the board, and says so plainly when the board has not answered.
+
 **One tab per board project.** The user: "have tabs along the top... so i can see the
 website tickets, the planning tickets etc. broken out by tab. that way they dont get
 mixed up." The view's tickets are under a row of tabs, one for each board project with
@@ -222,6 +232,13 @@ lists, numbered lists, quotes, code and code blocks, tables, rules and links. Th
 never trusted: HTML written in a ticket is shown as text, a link is drawn only to an
 `https` address or to the board and opens in a new tab, and an image is a link to it
 and is never loaded. The chat's answers are drawn the same way, without links.
+
+**The page's own policy is the second guard.** Every page the service serves carries a
+content-security policy that allows only what the service itself serves: its own
+script, style, images and form posts, connections back to itself, framing by the
+project's `dev_origins` only (never, for the Release Manager and the settings page),
+and nothing else: no image, script, style, form target, frame or object from any
+other place, and no base address. A fault in the renderer then loads nothing.
 
 **The code behind a ticket is one click away.** The user: "I just want to be able to
 take a look at the code diff by clicking a link." Each ticket's section links its pull
