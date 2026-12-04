@@ -12,6 +12,7 @@ from qa import signin
 from qa.registry import Registry
 from qa.fakes.services import FakeServices
 from qa.wsgi import App
+from test_csp import EXPECTED as POLICY  # the one policy, spelled out in test_csp.py (tightened by W-H6)
 
 ALPHA, ALPHA_RELEASE, BETA = "qa.alpha.example.test", "release.alpha.example.test", "qa.beta.example.test"
 COOKIE = "__Host-qa_session"
@@ -356,9 +357,9 @@ class FormPostTest(AppCase):
 class PolicyTest(AppCase):
     def test_framing_is_allowed_for_the_projects_dev_origins_only(self):
         csp = self.client.get("/signin", ALPHA).header("Content-Security-Policy")
-        self.assertEqual(csp, "frame-ancestors https://dev.alpha.example.test; script-src 'self'")
+        self.assertEqual(csp, POLICY % "https://dev.alpha.example.test")
         self.assertEqual(self.client.get("/signin", BETA).header("Content-Security-Policy"),
-                         "frame-ancestors https://dev.beta.example.test; script-src 'self'")
+                         POLICY % "https://dev.beta.example.test")
         self.assertIsNone(self.client.get("/signin", ALPHA).header("X-Frame-Options"))
 
     def test_nothing_is_cached_or_sniffed(self):

@@ -42,6 +42,15 @@ ROUTES: Dict[str, Dict[str, Callable[[Request], Response]]] = {
 
 # The Release Manager: a page of the project's one host, with the QA host's own session. Everything it serves is under /release.
 RELEASE_PATH = "/release"
+
+
+def content_security_policy(framing: str) -> str:
+    """The policy of every response: the page may load and send only what this service serves, and nothing else, whatever its text says.
+    Script, images, connections (view.js's fetches) and form posts: this origin. Style: the pages' own `<style>` elements and nothing
+    else (no style attribute, no stylesheet file: none is served). No frame, object or base address. `framing` is the origins that may frame
+    the page (`'none'` for the Release Manager and the settings page). Why each is there is in the README."""
+    return ("default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; style-src-attr 'none'; img-src 'self'; connect-src 'self'; "
+            "form-action 'self'; frame-src 'none'; base-uri 'none'; object-src 'none'; frame-ancestors %s" % framing)
 ROUTES[RELEASE_PATH] = {"GET": release.get}
 ROUTES[RELEASE_PATH + "/"] = {"GET": release.get}
 ROUTES[RELEASE_PATH + "/press"] = {"POST": release.press}
@@ -187,6 +196,6 @@ class App:
         response.headers += [
             ("X-Content-Type-Options", "nosniff"),
             ("Referrer-Policy", "same-origin"),
-            # The dev origins may frame; no one else. Script only from this origin: no page has an inline script.
-            ("Content-Security-Policy", "frame-ancestors %s; script-src 'self'" % origins),
+            # The dev origins may frame; no one else. Everything else the page loads is the service's own: see content_security_policy.
+            ("Content-Security-Policy", content_security_policy(origins)),
         ]
