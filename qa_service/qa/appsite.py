@@ -15,6 +15,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 from . import redact
 from .answer import Answer
 from .waiting import parse_time        # the one reader of board and app timestamps
+from .wellformed import well_formed
 
 DEV, PRODUCTION = "dev", "production"
 ENVIRONMENTS = (DEV, PRODUCTION)
@@ -88,9 +89,9 @@ def parse_status(text: str, app: Optional[str], environment: Optional[str], subj
 
     `app` and `environment`, when given, are what was asked: an answer that names another is a fault, not a
     status. A posted status gives neither: the caller checks the names against the registration. `secrets` are every secret of the
-    project: what an answer repeats is redacted before it is cut and quoted."""
+    project: what an answer repeats is redacted before it is cut and quoted. The whole body is made well-formed first (wellformed.py)."""
     try:
-        data = json.loads(text)
+        data = well_formed(json.loads(text))
     except (ValueError, RecursionError):
         return Answer(problem="%s was not JSON" % subject)
     if not isinstance(data, dict):

@@ -17,6 +17,7 @@ from .runs import FAILED, PASSED, RESULTS, SKIPPED, Case, Run, RunDetail, Suite
 from .times import parse_time
 from .view import NO_RESULT
 from .webhook import HARNESS_WEBHOOK_SECRET, SECRET_MIN
+from .wellformed import changed_at
 from .waiting import how_long
 
 # The caps on one post. A refusal names the one that was exceeded.
@@ -105,11 +106,15 @@ def _app(data: Mapping[str, Any], app_names: Sequence[str]) -> Answer[str]:
 def parse_run(text: str, app_names: Sequence[str], now: float) -> Answer[Run]:
     """The posted run, checked against the fixed format. The problem is a clause that follows "The run was refused:".
 
-    `status` is 404 for an app that is not registered; every other fault is a 400. Fields beyond the format are ignored."""
+    `status` is 404 for an app that is not registered; every other fault is a 400. Fields beyond the format are ignored, but a post
+    that the cleaning of outside text (wellformed.py) would change anywhere, those fields and the keys included, is refused whole."""
     try:
         data = json.loads(text)
+        changed = changed_at(data)
     except (ValueError, RecursionError):
         return Answer(problem="the body was not JSON")
+    if changed is not None:
+        return Answer(problem="the text at %s is not well-formed: it holds half of a character (a lone surrogate)" % changed)
     if not isinstance(data, dict):
         return Answer(problem="the body was not a JSON object")
     app = _app(data, app_names)

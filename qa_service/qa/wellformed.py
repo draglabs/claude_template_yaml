@@ -1,0 +1,84 @@
+"""Text from outside made well-formed where it enters: the one rule for every outside source (W-H12, W-H14).
+
+JSON's escapes can carry half of a character (a lone surrogate, "\\ud800"), which no UTF-8 page, store or log line can hold. Every
+reader of an outside source passes the whole decoded answer or body through `well_formed` before anything else sees it: the board
+(board_http), the git host (githost_http), an app's status, asked or posted (appsite.parse_status), and the chat model's answer
+(chat_flow, piece by piece). A harness post is refused instead when the cleaning would change it (harness.parse_run, by
+`changed_at`). The harness webhook's answer is never read. Decides only: no request, no file, no clock.
+
+A value nested deeper than the walk goes raises RecursionError, and each reader refuses that answer as "not JSON".
+"""
+from __future__ import annotations
+
+import re
+import unicodedata
+from typing import Any, List, Optional
+
+# The names a path segment may not be: an address built from one would point elsewhere.
+_DOT_NAMES = (".", "..")
+# Half of a character with no other half beside it, and a whole pair as two code units (only joined strings hold one: json.loads
+# already makes an escaped pair one character). A regular expression, not a codec's error handler: about three times faster on many short
+# texts (README "Text from outside").
+_LONE = re.compile("[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]")
+_PAIR = re.compile("[\ud800-\udbff][\udc00-\udfff]")
+# The longest key name a path repeats.
+KEY_SHOWN = 40
+
+
+def text(value: str) -> str:
+    """`value` with each half of a character UTF-8 cannot encode replaced by U+FFFD, and a pair split between two strings that were
+    joined made one character again. A text that already encodes is returned as it is, unread past the encode."""
+    try:
+        value.encode("utf-8")
+        return value
+    except UnicodeEncodeError:
+        value = _LONE.sub("\ufffd", value)
+        return _PAIR.sub(_joined, value) if _PAIR.search(value) else value
+
+
+def _joined(pair: "re.Match[str]") -> str:
+    return pair.group().encode("utf-16-le", "surrogatepass").decode("utf-16-le")
+
+
+def well_formed(value: Any) -> Any:
+    """A decoded answer with every string in it, keys included, made well-formed by `text`."""
+    if isinstance(value, str):
+        return text(value)
+    if isinstance(value, list):
+        return [well_formed(one) for one in value]
+    if isinstance(value, dict):
+        return {well_formed(key): well_formed(one) for key, one in value.items()}
+    return value
+
+
+def changed_at(value: Any) -> Optional[str]:
+    """Where `well_formed` would change `value`, as a path (`suites[1].cases[0].title`, indexes from 0, a key as it reads once
+    cleaned and cut to KEY_SHOWN), or None when it would change nothing. The path never holds what was sent, beyond a key's name."""
+    found = _changed(value)
+    if found is None:
+        return None
+    return "".join(reversed(found)).lstrip(".") or "the body"
+
+
+def _changed(value: Any) -> Optional[List[str]]:
+    """The path to the first change, its segments last first (built only once one is found), or None."""
+    if isinstance(value, str):
+        return [] if text(value) != value else None
+    if isinstance(value, list):
+        for index, one in enumerate(value):
+            found = _changed(one)
+            if found is not None:
+                return found + ["[%d]" % index]
+    elif isinstance(value, dict):
+        for key, one in value.items():
+            found = [] if text(key) != key else _changed(one)
+            if found is not None:
+                return found + ["." + (text(key) if len(key) <= KEY_SHOWN else text(key[:KEY_SHOWN]) + "...")]
+    return None
+
+
+def usable_id(value: Any) -> bool:
+    """Whether an identifier an address is built from (a ticket id or identifier, a branch) may be used as it was sent: non-empty
+    text that the cleaning would not change, with no outer whitespace and no control character, and not `.` or `..`."""
+    return (isinstance(value, str) and value != "" and value.strip() == value and value not in _DOT_NAMES and text(value) == value
+            and not any(unicodedata.category(one) == "Cc" for one in value))

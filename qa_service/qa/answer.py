@@ -27,7 +27,8 @@ class Answer(Generic[T]):
     # it always meant, an answer the board made with a refusal or an error, so no caller reads an unusable 2xx as one.
     http: int = 0
     # The ticket rows a list read left out because their id or identifier cannot be used (board_http): (id, identifier) as text, each
-    # "" when it was not text, so a caller can count them once and tell another ticket prefix's from its own.
+    # "" when it was not text, so a caller can count them once and tell another ticket prefix's from its own. A git host read
+    # (githost_http) leaves rows out by wellformed.usable_id too, each as ("", ""): counted, so a page of rows is still a full page.
     dropped: Tuple[Tuple[str, str], ...] = ()
 
     @property
