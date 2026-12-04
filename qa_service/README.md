@@ -427,7 +427,8 @@ The project's job posts to `https://qa.<domain>/api/harness` with `Authorization
   Bearer <the project's harness_token>` is checked in constant time before the body is read (401 with
   `WWW-Authenticate: Bearer`; another project's token is refused), and every answer is JSON,
   `{"error": "..."}` on a refusal, with no token in it. A body over 1 MiB is 413; a body that is not JSON, is
-  nested too deeply to read or is the wrong shape is 400 with the reason in `error`; a GET is 405.
+  nested too deeply to read, holds half of a character (see "Text from outside") or is the wrong shape is 400 with the reason in
+  `error`; a GET is 405.
 - **The format** is the specification's, with one addition, an optional `app`:
 
   ```json
@@ -482,6 +483,55 @@ DNS: `qa.<domain>` points at the dev server. The specification also lists CI tha
 and protected release tags that only the service's release token may create. What the Release Manager needs on the git host is under "The Release Manager".
 
 ## How it behaves
+
+### Text from outside
+
+- **One rule, one function.** JSON's escapes can carry half of a character (a lone surrogate, `\ud800`), which no page, store or
+  log line can hold. Every reader of an outside source passes the whole decoded answer or body, keys included, through
+  `wellformed.well_formed` (`qa/wellformed.py`) before anything else sees it: a lone half becomes U+FFFD, and a pair split between
+  two texts that were joined is one character again. A control character is kept and escaped where it is drawn. A body nested
+  deeper than the walk goes (`json.loads` reads several thousand levels, the walk about a thousand) is refused as not JSON. The sources:
+  - **the board** (`board_http`): every answer, and the words of a refused write;
+  - **the git host** (`githost_http`): every read (the compare, the project, branches, refs, tags, pipelines, pull requests) and the
+    tag write's answer and refusal;
+  - **an app's status**, asked or posted (`appsite.parse_status`), so the view, the status page and every other page draw it; a
+    status kept before this rule, which may hold a half, is cleaned as it is read back (`Status.from_json`);
+  - **the chat model's answer** (`chat_flow`): each streamed piece. A piece that ends with the first half of a pair holds it back for
+    the next, so a character split between two pieces comes through whole, in the stream and in the drawn answer; a half left at the
+    end becomes U+FFFD;
+  - **a harness post** is refused, not cleaned: one the cleaning would change anywhere, a key or a field the format ignores
+    included, is 400 "The run was refused: the text at suites[0].cases[2].title is not well-formed: it holds half of a character (a
+    lone surrogate)." (`wellformed.changed_at`; indexes count from 0; the sentence never repeats the text, beyond a key's name cut to
+    40 characters), and nothing of it is kept. Bytes that are not UTF-8 never arrive as a half: the body is decoded with U+FFFD for
+    them, and a post holding them is kept so;
+  - **the harness webhook's answer** is never read, only its status, so there is nothing of it to clean.
+  Form fields, query strings and a chat message from the person are decoded by the service with U+FFFD for bad bytes and hold no half.
+- **An identifier an address is built from is used only as it was sent** (`wellformed.usable_id`): non-empty text the cleaning
+  would not change, with no outer whitespace and no control character, and not `.` or `..`. A row whose identifier fails is
+  dropped and the rest are kept. That is a board ticket row (its id, and its identifier when it is text: said as in "How the view
+  reads") and a pull request (its branch, and its number, which must be a whole JSON number from 0, not a boolean and not text:
+  `"7"` is not 7; nothing is said, and its link is missing). A dropped pull request still counts toward a full page. A label id
+  goes only into a query value, percent-encoded, and is not checked; a flag's ticket is shown as text, not made a link.
+- **Every number a form or an address sends is read by one helper**, `wellformed.whole_number`: ASCII digits only (not
+  `str.isdigit`, which takes `²` and `٠`), no sign, no leading zero, no longer than its highest value is written, within its range.
+  Anything else is refused in words, each form its own way: a note's id (`note_id`, 1 to SQLite's largest row id) answers in the
+  note's place, "That is not the number of a draft. Nothing was changed."; a harness run (`?run=`) says "There is no run with that
+  number." on the harness page; the chat's daily ceiling keeps its 400 and sentence; the Archive's `shown` and `count` are 400 with a
+  sentence; a settings row number in a field name that is not one names no row. A `stay` is compared as text and never read as a number.
+- **What it costs**, measured on the largest answer each reader takes (one core of the build machine; `json.loads` alone beside it):
+
+  | Source and cap | Worst body | `json.loads` | the cleaning |
+  |---|---|---|---|
+  | board, git host, app status: 4 MB a read (`transport.MAX_BODY_BYTES`) | 1,000,000 empty strings | 0.015 s | 0.08 s |
+  | the same | 400,000 one-character strings, each a lone half | 0.016 s | 0.22 s |
+  | the same | 2,000 strings of 2,000 characters, each with one half | 0.005 s | 0.12 s |
+  | the same | ordinary rows (13,000 strings of 60 characters) | 0.010 s | 0.02 s |
+  | harness post: 1 MiB (`harness.BODY_MAX_BYTES`) | 262,000 empty strings (`changed_at` walks it all) | 0.004 s | 0.03 s |
+  | status post: 64 kB | 16,000 empty strings | under 0.001 s | 0.002 s |
+  | chat answer: `model.MAX_TOKENS` | 3,000 pieces, each holding half of a pair | | 0.004 s |
+
+  A text that already encodes is passed after one encode and nothing else; a half is replaced by a regular expression rather than
+  a codec's error handler, which is about three times faster on many short texts.
 
 ### How the view reads
 
@@ -583,11 +633,9 @@ and protected release tags that only the service's release token may create. Wha
   replaces any list kept before it.
 - **Tickets are found by label, and the comments on them by a first line.** The one place that looks at a
   comment's author is the planning stage (see "Notes and presses"). A ticket whose identifier does not
-  start with the registration's `board.ticket_prefix` and a dash is not shown. **Every text the board sends is made well-formed as it
-  is read** (`board_http.well_formed`, over every decoded answer, keys included, and over the words of a refused write, which a press
-  repeats): a lone surrogate becomes U+FFFD, so no page fails to encode; a control character in a title or a comment is drawn as it is;
-  an answer nested too deep to walk is refused like one that is not JSON. **A ticket row whose id or identifier cannot be used** (an id
-  empty or not text; either holding a lone surrogate or a control character, as sent) is left out of the label lists, the accepted list
+  start with the registration's `board.ticket_prefix` and a dash is not shown. Every text the board sends is made well-formed as it
+  is read (see "Text from outside"). **A ticket row whose id or identifier cannot be used** (an id that fails `wellformed.usable_id`,
+  or an identifier that is text and fails it) is left out of the label lists, the accepted list
   and the Archive's closed list, and the rest of the list stays and presses. The waiting page says once "N tickets from the board could
   not be read." (`Snapshot.unreadable`, kept with the list, so the page and the self-refresh fragment say the same; it also counts a
   row with no identifier; a row whose identifier names another prefix, or one in two lists, is not counted twice or at all); the
@@ -627,7 +675,8 @@ and protected release tags that only the service's release token may create. Wha
     pull requests**; a ticket whose pull request is older than that shows none. So with the host answering, at most 5 calls per repo per 10 minutes, however
     often the view is opened and however many tickets it holds; with the host failing, one try per repo per minute (the first page
     fails, so one call), until it answers. A GitLab `merged` or `closed` is that; `opened` and `locked` are open;
-    a row that is not whole, or has any other state, makes the whole read a failed one. The diff address is the row's `web_url` plus
+    a row whose number or branch cannot be used is left out (see "Text from outside"); any other row that is not whole, or has any
+    other state, makes the whole read a failed one. The diff address is the row's `web_url` plus
     `/diffs`; the host-specific shaping lives in `HttpGitHost`, and only GitLab is supported (`GitHost.pull_requests`).
   - *And of the board.* Only when some repo has a pull request: one read of the single ticket (`GET issues/<id>`) for each waiting and
     planning ticket whose kept branch is older than 10 minutes (a failed read: a minute), side by side, at most six at a time, behind
@@ -1303,7 +1352,8 @@ in `qa/handlers/archive.py`, the templates `_subtabs.html`, `_archive*.html`.
   the service's own escaped HTML (`GET /archive/items?tab=<id>&after=<key of the last>&count=<how many are shown>`), nothing above
   them drawn again, and the focus left where it was. The end is watched afresh once the new ten are laid out: still in view, it loads
   once more; pushed out of view, it waits to be reached again. Without script the foot is a link, **Show 10 more**, to the page with
-  ten more (`&shown=20`, landing on the first new one); `shown` is digits only, rounded up to ten, at least 10 and at most 200. The end
+  ten more (`&shown=20`, landing on the first new one); `shown` is a whole number from 1 to 200, rounded up to ten, and `count` one
+  from 0 to 200 (see "Text from outside": anything else is 400 in words). The end
   of the list says so: "That is the end of the Archive: 25 closed tickets."
 - **Each archived ticket** shows its identifier linked to the board, its title, when it was accepted ("Accepted 2026-12-01 10:00 UTC, 3
   days before this was drawn": a date and an age measured to when it was drawn, never one that runs on), and its pull requests by the
@@ -2001,6 +2051,7 @@ qa_service/
     runs.py                 a run as kept: Run, Suite, Case and the rows the store returns
     harness.py              the run format and its caps: checking a posted run; the words for the latest run for a commit
     text.py                 which addresses may be a link: https, or root-relative to the board; nothing else
+    wellformed.py           text from outside made well-formed, and which identifiers an address may be built from
     markdown.py             text from the board drawn as Markdown, escaped as it is written (the one place text becomes markup)
     view.py                 the sections of a page, assembled from the above
     tabs.py                 the view's tabs: ids by board project, the default tab, the address of a tab

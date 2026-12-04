@@ -164,14 +164,12 @@ class ListTest(Case):
         self.fake.run_behind()
         self.assertEqual(self.board.calls, [])                          # paging is from the kept list: no board call
 
-    def test_without_script_show_10_more_is_a_page_with_ten_more_and_a_hostile_count_is_bounded(self):
+    def test_without_script_show_10_more_is_a_page_with_ten_more_and_a_hostile_count_is_refused(self):
         self.opened()
         self.assertEqual(len(self.shown(self.archive("/?tab=p-p1&sub=archive&shown=20"))), 20)
-        for asked, count in (("-5", 10), ("abc", 10), ("20.5", 10), ("999999999999", 25), ("15", 20), ("", 10), ("0", 10)):
-            self.assertEqual(len(self.shown(self.archive("/?tab=p-p1&sub=archive&shown=" + asked))), count, asked)
-        for asked in ("%C2%B2", "99999", "-1", "x"):                     # the script's `count`: a digit int() refuses, too many, not one
-            more = self.client.get("/archive/items?tab=p-p1&after=a-ACM-116&count=" + asked, HOST)
-            self.assertEqual((more.status, self.shown(more.text)[:1]), (200, ["ACM-115"]), asked)
+        self.assertEqual(len(self.shown(self.archive("/?tab=p-p1&sub=archive&shown=15"))), 20)
+        for asked in ("-5", "abc", "20.5", "999999999999", "", "0"):          # W-H14: one reader of numbers, and 400 in words
+            self.assertEqual(self.client.get("/?tab=p-p1&sub=archive&shown=" + asked, n.HOST).status, 400, asked)
 
     def test_newest_accepted_first_by_completed_at_falling_back_to_updated_at(self):
         self.on()

@@ -18,6 +18,9 @@ def get(request: Request) -> Response:
     said = project.store.take_results(request.session_token, request.now)       # what a press without script came back with
     said.update(_told_on_open(request))
     sub = archive_handlers.sub_of(request)          # W-H11: the Archive sub-tab; "" with its switch off
+    refused = archive_handlers.refused_number(request, sub)
+    if refused is not None:
+        return refused
     page = view.build(project.registration, kept, project.store.load_statuses(), request.now, app.framework_commit,
                       section.viewer_for(request, said), held=section.held_pulls(project),
                       tab=request.query.get("tab", ""), framed=bool(request.frame_suffix),

@@ -10,11 +10,13 @@ import secrets
 
 from .. import comments, planning, presses, settle
 from ..web import Request, Response
+from ..wellformed import MAX_ID, whole_number
 from . import archive as archive_handlers, section
 
 NOTHING_TO_SEND = "There is no draft here to send, so nothing was posted."
 ONLY_DELETE = ("Notes that may already have been sent can only be deleted from here: they are sent again only from the "
                "ticket's own round, by you. Nothing was sent.")
+NOT_A_DRAFT_NUMBER = "That is not the number of a draft. Nothing was changed."
 NOT_A_NOTE = "That is not something this page does to a note. Nothing was changed."
 MAY_HAVE_BEEN_SENT = ("The board did not answer, so this may have been sent: it is not known. Nothing was deleted: your notes are "
                       "kept below, held back. Look at the ticket, then send them again or discard them.")
@@ -33,20 +35,25 @@ def note(request: Request) -> Response:
     ticket_form, round_form = form.get("ticket", "").strip(), form.get("round", "").strip()
     found = archive_handlers.locate(request, ticket_form, round_form) or section.locate(section.snapshot(request), ticket_form, round_form, store, user)
     do, body = form.get("do", "").strip(), _clean(form.get("note", ""))
+    note_id = whole_number(form.get("note_id"), 1, MAX_ID)
     if found is None:
         if do == "delete":       # his own draft can always be deleted, whatever has become of the ticket
-            if form.get("note_id", "").isdigit() and int(form["note_id"]) in store.riding_draft_ids(user):
+            if note_id is None:
+                return section.answer(request, "", NOT_A_DRAFT_NUMBER)
+            if note_id in store.riding_draft_ids(user):
                 return section.answer(request, "", RIDING)
-            gone = form.get("note_id", "").isdigit() and store.delete_draft(user, int(form["note_id"]))
+            gone = store.delete_draft(user, note_id)
             return section.answer(request, "", "Draft deleted. Nothing had gone to the team." if gone else "That draft is not there.")
         return section.answer(request, "", section.left_the_list(request, ticket_form, round_form) if do == "save" else section.LEFT_THE_LIST)
     kind, ticket = found
     key = section.key_for(kind, ticket)
     ticket_id, round_ = (ticket.id if ticket else ""), form.get("round", "").strip()
-    if do in ("delete", "update") and form.get("note_id", "").isdigit() and int(form["note_id"]) in store.riding_draft_ids(user):
+    if do in ("delete", "update") and note_id is None:
+        return section.answer(request, key, NOT_A_DRAFT_NUMBER)
+    if do in ("delete", "update") and note_id in store.riding_draft_ids(user):
         return section.answer(request, key, RIDING)
     if do == "delete":
-        gone = form.get("note_id", "").isdigit() and store.delete_draft(user, int(form["note_id"]))
+        gone = store.delete_draft(user, note_id)
         return section.answer(request, key, "Draft deleted. Nothing had gone to the team." if gone else "That draft is not there.")
     if do == "discard_held":
         count = store.discard_held(user, ticket_id, round_)
@@ -58,7 +65,7 @@ def note(request: Request) -> Response:
     if len(body) > comments.MAX_NOTE:
         return section.answer(request, key, "That note is %d characters and the most is %d. Nothing was saved." % (len(body), comments.MAX_NOTE))
     if do == "update":
-        changed = form.get("note_id", "").isdigit() and store.update_draft(user, int(form["note_id"]), body)
+        changed = store.update_draft(user, note_id, body)
         return section.answer(request, key, "Draft changed. It has still gone nowhere." if changed else "That draft is not there.")
     if any(one.body == body and not one.held for one in store.drafts_for(user, ticket_id, round_)):
         return section.answer(request, key, ALREADY_SAVED)        # the same words are one draft (store.save_draft holds to it too)

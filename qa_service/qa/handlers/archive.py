@@ -3,7 +3,6 @@ ticket goes. Every GET here answers from what is kept and never calls the board 
 """
 from __future__ import annotations
 
-import re
 from typing import Any, Dict, Optional, Tuple
 
 from .. import archive, archive_page, fresh, pages, switches, tabs, view
@@ -89,6 +88,17 @@ def _page(request: Request, tab: str) -> Dict[str, Any]:
                       framed=bool(request.frame_suffix), archive_tabs=tabs_for(request, snapshot, tab), sub=archive.SUB_ARCHIVE)
 
 
+def _not_a_number(request: Request, detail: str) -> Response:
+    return Response.html(pages.render_for(request, "error.html", project="QA", heading="Bad Request", detail=detail + " Nothing was shown."), 400)
+
+
+def refused_number(request: Request, sub: str) -> Optional[Response]:
+    """The view's refusal of an Archive `shown` that is not a number it reads (archive.shown_count); None when there is none to refuse."""
+    if sub == archive.SUB_ARCHIVE and archive.shown_count(request.query.get("shown")) is None:
+        return _not_a_number(request, archive.SHOWN_REFUSED)
+    return None
+
+
 def _not_found(request: Request) -> Response:
     return Response.html(pages.render_for(request, "error.html", project="QA", heading="Not Found", detail="There is no such part of the Archive."), 404)
 
@@ -110,8 +120,9 @@ def items(request: Request) -> Response:
         part = archive_page.part(request.project.registration, section.snapshot(request), held(request.project), section.viewer_for(request),
                                  section.held_pulls(request.project), request.now, asked, label, framed, archive.PAGE, "")
         return Response.html(pages.render_for(request, "_archive.html", part=part, csrf=request.session.csrf, refresh=fresh_on(request.project)))
-    count = request.query.get("count", "")
-    loaded = int(count) if re.fullmatch(r"[0-9]{1,4}", count) else 0
+    loaded = archive.held_count(request.query.get("count"))
+    if loaded is None:
+        return _not_a_number(request, archive.COUNT_REFUSED)
     found = archive_page.more(request.project.registration, section.snapshot(request), held(request.project), section.viewer_for(request),
                               section.held_pulls(request.project), request.now, asked, request.query.get("after", ""), loaded, framed)
     return Response.html(pages.render_for(request, "_archive_more.html", part=found, csrf=request.session.csrf, refresh=fresh_on(request.project)))

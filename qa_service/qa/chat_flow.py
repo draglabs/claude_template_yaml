@@ -16,7 +16,7 @@ import threading
 from datetime import datetime, timezone
 from typing import Callable, Dict, Iterator, List, Mapping, Optional, Sequence, Tuple
 
-from . import chat, comments, model as m
+from . import chat, comments, model as m, wellformed
 from .answer import Deadline
 from .cli import THREADS
 from .times import parse_time
@@ -133,6 +133,13 @@ def read_tickets(project, own: Sequence[str], other: Sequence[str], snapshot, se
     return reads
 
 
+def _split_pair(words: str) -> Tuple[str, str]:
+    """(the words made well-formed, a first half of a pair they end with, held back for the next piece; "" when there is none)."""
+    if words and "\ud800" <= words[-1] <= "\udbff":
+        return wellformed.text(words[:-1]), words[-1]
+    return wellformed.text(words), ""
+
+
 def line(value) -> bytes:
     return json.dumps(value).encode("utf-8") + b"\n"
 
@@ -183,8 +190,11 @@ class Answering:
             self._end(ending, usage)
 
     def _pieces_as_lines(self, began: float, parts: List[str]):
-        """Yields a line for each piece of text; returns (how it ended, the tokens, the last line)."""
+        """Yields a line for each piece of text; returns (how it ended, the tokens, the last line). Each piece is made well-formed
+        (wellformed.py) before it is sent or kept; a piece that ends with the first half of a pair holds it back for the next, so a
+        character split between two pieces comes through whole."""
         ending, usage = GONE, m.Usage()
+        held = ""
         for piece in self._pieces:
             late = self._monotonic() - began > chat.ANSWER_BUDGET_S
             if piece.kind == m.END:
@@ -195,9 +205,10 @@ class Answering:
             if late:
                 ending = STOPPED
                 break
-            parts.append(piece.text)
-            yield line({"t": "text", "v": piece.text})
-        words = "".join(parts)
+            said, held = _split_pair(held + piece.text)
+            parts.append(said)
+            yield line({"t": "text", "v": said})
+        words = "".join(parts) + wellformed.text(held)
         if ending == STOPPED:
             return ending, usage, stop_line(chat.TOO_SLOW)
         if ending in (m.ENDED, m.CUT) and words.strip():
