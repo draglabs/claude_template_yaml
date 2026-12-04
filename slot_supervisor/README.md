@@ -358,7 +358,7 @@ database: "postgres://app:app@{host}:{port_db}/app"   # optional
 | `services.<n>.shm_size` | Optional. A whole number and `b`, `k`, `m` or `g`, such as `256m`; at most `2g` |
 | `services.<n>.tmpfs` | Optional. At most 16 container paths (the rules of `data`, no options text). They may not overlap each other, a `data` path or `seed.mount` of the service |
 | `services.<n>.port` | 1 to 65535. The port inside the container. It is published on `SLOTS_UPSTREAM_HOST` at the slot's port for this service, and the service's name becomes a port name |
-| `services.<n>.healthcheck` | Only `test`, `interval`, `timeout`, `retries`, `start_period`. `test` is required: a list of strings, `["CMD", program, args...]`, `["CMD-SHELL", "one shell line"]` or `["NONE"]`. Durations are a whole number and one unit, `ms`, `s`, `m` or `h`: `interval` and `timeout` at most 60 s, `start_period` at most 300 s; `interval` and `timeout` may not be `0s` (docker reads a zero as its default of 30 s; `start_period` may be `0s`); `retries` is 1 to 1000; and `start_period + retries x (interval + timeout)` (30 s each and 3 retries where left out) is at most 1200 s. It runs inside the service's container. Every docker command the supervisor runs is also cut off at `SLOTS_COMMAND_TIMEOUT_SECONDS` |
+| `services.<n>.healthcheck` | Only `test`, `interval`, `timeout`, `retries`, `start_period`. `test` is required: a list of strings, `["CMD", program, args...]`, `["CMD-SHELL", "one shell line"]` or `["NONE"]`. Durations are a whole number and one unit, `ms`, `s`, `m` or `h`: `interval` and `timeout` at most 60 s, `start_period` at most 300 s; `interval` and `timeout` may not be `0s` (docker reads a zero as its default of 30 s; `start_period` may be `0s`); `retries` is 1 to 1000; and `start_period + retries x (interval + timeout)` (30 s each and 3 retries where left out) is at most 600 s, the default command timeout: the worst wait a template can ask for is the cut-off every docker command has anyway. It runs inside the service's container. Every docker command the supervisor runs is also cut off at `SLOTS_COMMAND_TIMEOUT_SECONDS` |
 | `services.<n>.data` | At most 16 absolute container paths. Each is a volume of the slot, removed with it |
 | `services.<n>.seed` | `mount` and `command`. On any number of services, one command each, and only when the template has a `seed/` directory |
 | `seed.mount` | An absolute container path where the template's `seed/` is mounted read-only. Does not overlap a `data` or `tmpfs` path of the service |
@@ -544,6 +544,10 @@ plugin, and Caddy.
 7. Add a template per project (`<templates>/<project>/slot.yaml` and `seed/`),
    then try `slot request` on the server before giving out tokens.
 
+**Upgrading.** A slot started before this change has no `env.json`: `list`,
+`release`, `reset` and `reap` work, but `check` and a same-ticket `request` fail
+until the slot is reset, released or expires.
+
 The reaper and the CLI work without the HTTP service. That is the first step
 of the build order: the timer and the `slot` command, then the API.
 
@@ -584,10 +588,22 @@ the whole group is killed, its pipes are closed and its readers joined.
 
 The supervisor reads each slot from its first container's labels, one `docker
 inspect` per slot. A slot whose labels cannot be read (missing, malformed, too
-large) does not stop `list`, `request`, `release` or `reap` for the others:
-`list` names it under `broken`, `check` on it is a `runtime_failed`, `reap`
-reports it in `failed` (its expiry is unknown), and `slot release <name>` stops
-it.
+large) does not stop `list`, `release` or `reap` for the others:
+`list` names it under `broken` (a project token sees only its own project's),
+`check` on it is a `runtime_failed`, `reap` reports it in `failed` (its expiry
+is unknown), and `slot release <name>` stops it. A broken slot still exists: its
+number is taken, and it counts toward the project's `slots` and the server's
+limit, so `request` never hands out its number. Its ports are not known without
+the labels, so a new slot may be handed a broken slot's ports and its start then
+fails loudly until the broken slot is released.
+
+`env.json` is read as strictly as `slot.yaml`: not through a link, not a pipe or
+a directory, at most 256 KiB, a map of string to string; otherwise `check` and a
+same-ticket `request` on that slot fail in words.
+
+**The slot's labels are the supervisor's record, and a builder's own deploy can
+set labels on its containers.** The supervisor trusts what it reads; projects on
+a server are separated by convention.
 
 Of a slot's env, only the `SLOT_*` and `COMPOSE_*` names reach the environment
 of a command the supervisor runs. A template's `env` is in `project.env`, for the

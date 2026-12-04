@@ -42,3 +42,18 @@ class ReadmeTests(unittest.TestCase):
         self.assertIn("a tab is carried", README)
         self.assertIn("IPv4", README)
         self.assertIn("0.0.0.0", README)
+
+    def test_a_broken_slot_is_counted_and_its_ports_are_not_promised(self):
+        self.assertIn("counts toward the project's `slots` and the server's limit", README)
+        self.assertIn("may be handed a broken slot's ports", README)
+        self.assertIn("fails loudly until the broken slot is released", README)
+        self.assertNotIn("does not stop `list`, `request`, `release` or `reap` for the others", README)
+
+    def test_slots_started_before_this_change_and_the_label_limit_are_said(self):
+        self.assertIn("A slot started before this change has no `env.json`", README)
+        self.assertIn("`check` and a same-ticket `request` fail until the slot is reset, released or expires", README)
+        self.assertIn("a builder's own deploy can set labels on its containers", README)
+
+    def test_the_worst_accepted_health_wait_is_stated(self):
+        self.assertIn("at most 600 s", README)
+        self.assertIn("the default command timeout", README)
