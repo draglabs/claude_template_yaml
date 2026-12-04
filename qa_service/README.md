@@ -1131,7 +1131,7 @@ on for the project on the settings page. The numbers are in one place, `qa/fresh
   "This ticket has changed since you began here..." with a button, **Show the newer state**, which draws it at once and puts what he
   typed back in the box of the same name, with the focus (with no such box any more, it is shown above, to copy). Otherwise it is drawn
   when he leaves it: focus leaving with the box empty, the send completing, the opener closing. An age alone never marks a unit. A ticket
-  that left while he was typing in it keeps its section: "ACM-3 is no longer waiting for you. What you typed is still in the box: Save
+  that left while he was typing in it keeps its section: "<the ticket> is no longer waiting for you. What you typed is still in the box: Save
   note keeps it as a draft, shown under "Notes on tickets that are no longer waiting" beside the New Ticket box, from where Notify the
   team can still send it to the ticket." A tab whose last ticket left while he typed stays until he is done. The chat panel is outside
   every unit and is never touched.
