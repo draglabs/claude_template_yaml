@@ -345,3 +345,55 @@ class OnePolicyTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HeldPressAndFinishTest(unittest.TestCase):
+    """W-H4: the held-press section, the comment-only line, the Finish paragraph and button, the held finish, and the `/finish`
+    answer itself are within the policy: the same header as the view, no style attribute, no inline script, nothing loaded."""
+
+    def make(self):
+        import test_slow_press_last as last
+        case = last.FinishCase("run")
+        case.setUp()
+        self.addCleanup(case.tearDown)
+        return case, last
+
+    def within(self, case, response, path):
+        view_policy = case.client.get("/", "qa.alpha.example.test").header("Content-Security-Policy")
+        self.assertEqual(len(response.all_headers("Content-Security-Policy")), 1, path)
+        policy = response.header("Content-Security-Policy")
+        self.assertEqual(policy, view_policy, path)
+        page = Collect()
+        page.feed(response.text)
+        for directive, address in page.uses:
+            self.assertNotIn(directive, ("meta-refresh", "base-uri", "style-src-attr"), (path, address))
+            self.assertTrue(allows(policy, directive, address, "https://qa.alpha.example.test"), (path, directive, address))
+
+    def test_every_response_of_a_held_press_and_its_finish(self):
+        case, last = self.make()
+        case.page()
+        case.save(note="carried")
+        case.slow(10 ** 9, 10 ** 9)                                       # the board never applies it: held
+        held = case.post("/press", ticket="id-1", kind="complete", inplace=True)
+        self.assertIn('data-qa-pending="held"', held.text)
+        self.within(case, held, "/press held")
+        self.within(case, case.client.get("/section?key=t-ACM-1&held=1", "qa.alpha.example.test"), "/section held")
+        case, _ = self.make()
+        case.stuck()
+        self.within(case, case.client.get("/", "qa.alpha.example.test"), "/ comment only")
+        case.clock.now = case.seen() + 600
+        offered = case.client.get("/", "qa.alpha.example.test")
+        self.assertIn("Finish this press</button>", offered.text)
+        self.within(case, offered, "/ finish offered")
+        case.board.slow = (0, 10 ** 9)
+        answer = case.finish()
+        self.assertIn("A finish of this press was sent", answer.text)
+        self.within(case, answer, "/finish held")
+        case.clock.forward(130)
+        case.board.slow = (0, 1)
+        done = case.finish()
+        self.assertIn("Finished", done.text)
+        self.within(case, done, "/finish answered")
+        plain = case.post("/finish", ticket="id-1", round="1")            # without script: the redirect back
+        self.assertIn(plain.status, (302, 303))
+        self.assertEqual(len(plain.all_headers("Content-Security-Policy")), 1)

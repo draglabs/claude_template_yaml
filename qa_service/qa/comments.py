@@ -5,7 +5,7 @@ the deployed commit.
 """
 from __future__ import annotations
 
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Collection, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from .times import parse_time
 
@@ -20,7 +20,6 @@ TITLE_MAX = 80
 MAX_NOTE = 8000
 NO_TITLE = "New ticket from the QA view"
 CLOSING = "By: "
-
 Commits = Sequence[Tuple[str, Optional[str]]]      # each app's name and its deployed commit, None when not known
 
 
@@ -99,6 +98,29 @@ def stakeholder_said(listed: Sequence[Mapping[str, Any]], first: str) -> bool:
     """A comment of the stakeholder starts with `first`: that first line, alone, and an author who is a user. A row that
     does not say who wrote it counts by its first line alone."""
     return any(first_line(one["body"]) == first and author_kind(one) in (None, "user") for one in _live(listed))
+
+
+def press_comment_found(listed: Sequence[Mapping[str, Any]], first: str, closing: Sequence[str], seen: Optional[Collection[str]]) -> bool:
+    """Whether the ticket's comments hold the comment of a press: a live one by a board user (not an agent; a row that does
+    not say who wrote it counts, as for `stakeholder_said`), whose first line is `first`, whose LAST lines are `closing` (the
+    "By" line and the commit line(s) the press wrote, which his quoted words cannot forge: they all start with "> "), and
+    which was NOT there when the press began, and which has an id (a row with none, or one that is not a string, could be any
+    comment, so it is never the press's). `seen` is the ids of the comments the press's own fresh read found: one of
+    those is never the press's, however alike. One rule, no times (the board's clock and ours are never compared). None:
+    what was there is not known (the read failed), so there is no comment sign."""
+    if seen is None or not closing:
+        return False
+    wanted = list(closing)
+    for one in _live(listed):
+        found_id = one.get("id")
+        if not isinstance(found_id, str) or not found_id or found_id in seen:      # a row with no usable id is never the press's
+            continue
+        if author_kind(one) not in (None, "user") or first_line(one["body"]) != first:
+            continue
+        lines = one["body"].replace("\r\n", "\n").rstrip().split("\n")
+        if len(lines) > len(wanted) and [line.rstrip() for line in lines[-len(wanted):]] == wanted:
+            return True
+    return False
 
 
 def newest(rows: Sequence[Mapping[str, Any]]) -> Optional[Mapping[str, Any]]:

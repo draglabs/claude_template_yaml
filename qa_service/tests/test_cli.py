@@ -134,12 +134,12 @@ class UserCommandTest(helpers.Workspace):
 
 
 class ThreadsTest(unittest.TestCase):
-    def test_the_server_is_given_four_threads_explicitly(self):
+    def test_the_server_is_given_eight_threads_explicitly(self):          # four before W-H4: a press may now hold one for 40 seconds
         from unittest import mock
         from qa import cli
         with mock.patch("waitress.serve") as serve:
             cli._serve(object(), "127.0.0.1", 3077)
-        self.assertEqual(serve.call_args.kwargs["threads"], 4)
+        self.assertEqual(serve.call_args.kwargs["threads"], 8)
 
 
 class ServeCommandTest(helpers.Workspace):

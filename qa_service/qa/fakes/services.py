@@ -24,13 +24,18 @@ class FakeServices:
         # The Project each interface was built for, in order: a test reads the key, token or address it was built with.
         self.built: List[Tuple[str, Project]] = []
         self.services = Services(
-            board_for=lambda project, deadline: self.board(self._note("board", project)),
+            board_for=self._board_for,
             appsite_for=lambda project, deadline: self.appsite(self._note("appsite", project)),
             githost_for=lambda project, deadline: self.githost(self._note("githost", project)),
             monotonic=monotonic, behind=self.tasks.append,
             webhook_for=lambda project: self.webhook(self._note("webhook", project)),
             later=lambda seconds, task: self.delayed.append((seconds, task)),
             model_for=lambda project: self.model(self._note("model", project)))
+
+    def _board_for(self, project: Project, deadline) -> FakeBoard:
+        board = self.board(self._note("board", project))
+        board.deadline = deadline          # what the real board built for this call would be bounded by
+        return board
 
     def _note(self, kind: str, project: Project) -> str:
         self.built.append((kind, project))

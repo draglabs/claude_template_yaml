@@ -145,7 +145,7 @@ class BoardWritesTest(unittest.TestCase):
         path = ("PATCH", self.url("issues/i1"))
         cases = {"HTTP 422": Reply(422, json.dumps({"error": "blocked needs a reason"})), "blocked needs a reason": Reply(422, json.dumps({"error": "blocked needs a reason"})),
                  "refused this project's key": Reply(403, "denied " + KEY), "empty": Reply(200, " "), "not JSON": Reply(200, "<html>"),
-                 "within 5 seconds": TransportError(True, "timeout"), "ConnectionRefusedError": TransportError(False, "ConnectionRefusedError")}
+                 "within 10 seconds": TransportError(True, "timeout"), "ConnectionRefusedError": TransportError(False, "ConnectionRefusedError")}
         for expected, canned in cases.items():
             self.transport.write_replies[path] = canned
             answer = self.board.update_issue("i1", comment="c", assignee_agent_id="ag", status="in_progress")

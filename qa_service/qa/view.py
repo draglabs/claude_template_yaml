@@ -4,6 +4,8 @@ Decides only: no request, no file, no clock. The time is passed in.
 """
 from __future__ import annotations
 
+import json
+
 import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -93,7 +95,7 @@ def _waiting(registration: "Registration", kept: Optional["KeptList"], snapshot:
     for ticket in snapshot.tickets:
         tickets.append({
             "ticket": ticket, "url": issue_url(board.base_url, board.ticket_prefix, ticket.identifier),
-            "waited": how_long(now - ticket.waiting_since) if ticket.waiting_since is not None else "", "since": ticket.waiting_since,
+            "waited": _waited(ticket.waiting_since, kept, now), "since": ticket.waiting_since,
             "pressed_only": False,
             "tab": tab_rules.tab_of(ticket.project_id, ticket.project or snapshot.projects.get(ticket.project_id, ""),
                                     snapshot.planning_project_id)})
@@ -127,6 +129,8 @@ class Viewer:
     now: float = 0.0
     said: Mapping[str, str] = field(default_factory=dict)                                  # section key -> a sentence to show in it
     runs: Optional["KeptList"] = None                                                      # the board's runs as last kept, for where a pressed ticket is
+    # (ticket id, round) -> the newest press record, when it is one whose button was given back: the section says why it is back
+    given_back: Mapping[Tuple[str, str], "PressRow"] = field(default_factory=dict)
 
 
 def key_of(identifier: str) -> str:
@@ -152,16 +156,29 @@ BEING_READ = "Where it is now is being read."
 READ_FAILED = "Where it is could not be read just now: %s"
 
 
+def _waited(since: Optional[float], kept: Optional["KeptList"], now: float) -> str:
+    """How long a ticket has waited, as of when the list was READ (a kept list is not a present: the time does not run on past it), with
+    when that was when the list is not fresh."""
+    if since is None:
+        return ""
+    read = kept.read_at if kept is not None and kept.read_at is not None else now
+    words = how_long(max(0.0, read - since))
+    return words if now - read <= pressed_rules.RUNS_STALE_S else "%s as of %s ago" % (words, how_long(now - read))
+
+
 def place_of(press: "PressRow", viewer: Viewer, agents: Mapping[str, str]) -> Dict[str, Any]:
     """Where a pressed ticket is, shown late: from the runs as last kept, with how old that read is. Before a read made
     after the press has arrived it says it is being read; a read that failed is one sentence."""
     kept = viewer.runs
+    # Where it went is looked for from when it was handed on: the press, or, for one finished later, when the rest was applied.
+    began = max(press.pressed_at, press.rest_at or 0.0)
     read = pressed_rules.RunsRead.from_json(kept.body) if kept and kept.body else None
-    failed = READ_FAILED % kept.problem if kept and kept.problem and (kept.tried_at or 0) >= press.pressed_at else ""
-    if read is None or kept.read_at is None or kept.read_at < press.pressed_at:
+    failed = READ_FAILED % kept.problem if kept and kept.problem and (kept.tried_at or 0) >= began else ""
+    if read is None or kept.read_at is None or kept.read_at < began:
         return {"state": "pending", "sentence": failed or BEING_READ, "age": "", "pending": not failed, "problem": ""}
-    place = pressed_rules.where_is(read.runs, press.ticket, press.pressed_at, agents, viewer.now, read.window)
-    return {"state": place.state, "sentence": place.sentence, "age": "as of %s ago" % how_long(viewer.now - kept.read_at),
+    stale = viewer.now - kept.read_at > pressed_rules.RUNS_STALE_S
+    place = pressed_rules.where_is(read.runs, press.ticket, began, agents, kept.read_at, read.window, stale)
+    return {"state": place.state, "sentence": place.sentence.rstrip(".") + ", as of %s ago." % how_long(viewer.now - kept.read_at), "age": "",
             "pending": False, "problem": failed if kept.problem and (kept.tried_at or 0) > kept.read_at else ""}
 
 
@@ -195,16 +212,43 @@ def orphans(snapshot: Snapshot, viewer: Viewer, registration: "Registration", sh
             "may_press": viewer.may_press}
 
 
+# Said once to the page that was showing the hold when the button came back; the section's own line is then not said beside it.
+GIVEN_BACK_SAID = ("The board showed no sign of %s two minutes after this page stopped waiting for it, so the button is back: it can be "
+                   "pressed again. Your notes are safe here.")
+COMMENT_ONLY = ("The comment of this press is on %s, but the board has not yet applied the label change and the hand-over, so it "
+                "has not been handed on.")
+FINISH_LATER = " If that is still so ten minutes after the comment appeared, Finish this press will be offered here."
+FINISH_WORDS = ("The board recorded the comment of this press but did not finish the rest of it (the label change and the hand-over) "
+                "%s after writing it. Finish this press sends the same update again, without the comment.")
+FINISH_SENT_WORDS = ("A finish of this press was sent %s ago. %s It may still be applied, so Finish this press is offered here again two "
+                     "minutes after it was sent, if the label is still there then.")
+
+
 def acts(key: str, kind: str, ticket_id: str, identifier: str, round_: str, since: float, viewer: Viewer, url: str = "",
          sent: Sequence[Mapping[str, Any]] = (), button: Optional[Mapping[str, str]] = None,
-         said: str = "", agents: Optional[Mapping[str, str]] = None, tab: str = "") -> Dict[str, Any]:
+         said: str = "", agents: Optional[Mapping[str, str]] = None, tab: str = "", listed: bool = False) -> Dict[str, Any]:
     """One section's block of notes and buttons. It is drawn the same whether it is part of the page or the answer to a press."""
     mine = [one for one in viewer.drafts if (one.ticket, one.round) == (ticket_id, round_)] if viewer.may_press else []
+    held_row = viewer.presses.get((ticket_id, round_), (0, None))[1] if ticket_id else None
+    riding_ids = set(held_row.draft_ids) if held_row is not None and held_row.state == "unconfirmed" else set()
+    riding = [one for one in mine if one.id in riding_ids]
+    mine = [one for one in mine if one.id not in riding_ids]
     # His drafts for this ticket from another round follow the ticket: shown here, under the round they were written in.
     carried = _round_groups([one for one in viewer.drafts if ticket_id and one.ticket == ticket_id and one.round != round_
                              and one.round in ROUND_WORDS]) if viewer.may_press else []
     stay, live = viewer.presses.get((ticket_id, round_), (0, None)) if ticket_id else (0, None)
     pressed = live if live is not None and live.state in ("done", "unconfirmed") and live.since == since else None
+    finish, comment_only = None, None
+    state = press_rules.finish_state(pressed, since, listed, viewer.now) if pressed is not None else press_rules.FINISH_NO_SIGN
+    if state in (press_rules.FINISH_TOO_EARLY, press_rules.FINISH_OFFERED, press_rules.FINISH_IN_FLIGHT):
+        # Only the press's comment is on the ticket: the "where it is" line says that, never that it was handed on.
+        comment_only = COMMENT_ONLY % identifier + (FINISH_LATER if state == press_rules.FINISH_TOO_EARLY else "")
+    if state == press_rules.FINISH_OFFERED and viewer.may_press:
+        finish = {"button": True, "words": FINISH_WORDS % how_long(viewer.now - pressed.comment_seen_at)}
+    elif state == press_rules.FINISH_IN_FLIGHT and viewer.may_press:
+        last = json.loads(pressed.finishes)[-1]
+        finish = {"button": False, "words": FINISH_SENT_WORDS % (how_long(viewer.now - last["at"]),
+                                                                 press_rules.person_words(last["answer"]) or "The board gave no usable answer.")}
     # What the service posted stays shown from what it sent until the ticket's comments, as read, hold that text.
     shown = [{"text": one["text"], "when": when_words(one["at"]) if one.get("at") else ""} for one in sent]
     known = {one["text"] for one in sent}
@@ -213,13 +257,23 @@ def acts(key: str, kind: str, ticket_id: str, identifier: str, round_: str, sinc
     return {
         "key": key, "kind": kind, "tab": tab, "ticket_id": ticket_id, "identifier": identifier, "round": round_, "url": url, "stay": stay,
         "may_press": viewer.may_press, "said": said or viewer.said.get(key, ""), "sent": shown,
+        "finish": finish,
+        "riding": [{"id": one.id, "body": one.body} for one in riding],
         "drafts": [{"id": one.id, "body": one.body} for one in mine if not one.held],
         "held": [{"id": one.id, "body": one.body} for one in mine if one.held],
         "press": {"first_line": comments.FIRST_LINES.get(pressed.kind, pressed.kind), "by": pressed.username,
                   "when": when_words(pressed.pressed_at), "unconfirmed": pressed.state == "unconfirmed",
-                  "hold": press_rules.hold_left(pressed.pressed_at, viewer.now) if pressed.state == "unconfirmed" else 0} if pressed else None,
+                  # What is known of the board's answer to a held press, in this service's own words (a status, or no answer after N s).
+                  "known": press_rules.person_words(pressed.answer) if pressed.state == "unconfirmed" else "",
+                  "mine": viewer.user == pressed.username, "notes": len(pressed.draft_ids)} if pressed else None,
+        "given_back": ("The earlier press (%s) showed no sign on the board two minutes after the service stopped waiting for it, so it "
+                       "can be pressed again." % comments.FIRST_LINES.get(back.kind, back.kind))
+                      if (back := viewer.given_back.get((ticket_id, round_))) and pressed is None
+                      and (said or viewer.said.get(key, "")) != GIVEN_BACK_SAID % comments.FIRST_LINES.get(back.kind, back.kind) else "",
         "button": button, "keep_flag": bool(button and button["kind"] == "accept"),
-        "carried": carried, "place": place_of(pressed, viewer, agents or {}) if pressed is not None and pressed.state == "done" else None,
+        "carried": carried,
+        "place": ({"state": "applying", "sentence": comment_only, "age": "", "pending": False, "problem": ""} if comment_only
+                  else place_of(pressed, viewer, agents or {}) if pressed is not None and pressed.state == "done" else None),
     }
 
 
@@ -248,13 +302,13 @@ def all_acts(snapshot: Optional[Snapshot], viewer: Viewer, registration: "Regist
         button = ({"kind": "accept", "label": "Accept"} if ticket.is_second else {"kind": "complete", "label": "QA complete"})
         found[key_of(ticket.identifier)] = acts(
             key_of(ticket.identifier), "waiting", ticket.id, ticket.identifier, ticket.round, ticket.waiting_since or 0.0, viewer,
-            issue_url(board.base_url, board.ticket_prefix, ticket.identifier), ticket.sent_notes, button, agents=agents,
+            issue_url(board.base_url, board.ticket_prefix, ticket.identifier), ticket.sent_notes, button, agents=agents, listed=True,
             tab=tab_rules.tab_of(ticket.project_id, ticket.project or snapshot.projects.get(ticket.project_id, ""), snapshot.planning_project_id))
     for one in snapshot.planning:
         button = {"kind": "cut", "label": "Cut the ticket"} if one.written else {"kind": "write", "label": "Write the ticket"}
         found[key_of(one.identifier)] = acts(
             key_of(one.identifier), "planning", one.id, one.identifier, PLANNING_ROUND, one.since, viewer,
-            issue_url(board.base_url, board.ticket_prefix, one.identifier), (), button, agents=agents, tab=tab_rules.PLANNING_TAB)
+            issue_url(board.base_url, board.ticket_prefix, one.identifier), (), button, agents=agents, tab=tab_rules.PLANNING_TAB, listed=True)
     for one in standing_presses(snapshot, viewer):
         found[key_of(one.identifier)] = acts(
             key_of(one.identifier), "planning" if one.round == PLANNING_ROUND else "waiting", one.ticket, one.identifier, one.round,
@@ -267,13 +321,13 @@ def all_acts(snapshot: Optional[Snapshot], viewer: Viewer, registration: "Regist
 
 
 def _planning(registration: "Registration", snapshot: Optional[Snapshot], sections: Mapping[str, Dict[str, Any]], now: float,
-              left: Sequence["PressRow"] = ()) -> Dict[str, Any]:
+              left: Sequence["PressRow"] = (), kept_list: Optional["KeptList"] = None) -> Dict[str, Any]:
     """Section 6. With no list, or a refused key, section 3's sentence stands for both."""
     if snapshot is None or snapshot.refusal:
         return {"state": "down"}
     board = registration.board
     tickets = [{"ticket": one, "url": issue_url(board.base_url, board.ticket_prefix, one.identifier),
-                "acts": sections[key_of(one.identifier)], "waited": how_long(now - one.since) if one.since else "", "pressed_only": False,
+                "acts": sections[key_of(one.identifier)], "waited": _waited(one.since, kept_list, now) if one.since else "", "pressed_only": False,
                 "tab": tab_rules.PLANNING_TAB}
                for one in snapshot.planning]
     for one in left:
@@ -344,7 +398,7 @@ def build(registration: "Registration", kept: Optional["KeptList"], rows: Mappin
     waiting = _waiting(registration, kept, snapshot, now, left)
     for entry in waiting.get("tickets", ()):
         entry["acts"] = sections[key_of(entry["ticket"].identifier)]
-    planning = _planning(registration, snapshot, sections, now, left)
+    planning = _planning(registration, snapshot, sections, now, left, kept)
     if waiting["state"] == "list" and any(not entry["pressed_only"] for entry in planning.get("tickets", ())):
         waiting["empty"] = NO_QA_TICKETS       # a planning ticket waits, so "nothing is waiting for you" would not be true
     # Each ticket's pull requests, from what the store holds: never a call to the git host.

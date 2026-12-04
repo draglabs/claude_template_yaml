@@ -149,8 +149,8 @@ docker run --detach \
 - `--network`: the network the front door is on, so Caddy reaches the container by the name `qa-service`. To find it:
   `docker inspect <the Caddy container> --format '{{json .NetworkSettings.Networks}}'`. There is **no `-p`**: no port of
   the host is open for the service.
-- `--memory 1g`: a sign-in uses about 128 MiB for the password hash (scrypt n=2^17), and the server runs four requests at
-  once (`THREADS = 4` in `qa/cli.py`).
+- `--memory 1g`: a sign-in uses about 128 MiB for the password hash (scrypt n=2^17), and the server runs eight requests at
+  once (`THREADS = 8` in `qa/cli.py`) but at most two hashes (`signin.HASH_AT_ONCE`): about 256 MiB for hashes at most.
 - `--init`: a small init is PID 1 and passes the stop signal on. The service sets no signal handler; without `--init`,
   `docker stop` took about 3 seconds in the check made for this file, with it 0.1 second.
 - `--read-only`, `--tmpfs /tmp`: the service writes only to its three directories. It was run this way and worked: it
@@ -316,8 +316,10 @@ Every key is required except `release_tokens` and `qa_chatbot_api_key_anthropic`
 | `qa_chatbot_api_key_anthropic` | Optional. The project's own Anthropic key for the board chat (see "The board chat"). Without it the chat is not drawn. Set it on the settings page, where it is tried first |
 
 The hash reads `scrypt$n$r$p$<salt>$<digest>`, both base64. New hashes use n=2^17, r=8, p=1
-(128 MiB and a fraction of a second a try; four sign-ins at once need about
-half a gigabyte). The service refuses to start, and the user command refuses to
+(128 MiB and a fraction of a second a try). At most two hashes run at once
+(`HASH_AT_ONCE`), whatever the number of server threads, so sign-ins need at
+most about a quarter of a gigabyte; a third sign-in at that moment waits up to
+5 seconds for a slot, then is told to try again, not counted as a try. The service refuses to start, and the user command refuses to
 write, when any stored hash has n below 2^14, and refuses any above the ceilings
 (n 2^20, r 32, p 16). Raising the default later needs no migration: the
 parameters are in each hash.
@@ -624,8 +626,11 @@ and protected release tags that only the service's release token may create. Wha
   the time the ticket began waiting, which the board nulls when a `QA notes` comment wakes the holder. States:
   - `inflight`: written before the update is sent;
   - `done`: the board answered, or a read showed the ticket no longer carries the round's label;
-  - `unconfirmed`: the board did not answer and it is not known whether the press landed;
-  - `superseded`: a `done` press that the ticket has since come back from (history, still counted).
+  - `unconfirmed`: the board did not answer and it is not known whether the press landed. The row keeps when the service stopped waiting
+    (`gave_up_at`), what is known (`answer`: the call, and the board's status or "no answer after N s"), and the lines its comment ends with
+    (`closing`: the "By" line and the commit line(s), no note text);
+  - `superseded`: a `done` press that the ticket has since come back from, or a held press whose button was given back (`given_back_at`):
+    history, still counted.
   A refused update takes the record back, so it can be pressed again. Before any board call, a `done` record with the kept
   list's same `since` refuses a second press, and a press from a page drawn before an earlier press of that round (each press
   form carries `stay`, the number of presses of that round that have stood) is refused, one sentence and no write.
@@ -637,20 +642,120 @@ and protected release tags that only the service's release token may create. Wha
 - **"Not known" and how it ends.** A write that got no answer is not known, never refused: a timeout, a connection lost, a
   2xx answer that is empty or not JSON, and a gateway answer (502, 503, 504 and the CDN origin errors 520 to 524, which say
   the board's application did not answer in time, not that it did not act). The board's own refusals (400, 401, 403, 404, 409,
-  422, 500) are refusals, and reads treat every error as a failure. For a press the ticket is read again at once. No longer
-  carrying the label: it landed, the record stands, the drafts go. Still carrying it: it has not landed yet, the record is kept
-  `unconfirmed`, and the ticket is held for 30 seconds from the press, because a slow board may still apply it; the section says
-  so, keeps its note box and Save note, and shows no press button until the hold has passed. A 500 to the update is treated the
-  same way, not as a refusal: it can follow a write that was part done, so the ticket is read again and the label decides. A
+  422, 500) are refusals, and reads treat every error as a failure. Every answer that is not usable carries what is known of it
+  and nothing of what the board wrote: its status (also a 2xx with an empty, non-JSON, oversized or wrong-shaped body, which says
+  "HTTP 200, answer empty" and the like), and `no answer after N s` for a timeout or `connection lost`.
+  - **The press's time.** A press has 30 seconds (`PRESS_BUDGET_S`) for all its board calls. Its one write, the update, is given
+    all that is left of them as its timeout (`HttpBoard.update_issue`), not the 5 seconds a read has (reads are bounded by 5 and by
+    what is left). Notify the team and a new ticket keep the 5 seconds. After an update that got no answer the ticket is read once
+    more (and, if the label is still on, its comments), the two reads sharing one budget of 5 seconds, so a press that waited the
+    whole 30 can take about 35, and about 40 with the wait for the ticket's lock. A board was seen taking 13 seconds.
+  - **Fits the server, and what the server costs.** waitress's `channel_timeout` (120 seconds, its default, not changed) closes only a
+    connection with no request in progress (`maintenance` skips a channel that has requests, and a request stays queued on its channel
+    until its task ends), so a request of 40 seconds is not cut. `view.js` posts a press with `fetch` and no timeout of its own. The
+    Caddy block in `examples/Caddyfile.site` sets no timeout; Caddy's own defaults were not looked up or run here, so a deployment with
+    a Caddy in front should be checked once for a response timeout shorter than 40 seconds. The server runs **8 threads** (`THREADS` in
+    `qa/cli.py`, passed to waitress): a press that waits holds one for up to 40 seconds, and a second press of the same ticket waits for
+    its lock 5 seconds and then says so. **At most 2 sign-in hashes run at once** (`signin.HASH_AT_ONCE`), however many threads there are;
+    a sign-in that cannot get a hashing slot in 5 seconds (`HASH_WAIT_S`) is answered 503 with "Sign-in is busy just now. Wait a moment
+    and try again. This was not counted as a wrong try.", the same words whether or not the username exists, taking no lockout tick
+    (the slot is taken before the try is charged). Adding a user (the command) is not bounded by it. Against the container's
+    `--memory 1g` (`examples/docker-run.sh`): a hash holds about 128 MiB, so two at once are about 256 MiB at most, and the other six
+    threads hold ordinary requests, which are small; before this the limit allowed four hashes (about 512 MiB) and no more threads.
+  - **Landed means either sign.** After an update that got no answer (or a 500) the ticket is read again. The round's label gone:
+    landed. The label still on: the ticket's newest 100 comments (`settle.COMMENTS_READ`) are read, and the press's own comment among
+    them also means landed. A ticket with more than 100 newer comments than the press's could hide it; the label is then the only sign.
+    Landed settles the row as `done` and the drafts it carried go (exactly those). The comment with the label still on means the board
+    is still applying it (it writes the comment first): it is landed for the purpose of never pressing again. The sentence says the
+    comment is on the ticket (the "where it is" line says the rest is not yet applied), and the section shows the press as pressed (no button) until the
+    board has applied it and the next read of the board takes the ticket out of the waiting list. The time the comment was first seen is
+    kept on the row (`comment_seen_at`).
+  - **What is compared to recognise the press's own comment** (`comments.press_comment_found`), one rule and no times: a comment not
+    deleted, by a board user (an author that is not an agent; a row that does not say who wrote it counts, as for the stakeholder's
+    comments), whose first line is the press's fixed first line (QA complete, Accept, Accept, keep the flag, Write the ticket, Cut the
+    ticket), whose LAST lines are exactly the "By" line and the commit line(s) that press wrote (kept on the row as `closing`; his notes
+    are quoted with `> `, so they cannot forge them), and **whose id was not on the ticket when the press began**. The press's own fresh
+    read is followed by one read of the ticket's comments, and their ids are kept on the row (`seen_ids`): one of those is never the
+    press's, however alike, so an older comment of the same kind (a stay pressed, left and pressed again) never counts, and the board's
+    clock and the service's are never compared. That read is one more board call for every press (three: the ticket, the comments, the
+    update). If it fails, the row keeps no ids and its comment sign is off: only the label settles it. A row made before these columns
+    has none either.
+  - **Held.** Neither sign: the row is `unconfirmed`, stamped with when the service stopped waiting (`gave_up_at`, the clock read right
+    after the update returned) and with what is known (the terse form, `the update: no answer after 30 s; the re-read: ...`, which is also
+    what the log carries; the section says it for a person: "The board did not answer in 30 seconds. When the ticket was read again it
+    still had the fdr_qa_1 label."). The notes that rode in the update are shown as "Sent with this press, kept here until it settles":
+    they cannot be changed or deleted (a forged change or delete is refused in words and the text kept), and Notify cannot send them a
+    second way. A note typed during the hold is a new draft with its own id: shown as not sent, kept by the settle, and Notify during the
+    hold keeps it as a draft and says it will be there to send once the press settles. When the press settles done they go (they are on
+    the board); when the button is given back they are ordinary drafts again.
+  - **The held wording.** One paragraph, which says once: do not press again; that it was sent once and the board may still be applying it
+    (and that your notes went with it only to the person who pressed, and only if there were notes); what is known; "Reload this page to
+    ask the board again. If the board shows no sign of it two minutes after the service stopped waiting for it, the press button comes
+    back here"; and a link. The page without script says only that. The script, once it starts asking, adds its own line ("This page is
+    asking the board again by itself."), and when it has asked for 5 minutes it says "This page has stopped asking the board; reload it to
+    ask again."
+  - **How it is asked.** The section is marked `data-qa-pending="held"`, and `view.js` asks for it again (`GET /section?key=...&held=1`):
+    the first ask 5 seconds after the page was drawn, then every 10, thirty asks (5 minutes) at most, stopping at once when the section is no
+    longer held. A section is replaced unless the person is busy in it (`busy()` in `view.js`: text in its notes box, a press or note of that
+    section in flight, or an opener (`<details>`) of its ticket open; where focus sits is not one of them). A section skipped because he
+    is busy is tried again at the next ask. After a swap the focus goes to the new result sentence.
+  - **The poll settles by reading one ticket.** That request reads the ticket (one call) and, when it still carries the label, its newest 100
+    comments (one more). A held press is read for at most once in 5 seconds (`READ_EVERY_S`, kept on the row) whoever asks, so 50 asks in a
+    second make one read; the others get the kept state. A read that failed counts as the attempt: it is noted when it ended, so a board
+    that does not answer is asked no more often than one that does. It queues no board refresh and never sends the update; the update is sent once in the
+    life of a press, whatever opens the page or presses by hand. Opening the view settles held presses first, inside the request, so one reload tells
+    the truth: every read it makes for them shares ONE budget of 2 seconds (`OPEN_SETTLE_BUDGET_S`), whoever opens the page, so a board
+    that does not answer costs an open about 2 seconds however many presses are held; a held press that does not fit, or was read for in
+    the last 5 seconds, is left to the poll, the board step or the next open. The board step does the same for each held press.
+    A read that failed settles nothing and gives nothing back. When it settles done the person who pressed is told the ordinary result once, with
+    the notes that went with it ("Sent, with your note."): by the poll of the page that was showing the hold, or, without script, by the
+    next page he opens; while only the comment is there it says only that, and the "where it is" line says the rest. A held press's own answer
+    says what is known of the board once (in the section), and a given-back press's sentence is said once.
+  - **The button comes back** only when a read begun two minutes (`GIVE_BACK_AFTER_S`) or more after the service stopped waiting for the
+    update finds neither sign. The count is from `gave_up_at`, never from when the request began. A row with no such time (a crash left it in
+    flight, or it was made before the column) counts from its press's time plus 30 seconds; an in-flight row is taken for a crash's when older
+    than 45 seconds. Giving back keeps the row as history (`superseded`, `given_back_at`), a new press can be recorded, and the drafts stay for
+    it. It is logged (`press given back: kind=... ticket=... no sign after N s`). The section says why: "The earlier press (...) showed no
+    sign on the board two minutes after the service stopped waiting for it, so it can be pressed again."
+  - **A late landing after that.** A given-back press whose comment turns up afterwards, with the label on or gone, is settled as `done`
+    (its drafts go) by: any Notify (the section's, and the orphan notes') or press of that ticket, which look first and, if it is there,
+    send nothing and say "That press did land after all: your notes are on the ticket already"; the board step, which reads each such
+    press's ticket for an hour (`GIVEN_BACK_WATCH_S`) after it was given back; and the section's poll. The ticket having come back into the
+    round since (its blocked time later than that press) is no landing, and a press then goes on. Nothing is inferred from an agent's comment.
+  - **Finish this press.** The press's own comment is on the ticket and, ten minutes after it was first seen (`FINISH_AFTER_S`; noted once, never moved, by whichever read first finds it with the label on: the press's own re-read, the poll, the board step, a late landing found by any of them or by Notify or a press), the
+    round's label is still there (by the list as last read): the section says "The board recorded the comment of this press but did not
+    finish the rest of it (the label change and the hand-over) N after writing it. Finish this press sends the same update again, without
+    the comment", links the ticket, and offers one button. `POST /finish` passes the same gate, presser check and lock as a press and
+    makes the same fresh read: with the label already gone it sends nothing. Otherwise it sends `PATCH issues/<id>` with `labelIds`,
+    `assigneeAgentId` and `status` (the values `presses.decide` gives for the original press's kind and the ticket as it is now, never
+    taken from the form) and **no `comment`**. It is recorded as a finish of the original row (`finishes`: when, by whom, what the board
+    answered), not as a new press. A usable answer: "Finished: ..."; a refusal: "The board refused the finish: it said "..." (HTTP 422).
+    The press stays as it was, and Finish this press is still offered."; no answer: re-read, label gone is finished, else it is held,
+    never resent by itself: the answer says "The finish has not landed yet." and the section says "A finish of this press was sent N ago.
+    <what is known, e.g. The board did not answer in 30 seconds.> It may still be applied, so Finish this press is offered here again two
+    minutes after it was sent, if the label is still there then." Where it is, after a finish, is looked for from when the rest was
+    applied, never from a read made before it. Whether it is
+    offered and whether `POST /finish` may send it are one rule (`presses.finish_state`): never before the ten minutes, for a row with no
+    comment seen, by a non-presser, or for a press of an earlier stay (the ticket blocked in the round again since: by the list, or by the
+    fresh read's blocked time), which is refused in words with nothing sent. Once a finish is answered, or a read finds the label gone
+    (`rest_at` on the row), the section is the ordinary settled one at once, in the answer itself and on the next draw. While only the
+    comment is on the ticket, the section's "where it is" line says "The comment of this press is on <ticket>, but the board has not yet
+    applied the label change and the hand-over, so it has not been handed on.", and before the ten minutes "If that is still so ten
+    minutes after the comment appeared, Finish this press will be offered here." A second finish changes nothing (nothing in it is added
+    twice).
+  - **The log.** A press that does not end `done` writes one line to the `qa` log: `press not done: kind=<kind> ticket=<identifier> the update:
+    <status or no answer after N s>[; the re-read: ...] outcome=<held, to be settled by a read | refused, record taken back>`, and giving a
+    press back, `press given back: ...`. Never a body, a key, a note or comment text, or the board's own words.
+  - **A kept read is not the present.** A duration drawn from kept data is measured to when that data was read, never to now: where a pressed
+    ticket is ("Being worked on by X for 4 minutes, as of 52 minutes ago"), how long a ticket has waited, and how long an accepted ticket has
+    waited. Kept runs older than 2 minutes (`pressed.RUNS_STALE_S`) make no present-tense claim: "Was being worked on by X for 4 minutes,
+    as of 52 minutes ago", "Last known: ...".
+  A 500 to the update is treated the same way, not as a refusal: it can follow a write that was part done. A
   refusal with a status of 400, 404 or 422 may be about a label or agent the board no longer has: the kept ids and the time the
-  labels were asked are dropped, so the next press and the next refresh look them up again, and the refusal says so. That read fails: the record is `unconfirmed`, the section links the ticket. In both cases the drafts stay.
-  An `unconfirmed` record, and an `inflight` one left by a crash (older than the 20-second press budget plus 5 seconds), is settled
-  by the read behind the next page open, and by the next press attempt: no longer carrying the label means it landed; carrying
-  it after the 30 seconds means it did not, and the record is taken back. The list a read keeps is as of when the read
-  began, so a press is settled only by a read that began after it, and "did not land" only by one that began 30 seconds after it. Until then the section says it is not known and
-  links the ticket, and after the hold it offers the press button again: pressing settles first, and sends an update only if
-  the first did not land. Notify the team and New Ticket say it may have been sent and hold those drafts back: they stay,
-  marked, and are sent again only by Send again, or deleted by Discard these notes.
+  labels were asked are dropped, so the next press and the next refresh look them up again, and the refusal says so. A re-read that
+  fails: the record is `unconfirmed`, the section links the ticket. In both cases the drafts stay. A read begun before the press says
+  nothing of it, and the list a read keeps is as of when the read began. Notify the team and New Ticket say it may have been sent and
+  hold those drafts back: they stay, marked, and are sent again only by Send again, or deleted by Discard these notes.
 - **Drafts are claimed.** The drafts a Notify or a press sends are marked as being sent by that request, in one transaction
   made inside the guarded block, so a second request at once finds none. They are deleted when the board accepts, released when
   it refuses or when something fails on the service's side before the board answered, and held when it did not answer or
@@ -711,7 +816,8 @@ and protected release tags that only the service's release token may create. Wha
   marked `data-qa-pending`. It asks for that section alone, `GET /section?key=<key>` (keeping `?frame=1`), which answers one
   section's HTML from what is kept and starts no board refresh; the runs step is queued behind it. It swaps in the section,
   never one he has the focus in or whose boxes hold text that differs from what they started with; without script the next
-  load shows it.
+  load shows it. A section marked `data-qa-pending="held"` is a press the board did not answer (see "Not known and how it ends"):
+  it is asked for as `&held=1`, on its own longer schedule, and settles by reading that one ticket; no runs read is queued for it.
 - **Calls for this:** none when no pressed ticket has a section. With one: one read of the runs, and one read of each pressed
   ticket that has left the lists (to see that it was closed). A ticket found closed is remembered with the runs and not read
   again.
@@ -1347,10 +1453,11 @@ Every stated limit, in one list.
 - **What the front door does not rate-limit.** The Caddy build in use has no rate-limit module, and the service does not slow a
   flood down. What limits sign-in tries is the service's own lockout: five wrong passwords for a username lock it for fifteen
   minutes (`LOCK_AFTER_FAILURES`, `LOCK_SECONDS`), charged before the password is checked, so parallel tries do not get more than five.
-  Beside it, the server handles four requests at once (`THREADS`). What nothing limits:
+  Beside it, the server handles eight requests at once (`THREADS`) and hashes at most two passwords at once. What nothing limits:
   - Sign-in tries by address. The lock is by username, so a person who knows a username can lock it for fifteen minutes, and
-    someone trying many usernames is not stopped. A sign-in costs about 0.3 s and 128 MiB of the server, whoever sends it, and four
-    at once use about half a gigabyte, so a flood can slow the pages for everyone.
+    someone trying many usernames is not stopped. A sign-in costs about 0.3 s and 128 MiB of the server, whoever sends it, and at most two
+    hash at once (about a quarter of a gigabyte); a third waits up to 5 seconds and is told to try again, so a flood is answered "busy" and does not
+    use more memory, though it can still slow sign-in for everyone.
   - A flood of made-up usernames can push an unlocked row out of the failure table (10,000 names) and reset a real user's partial
     count. It can never undo a lock.
   - Requests to the sign-in page (it writes nothing), and to the public scripts.
@@ -1458,8 +1565,8 @@ and repaired. It has no recursion that input can deepen: blocks recurse to at mo
   text) is drawn in part, with a sentence that says about how much is not shown. It is cut at the last block boundary at or before the
   limit that is not inside a fence (a fence in a quote or a list item counts); when that would keep less than half of the limit, at the
   last line end outside a fence that keeps half, else at the limit, backed off to a space so no word is cut. **A page has a budget of
-  2,000,000 characters** (`PAGE_BUDGET`, opened by `pages.render` for every page, kept per thread): at the measured 0.2 seconds per
-  100,000 characters of hostile text that is about 4 seconds of drawing at worst. Once the texts drawn on one page add up past it,
+  1,000,000 characters** (`PAGE_BUDGET`, opened by `pages.render` for every page, kept per thread): at the measured 0.2 seconds per
+  100,000 characters of hostile text that is about 2.3 seconds of drawing at the very worst. Once the texts drawn on one page add up past it,
   each further text is shown escaped and plain with a sentence. Every tab's panel is in the page, so the panel of the tab that is shown
   may spend all of the budget and the other tabs stop at half of it: what the person is looking at is the last to go plain. An
   ordinary board (200 tickets of 3,000 characters) uses 600,000 and is drawn whole. Quotes and list items nested over 6 levels, and emphasis nested over 6 levels, are shown without

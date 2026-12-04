@@ -24,6 +24,8 @@ NOBODY_AFTER_S = 300
 # 200 stay well under the 4 MB a read takes. "N ahead" is counted within them. A ticket whose latest run is older than
 # the window has no run in it: when the window does not reach back to the press, where the ticket is is not known.
 RUNS_LIMIT = 200
+# Runs kept longer ago than this are not a present: where a ticket is is then said as last known, in the past tense, as of when it was read.
+RUNS_STALE_S = 120
 # The ticket statuses that end a pressed section.
 CLOSED_STATUSES = ("done", "cancelled")
 STANDING = ("done", "unconfirmed")
@@ -109,9 +111,12 @@ def window_of(rows: Iterable[Any]) -> Window:
     return Window(len(rows), min(times) if times else None)
 
 
-def where_is(runs: Iterable[Any], ticket_id: str, pressed_at: float, agents: Mapping[str, str], now: float, window: Window) -> Place:
+def where_is(runs: Iterable[Any], ticket_id: str, pressed_at: float, agents: Mapping[str, str], now: float, window: Window,
+             stale: bool = False) -> Place:
     """Where a ticket pressed at `pressed_at` is, from the board's runs. `agents` is agent id to name; `window` is how far back
-    the read of the runs reached: when no run is for the ticket and it does not reach back to the press, where it is is not known."""
+    the read of the runs reached: when no run is for the ticket and it does not reach back to the press, where it is is not known.
+    `now` is when the runs were READ (never the page's clock), so no duration runs on past the data. `stale`: the data is old, so
+    nothing is claimed in the present tense: it is said as it was."""
     rows = _runs(runs)
     mine = [one for one in rows if _str(one.get("issueId")) == ticket_id]
 
@@ -122,7 +127,7 @@ def where_is(runs: Iterable[Any], ticket_id: str, pressed_at: float, agents: Map
     running = [(at, one) for at, one in running if at is not None]
     if running:
         at, one = max(running, key=lambda pair: pair[0])
-        return Place(RUNNING, "Being worked on by %s for %s." % (agent(one), how_long(now - at)))
+        return Place(RUNNING, ("Was being worked on by %s for %s." if stale else "Being worked on by %s for %s.") % (agent(one), how_long(now - at)))
     queued = [(parse_time(one.get("createdAt")), one) for one in mine if one.get("status") == "queued" and not one.get("startedAt")]
     queued = [(at, one) for at, one in queued if at is not None]
     if queued:
@@ -130,13 +135,15 @@ def where_is(runs: Iterable[Any], ticket_id: str, pressed_at: float, agents: Map
         ahead = sum(1 for other in rows if other is not one and _str(other.get("agentId")) == _str(one.get("agentId")) and (
             other.get("status") == "running" or (other.get("status") == "queued" and (parse_time(other.get("createdAt")) or at) < at)))
         words = "next in line" if ahead == 0 else "%d run%s ahead" % (ahead, "" if ahead == 1 else "s")
-        return Place(QUEUED, "Waiting for %s, %s." % (agent(one), words))
+        return Place(QUEUED, ("Was waiting for %s, %s." if stale else "Waiting for %s, %s.") % (agent(one), words))
     ended = [parse_time(one.get("finishedAt")) for one in mine]
     since = max([pressed_at] + [at for at in ended if at is not None])
     if now - since < NOBODY_AFTER_S:
-        return Place(HANDED_ON, HANDED_ON_WORDS)
+        return Place(HANDED_ON, "Last known: " + HANDED_ON_WORDS[0].lower() + HANDED_ON_WORDS[1:] if stale else HANDED_ON_WORDS)
     if not mine and not window.reaches(pressed_at):
         return Place(NOT_KNOWN, NOT_KNOWN_WORDS)
+    if stale:
+        return Place(NOBODY, "Last known: nobody was working on this ticket, and no run was waiting for it.")
     return Place(NOBODY, NOBODY_WORDS)
 
 

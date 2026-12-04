@@ -6,6 +6,7 @@ one sentence saying why nothing is sent.
 """
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
@@ -16,11 +17,18 @@ from .times import parse_time
 from .waiting import since_of
 
 IN_PROGRESS = "in_progress"
-# A press is sent at once, in the request: its board calls share this much time.
-PRESS_BUDGET_S = 20
-# A press the board did not answer may still land. While the ticket still shows the label, it is not taken as "did not
-# land" until this long after the press, and the ticket is not pressed again before then.
-LANDING_HOLD_S = 30
+# A press is sent at once, in the request: its board calls share this much time, and its update is given all that is left of it.
+PRESS_BUDGET_S = 30
+# A press the board did not answer may still land, long after the service stopped waiting (13, 25 and 60 seconds were all
+# seen or tried). Its button comes back only when a read begun this long after the service STOPPED WAITING for the update
+# finds neither sign of it (the label gone, the press's own comment on the ticket).
+GIVE_BACK_AFTER_S = 120
+# An in-flight record this much older than its press is one a crash left: no request holds it any more. The press's time, and
+# the one re-read after it (which has its own 5 seconds), and the wait for the ticket's lock.
+# The press's own comment on the ticket, and the round's label still there this long after it was first seen: the board wrote the
+# comment and did not finish the rest. The section then offers one button, "Finish this press".
+FINISH_AFTER_S = 600
+STALE_INFLIGHT_S = PRESS_BUDGET_S + 15
 LANDED, NOT_LANDED, WAIT = "landed", "not landed", "wait"
 PLANNING_ROUND = "planning"
 
@@ -116,17 +124,20 @@ def decide(kind_name: str, row: Mapping[str, Any], board_labels: Mapping[str, st
         label_ids=tuple(ids), assignee=agent_id, status=IN_PROGRESS, since=since_of(row)))
 
 
-def settle(pressed_at: float, carries: bool, now: float) -> str:
-    """What a press that got no answer came to, from whether the ticket still carries the round's label now.
-    No longer carrying it: it landed. Carrying it: it did not land, once the hold has passed; before that, wait."""
-    if not carries:
+def gave_up_of(pressed_at: float, gave_up_at: Optional[float]) -> float:
+    """When the service stopped waiting for the update. A row with no such time (one a crash left in flight, or one made
+    before it was kept) is taken to have given up when its press's time ran out, the latest it could have."""
+    return gave_up_at if gave_up_at else pressed_at + PRESS_BUDGET_S
+
+
+def settle(gave_up: float, began: float, carries: bool, commented: bool) -> str:
+    """What a press that got no answer came to. `began` is when the read that looked began, `gave_up` when the service stopped waiting.
+    The label gone, or the press's own comment on the ticket: it landed (the comment with the label still on means the board is
+    still applying it, which is landed for the purpose of never pressing again). Neither: it is waited for until a read begun
+    GIVE_BACK_AFTER_S after the give-up (never after the request began) still finds neither. A read that failed is not asked here."""
+    if not carries or commented:
         return LANDED
-    return WAIT if now - pressed_at < LANDING_HOLD_S else NOT_LANDED
-
-
-def hold_left(pressed_at: float, now: float) -> int:
-    """Whole seconds of the hold that remain; 0 when it has passed."""
-    return max(0, int(LANDING_HOLD_S - (now - pressed_at) + 0.999))
+    return NOT_LANDED if began - gave_up >= GIVE_BACK_AFTER_S else WAIT
 
 
 def returned(row: Mapping[str, Any], pressed_at: float, comments_after: Sequence[Mapping[str, Any]]) -> bool:
@@ -145,3 +156,67 @@ def returned(row: Mapping[str, Any], pressed_at: float, comments_after: Sequence
         if at is not None and at > pressed_at and (comments.author_kind(one) == "agent" or first.startswith(("## What to try", "## Review"))):
             return True
     return False
+
+
+# What the section's press is, for "Finish this press" (one rule, for the page that offers it and the request that sends it).
+FINISH_OFFERED, FINISH_TOO_EARLY, FINISH_IN_FLIGHT = "offered", "too early", "in flight"
+FINISH_DONE, FINISH_OTHER_STAY, FINISH_NO_SIGN = "finished", "another stay", "no sign"
+
+
+def finish_state(press: Any, since: float, listed: bool, now: float) -> str:
+    """Whether Finish this press is offered for a section showing the ticket's stay that began at `since`, and if not, why.
+    `listed`: the ticket is in a list it waits in. The rest known applied (a finish the board answered, a read that found the
+    label gone), or the ticket in no list, is FINISH_DONE; a press of an earlier stay is never finished from a later one."""
+    if press is None or press.state != "done":
+        return FINISH_NO_SIGN
+    if press.since != since:
+        return FINISH_OTHER_STAY
+    if press.rest_at is not None or not listed:
+        return FINISH_DONE
+    if press.comment_seen_at is None:
+        return FINISH_NO_SIGN
+    if now - press.comment_seen_at < FINISH_AFTER_S:
+        return FINISH_TOO_EARLY
+    tried = json.loads(press.finishes or "[]")
+    if tried and tried[-1].get("held") and now - tried[-1]["at"] < GIVE_BACK_AFTER_S:
+        return FINISH_IN_FLIGHT
+    return FINISH_OFFERED
+
+
+def refusal_words(answer: Answer) -> str:
+    """A refusal said for a person: the board's refusal in plain words, then its status in brackets. Never the board's words beyond
+    what it gave as its own reason (already redacted and cut short on the real side)."""
+    if answer.status in (401, 403):
+        plain = "it refused this project's key"
+    elif answer.status == 404:
+        plain = "it has no such ticket"
+    else:
+        marker = "HTTP %d: " % answer.status
+        words = answer.problem.split(marker, 1)[1].strip() if marker in answer.problem else ""
+        plain = 'it said "%s"' % words.rstrip(".") if words else "it gave no reason"
+    return "%s (HTTP %d)" % (plain, answer.status) if answer.status else plain
+
+
+def person_words(known: str) -> str:
+    """What is known of a held press (the terse form kept on the row and in the log) said for a person, a sentence for each part."""
+    said = []
+    for part in [one.strip() for one in (known or "").split(";") if one.strip()]:
+        call, _, what = part.partition(": ")
+        if call == "the update":
+            if what.startswith("no answer after "):
+                said.append("The board did not answer in %s." % what[len("no answer after "):].replace(" s", " seconds"))
+            elif what == "connection lost":
+                said.append("The connection to the board was lost.")
+            elif what.startswith("HTTP") and ", answer" in what:
+                said.append("The board answered, but its answer could not be read (%s)." % what.split(",")[0])
+            elif what.startswith("HTTP"):
+                said.append("The board answered with an error of its own (%s)." % what)
+            else:
+                said.append("The board gave no usable answer.")
+        elif call == "the re-read" and what.startswith("the ticket still carried "):
+            said.append("When the ticket was read again it still had the %s label." % what[len("the ticket still carried "):])
+        elif call == "the re-read":
+            said.append("The ticket could not be read again.")
+        elif call == "the comments read":
+            said.append("The ticket's comments could not be read.")
+    return " ".join(said)

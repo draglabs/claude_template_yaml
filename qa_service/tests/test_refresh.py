@@ -755,7 +755,8 @@ class SettleTimingTest(RefreshCase):
         self.fake.run_behind()
         self.assertEqual(store.live_press("id-1", "1").state, "unconfirmed")
         self.board.issues_with_label = slow
-        self.refresher.read_behind(self.project)          # a read that began 30 s after the press may say it did not land
+        self.clock.forward(100)
+        self.refresher.read_behind(self.project)          # a read that began 120 s after the service stopped waiting may say it did not land
         self.fake.run_behind()
         self.assertIsNone(store.live_press("id-1", "1"))
 
@@ -791,7 +792,7 @@ class SwappedProjectTest(RefreshCase):
         swapped = {"project": self.project}
         self.refresher = Refresher(self.fake.services, self.clock, current=lambda one: swapped["project"])
         store = self.project.store
-        pid = store.record_press(ticket="id-1", round="1", since=1.0, kind="complete", username="alice", now=self.clock.now - 100, commit="")
+        pid = store.record_press(ticket="id-1", round="1", since=1.0, kind="complete", username="alice", now=self.clock.now - 200, commit="")
         store.mark_unconfirmed(pid)
         real = self.board.issues_with_label
 

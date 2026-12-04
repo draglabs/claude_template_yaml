@@ -6,7 +6,9 @@ from __future__ import annotations
 
 import base64
 import binascii
+import contextlib
 import hashlib
+import threading
 import hmac
 import os
 import re
@@ -59,6 +61,28 @@ def new_salt() -> bytes:
 def new_token() -> str:
     """A session id or a form token: 256 random bits. The one place randomness is drawn for them."""
     return secrets.token_urlsafe(32)
+
+
+# At most this many password hashes run at once (each holds about 128 MiB), whatever the number of server threads. A sign-in that
+# cannot get a slot in HASH_WAIT_S seconds is told to try again, and it is not counted as a try. Adding a user is not bounded by it.
+HASH_AT_ONCE = 2
+HASH_WAIT_S = 5
+HASH_SLOTS = threading.BoundedSemaphore(HASH_AT_ONCE)
+
+
+class HashBusy(Exception):
+    pass
+
+
+@contextlib.contextmanager
+def hash_slot():
+    """A turn at hashing a password, or HashBusy after HASH_WAIT_S."""
+    if not HASH_SLOTS.acquire(timeout=HASH_WAIT_S):
+        raise HashBusy()
+    try:
+        yield
+    finally:
+        HASH_SLOTS.release()
 
 
 def _scrypt(password: str, salt: bytes, n: int, r: int, p: int) -> bytes:

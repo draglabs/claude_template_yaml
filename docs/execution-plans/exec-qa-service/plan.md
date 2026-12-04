@@ -53,7 +53,7 @@ Items started before 2026-12-04 (through W-H4 and W-H6) ran the earlier cycle: a
 | W-H1 | [The Release Manager at `/release` on the QA address](w-h1.md) | S | ⚠️ | done | Orchestrator (template orchestrator) | W-G1 |
 | W-H2 | [A ticket's pull requests, linked to their diffs](w-h2.md) | S | — | done | Orchestrator (template orchestrator) | W-G1 |
 | W-H3 | [The view's tickets under one tab per board project](w-h3.md) | S | — | done | Orchestrator (template orchestrator) | W-H2 |
-| W-H4 | [A press the board is slow to answer settles by itself](w-h4.md) | S | ⚠️ | pending | — | W-H3 |
+| W-H4 | [A press the board is slow to answer settles by itself](w-h4.md) | S | ⚠️ | done | Orchestrator (template orchestrator) | W-H3 |
 | W-H5 | [The board chat](w-h5.md) | M | ⚠️ | merged | Orchestrator (template orchestrator) | W-H3 |
 | W-H6 | [Markdown from the board is drawn as Markdown](w-h6.md) | S | ⚠️ | done | Orchestrator (template orchestrator) | W-H3 |
 | W-H7 | [The open view keeps itself current](w-h7.md) | M | ⚠️ | pending | — | W-H4 |
@@ -61,10 +61,22 @@ Items started before 2026-12-04 (through W-H4 and W-H6) ran the earlier cycle: a
 
 ## Notes
 
+### W-H4 — 2026-12-04
+Ran the earlier cycle. Executors: sonnet for the build and first retry, opus for the second. Reviewer: `fix` twice, then `ship` (retries 2 of 2). QA: three passes, the last a pass.
+What holds: a press's time is 30 s and its one update gets all that is left; a held press is never resent and settles by a read of its one ticket (the poll, the board step, a page open within one 2 s budget); landed is the label gone or the press's own comment, known by an id that was not there when the press began; the button comes back two minutes after the give-up when neither shows; ten minutes after the comment is first seen with the label still on, Finish this press sends labels, assignee and status without the comment; notes that rode in a held press are shown as sent and cannot be changed until it settles; eight server threads, two sign-in hashes at once; a duration from kept data is measured to when it was read. Folded in: the page budget is 1,000,000 characters.
+Carried, none blocking:
+1. Once the comment is seen the section is no longer pending, so the page stops asking and can say the label change is not applied after it is; after a late landing the first reload still offers the press and calls the note unsent (pressing is safe). Both end with W-H7's self-refresh.
+2. A note typed in a held section's box while it settles uses up the once-only result sentence unseen; the same when the page opens on another tab.
+3. "Note saved … and so does a press" is said during a hold, when no press is offered.
+4. With several presses held and the board down, each page open costs about 2 s.
+5. A board user's copy of the press's comment made during the hold counts as the press's; more than 100 newer comments hide the press's comment; Notify more than an hour after a give-back can post the note again.
+6. Four rules pass the suite when removed: the stay check inside `finish_state`, the widened `touch_read` guard, `_told_on_open` limited to held presses, `rest_at` never moved once set.
+7. Not seen in a real browser: focus, the poll, the Finish button.
+
 ### W-H6 — 2026-12-04
 Ran the earlier cycle. Executor: sonnet. Reviewer: `fix` twice, then `ship` (retries 2 of 2). QA: one pass on the first build.
 The renderer is the service's own (`qa/markdown.py`); no new dependency. Decided by the Template Developer during the item: https and board links only; no folding by length; a single newline is a line break; the one-line summary is plain text; notes are drawn as comments; the page's content-security policy tightened (`default-src 'none'`, the service's own script, images, forms and connections only, inline style allowed, style attributes not); `/settings` never framable.
-Bounds: 100,000 characters a text; 2,000,000 a page, the shown tab first (about 4.5 s of drawing at the very worst).
+Bounds: 100,000 characters a text; 1,000,000 a page, the shown tab first (about 2.3 s of drawing at the very worst).
 Carried, none blocking:
 1. Not seen in a real browser, nor the bubble on a real dev origin, under the new policy.
 2. "Goes to" does not see a host written with a dot look-alike that NFKC does not fold, a single-label host with no scheme, or unusual IP spellings.

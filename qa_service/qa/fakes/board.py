@@ -1,10 +1,11 @@
 """A board that answers from what a test sets and records every call. Opens nothing."""
 from __future__ import annotations
 
+import datetime
 import threading
 from typing import Any, Dict, List, Optional, Tuple
 
-from ..answer import Answer
+from ..answer import Answer, Deadline
 from ..board import Board, Identity
 from ..times import parse_time
 
@@ -29,6 +30,18 @@ class FakeBoard(Board):
         self.write_lost: set = set()         # the answer never arrives and the board did nothing
         self.raises: Dict[str, Exception] = {}      # the call raises before anything is done
         self.on_write = None                 # called with the call name just before a write is recorded
+        # A slow board: its update is applied after a delay, in two parts as the real one was seen to do it (the comment first,
+        # then the labels, the hand-over and the status). Never sleeps: it moves the clock it is given. `slow` is (seconds until
+        # the comment is written, seconds until the rest is applied) from the moment the update is sent; None: applied at once.
+        self.clock = None                    # something with .now and .forward(seconds), the test's fake clock
+        self.slow: Optional[Tuple[float, float]] = None
+        self.deadline: Optional[Deadline] = None      # the budget the press gave the board it was last handed
+        self.update_timeouts: List[float] = []        # what each update was given to answer in, as the real side would give it
+        self._pending: List[Tuple[float, str, str, Dict[str, Any]]] = []      # (at, "comment" or "rest", ticket, what)
+        # A dead board: a ticket or comments read waits as long as the real side would let it (its 5 s, or what is left of the
+        # budget it was handed, whichever is less), moving the test's clock, and fails; with nothing left it is not sent at all.
+        self.dead = False
+        self.dead_reads: List[Tuple[float, str]] = []      # (when it began, which ticket) of each read a dead board was sent
         self.together: Optional[int] = None    # when set, `comments` waits until this many are asked at once
         self._barrier: Optional[threading.Barrier] = None
         self._lock = threading.Lock()
@@ -36,7 +49,64 @@ class FakeBoard(Board):
     def count(self, method: str) -> int:
         return sum(1 for name, _ in self.calls if name == method)
 
+    def _tick(self) -> None:
+        """Applies what a slow update has got to by the clock's time."""
+        if self.clock is None:
+            return
+        due = sorted((one for one in self._pending if one[0] <= self.clock.now), key=lambda one: (one[0], one[1] != "comment"))
+        self._pending = [one for one in self._pending if one[0] > self.clock.now]
+        for at, part, ticket, what in due:
+            if part == "comment":
+                self.comments_by_issue.setdefault(ticket, []).append(
+                    {"id": "slow-%d" % len(self.comments_by_issue.get(ticket, [])), "body": what["body"], "createdAt": datetime.datetime.fromtimestamp(at, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                     "authorType": "user"})
+                continue
+            row = dict(self.issues.get(ticket) or {"id": ticket})
+            names = {one: name for name, one in self.label_ids.items()}
+            names.update({one.get("id"): one.get("name") for one in row.get("labels") or [] if isinstance(one, dict)})
+            row["labelIds"] = list(what["labels"])
+            row["labels"] = [{"id": one, "name": names.get(one, one)} for one in what["labels"]]
+            row.update(assigneeAgentId=what["assignee"], status=what["status"])
+            self.issues[ticket] = row
+            for label_id, rows in self.rows_by_label.items():
+                if label_id not in what["labels"]:
+                    self.rows_by_label[label_id] = [one for one in rows if one.get("id") != ticket]
+
+    def _slow_update(self, ticket: str, body: str, labels, assignee: str, status: str) -> Answer:
+        """An update to a slow board: sent at once, applied later. The call waits as long as the real side would let it, which is
+        all that is left of the press's budget, and gives the answer if the board is done by then, else "no answer"."""
+        left = self.deadline.remaining() if self.deadline is not None else float("inf")
+        self.update_timeouts.append(left)
+        comment_after, rest_after = self.slow
+        sent = self.clock.now
+        with self._lock:
+            self.writes.append(dict(call="update_issue", ticket=ticket, body=body, labels=list(labels) if labels is not None else None,
+                                    assignee=assignee, status=status))
+        if body:
+            self._pending.append((sent + comment_after, "comment", ticket, {"body": body}))
+        self._pending.append((sent + rest_after, "rest", ticket, {"labels": list(labels or []), "assignee": assignee, "status": status}))
+        if rest_after <= left:
+            self.clock.forward(rest_after)
+            self._tick()
+            return Answer(value={"id": ticket})
+        self.clock.forward(max(left, 0))
+        self._tick()
+        return Answer(problem="updating the ticket could not be done: the board did not answer within %g seconds" % round(left, 1),
+                      unknown=True, cause="no answer after %g s" % round(left, 1))
+
+    def _dead(self, method: str, issue_id: str) -> Answer:
+        left = self.deadline.remaining() if self.deadline is not None else 5.0
+        if left <= 0:
+            return Answer(problem="reading could not be done: the budget was already spent, so this was not sent")
+        with self._lock:
+            self.calls.append((method, (issue_id,)))
+            self.dead_reads.append((self.clock.now, issue_id))
+        waited = min(5.0, left)
+        self.clock.forward(waited)
+        return Answer(problem="reading could not be done: the board did not answer within %g seconds" % waited, cause="no answer after %g s" % waited)
+
     def _note(self, method: str, *args) -> Optional[Answer]:
+        self._tick()
         with self._lock:
             self.calls.append((method, args))
         if method in self.problems:
@@ -67,6 +137,8 @@ class FakeBoard(Board):
         return self._note("runs", limit) or Answer(value=newest[:limit])
 
     def comments(self, issue_id, newest=None):
+        if self.dead:
+            return self._dead("comments", issue_id)
         failed = self._note("comments", issue_id, newest)
         if self.together:
             with self._lock:
@@ -76,9 +148,11 @@ class FakeBoard(Board):
         listed = self.comments_by_issue.get(issue_id, [])
         # The board sends a ticket's comments newest first; so does the fake, whatever order a test wrote them in.
         newest_first = sorted(listed, key=lambda one: -(parse_time(one.get("createdAt")) or float("-inf")))
-        return failed or Answer(value=newest_first)
+        return failed or Answer(value=newest_first[:newest] if newest else newest_first)       # "the newest N", as the board does
 
     def issue(self, issue_id):
+        if self.dead:
+            return self._dead("issue", issue_id)
         failed = self._note("issue", issue_id)
         if failed:
             return failed
@@ -95,24 +169,27 @@ class FakeBoard(Board):
             self.on_write(call)
         lost = "the board did not answer within 5 seconds"
         if call in self.write_lost:
-            return Answer(problem="the call could not be done: " + lost, unknown=True)
+            return Answer(problem="the call could not be done: " + lost, unknown=True, cause="no answer after 5 s")
         with self._lock:
             self.writes.append(dict(call=call, **fields))
             number = len(self.writes)
         if call in self.answer_lost:
-            return Answer(problem="the call could not be done: " + lost, unknown=True)
+            return Answer(problem="the call could not be done: " + lost, unknown=True, cause="no answer after 5 s")
         return Answer(value={"id": "new-%d" % number, "identifier": "%s-%d" % (self.prefix, 900 + number)})
 
     def add_comment(self, issue_id, body):
         return self._write("add_comment", ticket=issue_id, body=body)
 
-    def update_issue(self, issue_id, *, comment, label_ids=None, assignee_agent_id="", status=""):
+    def update_issue(self, issue_id, *, comment="", label_ids=None, assignee_agent_id="", status=""):
         if status and status != "in_progress":
             return Answer(problem="updating the ticket could not be done: %r is not a status this service sets" % status)
         if status == "in_progress" and not assignee_agent_id:
             # The real board answers 422 to an in_progress update that names no assignee; so does the fake.
             self._note("update_issue", issue_id)
             return Answer(problem="updating the ticket could not be done: the board answered HTTP 422: in_progress needs an assignee", status=422)
+        if self.slow is not None and self.clock is not None and "update_issue" not in self.problems:
+            self._note("update_issue", issue_id)
+            return self._slow_update(issue_id, comment, label_ids, assignee_agent_id, status)
         return self._write("update_issue", ticket=issue_id, body=comment,
                            labels=list(label_ids) if label_ids is not None else None, assignee=assignee_agent_id, status=status)
 

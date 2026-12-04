@@ -41,8 +41,9 @@ def _read_password(stdin: TextIO) -> str:
     return stdin.readline().rstrip("\r\n")
 
 
-# Requests handled at once. A sign-in holds 128 MiB for its scrypt, so four is about half a gigabyte.
-THREADS = 4
+# Requests handled at once. A press can hold a thread for 40 seconds, so there are eight. The password hashes, which hold 128 MiB each,
+# are bounded apart (signin.HASH_AT_ONCE), so eight threads do not mean eight hashes.
+THREADS = 8
 
 
 def _serve(app, host: str, port: int) -> None:
