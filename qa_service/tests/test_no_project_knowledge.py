@@ -5,7 +5,9 @@ except these, which may name a project:
   - `qa_service/examples/`: the placeholder files the README tells an installer to copy;
   - `qa_service/tests/`: the tests and their fixture data (every module and file in that directory);
   - `qa_service/qa/fakes/`: test support, not shipped (the image leaves it out, see `.dockerignore`), whose default company and
-    ticket prefix are the fixtures' (`acme`, `ACM`).
+    ticket prefix are the fixtures' (`acme`, `ACM`);
+  - `qa_service/tools/`: the try harness (W-H13), test support that is not shipped either (the image copies only `qa/` and `bin/`),
+    whose made-up projects live under `example.test`.
 The service's code and templates are `qa/` (its `templates/` and `static/`), `bin/`, the `Dockerfile`, `.dockerignore` and
 `requirements.txt`. None may hold a forbidden string. The README is documentation: it must not use a fixture project's name or
 ticket prefix; its history sections name the project the design was carried over from, which is provenance and is not searched for.
@@ -24,7 +26,7 @@ from twin_case import SPECS
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SERVICE = os.path.dirname(HERE)
-NOT_CODE = ("qa_service/examples/", "qa_service/tests/", "qa_service/qa/fakes/")
+NOT_CODE = ("qa_service/examples/", "qa_service/tests/", "qa_service/qa/fakes/", "qa_service/tools/")
 README = "qa_service/README.md"
 # Real projects the service's design was carried over from or has been run for: never named in code.
 REAL = ("thankmu", "draglabs")
