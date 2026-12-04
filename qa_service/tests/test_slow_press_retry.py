@@ -269,3 +269,124 @@ class WordsAndReloadTest(Slow):
         self.assertIn("The board answered with an error of its own (HTTP 502).", text)
         self.assertNotIn("did not answer (HTTP 502)", text)
         self.assertEqual(self.row().answer.split(";")[0], "the update: HTTP 502")
+
+
+class FinishThisPressTest(Slow):
+    """The comment is on the ticket, the label never goes: after ten minutes one button finishes it, without the comment."""
+    KINDS = (("complete", "id-1", {}), ("accept", "id-2", {}), ("accept_keep", "id-2", {"keep_flag": "yes"}),
+             ("write", "id-20", {}), ("cut", "id-20", {}))
+
+    def stuck(self, kind="complete", ticket="id-1", extra=None):
+        if kind == "cut":
+            self.board.comments_by_issue["id-20"].append(n.user_comment("Write the ticket", "2026-12-01T12:00:00Z"))
+        self.page()
+        self.slow(5, NEVER)                                       # the comment is written, the labels are never applied
+        self.post("/press", ticket=ticket, kind="accept" if kind == "accept_keep" else kind, inplace=True, **(extra or {}))
+        self.round = n.ROUNDS[kind]
+        self.ticket = ticket
+        return {"id-1": "t-ACM-1", "id-2": "t-ACM-2", "id-20": "t-ACM-20"}[ticket]
+
+    def section_text(self, key):
+        return n.section(self.page(), key)
+
+    def finish(self, **fields):
+        return self.post("/finish", ticket=self.ticket, round=self.round, inplace=True, **fields)
+
+    def test_not_offered_at_nine_minutes_fifty_nine_and_offered_at_ten(self):
+        key = self.stuck()
+        seen = self.registry_store().live_press("id-1", "1").comment_seen_at
+        self.assertEqual(self.registry_store().live_press("id-1", "1").state, "done")
+        self.clock.now = seen + 599
+        self.assertNotIn("Finish this press", self.section_text(key))
+        self.clock.now = seen + 600
+        text = self.section_text(key)
+        self.assertIn("Finish this press", text)
+        self.assertIn("recorded the comment of this press but did not finish the rest", text)
+        self.assertIn("https://board.example.test/ACM/issues/ACM-1", text)
+
+    def test_never_offered_when_the_label_is_already_gone(self):
+        key = self.stuck()
+        seen = self.registry_store().live_press("id-1", "1").comment_seen_at
+        self.board.issues["id-1"] = n.fresh(1, n.OTHER)
+        self.board.rows_by_label["label-1"] = []
+        self.clock.now = seen + 700
+        self.page()
+        self.fake.run_behind()                                     # the list is read again: the ticket has left it
+        self.assertNotIn("Finish this press", self.page())
+
+    def test_it_sends_the_same_update_without_the_comment_and_records_a_finish_of_the_original_row(self):
+        key = self.stuck()
+        original = dict(self.writes()[0])
+        self.clock.now = self.registry_store().live_press("id-1", "1").comment_seen_at + 600
+        self.page()
+        self.board.slow = (0, 1)
+        said = self.finish().text
+        sent = self.writes()[-1]
+        self.assertEqual(sent["body"], "")
+        self.assertEqual((sent["labels"], sent["assignee"], sent["status"]), (original["labels"], original["assignee"], original["status"]))
+        row = self.registry_store().live_press("id-1", "1")
+        finishes = json.loads(row.finishes)
+        self.assertEqual((len(finishes), finishes[0]["by"], finishes[0]["at"]), (1, "alice", self.clock.now))
+        self.assertEqual(count_pressed(self.board), 1)
+        self.assertIn("Finished", said)
+
+    def test_two_finishes_in_a_row_leave_one_comment_and_the_labels_right(self):
+        key = self.stuck()
+        self.clock.now = self.registry_store().live_press("id-1", "1").comment_seen_at + 600
+        self.page()
+        self.board.slow = (0, NEVER)                               # the first finish is not answered either
+        self.finish()
+        self.assertEqual(len(json.loads(self.registry_store().live_press("id-1", "1").finishes)), 1)
+        self.clock.forward(130)
+        self.page()
+        self.board.slow = (0, 1)
+        self.finish()
+        self.assertEqual(count_pressed(self.board), 1)             # the comment was not added again
+        self.assertNotIn("fdr_qa_1", [one["name"] for one in self.board.issues["id-1"]["labels"]])
+        again = self.finish().text                                 # the label is gone now: nothing is sent
+        self.assertIn("nothing was sent", again.lower())
+        self.assertEqual(self.board.count("update_issue"), 3)
+
+    def test_a_refused_finish_says_so_and_the_button_is_still_offered(self):
+        key = self.stuck()
+        self.clock.now = self.registry_store().live_press("id-1", "1").comment_seen_at + 600
+        self.page()
+        self.board.update_issue = lambda *a, **k: Answer(problem="x: the board answered HTTP 422: words", status=422)
+        said = self.finish().text
+        self.assertIn("Nothing was sent", said)
+        self.assertIn("Finish this press", self.section_text(key))
+        self.assertEqual(self.registry_store().live_press("id-1", "1").state, "done")
+
+    def test_a_forged_finish_before_the_time_by_a_non_presser_or_for_a_row_with_no_comment_seen_is_refused(self):
+        key = self.stuck()
+        count = self.board.count("update_issue")
+        self.assertIn("not time", self.finish().text)
+        bob = self.sign_in("bob")
+        self.clock.now = self.registry_store().live_press("id-1", "1").comment_seen_at + 600
+        forged = self.post("/finish", client=bob, ticket="id-1", round="1")
+        self.assertEqual(forged.status, 403)
+        self.page()
+        row = self.registry_store().live_press("id-1", "1")
+        self.registry_store().finish_held  # (the row exists and is done)
+        import sqlite3
+        conn = sqlite3.connect(self.registry_store().path)
+        conn.execute("update presses set comment_seen_at = null where id = ?", (row.id,))
+        conn.commit()
+        conn.close()
+        self.assertIn("no sign", self.finish().text)
+        self.assertEqual(self.board.count("update_issue"), count)
+
+    def test_every_kind_of_press_offers_and_sends_its_own_finish(self):
+        for kind, ticket, extra in self.KINDS:
+            with self.subTest(kind=kind):
+                self.setUp()
+                key = self.stuck(kind, ticket, extra)
+                original = dict(self.writes()[0])
+                row = self.registry_store().live_press(ticket, n.ROUNDS[kind])
+                self.clock.now = row.comment_seen_at + 600
+                self.assertIn("Finish this press", self.section_text(key))
+                self.board.slow = (0, 1)
+                self.finish()
+                sent = self.writes()[-1]
+                self.assertEqual((sent["body"], sent["labels"], sent["assignee"], sent["status"]),
+                                 ("", original["labels"], original["assignee"], original["status"]))

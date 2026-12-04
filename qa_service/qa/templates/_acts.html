@@ -125,6 +125,16 @@
     {% if acts.place.age %}<span class="qa-age">{{ acts.place.age }}.</span>{% endif %}</p>
   {% if acts.place.problem %}<p class="qa-problem">{{ acts.place.problem }}</p>{% endif %}
   {% endif %}
+  {% if acts.get("finish") and acts.may_press %}
+  <form class="qa-form" method="post" action="/finish{{ qa.suffix }}" data-qa-inplace="1">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <input type="hidden" name="tab" value="{{ acts.tab }}">
+    <input type="hidden" name="ticket" value="{{ acts.ticket_id }}">
+    <input type="hidden" name="round" value="{{ acts.round }}">
+    <p class="qa-problem" role="status">{{ acts.finish.words }} Look at <a href="{{ acts.url }}" target="_blank" rel="noopener noreferrer">{{ acts.identifier }}</a>.</p>
+    <div class="qa-buttons"><button class="qa-btn qa-btn-go" type="submit">Finish this press</button></div>
+  </form>
+  {% endif %}
   {% if acts.drafts and acts.may_press %}
   <form class="qa-form" method="post" action="/notify{{ qa.suffix }}" data-qa-inplace="1">
     <input type="hidden" name="csrf_token" value="{{ csrf }}">

@@ -4,6 +4,8 @@ Decides only: no request, no file, no clock. The time is passed in.
 """
 from __future__ import annotations
 
+import json
+
 import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -199,7 +201,7 @@ def orphans(snapshot: Snapshot, viewer: Viewer, registration: "Registration", sh
 
 def acts(key: str, kind: str, ticket_id: str, identifier: str, round_: str, since: float, viewer: Viewer, url: str = "",
          sent: Sequence[Mapping[str, Any]] = (), button: Optional[Mapping[str, str]] = None,
-         said: str = "", agents: Optional[Mapping[str, str]] = None, tab: str = "") -> Dict[str, Any]:
+         said: str = "", agents: Optional[Mapping[str, str]] = None, tab: str = "", listed: bool = False) -> Dict[str, Any]:
     """One section's block of notes and buttons. It is drawn the same whether it is part of the page or the answer to a press."""
     mine = [one for one in viewer.drafts if (one.ticket, one.round) == (ticket_id, round_)] if viewer.may_press else []
     held_row = viewer.presses.get((ticket_id, round_), (0, None))[1] if ticket_id else None
@@ -211,6 +213,14 @@ def acts(key: str, kind: str, ticket_id: str, identifier: str, round_: str, sinc
                              and one.round in ROUND_WORDS]) if viewer.may_press else []
     stay, live = viewer.presses.get((ticket_id, round_), (0, None)) if ticket_id else (0, None)
     pressed = live if live is not None and live.state in ("done", "unconfirmed") and live.since == since else None
+    finish = None
+    if (pressed is not None and pressed.state == "done" and listed and viewer.may_press and pressed.comment_seen_at is not None
+            and viewer.now - pressed.comment_seen_at >= press_rules.FINISH_AFTER_S):
+        tried = json.loads(pressed.finishes)
+        if not (tried and tried[-1].get("held") and viewer.now - tried[-1]["at"] < press_rules.GIVE_BACK_AFTER_S):
+            finish = {"words": "The board recorded the comment of this press but did not finish the rest of it (the label change and the hand-over) "
+                               "%s after writing it. Finish this press sends the same update again, without the comment."
+                               % how_long(viewer.now - pressed.comment_seen_at)}
     # What the service posted stays shown from what it sent until the ticket's comments, as read, hold that text.
     shown = [{"text": one["text"], "when": when_words(one["at"]) if one.get("at") else ""} for one in sent]
     known = {one["text"] for one in sent}
@@ -219,6 +229,7 @@ def acts(key: str, kind: str, ticket_id: str, identifier: str, round_: str, sinc
     return {
         "key": key, "kind": kind, "tab": tab, "ticket_id": ticket_id, "identifier": identifier, "round": round_, "url": url, "stay": stay,
         "may_press": viewer.may_press, "said": said or viewer.said.get(key, ""), "sent": shown,
+        "finish": finish,
         "riding": [{"id": one.id, "body": one.body} for one in riding],
         "drafts": [{"id": one.id, "body": one.body} for one in mine if not one.held],
         "held": [{"id": one.id, "body": one.body} for one in mine if one.held],
@@ -259,13 +270,13 @@ def all_acts(snapshot: Optional[Snapshot], viewer: Viewer, registration: "Regist
         button = ({"kind": "accept", "label": "Accept"} if ticket.is_second else {"kind": "complete", "label": "QA complete"})
         found[key_of(ticket.identifier)] = acts(
             key_of(ticket.identifier), "waiting", ticket.id, ticket.identifier, ticket.round, ticket.waiting_since or 0.0, viewer,
-            issue_url(board.base_url, board.ticket_prefix, ticket.identifier), ticket.sent_notes, button, agents=agents,
+            issue_url(board.base_url, board.ticket_prefix, ticket.identifier), ticket.sent_notes, button, agents=agents, listed=True,
             tab=tab_rules.tab_of(ticket.project_id, ticket.project or snapshot.projects.get(ticket.project_id, ""), snapshot.planning_project_id))
     for one in snapshot.planning:
         button = {"kind": "cut", "label": "Cut the ticket"} if one.written else {"kind": "write", "label": "Write the ticket"}
         found[key_of(one.identifier)] = acts(
             key_of(one.identifier), "planning", one.id, one.identifier, PLANNING_ROUND, one.since, viewer,
-            issue_url(board.base_url, board.ticket_prefix, one.identifier), (), button, agents=agents, tab=tab_rules.PLANNING_TAB)
+            issue_url(board.base_url, board.ticket_prefix, one.identifier), (), button, agents=agents, tab=tab_rules.PLANNING_TAB, listed=True)
     for one in standing_presses(snapshot, viewer):
         found[key_of(one.identifier)] = acts(
             key_of(one.identifier), "planning" if one.round == PLANNING_ROUND else "waiting", one.ticket, one.identifier, one.round,

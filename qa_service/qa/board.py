@@ -74,11 +74,11 @@ class Board:
         """One comment on one ticket."""
         raise NotImplementedError
 
-    def update_issue(self, issue_id: str, *, comment: str, label_ids: Optional[Sequence[str]] = None,
+    def update_issue(self, issue_id: str, *, comment: str = "", label_ids: Optional[Sequence[str]] = None,
                      assignee_agent_id: str = "", status: str = "") -> Answer[Dict[str, Any]]:
         """One update that carries the comment with the labels, the assignee and the status, so a press that
         reassigns wakes only the new holder. `label_ids` is the whole set the ticket should carry; None leaves
-        them alone. Four fields and no more."""
+        them alone. Four fields and no more. An empty `comment` sends none: a press's finish is the same update without it."""
         raise NotImplementedError
 
     def create_issue(self, *, title: str, description: str, assignee_agent_id: str, project_id: str) -> Answer[Dict[str, Any]]:

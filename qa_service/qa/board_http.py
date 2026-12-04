@@ -174,14 +174,14 @@ class HttpBoard(Board):
     def add_comment(self, issue_id: str, body: str) -> Answer[Dict[str, Any]]:
         return self._call("POST", "issues/%s/comments" % quote(issue_id, safe=""), "posting the comment", dict, {"body": body})
 
-    def update_issue(self, issue_id: str, *, comment: str, label_ids: Optional[Sequence[str]] = None,
+    def update_issue(self, issue_id: str, *, comment: str = "", label_ids: Optional[Sequence[str]] = None,
                      assignee_agent_id: str = "", status: str = "") -> Answer[Dict[str, Any]]:
         what = "updating the ticket"
         if status and status not in SETTABLE_STATUSES:
             return Answer(problem=_problem(what, "%r is not a status this service sets" % status))
         if status == "in_progress" and not assignee_agent_id:
             return Answer(problem=_problem(what, "the board refuses in_progress with no assignee in the same update, so nothing was sent"))
-        body: Dict[str, Any] = {"comment": comment}        # built one field at a time: a caller cannot reach a fifth
+        body: Dict[str, Any] = {"comment": comment} if comment else {}        # built one field at a time: a caller cannot reach a fifth
         if label_ids is not None:
             body["labelIds"] = list(label_ids)
         if assignee_agent_id:

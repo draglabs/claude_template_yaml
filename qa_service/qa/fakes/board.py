@@ -78,7 +78,8 @@ class FakeBoard(Board):
         with self._lock:
             self.writes.append(dict(call="update_issue", ticket=ticket, body=body, labels=list(labels) if labels is not None else None,
                                     assignee=assignee, status=status))
-        self._pending.append((sent + comment_after, "comment", ticket, {"body": body}))
+        if body:
+            self._pending.append((sent + comment_after, "comment", ticket, {"body": body}))
         self._pending.append((sent + rest_after, "rest", ticket, {"labels": list(labels or []), "assignee": assignee, "status": status}))
         if rest_after <= left:
             self.clock.forward(rest_after)
@@ -160,7 +161,7 @@ class FakeBoard(Board):
     def add_comment(self, issue_id, body):
         return self._write("add_comment", ticket=issue_id, body=body)
 
-    def update_issue(self, issue_id, *, comment, label_ids=None, assignee_agent_id="", status=""):
+    def update_issue(self, issue_id, *, comment="", label_ids=None, assignee_agent_id="", status=""):
         if status and status != "in_progress":
             return Answer(problem="updating the ticket could not be done: %r is not a status this service sets" % status)
         if status == "in_progress" and not assignee_agent_id:

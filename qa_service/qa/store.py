@@ -918,12 +918,12 @@ class Store:
         with closing(self._connect()) as conn:
             return conn.execute("update presses set told = 1 where id = ? and told = 0", (press_id,)).rowcount > 0
 
-    def add_finish(self, press_id: int, at: float, by: str, answer: str) -> None:
+    def add_finish(self, press_id: int, at: float, by: str, answer: str, held: bool = False) -> None:
         """A finish of this press was sent: when, by whom and what the board answered (a status or words of ours, never its body)."""
         with closing(self._connect()) as conn:
             conn.execute("begin immediate")
             kept = json.loads(conn.execute("select finishes from presses where id = ?", (press_id,)).fetchone()[0])
-            kept.append({"at": at, "by": by, "answer": answer})
+            kept.append({"at": at, "by": by, "answer": answer, "held": held})
             conn.execute("update presses set finishes = ? where id = ?", (json.dumps(kept), press_id))
             conn.execute("commit")
 

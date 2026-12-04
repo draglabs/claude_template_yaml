@@ -24,6 +24,9 @@ PRESS_BUDGET_S = 30
 GIVE_BACK_AFTER_S = 120
 # An in-flight record this much older than its press is one a crash left: no request holds it any more. The press's time, and
 # the one re-read after it (which has its own 5 seconds), and the wait for the ticket's lock.
+# The press's own comment on the ticket, and the round's label still there this long after it was first seen: the board wrote the
+# comment and did not finish the rest. The section then offers one button, "Finish this press".
+FINISH_AFTER_S = 600
 STALE_INFLIGHT_S = PRESS_BUDGET_S + 15
 LANDED, NOT_LANDED, WAIT = "landed", "not landed", "wait"
 PLANNING_ROUND = "planning"

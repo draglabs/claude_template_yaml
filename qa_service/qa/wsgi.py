@@ -32,6 +32,7 @@ ROUTES: Dict[str, Dict[str, Callable[[Request], Response]]] = {
     "/note": {"POST": notes.note},
     "/notify": {"POST": notes.notify},
     "/press": {"POST": press_handlers.press},
+    "/finish": {"POST": press_handlers.finish},
     "/status": {"GET": status.get},
     "/harness/": {"GET": harness_page.get},
     "/harness": {"GET": harness_page.get},
