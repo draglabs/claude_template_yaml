@@ -170,12 +170,14 @@ def place_of(press: "PressRow", viewer: Viewer, agents: Mapping[str, str]) -> Di
     """Where a pressed ticket is, shown late: from the runs as last kept, with how old that read is. Before a read made
     after the press has arrived it says it is being read; a read that failed is one sentence."""
     kept = viewer.runs
+    # Where it went is looked for from when it was handed on: the press, or, for one finished later, when the rest was applied.
+    began = max(press.pressed_at, press.rest_at or 0.0)
     read = pressed_rules.RunsRead.from_json(kept.body) if kept and kept.body else None
-    failed = READ_FAILED % kept.problem if kept and kept.problem and (kept.tried_at or 0) >= press.pressed_at else ""
-    if read is None or kept.read_at is None or kept.read_at < press.pressed_at:
+    failed = READ_FAILED % kept.problem if kept and kept.problem and (kept.tried_at or 0) >= began else ""
+    if read is None or kept.read_at is None or kept.read_at < began:
         return {"state": "pending", "sentence": failed or BEING_READ, "age": "", "pending": not failed, "problem": ""}
     stale = viewer.now - kept.read_at > pressed_rules.RUNS_STALE_S
-    place = pressed_rules.where_is(read.runs, press.ticket, press.pressed_at, agents, kept.read_at, read.window, stale)
+    place = pressed_rules.where_is(read.runs, press.ticket, began, agents, kept.read_at, read.window, stale)
     return {"state": place.state, "sentence": place.sentence.rstrip(".") + ", as of %s ago." % how_long(viewer.now - kept.read_at), "age": "",
             "pending": False, "problem": failed if kept.problem and (kept.tried_at or 0) > kept.read_at else ""}
 
@@ -218,8 +220,8 @@ COMMENT_ONLY = ("The comment of this press is on %s, but the board has not yet a
 FINISH_LATER = " If that is still so ten minutes after the comment appeared, Finish this press will be offered here."
 FINISH_WORDS = ("The board recorded the comment of this press but did not finish the rest of it (the label change and the hand-over) "
                 "%s after writing it. Finish this press sends the same update again, without the comment.")
-FINISH_SENT_WORDS = ("A finish of this press was sent %s ago and the board did not answer, so it may still be applied. Finish this press "
-                     "is offered here again two minutes after it was sent, if the label is still there then.")
+FINISH_SENT_WORDS = ("A finish of this press was sent %s ago. %s It may still be applied, so Finish this press is offered here again two "
+                     "minutes after it was sent, if the label is still there then.")
 
 
 def acts(key: str, kind: str, ticket_id: str, identifier: str, round_: str, since: float, viewer: Viewer, url: str = "",
@@ -244,7 +246,9 @@ def acts(key: str, kind: str, ticket_id: str, identifier: str, round_: str, sinc
     if state == press_rules.FINISH_OFFERED and viewer.may_press:
         finish = {"button": True, "words": FINISH_WORDS % how_long(viewer.now - pressed.comment_seen_at)}
     elif state == press_rules.FINISH_IN_FLIGHT and viewer.may_press:
-        finish = {"button": False, "words": FINISH_SENT_WORDS % how_long(viewer.now - json.loads(pressed.finishes)[-1]["at"])}
+        last = json.loads(pressed.finishes)[-1]
+        finish = {"button": False, "words": FINISH_SENT_WORDS % (how_long(viewer.now - last["at"]),
+                                                                 press_rules.person_words(last["answer"]) or "The board gave no usable answer.")}
     # What the service posted stays shown from what it sent until the ticket's comments, as read, hold that text.
     shown = [{"text": one["text"], "when": when_words(one["at"]) if one.get("at") else ""} for one in sent]
     known = {one["text"] for one in sent}

@@ -78,13 +78,13 @@ class LateCommentIsNotedTest(Slow):
         self.check_finish_offered()
 
 
-from test_slow_press_retry import FinishThisPressTest as _Finish
+import test_slow_press_retry as retry
 
 FINISH_PARAGRAPH = "recorded the comment of this press but did not finish the rest"
 
 
 class FinishCase(Slow):
-    stuck, finish, section_text = _Finish.stuck, _Finish.finish, _Finish.section_text
+    stuck, finish, section_text = retry.FinishThisPressTest.stuck, retry.FinishThisPressTest.finish, retry.FinishThisPressTest.section_text
 
     def seen(self):
         return self.registry_store().live_press("id-1", "1").comment_seen_at
@@ -159,6 +159,20 @@ class AfterAFinishTest(FinishCase):
         self.check_clean(said)
         self.check_clean(self.section_text(KEYS))
 
+    def test_where_it_is_after_a_finish_is_never_from_a_read_made_before_the_hand_over(self):
+        self.stuck()
+        self.clock.now = self.seen() + 300
+        self.page()
+        self.fake.run_behind()                                      # the runs are read while only the comment is on the ticket
+        self.clock.now = self.seen() + 600
+        self.page()
+        self.board.slow = (0, 1)
+        for text in (self.finish().text, self.section_text(KEYS)):
+            self.check_clean(text)
+            self.assertNotIn("nobody was working", text)
+            self.assertNotIn("Handed on", text)
+            self.assertIn("Where it is now is being read.", text)
+
     def test_a_finish_with_no_answer_but_the_label_gone_afterwards(self):
         self.stuck()
         self.clock.now = self.seen() + 600
@@ -226,7 +240,8 @@ class FinishWordsTest(FinishCase):
         self.assertNotIn("Finish this press</button>", said)
         why = "A finish of this press was sent"
         self.assertIn(why, said)
-        self.assertEqual(said.count("The board did not answer"), 1)
+        self.assertEqual(said.lower().count("the board did not answer"), 1)
+        self.assertEqual(said.count("may still be applied"), 1)
         self.clock.forward(60)
         text = self.section_text(KEYS)
         self.assertIn(why, text)
@@ -458,3 +473,17 @@ class GuardedRulesTest(FinishCase):
         said = self.post("/notify", ticket="id-1", round="1", inplace=True).text
         self.assertNotIn("did land after all", said)
         self.assertEqual(self.row().state, "superseded")
+
+    def test_while_only_the_comment_is_there_the_section_says_so_once(self):
+        self.page()
+        self.slow(5, NEVER)
+        text = self.press().text                                   # the press's own re-read finds the comment
+        self.assertEqual(text.count("the label change and the hand-over"), 1)
+        self.setUp()
+        self.page()
+        self.slow(55, NEVER)
+        self.press()
+        self.clock.forward(26)
+        text = self.section_now()                                  # the poll finds it
+        self.assertIn("QA complete is on ACM-1", text)
+        self.assertEqual(text.count("the label change and the hand-over"), 1)

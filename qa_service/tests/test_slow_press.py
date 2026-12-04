@@ -95,7 +95,7 @@ class AppliedAfterADelayTest(Slow):
         text = self.section_now()
         self.assertEqual(self.row().state, "done")
         self.assertIn("QA complete is on ACM-1", text)
-        self.assertIn("still applying the rest", text)
+        self.assertIn("has not yet applied the label change and the hand-over", text)      # said by the where-it-is line
         self.assertNotIn("is cleared", text)                # it does not say the rest is done
         self.assertNotIn('name="kind"', text)              # no button: the round cannot be pressed again
         self.assertIn("This round cannot be pressed again", text)

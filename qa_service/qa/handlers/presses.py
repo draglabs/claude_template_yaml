@@ -59,10 +59,9 @@ def _carries(row, label: str) -> bool:
 
 def result(press, kind: presses.Kind, still_applying: bool = False) -> str:
     """What a press that landed says, from its record: the ordinary sentence, with the notes it carried counted once. While only
-    its comment is on the ticket (the board is still applying the rest) it says that, and not that the rest is done."""
+    its comment is on the ticket it says only that, and not that the rest is done: the section's "where it is" line says the rest."""
     if still_applying:
-        return ("%s is on %s.%s The board is still applying the rest of it: the label change and the hand-over. Do not press again."
-                % (kind.first_line, press.identifier, _with_notes(len(press.draft_ids))))
+        return "%s is on %s.%s" % (kind.first_line, press.identifier, _with_notes(len(press.draft_ids)))
     return "%s posted on %s.%s %s" % (kind.first_line, press.identifier, _with_notes(len(press.draft_ids)), _done(kind))
 
 
@@ -228,8 +227,7 @@ def _press_locked(request: Request, kind: presses.Kind, where: str, ticket) -> s
             sent = store.delete_claimed(token)
             carried_note = _with_notes(sent)
             if carried:
-                return ("%s was recorded: the board's answer was lost, but its comment is on the ticket, so it landed.%s "
-                        "The board is still applying the rest of it: the label change and the hand-over. Do not press again."
+                return ("%s was recorded: the board's answer was lost, but its comment is on the ticket, so it landed.%s"
                         % (plan.first_line, carried_note))
             return ("%s was recorded: the board's answer was lost, but the ticket no longer carries %s, so it landed.%s %s"
                     % (plan.first_line, kind.remove, carried_note, _done(kind)))
@@ -267,7 +265,7 @@ FINISH_OTHER_STAY = ("That press was for an earlier stay of %s in this round: th
 FINISH_ALREADY = "The rest of that press is already applied: %s no longer carries %s. Nothing was sent."
 FINISH_DONE = "Finished: the label change and the hand-over of %s were sent again, without a second comment. %s"
 FINISH_REFUSED = "The board refused the finish: %s. The press stays as it was, and Finish this press is still offered."
-FINISH_HELD = "%s The finish may still be applied."
+FINISH_HELD = "The finish has not landed yet."              # what is known is said once, in the section
 _REFUSED_BY_STATE = {presses.FINISH_NO_SIGN: FINISH_NO_SIGN, presses.FINISH_TOO_EARLY: FINISH_EARLY, presses.FINISH_IN_FLIGHT: FINISH_SOON}
 
 
@@ -342,4 +340,4 @@ def _finish_locked(request: Request, live, kind: presses.Kind, ticket) -> str:
         return done
     store.add_finish(live.id, at, user, _known("the update", answered), held=True)
     log.warning("press finish not done: kind=%s ticket=%s %s outcome=held", kind.name, ascii(ticket.identifier)[1:-1], _known("the update", answered))
-    return FINISH_HELD % presses.person_words(_known("the update", answered))
+    return FINISH_HELD

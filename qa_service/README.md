@@ -665,7 +665,7 @@ and protected release tags that only the service's release token may create. Wha
     them also means landed. A ticket with more than 100 newer comments than the press's could hide it; the label is then the only sign.
     Landed settles the row as `done` and the drafts it carried go (exactly those). The comment with the label still on means the board
     is still applying it (it writes the comment first): it is landed for the purpose of never pressing again. The sentence says the
-    comment is on the ticket and the board is still applying the rest, and the section shows the press as pressed (no button) until the
+    comment is on the ticket (the "where it is" line says the rest is not yet applied), and the section shows the press as pressed (no button) until the
     board has applied it and the next read of the board takes the ticket out of the waiting list. The time the comment was first seen is
     kept on the row (`comment_seen_at`).
   - **What is compared to recognise the press's own comment** (`comments.press_comment_found`), one rule and no times: a comment not
@@ -707,7 +707,7 @@ and protected release tags that only the service's release token may create. Wha
     the last 5 seconds, is left to the poll, the board step or the next open. The board step does the same for each held press.
     A read that failed settles nothing and gives nothing back. When it settles done the person who pressed is told the ordinary result once, with
     the notes that went with it ("Sent, with your note."): by the poll of the page that was showing the hold, or, without script, by the
-    next page he opens; while only the comment is there it says so and that the board is still applying the rest. A held press's own answer
+    next page he opens; while only the comment is there it says only that, and the "where it is" line says the rest. A held press's own answer
     says what is known of the board once (in the section), and a given-back press's sentence is said once.
   - **The button comes back** only when a read begun two minutes (`GIVE_BACK_AFTER_S`) or more after the service stopped waiting for the
     update finds neither sign. The count is from `gave_up_at`, never from when the request began. A row with no such time (a crash left it in
@@ -729,8 +729,10 @@ and protected release tags that only the service's release token may create. Wha
     taken from the form) and **no `comment`**. It is recorded as a finish of the original row (`finishes`: when, by whom, what the board
     answered), not as a new press. A usable answer: "Finished: ..."; a refusal: "The board refused the finish: it said "..." (HTTP 422).
     The press stays as it was, and Finish this press is still offered."; no answer: re-read, label gone is finished, else it is held,
-    never resent by itself, and the section says "A finish of this press was sent N ago and the board did not answer, so it may still be
-    applied. Finish this press is offered here again two minutes after it was sent, if the label is still there then." Whether it is
+    never resent by itself: the answer says "The finish has not landed yet." and the section says "A finish of this press was sent N ago.
+    <what is known, e.g. The board did not answer in 30 seconds.> It may still be applied, so Finish this press is offered here again two
+    minutes after it was sent, if the label is still there then." Where it is, after a finish, is looked for from when the rest was
+    applied, never from a read made before it. Whether it is
     offered and whether `POST /finish` may send it are one rule (`presses.finish_state`): never before the ten minutes, for a row with no
     comment seen, by a non-presser, or for a press of an earlier stay (the ticket blocked in the round again since: by the list, or by the
     fresh read's blocked time), which is refused in words with nothing sent. Once a finish is answered, or a read finds the label gone
