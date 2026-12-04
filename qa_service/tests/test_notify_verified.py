@@ -73,6 +73,28 @@ class UnlistedNotifyTest(PressedCase):
         self.assertNotIn("ACM-999", words)
         self.assertNotIn("issues/ACM-999", block)
 
+    def test_an_unconfirmed_ticket_shows_no_internal_id(self):
+        # QA (W-H7 fix 1): "A ticket this page could not confirm (id-2)" showed the board's internal id.
+        self.keep("id-77")
+        words = plain(section(self.page(), "orphans"))
+        self.assertIn("A ticket this page could not confirm", words)
+        self.assertNotIn("id-77", words)
+
+    def test_an_unconfirmed_draft_of_a_ticket_this_service_pressed_is_shown_by_the_identifier_the_press_kept(self):
+        # The page has the identifier from its own press record (read from the board when it was pressed): that, with its link.
+        self.page()
+        self.post("/press", ticket="id-1", kind="complete", stay="0")
+        self.applied()
+        self.board.issues["id-1"] = dict(self.board.issues["id-1"], status="done")
+        self.refresh()
+        self.registry_store().save_draft("alice", "id-1", "1", "written after it left", self.clock.now, "ACM-999", False)
+        block = section(self.refresh(), "orphans")
+        words = plain(block)
+        self.assertIn("written after it left", words)
+        self.assertIn('href="https://board.example.test/ACM/issues/ACM-1"', block)
+        self.assertNotIn("ACM-999", words)
+        self.assertNotIn("id-1", words)
+
     def test_a_ticket_that_was_in_a_list_is_shown_by_its_identifier_and_link(self):
         self.page()
         self.post("/press", ticket="id-1", kind="complete", stay="0")

@@ -202,11 +202,17 @@ def orphans(snapshot: Snapshot, viewer: Viewer, registration: "Registration", sh
     for one in viewer.drafts if viewer.may_press else ():
         if one.ticket and one.ticket not in shown and one.round in ROUND_WORDS:
             by_ticket.setdefault(one.ticket, []).append(one)
-    # The identifier and the link are shown only for a ticket the board confirmed (or a list once held); a form's is not.
-    groups = [{"ticket_id": ticket_id, "verified": all(one.verified for one in mine),
-               "identifier": mine[0].identifier if all(one.verified for one in mine) else "",
-               "url": issue_url(board.base_url, board.ticket_prefix, mine[0].identifier)
-               if mine[0].identifier and all(one.verified for one in mine) else "",
+    # The identifier and the link are shown only for a ticket the board confirmed: a draft kept for it while a list held it, or this
+    # service's own press record of it (the press read it from the board). A form's identifier is not shown, and nor is the board's
+    # internal id: with neither, the ticket is "a ticket this page could not confirm".
+    pressed_as = {one.ticket: one.identifier for _, one in viewer.presses.values() if one is not None and one.identifier}
+    pressed_as.update({one.ticket: one.identifier for one in viewer.given_back.values() if one.identifier})
+
+    def confirmed(ticket_id: str, mine: Sequence["Draft"]) -> str:
+        return next((one.identifier for one in mine if one.verified and one.identifier), "") or pressed_as.get(ticket_id, "")
+
+    groups = [{"ticket_id": ticket_id, "verified": bool(confirmed(ticket_id, mine)), "identifier": confirmed(ticket_id, mine),
+               "url": issue_url(board.base_url, board.ticket_prefix, confirmed(ticket_id, mine)) if confirmed(ticket_id, mine) else "",
                "rounds": _round_groups(mine)} for ticket_id, mine in by_ticket.items()]
     return {"key": ORPHANS_KEY, "kind": ORPHANS_KEY, "tab": tab_rules.PLANNING_TAB, "said": viewer.said.get(ORPHANS_KEY, ""), "place": None, "groups": groups,
             "may_press": viewer.may_press}

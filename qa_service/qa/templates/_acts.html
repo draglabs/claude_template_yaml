@@ -7,7 +7,7 @@
   <p class="qa-sub">These are yours, and have not been sent. The ticket is not in any list on this page.</p>
   {% for group in acts.groups %}
   <div class="qa-note">
-    <span class="qa-who">{% if group.url %}<a href="{{ group.url }}" target="_blank" rel="noopener noreferrer">{{ group.identifier }}</a>{% elif group.identifier %}{{ group.identifier }}{% else %}A ticket this page could not confirm ({{ group.ticket_id }}){% endif %}</span>
+    <span class="qa-who">{% if group.url %}<a href="{{ group.url }}" target="_blank" rel="noopener noreferrer">{{ group.identifier }}</a>{% elif group.identifier %}{{ group.identifier }}{% else %}A ticket this page could not confirm{% endif %}</span>
     {% for round in group.rounds %}
     <p class="qa-problem">Written in the {{ round.round_words }}.</p>
     {% for draft in round.drafts + round.held %}

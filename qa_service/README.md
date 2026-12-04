@@ -830,7 +830,8 @@ and protected release tags that only the service's release token may create. Wha
   call), and the note is sent only if the read succeeds and the row's identifier carries the registration's ticket prefix and,
   when the row names a company, it is the registration's; else nothing is sent and the drafts stay. The identifier shown and kept
   is the board's, never the form's (the note form carries one for display only). A draft saved for a ticket no list held is not
-  confirmed: it is listed as "a ticket this page could not confirm", with delete and Notify, never calls the board when saved,
+  confirmed: it is listed under the identifier this service's own press record of the ticket kept, with its link, and with none as
+  "A ticket this page could not confirm", never with the board's internal id; with delete and Notify; it never calls the board when saved,
   and a user holds at most 50 such drafts (`MAX_UNVERIFIED_DRAFTS`), the 51st refused in a sentence with the text left in the
   box. Drafts that may already have been sent can be deleted from another round or from the block and nothing else: a post that
   asks to send them again is refused.
