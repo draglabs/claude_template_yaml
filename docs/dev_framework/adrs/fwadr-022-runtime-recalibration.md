@@ -20,16 +20,17 @@ Each stale fact is a distinct failure mode. (1) invites a future session to "dis
 
 ### 1. Model tiers are role-relative; literal names resolve at spawn time
 
-Framework docs and briefs no longer name literal models. Two named tiers:
+Framework docs and briefs name no model version. Three named tiers:
 
 - **Top tier** — the strongest generally available Claude model in the harness at the moment of spawn. Used for judgment work: Refactor Developer, Integrator-QA, and the persistent judgment-heavy sessions (Strategist, Developer, Template Developer, Orchestrator when retry judgment matters).
-- **Work tier** — a cost-efficient tier below the top tier, sufficient for well-briefed, bounded work: Executor, QA subagent, Doc/Code Consultants, Designer.
+- **Build tier** — the newest Opus-family model in the harness, for the code itself: the Executor. The user (2026-12-03): "opus (latest) should be the coding sub agent, not sonnet. that increases the odds that it gets it right the first time." A family is named, not a version, so the tier follows the family as it moves; where the top tier is that same model the two tiers are one.
+- **Work tier** — a cost-efficient tier below those, sufficient for well-briefed, bounded work: QA subagent, Doc/Code Consultants, Designer.
 
 The Integrator-QA additionally requires the **long-context variant** available at the top tier — its batch context (N worktree diffs + standards + plan) is the load-bearing capability of batch mode.
 
 **Invariant: the code review runs at a tier ≥ the tier that wrote the code.** This is the property a literal "the reviewer is always Opus" rule only approximates.
 
-**Mechanism.** Subagents inherit the parent session's model by default in the current harness. At spawn time the Orchestrator (or Developer, for its Refactor Developer) resolves tiers to concrete models: set the work-tier model explicitly for Executors/QA subagents/consultants; for the Refactor Developer, inherit when the session itself runs top tier, otherwise set the top-tier model explicitly. The merge-commit trailer records the **actual resolved model names**, never names copied from a template — the templates now carry `<model resolved at spawn>` placeholders.
+**Mechanism.** Subagents inherit the parent session's model by default in the current harness. At spawn time the Orchestrator (or Developer, for its Refactor Developer) resolves tiers to concrete models: set the build-tier model explicitly for Executors and the work-tier model for QA subagents/consultants; for the Refactor Developer, inherit when the session itself runs top tier, otherwise set the top-tier model explicitly. The merge-commit trailer records the **actual resolved model names**, never names copied from a template — the templates now carry `<model resolved at spawn>` placeholders.
 
 ### 2. Retries default to continuation via SendMessage; fresh dispatch is retained for a finding that comes back
 

@@ -6,7 +6,7 @@
 
 ## Context
 
-Per-task peer dispatch (FWADR-013) runs three subagents per W-item — an Executor and a QA subagent (work tier) and a top-tier code-review pass — plus any retries. Practical cost observed in an adopting project: a 4-hour session burned through Claude Pro 20× weekly usage. The dominant cost pattern was **parallelism gap** — long sequences of small independent W-items running back-to-back, each paying a full per-task top-tier call even though the items had no dependencies on each other.
+Per-task peer dispatch (FWADR-013) runs three subagents per W-item — an Executor (build tier), a QA subagent (work tier) and a top-tier code-review pass — plus any retries. Practical cost observed in an adopting project: a 4-hour session burned through Claude Pro 20× weekly usage. The dominant cost pattern was **parallelism gap** — long sequences of small independent W-items running back-to-back, each paying a full per-task top-tier call even though the items had no dependencies on each other.
 
 The existing `session-policy.md` §"Mandatory overrides" permits parallel execution of dependency-independent W-items up to ~3 concurrent. Run each with its own peer chain and correctness is preserved, but nothing is saved on top-tier spend — 3 parallel W-items still means 3 top-tier calls, and nobody holds the three branches together when they merge. The framework needs a mechanism for integrating independent work in one context and amortizing the top-tier work across it.
 

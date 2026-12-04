@@ -366,10 +366,10 @@ STEP 3 — Dispatch the Executor.
 
   SPAWN the Executor via the Agent tool with these parameters:
     - subagent_type: "general-purpose"  (only documented option)
-    - model: <the work-tier model — resolve per session-policy §"Model
-      tiers" (FWADR-022) and set EXPLICITLY; subagents inherit the session
-      model by default, and an unset model on a top-tier session burns
-      top-tier tokens on writer work>
+    - model: <the build-tier model, the newest Opus-family model —
+      resolve per session-policy §"Model tiers" (FWADR-022) and set
+      EXPLICITLY; subagents inherit the session model by default, and
+      an unset model runs the Executor on whatever the session runs>
     - prompt: <filled-in executor-brief.md>
     - DO NOT set isolation — you already created the worktree explicitly.
       The brief passes the worktree path to the Executor as a literal arg.
@@ -523,8 +523,8 @@ STEP 5Q — Practical QA on what main deployed, and the retry loop.
     Spawn a FRESH QA subagent via the Agent tool — a new one every
     time, never a continued one — with these parameters:
       - subagent_type: "general-purpose"
-      - model: <the work-tier model — set explicitly, as with the
-        Executor>
+      - model: <the work-tier model — set explicitly; QA is not the
+        Executor's tier>
       - isolation: omit
       - prompt: <filled-in qa-brief.md with:
                   * Spawn context: per-W-item, after the merge
@@ -758,7 +758,7 @@ STEP 3B — Batch-mode dispatch (replaces STEPs 3–5R for parallel-safe batches
     Make N Agent-tool calls in a single message (independent calls,
     parallel execution). For each:
       - subagent_type: "general-purpose"
-      - model: <the work-tier model — set explicitly, per STEP 3>
+      - model: <the build-tier model — set explicitly, per STEP 3>
       - prompt: <filled-in executor-brief.md for this W-id — tier,
                 branch, worktree path, What/Acceptance/Touches/References/
                 Locked decisions/Feature flag, Retry cycle: no, empty

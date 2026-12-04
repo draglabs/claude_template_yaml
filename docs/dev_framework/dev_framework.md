@@ -35,7 +35,7 @@ User ↔ Strategist          (doc-only, opens planning: PRs)
 User ↔ Designer            (mockups/ only, opens design: PRs)
 User ↔ Orchestrator        (dispatcher + merger + QA decision)
            │
-           ├─▶ Executor (work tier, worktree off `main`) ── code behind a flag
+           ├─▶ Executor (build tier, worktree off `main`) ── code behind a flag
            │                                               + self-test
            ▼  self-test + CI green
        Orchestrator ──▶ merge PR to `main` ──▶ dev
