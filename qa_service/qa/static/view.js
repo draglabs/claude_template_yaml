@@ -277,10 +277,18 @@
   var GONE = " is no longer waiting for you. What you typed is still in the box: Save note keeps it as a draft, shown under \"Notes on "
     + "tickets that are no longer waiting\" beside the New Ticket box, from where Notify the team can still send it to the ticket.";
   var KEPT = "The newer state of this ticket has no box to put what you typed back in, so it is here: copy it before you reload.";
-  var SIGNED_OUT = "You have been signed out, so this page has stopped looking for changes. What you typed on it is still here: copy it "
-    + "before you sign in again.";
+  var SIGNED_OUT = "You have been signed out, so this page has stopped looking for changes. What you typed is still on this page. Sign in "
+    + "again in the new tab the link opens; the forms on this page will not send after that, so copy what you typed into the view there.";
   var SWITCHED_OFF = "This page no longer looks for changes by itself: reload it to see the latest.";
   var NO_SERVICE = "This page could not reach this service just now, so what it shows may be out of date. It will ask again in %s seconds.";
+  // Said once in the live line when a state begins, and once when it ends (W-H7 fix 1): the line under the heading shows it meanwhile.
+  var SERVICE_LOST = "This page cannot reach this service just now. It keeps trying, and will say when it can again.";
+  var SERVICE_BACK = "This page reaches this service again.";
+  var BOARD_LOST = "The board has stopped answering. This page keeps asking, and will say when it answers again.";
+  var BOARD_BACK = "The board is answering again.";
+  // The held line: what is held back now, never a past claim.
+  var HELD_ONE = "1 ticket is held back while you are in it: it is drawn when you leave it, or by its Show the newer state button.";
+  var HELD_MANY = "%s tickets are held back while you are in them: each is drawn when you leave it, or by its Show the newer state button.";
 
   // The wait before the next ask: the period after a good answer, else twice the last wait, up to the ceiling.
   function nextDelay(delay, config, ok) {
@@ -301,11 +309,19 @@
   function heldPress(acts) { return Boolean(acts) && acts.getAttribute("data-qa-pending") === "held"; }
 
   // Whether he is in this unit: busy in its block (text, a focused notes box, something in flight, an opener open), or the focus is
-  // anywhere in it (a link, a button, the opener's summary): drawing it again would drop that focus.
+  // anywhere in it (a link, a button, the opener's summary): drawing it again would drop that focus. Focus resting on a result
+  // sentence, or on the block itself, where a press or a note puts it, is not doing something (W-H4's rule): the unit is drawn, and the
+  // focus is put on the same sentence in the block drawn (drawUnit).
   function holdsHim(unit, doc) {
     var acts = actsOf(unit);
     var active = doc.activeElement;
-    return Boolean(acts && busy(acts, { focus: true })) || Boolean(active && active !== doc.body && unit.contains(active));
+    var resting = Boolean(active && (active === acts || (active.matches && active.matches(".qa-result"))));
+    return Boolean(acts && busy(acts, { focus: true })) || Boolean(active && active !== doc.body && !resting && unit.contains(active));
+  }
+
+  // How many units are held back now (marked with a newer state, not a ticket that left).
+  function heldCount(doc) {
+    return list(doc.querySelectorAll("[data-qa-show-newer]")).length;
   }
 
   function mark(unit, doc, words, button) {
@@ -332,12 +348,21 @@
     mark(unit, doc, (named ? named.textContent : "This ticket") + GONE, false);
   }
 
-  // A sentence a press or a note came back with is said once: when its block is drawn again, it stays.
+  // A sentence a press or a note came back with is said once: when its block is drawn again, it stays, and focus resting on it stays on it.
   function keepSentences(oldActs, freshActs, doc) {
-    if (freshActs.querySelector(".qa-result")) return;
-    list(oldActs.children).filter(function (one) { return one.matches(".qa-result"); }).reverse().forEach(function (one) {
-      freshActs.insertBefore(doc.importNode(one, true), freshActs.firstChild);
-    });
+    var active = doc.activeElement;
+    var resting = Boolean(active && oldActs.contains(active) && active.matches && active.matches(".qa-result"));
+    if (!freshActs.querySelector(".qa-result")) {
+      list(oldActs.children).filter(function (one) { return one.matches(".qa-result"); }).reverse().forEach(function (one) {
+        freshActs.insertBefore(doc.importNode(one, true), freshActs.firstChild);
+      });
+    }
+    return resting;
+  }
+
+  function restFocus(block, resting) {
+    var sentence = resting ? block.querySelector(".qa-result") : null;
+    if (sentence) { sentence.setAttribute("tabindex", "-1"); sentence.focus({ preventScroll: true }); }
   }
 
   function placed(el, ctx) {
@@ -346,14 +371,16 @@
 
   // Draws one unit again from its fresh copy: its head around its block (the block stays where it is when only the head changed, so
   // focus in it is kept), and its block when the block changed, unless that holds a held press. The unit in the page afterwards.
-  function drawUnit(old, fresh, doc, ctx) {
+  // `keepBlock`: the block was drawn afresh by a press or a note since the newer copy was taken, so the block stays as it is.
+  function drawUnit(old, fresh, doc, ctx, keepBlock) {
     var oldActs = actsOf(old), freshActs = actsOf(fresh);
-    var blockChanged = Boolean(oldActs && freshActs) && printOf(oldActs).whole !== printOf(freshActs).whole;
+    var blockChanged = !keepBlock && Boolean(oldActs && freshActs) && printOf(oldActs).whole !== printOf(freshActs).whole;
     if (old === oldActs) {
       if (!blockChanged || heldPress(oldActs)) return old;
       var whole = doc.importNode(fresh, true);
-      keepSentences(old, whole, doc);
+      var restingWhole = keepSentences(old, whole, doc);
       old.replaceWith(whole);
+      restFocus(whole, restingWhole);
       placed(whole, ctx);
       return whole;
     }
@@ -370,8 +397,9 @@
     }
     if (blockChanged && !heldPress(oldActs)) {
       var block = doc.importNode(freshActs, true);
-      keepSentences(oldActs, block, doc);
+      var resting = keepSentences(oldActs, block, doc);
       oldActs.replaceWith(block);
+      restFocus(block, resting);
       placed(block, ctx);
     }
     return old;
@@ -395,6 +423,7 @@
     if (holdsHim(old, doc)) {
       if (changed) {
         if (!ctx.newer[key] || gone) result.held += 1;
+        if (!(key in ctx.markedActs) && oldActs) ctx.markedActs[key] = printOf(oldActs).whole;
         ctx.newer[key] = fresh;
         mark(old, doc, NEWER, true);
       }
@@ -556,9 +585,13 @@
       if (one.hasAttribute("data-qa-gone")) { one.remove(); delete ctx.newer[key]; return; }
       if (!ctx.newer[key]) return;
       var fresh = ctx.newer[key];
+      var acts = actsOf(one);
+      var keepBlock = key in ctx.markedActs && Boolean(acts) && printOf(acts).whole !== ctx.markedActs[key];
       delete ctx.newer[key];
+      delete ctx.markedActs[key];
       removeMark(one);
-      drawUnit(one, fresh, doc, ctx);
+      drawUnit(one, fresh, doc, ctx, keepBlock);
+      if (keepBlock) ctx.stale = true;            // the newer copy is older than that block: the next ask draws afresh
     });
     panelsOf(doc).forEach(function (panel) {
       if (panel.hasAttribute("id") || unitsIn(panel).length) return;     // a kept panel has lost its id: it is one of these
@@ -571,6 +604,7 @@
         win.history.replaceState(null, "", first.getAttribute("href"));
       }
     });
+    if (ctx.lines) ctx.lines.count();
     if (ctx.pending && ctx.watch) { ctx.pending = false; ctx.watch(); }
   }
 
@@ -583,6 +617,7 @@
     var typed = list(unit.querySelectorAll("textarea")).filter(function (one) { return one.value !== one.defaultValue; })
       .map(function (one) { return { el: one, id: one.getAttribute("id"), value: one.value }; });
     delete ctx.newer[key];
+    delete ctx.markedActs[key];
     removeMark(unit);
     var now = drawUnit(unit, fresh, doc, ctx);
     var lost = [], focus = null;
@@ -611,21 +646,51 @@
     }
     var target = focus || actsOf(now);
     if (target && target.focus) target.focus({ preventScroll: true });
+    if (ctx.lines) ctx.lines.count();
     if (ctx.pending && ctx.watch) { ctx.pending = false; ctx.watch(); }
   }
 
-  function say(doc, words, signIn) {
+  // The page's two status lines (W-H7 fix 1). Each is true at every moment it is shown.
+  // - The live line ([data-qa-said], polite) says an event once: what a draw changed, and a state beginning or ending (the board or this
+  //   service not answering, and answering again; signed out; the switch turned off). It is cleared, silently, config.said_ms after it
+  //   was said, and at once when a section it says is held back is released. Signed out and switched off stay: they stay true.
+  // - The held line ([data-qa-held], not live) says what is held back now, counted from the page each time a unit is drawn, marked or
+  //   released, and is empty when nothing is. Correcting it is never announced.
+  function makeLines(win, doc, config) {
     var region = doc.querySelector("[data-qa-said]");
-    if (!region) return;
-    region.textContent = words;
-    if (signIn) {
-      var link = doc.createElement("a");
-      link.setAttribute("href", "/signin");
-      link.setAttribute("target", "_blank");
-      link.setAttribute("rel", "noopener");
-      link.textContent = " Sign in again (opens in a new tab).";
-      region.appendChild(link);
-    }
+    var heldEl = doc.querySelector("[data-qa-held]");
+    var lines = { timer: null, heldAt: 0 };
+    lines.clear = function () {
+      if (lines.timer) win.clearTimeout(lines.timer);
+      lines.timer = null;
+      lines.heldAt = 0;
+      if (region && region.textContent !== "") region.textContent = "";
+    };
+    // `options.held`: the words say a section is held back; `options.keep`: they stay; `options.signIn`: a sign-in link follows.
+    lines.say = function (words, options) {
+      if (!region || !words) return;
+      options = options || {};
+      if (lines.timer) win.clearTimeout(lines.timer);
+      lines.timer = null;
+      region.textContent = words;
+      if (options.signIn) {
+        var link = doc.createElement("a");
+        link.setAttribute("href", "/signin");
+        link.setAttribute("target", "_blank");
+        link.setAttribute("rel", "noopener");
+        link.textContent = " Sign in again (opens in a new tab).";
+        region.appendChild(link);
+      }
+      lines.heldAt = options.held ? heldCount(doc) : 0;
+      if (!options.keep) lines.timer = win.setTimeout(lines.clear, config.said_ms);
+    };
+    lines.count = function () {
+      var n = heldCount(doc);
+      var words = n === 0 ? "" : n === 1 ? HELD_ONE : HELD_MANY.replace("%s", String(n));
+      if (heldEl && heldEl.textContent !== words) heldEl.textContent = words;
+      if (lines.heldAt && n < lines.heldAt) lines.clear();     // a section it said was held back is not any more
+    };
+    return lines;
   }
 
   // One sentence for a screen reader, said once for a draw: "2 tickets arrived, 1 left and 1 changed."; "" when nothing it would say
@@ -637,7 +702,7 @@
       var n = result[pair[0]];
       if (n) parts.push(n + (parts.length ? " " : noun(n)) + pair[1]);
     });
-    if (result.held) parts.push(result.held + (parts.length ? " " : noun(result.held)) + (result.held === 1 ? "is" : "are") + " held back while you are in it");
+    if (result.held) parts.push(result.held + (parts.length ? " " : noun(result.held)) + (result.held === 1 ? "is held back while you are in it" : "are held back while you are in them"));
     var words = parts.length > 1 ? parts.slice(0, -1).join(", ") + " and " + parts[parts.length - 1] + "." : parts.length ? parts[0] + "." : "";
     return result.landed ? (words ? words + " " : "") + result.landed : words;
   }
@@ -649,17 +714,22 @@
     if (!el) return null;
     var config = JSON.parse(el.getAttribute("data-qa-refresh"));
     var frame = /(^|[?&])frame=1(&|$)/.test(win.location.search);
-    var ctx = { newer: {}, page: {}, watch: watch, pending: false };
+    var lines = makeLines(win, doc, config);
+    var ctx = { newer: {}, markedActs: {}, page: {}, watch: watch, pending: false, stale: false, lines: lines };
     var state = { version: el.getAttribute("data-qa-version"), ages: el.getAttribute("data-qa-ages"), delay: config.poll_ms, timer: null,
-                  stopped: false, asking: false };
+                  stopped: false, asking: false, serviceOk: true, boardOk: true, notes: [], notesHeld: false };
     var heard = function (text) { var line = doc.querySelector("[data-qa-heard]"); if (line) line.textContent = text; };
     var cancel = function () { if (state.timer) win.clearTimeout(state.timer); state.timer = null; };
     var schedule = function () { cancel(); if (!state.stopped && doc.visibilityState !== "hidden") state.timer = win.setTimeout(ask, state.delay); };
     var stop = function () { state.stopped = true; cancel(); };
-    var failed = function () { state.delay = nextDelay(state.delay, config, false); heard(NO_SERVICE.replace("%s", String(Math.round(state.delay / 1000)))); };
+    var failed = function () {
+      state.delay = nextDelay(state.delay, config, false);
+      heard(NO_SERVICE.replace("%s", String(Math.round(state.delay / 1000))));
+      if (state.serviceOk) { state.serviceOk = false; state.notes.push(SERVICE_LOST); }
+    };
     var refused = function (response) {
-      if (response.status === 401) { stop(); say(doc, SIGNED_OUT, true); return true; }
-      if (response.status === 404) { stop(); heard(SWITCHED_OFF); return true; }
+      if (response.status === 401) { stop(); lines.say(SIGNED_OUT, { keep: true, signIn: true }); return true; }
+      if (response.status === 404) { stop(); heard(SWITCHED_OFF); lines.say(SWITCHED_OFF, { keep: true }); return true; }
       if (!response.ok) { failed(); return true; }
       return false;
     };
@@ -672,12 +742,14 @@
           var fragment = new win.DOMParser().parseFromString(html, "text/html").body.querySelector("[data-qa-fragment]");
           if (!fragment) return failed();
           var result = drawBoard(doc, fragment, ctx, win);
+          ctx.stale = false;
           state.version = fragment.getAttribute("data-qa-version");
           state.ages = fragment.getAttribute("data-qa-ages");
           el.setAttribute("data-qa-version", state.version);
           el.setAttribute("data-qa-ages", state.ages);
+          lines.count();
           var words = announcement(result);
-          if (words) say(doc, words);
+          if (words) { state.notes.push(words); state.notesHeld = result.held > 0; }
           if (ctx.pending && watch) { ctx.pending = false; watch(); }
           return undefined;
         });
@@ -692,10 +764,19 @@
         return response.json().then(function (found) {
           heard(String(found.heard || ""));
           state.delay = nextDelay(state.delay, config, true);       // the service answered; a board that did not is the service's to back off
-          if (String(found.version) === state.version && String(found.ages) === state.ages) return release(doc, ctx, win);
+          if (!state.serviceOk) { state.serviceOk = true; state.notes.push(SERVICE_BACK); }
+          var boardOk = Boolean(found.board_ok);
+          if (boardOk !== state.boardOk) { state.boardOk = boardOk; state.notes.push(boardOk ? BOARD_BACK : BOARD_LOST); }
+          if (!ctx.stale && String(found.version) === state.version && String(found.ages) === state.ages) return release(doc, ctx, win);
           return draw();
         });
-      }).catch(failed).then(function () { state.asking = false; schedule(); });
+      }).catch(failed).then(function () {
+        state.asking = false;
+        if (state.notes.length && !state.stopped) lines.say(state.notes.join(" "), { held: state.notesHeld });
+        state.notes = [];
+        state.notesHeld = false;
+        schedule();
+      });
     };
     var later = function () { win.setTimeout(function () { release(doc, ctx, win); }, 0); };
     doc.addEventListener("focusout", later);
