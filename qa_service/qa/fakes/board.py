@@ -38,6 +38,10 @@ class FakeBoard(Board):
         self.deadline: Optional[Deadline] = None      # the budget the press gave the board it was last handed
         self.update_timeouts: List[float] = []        # what each update was given to answer in, as the real side would give it
         self._pending: List[Tuple[float, str, str, Dict[str, Any]]] = []      # (at, "comment" or "rest", ticket, what)
+        # A dead board: a ticket or comments read waits as long as the real side would let it (its 5 s, or what is left of the
+        # budget it was handed, whichever is less), moving the test's clock, and fails; with nothing left it is not sent at all.
+        self.dead = False
+        self.dead_reads: List[Tuple[float, str]] = []      # (when it began, which ticket) of each read a dead board was sent
         self.together: Optional[int] = None    # when set, `comments` waits until this many are asked at once
         self._barrier: Optional[threading.Barrier] = None
         self._lock = threading.Lock()
@@ -90,6 +94,17 @@ class FakeBoard(Board):
         return Answer(problem="updating the ticket could not be done: the board did not answer within %g seconds" % round(left, 1),
                       unknown=True, cause="no answer after %g s" % round(left, 1))
 
+    def _dead(self, method: str, issue_id: str) -> Answer:
+        left = self.deadline.remaining() if self.deadline is not None else 5.0
+        if left <= 0:
+            return Answer(problem="reading could not be done: the budget was already spent, so this was not sent")
+        with self._lock:
+            self.calls.append((method, (issue_id,)))
+            self.dead_reads.append((self.clock.now, issue_id))
+        waited = min(5.0, left)
+        self.clock.forward(waited)
+        return Answer(problem="reading could not be done: the board did not answer within %g seconds" % waited, cause="no answer after %g s" % waited)
+
     def _note(self, method: str, *args) -> Optional[Answer]:
         self._tick()
         with self._lock:
@@ -122,6 +137,8 @@ class FakeBoard(Board):
         return self._note("runs", limit) or Answer(value=newest[:limit])
 
     def comments(self, issue_id, newest=None):
+        if self.dead:
+            return self._dead("comments", issue_id)
         failed = self._note("comments", issue_id, newest)
         if self.together:
             with self._lock:
@@ -134,6 +151,8 @@ class FakeBoard(Board):
         return failed or Answer(value=newest_first[:newest] if newest else newest_first)       # "the newest N", as the board does
 
     def issue(self, issue_id):
+        if self.dead:
+            return self._dead("issue", issue_id)
         failed = self._note("issue", issue_id)
         if failed:
             return failed

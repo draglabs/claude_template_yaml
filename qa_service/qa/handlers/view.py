@@ -1,6 +1,8 @@
 """The signed-in page: the kept list at once, the board and the apps read again behind it."""
 from typing import Optional
 
+from ..answer import Deadline
+
 from .. import pages, presses as presses_rules, pulls, settle, view
 from . import harness as harness_runs, presses as press_handlers, section
 from ..web import Request, Response
@@ -10,9 +12,7 @@ def get(request: Request) -> Response:
     if not request.user:
         return Response.redirect("/signin" + request.frame_suffix)
     app, project = request.app, request.project
-    for held in project.store.all_presses():          # a held press is settled before the page is drawn, so one reload tells the truth
-        if settle.held_by(held, request.now):
-            settle_press(request, held)
+    _settle_on_open(request)
     app.refresher.on_open(project, with_git=False, with_pulls=True)       # the git host is read behind this page, never in its request
     kept = project.store.load_list()
     said = project.store.take_results(request.session_token, request.now)       # what a press without script came back with
@@ -53,13 +53,35 @@ def one_section(request: Request) -> Response:
     return Response.html(pages.render_for(request, "_acts.html", acts=shown, csrf=request.session.csrf))
 
 
-def settle_press(request: Request, press) -> bool:
-    """Reads the press's ticket (alone) and acts on the record, when no read for it was made in the last READ_EVERY_S seconds,
-    whoever asked; otherwise the kept state stands. True when the read found the comment with the label still on."""
-    if not request.store.touch_read(press.id, request.now, settle.READ_EVERY_S):
+# All the reads a page open makes for held presses share this many seconds. What does not fit is left to the poll or the next open.
+OPEN_SETTLE_BUDGET_S = 2
+
+
+def _settle_on_open(request: Request) -> None:
+    """A held press is settled before the page is drawn, so one reload tells the truth: its ticket is read inside the request,
+    every such read sharing ONE short budget (OPEN_SETTLE_BUDGET_S), so a dead board costs an open no more than that."""
+    services = request.app.services
+    deadline = Deadline(OPEN_SETTLE_BUDGET_S, services.monotonic)
+    board = None
+    for held in request.project.store.all_presses():
+        if not settle.held_by(held, request.now):
+            continue
+        if deadline.remaining() <= 0:
+            break
+        board = board or services.board_for(request.project, deadline)
+        settle_press(request, held, board)
+
+
+def settle_press(request: Request, press, board=None) -> bool:
+    """Reads the press's ticket (alone) and acts on the record, when no read for it was begun in the last READ_EVERY_S seconds and
+    none ended in them, whoever asked; otherwise the kept state stands. A read that failed counts as the attempt: it is noted when
+    it ended, so a board that does not answer is asked no more often. True when the read found the comment with the label still on."""
+    store = request.store
+    if not store.touch_read(press.id, request.now, settle.READ_EVERY_S):
         return False
-    signs, _ = settle.read(section.board_for_press(request), press)
+    signs, _ = settle.read(board or section.board_for_press(request), press)
     if signs is None:
+        store.note_read(press.id, request.app.clock())
         return False
     settle.apply(request.store, press, signs, request.now, request.app.clock())
     return signs.carries and signs.commented

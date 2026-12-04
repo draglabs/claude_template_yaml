@@ -234,3 +234,64 @@ class FinishWordsTest(FinishCase):
         self.assertNotIn("Finish this press</button>", text)
         self.clock.forward(61)
         self.assertIn("Finish this press</button>", self.section_text(KEYS))
+
+
+class DeadBoardOnOpenTest(Slow):
+    """R3: opening the page settles held presses inside ONE 2-second budget; a read that failed counts as an attempt, so a dead board
+    is asked at most once per READ_EVERY_S per held press, whoever opens the page."""
+
+    def three_held(self):
+        self.page()
+        self.slow(NEVER, NEVER)
+        self.press("id-1", "complete")
+        self.press("id-2", "accept")
+        self.press("id-20", "write")
+        self.assertEqual([self.row(t, r).state for t, r in (("id-1", "1"), ("id-2", "2"), ("id-20", "planning"))], ["unconfirmed"] * 3)
+        self.clock.forward(10)
+        self.board.dead = True
+        self.board.calls.clear()
+        self.board.dead_reads.clear()
+
+    def reads(self):
+        return [one for one in self.board.calls if one[0] in ("issue", "comments")]
+
+    def test_one_open_takes_the_two_second_budget_and_makes_one_read(self):
+        self.three_held()
+        began = self.clock.now
+        self.page()
+        self.assertEqual(self.clock.now - began, 2)
+        self.assertEqual(len(self.reads()), 1)
+
+    def test_a_non_presser_s_open_is_bounded_the_same(self):
+        self.three_held()
+        bob = self.sign_in("bob")
+        self.board.calls.clear()
+        began = self.clock.now
+        self.page(bob)
+        self.assertEqual(self.clock.now - began, 2)
+        self.assertEqual(len(self.reads()), 1)
+
+    def test_opens_one_after_another_ask_each_held_press_at_most_once_in_five_seconds(self):
+        self.three_held()
+        bob = self.sign_in("bob")
+        for number in range(12):                               # an open every second or so, by two people
+            self.page(bob if number % 2 else None)
+            self.clock.forward(1)
+        by_ticket = {}
+        for at, ticket in self.board.dead_reads:
+            by_ticket.setdefault(ticket, []).append(at)
+        self.assertEqual(sorted(by_ticket), ["id-1", "id-2", "id-20"])        # each held press gets its turn
+        for ticket, times in by_ticket.items():
+            gaps = [later - earlier for earlier, later in zip(times, times[1:])]
+            self.assertTrue(all(gap >= settle.READ_EVERY_S for gap in gaps), (ticket, times))
+
+    def test_a_poll_whose_read_failed_counts_as_the_attempt(self):
+        self.three_held()
+        self.section_now()                                     # the read takes the whole 5 s and fails
+        self.assertEqual(len(self.reads()), 1)
+        self.clock.forward(1)                                  # 6 s after the poll began, 1 s after its read ended
+        self.section_now()
+        self.assertEqual(len(self.reads()), 1)
+        self.clock.forward(5)
+        self.section_now()
+        self.assertEqual(len(self.reads()), 2)

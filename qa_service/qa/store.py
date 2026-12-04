@@ -964,7 +964,13 @@ class Store:
         (and notes this one), False when one was, so that however many ask, the board is read once in that time."""
         with closing(self._connect()) as conn:
             return conn.execute("update presses set read_at = ? where id = ? and (read_at is null or read_at <= ? or read_at > ?)",
-                                (at, press_id, at - within, at)).rowcount > 0
+                                (at, press_id, at - within, at + within)).rowcount > 0
+
+    def note_read(self, press_id: int, at: float) -> None:
+        """A read for this held press that failed ended at `at`: the asking is counted from there, so a board that does not answer
+        is asked no more often than one that does."""
+        with closing(self._connect()) as conn:
+            conn.execute("update presses set read_at = ? where id = ? and (read_at is null or read_at < ?)", (at, press_id, at))
 
     def tell_once(self, press_id: int) -> bool:
         """True for the first caller only: the page that was showing the hold is told how it ended once."""
