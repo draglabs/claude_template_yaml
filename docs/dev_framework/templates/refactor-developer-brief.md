@@ -292,7 +292,9 @@ Hard rules:
   (never rebase, never force-push), resolve, re-run your tests, push.
   Other items land while you work; this is expected.
 - Before you return, stop every background process you started (test
-  runs, mutation runs, servers) and confirm none is left. One you
+  runs, mutation runs, servers) and confirm none is left. Stop only
+  the process ids you started, never by a name or command-line
+  pattern: other agents run the same commands beside you. One you
   cannot stop, name in your return. Do not end your turn waiting on
   background work.
 - Do NOT spawn any other subagent. You are a leaf.
