@@ -196,6 +196,18 @@ two minutes or more after the service stopped waiting finds neither. The update 
 given the whole of the press's time to answer (30 seconds); a board was seen taking 13. When the board's recent runs do not reach back to the press, where
 the ticket is reads "not known", never "nobody is working on it".
 
+**A closed ticket's rundown is read here.** The user, of a ticket the Lead had closed
+with its rundown: "MOS-62 has been stuck on the board after i clicked the second
+accept". It was finished; it carried `fdr_review_pending`, which only he clears
+([`paperclip-mode.md`](paperclip-mode.md)). Each tab ends with **Rundowns to read:** the
+project's closed tickets that carry that label, each with the Lead's rundown (the
+ticket's last comment by an agent) drawn as Markdown and its pull-request links. One
+press, **Rundown read**, removes that label in one update and changes nothing else: no
+comment, no status, no assignee. It is recorded like every press and follows the same
+rules when the board is slow. A note sent from this section is a comment on the closed
+ticket, which by the board's rule reopens it for the Lead; the section says so beside
+the box, and the service leaves the label to the Lead.
+
 **Every press is recorded:** who, when, which ticket, which round, the deployed commit,
 and what the board answered. One press per ticket per round.
 

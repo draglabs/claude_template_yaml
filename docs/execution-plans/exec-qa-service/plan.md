@@ -58,6 +58,7 @@ Items started before 2026-12-04 (through W-H4 and W-H6) ran the earlier cycle: a
 | W-H6 | [Markdown from the board is drawn as Markdown](w-h6.md) | S | ⚠️ | done | Orchestrator (template orchestrator) | W-H3 |
 | W-H7 | [The open view keeps itself current](w-h7.md) | M | ⚠️ | merged | Orchestrator (template orchestrator) | W-H4 |
 | W-H8 | [Feature switches on the settings page](w-h8.md) | S | — | done | Orchestrator (template orchestrator) | W-H4 |
+| W-H9 | [A closed ticket's rundown is read, and cleared, on the view](w-h9.md) | S | — | pending | — | W-H7 |
 
 ## Notes
 
