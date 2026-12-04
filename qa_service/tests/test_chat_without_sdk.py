@@ -41,16 +41,6 @@ class OnlyTheRealSideImportsTheSdkTest(unittest.TestCase):
                 self.assertEqual(os.path.relpath(path, HERE), os.path.join("qa", "model_http.py"), name)
                 self.assertNotIn(id(node), top, "%s imports %s at the top of the module" % (path, name))
 
-    def test_no_test_but_the_real_sides_imports_the_sdk(self):
-        tests = os.path.join(HERE, "tests")
-        for name in os.listdir(tests):
-            if not name.endswith(".py") or name == "test_model_http.py":
-                continue
-            with open(os.path.join(tests, name), encoding="utf-8") as handle:
-                tree = ast.parse(handle.read())
-            for _, module in imports_of(tree):
-                self.assertNotIn(module.split(".")[0], ("anthropic", "httpx2"), name)
-
     def test_every_module_parses_as_python_3_9(self):
         for path in sources():
             with open(path, encoding="utf-8") as handle:

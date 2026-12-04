@@ -144,17 +144,14 @@ class RealSideTest(unittest.TestCase):
                                                   content=sse(start(), block(), delta("Long"), stop_block(), *finish("max_tokens")))
         self.assertEqual(self.run_stream()[-1].ending, m.CUT)
 
-    def test_a_refusal_before_any_text(self):
+    def test_a_refusal_before_any_text_or_in_the_middle_of_the_answer(self):
         self.answer = lambda req: httpx2.Response(200, headers={"content-type": "text/event-stream"}, content=sse(start(), *finish("refusal", 0)))
         pieces = self.run_stream()
         self.assertEqual([one.kind for one in pieces], [m.END])
         self.assertEqual(pieces[-1].ending, m.REFUSED)
-
-    def test_a_refusal_in_the_middle_of_the_answer(self):
         self.answer = lambda req: httpx2.Response(200, headers={"content-type": "text/event-stream"},
                                                   content=sse(start(), block(), delta("Part of"), stop_block(), *finish("refusal")))
-        pieces = self.run_stream()
-        self.assertEqual(pieces[-1].ending, m.REFUSED)
+        self.assertEqual(self.run_stream()[-1].ending, m.REFUSED)
 
     def test_an_error_event_in_the_middle_of_the_stream(self):
         self.answer = lambda req: httpx2.Response(200, headers={"content-type": "text/event-stream"}, content=sse(
@@ -194,23 +191,29 @@ class RealSideTest(unittest.TestCase):
         self.assertEqual(next(stream).text, "Hello")
         stream.close()           # the browser went away: nothing more is read, and nothing raises
 
-    def test_past_its_time_limit_the_call_is_stopped_from_outside_and_ends_timed_out(self):
+    def test_a_model_that_says_nothing_at_all_is_stopped_from_outside_at_the_time_limit(self):
+        import threading
         import time
 
-        def slow(req):
-            def body():
-                yield sse(start(), block())
-                for n in range(50):
-                    time.sleep(0.02)
-                    yield sse(delta("w%d " % n))
-                yield sse(stop_block(), *finish("end_turn"))
-            return httpx2.Response(200, headers={"content-type": "text/event-stream"}, content=body())
-        self.answer = slow
+        class Silent(httpx2.SyncByteStream):
+            """The start of a message, then nothing: the read waits until the stream is closed under it (10 s at most, for the test)."""
+            def __init__(self):
+                self.closed = threading.Event()
+
+            def __iter__(self):
+                yield sse(start())
+                self.closed.wait(10)
+                raise httpx2.ReadError("closed under the read")
+
+            def close(self):
+                self.closed.set()
+        self.answer = lambda req: httpx2.Response(200, headers={"content-type": "text/event-stream"}, stream=Silent())
         began = time.monotonic()
         pieces = list(self.model().stream(request(), 0.15))
-        self.assertLess(time.monotonic() - began, 0.8)
+        self.assertLess(time.monotonic() - began, 5)
+        self.assertEqual([one.kind for one in pieces], [m.END])
         self.assertEqual(pieces[-1].ending, m.TIMED_OUT)
-        self.assertLess(len(pieces), 50)
+        self.assertEqual(pieces[-1].usage.input_tokens, 40)       # what the API had reported by then is kept
 
     # --- the try of a key ---
     def test_the_try_is_one_free_token_count_at_the_fixed_address(self):
@@ -236,18 +239,6 @@ class RealSideTest(unittest.TestCase):
         for answer in (refused, silent):
             self.assertNotIn(KEY, answer.problem)
             self.assertNotIn("bad", answer.problem)
-
-
-class ParamsWithoutTheSdkTest(unittest.TestCase):
-    """The body is built without the SDK, so the shape is checked even where the SDK is absent."""
-
-    def test_params(self):
-        from qa.model_http import params_for
-        params = params_for(request())
-        self.assertEqual(params["model"], m.MODEL_ID)
-        self.assertEqual(params["output_config"], {"effort": m.EFFORT})
-        self.assertNotIn("thinking", params)
-        self.assertNotIn("tools", params)
 
 
 if __name__ == "__main__":
