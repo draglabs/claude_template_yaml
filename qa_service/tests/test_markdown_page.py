@@ -131,9 +131,17 @@ class ShownTabFirstTest(tn.Case):
         self.assertLessEqual(text.count("<strong>x</strong>") // 8000 + 1, 11)   # at most the half it may spend
 
     def test_every_panel_call_says_whether_its_tab_is_the_one_shown(self):
-        with open(pages.TEMPLATES + "/view.html", encoding="utf-8") as handle:
-            view = handle.read()
+        view = view_templates()
         self.assertEqual(len(re.findall(r"\|markdown\(3, (?:waiting|planning)\.board_base, (?:waiting|planning)\.ticket_prefix, shown=tab\.current\)", view)), 3)
+
+
+def view_templates():
+    """The view's page: view.html and the board part it includes (_board.html, which the page's refresh also draws alone)."""
+    found = ""
+    for name in ("view.html", "_board.html"):
+        with open(pages.TEMPLATES + "/" + name, encoding="utf-8") as handle:
+            found += handle.read()
+    return found
 
 
 class StylesTest(unittest.TestCase):
@@ -173,7 +181,8 @@ class ActsTemplateTest(unittest.TestCase):
              'target="_blank" rel="noopener noreferrer">ACM-4</a></li></ul></div>')
 
     def render(self, acts):
-        return pages.render("_acts.html", acts=acts, qa={"suffix": "", "board_base": "https://board.example.test", "ticket_prefix": "ACM"}, csrf="t", max_note=100)
+        return pages.render("_acts.html", acts=acts, qa={"suffix": "", "board_base": "https://board.example.test", "ticket_prefix": "ACM"}, csrf="t", max_note=100,
+                            refresh=False)
 
     def base(self, **extra):
         data = {"key": "k", "place": None, "said": "", "kind": "ticket", "sent": [], "drafts": [], "carried": [], "held": [], "press": None,
@@ -203,8 +212,7 @@ class ActsTemplateTest(unittest.TestCase):
 
 class EveryTextSurfaceTest(unittest.TestCase):
     def test_each_place_the_view_shows_text_from_the_board_asks_the_renderer(self):
-        with open(pages.TEMPLATES + "/view.html", encoding="utf-8") as handle:
-            view = handle.read()
+        view = view_templates()
         for name in ("t.what_to_try", "t.review", "t.strategist_last"):
             self.assertRegex(view, r"\{\{ %s\|markdown\(3, (waiting|planning)\.board_base, (waiting|planning)\.ticket_prefix, shown=tab\.current\)" % re.escape(name))
         self.assertEqual(view.count("{{ t.summary }}"), 2)       # the one-line summary is plain text: no link in a section's header

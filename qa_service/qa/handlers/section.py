@@ -10,7 +10,7 @@ import threading
 from dataclasses import dataclass, replace
 from typing import Dict, List, Optional, Tuple
 
-from .. import comments, pages, presses, pressed as pressed_module, tabs, view
+from .. import comments, fresh, pages, presses, pressed as pressed_module, pulls, switches, tabs, view
 from ..answer import Deadline
 from ..board import Board, issue_url
 from ..services import BOARD_TIMEOUT_S
@@ -126,6 +126,14 @@ def viewer_for(request: Request, said: Optional[Dict[str, str]] = None) -> view.
         given_back={key: one for key, one in newest.items() if one.state == "superseded" and one.given_back_at is not None})
 
 
+def held_pulls(project) -> pulls.Held:
+    """The pull requests and branches the store keeps, as the pure rules read them."""
+    lists = {repo: (found, row.read_at) for repo, row in project.store.load_pulls().items()
+             if row.read_at is not None and (found := pulls.from_json(row.body)) is not None}
+    # A board branch that redaction or the cut changed is left out: it is never compared for equality.
+    return pulls.Held(lists, {ticket: row.branch for ticket, row in project.store.load_branches().items() if row.branch and not row.branch_cut})
+
+
 def answer(request: Request, key: str, sentence: str) -> Response:
     """The sentence, shown in the place of the button. With script: that one section's HTML. Without: back to it.
     A section the list no longer holds is answered at the top of the page."""
@@ -133,7 +141,8 @@ def answer(request: Request, key: str, sentence: str) -> Response:
     target = key if key in sections else view.TOP_KEY
     where = tab_of_answer(request, sections, target)
     if request.environ.get(IN_PLACE_HEADER) == "1":
-        return Response.html(pages.render_for(request, "_acts.html", acts=dict(sections[target], said=sentence), csrf=request.session.csrf))
+        return Response.html(pages.render_for(request, "_acts.html", acts=dict(sections[target], said=sentence), csrf=request.session.csrf,
+                                              refresh=switches.is_on(request.project, fresh.SWITCH)))
     request.store.put_result(request.session_token, target, sentence, request.now)
     return Response.redirect(tabs.address(where, bool(request.frame_suffix), "acts-" + target))
 

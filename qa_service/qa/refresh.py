@@ -16,7 +16,7 @@ import json
 from dataclasses import asdict
 from typing import Callable, Collection, ContextManager, Dict, Iterator, Mapping, Optional, Set, Tuple
 
-from . import accepted, planning, presses, pressed, pulls, redact, release_follow, release_read, releases, settle, waiting
+from . import accepted, fresh, planning, presses, pressed, pulls, redact, release_follow, release_read, releases, settle, waiting
 from .appsite import DEV, PRODUCTION
 from .answer import Answer, Deadline
 from .board import Board, Identity
@@ -298,6 +298,7 @@ class Refresher:
         self._locks: Dict[str, threading.Lock] = {}
         self._queued: Dict[str, Set[str]] = {}       # steps asked for while a read held the lock
         self._following: Set[str] = set()            # projects with a follow already waiting its turn
+        self._polled: Dict[str, float] = {}          # per project, when a page's poll last had a read queued (W-H7)
         self._guard = threading.Lock()
 
     def _lock(self, project: Project) -> threading.Lock:
@@ -738,6 +739,24 @@ class Refresher:
                 self.read_behind(project, behind)
         else:
             self.read_behind(project, STATUS_PAGE_STEPS if with_git else VIEW_STEPS if with_pulls else PAGE_STEPS)
+
+    def on_poll(self, project: Project) -> bool:
+        """A page of this project asked for the view's version (W-H7). The board is read behind the request, by the view's steps, when it
+        was last tried (a good read or a failed one) fresh.BOARD_EVERY_S ago or more, and no poll had a read queued within that time: so
+        it is read only while some page asks, and at most once a period however many pages ask, on any thread. With a read running
+        nothing is queued (its list is the one the next poll sees). True when a read was queued."""
+        name, now = project.registration.project, self._clock()
+        kept = project.store.load_list()
+        tried = [one for one in ((kept.read_at, kept.tried_at) if kept else ()) if one is not None]
+        if tried and now - max(tried) < fresh.BOARD_EVERY_S:
+            return False
+        with self._guard:
+            claimed = self._polled.get(name)
+            running = self._locks.get(name)
+            if (claimed is not None and now - claimed < fresh.BOARD_EVERY_S) or (running is not None and running.locked()):
+                return False
+            self._polled[name] = now
+        return self.read_behind(project, VIEW_STEPS)
 
     def on_open_release(self, project: Project) -> None:
         """What opening the Release Manager does. With no release registered nothing is read at all. Otherwise the board and the

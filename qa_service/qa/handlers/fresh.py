@@ -1,0 +1,58 @@
+"""The open view keeps itself current (W-H7, the `self-refresh` switch): the page's poll and the part of the view it draws again.
+
+Both are signed-in GETs on the session and answer from what the service keeps: neither calls the board or the git host in its request.
+Signed out, each answers 401 with `{"signed_in": false}`, never the redirect to the sign-in page a `fetch` would follow. Neither settles a
+held press or says a sentence that is said once: that is the open's and the section poll's to do.
+"""
+import json
+from typing import Any, Dict
+
+from .. import fresh, pages, switches, view
+from ..web import Request, Response
+from . import section
+
+SIGNED_OUT: Dict[str, Any] = {"signed_in": False}
+
+
+def on(project) -> bool:
+    return switches.is_on(project, fresh.SWITCH)
+
+
+def board_page(request: Request, tab: str) -> Dict[str, Any]:
+    """The view's value as this person would have it drawn now, from what is kept: what the page, the poll and the fragment share."""
+    project = request.project
+    return view.build(project.registration, project.store.load_list(), project.store.load_statuses(), request.now,
+                      request.app.framework_commit, section.viewer_for(request), held=section.held_pulls(project), tab=tab,
+                      framed=bool(request.frame_suffix))
+
+
+def page_part(request: Request, page: Dict[str, Any]) -> Dict[str, Any]:
+    """What the page draws for the refresh (the `refresh` value of view.html): the numbers its script uses, the version it was drawn at,
+    and when the board was last heard from."""
+    kept = request.store.load_list()
+    words, _ = fresh.heard(kept.read_at if kept else None, kept.problem if kept else "", kept.tried_at if kept else None, request.now)
+    return {"config": json.dumps(fresh.config(), sort_keys=True), "version": fresh.version(page), "ages": fresh.ages(request.now),
+            "heard": words}
+
+
+def version(request: Request) -> Response:
+    """The poll: the version of what the view would draw for this person, its ages period, when the board was last heard from and
+    whether its latest read went well. A poll that finds the board due has it read behind the request, once a period per project."""
+    if not request.user:
+        return Response.json(SIGNED_OUT, 401)
+    page = board_page(request, "")
+    kept = request.store.load_list()
+    words, ok = fresh.heard(kept.read_at if kept else None, kept.problem if kept else "", kept.tried_at if kept else None, request.now)
+    request.app.refresher.on_poll(request.project)
+    return Response.json({"version": fresh.version(page), "ages": fresh.ages(request.now), "heard": words, "board_ok": ok,
+                          "signed_in": True})
+
+
+def board(request: Request) -> Response:
+    """The board part of the view (its head, the tab row, every tab's panel), drawn by the page's own templates, with the version it
+    is of. The tab asked for is only looked up among the page's own, as the page does."""
+    if not request.user:
+        return Response.json(SIGNED_OUT, 401)
+    page = board_page(request, request.query.get("tab", ""))
+    return Response.html(pages.render_for(request, "_board_fragment.html", page=page, csrf=request.session.csrf, refresh=True,
+                                          version=fresh.version(page), ages=fresh.ages(request.now)))

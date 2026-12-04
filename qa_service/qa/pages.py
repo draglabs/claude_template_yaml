@@ -4,7 +4,7 @@ import os
 
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
-from . import comments, markdown, text
+from . import comments, fresh, markdown, text
 from .board import api_base
 
 TEMPLATES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "templates")
@@ -17,6 +17,9 @@ ENVIRONMENT = Environment(
 ENVIRONMENT.filters["addresses"] = text.addresses
 ENVIRONMENT.filters["markdown"] = markdown.render
 ENVIRONMENT.globals["max_note"] = comments.MAX_NOTE
+# The prints of the parts of the view the page re-draws by itself (W-H7, the `self-refresh` switch).
+ENVIRONMENT.filters["head_print"] = fresh.head_print
+ENVIRONMENT.filters["acts_print"] = fresh.acts_print
 
 
 def render(name: str, **values) -> str:
