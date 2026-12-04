@@ -4,7 +4,8 @@ JSON's escapes can carry half of a character (a lone surrogate, "\\ud800"), whic
 reader of an outside source passes the whole decoded answer or body through `well_formed` before anything else sees it: the board
 (board_http), the git host (githost_http), an app's status, asked or posted (appsite.parse_status), and the chat model's answer
 (chat_flow, piece by piece). A harness post is refused instead when the cleaning would change it (harness.parse_run, by
-`changed_at`). The harness webhook's answer is never read. Decides only: no request, no file, no clock.
+`changed_at`). The harness webhook's answer is never read. And every number a form or an address sends is read by `whole_number`.
+Decides only: no request, no file, no clock.
 
 A value nested deeper than the walk goes raises RecursionError, and each reader refuses that answer as "not JSON".
 """
@@ -82,3 +83,19 @@ def usable_id(value: Any) -> bool:
     text that the cleaning would not change, with no outer whitespace and no control character, and not `.` or `..`."""
     return (isinstance(value, str) and value != "" and value.strip() == value and value not in _DOT_NAMES and text(value) == value
             and not any(unicodedata.category(one) == "Cc" for one in value))
+
+
+# A number as this service writes it: ASCII digits, no sign, no leading zero. Not str.isdigit, which takes "²" and "٠".
+_WHOLE = re.compile(r"0|[1-9][0-9]*")
+# SQLite's largest row id: the most a row's number from a form or an address may be.
+MAX_ID = 2 ** 63 - 1
+
+
+def whole_number(raw: Any, low: int, high: int) -> Optional[int]:
+    """The one reader of a number from a form or an address (README "Text from outside"): `raw` read when it is
+    ASCII digits with no sign and no leading zero, no longer than `high` is written, and from `low` to `high`; None for anything
+    else, which each caller refuses in words."""
+    if not isinstance(raw, str) or len(raw) > len(str(high)) or not _WHOLE.fullmatch(raw):
+        return None
+    number = int(raw)
+    return number if low <= number <= high else None

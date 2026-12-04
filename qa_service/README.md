@@ -511,6 +511,12 @@ and protected release tags that only the service's release token may create. Wha
   reads") and a pull request (its branch, and its number, which must be a whole JSON number from 0, not a boolean and not text:
   `"7"` is not 7; nothing is said, and its link is missing). A dropped pull request still counts toward a full page. A label id
   goes only into a query value, percent-encoded, and is not checked; a flag's ticket is shown as text, not made a link.
+- **Every number a form or an address sends is read by one helper**, `wellformed.whole_number`: ASCII digits only (not
+  `str.isdigit`, which takes `²` and `٠`), no sign, no leading zero, no longer than its highest value is written, within its range.
+  Anything else is refused in words, each form its own way: a note's id (`note_id`, 1 to SQLite's largest row id) answers in the
+  note's place, "That is not the number of a draft. Nothing was changed."; a harness run (`?run=`) says "There is no run with that
+  number." on the harness page; the chat's daily ceiling keeps its 400 and sentence; the Archive's `shown` and `count` are 400 with a
+  sentence; a settings row number in a field name that is not one names no row. A `stay` is compared as text and never read as a number.
 - **What it costs**, measured on the largest answer each reader takes (one core of the build machine; `json.loads` alone beside it):
 
   | Source and cap | Worst body | `json.loads` | the cleaning |
@@ -1343,7 +1349,8 @@ in `qa/handlers/archive.py`, the templates `_subtabs.html`, `_archive*.html`.
   the service's own escaped HTML (`GET /archive/items?tab=<id>&after=<key of the last>&count=<how many are shown>`), nothing above
   them drawn again, and the focus left where it was. The end is watched afresh once the new ten are laid out: still in view, it loads
   once more; pushed out of view, it waits to be reached again. Without script the foot is a link, **Show 10 more**, to the page with
-  ten more (`&shown=20`, landing on the first new one); `shown` is digits only, rounded up to ten, at least 10 and at most 200. The end
+  ten more (`&shown=20`, landing on the first new one); `shown` is a whole number from 1 to 200, rounded up to ten, and `count` one
+  from 0 to 200 (see "Text from outside": anything else is 400 in words). The end
   of the list says so: "That is the end of the Archive: 25 closed tickets."
 - **Each archived ticket** shows its identifier linked to the board, its title, when it was accepted ("Accepted 2026-12-01 10:00 UTC, 3
   days before this was drawn": a date and an age measured to when it was drawn, never one that runs on), and its pull requests by the
