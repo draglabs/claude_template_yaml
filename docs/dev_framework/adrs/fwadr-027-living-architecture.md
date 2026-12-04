@@ -1,4 +1,4 @@
-# FWADR-027: Living architecture — the review gate must not reverse the user
+# FWADR-027: Living architecture — a code review must not reverse the user
 
 **Status:** accepted
 **Date:** 2026-07-31
@@ -9,51 +9,50 @@
 The user reported (2026-07-31) a loop that silently reverses their own orders:
 
 1. The user gives an instruction that conflicts with an accepted ADR.
-2. The Developer builds it.
-3. The Reviewer detects the divergence and returns `block`.
-4. The Developer "resolves" the block by re-coding to match the ADR.
+2. The builder builds it.
+3. A fresh subagent that reads the code against the docs sees the divergence
+   and faults it.
+4. The fault is "fixed": the code is changed back to match the ADR.
 
 The user's instruction is gone, and **nothing announces that it was
 overridden**. Their framing: *"the reviewer may be actually the executor of
-many conflicts."* That is precisely right — the Reviewer does not decide
-anything, but it is the component through which a stale document overrules a
-live human.
+many conflicts."* That is precisely right — whoever reviews the code does not
+decide anything, but it is the component through which a stale document
+overrules a live human.
 
 Three framework properties combine to produce it, none of them a model defect:
 
-1. **The review gate is structurally blind to the conversation.** The Reviewer
-   is a fresh subagent reading the diff, the W-item file, and
-   `coding-standards.md`. It has no access to the session where the instruction
-   was given. A user-ordered deviation and a careless one are *the same
-   observation* from inside that brief. It cannot distinguish them, so it
-   correctly applies the only rule it has.
+1. **The code review is structurally blind to the conversation.** The
+   Refactor Developer is a fresh subagent reading the diff, the W-item file,
+   the canonical docs and `coding-standards.md`. It has no access to the
+   session where the instruction was given. A user-ordered deviation and a
+   careless one are *the same observation* from inside that brief. It cannot
+   distinguish them, so without a channel it applies the only rule it has.
+   The Integrator-QA ([FWADR-016](fwadr-016-batch-mode-integrator-qa.md)),
+   which writes fix commits on a batch, is blind in the same way.
 
-2. **The brief told it to suppress its own judgment.** `reviewer-brief.md`
-   question 2 read: *"does the code match the plan + architecture docs? Call
-   out any divergence, **even if it looks reasonable**."* That trailing clause
-   removes the one escape hatch a thoughtful reviewer might have used. The same
-   instruction sits in `integrator-qa-brief.md`, so the batch path
-   ([FWADR-016](fwadr-016-batch-mode-integrator-qa.md)) had the identical defect.
+2. **A brief that treats every divergence alike closes the escape hatch.** An
+   instruction such as *"call out any divergence, **even if it looks
+   reasonable**"* removes the one judgment a thoughtful reader might have
+   used.
 
-3. **No verdict path meant "the document is what's wrong."** The Developer's
-   outcomes were Ship / Resolve / Postpone. `Resolve` — "concerns the user
-   wants fixed" — is the natural landing for a canonical-alignment block, and
-   it routes to re-coding. `Postpone` mischaracterizes it as a known limitation
-   in the *code*, when the limitation is in the *doc*. There was no path that
-   updated the ADR.
+3. **Without a path that means "the document is what's wrong", every
+   divergence routes to the code.** Fixing it re-codes the user's order away;
+   noting it as a known limitation mischaracterizes it as a limitation in the
+   *code*, when the limitation is in the *doc*. Neither updates the ADR.
 
-Root doctrine: CLAUDE.md §"Two process rules" rule 1 — *"Docs before code…
-Enforced at the merge boundary by the Reviewer (`block` if no matching doc)"* —
-is what appoints the Reviewer as enforcer. Written for *undocumented
-additions*, it was silently doing duty for *contradicted existing decisions*
-too.
+Root doctrine: CLAUDE.md §"Two process rules" rule 1, docs before code, is
+written for *undocumented additions*. Read as "the code must match every
+accepted doc", it silently does duty for *contradicted existing decisions*
+too, and appoints whoever checks code against docs as the enforcer of a stale
+file.
 
 This is the same failure class as [FWADR-025](fwadr-025-named-deliverables.md)
 (stale doctrine outranking a live instruction) and
 [FWADR-026](fwadr-026-curator-role.md) (a churned doc arguing its old
-position over the user's latest ruling) — but at the merge gate, where it is
-worst, because the gate's verdict is treated as binding and the reversal is
-never surfaced.
+position over the user's latest ruling) — but in the code review, where it is
+worst, because the review acts on the code and the reversal is never
+surfaced.
 
 ## Decision
 
@@ -62,24 +61,29 @@ outranks the user. When the two conflict, the ADR changes.**
 
 1. **Record the deviation on the W-item — the load-bearing mechanism.** A
    `## User-directed deviation` section (naming the ADR, quoting the
-   instruction, dated) is added **when the instruction is given**, not after a
-   gate blocks. Format in
+   instruction, dated) is added **when the instruction is given**, not after
+   the refactor pass trips on it. Format in
    [`../../execution-plans/README.md`](../../execution-plans/README.md)
    §"User-directed deviations". Nothing else in this ADR works without it: the
-   review gate is blind by construction, so this section is the *only* channel
+   refactor pass is blind by construction, so this section is the *only* channel
    through which intent reaches it. It records that a conflict is intentional;
    it does not settle it.
 
-2. **New finding class: `doc-conflict`, orthogonal to the verdict.** Both
-   `reviewer-brief.md` and `integrator-qa-brief.md` now check for the section
-   before classifying a divergence. Present and matching → `doc-conflict`, not
-   `block`; otherwise-clean code is `ship` + `doc-conflict`. Absent → normal
-   `block`. Present but narrower than the actual deviation → `block`, naming
-   the excess. Integrator-QA additionally must not write a fix commit reverting
-   the code, nor file an integration claim against it.
+2. **Finding class `doc-conflict`, reported by the refactor pass.** The
+   Refactor Developer ([`refactor-developer-brief.md`](../templates/refactor-developer-brief.md))
+   looks for the section before it calls a divergence from an ADR a fault.
+   Present and matching → `doc-conflict`: it names the ADR, the section and
+   what it now contradicts, and does not change the code. Absent → an ordinary
+   finding (an accepted ADR is violated). Present but narrower than the actual
+   deviation → the part beyond it is an ordinary finding, named exactly. A
+   `doc-conflict` blocks nothing: the item is already merged, and what follows
+   is the ADR's rewrite. Integrator-QA must not write a fix commit reverting
+   such code, nor file an integration claim against it.
 
-3. **Fourth Developer outcome: `Reconcile`.** Ship / Resolve / **Reconcile** /
-   Postpone. `Reconcile` never re-codes; it updates the ADR and merges.
+3. **Reconcile, never re-code.** A `doc-conflict` in the refactor pass's
+   return routes to the ADR, not to the code. In Developer mode the Developer
+   rewrites the ADR or asks (below). In Orchestrator mode it goes on the
+   plan's Notes and to the user, and the ADR is then rewritten.
 
 4. **The Developer holds targeted ADR-rewrite authority.** On a `doc-conflict`:
    **rewrite the ADR** when the user's intent is clear — an explicit
@@ -98,18 +102,21 @@ outranks the user. When the two conflict, the ADR changes.**
    in [FWADR-036](fwadr-036-prose-as-code.md) — cited here, not restated.
 
 6. **Rule 1 qualified at the root.** CLAUDE.md and `dev_framework.md` §"Two
-   process rules" now scope docs-before-code to *additions*, and state that a
+   process rules" scope docs-before-code to *additions*, and state that a
    conflict between a live instruction and an existing ADR resolves
-   doc-follows-instruction. An undocumented addition is still a `block`; the
+   doc-follows-instruction. An undocumented addition is refused at dispatch:
+   an item whose architectural addition has no merged doc is not dispatched
+   ([FWADR-049](fwadr-049-local-cycle-qa-then-refactor.md)). The
    distinction is between code with no decision behind it and code with a
    *newer* decision behind it than the file has.
 
 **Boundaries on the authority.** It covers ADRs the instruction actually
 contradicts, not neighbouring ones the Developer disagrees with. It *records* a
 decision the user made and never makes one — if the Developer finds itself
-deciding architecture rather than transcribing a ruling, that is path 2. ADR
-rewrites commit with the W-item so code and decision land together, and the
-Implementation log names which ADR was rewritten under which instruction.
+deciding architecture rather than transcribing a ruling, that is path 2. The
+ADR rewrite lands in the refactor pass's PR, or by a PR of its own when the
+pass changed no code, before the item goes to `done`; the plan's Notes name
+which ADR was rewritten under which instruction.
 
 ## Consequences
 
@@ -119,19 +126,21 @@ drifting into a body of rules the project works around — the "living
 architecture, not doctrine" property the user asked for.
 
 **Costs:** one more W-item section to write, and it must be written at
-instruction time. If the Developer forgets, the gate behaves exactly as before
-and blocks — a safe failure, but the recovery is a round trip.
+instruction time. If the builder forgets, the refactor pass sees an ADR
+violation and may change the code back to the ADR — the very reversal this
+ADR exists to stop. The pass's return lists what it changed, so the reversal
+is at least announced; the recovery is a round trip.
 
 **Makes harder:** genuinely accidental ADR divergences are now one W-item
 section away from being waved through. The `doc-conflict` path is only as
-honest as the deviation record; a Developer that writes the section to dodge a
-block has defeated it. Mitigation is that the section is user-visible, quotes a
+honest as the deviation record; a builder that writes the section to keep a
+careless divergence has defeated it. Mitigation is that the section is user-visible, quotes a
 specific instruction, and lands in the merge commit.
 
 **Mechanism honesty.** The deviation record is a doc convention, not a check —
 no script can verify that a quoted instruction was really given. What *is*
-mechanical is the routing: both briefs now branch on the section's presence, so
-the gate cannot reach `block` on a recorded deviation by accident. Named as an
+mechanical is the routing: the refactor brief branches on the section's
+presence, so the pass does not fault a recorded deviation by accident. Named as an
 English-only rule under
 [Template Developer doctrine](../template-developer.md)
 §"Framework-change doctrine".
@@ -146,15 +155,15 @@ framework's to assume. Raised for a decision, not deferred silently.
 
 ## Alternatives considered
 
-- **Give the Reviewer access to the conversation.** Would fix the blindness at
-  its source, but destroys the fresh-eyes property that makes the review gate
-  worth having — a Reviewer that has read the session inherits its rationales
-  and stops being independent. Rejected.
+- **Give the Refactor Developer access to the conversation.** Would fix the
+  blindness at its source, but destroys the fresh-eyes property that makes the
+  code review worth having — a reader that has read the session inherits its
+  rationales and stops being independent. Rejected.
 
-- **Let the Developer override a `block` on judgment alone.** Simpler, and no
-  W-item section required. Rejected: it makes every canonical-alignment
-  finding negotiable by the party being reviewed, and removes the audit trail
-  that makes the override reviewable afterwards.
+- **Let the builder wave a canonical-alignment finding through on judgment
+  alone.** Simpler, and no W-item section required. Rejected: it makes every
+  such finding negotiable by the party being reviewed, and removes the audit
+  trail that makes the deviation reviewable afterwards.
 
 - **Route ADR conflicts to the Strategist.** Correct on paper — the Strategist
   owns architecture. Rejected as the primary path because it is slow at exactly

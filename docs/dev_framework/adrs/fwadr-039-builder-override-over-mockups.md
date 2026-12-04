@@ -43,8 +43,9 @@ not hold.
    default rather than an open question.
 3. **Deviations are recorded, not approved.** A deviation goes in the
    W-item's Execution notes or Implementation log in one or two lines: what
-   the mockup showed, what shipped, why. The Reviewer treats a deviation from
-   `mockups/` as not a finding; an *unrecorded* one is a LOW.
+   the mockup showed, what shipped, why. The Refactor Developer treats a
+   deviation from `mockups/` as not a finding; for an *unrecorded* one it
+   adds the line, or reports it.
 4. **The Designer catches up, not the builder.** The Designer's Live concept
    mirrors production at every Designer session start
    ([`designer.md`](../designer.md) §"Live concept"), so shipped deviations
@@ -57,7 +58,7 @@ not hold.
 ## Consequences
 
 - The Developer's Designer relationship row, the Executor brief's locked
-  decisions section, the Reviewer brief, the Designer doc, CLAUDE.md's
+  decisions section, the Refactor Developer brief, the Designer doc, CLAUDE.md's
   Designer row, and the reorient hook all state the override. Same change,
   all surfaces.
 - Designers lose nothing they had: the user still signs off visually before a

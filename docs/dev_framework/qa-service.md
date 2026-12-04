@@ -403,6 +403,13 @@ restart, a file edit or a server login.
 - **Facts are edited in place:** the apps and their status addresses, the bubble's
   links, the release buttons, who may press, the look. The host name is not: it
   is also a front-door entry, made by whoever administers the service.
+- **Feature switches.** The service has no dev instance, so work that is merged and not
+  yet accepted ships as a soft switch
+  ([FWADR-049](adrs/fwadr-049-local-cycle-qa-then-refactor.md) decision 4a): listed on
+  the settings page, per project, off until a presser switches it on, and changed with
+  no deploy and no restart. Every switch is declared in one list in the code; a name
+  not on the list is an error. Off, the service behaves as it did before the feature.
+  A switch is removed from the code once its feature is accepted.
 - **Users:** add one, remove one, set a password. Removing a user or changing a
   password ends that user's sessions.
 - **Every change is recorded:** who, when and which value, never the value itself. The

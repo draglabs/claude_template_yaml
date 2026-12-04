@@ -833,7 +833,7 @@ and protected release tags that only the service's release token may create. Wha
 the sign-in; any other user gets 403 and one sentence. Each
 change is a form post to its own address under `/settings/` (`secret`, `token`, `webhook-secret/remove`, `app`,
 `app/edit`, `app/remove`, `board`, `git-api`, `harness-webhook`, `links`, `releases`, `look`, `user`,
-`user/remove`, `password`, `presser`, `presser/remove`) and passes the same gate as every post: the form
+`user/remove`, `password`, `presser`, `presser/remove`, `switch`) and passes the same gate as every post: the form
 token tied to the session, the origin check, and a signed-in user. None is in the bearer-token set. The page
 works with no script. An answer to a post is the page itself, never a redirect (a reload asks again), except
 that a change to your own password or your own user ends your session and answers a redirect to the sign-in.
@@ -939,6 +939,43 @@ that a change to your own password or your own user ends your session and answer
   and refused, the files written loadable and private, a change seen on the next request, two threads changing at
   once, users and their sessions, the last-presser rule, the record, and a search of every response, template
   context, log line and stored row for every stored and submitted secret.
+
+### Feature switches
+
+The service has no dev instance, so work that is merged and not yet accepted ships behind a **soft switch**
+(FWADR-049 decision 4a): per project, off until a presser switches it on from the settings page, and changed on
+the running service with no deploy and no restart. If switching one on breaks something, switch it off again.
+
+- **One list.** `qa/switches.py` `SWITCHES` declares every switch: `Switch(name, sentence, item, added)`, the name
+  the code asks for (lower-case letters, digits and `-`), the sentence a presser reads on the settings page, the
+  W-item that added it and the date (`YYYY-MM-DD`). The list is checked when the module loads; a malformed entry or
+  a name declared twice stops the service. It is empty while no feature waits for acceptance.
+- **One call.** `switches.is_on(project, name)` answers whether the switch is on for that project now. It reads the
+  project's store (`feature_switches`) on every call: nothing is kept across requests, so a switch changed by one
+  request is seen by the next, on any thread. A name not on the list raises `UndeclaredSwitch` and logs the name; it
+  is never "off". Inside a request that is the ordinary error page ("Something went wrong").
+- **Per project.** The state lives in the project's own SQLite file. One project's switch never touches another's.
+- **On the settings page** each declared switch is listed with its sentence, who added it and when, its state, and a
+  button to switch it. The post (`/settings/switch`, `name` and `state` = `on` or `off`) passes the same gate as every
+  settings change and the presser check; a name not on the list or another state is refused with one sentence and
+  changes nothing. Each change is a row of the record: who, when, and `feature switch <name>: on` (or `off`). With
+  no switch declared, the section says so in one line.
+- **A stored name no longer on the list** is never shown and never on; it is deleted when the store is opened, and
+  one log line names what was removed.
+
+**Adding a switch.** Add one entry to `SWITCHES`, for example
+`Switch("board-chat", "Draws the chat bubble on the view.", "W-H5", "2026-12-05")`, in the item that builds the
+feature. No migration and no setting: it ships off.
+
+**Building behind one.** Every branch of the feature asks `switches.is_on(request.project, "board-chat")` (or the
+`Project` a background task holds), and off, the service behaves exactly as it did before the feature. Test both
+states with the helper in `tests/switch_help.py`: `declared(name)` puts a switch on the list for one `with` block
+(the shipped list is never edited by a test), and `each_state(test, project, name, check)` runs `check(False)` with
+the switch off and `check(True)` with it on, each as a subTest.
+
+**Removing a switch.** Once the stakeholder accepts the feature, the switch is removed in a change of its own: its
+entry leaves `SWITCHES`, its off branches and its off-state tests go, and the feature is simply on. The row left in
+each project's store is deleted at the next start.
 
 ### Sign-in and sessions
 
@@ -1332,6 +1369,7 @@ qa_service/
     statuspage.py           the status page, assembled from the above
     settings_rules.py       what a settings change would make of the two files; the table of secret kinds; the last-presser rule
     settings_page.py        the settings page as plain data: flags and words for each secret, never a value
+    switches.py             the one list of feature switches and is_on, the one call a feature asks
     planning.py             section 6: New Ticket and the planning tickets
     presses.py              what each press sends and changes; what makes a press refusable
     runs.py                 a run as kept: Run, Suite, Case and the rows the store returns
@@ -1368,7 +1406,7 @@ qa_service/
     pages.py                the one Jinja2 Environment (autoescape on)
     cli.py                  serve, and user (the password comes from standard input)
     handlers/               one module per address: healthz, signin, view, notes, presses,
-                            harness, api, static; section.py is what notes and presses share
+                            harness, api, static, settings, switches; section.py is what notes and presses share
     templates/              Jinja2 pages and the blocks a press redraws
     static/bubble.js        the bubble and the overlay, served at /bubble.js
     static/view.js          inside the view: a press redraws its own block; the frame messages

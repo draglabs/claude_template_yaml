@@ -12,7 +12,7 @@ Two related context-cost problems surfaced in production use of the framework:
 
 2. **Inconsistent deploys across sessions.** The same project launched on different ports, container names, or env vars depending on which session brought it up. Parallel Developers collided on ports and container names unpredictably; the user noticed and fixed it inline rather than the framework preventing it.
 
-The companion template `codex_template` had solved this with a slot-registry + deploy-stub pattern: `docs/dev/slots.yaml` pinned slot names to ports, roles, and worktree requirements; `launch_local.sh`, `teardown_local.sh`, and `main_to_prod.sh` shipped as exit-1 stubs with slot/state plumbing pre-filled and the project-specific bodies left blank. Once filled, "launch dev0" is `./scripts/launch_local.sh dev0` — no re-derivation, consistent across sessions, and a canonical entry point the Reviewer can audit.
+The companion template `codex_template` had solved this with a slot-registry + deploy-stub pattern: `docs/dev/slots.yaml` pinned slot names to ports, roles, and worktree requirements; `launch_local.sh`, `teardown_local.sh`, and `main_to_prod.sh` shipped as exit-1 stubs with slot/state plumbing pre-filled and the project-specific bodies left blank. Once filled, "launch dev0" is `./scripts/launch_local.sh dev0` — no re-derivation, consistent across sessions, and a canonical entry point the code review can audit.
 
 Field use of the adapted pattern then exposed further gaps, each of which shaped a Decision item below:
 
@@ -60,7 +60,7 @@ Bring the codex pattern into `claude_template_yaml`, adapted to the `{{ports}}` 
 
 7. **Project variables live in the operator `.env`; the Strategist sets them.** `$PROJECT_DIR/.env` is the canonical machine source for `PROJECT_SUB`, `PROJECT_PORTS`, `DEFAULT_CODE_SUBDIR`, and the other project variables; scripts source it rather than parsing CLAUDE.md. It is created from the synced `$PROJECT_DIR/.env.example` (PLACEHOLDER values + comments) at first contact. CLAUDE.md shows the same values inline as the human-readable mirror, kept in sync by Strategist discipline and the §"Stub audit" `.env`↔CLAUDE.md drift row. Port allocation is a cross-project resource decision, so the Strategist owns it in the first-contact interview ([`strategist.md`](../strategist.md) §"First-contact interview"), filling `.env` and CLAUDE.md together. **The interview proposes, not asks** ([`templates/first-contact-interview.md`](../templates/first-contact-interview.md) Block 1): it runs `./scripts/port_ledger.sh --propose` from `$PROJECT_DIR` and offers the result as a yes/no. Remote-hosted projects have no local Caddyfile; the interview asks for the range directly. The setup-script halt is the forcing function: no local runtime until the interview is done.
 
-8. **QA target is the slot hostname when `http_surface: true`.** `developer.md` §Build: QA targets `https://<slot>.<sub>.localhost/` via Caddy, not `localhost:<port>`; if the slot lacks a Caddy block, re-run `./scripts/setup_dev_slots.sh` from `$PROJECT_DIR`. The Parallel Developer may launch from inside the worktree (auto-detect) or from `$PROJECT_DIR` with `--wid=W-NN`. The Reviewer enforces it (below). QA exercises the prod-shaped path through the proxy — host header, TLS, cookie domains — not the raw bind port.
+8. **QA target is the slot hostname when `http_surface: true`.** `developer.md` §Build: QA targets `https://<slot>.<sub>.localhost/` via Caddy, not `localhost:<port>`; if the slot lacks a Caddy block, re-run `./scripts/setup_dev_slots.sh` from `$PROJECT_DIR`. The Parallel Developer may launch from inside the worktree (auto-detect) or from `$PROJECT_DIR` with `--wid=W-NN`. The Refactor Developer reports a breach (below). QA exercises the prod-shaped path through the proxy — host header, TLS, cookie domains — not the raw bind port.
 
 ### Production-deploy doctrine (carve-out)
 
@@ -69,18 +69,18 @@ CLAUDE.md §"Two process rules" #2 (production changes land via the release push
 For the small number of projects where the user has explicitly approved direct-to-server deploy (legacy infrastructure, no CI runner, niche hosting), `main_to_prod.sh` is the **named, single, canonical entry point**:
 
 - The default rule is unchanged: CI is how production gets updated.
-- When the user has approved direct-deploy, `main_to_prod.sh` is the only path. Improvisation outside it is a Reviewer-blocking violation.
+- When the user has approved direct-deploy, `main_to_prod.sh` is the only path. Improvisation outside it is a doctrine violation, reported on the first line of the Refactor Developer's return.
 - A filled-in `main_to_prod.sh` in the project repo is the implicit signal that the user approved this exception. A still-stub one means CI-only is in force.
 
-### Reviewer-side enforcement
+### Refactor-pass enforcement
 
-The Reviewer brief (`docs/dev_framework/templates/reviewer-brief.md`) carries two rules from this ADR:
+The Refactor Developer brief (`docs/dev_framework/templates/refactor-developer-brief.md`) carries two rules from this ADR:
 
-> If a commit message, diff, or work history shows a production deploy executed by any path other than `scripts/main_to_prod.sh` (e.g., raw `ssh user@host docker pull`, ad-hoc `kubectl apply`, manual `pm2 restart` on the prod server), verdict is **block**. The Reviewer flags this even if the deploy succeeded — the doctrine violation is the issue, not the outcome.
+> If a commit message, diff, or work history shows a production deploy executed by any path other than `scripts/main_to_prod.sh` (e.g., raw `ssh user@host docker pull`, ad-hoc `kubectl apply`, manual `pm2 restart` on the prod server), report it on the first line of the return. The Refactor Developer reports this even if the deploy succeeded — the doctrine violation is the issue, not the outcome.
 
 Without it, `main_to_prod.sh` becomes one of several deploy paths in practice and the consistency win evaporates.
 
-**QA target (conditional):** if `slots.yaml` has `http_surface: true` AND the working log or diff shows the QA loop targeted raw `localhost:<port>` for an HTTP surface, the Reviewer flags **MED**. The rule no-ops when `http_surface` is `false` or `PLACEHOLDER`.
+**QA target (conditional):** if `slots.yaml` has `http_surface: true` AND the working log or diff shows the QA loop targeted raw `localhost:<port>` for an HTTP surface, the Refactor Developer reports it in its return. The rule no-ops when `http_surface` is `false` or `PLACEHOLDER`.
 
 ## Consequences
 
@@ -91,7 +91,7 @@ Without it, `main_to_prod.sh` becomes one of several deploy paths in practice an
 - **Friendly hostnames without `/etc/hosts`.** The user QAs at `dev0.<sub>.localhost` instead of `localhost:3060`.
 - **Wrong-source launches caught before launch, not during QA.** The confirmation block surfaces source, mode, and branch+SHA up front.
 - **Port ranges proposed from a ledger, not memory.** Cross-project collisions surface at setup and in the interview.
-- **Named escape hatch for direct-deploy projects.** A single canonical command instead of improvised ssh sessions, auditable by the Reviewer.
+- **Named escape hatch for direct-deploy projects.** A single canonical command instead of improvised ssh sessions, auditable by the Refactor Developer.
 - **Setup is interactive but one-shot.** `setup_dev_slots.sh` is the only place that updates `slots.yaml` and the Caddyfile in lockstep.
 
 **What this costs:**
@@ -141,6 +141,6 @@ The surfaces that must stay coherent with this ADR:
 - `.claude/hooks/sync-framework.sh` — stub list covers all seeded files, framework-owned ones overwritten on difference (Decision #5); `.gitignore` includes `.local/`.
 - `docs/dev_framework/dev-environment.md` §"Port allocation (local-hosted)" and §"Slot registry and launch scripts" describe the ledger, slots, flags, resolver order, confirmation block, and app-env symlink.
 - `docs/dev_framework/developer.md` — §Build launches via `./scripts/launch_local.sh dev<N>` (worktree or `--wid`), QA-target rule; §"Cleanup at done-flip" tears down via `teardown_local.sh` (which also prompts; `--auto-confirm` for scripted use only). Discipline: a still-stub script means halt, fill it in, commit — no improvised docker.
-- `docs/dev_framework/templates/reviewer-brief.md` — both rules in §"Reviewer-side enforcement".
+- `docs/dev_framework/templates/refactor-developer-brief.md` — both rules in §"Refactor-pass enforcement".
 - `docs/dev_framework/strategist.md` §"First-contact interview" + `templates/first-contact-interview.md` Block 1 — `.env` + CLAUDE.md fill, ledger-proposed range; stub-audit rows for `.env` PLACEHOLDERs and `.env`↔CLAUDE.md drift.
 - `CLAUDE.md` — Commands rows for the setup/launch/teardown/deploy scripts; §"Two process rules" #2 names `main_to_prod.sh` as the direct-deploy escape hatch.

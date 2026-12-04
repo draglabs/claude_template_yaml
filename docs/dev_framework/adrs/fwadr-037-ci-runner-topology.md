@@ -94,8 +94,9 @@ needs a database is not a CI test.
   a `postgres://`-style URL, `psql`, an `ssh -L` tunnel); WARN on
   `ephemeral-shell` and on a deploy job that never calls the harness.
   It runs at SessionStart for every code repo (`sync-framework.sh` emits a
-  NOTICE while a project's CI is unmigrated), in the Reviewer brief as a
-  `block` on any pipeline diff, and in the first-contact interview so new
+  NOTICE while a project's CI is unmigrated), in the Refactor Developer
+  brief as a finding it always acts on, on any pipeline diff, and in the
+  first-contact interview so new
   projects start compliant. This closes the lint gap the 2026-10 decision
   left open.
 - **Named gap:** runner *placement* is server state the repo cannot see.
@@ -107,7 +108,7 @@ needs a database is not a CI test.
 - **Named gap:** the tier of a test is the project's to enforce — its
   runner configuration fails collection on an untiered test and its CI test
   command selects Tier 1. The framework's check reads pipeline files, not
-  test files; the Reviewer blocks on a new test with no tier. The Tier 1
+  test files; the Refactor Developer always acts on a new test with no tier. The Tier 1
   share (about 5%) and time budget are targets, not checks.
 - **Named gap:** "the agent that merged checks its own deploy" is
   English-only. The link on the item is the evidence; an item closed without
@@ -122,6 +123,6 @@ needs a database is not a CI test.
   §"CI runners", §"Test tiers and the dev harness" and step 5;
   `coding-standards.md` §"Test tiers and the CI gate"; `session-policy.md`
   §"Dispatch flow"; `developer.md` §"Phase discipline"; `paperclip-mode.md`
-  §"Tests and done"; `templates/reviewer-brief.md`, `executor-brief.md`,
+  §"Tests and done"; `templates/refactor-developer-brief.md`, `executor-brief.md`,
   `integrator-qa-brief.md`; `templates/first-contact-interview.md` Block 1;
   `sync-framework.sh` 5c/5e; stubs `check-ci-placement.sh`, `dev_harness.sh`.

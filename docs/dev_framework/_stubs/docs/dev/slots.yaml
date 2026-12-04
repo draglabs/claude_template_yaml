@@ -5,9 +5,9 @@ local_state_root: .local/dev_slots
 hostname_pattern: "<slot>.<sub>.localhost"
 # http_surface: does this project expose HTTP routes that need Caddy fronting?
 #   true  → setup_dev_slots.sh generates a Caddyfile block per slot;
-#           the Reviewer's QA-target MED rule applies.
+#           the Developer's rule applies: QA the slot hostname, not raw localhost.
 #   false → CLI tool / library / headless project. Comment-only Caddyfile block
-#           (port-ledger header, no routes); the QA-target rule no-ops.
+#           (port-ledger header, no routes); the slot-hostname rule no-ops.
 # Set by setup_dev_slots.sh based on the Strategist's first-contact interview
 # answer (per strategist.md §"First-contact interview"). PLACEHOLDER until then.
 http_surface: PLACEHOLDER

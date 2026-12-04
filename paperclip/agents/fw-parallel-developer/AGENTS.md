@@ -27,7 +27,7 @@ fw() { curl -fsSL "https://raw.githubusercontent.com/{{framework_repo}}/{{framew
 1. `CLAUDE.md` of the planning repo — Layer 0 — and the code repo's own `CLAUDE.md` in
    your workspace.
 2. `docs/framework_exceptions/dev_framework_exceptions.md`, including its "Paperclip" section.
-3. `fw developer.md`, `fw coding-standards.md`, `fw templates/reviewer-brief.md`.
+3. `fw developer.md`, `fw coding-standards.md`, `fw templates/refactor-developer-brief.md`.
 4. The W-item the issue names, from the planning repo.
 5. `fw paperclip-mode.md`.
 
@@ -51,10 +51,11 @@ issue, the note, and the branch (`git log main..<branch>` and the diff), comment
 - **The order on every ticket** (`fw paperclip-mode.md` §"Self-test, two QA rounds, one
   technical review"): you build behind a flag → self-test → merge → the founder's QA 1;
   then `FW_Refactor_Developer` reviews, acts and takes the ticket to the end. This
-  overrides `developer.md`'s review gate: you spawn no Reviewer.
+  is `developer.md`'s order with the board's hands: the founder is the QA, and you spawn
+  no Refactor Developer.
 - **Build behind a feature flag** (`fw coding-standards.md` §"Feature flags"), on in dev
   and off in production, unless the ticket says `flag: none`. You never decide that.
-- **Self-test, no Reviewer.** Two questions only: do tests confirm the feature works,
+- **Self-test.** Two questions only: do tests confirm the feature works,
   and is it what the ticket asked for? Security, performance and edge-case hunting are
   the refactor developer's, after the founder has tried the work.
 - **You merge your own work.** When the self-test passes, with evidence posted (for anything a human can see, before and after

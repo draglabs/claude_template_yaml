@@ -5,7 +5,7 @@
 # Resolves a compose file with `docker compose config` (env substitution,
 # memory units) and checks the ClickHouse service against the floors that
 # FWADR-038 measured on the shared host. Run it from the repo on any diff that
-# touches the stack's compose file (Reviewer), and on the box before
+# touches the stack's compose file (Refactor Developer), and on the box before
 # `docker compose up -d` (deploy README apply step).
 #
 # Usage:
