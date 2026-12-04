@@ -530,8 +530,42 @@ and protected release tags that only the service's release token may create. Wha
   read (none had an `updatedAt` older than its newest comment; 90 within 2 seconds of it). Whether an EDITED or a DELETED comment moves it
   is not known: that is covered by the safety net alone, so such a change shows within 30 minutes. This applies to every refresh: an open
   of the view, with the self-refresh switch off too, reads fewer comments behind it and draws the same page. The fake board moves a row's
-  `updatedAt` by a millisecond for each change a test makes to its comments.
-  The reads for accepted tickets are not part of it (see "What is running where").
+  `updatedAt` by a millisecond for each change to its comments, the comment a press writes itself included, as the real board does.
+  The reads for accepted tickets are not part of it (see "What is running where"). `updatedAt` decides here which comments are read
+  again, and on the status page which accepted tickets changed after a deploy; it never says which stay a ticket is in (below).
+- **A stay** (W-H10, `qa/stays.py`) is one spell of a ticket under one waiting label (`fdr_qa_1`, `fdr_qa_2`, `fdr_question`): it says
+  which press belongs to which round of a ticket, so that one round is pressed once. **It rests on the service's own first sighting**:
+  the first board read that lists the ticket carrying the label opens the stay, and its time (the service's clock, `began_at`) is the
+  stay's identity. Nothing on the ticket moves it: not a comment, not the press's own comment, not a note, not an agent's reply. A press
+  is recorded under it (`presses.since`), and a section shows a press as its own only when that press's `since` is the stay the list
+  shows. Kept in the project's store (`stays`: ticket, label, `began_at`, `blocked`, `ended_at`; one open stay per ticket and label, an
+  ended one kept as history), so a restart changes nothing. **A stay ends** when the ticket is seen without the label:
+  - a board read whose list of that label was read whole (a list too large to read fails the read, and the label list takes no limit) and
+    does not list it. A list that came back empty ends nothing unless the read had the label's id from the board itself (a label made
+    again on the board has a new id, and the kept one finds nothing until the ids are asked again); a label whose list was not read
+    (its id not known) ends nothing; a failed read ends nothing;
+  - the board answering a press's update, which takes the label off; a press's or a finish's re-read, a settling read, or a press's own
+    fresh read, finding the label gone. The press's own comment with the label still on (the board still applying it) ends nothing, so
+    Finish this press stays for that stay;
+  - the board blocking it anew: the row's `blockedTransitionAt` is set and is not the one the stay was first seen with (board time
+    compared with board time; a stay first seen with none ends at the first one set). A null one says nothing (the board nulls it when a
+    comment wakes the holder). This is the only use of `blockedTransitionAt` in a stay's identity: it catches a ticket that left and came
+    back between two reads when no press of this service took the label off. A ticket with no blocked time that leaves and comes back with
+    no read in between, by someone else's hand, is one stay to the service.
+
+  A ticket seen with the label after its stay ended is in a new stay, which began later. A read that began before a stay ended never
+  opens one from what it listed (it is older than the end), and shows the ticket in the stay it was in; with 8 threads, one writer wins
+  (one transaction per read, an open stay is never moved). **How long a ticket has waited**, shown as "Waiting N" and used for the order
+  of the lists and the tab opened first, is from the board's `blockedTransitionAt` as the stay was first seen with it, else from the
+  stay's first sighting; that is a duration for a person, never which stay it is. A kept list says each ticket's stay (`stay_began`); a
+  list kept by a version before W-H10 says none and is no list: the first open reads the board in its request.
+- **A store from before W-H10 is carried over** at its first read. It has no `stays`, and its presses carry the old `since`
+  (`blockedTransitionAt`, else `updatedAt`, as read when pressed). The table is made when the store is opened, with every waiting label
+  marked to be adopted (`stays_to_adopt`); the first read of each label opens a stay "now" for every ticket it lists and binds to it the
+  presses of that ticket and round that belong to it: on a row with a blocked time, those recorded under that time; on a row with none,
+  the newest, unless it fully landed (`done` with no comment-only state, or with the rest applied: the label went, so the one there now
+  came back). A press of an earlier stay keeps its old `since`, which is before every stay, so the ticket is offered again. Presses of
+  tickets no longer listed keep theirs: their sections stand as before, and a late landing of a given-back one is still found.
 - **The key is checked on every refresh, before anything else is read.** A key that
   reports more than one company, a company other than the registration's `board.company`
   (the company's id, as in the board's paths), or an instance admin is not used: the
@@ -633,9 +667,9 @@ and protected release tags that only the service's release token may create. Wha
   and needs a sync, naming what is missing, and nothing is posted.
 - **One press at a time per ticket, and one per round.** A lock per project and ticket is held from the fresh read to the
   record (the service is one process); a request that cannot get it within 5 seconds answers one sentence and sends nothing.
-  The press record (`presses`: who, when, ticket, round, `since`, commit, what the board answered, a state, the drafts it
-  carried) has a unique index on (ticket, round) over every record that is not `superseded`, so the rule does not depend on
-  the time the ticket began waiting, which the board nulls when a `QA notes` comment wakes the holder. States:
+  The press record (`presses`: who, when, ticket, round, `since` (the stay it was pressed in, above), commit, what the board answered, a
+  state, the drafts it carried) has a unique index on (ticket, round) over every record that is not `superseded`, so the rule does not
+  depend on the stay at all. States:
   - `inflight`: written before the update is sent;
   - `done`: the board answered, or a read showed the ticket no longer carries the round's label;
   - `unconfirmed`: the board did not answer and it is not known whether the press landed. The row keeps when the service stopped waiting
@@ -643,14 +677,13 @@ and protected release tags that only the service's release token may create. Wha
     (`closing`: the "By" line and the commit line(s), no note text);
   - `superseded`: a `done` press that the ticket has since come back from, or a held press whose button was given back (`given_back_at`):
     history, still counted.
-  A refused update takes the record back, so it can be pressed again. Before any board call, a `done` record with the kept
-  list's same `since` refuses a second press, and a press from a page drawn before an earlier press of that round (each press
-  form carries `stay`, the number of presses of that round that have stood) is refused, one sentence and no write.
-- **A ticket comes back into a round only on evidence.** A `done` press is superseded, and the ticket can be pressed again,
-  only when the fresh row carries the round's label and shows that it entered the round after the press: its
-  `blockedTransitionAt` is later than the press's recorded time. Where that is null or missing nothing is inferred from
-  `updatedAt`: the evidence is a comment written after the press by an agent (an `authorType` of `agent`, or any
-  `## What to try` or `## Review` comment). With none, the answer is "already pressed" and nothing is sent.
+  A refused update takes the record back, so it can be pressed again. Before any board call, a `done` record of the stay the kept
+  list shows refuses a second press, and a press from a page drawn before an earlier press of that round (each press
+  form carries `stay`, the number of presses of that round that have stood) is refused, one sentence and no write. A ticket the kept list
+  shows with no stay is refused as out of date.
+- **A ticket comes back into a round only in a new stay.** A `done` press is superseded, and the ticket can be pressed again, only when
+  the kept list shows the ticket in a later stay than the press's and the fresh row still carries the round's label. Nothing is
+  inferred from `updatedAt` or from a comment. Otherwise the answer is "already pressed" and nothing is sent.
 - **"Not known" and how it ends.** A write that got no answer is not known, never refused: a timeout, a connection lost, a
   2xx answer that is empty or not JSON, and a gateway answer (502, 503, 504 and the CDN origin errors 520 to 524, which say
   the board's application did not answer in time, not that it did not act). The board's own refusals (400, 401, 403, 404, 409,
@@ -732,8 +765,9 @@ and protected release tags that only the service's release token may create. Wha
   - **A late landing after that.** A given-back press whose comment turns up afterwards, with the label on or gone, is settled as `done`
     (its drafts go) by: any Notify (the section's, and the orphan notes') or press of that ticket, which look first and, if it is there,
     send nothing and say "That press did land after all: your notes are on the ticket already"; the board step, which reads each such
-    press's ticket for an hour (`GIVEN_BACK_WATCH_S`) after it was given back; and the section's poll. The ticket having come back into the
-    round since (its blocked time later than that press) is no landing, and a press then goes on. Nothing is inferred from an agent's comment.
+    press's ticket for an hour (`GIVEN_BACK_WATCH_S`) after it was given back; and the section's poll. The ticket being in a later stay
+    since (a stay that began after that press's, or the fresh row blocked anew) is no landing, and a press then goes on. Nothing is
+    inferred from an agent's comment.
   - **Finish this press.** The press's own comment is on the ticket and, ten minutes after it was first seen (`FINISH_AFTER_S`; noted once, never moved, by whichever read first finds it with the label on: the press's own re-read, the poll, the board step, a late landing found by any of them or by Notify or a press), the
     round's label is still there (by the list as last read): the section says "The board recorded the comment of this press but did not
     finish the rest of it (the label change and the hand-over) N after writing it. Finish this press sends the same update again, without
@@ -748,8 +782,8 @@ and protected release tags that only the service's release token may create. Wha
     minutes after it was sent, if the label is still there then." Where it is, after a finish, is looked for from when the rest was
     applied, never from a read made before it. Whether it is
     offered and whether `POST /finish` may send it are one rule (`presses.finish_state`): never before the ten minutes, for a row with no
-    comment seen, by a non-presser, or for a press of an earlier stay (the ticket blocked in the round again since: by the list, or by the
-    fresh read's blocked time), which is refused in words with nothing sent. Once a finish is answered, or a read finds the label gone
+    comment seen, by a non-presser, or for a press of an earlier stay (by the list, by a later stay in the store, or by the fresh read's
+    blocked time, the stay's rule), which is refused in words with nothing sent. Once a finish is answered, or a read finds the label gone
     (`rest_at` on the row), the section is the ordinary settled one at once, in the answer itself and on the next draw. While only the
     comment is on the ticket, the section's "where it is" line says "The comment of this press is on <ticket>, but the board has not yet
     applied the label change and the hand-over, so it has not been handed on.", and before the ten minutes "If that is still so ten
