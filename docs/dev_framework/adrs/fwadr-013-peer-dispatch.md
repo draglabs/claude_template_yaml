@@ -34,7 +34,7 @@ Orchestrator
   → auto-advance
 ```
 
-**One at a time, in this order:** the merge, QA on what `main` deployed, the code review after QA passes. Nothing but the Executor's self-test and green CI stands between a built feature and `main`; its flag keeps it off in production until the refactor pass takes the flag out. The Refactor Developer sends nothing back to the Executor, so its pass consumes no retries.
+**Items overlap; one item's steps run in this order:** the merge, QA on what `main` deployed, the code review after QA passes. Nothing but the Executor's self-test and green CI stands between a built feature and `main`; its flag keeps it off in production until the refactor pass takes the flag out. The Refactor Developer sends nothing back to the Executor, so its pass consumes no retries.
 
 **Retry budget:** Orchestrator-owned counter. Default caps (2 for XS/S/M, 3 for L/XL/⚠️) unchanged from the prior model. Each fix cycle consumes one retry, whichever mechanism ran it. On exhaustion, escalate to the user with the unresolved concern and what was tried.
 

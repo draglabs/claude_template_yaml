@@ -302,6 +302,10 @@ STEP 4 — Return to Orchestrator.
     branch to write on.
 
 Hard rules:
+- If your branch conflicts with `main` when it is to land, you are
+  continued to bring it up to date: merge `origin/main` into the branch
+  (never rebase, never force-push), resolve, re-run your tests, push.
+  Other items land while you work; this is expected.
 - Before you return, stop every background process you started (test
   runs, mutation runs, servers) and confirm none is left. One you
   cannot stop, name in your return. Do not end your turn waiting on

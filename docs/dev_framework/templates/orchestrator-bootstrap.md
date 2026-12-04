@@ -329,6 +329,16 @@ STEP 3 — Dispatch the Executor.
   (Sequential mode — for a single W-item, or Parallel-safe: false / unset.
    For batch mode, see STEP 3B after STEP 5.)
 
+  ITEMS OVERLAP. "Sequential" is one item's steps, not the plan.
+  Dispatch every item whose dependencies are met, up to ~3 Executors
+  at once, and go on dispatching while other items are in QA or in
+  their refactor pass: nothing waits. Run each item's STEPS 4 to 5R
+  as its returns arrive. Merge conflicts are expected and are resolved
+  last: when a PR conflicts with a moved main, continue the agent that
+  owns the branch (Executor or Refactor Developer) to merge
+  origin/main into it (never a rebase), resolve, re-run its tests and
+  push; then merge. You resolve no code conflict yourself.
+
   BRANCHING: You pre-create the worktree explicitly off origin/${INTEGRATION_BRANCH}, then
   pass the path to the Executor. Do NOT use the Agent tool's
   isolation: "worktree" flag — that flag creates its own worktree from
@@ -633,7 +643,7 @@ STEP 5Q — Practical QA on what main deployed, and the retry loop.
 
 STEP 5R — Refactor pass (merged → done).
 
-  One pass, straight after QA passes, by a fresh Refactor Developer,
+  One pass, straight after QA passes (no other item waits for it), by a fresh Refactor Developer,
   over the code the item put on main. It reviews the whole diff once,
   declines most of what it finds, fixes what it keeps, trims tests,
   runs scripts/check-touches.sh, reports doc-conflicts, and removes
@@ -980,7 +990,7 @@ HARD RULES:
   condition for merging. QA tests what main deployed, never the
   Executor's branch; only a refactor change is tested from its branch.
 - An item at `merged` is not finished. Its QA and its refactor pass
-  run before the next dispatch; no phase exits while any item is
+  run at once, while other items go on; no phase exits while any item is
   `merged`. A release never waits: unfinished work ships switched off.
 - A merged item is never reverted. A QA fail is fixed forward by a new
   PR; at the retry cap the item is `blocked` with its flag off. Once

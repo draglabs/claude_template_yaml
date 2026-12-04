@@ -82,8 +82,13 @@ get the main branch almost instantly in most cases."
    the pass removes the flag in a commit of its own, last. Its PR lands after QA runs
    again on what it touched, with the feature now on. The refactor developer commits on
    its own branch; whoever spawned it opens the PR. The pass runs straight after QA
-   passes and before the next item starts. A QA fail on its change goes back to it once;
+   passes. A QA fail on its change goes back to it once;
    a second fail drops everything but the flag's removal, with a note on the plan.
+8a. **Items overlap; nothing waits.** An item starts as soon as its dependencies are
+   met, while others are in QA or in their refactor pass. The user: "The whole point is to promote overlapping work! there is no waiting, merge conflicts are expected and resolved last. By the merging agent, pulling, resolving, and then pushing to main."
+   A branch that conflicts with a moved `main` is brought up to date by the agent that
+   owns it (it merges `main` in, resolves, re-runs its tests, pushes) and then lands. A
+   broken `main` holds merges, never builds.
 9. **What the refactor developer cannot settle goes to the plan,** as a claim for a new
    W-item, filed by whoever spawned it: a wrong approach, a change of scope, a doc that
    must change. It never reverts a merged item on its own.
@@ -131,7 +136,7 @@ get the main branch almost instantly in most cases."
   QA reads no code.
 - **The Template Developer's wording, not the user's:** the Developer merging its own PR
   (3); what the two markers now mean (6); the flag removed by the refactor pass, QA
-  again after it, the pass before the next item, and a twice-failed refactor change
+  again after it, and a twice-failed refactor change
   being dropped (8); a release never waiting (10); the check at dispatch (11); batch
   mode (12).
 

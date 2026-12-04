@@ -80,7 +80,7 @@ User ↔ Orchestrator
 
 ## Tiered execution pattern (sequential mode)
 
-Applies to sequential-mode (per-task) dispatch — W-items with `Parallel-safe: false` or unset. Batch mode (§"Batch mode") gates its merge on the Integrator-QA's verdict instead; its QA retries after the merge use these caps.
+Applies to sequential-mode (per-task) dispatch — W-items with `Parallel-safe: false` or unset. "Sequential" names one item's steps, not the plan: **items overlap.** An item is dispatched as soon as its dependencies are met, ~3 Executors at once, and never waits for another item's QA or refactor pass. The user: "The whole point is to promote overlapping work! there is no waiting, merge conflicts are expected and resolved last. By the merging agent, pulling, resolving, and then pushing to main." A branch that conflicts with a moved `main` goes back to the agent that owns it (Executor or Refactor Developer, by continuation), which merges `main` into the branch, resolves, re-runs its tests and pushes; then it lands. Batch mode (§"Batch mode") gates its merge on the Integrator-QA's verdict instead; its QA retries after the merge use these caps.
 
 All tiers run the same cycle and differ only in **how many retries the Orchestrator gets before escalating**. "Retries" means attempts **after** the initial build: `retries: 2` means build → merge → QA, and if QA fails, up to 2 more (fix by a new PR → QA) loops.
 
@@ -126,7 +126,7 @@ Escalation triggers and non-triggers are stated once in §"When to escalate to t
 
 ### The refactor pass
 
-Runs once per W-item, straight after its QA passes and before the next dispatch ([FWADR-049](adrs/fwadr-049-local-cycle-qa-then-refactor.md)).
+Runs once per W-item, straight after its QA passes; other items' dispatch does not wait for it ([FWADR-049](adrs/fwadr-049-local-cycle-qa-then-refactor.md)).
 
 1. Orchestrator pre-creates a worktree off `origin/${INTEGRATION_BRANCH}` on branch `w-<id>/refactor` and spawns a fresh Refactor Developer (`templates/refactor-developer-brief.md`) on the item's merge commits.
 2. **The pass removes the item's feature flag,** in a commit of its own, last, so a flagged item always has a PR. A `flag: none` item whose review finds nothing to change opens none.
@@ -190,7 +190,7 @@ Orchestrator
 | Practical QA after the merge | Per-item QA subagent | One QA subagent over the merged batch, verdict per item |
 | On a QA `fail` | Executor fixes forward by a new PR, counted against cap | The failing item leaves the batch and is fixed forward as in sequential mode, after the batch's refactor pass |
 | Refactor pass after QA passes | One per item | ONE pass over the items that passed; removes their flags |
-| Conflict resolution | Orchestrator (conflicts rare — one branch merges at a time) | Integrator-QA (single long-context view sees all diffs; conflicts more likely given concurrent work) |
+| Conflict resolution | The landing branch's own agent merges `main` in and resolves, last | Integrator-QA (single long-context view sees all diffs; conflicts more likely given concurrent work) |
 
 ### Eligibility
 
@@ -271,7 +271,7 @@ Once an item's QA has passed and its refactor pass has finished (Status `done`),
 - Next item has unresolved dependencies.
 - Orchestrator confidence is `low`.
 - User explicitly asked to pause.
-- CI on `main` (remote-hosted mode) is still running or has reported failure — wait for green before starting the next item, so `main` doesn't accumulate broken commits. A broken dev is fixed before anything else merges ([`dev-environment.md`](dev-environment.md) §"Dev is shared: two rules").
+- CI on `main` (remote-hosted mode) is still running or has reported failure — wait for green before merging the next item (builds go on), so `main` doesn't accumulate broken commits. A broken dev is fixed before anything else merges ([`dev-environment.md`](dev-environment.md) §"Dev is shared: two rules").
 
 **Auto-advance does NOT apply to the release.** After the user approves it, pause. Wait for production CI confirmation; wait for the user to confirm prod landed cleanly before starting the next phase.
 
