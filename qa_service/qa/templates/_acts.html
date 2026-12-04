@@ -45,7 +45,7 @@
 {% for draft in acts.get("riding", []) %}
   <div class="qa-note">
     <span class="qa-who">Sent with this press, kept here until it settles</span>
-    <p class="qa-body">{{ draft.body|addresses }}</p>
+    <div class="qa-body">{{ draft.body|markdown(3, qa.board_base, qa.ticket_prefix) }}</div>
   </div>
 {% endfor %}
 {% for draft in acts.drafts %}

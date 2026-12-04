@@ -93,7 +93,7 @@ class DrawnTest(tn.Case):
 
 class PageWorkIsBoundedTest(tn.Case):
     """A page holding thirty tickets, each with a hostile comment at the size bound, is drawn inside a stated time."""
-    SECONDS = 8.0   # 2,000,000 characters at about 0.2 s per 100,000, and the rest of the page
+    SECONDS = 8.0   # 1,000,000 characters at about 0.2 s per 100,000 (about 2.3 s at the very worst), and the rest of the page
 
     def test_thirty_hostile_tickets_in_one_get(self):
         import time
@@ -212,7 +212,7 @@ class EveryTextSurfaceTest(unittest.TestCase):
             self.assertNotIn(old, view)
         with open(pages.TEMPLATES + "/_acts.html", encoding="utf-8") as handle:
             acts = handle.read()
-        self.assertEqual(len(re.findall(r"\|markdown\(3, qa\.board_base, qa\.ticket_prefix\)", acts)), 5)
+        self.assertEqual(len(re.findall(r"\|markdown\(3, qa\.board_base, qa\.ticket_prefix\)", acts)), 6)      # W-H4 adds the notes that rode in a held press
         self.assertEqual(re.findall(r"\|addresses", acts), ["|addresses"])      # the sentence the service wrote about a press: left plain
 
 

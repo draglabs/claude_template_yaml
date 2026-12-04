@@ -1403,8 +1403,8 @@ and repaired. It has no recursion that input can deepen: blocks recurse to at mo
   text) is drawn in part, with a sentence that says about how much is not shown. It is cut at the last block boundary at or before the
   limit that is not inside a fence (a fence in a quote or a list item counts); when that would keep less than half of the limit, at the
   last line end outside a fence that keeps half, else at the limit, backed off to a space so no word is cut. **A page has a budget of
-  2,000,000 characters** (`PAGE_BUDGET`, opened by `pages.render` for every page, kept per thread): at the measured 0.2 seconds per
-  100,000 characters of hostile text that is about 4 seconds of drawing at worst. Once the texts drawn on one page add up past it,
+  1,000,000 characters** (`PAGE_BUDGET`, opened by `pages.render` for every page, kept per thread): at the measured 0.2 seconds per
+  100,000 characters of hostile text that is about 2.3 seconds of drawing at the very worst. Once the texts drawn on one page add up past it,
   each further text is shown escaped and plain with a sentence. Every tab's panel is in the page, so the panel of the tab that is shown
   may spend all of the budget and the other tabs stop at half of it: what the person is looking at is the last to go plain. An
   ordinary board (200 tickets of 3,000 characters) uses 600,000 and is drawn whole. Quotes and list items nested over 6 levels, and emphasis nested over 6 levels, are shown without

@@ -64,7 +64,7 @@ Items started before 2026-12-04 (through W-H4 and W-H6) ran the earlier cycle: a
 ### W-H6 — 2026-12-04
 Ran the earlier cycle. Executor: sonnet. Reviewer: `fix` twice, then `ship` (retries 2 of 2). QA: one pass on the first build.
 The renderer is the service's own (`qa/markdown.py`); no new dependency. Decided by the Template Developer during the item: https and board links only; no folding by length; a single newline is a line break; the one-line summary is plain text; notes are drawn as comments; the page's content-security policy tightened (`default-src 'none'`, the service's own script, images, forms and connections only, inline style allowed, style attributes not); `/settings` never framable.
-Bounds: 100,000 characters a text; 2,000,000 a page, the shown tab first (about 4.5 s of drawing at the very worst).
+Bounds: 100,000 characters a text; 1,000,000 a page, the shown tab first (about 2.3 s of drawing at the very worst).
 Carried, none blocking:
 1. Not seen in a real browser, nor the bubble on a real dev origin, under the new policy.
 2. "Goes to" does not see a host written with a dot look-alike that NFKC does not fold, a single-label host with no scheme, or unusual IP spellings.

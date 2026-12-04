@@ -695,7 +695,7 @@ class PageBudgetTest(unittest.TestCase):
             self.assertNotIn(markdown.BUDGET_SENTENCE, R("a" * markdown.MAX_CHARS))
 
     def test_the_budget_is_a_number_and_each_page_starts_afresh(self):
-        self.assertEqual(markdown.PAGE_BUDGET, 2000000)
+        self.assertEqual(markdown.PAGE_BUDGET, 1000000)
         from qa import pages
         template = pages.ENVIRONMENT.from_string("{% for i in range(5) %}{{ t|markdown }}{% endfor %}")
         for _ in range(2):
@@ -705,7 +705,7 @@ class PageBudgetTest(unittest.TestCase):
         template = pages.ENVIRONMENT.from_string("{% for i in range(30) %}{{ t|markdown }}{% endfor %}")
         with markdown.page_budget():
             out = template.render(t="a" * 90000)
-        self.assertEqual(out.count(markdown.BUDGET_SENTENCE), 30 - 2000000 // 90000)
+        self.assertEqual(out.count(markdown.BUDGET_SENTENCE), 30 - 1000000 // 90000)
 
     def test_every_page_is_drawn_inside_a_budget(self):
         from qa import pages

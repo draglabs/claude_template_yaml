@@ -35,7 +35,7 @@ from .board import api_base, issue_url
 
 # A guard against a hostile or runaway text, far above any real comment; the page as a whole has a budget too (page_budget).
 MAX_CHARS = 100000
-PAGE_BUDGET = 2000000
+PAGE_BUDGET = 1000000      # characters a page draws as Markdown: about 2.3 seconds of drawing at the very worst
 CUT_WINDOW = 2000
 MAX_DEPTH = 6
 MAX_COLUMNS = 20
@@ -882,7 +882,7 @@ def _cut(value: str, limit: int) -> str:
 def page_budget(limit: int = PAGE_BUDGET):
     """While a page is drawn, the characters of every text drawn as Markdown are added up; past `limit` the rest are shown escaped and plain,
     with a sentence. One page's work is bounded however many texts it holds (about 0.2 s per 100,000 characters, so `PAGE_BUDGET` is about
-    four seconds at worst). The tab that is shown may spend all of it; the other tabs stop at half, so what the person is looking at is the
+    2.3 seconds of drawing at the very worst). The tab that is shown may spend all of it; the other tabs stop at half, so what the person is looking at is the
     last to go plain. The budget is the page's own: kept per thread, opened by `pages.render` for every page."""
     before = (getattr(_PAGE, "left", None), getattr(_PAGE, "reserve", 0), getattr(_PAGE, "others_stopped", False))
     _PAGE.left, _PAGE.reserve, _PAGE.others_stopped = limit, limit // 2, False
