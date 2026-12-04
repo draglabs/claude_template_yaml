@@ -60,6 +60,7 @@ Items started before 2026-12-04 (through W-H4 and W-H6) ran the earlier cycle: a
 | W-H8 | [Feature switches on the settings page](w-h8.md) | S | — | done | Orchestrator (template orchestrator) | W-H4 |
 | W-H9 | [A closed ticket's rundown is read, and cleared, on the view](w-h9.md) | S | — | merged | Orchestrator (template orchestrator) | — |
 | W-H10 | [A ticket's stay in a round is not moved by a comment](w-h10.md) | S | ⚠️ | merged | Orchestrator (template orchestrator) | — |
+| W-H11 | [Accepted tickets in an Archive sub-tab, reopened by a note](w-h11.md) | M | — | pending | — | — |
 
 ## Notes
 
