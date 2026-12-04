@@ -101,6 +101,9 @@ traces and give their paths.
 1. Verdict: `pass` / `fail`.
 2. Where you tested and at which commit: the dev address, or `main` /
    the refactor branch run by you, and the commit it ran.
+   For a page: whether you saw it in a real browser. If not, say "not
+   seen in a real browser" here, in the verdict, and name what that
+   leaves unproven (focus, scroll, layout, a screen reader).
 3. Per-criterion results: criterion → pass/fail + its evidence.
 4. Flag or soft switch: on → result; off → result, or why you could
    not check it; whether switching it on broke anything.
@@ -127,6 +130,10 @@ traces and give their paths.
    - Not for ordinary failures: those are findings.
 
 Hard rules:
+- Before you return, stop every background process you started (test
+  runs, mutation runs, servers) and confirm none is left. One you
+  cannot stop, name in your return. Do not end your turn waiting on
+  background work.
 - Do NOT spawn any other subagent. Under peer dispatch you are a leaf.
 - Do NOT fix anything. You test and report; the builder fixes.
 - Do NOT retry a failed check silently. Return the failure.

@@ -507,6 +507,9 @@ STEP 5 — Merge + push + ledger update (in_progress → merged).
        branch, they are ALREADY in the file via the merge.
 
     4. Cleanup: `git worktree remove <path>`.
+       Stop the item's finished subagents if the harness still lists
+       them as waiting, and kill any process still running under the
+       removed worktree. The same after STEP 5R and a batch.
 
     5. Go straight to STEP 5Q: the item is NOT finished at `merged`.
 
