@@ -14,7 +14,7 @@ import json
 import logging
 import secrets
 
-from .. import comments, presses, settle, tabs
+from .. import comments, presses, settle, tabs, view
 from ..answer import Answer, Deadline
 from ..web import Request, Response
 from . import section
@@ -67,8 +67,7 @@ def result(press, kind: presses.Kind, still_applying: bool = False) -> str:
 
 
 def given_back_words(first_line: str) -> str:
-    return ("The board showed no sign of %s two minutes after this page stopped waiting for it, so the button is back: it can be "
-            "pressed again. Your notes are safe here." % first_line)
+    return view.GIVEN_BACK_SAID % first_line
 
 
 def _not_done(kind: presses.Kind, ticket, known: str, outcome: str) -> None:
@@ -214,7 +213,7 @@ def _press_locked(request: Request, kind: presses.Kind, where: str, ticket) -> s
             store.release_claim(token)
             settled = True
             _not_done(kind, ticket, known, "held, to be settled by a read")
-            return "%s It is not known whether %s landed." % (presses.person_words(known), plan.first_line)
+            return "It is not known whether %s landed." % plan.first_line         # what is known is said once, in the section
         carried = _carries(again.value, kind.remove)
         found, why = False, ""
         if carried:
@@ -240,7 +239,7 @@ def _press_locked(request: Request, kind: presses.Kind, where: str, ticket) -> s
         store.release_claim(token)
         settled = True
         _not_done(kind, ticket, known, "held, to be settled by a read")
-        return "%s %s has not landed yet." % (presses.person_words(known), plan.first_line)
+        return "%s has not landed yet." % plan.first_line                       # what is known is said once, in the section
     except BaseException:
         if not settled:                      # something failed on our side before the board's answer was dealt with
             if recorded is not None:

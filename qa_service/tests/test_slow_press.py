@@ -419,7 +419,8 @@ class AccountedForOnceTest(Slow):
         self.slow(55, 60)
         self.press()
         self.clock.forward(35)                                  # the board has applied it: the board step settles it before the page asks
-        self.page()
+        another = self.sign_in("carol")
+        self.page(another)                                      # another presser's open: the sentence is not hers
         self.fake.run_behind()
         self.assertEqual(self.row().state, "done")
         self.assertEqual(self.drafts(), [])
@@ -427,6 +428,7 @@ class AccountedForOnceTest(Slow):
         said = self.section_now()
         self.assertIn("Sent, with your 2 notes.", said)         # the page that was showing the hold is told how it ended, once
         self.assertEqual(self.section_now(held=False).count("Sent, with your"), 0)
+        self.assertEqual(n.section(self.page(), KEYS).count("Sent, with your"), 0)      # a reload after that: not again
         self.assertEqual(count_pressed(self.board), 1)
         self.assertEqual(self.board.count("add_comment"), 0)
 

@@ -210,6 +210,9 @@ def orphans(snapshot: Snapshot, viewer: Viewer, registration: "Registration", sh
             "may_press": viewer.may_press}
 
 
+# Said once to the page that was showing the hold when the button came back; the section's own line is then not said beside it.
+GIVEN_BACK_SAID = ("The board showed no sign of %s two minutes after this page stopped waiting for it, so the button is back: it can be "
+                   "pressed again. Your notes are safe here.")
 COMMENT_ONLY = ("The comment of this press is on %s, but the board has not yet applied the label change and the hand-over, so it "
                 "has not been handed on.")
 FINISH_LATER = " If that is still so ten minutes after the comment appeared, Finish this press will be offered here."
@@ -260,7 +263,9 @@ def acts(key: str, kind: str, ticket_id: str, identifier: str, round_: str, sinc
                   "known": press_rules.person_words(pressed.answer) if pressed.state == "unconfirmed" else "",
                   "mine": viewer.user == pressed.username, "notes": len(pressed.draft_ids)} if pressed else None,
         "given_back": ("The earlier press (%s) showed no sign on the board two minutes after the service stopped waiting for it, so it "
-                       "can be pressed again." % comments.FIRST_LINES.get(back.kind, back.kind)) if (back := viewer.given_back.get((ticket_id, round_))) and pressed is None else "",
+                       "can be pressed again." % comments.FIRST_LINES.get(back.kind, back.kind))
+                      if (back := viewer.given_back.get((ticket_id, round_))) and pressed is None
+                      and (said or viewer.said.get(key, "")) != GIVEN_BACK_SAID % comments.FIRST_LINES.get(back.kind, back.kind) else "",
         "button": button, "keep_flag": bool(button and button["kind"] == "accept"),
         "carried": carried,
         "place": ({"state": "applying", "sentence": comment_only, "age": "", "pending": False, "problem": ""} if comment_only

@@ -295,3 +295,62 @@ class DeadBoardOnOpenTest(Slow):
         self.clock.forward(5)
         self.section_now()
         self.assertEqual(len(self.reads()), 2)
+
+
+class WordsTest(Slow):
+    """Q3 and Q4: each sentence once, and true while the press is held."""
+
+    def test_a_reload_without_script_that_settles_a_held_press_says_the_ordinary_result_once_with_the_note(self):
+        self.page()
+        self.save(note="carried")
+        self.slow(55, 60)
+        self.press()
+        self.clock.forward(35)                                     # landed; no board step has run
+        text = n.section(self.page(), KEYS)
+        self.assertEqual(self.row().state, "done")
+        self.assertEqual(text.count("Sent, with your note."), 1)
+        self.assertIn("QA complete posted on ACM-1", text)
+        self.assertNotIn("Sent, with your note.", n.section(self.page(), KEYS))       # once
+        carol = self.sign_in("carol")
+        self.assertNotIn("Sent, with your note.", n.section(carol.get("/", n.HOST).text, KEYS))
+
+    def test_another_presser_s_reload_does_not_take_the_presser_s_sentence(self):
+        self.page()
+        self.save(note="carried")
+        self.slow(55, 60)
+        self.press()
+        self.clock.forward(35)
+        carol = self.sign_in("carol")
+        self.assertNotIn("Sent, with your note.", n.section(carol.get("/", n.HOST).text, KEYS))
+        self.assertEqual(self.row().state, "done")
+        self.assertIn("Sent, with your note.", n.section(self.page(), KEYS))
+
+    def test_the_held_press_s_own_answer_says_the_board_s_sentence_once(self):
+        self.page()
+        self.slow(NEVER, NEVER)
+        text = self.press().text
+        self.assertEqual(text.count("The board did not answer in 30 seconds."), 1)
+        self.assertEqual(text.count("still had the fdr_qa_1 label"), 1)
+
+    def test_with_script_the_given_back_sentence_is_said_once(self):
+        self.page()
+        self.slow(NEVER, NEVER)
+        self.press()
+        self.clock.now = self.row().gave_up_at + 121
+        text = self.section_now()
+        self.assertEqual(text.count("showed no sign"), 1)
+        self.assertIn('name="kind" value="complete"', text)
+        self.assertEqual(n.section(self.page(), KEYS).count("showed no sign"), 1)          # and a reload still says why
+
+    def test_notify_during_a_hold_does_not_say_the_notes_are_in_its_comment(self):
+        self.page()
+        self.save(note="carried")
+        self.slow(60, 70)
+        self.press()
+        said = self.post("/notify", ticket="id-1", round="1", inplace=True).text
+        self.assertNotIn("are in its comment", said)
+        self.assertNotIn("went with it, in its comment", said)
+        self.assertIn("will be on the ticket, in its comment, if it lands", said)
+        new = self.post("/notify", ticket="id-1", round="1", note="a new thought", inplace=True).text
+        self.assertNotIn("are in its comment", new)
+        self.assertIn("will be on the ticket, in its comment, if it lands", new)

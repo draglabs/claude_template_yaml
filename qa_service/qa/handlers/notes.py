@@ -65,10 +65,10 @@ def note(request: Request) -> Response:
     return section.answer(request, key, "Note saved. It is a draft: nothing has gone to the team. Notify the team sends it, and so does a press.")
 
 
-HELD_PRESS = ("Nothing was sent: the press of this ticket is held, and the notes you wrote before it went with it, in its comment. "
-              "Sending them a second way could put them on the ticket twice.")
+HELD_PRESS = ("Nothing was sent: the press of this ticket is held, and the notes you wrote before it went with the press: they "
+              "will be on the ticket, in its comment, if it lands. Sending them a second way could put them on the ticket twice.")
 HELD_NEW = ("Nothing was sent. Your new note is saved as a draft, and it will be there to send once the press settles; "
-            "the press of this ticket is held, and the notes that went with it are in its comment.")
+            "the press of this ticket is held, and the notes that went with it will be on the ticket, in its comment, if it lands.")
 RIDING = ("That note went with a press the board has not answered yet, so it cannot be changed or deleted until the press settles. "
           "Nothing was changed.")
 

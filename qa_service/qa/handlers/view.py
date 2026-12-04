@@ -16,11 +16,25 @@ def get(request: Request) -> Response:
     app.refresher.on_open(project, with_git=False, with_pulls=True)       # the git host is read behind this page, never in its request
     kept = project.store.load_list()
     said = project.store.take_results(request.session_token, request.now)       # what a press without script came back with
+    said.update(_told_on_open(request))
     page = view.build(project.registration, kept, project.store.load_statuses(), request.now, app.framework_commit,
                       section.viewer_for(request, said), held=_held(project),
                       tab=request.query.get("tab", ""), framed=bool(request.frame_suffix), **harness_runs.parts_for_view(request, said))
     return Response.html(pages.render_for(request, "view.html", nav=True, project=project.registration.project, user=request.user,
                                       host=request.host, csrf=request.session.csrf, page=page))
+
+
+def _told_on_open(request: Request) -> dict:
+    """The page drawn after a held press of this person's settled (here, or by a read since) says how it ended once, as the script's
+    poll does: the ordinary result, with the notes that went with it. Only to the person who pressed, and only for a press that was
+    held (one answered at once said so in its own answer)."""
+    told = {}
+    for one in request.store.all_presses():
+        kind = presses_rules.KINDS.get(one.kind)
+        if (kind is not None and one.state == "done" and one.gave_up_at is not None and one.username == request.user and not one.told
+                and request.store.tell_once(one.id)):
+            told[view.key_of(one.identifier)] = press_handlers.result(one, kind, one.comment_seen_at is not None and one.rest_at is None)
+    return told
 
 
 def _held(project) -> pulls.Held:

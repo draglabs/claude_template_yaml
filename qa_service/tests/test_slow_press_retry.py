@@ -164,7 +164,7 @@ class CarriedNotesTest(Slow):
     def test_notify_during_the_hold_keeps_a_new_note_as_a_draft_and_says_when_it_can_be_sent(self):
         self.held()
         other = self.post("/notify", ticket="id-1", round="1", inplace=True).text
-        self.assertIn("went with it, in its comment", other)
+        self.assertIn("went with the press: they will be on the ticket, in its comment, if it lands", other)
         said = self.post("/notify", ticket="id-1", round="1", note="a new thought", inplace=True).text
         self.assertIn("will be there to send once the press settles", said)
         self.assertNotIn("could send them twice", said)
