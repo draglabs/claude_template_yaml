@@ -513,6 +513,7 @@ test("F1, two held sections: the held line counts what is held now, and is empty
   changeTo(h, "fragment_back.html");
   await h.tick();
   assert.match(heldLine(h.doc), /^2 tickets are held back while you are in them/);
+  assert.match(said(h.doc), /2 are held back while you are in them\./);
   const writes = watchSaid(h.doc);
   await leave(h, "note-t-ACM-1");
   assert.match(heldLine(h.doc), /^1 ticket is held back while you are in it/);

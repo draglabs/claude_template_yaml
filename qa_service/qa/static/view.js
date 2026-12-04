@@ -702,7 +702,7 @@
       var n = result[pair[0]];
       if (n) parts.push(n + (parts.length ? " " : noun(n)) + pair[1]);
     });
-    if (result.held) parts.push(result.held + (parts.length ? " " : noun(result.held)) + (result.held === 1 ? "is" : "are") + " held back while you are in it");
+    if (result.held) parts.push(result.held + (parts.length ? " " : noun(result.held)) + (result.held === 1 ? "is held back while you are in it" : "are held back while you are in them"));
     var words = parts.length > 1 ? parts.slice(0, -1).join(", ") + " and " + parts[parts.length - 1] + "." : parts.length ? parts[0] + "." : "";
     return result.landed ? (words ? words + " " : "") + result.landed : words;
   }
