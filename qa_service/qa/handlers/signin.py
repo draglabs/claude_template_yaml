@@ -26,7 +26,19 @@ def get(request: Request) -> Response:
     return _form(request, None)
 
 
+BUSY = "Sign-in is busy just now. Wait a moment and try again. This was not counted as a wrong try."
+
+
 def post(request: Request) -> Response:
+    """Every sign-in takes a hashing slot first, so a busy answer is the same whoever it names and counts for nothing."""
+    try:
+        with signin.hash_slot():
+            return _post(request)
+    except signin.HashBusy:
+        return _form(request, BUSY, 503)
+
+
+def _post(request: Request) -> Response:
     username = signin.normalise_username(request.form.get("username", ""))
     password = request.form.get("password", "")
     users = request.registry.users(request.project.registration.project)

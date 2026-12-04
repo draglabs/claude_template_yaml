@@ -14,7 +14,7 @@ class AddressesTest(unittest.TestCase):
         self.assertIn('(a_(b)_c)</a>)', text.addresses("(https://a.example.test/(a_(b)_c))"))
 
     def test_other_schemes_and_bare_names_stay_words(self):
-        out = text.addresses("javascript:alert(1) data:text/html,x david@example.test")
+        out = text.addresses("javascript:alert(1) data:text/html,x david@example.test http://a.example.test/x")
         self.assertNotIn("<a ", out)
 
     def test_markup_in_the_text_is_escaped(self):
@@ -43,29 +43,31 @@ class TrimTest(unittest.TestCase):
         self.assertEqual(text._without_the_punctuation("https://a.example.test/f(x))."), ("https://a.example.test/f(x)", ")."))
 
 
-class CommentLinksTest(unittest.TestCase):
-    def test_a_markdown_link_to_the_board_is_resolved_against_the_boards_address(self):
-        out = text.comment_links("See [ACM-7](/ACM/issues/ACM-7).", "https://board.example.test")
-        self.assertIn('<a href="https://board.example.test/ACM/issues/ACM-7" target="_blank" rel="noopener noreferrer">ACM-7</a>', out)
+class LinkTargetTest(unittest.TestCase):
+    def test_an_https_address_and_a_root_relative_address_on_the_board_are_the_only_targets(self):
+        self.assertEqual(text.link_target("https://a.example.test/x?y=1#z"), "https://a.example.test/x?y=1#z")
+        self.assertEqual(text.link_target("https://a.example.test:8443"), "https://a.example.test:8443")
+        self.assertEqual(text.link_target("/ACM/issues/ACM-7", "https://board.example.test/"), "https://board.example.test/ACM/issues/ACM-7")
 
-    def test_a_link_with_another_scheme_or_no_host_stays_the_characters_typed(self):
-        for bad in ("[x](javascript:alert(1))", "[x](//evil.example.test/a)", "[x](data:text/html,a)", "[x](#frag)"):
-            self.assertNotIn("<a ", text.comment_links(bad, "https://board.example.test"), bad)
+    def test_every_other_target_is_nothing(self):
+        for bad in ("http://a.example.test/", "javascript:alert(1)", "//evil.example.test/a", "/\\evil.example.test", "#frag", "",
+                    "https://user@a.example.test/", "https://a.example.test\\x", "https://a.example.test/ x", "https://a.example.test/\x00",
+                    "https://a.example.test:70000/", "https://ex\u00e4mple.test/", "https://a.example.test/\"", "https://", "https:///x",
+                    "https://a.example.test/" + "x" * 2000, None, 5):
+            self.assertEqual(text.link_target(bad, "https://board.example.test"), "", repr(bad)[:40])
 
-    def test_the_link_text_and_everything_around_it_are_escaped(self):
-        out = text.comment_links('<b>[<i>](https://a.example.test/x) [a&b](/p)</b>', "https://board.example.test")
-        self.assertNotIn("<b>", out)
-        self.assertNotIn("<i>", out)
-        self.assertIn("a&amp;b", out)
+    def test_a_root_relative_address_without_a_board_is_nothing(self):
+        self.assertEqual(text.link_target("/ACM/issues/ACM-7", ""), "")
 
-    def test_without_a_board_address_a_root_relative_link_stays_words(self):
-        self.assertNotIn("<a ", text.comment_links("[x](/ACM/issues/ACM-7)", ""))
 
-    def test_both_are_filters_of_the_one_template_environment(self):
-        out = pages.ENVIRONMENT.from_string("{{ t|comment_links(b) }}|{{ t|addresses }}").render(
-            t="<u>https://a.example.test/x", b="https://board.example.test")
+class AddressesFilterTest(unittest.TestCase):
+    def test_it_is_a_filter_of_the_one_template_environment(self):
+        out = pages.ENVIRONMENT.from_string("{{ t|addresses }}").render(t="<u>https://a.example.test/x")
         self.assertNotIn("<u>", out)
-        self.assertEqual(out.count("<a "), 2)
+        self.assertEqual(out.count("<a "), 1)
+
+    def test_it_draws_no_marks(self):
+        self.assertEqual(str(text.addresses("**a** `b` # c")), "**a** `b` # c")
 
 
 if __name__ == "__main__":

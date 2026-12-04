@@ -1,6 +1,10 @@
 """The signed-in page: the kept list at once, the board and the apps read again behind it."""
-from .. import pages, pulls, view
-from . import harness as harness_runs, section
+from typing import Optional
+
+from ..answer import Deadline
+
+from .. import chat, chat_flow, pages, presses as presses_rules, pulls, settle, view
+from . import harness as harness_runs, presses as press_handlers, section
 from ..web import Request, Response
 
 
@@ -8,13 +12,36 @@ def get(request: Request) -> Response:
     if not request.user:
         return Response.redirect("/signin" + request.frame_suffix)
     app, project = request.app, request.project
+    _settle_on_open(request)
     app.refresher.on_open(project, with_git=False, with_pulls=True)       # the git host is read behind this page, never in its request
     kept = project.store.load_list()
     said = project.store.take_results(request.session_token, request.now)       # what a press without script came back with
+    said.update(_told_on_open(request))
     page = view.build(project.registration, kept, project.store.load_statuses(), request.now, app.framework_commit,
-                      section.viewer_for(request, said), held=_held(project), **harness_runs.parts_for_view(request, said))
+                      section.viewer_for(request, said), held=_held(project),
+                      tab=request.query.get("tab", ""), framed=bool(request.frame_suffix), **harness_runs.parts_for_view(request, said))
     return Response.html(pages.render_for(request, "view.html", nav=True, project=project.registration.project, user=request.user,
-                                      host=request.host, csrf=request.session.csrf, page=page))
+                                      host=request.host, csrf=request.session.csrf, page=page, chat=_chat(project)))
+
+
+def _chat(project):
+    """The board chat's part of the page (W-H5): None, and nothing drawn, unless its switch is on and the project has a chat key."""
+    if not chat_flow.drawn(project):
+        return None
+    return {"max_message": chat.MAX_MESSAGE_CHARS, "max_turns": chat.MAX_TURNS}
+
+
+def _told_on_open(request: Request) -> dict:
+    """The page drawn after a held press of this person's settled (here, or by a read since) says how it ended once, as the script's
+    poll does: the ordinary result, with the notes that went with it. Only to the person who pressed, and only for a press that was
+    held (one answered at once said so in its own answer)."""
+    told = {}
+    for one in request.store.all_presses():
+        kind = presses_rules.KINDS.get(one.kind)
+        if (kind is not None and one.state == "done" and one.gave_up_at is not None and one.username == request.user and not one.told
+                and request.store.tell_once(one.id)):
+            told[view.key_of(one.identifier)] = press_handlers.result(one, kind, one.comment_seen_at is not None and one.rest_at is None)
+    return told
 
 
 def _held(project) -> pulls.Held:
@@ -27,15 +54,90 @@ def _held(project) -> pulls.Held:
 
 def one_section(request: Request) -> Response:
     """One section's HTML, from what is kept: what `view.js` asks for to show where a pressed ticket is, so no full page
-    is drawn and no board refresh is started. The board's runs are queued behind it, the one step it needs."""
+    is drawn and no board refresh is started. The board's runs are queued behind it, the one step it needs. A section that
+    holds a press the board did not answer is settled here first, by reading that one ticket (never by sending the update
+    again); the script says it was showing the hold (`held=1`), so the sentence of how it ended is said once, to that page."""
     if not request.user:
         return Response.redirect("/signin" + request.frame_suffix)
     project = request.project
     kept = project.store.load_list()
-    sections = view.all_acts(section.snapshot(request), section.viewer_for(request), project.registration)
     key = request.query.get("key", "")
+    sections = view.all_acts(section.snapshot(request), section.viewer_for(request), project.registration)
     if key in (view.TOP_KEY, "") or key not in sections:
         return Response.html(pages.render_for(request, "error.html", project="QA", heading="Not Found", detail="There is no such section."), 404)
-    if kept is not None:
-        request.app.refresher.read_behind(project, ("runs",))
-    return Response.html(pages.render_for(request, "_acts.html", acts=sections[key], csrf=request.session.csrf))
+    held = _settle_held(request, sections[key]) if kept is not None else None
+    if held is not None:
+        sections = view.all_acts(section.snapshot(request), section.viewer_for(request, {key: held}), project.registration)
+    shown = sections[key]
+    if kept is not None and not (shown.get("press") or {}).get("unconfirmed"):
+        request.app.refresher.read_behind(project, ("runs",))        # a held section has no place to look for: nothing is queued for it
+    return Response.html(pages.render_for(request, "_acts.html", acts=shown, csrf=request.session.csrf))
+
+
+# All the reads a page open makes for held presses share this many seconds. What does not fit is left to the poll or the next open.
+OPEN_SETTLE_BUDGET_S = 2
+
+
+def _settle_on_open(request: Request) -> None:
+    """A held press is settled before the page is drawn, so one reload tells the truth: its ticket is read inside the request,
+    every such read sharing ONE short budget (OPEN_SETTLE_BUDGET_S), so a dead board costs an open no more than that."""
+    services = request.app.services
+    deadline = Deadline(OPEN_SETTLE_BUDGET_S, services.monotonic)
+    board = None
+    for held in request.project.store.all_presses():
+        if not settle.held_by(held, request.now):
+            continue
+        if deadline.remaining() <= 0:
+            break
+        board = board or services.board_for(request.project, deadline)
+        settle_press(request, held, board)
+
+
+def settle_press(request: Request, press, board=None) -> bool:
+    """Reads the press's ticket (alone) and acts on the record, when no read for it was begun in the last READ_EVERY_S seconds and
+    none ended in them, whoever asked; otherwise the kept state stands. A read that failed counts as the attempt: it is noted when
+    it ended, so a board that does not answer is asked no more often. True when the read found the comment with the label still on."""
+    store = request.store
+    if not store.touch_read(press.id, request.now, settle.READ_EVERY_S):
+        return False
+    signs, _ = settle.read(board or section.board_for_press(request), press)
+    if signs is None:
+        store.note_read(press.id, request.app.clock())
+        return False
+    settle.apply(request.store, press, signs, request.now, request.app.clock())
+    return signs.carries and signs.commented
+
+
+def _settle_held(request: Request, acts) -> Optional[str]:
+    """Settles the section's press when it is held, by reading its ticket alone. None when nothing of the kind was held here;
+    otherwise the sentence to show: empty unless the page said it was showing the hold (`held=1`), it is the presser who asks, and
+    the sentence has not been given to a page before."""
+    ticket_id, round_ = acts.get("ticket_id"), acts.get("round")
+    store = request.store
+    if not ticket_id or not round_:
+        return None
+    press = store.live_press(ticket_id, round_)
+    applying = False
+    if press is not None and settle.held_by(press, request.now):
+        applying = settle_press(request, press)
+    elif press is None:
+        back = settle.given_back_press(store, ticket_id, round_, request.now)
+        if back is not None and store.touch_read(back.id, request.now, settle.READ_EVERY_S):
+            late = settle.settle_late(store, section.board_for_press(request), ticket_id, round_, request.now)
+            if late == settle.LATE_WORDS and request.query.get("held") == "1" and back.username == request.user:
+                return late
+        elif back is None and request.query.get("held") != "1":
+            return None
+    elif request.query.get("held") != "1":
+        return None
+    if request.query.get("held") != "1":
+        return ""
+    latest = store.latest_press(ticket_id, round_)
+    kind = presses_rules.KINDS.get(latest.kind) if latest else None
+    if latest is None or kind is None or latest.username != request.user:
+        return ""
+    if latest.state == "done" and store.tell_once(latest.id):
+        return press_handlers.result(latest, kind, applying)
+    if latest.state == "superseded" and latest.given_back_at is not None and store.tell_once(latest.id):
+        return press_handlers.given_back_words(kind.first_line)
+    return ""

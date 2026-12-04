@@ -58,9 +58,10 @@ enforces them:
 
 `scripts/check-ditto-stack.sh <compose-file>` (framework-owned stub, synced
 into every adopter) resolves the file with `docker compose config` and prints
-one `FAIL:` line per miss. The Reviewer runs it on any diff that touches a
-compose file with a ClickHouse service and blocks on findings
-([`templates/reviewer-brief.md`](../templates/reviewer-brief.md)); the
+one `FAIL:` line per miss. The Refactor Developer runs it on any merged diff
+that touches a compose file with a ClickHouse service and always acts on its
+findings
+([`templates/refactor-developer-brief.md`](../templates/refactor-developer-brief.md)); the
 stack's deploy README runs it before `docker compose up -d`.
 [`dev-environment.md`](../dev-environment.md) §"Dittofeed stack" carries the
 compose shape.
@@ -79,6 +80,6 @@ compose shape.
   a fifth stack re-opens the question.
 - **Coherence surfaces touched:** this ADR; the stub override; the check
   script and its `sync-framework.sh` entry; `dev-environment.md`
-  §"Dittofeed stack"; the Reviewer brief. The per-project stacks themselves
+  §"Dittofeed stack"; the Refactor Developer brief. The per-project stacks themselves
   are server state, recorded in each project's deploy README per
   [FWADR-019](fwadr-019-dev-slots-and-deploy-stubs.md).

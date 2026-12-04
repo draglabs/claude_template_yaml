@@ -28,10 +28,11 @@ def refusal(test, fn, b, form):
 
 class SecretsTest(unittest.TestCase):
     def test_the_kinds_are_one_table_each_with_how_it_is_tried(self):
-        self.assertEqual([k.key for k in rules.KINDS], ["board_key", "repo_token", "release_token", "app_token", "harness_token", "webhook_secret"])
+        self.assertEqual([k.key for k in rules.KINDS], ["board_key", "repo_token", "release_token", "app_token", "harness_token", "webhook_secret",
+                                                       "chat_key"])
         self.assertEqual({k.key: k.scope for k in rules.KINDS},
                          {"board_key": "project", "repo_token": "repo", "release_token": "repo", "app_token": "project",
-                          "harness_token": "project", "webhook_secret": "webhook"})
+                          "harness_token": "project", "webhook_secret": "webhook", "chat_key": "project"})
         for kind in rules.KINDS:
             self.assertTrue(kind.label and kind.tried)
 

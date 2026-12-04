@@ -4,24 +4,31 @@ One press at a time per ticket, from the fresh read to the record. It is: refuse
 read the ticket fresh, settle an earlier press of that round, decide (presses.decide), claim the drafts, record the press
 in flight, send ONE update that carries the comment with the labels, the assignee and the status, then keep what the board
 answered and remove the drafts it carried. A refused update takes the record back. An update that got no answer is not
-known: the ticket is read again, and the label says whether it landed.
+known: the ticket is read again, and the label, or the press's own comment, says whether it landed. Otherwise the press is
+held: the record keeps when the service stopped waiting and what is known, the page settles it by reading that ticket
+(qa/settle.py), and the update is never sent a second time for it.
 """
 from __future__ import annotations
 
 import json
+import logging
 import secrets
 
-from .. import comments, presses
+from .. import comments, presses, settle, tabs, view
+from ..answer import Answer, Deadline
 from ..web import Request, Response
 from . import section
+
+log = logging.getLogger("qa")
 
 ANSWER_KEPT_MAX = 2000
 ALREADY = "%s has already been pressed for this round (%s, by %s), so nothing was sent again. One press per ticket per round."
 OUT_OF_DATE = ("This page is out of date for %s: it was drawn before that round was pressed. Nothing was sent. "
                "Reload to see where it is now.")
-SETTLED = "settled by a read: the ticket no longer carried the label"
-HOLD = ("The earlier press of this ticket got no answer and the ticket still carries %s, so it may still land. Nothing was sent. "
-        "Once the hold has passed, pressing settles it first.")
+HOLD = ("The earlier press of this ticket got no answer from the board, and the ticket still carries %s and does not show its comment, "
+        "so it may still land. Nothing was sent.")
+UNREAD = ("Nothing was sent: the earlier press of this ticket got no answer from the board, and the ticket could not be read to see whether it landed (%s). "
+          "Try again in a moment; nothing is lost.")
 # A refusal with one of these statuses may be about a label or an agent the board no longer has.
 ID_REFUSALS = (400, 404, 422)
 IDS_DROPPED = " The label and agent ids kept from the board were dropped, so they are looked up again at the next press."
@@ -37,12 +44,39 @@ def _done(kind: presses.Kind) -> str:
     return "fdr_question is cleared and the ticket stays with its holder, in progress."
 
 
+def _with_notes(sent: int) -> str:
+    """What a press that landed says of the notes it carried: the count of drafts the board write took, which is what was sent."""
+    return "" if not sent else " Sent, with your note." if sent == 1 else " Sent, with your %d notes." % sent
+
+
 def _first(kind_name: str) -> str:
     return comments.FIRST_LINES.get(kind_name, kind_name)
 
 
 def _carries(row, label: str) -> bool:
-    return any(isinstance(one, dict) and one.get("name") == label for one in row.get("labels") or [])
+    return settle.carries_label(row, label)
+
+
+def result(press, kind: presses.Kind, still_applying: bool = False) -> str:
+    """What a press that landed says, from its record: the ordinary sentence, with the notes it carried counted once. While only
+    its comment is on the ticket it says only that, and not that the rest is done: the section's "where it is" line says the rest."""
+    if still_applying:
+        return "%s is on %s.%s" % (kind.first_line, press.identifier, _with_notes(len(press.draft_ids)))
+    return "%s posted on %s.%s %s" % (kind.first_line, press.identifier, _with_notes(len(press.draft_ids)), _done(kind))
+
+
+def given_back_words(first_line: str) -> str:
+    return view.GIVEN_BACK_SAID % first_line
+
+
+def _not_done(kind: presses.Kind, ticket, known: str, outcome: str) -> None:
+    """The one log line for a press that does not end done: what is known of the board's answer (a status, or no answer after N s,
+    and which call) and what the service did of it. Nothing the board wrote, no key, no note, no comment text."""
+    log.warning("press not done: kind=%s ticket=%s %s outcome=%s", kind.name, ascii(ticket.identifier)[1:-1], known, outcome)
+
+
+def _known(call: str, answer: Answer) -> str:
+    return "%s: %s" % (call, answer.what_is_known)
 
 
 def press(request: Request) -> Response:
@@ -100,21 +134,26 @@ def _press_locked(request: Request, kind: presses.Kind, where: str, ticket) -> s
         carried = _carries(row, kind.remove)
         if live.state in ("inflight", "unconfirmed"):
             # No request holds the lock, so an in-flight record is a crash's, and an unconfirmed one got no answer: the
-            # label says which it was, once the hold for a slow board has passed.
-            outcome = presses.settle(live.pressed_at, carried, request.now)
+            # label, or the press's own comment, says which it was, and the button is not given back before two minutes
+            # after the service stopped waiting. Nothing is sent here for it.
+            signs, said = settle.read(board, live, carried)
+            if signs is None:
+                return UNREAD % said
+            outcome = settle.apply(store, live, signs, request.now, request.app.clock())
             if outcome == presses.LANDED:
-                store.finish_press(live.id, live.answer or SETTLED)
-                store.delete_drafts(live.username, live.draft_ids)
                 return ALREADY % (ticket.identifier, _first(live.kind), live.username)
             if outcome == presses.WAIT:
                 return HOLD % kind.remove
-            store.take_back_press(live.id)           # it did not land
         elif not carried:
             return ALREADY % (ticket.identifier, _first(live.kind), live.username)
         elif _returned(board, ticket.id, row, live):
             store.supersede_press(live.id)           # the ticket entered the round again after that press: another stay
         else:
             return ALREADY % (ticket.identifier, _first(live.kind), live.username)
+    else:
+        late = settle.settle_late(store, board, ticket.id, kind.round, request.now)     # a press given back may have landed after all
+        if late:
+            return late
 
     snapshot = section.with_names(request, board, section.snapshot(request), (kind.add,) if kind.add else (),
                                   (kind.agent,) if kind.agent else ())
@@ -123,6 +162,7 @@ def _press_locked(request: Request, kind: presses.Kind, where: str, ticket) -> s
     try:
         drafts = store.claim_drafts(user, ticket.id, kind.round, token)
         commits = section.commits(request)
+        seen, _ = settle.ids_now(board, ticket.id)         # what was on the ticket when this press began: never its own comment
         planned = presses.decide(kind.name, row, snapshot.labels, snapshot.agents, [one.body for one in drafts], user, commits)
         if not planned.ok:
             settled = True
@@ -132,7 +172,9 @@ def _press_locked(request: Request, kind: presses.Kind, where: str, ticket) -> s
         recorded = store.record_press(ticket=ticket.id, round=kind.round, since=plan.since, kind=kind.name, username=user,
                                       now=request.now, commit=" ".join(sha for _, sha in commits if sha),
                                       draft_ids=[one.id for one in drafts], identifier=ticket.identifier, title=ticket.title,
-                                      project=getattr(ticket, "project_words", ""), summary=getattr(ticket, "summary", ""))
+                                      project=getattr(ticket, "project_words", ""), summary=getattr(ticket, "summary", ""),
+                                      project_id=tabs.writable_id(getattr(ticket, "project_id", "")),
+                                      comment_end="\n".join(comments.closing_lines(user, commits)), seen_ids=seen)
         if recorded is None:
             settled = True
             store.release_claim(token)
@@ -144,8 +186,9 @@ def _press_locked(request: Request, kind: presses.Kind, where: str, ticket) -> s
             store.finish_press(recorded, json.dumps(answered.value)[:ANSWER_KEPT_MAX])
             settled = True
             sent = store.delete_claimed(token)
-            carried_note = " %d note%s of yours went with it." % (sent, "" if sent == 1 else "s") if sent else ""
+            carried_note = _with_notes(sent)
             return "%s posted on %s.%s %s" % (plan.first_line, ticket.identifier, carried_note, _done(kind))
+        gave_up = request.app.clock()                      # when the service stopped waiting: the two minutes are counted from here
         if not answered.unknown and answered.status != 500:
             store.take_back_press(recorded)
             store.release_claim(token)
@@ -154,32 +197,47 @@ def _press_locked(request: Request, kind: presses.Kind, where: str, ticket) -> s
             if answered.status in ID_REFUSALS:
                 section.forget_ids(request)
                 dropped = IDS_DROPPED
+            _not_done(kind, ticket, _known("the update", answered), "refused, record taken back")
             return ("Nothing was sent: %s The press was not recorded either, so it can be pressed again. Your notes are safe here.%s"
                     % (answered.problem, dropped))
-        # No answer, or a 500, which can follow a write that was part done: either way it is not known. Read the ticket again.
-        gave = "The board did not answer" if answered.unknown else "The board answered with an error"
-        again = board.issue(ticket.id)
+        # No answer, or a 500, which can follow a write that was part done: either way it is not known. Read the ticket again,
+        # with a read's own short time (the press's time went to the update). The label gone, or the press's own comment on
+        # the ticket, means it landed; neither means it is held and the page settles it.
+        known = _known("the update", answered)
+        reread = section.board_for_reread(request)             # one short time for both reads after the update
+        again = reread.issue(ticket.id)
         if not again.ok:
-            store.mark_unconfirmed(recorded)
+            known += "; " + _known("the re-read", again)
+            store.mark_unconfirmed(recorded, gave_up, known)
             store.release_claim(token)
             settled = True
-            return ("%s, and the ticket could not be read again, so it is not known whether %s landed. "
-                    "Look at the ticket (%s) before pressing again; the page settles it at its next read of the board. Your notes are kept."
-                    % (gave, plan.first_line, section.ticket_url(request, ticket.identifier)))
-        if _carries(again.value, kind.remove):
-            # Still there: not landed yet, but a slow board may land it. Held for a short while before it can be pressed again.
-            store.mark_unconfirmed(recorded)
-            store.release_claim(token)
+            _not_done(kind, ticket, known, "held, to be settled by a read")
+            return "It is not known whether %s landed." % plan.first_line         # what is known is said once, in the section
+        carried = _carries(again.value, kind.remove)
+        found, why = False, ""
+        if carried:
+            held_row = store.live_press(ticket.id, kind.round)
+            found, why = settle.comment_sign(reread, held_row)
+        if not carried or found:
+            sign = settle.LABEL_GONE if not carried else settle.COMMENT_THERE
+            store.finish_press(recorded, "%s; settled by a read: %s" % (known, sign))
+            if carried:
+                store.mark_comment_seen(recorded, request.app.clock())
             settled = True
-            return ("%s, and when the ticket was read again it still carried %s, so %s has not landed yet. "
-                    "The board may still apply it, so the press is held for a short while; then pressing settles it first. "
-                    "Your notes are safe here." % (gave, kind.remove, plan.first_line))
-        store.finish_press(recorded, "the board's answer was lost; the ticket no longer carried %s" % kind.remove)
+            sent = store.delete_claimed(token)
+            carried_note = _with_notes(sent)
+            if carried:
+                return ("%s was recorded: the board's answer was lost, but its comment is on the ticket, so it landed.%s"
+                        % (plan.first_line, carried_note))
+            return ("%s was recorded: the board's answer was lost, but the ticket no longer carries %s, so it landed.%s %s"
+                    % (plan.first_line, kind.remove, carried_note, _done(kind)))
+        # Still there and no comment: not landed yet, but a slow board may land it. Held; the page settles it by reading the ticket.
+        known += "; the re-read: the ticket still carried %s" % kind.remove + ("; " + why if found is None else "")
+        store.mark_unconfirmed(recorded, gave_up, known)
+        store.release_claim(token)
         settled = True
-        sent = store.delete_claimed(token)
-        carried_note = " %d note%s of yours went with it." % (sent, "" if sent == 1 else "s") if sent else ""
-        return ("%s was recorded: the board's answer was lost, but the ticket no longer carries %s, so it landed.%s %s"
-                % (plan.first_line, kind.remove, carried_note, _done(kind)))
+        _not_done(kind, ticket, known, "held, to be settled by a read")
+        return "%s has not landed yet." % plan.first_line                       # what is known is said once, in the section
     except BaseException:
         if not settled:                      # something failed on our side before the board's answer was dealt with
             if recorded is not None:
@@ -196,3 +254,90 @@ def _returned(board, ticket_id: str, row, live) -> bool:
         read = board.comments(ticket_id, 20)
         listed = read.value if read.ok else []
     return presses.returned(row, live.pressed_at, listed)
+
+
+FINISH_EARLY = ("It is not time yet to finish that press: the board's comment must have been on the ticket for ten minutes with the "
+                "label still there. Nothing was sent.")
+FINISH_NO_SIGN = "There is no sign of that press's comment on the ticket, so there is nothing to finish. Nothing was sent."
+FINISH_SOON = "A finish of that press was sent a moment ago and the board has not said. Nothing was sent; try again in two minutes."
+FINISH_OTHER_STAY = ("That press was for an earlier stay of %s in this round: the ticket came back into this round since, so there is "
+                     "nothing of that press to finish. Nothing was sent. Reload to see it.")
+FINISH_ALREADY = "The rest of that press is already applied: %s no longer carries %s. Nothing was sent."
+FINISH_DONE = "Finished: the label change and the hand-over of %s were sent again, without a second comment. %s"
+FINISH_REFUSED = "The board refused the finish: %s. The press stays as it was, and Finish this press is still offered."
+FINISH_HELD = "The finish has not landed yet."              # what is known is said once, in the section
+_REFUSED_BY_STATE = {presses.FINISH_NO_SIGN: FINISH_NO_SIGN, presses.FINISH_TOO_EARLY: FINISH_EARLY, presses.FINISH_IN_FLIGHT: FINISH_SOON}
+
+
+def finish(request: Request) -> Response:
+    """Finish this press: the board wrote the press's comment and, ten minutes on, has still not applied the label change and the
+    hand-over. The same update again WITHOUT the comment (its labels, assignee and status, built from the original press's kind and
+    the ticket as it is now, never from the form); nothing in it is added twice. Whether it may be sent is the rule the page uses to
+    offer it (presses.finish_state), so a stale tab reaches nothing the page would not offer. It makes the same fresh read first,
+    and with the label already gone, or the ticket blocked in the round again since the press, sends nothing. It is recorded as a
+    finish of the original row. Notes do not ride in it: they went in the comment."""
+    refused = section.gate(request)
+    if refused:
+        return refused
+    ticket_id, round_ = request.form.get("ticket", "").strip(), request.form.get("round", "").strip()
+    found = section.locate(section.snapshot(request), ticket_id, round_, request.store, request.user)
+    if found is None or found[0] in ("new", "orphan", "pressed"):
+        return section.answer(request, "", section.LEFT_THE_LIST.replace("Nothing was done.", "Nothing was sent."))
+    where, ticket = found
+    key = section.key_for(where, ticket)
+    live = request.store.live_press(ticket.id, round_)
+    kept_since = (ticket.waiting_since if where == "waiting" else ticket.since) or 0.0
+    state = presses.finish_state(live, kept_since, True, request.now)
+    if state == presses.FINISH_OTHER_STAY:
+        return section.answer(request, key, FINISH_OTHER_STAY % ticket.identifier)
+    if state == presses.FINISH_DONE:
+        return section.answer(request, key, FINISH_ALREADY % (ticket.identifier, presses.KINDS[live.kind].remove))
+    if state != presses.FINISH_OFFERED:
+        return section.answer(request, key, _REFUSED_BY_STATE[state])
+    kind = presses.KINDS[live.kind]
+    lock = section.ticket_lock(request, ticket.id)
+    if not lock.acquire(timeout=section.LOCK_WAIT_S):
+        return section.answer(request, key, section.BUSY)
+    try:
+        sentence = _finish_locked(request, live, kind, ticket)
+    finally:
+        lock.release()
+    return section.answer(request, key, sentence)
+
+
+def _finish_locked(request: Request, live, kind: presses.Kind, ticket) -> str:
+    store, user = request.store, request.user
+    board = section.board_for_press(request)
+    read = board.issue(ticket.id)
+    if not read.ok:
+        return "Nothing was sent: %s" % read.problem
+    row = read.value
+    if settle.returned_since(row, live.pressed_at):
+        return FINISH_OTHER_STAY % ticket.identifier
+    if not _carries(row, kind.remove):
+        store.mark_rest_applied(live.id, request.app.clock())
+        return FINISH_ALREADY % (ticket.identifier, kind.remove)
+    snapshot = section.with_names(request, board, section.snapshot(request), (kind.add,) if kind.add else (), (kind.agent,) if kind.agent else ())
+    planned = presses.decide(kind.name, row, snapshot.labels, snapshot.agents, [], user, section.commits(request))
+    if not planned.ok:
+        return planned.problem
+    plan = planned.value
+    answered = board.update_issue(ticket.id, label_ids=list(plan.label_ids), assignee_agent_id=plan.assignee, status=plan.status)
+    at = request.app.clock()
+    done = FINISH_DONE % (ticket.identifier, _done(kind))
+    if answered.ok:
+        store.add_finish(live.id, at, user, "answered")
+        store.mark_rest_applied(live.id, at)
+        return done
+    if not answered.unknown and answered.status != 500:
+        store.add_finish(live.id, at, user, answered.what_is_known)
+        log.warning("press finish refused: kind=%s ticket=%s the update: %s", kind.name, ascii(ticket.identifier)[1:-1], answered.what_is_known)
+        return FINISH_REFUSED % presses.refusal_words(answered)
+    again = section.board_for_reread(request).issue(ticket.id)
+    if again.ok and not _carries(again.value, kind.remove):
+        store.add_finish(live.id, at, user, "no usable answer, but the label was gone afterwards")
+        store.mark_rest_applied(live.id, request.app.clock())
+        return done
+    store.add_finish(live.id, at, user, _known("the update", answered), held=True)
+    log.warning("press finish not done: kind=%s ticket=%s %s outcome=held", kind.name, ascii(ticket.identifier)[1:-1], _known("the update", answered))
+    return FINISH_HELD

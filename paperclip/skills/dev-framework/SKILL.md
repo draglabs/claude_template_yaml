@@ -26,7 +26,7 @@ this company at commit `{{framework_commit}}`. Fetch a document with:
 fw() { curl -fsSL "https://raw.githubusercontent.com/{{framework_repo}}/{{framework_ref}}/docs/dev_framework/$1"; }
 fw paperclip-mode.md          # the one document that differs on Paperclip
 fw developer.md               # a role doc
-fw templates/reviewer-brief.md
+fw templates/refactor-developer-brief.md
 fw adrs/fwadr-040-paperclip-mode.md
 ```
 

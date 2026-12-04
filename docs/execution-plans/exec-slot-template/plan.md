@@ -28,6 +28,7 @@
 - **The Orchestrator merges** its PRs on GitHub once the Reviewer ships. Status changes ride in the W-item's own PR.
 - **Not the Orchestrator's:** `docs/dev_framework/`, `.claude/hooks/`, `scripts/`, the ADR and the specification. A W-item that finds the specification wrong stops and says so to the Template Developer.
 - **No secret, token or server address** in the repo, a fixture or a log. `paperclip-feedback/` is never committed.
+- **No feature flags here.** The supervisor is infrastructure with one running instance and no switchable surface: its items are `flag: none`, merged and then tested.
 - **Tests never call docker** (the README's rule): the fake runtime, or the real one with its command runner replaced.
 
 | W-id | Title | Effort | Markers | Status | Branch | Blocked by |

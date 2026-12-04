@@ -4,7 +4,7 @@ touches:
   - qa_service/
 references:
   - path: docs/dev_framework/qa-service.md
-    purpose: §"What is running where", §"A project's registration" (`repos`)
+    purpose: '§"What is running where", §"A project''s registration" (`repos`)'
 ---
 
 # W-B4

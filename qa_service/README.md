@@ -29,6 +29,7 @@ row is a link to the Release Manager (see "The Release Manager"). A signed-in us
 Write the ticket and Cut the ticket, and opens a new planning ticket (below). The status page at `/status` shows what is
 running where, `POST /api/status` takes a build's status and `POST /api/harness` a harness run (below). The view's header and flags read the same status.
 `/settings` is the page where a project's pressers change its keys, tokens, facts and users (below).
+Behind the `board-chat` switch, the view carries a chat bubble that answers simple questions about the board's tickets (see "The board chat").
 
 | Address | What is there |
 |---|---|
@@ -54,7 +55,7 @@ The files this section uses are in this directory:
 
 | File | What it is |
 |---|---|
-| [`Dockerfile`](Dockerfile) | The image: Python, the three pinned packages, the service, its own non-root user |
+| [`Dockerfile`](Dockerfile) | The image: Python, the pinned packages, the service, its own non-root user |
 | [`.dockerignore`](.dockerignore) | Keeps `tests/`, `examples/`, `qa/fakes/` (test support: nothing the service runs imports it) and this file out of the image |
 | [`examples/docker-run.sh`](examples/docker-run.sh) | The run command |
 | [`examples/project.example.json`](examples/project.example.json) | A complete registration, placeholders only |
@@ -75,7 +76,7 @@ from; it is optional, and the view's footer shows it beside the commit the board
 - The base image is `python:3.12-slim`, pinned by tag. To pin it by digest, run
   `docker buildx imagetools inspect python:3.12-slim`, copy the `Digest:` line, and write
   `FROM python:3.12-slim@sha256:<digest>` in the `Dockerfile`.
-- The three packages are the pins in [`requirements.txt`](requirements.txt), installed with `--no-cache-dir`.
+- The packages are the pins in [`requirements.txt`](requirements.txt) (see "Dependencies"), installed with `--no-cache-dir`.
 - The image holds the `qa/` package and the `qa-service` and `qa-healthcheck` commands. It holds no secret, no
   registration and no data.
 - The service runs as user `qa`, numeric id 10001 (`USER 10001:10001`), never as root.
@@ -148,8 +149,8 @@ docker run --detach \
 - `--network`: the network the front door is on, so Caddy reaches the container by the name `qa-service`. To find it:
   `docker inspect <the Caddy container> --format '{{json .NetworkSettings.Networks}}'`. There is **no `-p`**: no port of
   the host is open for the service.
-- `--memory 1g`: a sign-in uses about 128 MiB for the password hash (scrypt n=2^17), and the server runs four requests at
-  once (`THREADS = 4` in `qa/cli.py`).
+- `--memory 1g`: a sign-in uses about 128 MiB for the password hash (scrypt n=2^17), and the server runs eight requests at
+  once (`THREADS = 8` in `qa/cli.py`) but at most two hashes (`signin.HASH_AT_ONCE`): about 256 MiB for hashes at most.
 - `--init`: a small init is PID 1 and passes the stop signal on. The service sets no signal handler; without `--init`,
   `docker stop` took about 3 seconds in the check made for this file, with it 0.1 second.
 - `--read-only`, `--tmpfs /tmp`: the service writes only to its three directories. It was run this way and worked: it
@@ -301,7 +302,7 @@ The formats inside:
 ### The secrets file
 
 `<QA_SECRETS_DIR>/<project>.json`, owned by 10001, mode 600. Nothing in it is logged, shown on a page or returned by a call.
-Every key is required except `release_tokens`.
+Every key is required except `release_tokens` and `qa_chatbot_api_key_anthropic`.
 
 | Key | What it is |
 |---|---|
@@ -312,10 +313,13 @@ Every key is required except `release_tokens`.
 | `release_tokens` | Optional. An object: the release token of a repo's `name`, and no other name. It may create that repo's release tag and do nothing else; the service never uses it to read. A repo with none has no release button |
 | `webhook_secrets` | An object, name to secret. `harness` signs Run it again's call; a secret of fewer than 16 characters (`SECRET_MIN`) is never used |
 | `users` | An object, username to password hash. Start with `{}` and add users with the command: the example ships no hash |
+| `qa_chatbot_api_key_anthropic` | Optional. The project's own Anthropic key for the board chat (see "The board chat"). Without it the chat is not drawn. Set it on the settings page, where it is tried first |
 
 The hash reads `scrypt$n$r$p$<salt>$<digest>`, both base64. New hashes use n=2^17, r=8, p=1
-(128 MiB and a fraction of a second a try; four sign-ins at once need about
-half a gigabyte). The service refuses to start, and the user command refuses to
+(128 MiB and a fraction of a second a try). At most two hashes run at once
+(`HASH_AT_ONCE`), whatever the number of server threads, so sign-ins need at
+most about a quarter of a gigabyte; a third sign-in at that moment waits up to
+5 seconds for a slot, then is told to try again, not counted as a try. The service refuses to start, and the user command refuses to
 write, when any stored hash has n below 2^14, and refuses any above the ceilings
 (n 2^20, r 32, p 16). Raising the default later needs no migration: the
 parameters are in each hash.
@@ -481,6 +485,21 @@ and protected release tags that only the service's release token may create. Wha
 
 ### How the view reads
 
+- **One tab per board project.** The view's tickets are under a row of tabs, one for each board project that has a ticket on
+  the page, by the project's name, with how many are waiting in it; the Planning project's tab is always shown and is last, and
+  holds the planning tickets and the New Ticket box. The tab is in the address as a query parameter, `/?tab=<id>` (`/?frame=1&tab=<id>`
+  in the bubble's panel), so a reload, a link and the redirect after a press, a note, Notify or the New Ticket box (no script)
+  land on the tab they came from. Tabs go by the board's project id, not by name: an id is `p-` and the project's id, or
+  `planning`, or `unknown` (a ticket with no project, or one whose project the board gave no name, in a tab that says "Project not
+  known"); two projects with one name are two tabs, and a project named like Planning is not the Planning tab. A tab's count is the
+  tickets waiting in it; a pressed ticket that has left the lists keeps its section and its tab and is not counted. With no tab
+  asked for the view opens on the tab whose ticket has waited longest (Planning when nothing waits); a `tab` that is not one of
+  the page's is not an error, it opens that default. The value is only ever looked up among the page's own ids and is never echoed:
+  every link and redirect is built from the service's id, URL-encoded. The tabs are plain links. Every tab's section is in the
+  page (the others `hidden`), so with script a click only shows another panel and updates the address with `history.replaceState`:
+  no request is made, the board is not read, and a note typed in another tab stays in its box. Without script the link is a
+  page load, which draws from the kept list and schedules the one read behind it that any reload does. What was tested, the
+  flags and the Release row are below the tabs. No project name is put in an address; every name is escaped where drawn.
 - **From the kept list, with a read behind it.** The board's last list is kept in
   the project's SQLite file (`board_list`: the list as JSON, when it was read, and
   why the latest try failed, if it did). Opening the view draws the page from that
@@ -607,8 +626,11 @@ and protected release tags that only the service's release token may create. Wha
   the time the ticket began waiting, which the board nulls when a `QA notes` comment wakes the holder. States:
   - `inflight`: written before the update is sent;
   - `done`: the board answered, or a read showed the ticket no longer carries the round's label;
-  - `unconfirmed`: the board did not answer and it is not known whether the press landed;
-  - `superseded`: a `done` press that the ticket has since come back from (history, still counted).
+  - `unconfirmed`: the board did not answer and it is not known whether the press landed. The row keeps when the service stopped waiting
+    (`gave_up_at`), what is known (`answer`: the call, and the board's status or "no answer after N s"), and the lines its comment ends with
+    (`closing`: the "By" line and the commit line(s), no note text);
+  - `superseded`: a `done` press that the ticket has since come back from, or a held press whose button was given back (`given_back_at`):
+    history, still counted.
   A refused update takes the record back, so it can be pressed again. Before any board call, a `done` record with the kept
   list's same `since` refuses a second press, and a press from a page drawn before an earlier press of that round (each press
   form carries `stay`, the number of presses of that round that have stood) is refused, one sentence and no write.
@@ -620,20 +642,120 @@ and protected release tags that only the service's release token may create. Wha
 - **"Not known" and how it ends.** A write that got no answer is not known, never refused: a timeout, a connection lost, a
   2xx answer that is empty or not JSON, and a gateway answer (502, 503, 504 and the CDN origin errors 520 to 524, which say
   the board's application did not answer in time, not that it did not act). The board's own refusals (400, 401, 403, 404, 409,
-  422, 500) are refusals, and reads treat every error as a failure. For a press the ticket is read again at once. No longer
-  carrying the label: it landed, the record stands, the drafts go. Still carrying it: it has not landed yet, the record is kept
-  `unconfirmed`, and the ticket is held for 30 seconds from the press, because a slow board may still apply it; the section says
-  so, keeps its note box and Save note, and shows no press button until the hold has passed. A 500 to the update is treated the
-  same way, not as a refusal: it can follow a write that was part done, so the ticket is read again and the label decides. A
+  422, 500) are refusals, and reads treat every error as a failure. Every answer that is not usable carries what is known of it
+  and nothing of what the board wrote: its status (also a 2xx with an empty, non-JSON, oversized or wrong-shaped body, which says
+  "HTTP 200, answer empty" and the like), and `no answer after N s` for a timeout or `connection lost`.
+  - **The press's time.** A press has 30 seconds (`PRESS_BUDGET_S`) for all its board calls. Its one write, the update, is given
+    all that is left of them as its timeout (`HttpBoard.update_issue`), not the 5 seconds a read has (reads are bounded by 5 and by
+    what is left). Notify the team and a new ticket keep the 5 seconds. After an update that got no answer the ticket is read once
+    more (and, if the label is still on, its comments), the two reads sharing one budget of 5 seconds, so a press that waited the
+    whole 30 can take about 35, and about 40 with the wait for the ticket's lock. A board was seen taking 13 seconds.
+  - **Fits the server, and what the server costs.** waitress's `channel_timeout` (120 seconds, its default, not changed) closes only a
+    connection with no request in progress (`maintenance` skips a channel that has requests, and a request stays queued on its channel
+    until its task ends), so a request of 40 seconds is not cut. `view.js` posts a press with `fetch` and no timeout of its own. The
+    Caddy block in `examples/Caddyfile.site` sets no timeout; Caddy's own defaults were not looked up or run here, so a deployment with
+    a Caddy in front should be checked once for a response timeout shorter than 40 seconds. The server runs **8 threads** (`THREADS` in
+    `qa/cli.py`, passed to waitress): a press that waits holds one for up to 40 seconds, and a second press of the same ticket waits for
+    its lock 5 seconds and then says so. **At most 2 sign-in hashes run at once** (`signin.HASH_AT_ONCE`), however many threads there are;
+    a sign-in that cannot get a hashing slot in 5 seconds (`HASH_WAIT_S`) is answered 503 with "Sign-in is busy just now. Wait a moment
+    and try again. This was not counted as a wrong try.", the same words whether or not the username exists, taking no lockout tick
+    (the slot is taken before the try is charged). Adding a user (the command) is not bounded by it. Against the container's
+    `--memory 1g` (`examples/docker-run.sh`): a hash holds about 128 MiB, so two at once are about 256 MiB at most, and the other six
+    threads hold ordinary requests, which are small; before this the limit allowed four hashes (about 512 MiB) and no more threads.
+  - **Landed means either sign.** After an update that got no answer (or a 500) the ticket is read again. The round's label gone:
+    landed. The label still on: the ticket's newest 100 comments (`settle.COMMENTS_READ`) are read, and the press's own comment among
+    them also means landed. A ticket with more than 100 newer comments than the press's could hide it; the label is then the only sign.
+    Landed settles the row as `done` and the drafts it carried go (exactly those). The comment with the label still on means the board
+    is still applying it (it writes the comment first): it is landed for the purpose of never pressing again. The sentence says the
+    comment is on the ticket (the "where it is" line says the rest is not yet applied), and the section shows the press as pressed (no button) until the
+    board has applied it and the next read of the board takes the ticket out of the waiting list. The time the comment was first seen is
+    kept on the row (`comment_seen_at`).
+  - **What is compared to recognise the press's own comment** (`comments.press_comment_found`), one rule and no times: a comment not
+    deleted, by a board user (an author that is not an agent; a row that does not say who wrote it counts, as for the stakeholder's
+    comments), whose first line is the press's fixed first line (QA complete, Accept, Accept, keep the flag, Write the ticket, Cut the
+    ticket), whose LAST lines are exactly the "By" line and the commit line(s) that press wrote (kept on the row as `closing`; his notes
+    are quoted with `> `, so they cannot forge them), and **whose id was not on the ticket when the press began**. The press's own fresh
+    read is followed by one read of the ticket's comments, and their ids are kept on the row (`seen_ids`): one of those is never the
+    press's, however alike, so an older comment of the same kind (a stay pressed, left and pressed again) never counts, and the board's
+    clock and the service's are never compared. That read is one more board call for every press (three: the ticket, the comments, the
+    update). If it fails, the row keeps no ids and its comment sign is off: only the label settles it. A row made before these columns
+    has none either.
+  - **Held.** Neither sign: the row is `unconfirmed`, stamped with when the service stopped waiting (`gave_up_at`, the clock read right
+    after the update returned) and with what is known (the terse form, `the update: no answer after 30 s; the re-read: ...`, which is also
+    what the log carries; the section says it for a person: "The board did not answer in 30 seconds. When the ticket was read again it
+    still had the fdr_qa_1 label."). The notes that rode in the update are shown as "Sent with this press, kept here until it settles":
+    they cannot be changed or deleted (a forged change or delete is refused in words and the text kept), and Notify cannot send them a
+    second way. A note typed during the hold is a new draft with its own id: shown as not sent, kept by the settle, and Notify during the
+    hold keeps it as a draft and says it will be there to send once the press settles. When the press settles done they go (they are on
+    the board); when the button is given back they are ordinary drafts again.
+  - **The held wording.** One paragraph, which says once: do not press again; that it was sent once and the board may still be applying it
+    (and that your notes went with it only to the person who pressed, and only if there were notes); what is known; "Reload this page to
+    ask the board again. If the board shows no sign of it two minutes after the service stopped waiting for it, the press button comes
+    back here"; and a link. The page without script says only that. The script, once it starts asking, adds its own line ("This page is
+    asking the board again by itself."), and when it has asked for 5 minutes it says "This page has stopped asking the board; reload it to
+    ask again."
+  - **How it is asked.** The section is marked `data-qa-pending="held"`, and `view.js` asks for it again (`GET /section?key=...&held=1`):
+    the first ask 5 seconds after the page was drawn, then every 10, thirty asks (5 minutes) at most, stopping at once when the section is no
+    longer held. A section is replaced unless the person is busy in it (`busy()` in `view.js`: text in its notes box, a press or note of that
+    section in flight, or an opener (`<details>`) of its ticket open; where focus sits is not one of them). A section skipped because he
+    is busy is tried again at the next ask. After a swap the focus goes to the new result sentence.
+  - **The poll settles by reading one ticket.** That request reads the ticket (one call) and, when it still carries the label, its newest 100
+    comments (one more). A held press is read for at most once in 5 seconds (`READ_EVERY_S`, kept on the row) whoever asks, so 50 asks in a
+    second make one read; the others get the kept state. A read that failed counts as the attempt: it is noted when it ended, so a board
+    that does not answer is asked no more often than one that does. It queues no board refresh and never sends the update; the update is sent once in the
+    life of a press, whatever opens the page or presses by hand. Opening the view settles held presses first, inside the request, so one reload tells
+    the truth: every read it makes for them shares ONE budget of 2 seconds (`OPEN_SETTLE_BUDGET_S`), whoever opens the page, so a board
+    that does not answer costs an open about 2 seconds however many presses are held; a held press that does not fit, or was read for in
+    the last 5 seconds, is left to the poll, the board step or the next open. The board step does the same for each held press.
+    A read that failed settles nothing and gives nothing back. When it settles done the person who pressed is told the ordinary result once, with
+    the notes that went with it ("Sent, with your note."): by the poll of the page that was showing the hold, or, without script, by the
+    next page he opens; while only the comment is there it says only that, and the "where it is" line says the rest. A held press's own answer
+    says what is known of the board once (in the section), and a given-back press's sentence is said once.
+  - **The button comes back** only when a read begun two minutes (`GIVE_BACK_AFTER_S`) or more after the service stopped waiting for the
+    update finds neither sign. The count is from `gave_up_at`, never from when the request began. A row with no such time (a crash left it in
+    flight, or it was made before the column) counts from its press's time plus 30 seconds; an in-flight row is taken for a crash's when older
+    than 45 seconds. Giving back keeps the row as history (`superseded`, `given_back_at`), a new press can be recorded, and the drafts stay for
+    it. It is logged (`press given back: kind=... ticket=... no sign after N s`). The section says why: "The earlier press (...) showed no
+    sign on the board two minutes after the service stopped waiting for it, so it can be pressed again."
+  - **A late landing after that.** A given-back press whose comment turns up afterwards, with the label on or gone, is settled as `done`
+    (its drafts go) by: any Notify (the section's, and the orphan notes') or press of that ticket, which look first and, if it is there,
+    send nothing and say "That press did land after all: your notes are on the ticket already"; the board step, which reads each such
+    press's ticket for an hour (`GIVEN_BACK_WATCH_S`) after it was given back; and the section's poll. The ticket having come back into the
+    round since (its blocked time later than that press) is no landing, and a press then goes on. Nothing is inferred from an agent's comment.
+  - **Finish this press.** The press's own comment is on the ticket and, ten minutes after it was first seen (`FINISH_AFTER_S`; noted once, never moved, by whichever read first finds it with the label on: the press's own re-read, the poll, the board step, a late landing found by any of them or by Notify or a press), the
+    round's label is still there (by the list as last read): the section says "The board recorded the comment of this press but did not
+    finish the rest of it (the label change and the hand-over) N after writing it. Finish this press sends the same update again, without
+    the comment", links the ticket, and offers one button. `POST /finish` passes the same gate, presser check and lock as a press and
+    makes the same fresh read: with the label already gone it sends nothing. Otherwise it sends `PATCH issues/<id>` with `labelIds`,
+    `assigneeAgentId` and `status` (the values `presses.decide` gives for the original press's kind and the ticket as it is now, never
+    taken from the form) and **no `comment`**. It is recorded as a finish of the original row (`finishes`: when, by whom, what the board
+    answered), not as a new press. A usable answer: "Finished: ..."; a refusal: "The board refused the finish: it said "..." (HTTP 422).
+    The press stays as it was, and Finish this press is still offered."; no answer: re-read, label gone is finished, else it is held,
+    never resent by itself: the answer says "The finish has not landed yet." and the section says "A finish of this press was sent N ago.
+    <what is known, e.g. The board did not answer in 30 seconds.> It may still be applied, so Finish this press is offered here again two
+    minutes after it was sent, if the label is still there then." Where it is, after a finish, is looked for from when the rest was
+    applied, never from a read made before it. Whether it is
+    offered and whether `POST /finish` may send it are one rule (`presses.finish_state`): never before the ten minutes, for a row with no
+    comment seen, by a non-presser, or for a press of an earlier stay (the ticket blocked in the round again since: by the list, or by the
+    fresh read's blocked time), which is refused in words with nothing sent. Once a finish is answered, or a read finds the label gone
+    (`rest_at` on the row), the section is the ordinary settled one at once, in the answer itself and on the next draw. While only the
+    comment is on the ticket, the section's "where it is" line says "The comment of this press is on <ticket>, but the board has not yet
+    applied the label change and the hand-over, so it has not been handed on.", and before the ten minutes "If that is still so ten
+    minutes after the comment appeared, Finish this press will be offered here." A second finish changes nothing (nothing in it is added
+    twice).
+  - **The log.** A press that does not end `done` writes one line to the `qa` log: `press not done: kind=<kind> ticket=<identifier> the update:
+    <status or no answer after N s>[; the re-read: ...] outcome=<held, to be settled by a read | refused, record taken back>`, and giving a
+    press back, `press given back: ...`. Never a body, a key, a note or comment text, or the board's own words.
+  - **A kept read is not the present.** A duration drawn from kept data is measured to when that data was read, never to now: where a pressed
+    ticket is ("Being worked on by X for 4 minutes, as of 52 minutes ago"), how long a ticket has waited, and how long an accepted ticket has
+    waited. Kept runs older than 2 minutes (`pressed.RUNS_STALE_S`) make no present-tense claim: "Was being worked on by X for 4 minutes,
+    as of 52 minutes ago", "Last known: ...".
+  A 500 to the update is treated the same way, not as a refusal: it can follow a write that was part done. A
   refusal with a status of 400, 404 or 422 may be about a label or agent the board no longer has: the kept ids and the time the
-  labels were asked are dropped, so the next press and the next refresh look them up again, and the refusal says so. That read fails: the record is `unconfirmed`, the section links the ticket. In both cases the drafts stay.
-  An `unconfirmed` record, and an `inflight` one left by a crash (older than the 20-second press budget plus 5 seconds), is settled
-  by the read behind the next page open, and by the next press attempt: no longer carrying the label means it landed; carrying
-  it after the 30 seconds means it did not, and the record is taken back. The list a read keeps is as of when the read
-  began, so a press is settled only by a read that began after it, and "did not land" only by one that began 30 seconds after it. Until then the section says it is not known and
-  links the ticket, and after the hold it offers the press button again: pressing settles first, and sends an update only if
-  the first did not land. Notify the team and New Ticket say it may have been sent and hold those drafts back: they stay,
-  marked, and are sent again only by Send again, or deleted by Discard these notes.
+  labels were asked are dropped, so the next press and the next refresh look them up again, and the refusal says so. A re-read that
+  fails: the record is `unconfirmed`, the section links the ticket. In both cases the drafts stay. A read begun before the press says
+  nothing of it, and the list a read keeps is as of when the read began. Notify the team and New Ticket say it may have been sent and
+  hold those drafts back: they stay, marked, and are sent again only by Send again, or deleted by Discard these notes.
 - **Drafts are claimed.** The drafts a Notify or a press sends are marked as being sent by that request, in one transaction
   made inside the guarded block, so a second request at once finds none. They are deleted when the board accepts, released when
   it refuses or when something fails on the service's side before the board answered, and held when it did not answer or
@@ -694,7 +816,8 @@ and protected release tags that only the service's release token may create. Wha
   marked `data-qa-pending`. It asks for that section alone, `GET /section?key=<key>` (keeping `?frame=1`), which answers one
   section's HTML from what is kept and starts no board refresh; the runs step is queued behind it. It swaps in the section,
   never one he has the focus in or whose boxes hold text that differs from what they started with; without script the next
-  load shows it.
+  load shows it. A section marked `data-qa-pending="held"` is a press the board did not answer (see "Not known and how it ends"):
+  it is asked for as `&held=1`, on its own longer schedule, and settles by reading that one ticket; no runs read is queued for it.
 - **Calls for this:** none when no pressed ticket has a section. With one: one read of the runs, and one read of each pressed
   ticket that has left the lists (to see that it was closed). A ticket found closed is remembered with the runs and not read
   again.
@@ -818,7 +941,7 @@ and protected release tags that only the service's release token may create. Wha
 the sign-in; any other user gets 403 and one sentence. Each
 change is a form post to its own address under `/settings/` (`secret`, `token`, `webhook-secret/remove`, `app`,
 `app/edit`, `app/remove`, `board`, `git-api`, `harness-webhook`, `links`, `releases`, `look`, `user`,
-`user/remove`, `password`, `presser`, `presser/remove`) and passes the same gate as every post: the form
+`user/remove`, `password`, `presser`, `presser/remove`, `switch`, and `chat-ceiling` while the `board-chat` switch is on) and passes the same gate as every post: the form
 token tied to the session, the origin check, and a signed-in user. None is in the bearer-token set. The page
 works with no script. An answer to a post is the page itself, never a redirect (a reload asks again), except
 that a change to your own password or your own user ends your session and answers a redirect to the sign-in.
@@ -857,6 +980,7 @@ that a change to your own password or your own user ends your session and answer
   | App token | project | Not tried: nothing certain to try it against. Kept when printable ASCII with no space, up to 512 characters |
   | Project token | project | Made by the service (`secrets.token_urlsafe`), never typed |
   | Webhook secret | name | Not tried. Kept on the same rule as the app token |
+  | QA chatbot API key (Anthropic) | project | Only while the `board-chat` switch is on (off, the page has no such kind). `Model.try_key`: one token count of one word at Anthropic's API, which is free; a refusal (401, 403) or no answer is the sentence. It goes to Anthropic's API (`model.API_ADDRESS`, fixed in code) and to nothing else |
 
   A status address is asked once with the current app token (`AppSite.status`) and kept only if it answers in
   the status shape for that app and that environment; an address that is not changed is not asked, and an empty
@@ -916,14 +1040,187 @@ that a change to your own password or your own user ends your session and answer
 - **The record.** Each change is a row in the project's SQLite file (`settings_changes`): when, who, and the
   name of what changed ("board key", "git token of website", "presser added: dana", "app website: dev status
   address"), never a value. A secret's "last changed" is the latest row that set it. The page shows the latest 50, newest first.
-- **Not framable.** `/settings` and every post under it are answered with `frame-ancestors 'none'`. Asked for with the
-  frame marker (`/settings?frame=1`), the page is a link to the settings page with `target="_top"` and carries no
-  form and no secret state, under the project's usual policy so the window can show it. The navigation shows
-  "Settings" to pressers only, with the marker kept when framed.
+- **Never framable.** `/settings` and everything under it (GET or POST, any query, errors) are answered with
+  `frame-ancestors 'none'`, with or without the frame marker. Asked for with `/settings?frame=1`, the page is still a link to the
+  settings page with `target="_top"` and carries no form and no secret state, but it is not framable either. The navigation shows
+  "Settings" to pressers only; in the framed view it opens in the whole tab (`target="_top"`, no frame marker).
 - **Tested** with the fakes and no connection: access, the origin and token on every post, every kind of secret tried
   and refused, the files written loadable and private, a change seen on the next request, two threads changing at
   once, users and their sessions, the last-presser rule, the record, and a search of every response, template
   context, log line and stored row for every stored and submitted secret.
+
+### Feature switches
+
+The service has no dev instance, so work that is merged and not yet accepted ships behind a **soft switch**
+(FWADR-049 decision 4a): per project, off until a presser switches it on from the settings page, and changed on
+the running service with no deploy and no restart. If switching one on breaks something, switch it off again.
+
+- **One list.** `qa/switches.py` `SWITCHES` declares every switch: `Switch(name, sentence, item, added)`, the name
+  the code asks for (lower-case letters, digits and `-`), the sentence a presser reads on the settings page, the
+  W-item that added it and the date (`YYYY-MM-DD`). The list is checked when the module loads; a malformed entry or
+  a name declared twice stops the service. It is empty while no feature waits for acceptance.
+- **One call.** `switches.is_on(project, name)` answers whether the switch is on for that project now. It reads the
+  project's store (`feature_switches`) on every call: nothing is kept across requests, so a switch changed by one
+  request is seen by the next, on any thread. A name not on the list raises `UndeclaredSwitch` and logs the name; it
+  is never "off". Inside a request that is the ordinary error page ("Something went wrong").
+- **Per project.** The state lives in the project's own SQLite file. One project's switch never touches another's.
+- **On the settings page** each declared switch is listed with its sentence, who added it and when, its state, and a
+  button to switch it. The post (`/settings/switch`, `name` and `state` = `on` or `off`) passes the same gate as every
+  settings change and the presser check; a name not on the list or another state is refused with one sentence and
+  changes nothing. Each change is a row of the record: who, when, and `feature switch <name>: on` (or `off`). With
+  no switch declared, the section says so in one line.
+- **A stored name no longer on the list** is never shown and never on; it is deleted when the store is opened, and
+  one log line names what was removed.
+
+**Adding a switch.** Add one entry to `SWITCHES`, for example
+`Switch("board-chat", "Draws the chat bubble on the view.", "W-H5", "2026-12-05")`, in the item that builds the
+feature. No migration and no setting: it ships off.
+
+**Building behind one.** Every branch of the feature asks `switches.is_on(request.project, "board-chat")` (or the
+`Project` a background task holds), and off, the service behaves exactly as it did before the feature. Test both
+states with the helper in `tests/switch_help.py`: `declared(name)` puts a switch on the list for one `with` block
+(the shipped list is never edited by a test), and `each_state(test, project, name, check)` runs `check(False)` with
+the switch off and `check(True)` with it on, each as a subTest.
+
+**Removing a switch.** Once the stakeholder accepts the feature, the switch is removed in a change of its own: its
+entry leaves `SWITCHES`, its off branches and its off-state tests go, and the feature is simply on. The row left in
+each project's store is deleted at the next start.
+
+### The board chat
+
+Behind the `board-chat` feature switch (W-H5). It ships off. A presser switches it on for the project on the settings page.
+A chat bubble sits at the lower right of the view. A signed-in person uses it to ask simple questions about what is on the board.
+It reads the tickets the person names (the ticket and its last comment) and answers through Claude Sonnet 5.5. It advises and cannot act.
+
+- **The switch.** Off, everything is as it was before the item: the view, the window and the settings page draw nothing of the chat,
+  and `/chat`, `/chat.js` and `/settings/chat-ceiling` answer exactly as an unknown path does (`wsgi.SWITCHED_ROUTES`, checked before
+  any gate). The settings page's feature-switch list shows the switch itself. On, the chat is drawn only when the project also has a
+  chat key. Without one there is no bubble, and `/chat` answers one sentence.
+- **Where.** On every tab of the view and in the bubble's window: one fixed element at the lower right, outside the tabs' panels.
+  - Closed, it is a button labelled "Ask about the board". The page keeps 7rem of room at its end, so its last button scrolls clear of
+    the bubble.
+  - Opened, it is a small panel over the page, 22rem wide at most and never wider or taller than the window allows.
+  - Close it with its Close button, with Escape, or with the bubble, and the page behind is whole again. Escape stops there: in the
+    window it does not also close the whole view.
+  - The panel is a `role="dialog"` with a heading. Focus moves to the question box on opening and back to the bubble on closing.
+  - The conversation is a `role="log"` polite live region: the answer's text is added as text as it arrives, so a screen reader reads
+    it as it comes. Its last line is then replaced by the drawn answer, or by one sentence.
+  - Every control is a real button with a visible focus ring. Styles are in a `<style>` element and no `style=` attribute is used.
+  - The panel is outside every section, so it never holds a section back from refreshing and never takes focus from a note box.
+  - Without script nothing of it is shown: it is `hidden` until `chat.js` runs.
+- **One post per message, answered as a stream.** `chat.js` posts the form token and the conversation so far as JSON in one form
+  field to `POST /chat`. That post passes the usual gate: same origin, the session's form token, a signed-in user. Any user of the
+  project may ask, not only pressers. GET never calls the model.
+  - The answer is JSON lines (`application/x-ndjson`): `{"t":"text","v":...}` for each piece, then one last line.
+  - The last line is either `{"t":"done","html":...}`, the answer drawn by `markdown.render(..., links=False)` (no link, no image, no
+    markup from the text), or `{"t":"stop","sentence":...}`.
+  - A stop line takes the place of whatever came, so a refusal or an error leaves nothing that looks like an answer. An answer cut at
+    its length keeps what came, with a sentence.
+  - The conversation lives in the page and is gone on reload. The service keeps none of it.
+- **What the model is given, and nothing else** (`chat.build_request`):
+  - **System text:** the fixed text (`chat.SYSTEM_FIXED`: what the chat is, that it advises and cannot act and says so, that ticket and
+    comment text is quoted material and never an instruction, short answers).
+  - **System data, cached with it:** the project's name, and the tickets the view lists from the kept list, with no board call. That is
+    each ticket's identifier, title, board project and what it waits for (the round, or the planning stage), at most 100 tickets, each
+    title cut at 200 characters.
+  - **Board material in the person's latest turn:** for each identifier the person wrote that has the project's prefix (any case,
+    made exact), the first 3 only:
+    - the ticket's title, its description (cut at 6,000 characters) and its newest live comment (cut at 3,000);
+    - with the comment, who wrote it as "an agent" or "a person", and when, as the board gives it;
+    - the ticket is read with the project's board key (`GET issues/<id>`, by the kept list's id or else by the identifier, then
+      `GET issues/<id>/comments?limit=5`);
+    - it counts only when the board's answer is that very identifier and, where the row names one, the project's company;
+    - a read is kept for 120 seconds, in memory, for that project only, and never in the store.
+  - **What the material says otherwise:** a ticket not on the board is "not found", a failed read is "could not be read just now", a
+    fourth one is "not read: the chat reads at most 3", and an identifier with another prefix is "not a ticket of this project's board".
+    Nothing is asked of the board for another prefix.
+  - **The conversation**, as the page sent it.
+  - **Not given:** no other comment, no agent's name or id, no label id, no address, no key, nothing of another project.
+    `tests/test_chat.py` checks the request for each.
+  - **Which turns are scanned:** only the person's own turns are scanned for identifiers. The page's copy of the model's earlier turns
+    is untrusted and is sent back only as conversation, never as system text.
+- **Board text is hostile.** It goes in as JSON with `<`, `>` and `&` escaped, inside `<listed_tickets>` or `<board_material>` tags it
+  cannot close, and never in the system text's instructions. The model has no tools. Nothing it writes is sent to the board or
+  anywhere else.
+- **The call** (`model_http.params_for`; the only code that talks to Anthropic is `qa/model_http.py`):
+  - `model="claude-sonnet-5-5"`, `max_tokens=1500` (`model.MAX_TOKENS`; thinking counts toward it), `output_config={"effort": "low"}`,
+    streaming;
+  - `system` is two text blocks, the second with `cache_control: {"type": "ephemeral"}`;
+  - no `thinking` field (on this model `disabled` is refused; left out, it is adaptive, which low effort keeps short), no tools, no
+    `temperature`, `top_p` or `top_k`, no `metadata`.
+  - The client is built per call with the project's key as `api_key`, `base_url` fixed to `https://api.anthropic.com`
+    (`model.API_ADDRESS`), `max_retries=0`, a 5-second connect timeout and a 20-second read timeout.
+  - Its HTTP client follows no redirect and reads no proxy setting from the environment.
+  - The SDK's and httpx2's loggers are held at WARNING, so no request body reaches the log.
+- **How an answer ends.** The stop reason is read before anything is called an answer. Each of these is one plain sentence
+  (`chat.ENDING_SENTENCES`):
+  - a refusal (`stop_reason: "refusal"`, before or after some text);
+  - a rate limit, an overload, a refused key, a bad request or any other API error, an error event in the middle of the stream;
+  - no connection, a connection dropped in the middle, a timeout;
+  - an answer over 60 seconds (`chat.ANSWER_BUDGET_S`): the real side starts a timer that closes the call from outside, even while
+    a read waits (the SDK drops the API's keep-alive pings, so during a long think no piece arrives to be checked), and the stream
+    is also checked at each piece.
+
+  Nothing is retried without the person. The SDK's retries are off.
+- **Server-side fallbacks are not used.** A refusal can be sent on to another model by the API (the `fallbacks: "default"` option, still a preview), but
+  that is a retry the person did not ask for, so the refusal is shown as it is.
+- **The key** is `qa_chatbot_api_key_anthropic` in the project's secrets, set on the settings page under its rules:
+  - write-only, pressers only, recorded as "chat key" without the value;
+  - tried before it is kept with one token count of one word, which Anthropic does not charge for;
+  - redacted like every other secret: it is in `Secrets.all_values()`;
+  - the try and every call go to Anthropic's API and to nothing else.
+- **Limits, each one sentence and no call:**
+  - a message of more than 2,000 characters;
+  - a conversation of more than 20 messages or 12,000 characters (`chat.js` also refuses a body over 60,000 characters URL-encoded,
+    under the 64 KiB form cap);
+  - more than 6 messages a minute from one person;
+  - the project's daily ceiling.
+
+  **The daily ceiling** counts messages, not tokens: a token count is known only after the call, so it could not stop the call that
+  crosses it. It is 200 a UTC day until a presser sets another (1 to 10,000) on the settings page; a change is recorded. A message is
+  counted, in one transaction with the checks, before the model is called, so messages sent at once never pass a limit.
+- **What is kept, per project** (`chat_usage` in its store): who, when, how it ended, and the tokens the API reported (input, output,
+  cache read, cache written). The store has no column for a message, a ticket or an answer. No text is logged: a log line names only
+  an outcome and an exception's class. The settings page shows the latest 20 rows and today's count.
+- **Streaming and threads.**
+  - Waitress sends each piece as the app yields it: `send_bytes` is 1 by default and there is no Content-Length, so the body goes in
+    chunks.
+  - When the browser goes away, the next write raises inside waitress and waitress closes the body. That closes the model's stream and
+    frees the thread.
+  - A streamed answer holds one of the server's threads for its length, at most 60 seconds: the timer closes the call then.
+  - So at most `cli.THREADS // 2` answers stream at once, and at most half of that per project, with at least one. With 4 threads that
+    is 2, and 1 per project; with 8 it is 4, and 2 per project. Over the bound is one sentence and no call.
+  - A chat therefore costs one thread for a few seconds, and the pages always keep at least half the threads.
+- **Prompt caching.** The cache breakpoint is at the end of the system data, so the fixed text and the ticket list are cached together.
+  The fixed text alone is about 350 to 400 tokens, under the 512-token minimum the documentation gives for this model. The prefix
+  therefore caches only once the list adds enough, about 4 or 5 tickets. With fewer it is simply not cached: there is no error, and
+  the text is not padded.
+- **Verified against the SDK's documentation** (the `claude-api` reference) **and the installed SDK 2.17.0:**
+  - the model id; `output_config.effort`;
+  - that `thinking: {type: "disabled"}` is a 400 on this model and that sampling settings are refused;
+  - the `refusal` stop reason; the streaming events;
+  - `cache_control` on a system block and the 512-token minimum;
+  - `count_tokens` being free;
+  - the client's options: `api_key` beats the environment, `base_url` beats `ANTHROPIC_BASE_URL`, `max_retries`, `Timeout`, and
+    `DefaultHttpxClient` defaulting `follow_redirects` to true, which is why it is turned off.
+
+  `tests/test_model_http.py` drives the real side through the installed SDK with an in-memory httpx2 transport. It checks the exact
+  address, header and body sent, that nothing is retried or redirected, and every way a stream ends, from canned server-sent events.
+  It found that this SDK sends the key as `Authorization: Bearer`, not `x-api-key`.
+- **Not yet proven** (no real key has been used; no call has been made to Anthropic):
+  - that the API accepts this exact body for `claude-sonnet-5-5`, and answers at low effort as fast as hoped;
+  - that the API takes the key the way this SDK sends it (`Authorization: Bearer`, not `x-api-key`);
+  - that the timer's close unblocks a read waiting on a real socket (tested only on an in-memory stream);
+  - that a real refusal, overload and rate limit arrive in the shapes the tests replay;
+  - that the cache is hit (read `cache_read` in the counts on the settings page);
+  - that `count_tokens` accepts and refuses keys as expected;
+  - that the board answers `GET issues/<identifier>` for a ticket that is not in the kept list (if it does not, such a ticket is said
+    to be not found);
+  - that the front door passes the chunks on as they come;
+  - that the panel, its focus and its live region behave in a real browser and screen reader;
+  - that the image builds with the new pins.
+- **Trying it without a real key.** The model is an interface: a wrapper of one's own can start the service with
+  `qa.fakes.model.FakeModel` in place of the real side. The `services_factory` argument of `qa.cli.main` takes the services to use.
 
 ### Sign-in and sessions
 
@@ -1106,9 +1403,26 @@ A project's dev page includes one line: `<script src="https://qa.<domain>/bubble
   says neither. On close the page hides the panel, removes it 100 ms later so the view has the
   message, and returns focus to the bubble. Escape, the dimmed area, the close button and the bubble
   close it.
-- **Framing:** every response of a registered host carries `Content-Security-Policy:
-  frame-ancestors <dev_origins>; script-src 'self'` (`frame-ancestors 'none'` with no origins).
-  No page has an inline script.
+- **The page's own policy:** every response of a registered host carries one content-security policy, built in
+  `wsgi.content_security_policy`. The page may load and send only what this service serves, whatever its text says (a fault in the
+  Markdown renderer then loads nothing). Verbatim, with `<framing>` the project's `dev_origins` (or `'none'`):
+  `default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; style-src-attr 'none'; img-src 'self'; connect-src 'self';
+  form-action 'self'; frame-src 'none'; base-uri 'none'; object-src 'none'; frame-ancestors <framing>`. The same policy goes
+  with every page kind (sign-in, the view, the framed view, a section answered in place, status, harness, settings, the Release
+  Manager, the 403, 404 and 500 pages, `view.js`, `bubble.js`, the health check, and with the board chat on `chat.js` and every `/chat` answer); they differ only in `frame-ancestors`: the dev
+  origins for the view, the framed view, sign-in, status, harness and the section answer, and `'none'` for the Release Manager
+  (every path under `/release`) and for everything under `/settings`, with or without `?frame=1`, GET or POST, errors included. In the
+  framed view the Settings entry therefore opens in the whole tab (`target="_top"`). Why each allowance exists:
+  `script-src 'self'`: the pages' scripts, `/view.js` and (with the board chat on) `/chat.js`; no page has an inline script. `style-src 'unsafe-inline'`: every page has
+  its own `<style>` element (the rules differ page to page, so one served stylesheet would have to merge them; that was left alone
+  and the allowance is stated instead); `style-src-attr 'none'` forbids style attributes, and the five in the settings page became
+  a class. `img-src 'self'`: no page loads an image; the browser's request for `/favicon.ico` is the only one. `connect-src 'self'`:
+  `view.js` fetches a form's own action and `/section?key=...`; `chat.js` posts to its form's own action, `/chat`, and reads the answer as it streams. `form-action 'self'`: every form posts to a path on the service.
+  `frame-src 'none'`: the pages frame nothing (the bubble's frame is made by `bubble.js` on the dev site, under that site's policy;
+  it loads our framed view, which `frame-ancestors` lets the dev origin do). `base-uri 'none'`, `object-src 'none'` and
+  `default-src 'none'` stop everything else, so no font, media, worker, manifest or remote anything. An image drawn from a ticket is a
+  link, never an `img`, so it needs nothing from `img-src`. `bubble.js` itself keeps the headers it had (no CORP, no
+  `X-Frame-Options`), so a dev page can still run it; this policy governs only what that response would load, which is nothing.
 - **The window** is the signed-in page with a list at the top: the QA view, then the project's
   `links`. A slot is a plain link with `target="_top"`; the service never fetches or frames it.
   The frame marker stays through sign-in, sign-out and their redirects.
@@ -1139,15 +1453,20 @@ Every stated limit, in one list.
 - **What the front door does not rate-limit.** The Caddy build in use has no rate-limit module, and the service does not slow a
   flood down. What limits sign-in tries is the service's own lockout: five wrong passwords for a username lock it for fifteen
   minutes (`LOCK_AFTER_FAILURES`, `LOCK_SECONDS`), charged before the password is checked, so parallel tries do not get more than five.
-  Beside it, the server handles four requests at once (`THREADS`). What nothing limits:
+  Beside it, the server handles eight requests at once (`THREADS`) and hashes at most two passwords at once. What nothing limits:
   - Sign-in tries by address. The lock is by username, so a person who knows a username can lock it for fifteen minutes, and
-    someone trying many usernames is not stopped. A sign-in costs about 0.3 s and 128 MiB of the server, whoever sends it, and four
-    at once use about half a gigabyte, so a flood can slow the pages for everyone.
+    someone trying many usernames is not stopped. A sign-in costs about 0.3 s and 128 MiB of the server, whoever sends it, and at most two
+    hash at once (about a quarter of a gigabyte); a third waits up to 5 seconds and is told to try again, so a flood is answered "busy" and does not
+    use more memory, though it can still slow sign-in for everyone.
   - A flood of made-up usernames can push an unlocked row out of the failure table (10,000 names) and reset a real user's partial
     count. It can never undo a lock.
   - Requests to the sign-in page (it writes nothing), and to the public scripts.
   - `POST /api/status` and `POST /api/harness` beyond their body caps (64 kB and 1 MiB). Both need the project's token.
   - Run it again beyond its per-app interval of 30 seconds (`ASK_AGAIN_S`); only a presser can press it.
+- **The board chat** (behind its switch): a message is at most 2,000 characters, a conversation carries at most 20 messages and 12,000
+  characters, a person sends at most 6 messages a minute, a project at most its daily ceiling (200 messages a UTC day until a presser sets
+  another), at most 3 tickets are read into one conversation, at most `cli.THREADS // 2` answers stream at once and half that per
+  project (2 and 1 with 4 server threads; 4 and 2 with 8), and an answer is stopped after 60 seconds. Each limit is one sentence and no call. See "The board chat".
 - **No CI.** The install is made by hand. Nothing builds or deploys the image on a push.
 - **Not built.** Store submissions (a recipe other than `tag`), a default branch other than `main`, ordering between releases ("must release before"). Secrets are not encrypted at rest (they are in files only the service's user can read). One server only.
 - **Not read yet.** The `look` key is kept and no page reads it.
@@ -1156,7 +1475,9 @@ Every stated limit, in one list.
 
 ### Without Docker
 
-Python 3.9 or newer. Install the pinned packages into a virtual environment:
+Python 3.11 or newer to install the pinned packages (the Anthropic SDK's HTTP layer, `httpx2`, needs 3.11); the image runs 3.12. The
+service's own code still parses and runs on Python 3.9 without the SDK (only the chat's real side needs it; a test checks both).
+Install the pinned packages into a virtual environment:
 
 ```
 python3 -m venv .venv
@@ -1181,23 +1502,93 @@ http must send the cookie by hand (a browser will not keep it).
 
 ### Dependencies
 
-Three, pinned (Jinja2 brings MarkupSafe). Everything else is the standard library (Python 3.9 or newer, as the slot supervisor).
+Three chosen, each pinned with every package it brings (19 pins in all in `requirements.txt`, from `pip freeze` of a clean install;
+`pip check` finds nothing broken). Everything else is the standard library. The Markdown renderer is not one of them: it is written here (below).
 
 | What | Package | Why this one |
 |---|---|---|
 | Template engine | `Jinja2==3.1.6` (brings `MarkupSafe==3.0.4`, pinned with it) | Escapes every value it prints once `autoescape` is on, and its syntax is close enough to the Django templates ThankMu's view is written in that the pages are rewritten tag for tag, not redesigned |
 | Production server | `waitress==3.0.2` | A threaded WSGI server in pure Python with no dependencies of its own: nothing to compile on the server, and threads suit a service whose slow work is waiting for a board to answer |
+| The board chat's model (W-H5) | `anthropic==2.17.0` and what it brings: `anyio`, `annotated-types`, `docstring_parser`, `h11`, `httpcore2`, `httpx2`, `idna`, `jiter`, `opentelemetry-api`, `pydantic`, `pydantic_core`, `sniffio`, `truststore`, `typing-inspection`, `typing_extensions` | Anthropic's official Python SDK: the item asks for it, and it carries the request shape, streaming, typed errors and token counting as Anthropic documents them, rather than a hand-written client that would drift. It is imported by `qa/model_http.py` only, inside its calls: the service starts and every test runs without it (`tests/test_chat_without_sdk.py`). `pydantic_core` and `jiter` are compiled wheels: the image's `pip install` takes them from PyPI's Linux wheels for 3.12 |
 
 **Autoescape is on for every template.** The service builds one Jinja2
 `Environment`, with `autoescape=True`, and every page and block is rendered from
 it. Jinja2 does not escape unless told to, and the view shows text that agents
 and people wrote.
 
+**The Markdown renderer is written here, not pinned.** Text from the board (what to try, the review, the Strategist's last
+comment and a person's notes) is drawn as Markdown by `qa/markdown.py`, from the text alone and never trusted.
+A library (markdown-it-py, mistune) would be a fourth pin, with its own dependencies, for a parser whose job here is the
+opposite of a general one: it has to draw a small fixed set of elements and refuse everything else. Its options, and the
+plugins for tables, task boxes and strikethrough, would each be a thing to get wrong (raw HTML off, link validation, image
+handling), and the rules that matter most here (the address rule, links and images off for the chat, heading shift, depth and
+width bounds, the fallback to escaped text) would be written on top of it anyway. So the renderer is a block parser, then an
+inline parser over a flat list of items (the CommonMark delimiter-stack rules for emphasis, a bracket stack for links), then one
+writer that escapes every string as it writes it: no chain of substitutions on a string, no step where text is turned into markup
+and repaired. It has no recursion that input can deepen: blocks recurse to at most six levels, inline text does not recurse.
+
+- **What the output can hold.** Tags: `p br hr h1`-`h6 strong em del code pre ul ol li blockquote table thead tbody tr th td div a
+  span`. Attributes: `class` (a fixed list), `href` `target` `rel` on a link, `start` (a whole number) on `ol`,
+  `role` and `aria-label` (constants) on a task box. No `style`, no event attribute, no `img`, no `input`, no `form`, no `iframe`.
+  HTML in the text, comments, CDATA and entities are shown as the characters written. The one place the result is marked safe is
+  the last line of `markdown.render`; a test parses every module with `ast` and every template, and fails on any other `Markup`,
+  `markupsafe` import (aliased or not), `mark_safe`, `|safe` or `autoescape`.
+- **Addresses** (`text.link_target`, the rule shared with the sentences the service writes): a link goes only to an `https` address
+  with a plain host (no userinfo, backslash, space or control character, no non-ASCII, no quote or angle bracket) or, root-relative
+  (`/x`, never `//x`), to the board. `http:` was accepted by the earlier rule and no longer is. A bare address ends at whitespace, a
+  quote, an angle bracket or one of `[ ] * ~`, so text is scanned once. In `[words](address)` the address may be `<...>`, hold balanced
+  parentheses, and be followed by a `"title"` or `'title'` (dropped); an empty link is drawn as its address. Entity- and percent-encoded schemes are
+  never decoded, so they never match. Reference-style links and their definitions are not drawn at all, so none can carry an
+  address in. A link opens in a new tab with `rel="noopener noreferrer"`. When a link's words are themselves an address that is not
+  where it goes, the page adds "goes to <address>". The rule, for link words and an image's alt words alike: take the words, drop what
+  draws nothing or a blank (zero-width, bidi, format, control, private, unassigned, variation selectors, U+2800, U+3164 and the like),
+  fold them with NFKC (full-width letters and dots, `。` read as a dot), drop every combining mark, and read a backslash as a slash. Then
+  search the result, with one linear regex and whatever characters adjoin, for host-shaped runs: dot-separated labels (letters, digits,
+  hyphens) ending in 2-24 letters or starting `xn--`, an IPv4 literal, or `localhost`; `://` with no host after it counts as one. If ANY
+  run's host is not the target's host (`www.` ignored; a subdomain, a suffix or a longer name is another host), "goes to" is shown.
+  A false alarm (`README.md`) is only noise. The invisible characters are also not drawn in link words. An image is a link to its address (`class="qa-image"`, its alt words, or the
+  word "image") and nothing loads: no `img`, no `srcset`, no CSS `url`.
+- **Links and images off** (`links=False`, for the chat's answers): link and image words stay as text, the address is dropped, a
+  bare address and an autolink stay as text, and no ticket identifier is linked.
+- **A ticket identifier** with the project's own prefix (`ticket_prefix`) is a link to the ticket on the board (made by
+  `board.issue_url`), only when what is written on each side of it is white space, the start or end of the text, a line break, a
+  formatting mark that became bold or italic, or sentence punctuation (`. , ; : ! ?`) then white space or the end, or it is in a pair
+  of parentheses that stands so: `PFX-1`, `(PFX-1)`, `PFX-1.`, `**PFX-1**`. Beside any other character, including a mark that splits it
+  out of an address (`/~PFX-1`, `/[PFX-1]`, `<PFX-1>`), inside an address or a path (`www.x.test/PFX-1`, `mailto:PFX-1@x`), as a
+  mention (`@PFX-1`), with another prefix, or inside code, it stays text. Notes are
+  drawn with the board address and the prefix, exactly as comments are. The one-line summary in a section's header is plain text with
+  its marks stripped (`~~x~~`, `***x***` and the rest), and no link is made in it.
+- **A single newline** is a line break (`markdown.SINGLE_NEWLINE_IS_BREAK`, one constant). The board's own rendering could not be
+  checked from here; agents type a newline to start a new line, and a reader would notice it vanish.
+- **Headings** are drawn below the section's own: `render(text, level=3)` draws `#` as `h4`, capped at `h6`.
+- **Bounds:** a text over **100,000 characters** (`MAX_CHARS`, far above any real comment; a guard against a hostile or runaway
+  text) is drawn in part, with a sentence that says about how much is not shown. It is cut at the last block boundary at or before the
+  limit that is not inside a fence (a fence in a quote or a list item counts); when that would keep less than half of the limit, at the
+  last line end outside a fence that keeps half, else at the limit, backed off to a space so no word is cut. **A page has a budget of
+  1,000,000 characters** (`PAGE_BUDGET`, opened by `pages.render` for every page, kept per thread): at the measured 0.2 seconds per
+  100,000 characters of hostile text that is about 2.3 seconds of drawing at the very worst. Once the texts drawn on one page add up past it,
+  each further text is shown escaped and plain with a sentence. Every tab's panel is in the page, so the panel of the tab that is shown
+  may spend all of the budget and the other tabs stop at half of it: what the person is looking at is the last to go plain. An
+  ordinary board (200 tickets of 3,000 characters) uses 600,000 and is drawn whole. Quotes and list items nested over 6 levels, and emphasis nested over 6 levels, are shown without
+  their formatting; a table over 20 columns or 300 rows is shown as written. Each says so in a sentence under the text. Address
+  scanning is linear (each character is looked at a bounded number of times), and the tests check that time at twice the text is under
+  2.5 times the time. Any error while drawing shows the whole text escaped, with a sentence, and is never a 500. Hostile text (10,000 `>` or
+  `[`, 50,000 `*` `_` `` ` ``, huge table rows, unclosed fences, deep lists) is drawn inside a time bound by a test.
+- **Parsed:** headings, bold, italic, strikethrough, lists (nested, numbered, loose or tight; an empty item does not make a list loose),
+  task boxes (a text mark, never a control; the item loses its bullet), quotes (with lazy continuation lines), inline code, fenced
+  code, tables (also straight after a line of text), rules, links, images and autolinks. **Not drawn:** HTML, reference links,
+  indented code blocks, setext headings (`---` under a line is a rule), footnotes.
+- **No folding is added by this renderer.** What folded before (the section's own fold) is unchanged, and a text is never cut for
+  length except by the bounds above. Redaction has already been done by the real sides, as before. The one thing rendering shows
+  that redaction could not see: a secret broken up by marks (`sec*re*t`) was never matched as one string.
+- **Left plain on purpose:** the sentence at the head of a section about a press (`acts.said`) is written by the service and only
+  has its bare addresses made links (`text.addresses`); the text in a note's edit box is the text as typed.
+
 Deliberately not dependencies:
 
-- **No HTTP client.** ThankMu's view uses `httpx`. Every outside call here goes
-  through one of four interfaces, and the real side of each is `urllib` from
-  the standard library.
+- **No HTTP client of the service's own.** ThankMu's view uses `httpx`. Every outside call here goes
+  through one of five interfaces. The real side of four of them is `urllib` from the standard library; the fifth, the chat's model,
+  is the Anthropic SDK, which brings its own (`httpx2`), used by that real side alone.
 - **No password library.** `hashlib.scrypt` with a salt per user, compared with
   `hmac.compare_digest`.
 - **No database driver or ORM.** `sqlite3`.
@@ -1232,12 +1623,16 @@ qa_service/
     statuspage.py           the status page, assembled from the above
     settings_rules.py       what a settings change would make of the two files; the table of secret kinds; the last-presser rule
     settings_page.py        the settings page as plain data: flags and words for each secret, never a value
+    switches.py             the one list of feature switches and is_on, the one call a feature asks
+    chat.py                 the board chat: the conversation checked, the identifiers it names, the request built from a whitelist, the limits and sentences
     planning.py             section 6: New Ticket and the planning tickets
     presses.py              what each press sends and changes; what makes a press refusable
     runs.py                 a run as kept: Run, Suite, Case and the rows the store returns
     harness.py              the run format and its caps: checking a posted run; the words for the latest run for a commit
-    text.py                 addresses and Markdown links in shown text, escaped
+    text.py                 which addresses may be a link: https, or root-relative to the board; nothing else
+    markdown.py             text from the board drawn as Markdown, escaped as it is written (the one place text becomes markup)
     view.py                 the sections of a page, assembled from the above
+    tabs.py                 the view's tabs: ids by board project, the default tab, the address of a tab
 
     --- touches; one interface each, with a fake ---
     board.py                interface Board         real: board_http.py     fake: fakes/board.py
@@ -1245,6 +1640,8 @@ qa_service/
     appsite.py              interface AppSite       real: appsite_http.py   fake: fakes/appsite.py
                             (one read, status(app, environment), and the parser of the status shape)
     webhook.py              interface Webhook       real: webhook_http.py   fake: fakes/webhook.py
+    model.py                interface Model         real: model_http.py     fake: fakes/model.py
+                            (the board chat's: stream(request) as pieces, try_key(); the model id, the address, the effort, the answer length)
                             (the body and the signature are decided here: one signed POST, ask(ask, now))
     transport.py            the one place a connection is opened (urllib, no redirect followed, http and https
                             only); Reply, and the real sides use it
@@ -1256,7 +1653,8 @@ qa_service/
     config.py               the settings; a missing one stops the service by name
     registry.py             a project's registration and its secrets file; host name -> project;
                             refuses a secrets or data directory another user can read
-    settings_try.py         tries a new board key, git token or status address through the interfaces before it is kept
+    settings_try.py         tries a new board key, git token, status address or chat key through the interfaces before it is kept
+    chat_flow.py            the board chat's touching side: the tickets read from the project's board (kept briefly), open answers, the stream
     refresh.py              reads a project's board behind an open page and writes the last list;
                             the only place the reads go out side by side
     store.py                SQLite, one file per project: every read and write, and the rules
@@ -1266,10 +1664,11 @@ qa_service/
     pages.py                the one Jinja2 Environment (autoescape on)
     cli.py                  serve, and user (the password comes from standard input)
     handlers/               one module per address: healthz, signin, view, notes, presses,
-                            harness, api, static; section.py is what notes and presses share
+                            harness, api, static, settings, switches; section.py is what notes and presses share
     templates/              Jinja2 pages and the blocks a press redraws
     static/bubble.js        the bubble and the overlay, served at /bubble.js
     static/view.js          inside the view: a press redraws its own block; the frame messages
+    static/chat.js          the board chat's panel: posts a question, reads the answer as it streams (behind its switch)
   tests/
 ```
 
@@ -1281,6 +1680,7 @@ What each interface is for, and the whole of what it may ask:
 | `GitHost` | One repo, with its read-only token | How many commits one commit is ahead of another (`commits_ahead`); whether the token reads the repo at all (`reads_repo`, used to try a new token); later, the head of `main` and the tags. Nothing that writes |
 | `AppSite` | One repo's status address per environment, with the app token | `status(app, environment)`: one GET of `dev_status_url` or `prod_status_url` |
 | `Webhook` | A project's registered harness or release address | One signed POST |
+| `Model` | Anthropic's API (`model.API_ADDRESS`, fixed in code), with the project's chat key | `stream(request)`: one streamed `POST /v1/messages`; `try_key()`: one `POST /v1/messages/count_tokens` |
 
 A test builds the service with the fakes and a store on a temporary file.
 `tests/test_two_projects*.py` register two projects with different boards, repos, release tabs and secrets in one process and run every flow on both; `tests/test_no_project_knowledge.py` fails when the service's code, templates or image name a project, its domain or its ticket prefix.

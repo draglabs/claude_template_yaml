@@ -59,16 +59,19 @@ class HttpBoard(Board):
         """The board's own words with every secret of the project, and any bearer token it repeats, taken out."""
         return redact.redact(words.replace(self._key, "[key removed]") if self._key else words, self._secrets)
 
-    def _call(self, method: str, path: str, what: str, expect: type, body: Optional[Mapping[str, Any]] = None) -> Answer[Any]:
-        answer = self._call_raw(method, path, what, expect, body)
+    def _call(self, method: str, path: str, what: str, expect: type, body: Optional[Mapping[str, Any]] = None,
+              whole: bool = False) -> Answer[Any]:
+        answer = self._call_raw(method, path, what, expect, body, whole)
         return replace(answer, problem=self._redact(answer.problem)) if answer.problem else answer
 
-    def _call_raw(self, method: str, path: str, what: str, expect: type, body: Optional[Mapping[str, Any]] = None) -> Answer[Any]:
+    def _call_raw(self, method: str, path: str, what: str, expect: type, body: Optional[Mapping[str, Any]] = None,
+                  whole: bool = False) -> Answer[Any]:
+        """`whole`: the call is given all that is left of the budget, not the shorter timeout a read has. Only a press's update is."""
         write = method != "GET"
         left = self._deadline.remaining()
         if left <= 0:
             return Answer(problem=_problem(what, "the budget of %s was already spent, so this was not sent" % self._deadline.spent_text))
-        timeout = min(self._timeout_s, left)
+        timeout = left if whole else min(self._timeout_s, left)
         headers = {"Authorization": "Bearer " + self._key, "Accept": "application/json"}
         url = "%s/api/%s" % (self._base, path)
         try:
@@ -80,8 +83,9 @@ class HttpBoard(Board):
                 reply = send(url, headers, json.dumps(body or {}), timeout)
         except TransportError as error:
             if error.timed_out:
-                return Answer(problem=_problem(what, "the board did not answer within %g seconds" % round(timeout, 1)), unknown=write)
-            return Answer(problem=_problem(what, "the board could not be reached (%s)" % error.kind), unknown=write)
+                return Answer(problem=_problem(what, "the board did not answer within %g seconds" % round(timeout, 1)), unknown=write,
+                              cause="no answer after %g s" % round(timeout, 1))
+            return Answer(problem=_problem(what, "the board could not be reached (%s)" % error.kind), unknown=write, cause="connection lost")
         if reply.status in (401, 403):
             return Answer(problem=_problem(what, "the board refused this project's key (HTTP %d)" % reply.status), status=reply.status)
         if reply.status == 404:
@@ -92,21 +96,23 @@ class HttpBoard(Board):
                           status=reply.status, unknown=write and reply.status in GATEWAY_ERRORS)
         # From here the board said 2xx: a write it answered badly was done, as far as anyone can tell, so it is "not known".
         if over_cap(reply):
-            return Answer(problem=_problem(what, "its answer is larger than the %d kB this page reads" % (MAX_BODY_BYTES // 1000)), unknown=write)
+            return Answer(problem=_problem(what, "its answer is larger than the %d kB this page reads" % (MAX_BODY_BYTES // 1000)),
+                          unknown=write, http=reply.status, cause="answer too large")
         if not reply.text.strip():
-            return Answer(problem=_problem(what, "the board's answer was empty"), unknown=write)
+            return Answer(problem=_problem(what, "the board's answer was empty"), unknown=write, http=reply.status, cause="answer empty")
         try:
             decoded = json.loads(reply.text)
         except (ValueError, RecursionError):
-            return Answer(problem=_problem(what, "the board's answer was not JSON"), unknown=write)
+            return Answer(problem=_problem(what, "the board's answer was not JSON"), unknown=write, http=reply.status, cause="answer not JSON")
         if not isinstance(decoded, expect):
-            return Answer(problem=_problem(what, "the board's answer was not %s" % ("a list" if expect is list else "an object")), unknown=write)
+            return Answer(problem=_problem(what, "the board's answer was not %s" % ("a list" if expect is list else "an object")),
+                          unknown=write, http=reply.status, cause="answer of the wrong kind")
         return Answer(value=decoded)
 
     def who_am_i(self) -> Answer[Identity]:
         answered = self._get("cli-auth/me", "asking the board whose key this is", dict)
         if not answered.ok:
-            return Answer(problem=answered.problem, status=answered.status)
+            return replace(answered, value=None)
         companies, admin = answered.value.get("companyIds"), answered.value.get("isInstanceAdmin")
         if not isinstance(companies, list) or not all(isinstance(one, str) for one in companies) or not isinstance(admin, bool):
             return Answer(problem=_problem("asking the board whose key this is",
@@ -116,13 +122,13 @@ class HttpBoard(Board):
     def _rows(self, path: str, what: str) -> Answer[List[Dict[str, Any]]]:
         answered = self._get(path, what, list)
         if not answered.ok:
-            return Answer(problem=answered.problem, status=answered.status)
+            return replace(answered, value=None)
         return Answer(value=[row for row in answered.value if isinstance(row, dict)])
 
     def labels(self) -> Answer[Dict[str, str]]:
         answered = self._rows("companies/%s/labels" % self._company, "reading the board's labels")
         if not answered.ok:
-            return Answer(problem=answered.problem, status=answered.status)
+            return replace(answered, value=None)
         found: Dict[str, str] = {}
         for row in answered.value:
             name, label_id = row.get("name"), row.get("id")
@@ -133,7 +139,7 @@ class HttpBoard(Board):
     def projects(self) -> Answer[Dict[str, str]]:
         answered = self._rows("companies/%s/projects" % self._company, "reading the board's projects")
         if not answered.ok:
-            return Answer(problem=answered.problem, status=answered.status)
+            return replace(answered, value=None)
         found: Dict[str, str] = {}
         for row in answered.value:
             project_id, name = row.get("id"), row.get("name")
@@ -168,21 +174,21 @@ class HttpBoard(Board):
     def add_comment(self, issue_id: str, body: str) -> Answer[Dict[str, Any]]:
         return self._call("POST", "issues/%s/comments" % quote(issue_id, safe=""), "posting the comment", dict, {"body": body})
 
-    def update_issue(self, issue_id: str, *, comment: str, label_ids: Optional[Sequence[str]] = None,
+    def update_issue(self, issue_id: str, *, comment: str = "", label_ids: Optional[Sequence[str]] = None,
                      assignee_agent_id: str = "", status: str = "") -> Answer[Dict[str, Any]]:
         what = "updating the ticket"
         if status and status not in SETTABLE_STATUSES:
             return Answer(problem=_problem(what, "%r is not a status this service sets" % status))
         if status == "in_progress" and not assignee_agent_id:
             return Answer(problem=_problem(what, "the board refuses in_progress with no assignee in the same update, so nothing was sent"))
-        body: Dict[str, Any] = {"comment": comment}        # built one field at a time: a caller cannot reach a fifth
+        body: Dict[str, Any] = {"comment": comment} if comment else {}        # built one field at a time: a caller cannot reach a fifth
         if label_ids is not None:
             body["labelIds"] = list(label_ids)
         if assignee_agent_id:
             body["assigneeAgentId"] = assignee_agent_id
         if status:
             body["status"] = status
-        return self._call("PATCH", "issues/%s" % quote(issue_id, safe=""), what, dict, body)
+        return self._call("PATCH", "issues/%s" % quote(issue_id, safe=""), what, dict, body, whole=True)
 
     def create_issue(self, *, title: str, description: str, assignee_agent_id: str, project_id: str) -> Answer[Dict[str, Any]]:
         # parentId is null on purpose: top-level work, never a child of whatever the key was last working on.

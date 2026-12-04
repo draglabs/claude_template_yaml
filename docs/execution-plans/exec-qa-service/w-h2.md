@@ -4,7 +4,7 @@ touches:
   - qa_service/
 references:
   - path: docs/dev_framework/qa-service.md
-    purpose: §"The board", "The code behind a ticket is one click away"
+    purpose: '§"The board", "The code behind a ticket is one click away"'
 ---
 
 # W-H2

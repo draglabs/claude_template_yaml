@@ -1,21 +1,24 @@
-"""Addresses and Markdown links in shown text, made pressable. Everything else is escaped.
+"""The rule for which addresses may become links in text from the board: pure strings, no markup.
 
-Two filters, registered on the one Jinja2 environment. Only an explicit http or https address is a
-link, and a Markdown link only to http(s) or, root-relative, to the board. Every link opens in a new
-tab, so the page under review is not left. This is not a Markdown renderer.
+A link is made only to an `https` address, or, root-relative, to the board (the address `board` is given). Nothing else is an
+address: not another scheme, not `//host`, not an address with userinfo, a backslash, a space or control character, an
+address that is not plain ASCII, or one that carries a quote or an angle bracket. The Markdown renderer (markdown.py) is the one place
+that draws a link, and it asks this module first. Entity- and percent-encoded schemes are never decoded, so they never match.
 """
 from __future__ import annotations
 
 import re
-from typing import Any, List
+from typing import Any
 
-from markupsafe import Markup, escape
-
-_ADDRESS = re.compile(r"https?://\w[^\s<>\"'`]*", re.IGNORECASE)
+# Ends at whitespace, a quote, an angle bracket or a Markdown mark, so a run of text is scanned once whatever follows.
+_ADDRESS = re.compile(r"https://\w[^\s<>\"'`\[\]*~]*", re.IGNORECASE)
 _SENTENCE_END = ".,;:!?—–"
 _BRACKETS = {")": "(", "]": "[", "}": "{"}
-_MARKDOWN_LINK = re.compile(r"\[([^\]\[]{1,200})\]\(([^\s()<>\"'`]{1,2000})\)")
-_LINK = '<a href="{}" target="_blank" rel="noopener noreferrer">{}</a>'
+# Anything that is not a visible ASCII character, and the characters that end an attribute or start a tag.
+_FORBIDDEN = re.compile(r"[\x00-\x20\x7f-\U0010ffff\\<>\"'`]")
+_END_OF_HOST = re.compile(r"[/?#]")
+_HOST = re.compile(r"[A-Za-z0-9][A-Za-z0-9.-]{0,252}(?::[0-9]{1,5})?")
+MAX_ADDRESS = 2000
 
 
 def _without_the_punctuation(found: str):
@@ -35,40 +38,25 @@ def _without_the_punctuation(found: str):
     return found[:end], found[end:]
 
 
-def addresses(value: Any) -> Markup:
-    written = str(value)
-    pieces: List[Markup] = []
-    after = 0
-    for found in _ADDRESS.finditer(written):
-        address, punctuation = _without_the_punctuation(found.group(0))
-        pieces.append(escape(written[after:found.start()]))
-        pieces.append(Markup(_LINK).format(address, address))
-        pieces.append(escape(punctuation))
-        after = found.end()
-    pieces.append(escape(written[after:]))
-    return Markup("").join(pieces)
-
-
-def _safe_target(target: str, base: str) -> str:
-    if target.lower().startswith(("http://", "https://")):
-        return target
-    if target.startswith("//"):
+def link_target(target: Any, base: Any = "") -> str:
+    """The address a link may go to, or "" when it may not go anywhere. An `https` address with a plain host (no userinfo), or a
+    root-relative address (one `/`, not `//`) resolved against `base`, the board's address. Every character is visible ASCII."""
+    if not isinstance(target, str) or not target or len(target) > MAX_ADDRESS or _FORBIDDEN.search(target):
         return ""
-    if target.startswith("/") and base:
+    if target[:8].lower() == "https://":
+        rest = target[8:]
+        end = _END_OF_HOST.search(rest)
+        host = rest[:end.start()] if end else rest
+        if not _HOST.fullmatch(host) or ":" in host and int(host.rsplit(":", 1)[1]) > 65535:
+            return ""
+        return target
+    if target.startswith("/") and not target.startswith("//") and isinstance(base, str) and base:
         return base.rstrip("/") + target
     return ""
 
 
-def comment_links(value: Any, base: Any = "") -> Markup:
-    written, board = str(value), str(base or "")
-    pieces: List[Markup] = []
-    after = 0
-    for found in _MARKDOWN_LINK.finditer(written):
-        address = _safe_target(found.group(2), board)
-        if not address:
-            continue
-        pieces.append(addresses(written[after:found.start()]))
-        pieces.append(Markup(_LINK).format(address, found.group(1)))
-        after = found.end()
-    pieces.append(addresses(written[after:]))
-    return Markup("").join(pieces)
+def addresses(value: Any):
+    """Shown text with its bare https addresses made pressable and nothing else drawn: for a sentence the service wrote.
+    The one place text becomes markup is markdown.render."""
+    from . import markdown   # imported here: markdown asks this module for the rule
+    return markdown.render(value, inline=True, marks=False)

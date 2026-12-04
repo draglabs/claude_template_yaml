@@ -1,12 +1,13 @@
 ---
 parallel-safe: false
+flag: none
 touches:
   - slot_supervisor/
 references:
   - path: docs/dev_framework/slot-supervisor.md
-    purpose: §"Who owns what"
+    purpose: '§"Who owns what"'
   - path: docs/dev_framework/runbooks/slot-onboarding.md
-    purpose: the steps a project follows; the README's guide must fit step 5
+    purpose: 'the steps a project follows; the README''s guide must fit step 5'
 ---
 
 # W-A2

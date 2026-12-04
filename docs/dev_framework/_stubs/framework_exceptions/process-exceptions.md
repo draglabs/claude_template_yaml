@@ -7,10 +7,10 @@ Raw field reports from agents about friction with the SOP, briefs, tools, or mec
 | Role | How |
 |---|---|
 | **Executor** | Appends directly to this file on the worktree branch during work. Flags the count in the return shape. |
-| **Reviewer** | Can't write files (verdict-only). Flags in the return; the Orchestrator appends on its behalf. Under peer dispatch, the Executor does not see the Reviewer's output — the Reviewer reports to the Orchestrator, so only the Orchestrator can relay. |
-| **QA** | Same as Reviewer — verdict-only, Orchestrator appends. |
+| **QA** | Writes no files (returns `pass` or `fail` with evidence). Flags in the return; the Orchestrator appends on its behalf. Under peer dispatch, the Executor does not see the QA subagent's output — it reports to the Orchestrator, so only the Orchestrator can relay. |
+| **Refactor Developer** | Flags in the return; its spawner (the Orchestrator or the Developer) appends on its behalf. |
 | **Doc Consultant / Code Consultant** | Same — flag in return, spawning agent appends. |
-| **Orchestrator** | Appends directly on `main` as part of normal Orchestrator workflow. Commits as a standalone plan-adjacent commit. Also relays Reviewer / QA exceptions (see above rows). |
+| **Orchestrator** | Appends directly on `main` as part of normal Orchestrator workflow. Commits as a standalone plan-adjacent commit. Also relays QA / Refactor Developer exceptions (see above rows). |
 | **Strategist** | Does NOT file. The Strategist is the REVIEWER of this file — if the Strategist sees friction, it opens a `planning:` PR directly rather than logging a complaint. |
 | **Designer** | Can write here as a bounded exception to the `mockups/` write-scope rule. Mockup-surface friction is a legitimate category. |
 
@@ -21,7 +21,7 @@ File when the friction is **plausibly preventable by a process change**:
 - Brief had an ambiguous requirement, missing info, or contradictory constraints.
 - SOP rule conflicted with what actually needed to happen.
 - Tool / mechanism was insufficient (retry cap exhausted on a class of work it shouldn't have; isolation mechanism didn't match assumption; MCP returned unexpected shape).
-- Sub-sub-agent interaction surprised you (Reviewer cited a concern the brief didn't warn about; QA target URL didn't resolve).
+- Sub-sub-agent interaction surprised you (Refactor Developer changed something the brief didn't warn about; QA target URL didn't resolve).
 - A step took substantially more time than the effort estimate suggested, AND the cause was process-shaped, not code-shaped.
 
 ## When NOT to file

@@ -24,6 +24,20 @@ class StoreTest(helpers.Workspace):
         self.assertIsNone(self.store.find_session(token, "release.alpha.example.test", 1001.0))
         self.assertIsNone(self.store.find_session("another", "qa.alpha.example.test", 1001.0))
 
+    def test_a_press_keeps_the_board_project_id_and_a_file_made_before_it_was_kept_gets_the_column_with_an_empty_value(self):
+        self.store.record_press(ticket="id-1", round="1", since=1.0, kind="complete", username="alice", now=2.0, commit="",
+                                identifier="ACM-1", title="T", project="App", summary="S", project_id="p1")
+        self.assertEqual(self.store.live_press("id-1", "1").project_id, "p1")
+        old = os.path.join(self.data, "old.sqlite3")
+        conn = sqlite3.connect(old)
+        conn.execute("create table presses (id integer primary key autoincrement, ticket text not null, round text not null, since real not null, "
+                     "kind text not null, username text not null, pressed_at real not null, commit_sha text not null, answer text not null default '', "
+                     "state text not null default 'inflight', draft_ids text not null default '[]')")
+        conn.execute("insert into presses (ticket, round, since, kind, username, pressed_at, commit_sha, state) values ('id-9', '1', 1, 'complete', 'a', 2, '', 'done')")
+        conn.commit()
+        conn.close()
+        self.assertEqual(Store(old).live_press("id-9", "1").project_id, "")
+
     def test_the_token_itself_is_not_stored(self):
         token, _ = self.store.create_session("h", "alice", 1000.0, 600, "fp")
         with open(self.path, "rb") as handle:

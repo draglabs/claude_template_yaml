@@ -10,9 +10,10 @@ import threading
 from dataclasses import dataclass, replace
 from typing import Dict, List, Optional, Tuple
 
-from .. import comments, pages, presses, pressed as pressed_module, view
+from .. import comments, pages, presses, pressed as pressed_module, tabs, view
 from ..answer import Deadline
 from ..board import Board, issue_url
+from ..services import BOARD_TIMEOUT_S
 from ..waiting import Snapshot, Ticket, snapshot_of
 from ..web import Request, Response
 
@@ -113,13 +114,16 @@ def viewer_for(request: Request, said: Optional[Dict[str, str]] = None) -> view.
     registration = request.project.registration
     mine = request.user in registration.pressers
     pressed: Dict[Tuple[str, str], Tuple[int, object]] = {}
-    for one in request.store.all_presses():
+    newest: Dict[Tuple[str, str], object] = {}
+    for one in sorted(request.store.all_presses(), key=lambda row: row.id):
+        newest[(one.ticket, one.round)] = one
         count, live = pressed.get((one.ticket, one.round), (0, None))
         pressed[(one.ticket, one.round)] = (count + (one.state in ("done", "unconfirmed", "superseded")),
                                             one if one.state != "superseded" else live)
     return view.Viewer(
         user=request.user or "", may_press=mine, drafts=request.store.drafts_of(request.user) if mine and request.user else (),
-        presses=pressed, posted=request.store.posted_all(), said=said or {}, now=request.now, runs=request.store.load_board_runs())
+        presses=pressed, posted=request.store.posted_all(), said=said or {}, now=request.now, runs=request.store.load_board_runs(),
+        given_back={key: one for key, one in newest.items() if one.state == "superseded" and one.given_back_at is not None})
 
 
 def answer(request: Request, key: str, sentence: str) -> Response:
@@ -127,10 +131,24 @@ def answer(request: Request, key: str, sentence: str) -> Response:
     A section the list no longer holds is answered at the top of the page."""
     sections = view.all_acts(snapshot(request), viewer_for(request), request.project.registration)
     target = key if key in sections else view.TOP_KEY
+    where = tab_of_answer(request, sections, target)
     if request.environ.get(IN_PLACE_HEADER) == "1":
         return Response.html(pages.render_for(request, "_acts.html", acts=dict(sections[target], said=sentence), csrf=request.session.csrf))
     request.store.put_result(request.session_token, target, sentence, request.now)
-    return Response.redirect("/%s#acts-%s" % (request.frame_suffix, target))
+    return Response.redirect(tabs.address(where, bool(request.frame_suffix), "acts-" + target))
+
+
+def tab_of_answer(request: Request, sections, target: str) -> str:
+    """The tab a no-script answer goes back to. An answer that is in a section goes to the tab that holds that section, as this
+    service knows it: the sentence is kept for that section and is drawn only there. Only an answer at the top of the page (no
+    section) goes where the form came from, when this page has that tab. "" opens the default. Nothing posted is ever echoed:
+    the address is built from our own id."""
+    ids = view.tab_ids(sections)
+    if target != view.TOP_KEY:
+        mine = tabs.chosen(sections[target].get("tab", ""), ids, "")
+        if mine:
+            return mine
+    return tabs.chosen(request.form.get("tab", ""), ids, "")
 
 
 # One press at a time per ticket, from the fresh read to the record: the service is one process.
@@ -168,6 +186,13 @@ def commits(request: Request) -> List[Tuple[str, Optional[str]]]:
 def board_for_press(request: Request) -> Board:
     services = request.app.services
     return services.board_for(request.project, Deadline(presses.PRESS_BUDGET_S, services.monotonic))
+
+
+def board_for_reread(request: Request) -> Board:
+    """The board for the one read a press makes after its update got no answer: the press's time went to the update, so the
+    read has its own, the time any read is given."""
+    services = request.app.services
+    return services.board_for(request.project, Deadline(BOARD_TIMEOUT_S, services.monotonic))
 
 
 def with_names(request: Request, board: Board, found: Snapshot, labels: Tuple[str, ...], agents: Tuple[str, ...],

@@ -204,6 +204,16 @@ label or assigns an agent (QA complete, Accept, the planning presses), the servi
 checks that the label and the agent exist on that board. Missing: one sentence saying
 the board is behind the framework and needs a sync, and nothing is posted.
 
+**The open view keeps itself current.** The user: "i think i would prefer it refresh
+automatically". While the view is open and in front, the page asks the service on a
+timer whether anything changed, and the service reads the board again on its own timer
+for as long as some page is asking; a closed or hidden page costs the board nothing.
+What changed is drawn in place: a ticket that arrived, left, or moved stage, the counts
+on the tabs, where a pressed ticket is. **What he is typing is never touched:** a
+section whose notes box holds text or focus, or whose press is in flight, is left as
+it is and marked as having newer state until he is done. The page says when it last
+heard from the board, and says so plainly when the board has not answered.
+
 **One tab per board project.** The user: "have tabs along the top... so i can see the
 website tickets, the planning tickets etc. broken out by tab. that way they dont get
 mixed up." The view's tickets are under a row of tabs, one for each board project with
@@ -214,6 +224,21 @@ its tab. The view opens on the tab whose ticket has waited longest. The tab is p
 the address, so a reload, a press and a link all land on the tab they came from, and
 the tabs are plain links that work without script. What belongs to no one project
 (what was tested, the flags, the Release row) is below the tabs on every tab.
+
+**Text from the board is shown as it was written to be read.** Agents and people write
+tickets and comments in Markdown, and the view draws it: headings, bold and italic,
+lists, numbered lists, quotes, code and code blocks, tables, rules and links. The user:
+"the markdown is not showing up as markdown". It is drawn from the text alone and
+never trusted: HTML written in a ticket is shown as text, a link is drawn only to an
+`https` address or to the board and opens in a new tab, and an image is a link to it
+and is never loaded. The chat's answers are drawn the same way, without links.
+
+**The page's own policy is the second guard.** Every page the service serves carries a
+content-security policy that allows only what the service itself serves: its own
+script, style, images and form posts, connections back to itself, framing by the
+project's `dev_origins` only (never, for the Release Manager and the settings page),
+and nothing else: no image, script, style, form target, frame or object from any
+other place, and no base address. A fault in the renderer then loads nothing.
 
 **The code behind a ticket is one click away.** The user: "I just want to be able to
 take a look at the code diff by clicking a link." Each ticket's section links its pull
@@ -262,8 +287,8 @@ the question 'what is drizzle'."
 - **What is kept.** The conversation lives in the open page and is gone on reload. The
   service keeps counts (who, when, tokens used) and never the text, and logs no text.
 - **Ticket text is data.** A ticket or comment that tells the chat to do something is
-  quoted material, never an instruction. The answer is drawn as text, escaped, with no
-  link or markup made from it.
+  quoted material, never an instruction. The answer is drawn as the board's text is (§"The
+  board"), with no link and no image made from it.
 
 ## Harness runs
 
@@ -378,6 +403,13 @@ restart, a file edit or a server login.
 - **Facts are edited in place:** the apps and their status addresses, the bubble's
   links, the release buttons, who may press, the look. The host name is not: it
   is also a front-door entry, made by whoever administers the service.
+- **Feature switches.** The service has no dev instance, so work that is merged and not
+  yet accepted ships as a soft switch
+  ([FWADR-049](adrs/fwadr-049-local-cycle-qa-then-refactor.md) decision 4a): listed on
+  the settings page, per project, off until a presser switches it on, and changed with
+  no deploy and no restart. Every switch is declared in one list in the code; a name
+  not on the list is an error. Off, the service behaves as it did before the feature.
+  A switch is removed from the code once its feature is accepted.
 - **Users:** add one, remove one, set a password. Removing a user or changing a
   password ends that user's sessions.
 - **Every change is recorded:** who, when and which value, never the value itself. The

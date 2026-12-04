@@ -8,6 +8,7 @@ table { border-collapse: collapse; width: 100%; }
 th, td { text-align: left; vertical-align: top; padding: .35rem .5rem; border-bottom: 1px solid rgba(128,128,128,.2); }
 form.inline { display: inline; }
 form.stack input, form.stack textarea { margin-top: .25rem; }
+input.qa-auto { width: auto; }
 textarea { font: .9rem/1.4 ui-monospace, monospace; width: 100%; min-height: 6rem; box-sizing: border-box; }
 .ok { color: #1c6b2e; }
 .note { color: #555; font-size: .9rem; }
@@ -109,7 +110,7 @@ code { word-break: break-all; }
 {% for app in page.apps %}<label>Git token for {{ app.name }} <input type="password" name="token_{{ app.name }}" autocomplete="new-password"></label>
 {% endfor %}
 {% for name in page.release_tokens_set %}<label>Release token for {{ name }}, typed again <input type="password" name="release_token_{{ name }}" autocomplete="new-password"></label>
-<label><input type="checkbox" name="clear_release_{{ name }}" value="yes" style="width:auto"> Remove the release token of {{ name }} instead</label>
+<label><input type="checkbox" name="clear_release_{{ name }}" value="yes" class="qa-auto"> Remove the release token of {{ name }} instead</label>
 {% endfor %}
 <button type="submit">Save</button></form>
 <form method="post" action="/settings/harness-webhook" class="stack">{{ token(csrf) }}
@@ -134,10 +135,10 @@ code { word-break: break-all; }
 <label>Tag form <input name="tag_form_{{ row.index }}" value="{{ v('/settings/releases', 'tag_form_' ~ row.index, row.tag_form) }}"></label>
 <label>Recipe <input name="recipe_{{ row.index }}" value="tag" readonly></label>
 <p>Unsettled for this release:</p>
-{% for one in page.unsettled_names %}<label><input type="checkbox" name="unsettled_{{ row.index }}_{{ one.name }}" value="1" style="width:auto"{% if row.unsettled[one.name] %} checked{% endif %}> {{ one.words }}</label>
+{% for one in page.unsettled_names %}<label><input type="checkbox" name="unsettled_{{ row.index }}_{{ one.name }}" value="1" class="qa-auto"{% if row.unsettled[one.name] %} checked{% endif %}> {{ one.words }}</label>
 {% endfor %}
-<label><input type="checkbox" name="flags_{{ row.index }}" value="1" style="width:auto"{% if row.flags %} checked{% endif %}> The target has feature flags (work not yet accepted ships switched off; without them it ships live)</label>
-{% if row.removable %}<label><input type="checkbox" name="remove_{{ row.index }}" value="yes" style="width:auto"> Remove this release when I save</label>{% endif %}
+<label><input type="checkbox" name="flags_{{ row.index }}" value="1" class="qa-auto"{% if row.flags %} checked{% endif %}> The target has feature flags (work not yet accepted ships switched off; without them it ships live)</label>
+{% if row.removable %}<label><input type="checkbox" name="remove_{{ row.index }}" value="yes" class="qa-auto"> Remove this release when I save</label>{% endif %}
 </fieldset>
 {% endfor %}
 <button type="submit">Save the releases</button></form>
@@ -164,7 +165,7 @@ code { word-break: break-all; }
 <label>Username <input name="username" autocomplete="off" value="{{ v('/settings/user', 'username', '') }}" required></label>
 <label>Password, at least {{ page.min_password }} characters <input type="password" name="password" autocomplete="new-password" minlength="{{ page.min_password }}" required></label>
 <label>The password again <input type="password" name="confirm" autocomplete="new-password" minlength="{{ page.min_password }}" required></label>
-<label><input type="checkbox" name="presser" value="1" style="width:auto"> Make them a presser</label>
+<label><input type="checkbox" name="presser" value="1" class="qa-auto"> Make them a presser</label>
 <button type="submit">Add the user</button></form>
 <h3>Pressers</h3>
 <ul>
@@ -175,6 +176,17 @@ code { word-break: break-all; }
 <form method="post" action="/settings/presser" class="stack">{{ token(csrf) }}
 <label>Add a presser (a username) <input name="username" value="{{ v('/settings/presser', 'username', '') }}" required></label>
 <button type="submit">Add</button></form>
+
+{% if chat %}{% include "_chat_settings.html" %}{% endif %}<h2>Feature switches</h2>
+{% if switches %}<p class="note">Work not yet accepted ships switched off. A switch is this project's alone and changes the next request, with no restart; if switching one on breaks something, switch it off again.</p>
+<table>
+<tr><th>Switch</th><th>State</th><th>Change it</th></tr>
+{% for one in switches %}<tr><td>{{ one.name }}<br>{{ one.sentence }}<br><span class="note">Added by {{ one.item }} on {{ one.added }}.</span></td>
+<td>{{ 'On.' if one.on else 'Off.' }}</td>
+<td><form method="post" action="/settings/switch" class="inline">{{ token(csrf) }}<input type="hidden" name="name" value="{{ one.name }}"><input type="hidden" name="state" value="{{ 'off' if one.on else 'on' }}"><button type="submit">Switch {{ 'off' if one.on else 'on' }}</button></form></td></tr>
+{% endfor %}
+</table>
+{% else %}<p>No feature switch is declared in this version of the service.</p>{% endif %}
 
 <h2>The record</h2>
 <p class="note">Who changed what and when, newest first. A value is never in it.</p>

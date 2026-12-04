@@ -83,7 +83,9 @@ def _accepted(registration: "Registration", repo: "Repo", snapshot, kept_accepte
             "age": "Read %s ago." % how_long(now - kept_accepted.read_at),
             "empty": "No accepted ticket of %s is waiting for a release." % repo.board_project,
             "tickets": [{"identifier": one.identifier, "title": one.title, "url": issue_url(board.base_url, board.ticket_prefix, one.identifier),
-                         "waited": how_long(now - one.updated_at) if one.updated_at is not None else ""} for one in waiting],
+                         "waited": (how_long(max(0.0, kept_accepted.read_at - one.updated_at))       # as of when the list was read, not the page's clock
+                                   + ("" if now - kept_accepted.read_at <= 120 else " as of %s ago" % how_long(now - kept_accepted.read_at)))
+                                  if one.updated_at is not None else ""} for one in waiting],
             "undated": ("%d ticket%s of this board project could not be put before or after the live deploy: the board gave no change time. Look on the board."
                         % (len(undated), "" if len(undated) == 1 else "s")) if undated else ""}
 

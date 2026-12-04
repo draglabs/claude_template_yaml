@@ -23,10 +23,15 @@
 
 ## How this plan runs in the template repo
 
-- **Done means merged with tests green.** There is no dev deploy of this repo and no QA view for it. The live check on the dev server is the Template Developer's step, reported here under Notes.
-- **The gate is `python3 -m unittest discover -s qa_service/tests`,** run by the Executor and again by the Reviewer. W-E2 adds the same as CI.
-- **The Orchestrator merges** its PRs on GitHub once the Reviewer ships, as `session-policy.md` says. The user is not asked to merge each one.
-- **Status changes ride in the W-item's own PR.** No plan-only push to `main`.
+Items started before 2026-12-04 (through W-H4 and W-H6) ran the earlier cycle: a Reviewer before the merge. Items started from W-H8 on run the local cycle of [FWADR-049](../../dev_framework/adrs/fwadr-049-local-cycle-qa-then-refactor.md):
+
+- **Build behind a soft switch, self-test, merge.** This repo has no dev instance, so a feature ships behind a per-project switch on the settings page (W-H8), off by default; an item marked `flag: none` builds without one. The Executor answers the two self-test questions with evidence; on that and the gate green the Orchestrator merges the item's PR itself. The PR is the record; nobody is asked to read it first.
+- **The gate is `python3 -m unittest discover -s qa_service/tests`** (with the three pinned packages) and the Node tests under `qa_service/tests/js/`. There is no CI yet (W-E2 is on hold), so the Executor runs the gate and the Orchestrator runs it again before the merge.
+- **Practical QA after the merge.** A fresh QA subagent runs `main` at the merge commit in a worktree, over HTTP on localhost, switches the feature on and works it; it reads no code. The Orchestrator decides pass or fail from its evidence. A fail is fixed forward by a new PR (`w-<id>/fix-<n>`).
+- **One refactor pass after QA passes,** by a fresh Refactor Developer, landing by its own PR after QA tries its branch; it removes the item's switch last.
+- **Statuses:** `pending`, `in_progress`, `merged` (on main; QA or the refactor pass outstanding), `done`.
+- **Status changes ride in a PR.** No direct push to `main`: `in_progress → merged` rides in the item's own PR, `merged → done` in the refactor PR (or, when the pass changes nothing, in the next PR that lands).
+- **The live install on the servers is the Template Developer's step,** after the item is done, reported here under Notes. For a switched feature it is installed with the switch off and switched on per project.
 - **Not the Orchestrator's:** `docs/dev_framework/`, `.claude/hooks/`, `paperclip/`, `scripts/`, the ADR and the specification. A W-item that finds the specification wrong stops and says so to the Template Developer.
 - **No secret, password, token or server address** in the repo, a fixture or a log. `paperclip-feedback/` is never committed.
 
@@ -47,11 +52,53 @@
 | W-G1 | [A second project with no code of its own](w-g1.md) | S | — | done | w-g1/second-project | W-B2, W-F1 |
 | W-H1 | [The Release Manager at `/release` on the QA address](w-h1.md) | S | ⚠️ | done | Orchestrator (template orchestrator) | W-G1 |
 | W-H2 | [A ticket's pull requests, linked to their diffs](w-h2.md) | S | — | done | Orchestrator (template orchestrator) | W-G1 |
-| W-H3 | [The view's tickets under one tab per board project](w-h3.md) | S | — | pending | — | W-H2 |
-| W-H4 | [A press the board is slow to answer settles by itself](w-h4.md) | S | ⚠️ | pending | — | W-H3 |
-| W-H5 | [The board chat](w-h5.md) | M | ⚠️ | pending | — | W-H3 |
+| W-H3 | [The view's tickets under one tab per board project](w-h3.md) | S | — | done | Orchestrator (template orchestrator) | W-H2 |
+| W-H4 | [A press the board is slow to answer settles by itself](w-h4.md) | S | ⚠️ | done | Orchestrator (template orchestrator) | W-H3 |
+| W-H5 | [The board chat](w-h5.md) | M | ⚠️ | merged | Orchestrator (template orchestrator) | W-H3 |
+| W-H6 | [Markdown from the board is drawn as Markdown](w-h6.md) | S | ⚠️ | done | Orchestrator (template orchestrator) | W-H3 |
+| W-H7 | [The open view keeps itself current](w-h7.md) | M | ⚠️ | pending | — | W-H4 |
+| W-H8 | [Feature switches on the settings page](w-h8.md) | S | — | done | Orchestrator (template orchestrator) | W-H4 |
 
 ## Notes
+
+### W-H4 — 2026-12-04
+Ran the earlier cycle. Executors: sonnet for the build and first retry, opus for the second. Reviewer: `fix` twice, then `ship` (retries 2 of 2). QA: three passes, the last a pass.
+What holds: a press's time is 30 s and its one update gets all that is left; a held press is never resent and settles by a read of its one ticket (the poll, the board step, a page open within one 2 s budget); landed is the label gone or the press's own comment, known by an id that was not there when the press began; the button comes back two minutes after the give-up when neither shows; ten minutes after the comment is first seen with the label still on, Finish this press sends labels, assignee and status without the comment; notes that rode in a held press are shown as sent and cannot be changed until it settles; eight server threads, two sign-in hashes at once; a duration from kept data is measured to when it was read. Folded in: the page budget is 1,000,000 characters.
+Carried, none blocking:
+1. Once the comment is seen the section is no longer pending, so the page stops asking and can say the label change is not applied after it is; after a late landing the first reload still offers the press and calls the note unsent (pressing is safe). Both end with W-H7's self-refresh.
+2. A note typed in a held section's box while it settles uses up the once-only result sentence unseen; the same when the page opens on another tab.
+3. "Note saved … and so does a press" is said during a hold, when no press is offered.
+4. With several presses held and the board down, each page open costs about 2 s.
+5. A board user's copy of the press's comment made during the hold counts as the press's; more than 100 newer comments hide the press's comment; Notify more than an hour after a give-back can post the note again.
+6. Four rules pass the suite when removed: the stay check inside `finish_state`, the widened `touch_read` guard, `_told_on_open` limited to held presses, `rest_at` never moved once set.
+7. Not seen in a real browser: focus, the poll, the Finish button.
+
+### W-H6 — 2026-12-04
+Ran the earlier cycle. Executor: sonnet. Reviewer: `fix` twice, then `ship` (retries 2 of 2). QA: one pass on the first build.
+The renderer is the service's own (`qa/markdown.py`); no new dependency. Decided by the Template Developer during the item: https and board links only; no folding by length; a single newline is a line break; the one-line summary is plain text; notes are drawn as comments; the page's content-security policy tightened (`default-src 'none'`, the service's own script, images, forms and connections only, inline style allowed, style attributes not); `/settings` never framable.
+Bounds: 100,000 characters a text; 1,000,000 a page, the shown tab first (about 2.3 s of drawing at the very worst).
+Carried, none blocking:
+1. Not seen in a real browser, nor the bubble on a real dev origin, under the new policy.
+2. "Goes to" does not see a host written with a dot look-alike that NFKC does not fold, a single-label host with no scheme, or unusual IP spellings.
+3. `(ACM-1 and ACM-2)` links neither identifier.
+4. Hostile texts in the shown tab can still turn later texts in that tab plain.
+5. The timing tests are slow on a loaded machine.
+6. A lone surrogate from the board still gives a 500 in places (older than this item).
+
+### W-H8 — 2026-12-04
+First item of the FWADR-049 cycle. Executor: opus. Merged on its self-test and the gate (PR 17, `3c7bb6c`). Practical QA on main at that commit: pass, all six criteria with evidence, no retry. Refactor pass (claude-fable-5-2): 6 findings, 1 acted on (a test for the store that cannot be written), 5 declined; the item's tests 17 → 11; no product code changed; QA on the refactor branch: pass.
+For later builders: add `Switch(name, sentence, item, date)` to `SWITCHES` in `qa/switches.py`; ask `switches.is_on(project, name)`; tests use `tests/switch_help.py`.
+Carried: `scripts/check-touches.sh` could not parse `w-h8.md` (unquoted `purpose:` values holding a colon and quotes), so scope was judged by hand: only `qa_service/` and this file. Declined by the refactor pass and left: opening a store with an older release drops newer switches' stored state (the result is off).
+
+### W-H3 — 2026-12-03
+Executor: sonnet. Reviewer: `fix` twice, then `ship` (retries 2 of 2). No QA pass (size S, no marker).
+Folded in on the Template Developer's word: a press that carried notes says so ("Sent, with your note." / "Sent, with your N notes."), replacing "N note of yours went with it."
+The tab is `/?tab=<id>` (`p-<project id>`, `planning`, `unknown`); every tab's panel is in the page and the script switches without a request; a tab's count is the tickets waiting, a pressed one that has left the lists keeps its section and is not counted.
+Carried, none blocking:
+1. A signed-out link to `/?tab=x` loses the tab at sign-in (sign-in has no return address).
+2. Run it again after a tab click was checked in two halves (script sets the field; server follows it), not in a browser.
+3. A board project NAME holding a lone surrogate still fails when a press stores it (older than this item); an id is handled.
+4. The status lines above the tabs are not per tab; the Back button does not step through tabs.
 
 ### Fix: wanted labels are asked again — 2026-12-03
 The kept map of label ids was asked for again only when a waiting label was missing, so a board where `fdr_question` was made after the first read never showed its planning tickets. Now any wanted label missing from the kept map (the waiting labels, `lead_review`, `fdr_question`, listed once as `WANTED_LABELS`) is a reason to ask the board again once the map is `LABELS_RECHECK_S` old, at most one extra call per period, also on a board that truly lacks the label. When the kept ids still find the waiting tickets, a complete answer (every waiting label) replaces them, so a deleted label is forgotten, and an incomplete one is merged into them (a label it carries is updated or added, one it lacks keeps its kept id), and a failed or incomplete answer does not fail the read: the list is read with the kept ids and the ask counts as made (next try one period later, kept in `labels_at`). A kept list written by an older version is asked again on its first read. The separate `lead_review` ask and `lead_asked_at` are gone; an old list carrying the field still loads. Executor: sonnet. Reviewer: `fix` three times, then `ship`; retries 3 of 2, the third on the user's word ("Option A"). Carried: with tickets waiting and every wanted name present the map is never asked again, so a label recreated under a new id is not picked up (older than this fix); one failed ask delays finding a new label by a period.

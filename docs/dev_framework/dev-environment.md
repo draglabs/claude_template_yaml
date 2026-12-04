@@ -45,7 +45,7 @@ The choice is an ADR — see `docs/architecture/stack.md` "Dev environment hosti
 
 ## Orchestrator's role in first-time setup
 
-On a fresh project, the first-time dev-environment setup is **bootstrap work, not a W-item**. The Orchestrator runs it directly — one-time orientation with no diff to produce — similar to how 🔍 spikes are handled. No Executor dispatch, no Reviewer gate.
+On a fresh project, the first-time dev-environment setup is **bootstrap work, not a W-item**. The Orchestrator runs it directly — one-time orientation with no diff to produce — similar to how 🔍 spikes are handled. No Executor dispatch, no refactor pass.
 
 The trigger: user starts the first Orchestrator session, says "set up the dev environment." Orchestrator reads this doc and the ADR, then walks the user through the chosen mode.
 
@@ -94,7 +94,7 @@ Same reasoning as 🔍 spikes: research-flavored work with no diff, run by Orche
 
 ## After bootstrap: routine operation
 
-Once set up, dev follows `main`: every merged PR deploys there. The stakeholder reviews on `{{sub}}.dev.{{website}}.com`, works the checklist in the QA view, and approves the release from that page.
+Once set up, dev follows `main`: every merged PR deploys there, and that deploy is where each W-item's QA happens — after its merge, by the user in Developer mode and by a QA subagent in Orchestrator mode. The stakeholder reviews on `{{sub}}.dev.{{website}}.com`, works the checklist in the QA view, and approves the release from that page.
 
 The user doesn't interact with dev-environment details again unless:
 - A new subdomain is needed (spawns a mini-bootstrap).
@@ -111,7 +111,7 @@ Each project gets a fixed port range at first-time setup, recorded as `{{ports}}
 
 **Allocation is fixed for the project's lifetime.** The range is proposed by the ledger and confirmed by the user at first-time setup so different projects on the same laptop don't collide. Moving it after the fact requires updating reverse-proxy configs, `mkcert` certs, and any hardcoded references — possible but not free, so pick a range that won't conflict with existing tools (avoid `3000`, `8000`, `8080` defaults if those are already in use elsewhere).
 
-**Per-W-item binding + teardown.** When a Developer (Default or Parallel) brings up a local runtime to drive the user-QA loop, it picks a port within `{{ports}}`. When the W-item ships through to `done`, the runtime is torn down — see [`developer.md`](developer.md) §"Cleanup at done-flip". Leaving containers running between W-items accumulates resource residue and burns port slots the next session expects to be free.
+**Per-W-item binding + teardown.** When a Developer (Default or Parallel) brings up a local runtime (its own self-test; the user's check of the refactor PR; the user's QA where no dev deploys `main`), it picks a port within `{{ports}}`. When the W-item ships through to `done`, the runtime is torn down — see [`developer.md`](developer.md) §"Cleanup at done-flip". Leaving containers running between W-items accumulates resource residue and burns port slots the next session expects to be free.
 
 ## Slot registry and launch scripts
 
@@ -137,7 +137,7 @@ Each slot carries a `hostname` (`<slot>.{{sub}}.localhost`, auto-resolves via RF
 
 **Sync semantics.** All four scripts and `slots.yaml` ship as **idempotent-init stubs** under `docs/dev_framework/_stubs/` in the canonical template ([FWADR-014](adrs/fwadr-014-framework-sync-on-session-start.md) sync flow). First sync copies them; subsequent syncs leave the adopter's filled-in versions alone.
 
-**Discipline.** When a script is still a stub (exit-1 with "PROJECT-SPECIFIC ... is not implemented yet"), halt — fill it in and commit before launching. Never improvise `docker run` or `docker stop` outside the scripts. The Reviewer enforces the same rule for `main_to_prod.sh`: any prod-deploy commit by a path other than `main_to_prod.sh` is a `block`.
+**Discipline.** When a script is still a stub (exit-1 with "PROJECT-SPECIFIC ... is not implemented yet"), halt — fill it in and commit before launching. Never improvise `docker run` or `docker stop` outside the scripts. The same rule holds for `main_to_prod.sh`: the Refactor Developer treats any prod-deploy commit by a path other than `main_to_prod.sh` as a finding to fix.
 
 ## CI runners
 
@@ -167,7 +167,7 @@ deploy:dev:
     - deploy/remote-deploy.sh dev    # ships the image and the harness, runs deploy.sh then dev_harness.sh ON dev
 ```
 
-**Mechanism:** `./scripts/check-ci-placement.sh <repo>` (framework-owned) FAILs on `self-hosted`, on an untagged job, on a datastore under `services:` or in a `docker run` line, and on a non-deploy job that names a database connection (`*DATABASE_URL`, a `postgres://`-style URL, `psql`, an `ssh -L` tunnel); WARNs on `ephemeral-shell` and on a deploy job that never calls the harness. SessionStart runs it for every code repo and emits a NOTICE while CI is unmigrated; the Reviewer runs it on any pipeline diff and each FAIL is a `block`; the first-contact interview runs it so a new project starts compliant. Runner registration and capacity (`concurrent`, per-runner `limit`, `request_concurrency`) are server state owned by the user, recorded in the project's deploy README.
+**Mechanism:** `./scripts/check-ci-placement.sh <repo>` (framework-owned) FAILs on `self-hosted`, on an untagged job, on a datastore under `services:` or in a `docker run` line, and on a non-deploy job that names a database connection (`*DATABASE_URL`, a `postgres://`-style URL, `psql`, an `ssh -L` tunnel); WARNs on `ephemeral-shell` and on a deploy job that never calls the harness. SessionStart runs it for every code repo and emits a NOTICE while CI is unmigrated; the Refactor Developer runs it on any pipeline diff and fixes each FAIL; the first-contact interview runs it so a new project starts compliant. Runner registration and capacity (`concurrent`, per-runner `limit`, `request_concurrency`) are server state owned by the user, recorded in the project's deploy README.
 
 ## How a build reaches a host
 
@@ -279,7 +279,7 @@ clickhouse-server:
     - ./clickhouse-config/system-logs.xml:/etc/clickhouse-server/config.d/system-logs.xml:ro
 ```
 
-The override file is copied from [`_stubs/dittofeed/clickhouse-system-logs.xml`](_stubs/dittofeed/clickhouse-system-logs.xml) — the file by name, never the whole `config.d` directory. On a stack that already runs, truncate `system.text_log` before recreating the container with the mount. `./scripts/check-ditto-stack.sh <compose-file>` checks all of this; the Reviewer runs it on any diff touching the stack's compose, and the deploy README runs it before `up -d`.
+The override file is copied from [`_stubs/dittofeed/clickhouse-system-logs.xml`](_stubs/dittofeed/clickhouse-system-logs.xml) — the file by name, never the whole `config.d` directory. On a stack that already runs, truncate `system.text_log` before recreating the container with the mount. `./scripts/check-ditto-stack.sh <compose-file>` checks all of this; the Refactor Developer runs it on any diff touching the stack's compose, and the deploy README runs it before `up -d`.
 
 ## Relationship to production
 
@@ -297,7 +297,7 @@ Sometimes WIP needs to be reachable at the prod URL before it has been released 
 Discipline:
 
 1. **Pre-flight.** User flips CI's prod deploy from release tags to `main` or `<feature>`. Whatever surface CI watches (workflow file, deploy config, manual trigger) is project-specific. Confirm the flip took effect at the prod URL before the Developer starts iterating.
-2. **Work normally.** Developer (or Orchestrator) drives the W-item through its standard lifecycle. The user-mediated QA loop runs against the prod URL since that's where the WIP is now reachable. Plan-writes follow PLAN-WRITE DISCIPLINE as usual — the prod-pointer flip changes deploy mechanics, not branching mechanics.
+2. **Work normally.** Developer (or Orchestrator) drives the W-item through its standard lifecycle. The user's QA runs against the prod URL since that's where the work is now reachable. Plan-writes follow PLAN-WRITE DISCIPLINE as usual — the prod-pointer flip changes deploy mechanics, not branching mechanics.
 3. **Land and release.** Standard path: PR to `main`, then Approve in the QA view.
 4. **Post-flight: flip back.** Switch CI's prod deploy back to release tags. **This is easy to forget** — if you skip it, prod silently keeps deploying a branch, and the next release tag doesn't reach the live URL until someone notices the divergence.
 

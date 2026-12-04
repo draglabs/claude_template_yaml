@@ -66,7 +66,8 @@ class AccessTest(SettingsCase):
     def test_settings_is_in_the_navigation_of_pressers_only(self):
         self.sign_in()
         self.assertIn('href="/settings"', self.client.get("/", ALPHA).text)
-        self.assertIn('href="/settings?frame=1"', self.client.get("/?frame=1", ALPHA).text)
+        # In the framed view the entry opens in the whole tab: the settings are never framed, so a link that loaded them in the frame would show nothing.
+        self.assertIn('<a href="/settings" target="_top" rel="noopener">Settings</a>', self.client.get("/?frame=1", ALPHA).text)
         self.sign_in("bob", PW_BOB)
         self.assertNotIn("/settings", self.client.get("/", ALPHA).text)
 
@@ -83,7 +84,8 @@ class FramingTest(SettingsCase):
         self.assertIn("frame-ancestors 'none'", refused.header("Content-Security-Policy"))
         framed = self.client.get("/settings?frame=1", ALPHA)
         self.assertEqual(framed.status, 200)
-        self.assertIn("frame-ancestors https://dev.alpha.example.test", framed.header("Content-Security-Policy"))
+        self.assertIn("frame-ancestors 'none'", framed.header("Content-Security-Policy"))
+        self.assertNotIn("dev.alpha.example.test", framed.header("Content-Security-Policy"))
         self.assertIn('href="https://qa.alpha.example.test/settings"', framed.text)
         self.assertIn('target="_top"', framed.text)
         for absent in ("<form", "Board key", "Set or not", "password", "csrf_token"):

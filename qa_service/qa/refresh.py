@@ -16,7 +16,7 @@ import json
 from dataclasses import asdict
 from typing import Callable, Collection, ContextManager, Dict, Iterator, Mapping, Optional, Set, Tuple
 
-from . import accepted, planning, presses, pressed, pulls, redact, release_follow, release_read, releases, waiting
+from . import accepted, planning, presses, pressed, pulls, redact, release_follow, release_read, releases, settle, waiting
 from .appsite import DEV, PRODUCTION
 from .answer import Answer, Deadline
 from .board import Board, Identity
@@ -322,36 +322,61 @@ class Refresher:
         previous = waiting.snapshot_of(kept.body if kept else None)
         registered = project.registration.board
         answer = read_board(board, registered.company, registered.ticket_prefix, previous, self._clock(), registered.planning_project)
+        signs = self._read_signs(project, board, answer.value, began) if answer.ok else {}          # reads, so not under the swap lock
         with self._held(project) as current:
             if not current:
                 return
             if answer.ok:
                 project.store.save_list(self._clock(), answer.value.to_json())
-                self._settle_presses(project, answer.value, began)
+                self._settle_presses(project, answer.value, began, signs)
             else:
                 project.store.save_problem(self._clock(), answer.problem)
+        if current and answer.ok:
+            self._settle_late(project, board)
 
-    def _settle_presses(self, project: Project, snapshot: Snapshot, began: float) -> None:
-        """A press the board did not answer, or one a crash left in flight, is settled by this read: the ticket no
-        longer carrying the round's label means it landed (the record stands, its drafts go); carrying it, once the hold
-        for a slow board has passed, means it did not (the record is taken back). The list is as of when the read began, not
-        when it ended, so a press is settled only by a read that began after it, and "did not land" only by one that began
-        LANDING_HOLD_S after it. A round this read cannot speak for is left."""
+    def _held_presses(self, project: Project, snapshot: Snapshot, began: float):
+        """The presses this read may speak for: held, or left in flight by a crash, whose round the kept list can speak for, and
+        that began before this read did."""
         if snapshot.refusal:
-            return
-        now, store = self._clock(), project.store
-        for one in store.all_presses():
-            if one.state not in ("inflight", "unconfirmed") or (one.state == "inflight" and now - one.pressed_at <= presses.PRESS_BUDGET_S + 5):
+            return []
+        now, found = self._clock(), []
+        for one in project.store.all_presses():
+            if not settle.held_by(one, now):
                 continue
             carries = _carries(snapshot, one.ticket, one.round)
-            if carries is None or began < one.pressed_at:
-                continue
-            outcome = presses.settle(one.pressed_at, carries, began)
-            if outcome == presses.LANDED:
-                store.finish_press(one.id, one.answer or "settled by a read of the board: the ticket no longer carried the label")
-                store.delete_drafts(one.username, one.draft_ids)
-            elif outcome == presses.NOT_LANDED:
-                store.take_back_press(one.id)
+            if carries is not None and began >= one.pressed_at:
+                found.append((one, carries))
+        return found
+
+    def _read_signs(self, project: Project, board: Board, snapshot: Snapshot, began: float) -> Dict[int, settle.Signs]:
+        """For each press the read may settle, the signs of its landing: the label from the list just read, and, for a ticket that
+        still carries it, that ticket's comments (one read each, and none when nothing is held). A read that failed gives none."""
+        signs: Dict[int, settle.Signs] = {}
+        for one, carries in self._held_presses(project, snapshot, began):
+            found = _one_ask(lambda: Answer(value=settle.read(board, one, carries)), "reading a held press's ticket")
+            if found.ok and found.value[0] is not None:
+                signs[one.id] = found.value[0]
+        return signs
+
+    def _settle_presses(self, project: Project, snapshot: Snapshot, began: float, signs: Mapping[int, settle.Signs]) -> None:
+        """A press the board did not answer, or one a crash left in flight, is settled by this read, by the rule settle.apply
+        holds: the label gone, or the press's own comment on the ticket, means it landed (the record stands, its drafts go);
+        neither, and the read begun two minutes or more after the service stopped waiting, means it did not (the button comes
+        back). The list is as of when the read began, so a press is settled only by a read that began after it. A round this
+        read cannot speak for is left, and so is a press whose ticket or comments could not be read."""
+        now, store = self._clock(), project.store
+        for one, _ in self._held_presses(project, snapshot, began):
+            if one.id in signs:
+                settle.apply(store, one, signs[one.id], began, now)
+
+    def _settle_late(self, project: Project, board: Board) -> None:
+        """A press whose button was given back may have landed after all: its comment on the ticket, the label on or gone, settles
+        it as done and takes the drafts it carried out of the page's unsent notes. One ticket read, then its comments, for each
+        such press, for an hour after it was given back."""
+        now = self._clock()
+        for one in project.store.all_presses():
+            if settle.given_back_press(project.store, one.ticket, one.round, now) is not None and one.state == "superseded":
+                _one_ask(lambda: Answer(value=settle.settle_late(project.store, board, one.ticket, one.round, now)), "reading a given-back press's ticket")
 
     def _keep_runs(self, project: Project, deadline: Deadline) -> None:
         """Where the pressed tickets are: one read of the board's runs, and one read of each pressed ticket that has left

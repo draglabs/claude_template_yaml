@@ -29,7 +29,8 @@ def candidate(project: Project, base: rules.Base, change: rules.Change, min_n: i
 
 
 # A refused try of a key or a token says one of two things, as a status address does: the host did not answer, or it
-# answered and refused. Never a status code, an exception name or a timing. The status only picks which.
+# answered and refused. Never a status code, an exception name or a timing. The status only picks which. A 2xx that could not
+# be used (empty, not JSON, too large, the wrong shape) carries no status, so it is the host not answering usefully.
 ANSWERED_AND_REFUSED = (401, 403, 404)
 
 
@@ -71,4 +72,11 @@ def _try(one: rules.Try, tried: Project, services: Services, deadline: Deadline)
         if answer.value.app != one.subject or answer.value.environment != one.environment:
             return "%s: %s." % (where, WRONG_SHAPE)
         return ""
+    if one.kind == "chat":
+        # The model's real side sends the key to Anthropic's API (model.API_ADDRESS) and nowhere else.
+        tried_key = services.model_for(tried).try_key()
+        if tried_key.ok:
+            return ""
+        return ("The new chat key was not kept: %s." % ("Anthropic answered, but refused the key" if tried_key.status in (401, 403)
+                                                         else "Anthropic did not answer"))
     raise ValueError("unknown try %r" % one.kind)

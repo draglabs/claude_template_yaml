@@ -24,8 +24,8 @@ NO_PROJECT, PROJECT_UNKNOWN = "no project", "project unknown"
 SUMMARY_MARKER = "**What:**"
 _MARKER = re.compile(r"^" + re.escape(SUMMARY_MARKER), re.MULTILINE)
 _FOR_THE_BUILDER = re.compile(r"\s*Confidence\s+\d+\s*%\s*,\s*difficulty\s+\d+\s*\.?\s*\Z", re.IGNORECASE)
-# Markdown emphasis and code marks, shown as the words inside them: **x**, __x__, *x*, `x`. A lone `_` stays (fdr_qa_1).
-_EMPHASIS = re.compile(r"(\*\*|__)(?=\S)(.+?)(?<=\S)\1|(?<![\w*])\*(?=[^\s*])(.+?)(?<=[^\s*])\*(?![\w*])|`([^`]+)`")
+# Markdown emphasis and code marks, shown as the words inside them: **x**, __x__, ~~x~~, *x*, `x`, and runs of them (***x***). A lone `_` stays (fdr_qa_1).
+_EMPHASIS = re.compile(r"(\*\*|__|~~)(?=\S)(.+?)(?<=\S)\1|(?<![\w*])\*(?=[^\s*])(.+?)(?<=[^\s*])\*(?![\w*])|`([^`]+)`")
 _SENTENCE_ENDS = (". ", "! ", "? ")
 _AFTER_THE_END = "\"')]`*"
 MORE = "…"
@@ -56,7 +56,12 @@ def summary_of(description: Any) -> str:
     if found is None:
         return ""
     paragraph = text[found.end():].split("\n\n", 1)[0]
-    plain = _EMPHASIS.sub(lambda one: one.group(2) or one.group(3) or one.group(4), " ".join(paragraph.split()))
+    plain = " ".join(paragraph.split())
+    for _ in range(3):      # `***x***` is a run inside a run: each pass takes off one layer
+        stripped = _EMPHASIS.sub(lambda one: one.group(2) or one.group(3) or one.group(4), plain)
+        if stripped == plain:
+            break
+        plain = stripped
     whole = _FOR_THE_BUILDER.sub("", plain).strip()
     if not whole or whole.rstrip(_AFTER_THE_END)[-1:] in (".", "!", "?", ":"):
         return whole

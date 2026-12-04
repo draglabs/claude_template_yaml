@@ -63,6 +63,7 @@
 
   // A form with a request in flight: a second submit is ignored, so nothing is sent twice.
   var inFlight = new WeakSet();
+  function markInFlight(form) { inFlight.add(form); }
 
   // Posts the form with fetch and puts the one section that comes back in the old one's place. The buttons are off
   // while the request is out. Whatever goes wrong, the form is not posted again (the press may have gone through) and
@@ -123,6 +124,15 @@
   // what it started with: nothing he typed is ever discarded. A small, fixed number of tries, then it is left for the
   // next page load.
   var PENDING_DELAYS_MS = [4000, 12000, 30000];
+  // A section that holds a press the board did not answer (data-qa-pending="held") is settled by the service reading that one
+  // ticket, so it is asked for on a longer schedule: the first ask after 5 seconds, then every 10, thirty asks in all (5 minutes).
+  // The service gives the button back two minutes after it stopped waiting for the update, which is inside that. It stops sooner, as
+  // soon as the section is no longer held (settled, or the button is back); after the last ask it is left for the next page load.
+  var HELD_DELAYS_MS = [5000].concat(new Array(29).fill(10000));
+
+  function isHeld(section) {
+    return Boolean(section.getAttribute) && section.getAttribute("data-qa-pending") === "held";
+  }
 
   function pendingSections(doc) {
     return Array.prototype.slice.call(doc.querySelectorAll("[data-qa-pending]"));
@@ -135,6 +145,30 @@
     });
   }
 
+  // Whether the person is in the middle of something in a section, so that it must not be replaced under him: there is text in its
+  // notes box (or a box he changed), a press or a note of that section is in flight, or one of its openers (<details>) is open.
+  // Where focus sits is not one of them: after a press the focus is on the result sentence, and that must not stop the page from
+  // settling. The section's ticket (its <article>) holds the openers. Nothing here is about held presses: the whole-view refresh
+  // that is to come uses it too. A section skipped because he is busy is tried again at the next ask; nothing he typed is touched.
+  function busy(section) {
+    var whole = (section.closest && section.closest("article")) || section;
+    var flying = Array.prototype.slice.call(section.querySelectorAll("form")).some(function (form) { return inFlight.has(form); });
+    return hasTypedText(section) || flying || Array.prototype.slice.call(whole.querySelectorAll("details[open]")).length > 0;
+  }
+
+  // A line in a held section that says what the page is doing about it, replacing the one it said before.
+  var WATCHING = "This page is asking the board again by itself.";
+  var STOPPED = "This page has stopped asking the board; reload it to ask again.";
+  function watchLine(section, doc, text) {
+    if (!doc.createElement || !section.appendChild) return;
+    var old = section.querySelector ? section.querySelector(".qa-watch") : null;
+    if (old && old.remove) old.remove();
+    var line = doc.createElement("p");
+    line.className = "qa-watch";
+    line.textContent = text;
+    section.appendChild(line);
+  }
+
   // Asks for each pending section and swaps in its new HTML; the number still pending afterwards.
   function refreshPressed(deps) {
     var doc = deps.doc;
@@ -142,14 +176,20 @@
     if (!waiting.length) return Promise.resolve(0);
     return Promise.all(waiting.map(function (old) {
       var key = String(old.id).replace(/^acts-/, "");
-      return deps.fetch(deps.sectionUrl(key), { method: "GET", credentials: "same-origin" }).then(function (response) {
+      return deps.fetch(deps.sectionUrl(key, isHeld(old)), { method: "GET", credentials: "same-origin" }).then(function (response) {
         if (!response.ok) return 1;
         return response.text().then(function (html) {
           var fresh = sectionId(html) === old.id ? new deps.DOMParser().parseFromString(html, "text/html").body.firstElementChild : null;
           if (!fresh) return 1;
-          if ((doc.activeElement && old.contains(doc.activeElement)) || hasTypedText(old)) return 1;
+          if (busy(old)) return 1;
+          // Where focus was before the swap: in the replaced section, or nowhere (the page itself), it goes to the new result
+          // sentence, so how it ended is heard; in a field, button or link of any other section it is left where he put it.
+          var active = doc.activeElement;
+          var follow = !active || active === doc.body || (old.contains && old.contains(active));
           var imported = doc.importNode(fresh, true);
           old.replaceWith(imported);
+          var said = follow && imported.querySelector ? imported.querySelector(".qa-result") : null;
+          if (said && said.focus) { said.setAttribute("tabindex", "-1"); said.focus({ preventScroll: true }); }
           return imported.hasAttribute("data-qa-pending") ? 1 : 0;
         });
       }).catch(function () { return 1; });
@@ -159,23 +199,66 @@
   }
 
   // One try after each delay while something is pending; `later` is setTimeout, passed in. `done` is called when the
-  // watch has run its course. `alive` says whether this watch is still the latest: a newer one stops it.
-  function watchPressed(deps, delays, later, done, alive) {
-    var step = function (index) {
+  // watch has run its course. `alive` says whether this watch is still the latest: a newer one stops it. While any pending
+  // section is a held press, `heldDelays` is the schedule (when given); otherwise `delays`. Each schedule counts its own tries.
+  function watchPressed(deps, delays, later, done, alive, heldDelays) {
+    var step = function (index, heldIndex) {
       if (alive && !alive()) return;
-      if (index >= delays.length || !pendingSections(deps.doc).length) {
+      var waiting = pendingSections(deps.doc);
+      var held = Boolean(heldDelays) && waiting.some(isHeld);
+      var list = held ? heldDelays : delays;
+      var at = held ? heldIndex : index;
+      if (at >= list.length || !waiting.length) {
+        if (held) waiting.filter(isHeld).forEach(function (one) { watchLine(one, deps.doc, STOPPED); });
         if (done) done();
         return;
       }
+      if (held) waiting.filter(isHeld).forEach(function (one) { watchLine(one, deps.doc, WATCHING); });
       later(function () {
         if (alive && !alive()) return;
-        refreshPressed(deps).then(function (left) { step(left ? index + 1 : delays.length); });
-      }, delays[index]);
+        refreshPressed(deps).then(function (left) {
+          if (!left) step(delays.length, heldDelays ? heldDelays.length : 0);
+          else if (held) step(index, heldIndex + 1);
+          else step(index + 1, heldIndex);
+        });
+      }, list[at]);
     };
-    step(0);
+    step(0, 0);
+  }
+
+  // The tabs are plain links: followed, they open the page on that tab. Every tab's panel is already in the page, so with script
+  // a click only shows one panel and hides the others, and puts the tab in the address: no request is made, the board is not read
+  // again, and a note typed in another tab's box stays where it is. Ids are compared as text, never put into a selector.
+  function panelsOf(doc) { return Array.prototype.slice.call(doc.querySelectorAll("[data-qa-panel]")); }
+  function linksOf(doc) { return Array.prototype.slice.call(doc.querySelectorAll("a[data-qa-tab]")); }
+
+  // Shows the panel of the tab with this id; false (and nothing changed) when the page has no such tab.
+  function showTab(doc, id) {
+    var panels = panelsOf(doc);
+    if (!panels.some(function (one) { return one.getAttribute("data-qa-panel") === id; })) return false;
+    panels.forEach(function (one) {
+      if (one.getAttribute("data-qa-panel") === id) one.removeAttribute("hidden"); else one.setAttribute("hidden", "");
+    });
+    // A form outside the panels (Run it again) posts the tab that is showing, so the redirect after it comes back to this one.
+    Array.prototype.slice.call(doc.querySelectorAll("input[data-qa-tab-field]")).forEach(function (one) { one.value = id; });
+    linksOf(doc).forEach(function (one) {
+      if (one.getAttribute("data-qa-tab") === id) one.setAttribute("aria-current", "page"); else one.removeAttribute("aria-current");
+    });
+    return true;
+  }
+
+  // A plain click on a tab link. Returns whether it was handled (and so the link is not followed).
+  function tabClick(event, doc, history) {
+    var link = event.target && event.target.closest ? event.target.closest("a[data-qa-tab]") : null;
+    if (!link || event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return false;
+    if (!history || !history.replaceState || !showTab(doc, link.getAttribute("data-qa-tab"))) return false;
+    event.preventDefault();
+    history.replaceState(null, "", link.getAttribute("href"));
+    return true;
   }
 
   function inPlace(win, doc) {
+    doc.addEventListener("click", function (event) { tabClick(event, doc, win.history); });
     var latest = 0;
     // A press, or the load, starts a watch from the first delay; one begun earlier stops.
     var watch = function () {
@@ -183,9 +266,9 @@
       latest += 1;
       var mine = latest;
       var frame = /(^|[?&])frame=1(&|$)/.test(win.location.search) ? "&frame=1" : "";
-      var deps = { doc: doc, sectionUrl: function (key) { return "/section?key=" + encodeURIComponent(key) + frame; },
+      var deps = { doc: doc, sectionUrl: function (key, held) { return "/section?key=" + encodeURIComponent(key) + (held ? "&held=1" : "") + frame; },
                    DOMParser: win.DOMParser, fetch: win.fetch.bind(win) };
-      watchPressed(deps, PENDING_DELAYS_MS, function (task, ms) { win.setTimeout(task, ms); }, null, function () { return mine === latest; });
+      watchPressed(deps, PENDING_DELAYS_MS, function (task, ms) { win.setTimeout(task, ms); }, null, function () { return mine === latest; }, HELD_DELAYS_MS);
     };
     watch();
     doc.addEventListener("submit", function (event) {
@@ -225,6 +308,8 @@
   }
   if (typeof module === "object" && module.exports) {
     module.exports = { parseOrigins: parseOrigins, isClose: isClose, post: post, targetOrigins: targetOrigins, sectionId: sectionId, submitInPlace: submitInPlace,
-                       refreshPressed: refreshPressed, watchPressed: watchPressed, hasTypedText: hasTypedText };
+                       refreshPressed: refreshPressed, watchPressed: watchPressed, hasTypedText: hasTypedText, HELD_DELAYS_MS: HELD_DELAYS_MS,
+                       busy: busy, markInFlight: markInFlight, watchLine: watchLine, WATCHING: WATCHING, STOPPED: STOPPED,
+                       showTab: showTab, tabClick: tabClick, start: start };
   }
 })(this);

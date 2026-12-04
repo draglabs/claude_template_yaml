@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import secrets
 
-from .. import comments, planning, presses
+from .. import comments, planning, presses, settle
 from ..web import Request, Response
 from . import section
 
@@ -35,12 +35,16 @@ def note(request: Request) -> Response:
     do, body = form.get("do", "").strip(), _clean(form.get("note", ""))
     if found is None:
         if do == "delete":       # his own draft can always be deleted, whatever has become of the ticket
+            if form.get("note_id", "").isdigit() and int(form["note_id"]) in store.riding_draft_ids(user):
+                return section.answer(request, "", RIDING)
             gone = form.get("note_id", "").isdigit() and store.delete_draft(user, int(form["note_id"]))
             return section.answer(request, "", "Draft deleted. Nothing had gone to the team." if gone else "That draft is not there.")
         return section.answer(request, "", section.left_the_list(request, ticket_form, round_form) if do == "save" else section.LEFT_THE_LIST)
     kind, ticket = found
     key = section.key_for(kind, ticket)
     ticket_id, round_ = (ticket.id if ticket else ""), form.get("round", "").strip()
+    if do in ("delete", "update") and form.get("note_id", "").isdigit() and int(form["note_id"]) in store.riding_draft_ids(user):
+        return section.answer(request, key, RIDING)
     if do == "delete":
         gone = form.get("note_id", "").isdigit() and store.delete_draft(user, int(form["note_id"]))
         return section.answer(request, key, "Draft deleted. Nothing had gone to the team." if gone else "That draft is not there.")
@@ -59,6 +63,14 @@ def note(request: Request) -> Response:
     store.save_draft(user, ticket_id, round_, body, request.now, ticket.identifier if ticket else "",
                      kind != "orphan")
     return section.answer(request, key, "Note saved. It is a draft: nothing has gone to the team. Notify the team sends it, and so does a press.")
+
+
+HELD_PRESS = ("Nothing was sent: the press of this ticket is held, and the notes you wrote before it went with the press: they "
+              "will be on the ticket, in its comment, if it lands. Sending them a second way could put them on the ticket twice.")
+HELD_NEW = ("Nothing was sent. Your new note is saved as a draft, and it will be there to send once the press settles; "
+            "the press of this ticket is held, and the notes that went with it will be on the ticket, in its comment, if it lands.")
+RIDING = ("That note went with a press the board has not answered yet, so it cannot be changed or deleted until the press settles. "
+          "Nothing was changed.")
 
 
 def notify(request: Request) -> Response:
@@ -92,6 +104,16 @@ def notify(request: Request) -> Response:
         store.confirm_ticket(user, ticket.id, confirmed)
     if too_long:
         return section.answer(request, key, too_long)
+    held = store.live_press(ticket_id, round_) if ticket_id else None
+    if held is not None and held.state == "unconfirmed":
+        riding = store.riding_draft_ids(user)
+        fresh = [one for one in store.drafts_for(user, ticket_id, round_) if one.id not in riding]
+        return section.answer(request, key, HELD_NEW if fresh else HELD_PRESS)
+    if ticket_id and kind != "new":
+        for each in dict.fromkeys([round_, draft_round]):          # a press given back may have landed after all: nothing is sent twice
+            late = settle.settle_late(store, section.board_for_press(request), ticket_id, each, request.now)
+            if late:
+                return section.answer(request, key, late)
     token = secrets.token_hex(8)
     returned = False          # the board has answered: a failure after that may be of a comment that went
     try:

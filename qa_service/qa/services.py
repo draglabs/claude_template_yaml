@@ -1,5 +1,5 @@
-"""What the service touches, handed to the app whole: the board, the app site, the git host, the harness webhook, a clock for budgets and
-a way to run a read behind a page. The real ones are made here; tests make them from the fakes."""
+"""What the service touches, handed to the app whole: the board, the app site, the git host, the harness webhook, the chat's model, a
+clock for budgets and a way to run a read behind a page. The real ones are made here; tests make them from the fakes."""
 from __future__ import annotations
 
 import threading
@@ -18,6 +18,8 @@ from .registry import Project
 from .transport import Transport, UrllibTransport
 from .webhook import HARNESS_WEBHOOK_SECRET, Webhook
 from .webhook_http import HttpWebhook
+from .model import Model
+from .model_http import AnthropicModel
 
 # One read of the board or an app is given this long, whatever is left of the budget.
 BOARD_TIMEOUT_S = 5
@@ -35,6 +37,8 @@ class Services:
     behind: Callable[[Callable[[], None]], None]      # runs a read off the request
     webhook_for: Callable[[Project], Webhook]
     later: Callable[[float, Callable[[], None]], None]     # runs a task off the request after this many seconds
+    # The board chat's model (W-H5): built with the project's chat key; the caller checks that the project has one.
+    model_for: Callable[[Project], Model]
 
 
 def _in_a_thread(task: Callable[[], None]) -> None:
@@ -67,4 +71,8 @@ def real(transport: Transport = None) -> Services:
         return HttpWebhook(project.registration.harness_webhook, project.secrets.webhook_secrets[HARNESS_WEBHOOK_SECRET],
                            shared, WEBHOOK_TIMEOUT_S, project.secrets.all_values())
 
-    return Services(board_for, appsite_for, githost_for, time.monotonic, _in_a_thread, webhook_for, _after_a_while)
+    def model_for(project: Project) -> Model:
+        # The caller checks that the project has a chat key; a missing one is an error here, never a call without it.
+        return AnthropicModel(project.secrets.chat_key, project.secrets.all_values())
+
+    return Services(board_for, appsite_for, githost_for, time.monotonic, _in_a_thread, webhook_for, _after_a_while, model_for=model_for)

@@ -95,3 +95,15 @@ class GitTokenTryTest(TrySentencesCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class UnreadableAnswerTest(TrySentencesCase):
+    def test_an_answer_that_could_not_be_read_is_the_board_not_answering_word_for_word_as_main_says_it(self):
+        """W-H4 retry 2 (R5): a 2xx the board gave that could not be used is, to the person trying a key, the board not
+        answering usefully: the first of the two sentences, byte for byte, never a third."""
+        for cause in ("answer empty", "answer not JSON", "answer too large", "answer of the wrong kind"):
+            self.board.identity = Answer(problem="x: the board's answer was not JSON", http=200, cause=cause)
+            sentence = self.run_try("board")
+            self.assertEqual(sentence, "The new board key was not kept: the board did not answer. Nothing was changed.", cause)
+            self.assertIn(sentence, BOARD_OK)
+            self.assertPlain(sentence)

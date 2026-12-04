@@ -265,7 +265,11 @@ def cmd_status() -> int:
         if name not in packaged and meta.get("managed_by") == MANAGED_BY and a.get("status") != "terminated":
             print(f"note  {name}: no longer in the package (last synced at {(meta.get('framework_commit') or '?')[:12]}); "
                   "it runs old instructions until its tickets are moved and it is terminated on the board")
-    print("aligned" if not drift else f"{drift} agent(s) drifted — run: scripts/paperclip_company.py sync")
+    project = planning_project(co)
+    if project and planning_workspace_gap(project):
+        drift += 1; print(f"DRIFT project {project['name']!r}: its tickets do not run in the one shared checkout "
+                          "(a planning ticket's second run then starts a cold session)")
+    print("aligned" if not drift else f"{drift} thing(s) drifted — run: scripts/paperclip_company.py sync")
     return 0 if not drift else 1
 
 
@@ -294,6 +298,41 @@ def ensure_labels(co: dict, dry: bool) -> None:
                 api("POST", f"/companies/{co['id']}/labels", {"name": name, "color": color})
 
 
+# The Planning project's tickets run in the project's one checkout, not in a workspace made per ticket.
+# Paperclip keeps an agent's session per ticket and drops it when the run's workspace configuration
+# changes; a workspace created on a ticket's first run is such a change, so the founder's first reply
+# to a planning ticket started a cold session. Agents never commit in the shared checkout: any change
+# is made in a worktree of the agent's own (paperclip-mode.md).
+PLANNING_WORKSPACE_POLICY = {"enabled": True, "defaultMode": "shared_workspace", "sharedWorkspaceConcurrency": "allow"}
+
+
+def planning_project(co: dict) -> dict | None:
+    projects = api("GET", f"/companies/{co['id']}/projects")
+    projects = projects if isinstance(projects, list) else projects.get("items", [])
+    return next((p for p in projects if p.get("name", "").lower() == E("PAPERCLIP_PLANNING_PROJECT", "Planning").lower()), None)
+
+
+def planning_workspace_gap(project: dict) -> dict:
+    """The policy keys the Planning project is missing or holds differently; empty when it is as wanted."""
+    have = project.get("executionWorkspacePolicy") or {}
+    return {k: v for k, v in PLANNING_WORKSPACE_POLICY.items() if have.get(k) != v}
+
+
+def ensure_planning_workspace(co: dict, dry: bool) -> None:
+    project = planning_project(co)
+    if not project:
+        print(f"  WARN: no project named {E('PAPERCLIP_PLANNING_PROJECT', 'Planning')!r}; its workspace policy is not set")
+        return
+    gap = planning_workspace_gap(project)
+    if not gap:
+        print(f"project {project['name']!r}: workspace policy unchanged (one shared checkout)")
+        return
+    print(f"project {project['name']!r}: set workspace policy {', '.join(f'{k}={v}' for k, v in sorted(gap.items()))}")
+    if not dry:  # keys the board already holds (strategy, environment and the like) are kept
+        api("PATCH", f"/projects/{project['id']}",
+            {"executionWorkspacePolicy": {**(project.get("executionWorkspacePolicy") or {}), **PLANNING_WORKSPACE_POLICY}})
+
+
 def ensure_routine(co: dict, by_name: dict, slug_to_name: dict, commit: str, dry: bool) -> None:
     for slug in TASKS:
         fm, body = split_frontmatter(fetch_package_file(commit, f"tasks/{slug}/TASK.md"))
@@ -315,9 +354,7 @@ def ensure_routine(co: dict, by_name: dict, slug_to_name: dict, commit: str, dry
         tz = re.search(r"timezone:\s*(\S+)", fetch_package_file(commit, f"tasks/{slug}/TASK.md"))
         # The task runs in the planning repo's workspace: that project's env carries the git-host
         # token and its checkout carries scripts/. Matched by name (PAPERCLIP_PLANNING_PROJECT).
-        projects = api("GET", f"/companies/{co['id']}/projects")
-        projects = projects if isinstance(projects, list) else projects.get("items", [])
-        planning = next((p for p in projects if p.get("name", "").lower() == E("PAPERCLIP_PLANNING_PROJECT", "Planning").lower()), None)
+        planning = planning_project(co)
         if not planning:
             print(f"  WARN: no project named {E('PAPERCLIP_PLANNING_PROJECT', 'Planning')!r}; the task will run without a workspace")
         rt = api("POST", f"/companies/{co['id']}/routines", {
@@ -385,6 +422,7 @@ def cmd_sync(dry: bool) -> int:
         if (by_name.get(name, {}).get("metadata") or {}).get("managed_by") == MANAGED_BY:
             print(f"NOTE {name} is no longer part of the framework package: reassign its open issues to "
                   "FW_Parallel_Developer, then terminate it on the board when it is idle")
+    ensure_planning_workspace(co, dry)
     ensure_routine(co, by_name, slug_to_name, commit, dry)
     print(f"pinned {FW_REPO}@{commit[:12]}")
     return 0

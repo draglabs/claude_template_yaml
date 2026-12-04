@@ -10,11 +10,15 @@ import logging
 import os
 from typing import Callable, Dict, Optional, Tuple
 
-from . import pages, signin
+from . import pages, signin, switches
 from .handlers import api, healthz, notes, release, settings, static, status, view
+from .handlers import chat as chat_handler, chat_settings
+from .chat import SWITCH as CHAT_SWITCH
+from .chat_flow import ChatState
 from .handlers import harness as harness_page
 from .handlers import presses as press_handlers
 from .handlers import signin as signin_page
+from .handlers import switches as switch_handlers
 from .errors import ConfigError
 from .refresh import Refresher
 from .registry import Registry, normalise_host
@@ -32,6 +36,7 @@ ROUTES: Dict[str, Dict[str, Callable[[Request], Response]]] = {
     "/note": {"POST": notes.note},
     "/notify": {"POST": notes.notify},
     "/press": {"POST": press_handlers.press},
+    "/finish": {"POST": press_handlers.finish},
     "/status": {"GET": status.get},
     "/harness/": {"GET": harness_page.get},
     "/harness": {"GET": harness_page.get},
@@ -42,6 +47,15 @@ ROUTES: Dict[str, Dict[str, Callable[[Request], Response]]] = {
 
 # The Release Manager: a page of the project's one host, with the QA host's own session. Everything it serves is under /release.
 RELEASE_PATH = "/release"
+
+
+def content_security_policy(framing: str) -> str:
+    """The policy of every response: the page may load and send only what this service serves, and nothing else, whatever its text says.
+    Script, images, connections (view.js's fetches) and form posts: this origin. Style: the pages' own `<style>` elements and nothing
+    else (no style attribute, no stylesheet file: none is served). No frame, object or base address. `framing` is the origins that may frame
+    the page (`'none'` for the Release Manager and the settings page). Why each is there is in the README."""
+    return ("default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; style-src-attr 'none'; img-src 'self'; connect-src 'self'; "
+            "form-action 'self'; frame-src 'none'; base-uri 'none'; object-src 'none'; frame-ancestors %s" % framing)
 ROUTES[RELEASE_PATH] = {"GET": release.get}
 ROUTES[RELEASE_PATH + "/"] = {"GET": release.get}
 ROUTES[RELEASE_PATH + "/press"] = {"POST": release.press}
@@ -50,6 +64,16 @@ ROUTES[RELEASE_PATH + "/recheck"] = {"POST": release.recheck}
 # The settings page: its one page and a post for each change.
 ROUTES["/settings"] = {"GET": settings.get}
 ROUTES.update({path: {"POST": settings.post} for path in settings.ACTIONS})
+# A feature switch is in the project's store, not its files: its own handler, behind the same gates.
+ROUTES["/settings/switch"] = {"POST": switch_handlers.post}
+
+# Paths that exist only while a feature switch is on for the project: with it off, each answers exactly as an unknown path does,
+# before any gate (W-H5, the board chat).
+SWITCHED_ROUTES: Dict[str, Tuple[str, Dict[str, Callable[[Request], Response]]]] = {
+    "/chat": (CHAT_SWITCH, {"POST": chat_handler.post}),
+    "/chat.js": (CHAT_SWITCH, {"GET": static.chat_js}),
+    "/settings/chat-ceiling": (CHAT_SWITCH, {"POST": chat_settings.post}),
+}
 
 # What a project's own build or job calls, with the project's token as a bearer header and not a browser's
 # session. These paths are the only ones exempt from the origin and form-token check, and each is refused
@@ -69,11 +93,16 @@ class App:
         self.refresher = Refresher(services, clock, current=lambda one: registry.current(one.registration.project),
                                     hold=lambda one: registry.lock(one.registration.project))
         self.framework_commit = framework_commit      # QA_FRAMEWORK_COMMIT; None when it is not set
+        self.chat = ChatState(services.monotonic)       # the board chat's open answers and tickets read lately, per project
         # Signs the sign-in forms. Random for each start: a form open across a restart is asked for again.
         self.signing_key = signing_key if signing_key is not None else os.urandom(32)
 
     def __call__(self, environ, start_response):
         response = self._respond(environ)
+        if response.stream is not None:
+            # Sent as it is made (the board chat's answer): no Content-Length, so the server sends chunks; it calls close() at the end.
+            start_response("%d %s" % (response.status, STATUS[response.status]), response.headers)
+            return response.stream
         start_response("%d %s" % (response.status, STATUS[response.status]),
                        response.headers + [("Content-Length", str(len(response.body)))])
         return [response.body]
@@ -131,6 +160,9 @@ class App:
         if request.path in API_ROUTES:
             return self._dispatch_api(request)
         methods = ROUTES.get(request.path)
+        if methods is None and request.path in SWITCHED_ROUTES:
+            switch, switched = SWITCHED_ROUTES[request.path]
+            methods = switched if switches.is_on(request.project, switch) else None
         if methods is None:
             return self._error(404, "There is nothing at this address.", request)
         handler = methods.get(request.method)
@@ -180,13 +212,13 @@ class App:
         origins = " ".join(request.project.registration.dev_origins) or "'none'"
         if request.path == RELEASE_PATH or request.path.startswith(RELEASE_PATH + "/"):
             origins = "'none'"      # the Release Manager is never framed, not by a dev origin either: the bubble's second button is a link
-        if request.path.startswith("/settings") and not (request.method == "GET" and request.path == "/settings" and request.frame_suffix):
-            origins = "'none'"      # the settings page and its changes are never framed; the framed form only links to them
+        if request.path.startswith("/settings"):
+            origins = "'none'"      # the settings page and everything under it is never framed, with or without `?frame=1`: the window links to it, in the whole tab
         if not any(name.lower() == "cache-control" for name, _ in response.headers):
             response.headers.append(("Cache-Control", "no-store"))      # a script sets its own short lifetime
         response.headers += [
             ("X-Content-Type-Options", "nosniff"),
             ("Referrer-Policy", "same-origin"),
-            # The dev origins may frame; no one else. Script only from this origin: no page has an inline script.
-            ("Content-Security-Policy", "frame-ancestors %s; script-src 'self'" % origins),
+            # The dev origins may frame; no one else. Everything else the page loads is the service's own: see content_security_policy.
+            ("Content-Security-Policy", content_security_policy(origins)),
         ]

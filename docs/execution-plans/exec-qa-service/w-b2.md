@@ -4,11 +4,11 @@ touches:
   - qa_service/
 references:
   - path: docs/dev_framework/qa-view-build.md
-    purpose: section 3's notes and presses, section 6 (New Ticket and planning tickets), §"The comments on a ticket"
+    purpose: 'section 3''s notes and presses, section 6 (New Ticket and planning tickets), §"The comments on a ticket"'
   - path: docs/dev_framework/paperclip-planning-ticket.md
-    purpose: what the two planning presses mean
+    purpose: 'what the two planning presses mean'
   - path: docs/dev_framework/qa-service.md
-    purpose: §"The board": the press record, the refusal when a board is behind
+    purpose: '§"The board": the press record, the refusal when a board is behind'
 ---
 
 # W-B2

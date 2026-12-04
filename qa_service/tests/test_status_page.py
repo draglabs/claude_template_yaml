@@ -289,6 +289,17 @@ class AcceptedTest(StatusCase):
         self.assertIn("goes by the board's dates", text)
         self.assertIn('href="https://board.example.test/ACM/issues/ACM-1"', text)
 
+    def test_how_long_an_accepted_ticket_has_waited_is_measured_to_when_the_list_was_read_not_to_now(self):
+        first = self.open_and_refresh()
+        self.clock.forward(5 * 3600)
+        later = self.open_and_refresh() if False else self.client.get("/status", HOST).text
+        words = re.findall(r"Newly accepted.{0,400}", later, re.S)[0]
+        shown = lambda text: re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", text))     # noqa: E731
+        before = re.search(r"Newly accepted.*? (\d+ \w+)", shown(re.findall(r"Newly accepted.{0,400}", first, re.S)[0])).group(1)
+        after = re.search(r"Newly accepted.*? (\d+ \w+)", shown(words)).group(1)
+        self.assertEqual(before, after)                       # the same duration: it did not run on with the page's clock
+        self.assertIn("as of 5 hours ago", shown(words))
+
     def test_with_no_live_status_every_accepted_ticket_of_the_board_project_counts_and_it_says_so(self):
         self.site.fail("web", "down", "production")
         text = self.open_and_refresh()

@@ -4,7 +4,7 @@ touches:
   - qa_service/
 references:
   - path: docs/dev_framework/qa-view-build.md
-    purpose: section 3: the collapsed section, the pressed ticket's three states, the project name and the summary
+    purpose: 'section 3: the collapsed section, the pressed ticket''s three states, the project name and the summary'
 ---
 
 # W-B3

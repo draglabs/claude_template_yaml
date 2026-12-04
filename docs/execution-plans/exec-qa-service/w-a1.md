@@ -4,9 +4,9 @@ touches:
   - qa_service/README.md
 references:
   - path: docs/dev_framework/qa-service.md
-    purpose: the specification, §"How it is built"
+    purpose: 'the specification, §"How it is built"'
   - path: slot_supervisor/README.md
-    purpose: the layout to follow: decisions apart from side effects, a fake per interface
+    purpose: 'the layout to follow: decisions apart from side effects, a fake per interface'
 ---
 
 # W-A1
