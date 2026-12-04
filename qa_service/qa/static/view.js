@@ -123,6 +123,15 @@
   // what it started with: nothing he typed is ever discarded. A small, fixed number of tries, then it is left for the
   // next page load.
   var PENDING_DELAYS_MS = [4000, 12000, 30000];
+  // A section that holds a press the board did not answer (data-qa-pending="held") is settled by the service reading that one
+  // ticket, so it is asked for on a longer schedule: the first ask after 5 seconds, then every 10, thirty asks in all (5 minutes).
+  // The service gives the button back two minutes after it stopped waiting for the update, which is inside that. It stops sooner, as
+  // soon as the section is no longer held (settled, or the button is back); after the last ask it is left for the next page load.
+  var HELD_DELAYS_MS = [5000].concat(new Array(29).fill(10000));
+
+  function isHeld(section) {
+    return Boolean(section.getAttribute) && section.getAttribute("data-qa-pending") === "held";
+  }
 
   function pendingSections(doc) {
     return Array.prototype.slice.call(doc.querySelectorAll("[data-qa-pending]"));
@@ -142,7 +151,7 @@
     if (!waiting.length) return Promise.resolve(0);
     return Promise.all(waiting.map(function (old) {
       var key = String(old.id).replace(/^acts-/, "");
-      return deps.fetch(deps.sectionUrl(key), { method: "GET", credentials: "same-origin" }).then(function (response) {
+      return deps.fetch(deps.sectionUrl(key, isHeld(old)), { method: "GET", credentials: "same-origin" }).then(function (response) {
         if (!response.ok) return 1;
         return response.text().then(function (html) {
           var fresh = sectionId(html) === old.id ? new deps.DOMParser().parseFromString(html, "text/html").body.firstElementChild : null;
@@ -159,20 +168,29 @@
   }
 
   // One try after each delay while something is pending; `later` is setTimeout, passed in. `done` is called when the
-  // watch has run its course. `alive` says whether this watch is still the latest: a newer one stops it.
-  function watchPressed(deps, delays, later, done, alive) {
-    var step = function (index) {
+  // watch has run its course. `alive` says whether this watch is still the latest: a newer one stops it. While any pending
+  // section is a held press, `heldDelays` is the schedule (when given); otherwise `delays`. Each schedule counts its own tries.
+  function watchPressed(deps, delays, later, done, alive, heldDelays) {
+    var step = function (index, heldIndex) {
       if (alive && !alive()) return;
-      if (index >= delays.length || !pendingSections(deps.doc).length) {
+      var waiting = pendingSections(deps.doc);
+      var held = Boolean(heldDelays) && waiting.some(isHeld);
+      var list = held ? heldDelays : delays;
+      var at = held ? heldIndex : index;
+      if (at >= list.length || !waiting.length) {
         if (done) done();
         return;
       }
       later(function () {
         if (alive && !alive()) return;
-        refreshPressed(deps).then(function (left) { step(left ? index + 1 : delays.length); });
-      }, delays[index]);
+        refreshPressed(deps).then(function (left) {
+          if (!left) step(delays.length, heldDelays ? heldDelays.length : 0);
+          else if (held) step(index, heldIndex + 1);
+          else step(index + 1, heldIndex);
+        });
+      }, list[at]);
     };
-    step(0);
+    step(0, 0);
   }
 
   // The tabs are plain links: followed, they open the page on that tab. Every tab's panel is already in the page, so with script
@@ -215,9 +233,9 @@
       latest += 1;
       var mine = latest;
       var frame = /(^|[?&])frame=1(&|$)/.test(win.location.search) ? "&frame=1" : "";
-      var deps = { doc: doc, sectionUrl: function (key) { return "/section?key=" + encodeURIComponent(key) + frame; },
+      var deps = { doc: doc, sectionUrl: function (key, held) { return "/section?key=" + encodeURIComponent(key) + (held ? "&held=1" : "") + frame; },
                    DOMParser: win.DOMParser, fetch: win.fetch.bind(win) };
-      watchPressed(deps, PENDING_DELAYS_MS, function (task, ms) { win.setTimeout(task, ms); }, null, function () { return mine === latest; });
+      watchPressed(deps, PENDING_DELAYS_MS, function (task, ms) { win.setTimeout(task, ms); }, null, function () { return mine === latest; }, HELD_DELAYS_MS);
     };
     watch();
     doc.addEventListener("submit", function (event) {
@@ -257,7 +275,7 @@
   }
   if (typeof module === "object" && module.exports) {
     module.exports = { parseOrigins: parseOrigins, isClose: isClose, post: post, targetOrigins: targetOrigins, sectionId: sectionId, submitInPlace: submitInPlace,
-                       refreshPressed: refreshPressed, watchPressed: watchPressed, hasTypedText: hasTypedText,
+                       refreshPressed: refreshPressed, watchPressed: watchPressed, hasTypedText: hasTypedText, HELD_DELAYS_MS: HELD_DELAYS_MS,
                        showTab: showTab, tabClick: tabClick, start: start };
   }
 })(this);

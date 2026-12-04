@@ -371,3 +371,86 @@ class TheLogLineTest(Slow):
         self.assertIn("refused", line)
         self.assertNotIn("secret board words", line)
         self.assertNotIn(KEY, line)
+
+
+class AccountedForOnceTest(Slow):
+    def test_the_notes_that_rode_with_a_held_press_are_counted_once_whoever_settles_it_first(self):
+        self.page()
+        self.save(note="first note")
+        self.save(note="second note")
+        self.slow(55, 60)
+        self.press()
+        self.clock.forward(35)                                  # the board has applied it: the board step settles it before the page asks
+        self.page()
+        self.fake.run_behind()
+        self.assertEqual(self.row().state, "done")
+        self.assertEqual(self.drafts(), [])
+        self.clock.forward(5)
+        said = self.section_now()
+        self.assertIn("Sent, with your 2 notes.", said)         # the page that was showing the hold is told how it ended, once
+        self.assertEqual(self.section_now(held=False).count("Sent, with your"), 0)
+        self.assertEqual(count_pressed(self.board), 1)
+        self.assertEqual(self.board.count("add_comment"), 0)
+
+    def test_a_note_written_while_it_was_held_stays_a_draft_when_the_press_lands_and_goes_with_the_next(self):
+        self.page()
+        self.save(note="rode along")
+        self.slow(NEVER, NEVER)
+        self.press()
+        self.save(note="written later")
+        self.clock.forward(200)
+        self.section_now()                                       # given back
+        self.assertEqual(sorted(d.body for d in self.drafts()), ["rode along", "written later"])
+        self.board.slow = None
+        self.assertIn("Sent, with your 2 notes.", self.press().text)
+
+
+class ForgedPressWhileHeldTest(Slow):
+    def test_a_press_sent_by_hand_when_the_comment_is_there_and_the_label_still_on_sends_nothing_and_settles_it(self):
+        self.page()
+        self.save(note="carried")
+        self.slow(40, 70)
+        self.press()
+        self.clock.forward(12)                                   # t = 42: the comment is written, the label is still on
+        again = self.press()
+        self.assertIn("already", again.text)
+        self.assertEqual(self.row().state, "done")
+        self.assertEqual(self.drafts(), [])
+        self.assertEqual(self.board.count("update_issue"), 1)
+
+    def test_a_press_sent_by_hand_when_the_ticket_cannot_be_read_says_so_and_sends_nothing(self):
+        self.page()
+        self.slow(NEVER, NEVER)
+        self.press()
+        self.board.problems["issue"] = "reading the ticket could not be done: the board did not answer"
+        text = self.press().text
+        self.assertIn("Nothing was sent", text)
+        self.assertEqual(self.row().state, "unconfirmed")
+        del self.board.problems["issue"]
+        self.board.problems["comments"] = "reading the comments on a ticket could not be done: the board did not answer"
+        self.assertIn("Nothing was sent", self.press().text)
+        self.assertEqual(self.row().state, "unconfirmed")
+        self.assertEqual(self.board.count("update_issue"), 1)
+
+    def test_a_press_after_the_button_came_back_when_the_comments_cannot_be_read_sends_nothing(self):
+        self.page()
+        self.slow(NEVER, NEVER)
+        self.press()
+        self.clock.forward(200)
+        self.section_now()
+        self.board.problems["comments"] = "reading the comments on a ticket could not be done: the board did not answer"
+        self.assertIn("Nothing was sent", self.press().text)
+        self.assertEqual(self.board.count("update_issue"), 1)
+
+
+class OldRowsTest(Slow):
+    def test_a_held_row_made_before_the_closing_lines_were_kept_is_settled_by_the_label_alone(self):
+        self.page()
+        store = self.registry_store()
+        pid = store.record_press(ticket="id-1", round="1", since=n.tv_since(1), kind="complete", username="alice", now=self.clock.now - 500, commit="")
+        store.mark_unconfirmed(pid)
+        self.board.comments_by_issue["id-1"] = [{"body": "QA complete\n\nBy: alice\nDeployed commit: x\n", "createdAt": "2027-01-15T08:00:00Z", "authorType": "user"}]
+        self.board.calls.clear()
+        self.section_now()
+        self.assertEqual(self.board.count("comments"), 0)         # no stored lines: there is no comment sign to look for
+        self.assertIsNone(store.live_press("id-1", "1"))          # long past the two minutes, the label still on: given back

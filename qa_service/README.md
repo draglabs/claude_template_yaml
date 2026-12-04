@@ -622,8 +622,11 @@ and protected release tags that only the service's release token may create. Wha
   the time the ticket began waiting, which the board nulls when a `QA notes` comment wakes the holder. States:
   - `inflight`: written before the update is sent;
   - `done`: the board answered, or a read showed the ticket no longer carries the round's label;
-  - `unconfirmed`: the board did not answer and it is not known whether the press landed;
-  - `superseded`: a `done` press that the ticket has since come back from (history, still counted).
+  - `unconfirmed`: the board did not answer and it is not known whether the press landed. The row keeps when the service stopped waiting
+    (`gave_up_at`), what is known (`answer`: the call, and the board's status or "no answer after N s"), and the lines its comment ends with
+    (`closing`: the "By" line and the commit line(s), no note text);
+  - `superseded`: a `done` press that the ticket has since come back from, or a held press whose button was given back (`given_back_at`):
+    history, still counted.
   A refused update takes the record back, so it can be pressed again. Before any board call, a `done` record with the kept
   list's same `since` refuses a second press, and a press from a page drawn before an earlier press of that round (each press
   form carries `stay`, the number of presses of that round that have stood) is refused, one sentence and no write.
@@ -635,20 +638,66 @@ and protected release tags that only the service's release token may create. Wha
 - **"Not known" and how it ends.** A write that got no answer is not known, never refused: a timeout, a connection lost, a
   2xx answer that is empty or not JSON, and a gateway answer (502, 503, 504 and the CDN origin errors 520 to 524, which say
   the board's application did not answer in time, not that it did not act). The board's own refusals (400, 401, 403, 404, 409,
-  422, 500) are refusals, and reads treat every error as a failure. For a press the ticket is read again at once. No longer
-  carrying the label: it landed, the record stands, the drafts go. Still carrying it: it has not landed yet, the record is kept
-  `unconfirmed`, and the ticket is held for 30 seconds from the press, because a slow board may still apply it; the section says
-  so, keeps its note box and Save note, and shows no press button until the hold has passed. A 500 to the update is treated the
-  same way, not as a refusal: it can follow a write that was part done, so the ticket is read again and the label decides. A
+  422, 500) are refusals, and reads treat every error as a failure. Every answer that is not usable carries what is known of it
+  and nothing of what the board wrote: its status (also a 2xx with an empty, non-JSON, oversized or wrong-shaped body, which says
+  "HTTP 200, answer empty" and the like), and `no answer after N s` for a timeout or `connection lost`.
+  - **The press's time.** A press has 30 seconds (`PRESS_BUDGET_S`) for all its board calls. Its one write, the update, is given
+    all that is left of them as its timeout (`HttpBoard.update_issue`), not the 5 seconds a read has (reads are bounded by 5 and by
+    what is left). Notify the team and a new ticket keep the 5 seconds. After an update that got no answer the ticket is read once
+    more, with its own 5 seconds, so a press that waited the whole 30 can take up to about 35. A board was seen taking 13 seconds.
+  - **Fits the server.** waitress's `channel_timeout` (120 seconds, its default, not changed) closes only a connection with no request
+    in progress, so a request of 35 seconds is not cut. `view.js` posts a press with `fetch` and no timeout of its own, so it waits as
+    long as the server does. The Caddy block in `examples/Caddyfile.site` sets no timeout (this was read, not run against a Caddy; Caddy's
+    `reverse_proxy` has none by default). The service runs 4 threads: a press that waits holds one of them for that time, and a second
+    press of the same ticket waits for its lock up to 5 seconds and then says so.
+  - **Landed means either sign.** After an update that got no answer (or a 500) the ticket is read again. The round's label gone:
+    landed. The label still on: the ticket's newest 20 comments are read, and the press's own comment among them also means landed.
+    Landed settles the row as `done` and the drafts it carried go (exactly those). The comment with the label still on means the
+    board is still applying it (it writes the comment first, then the labels and the hand-over): it is landed for the purpose of never
+    pressing again; the press's sentence says the board is still applying the label and the hand-over, and the section shows the
+    press as pressed (no button, "This round cannot be pressed again") until the board has applied it and the next read of the board
+    takes the ticket out of the waiting list.
+  - **What is compared to recognise the press's own comment** (`comments.press_comment_found`): a comment not deleted, by a board user
+    (an author that is not an agent; a row that does not say who wrote it counts, as for the stakeholder's comments), whose first line is
+    the press's fixed first line (QA complete, Accept, Accept, keep the flag, Write the ticket, Cut the ticket), whose LAST lines are
+    exactly the "By" line and the commit line(s) that press wrote (kept on the row as `closing`; his notes are quoted with `> `, so
+    they cannot forge them), and whose creation time reads and is not before the press began less 60 seconds (`CLOCK_ALLOWANCE_S`, for
+    the board's clock and the service's not agreeing). The line `Accept` and `QA complete` differ, so round one then round two cannot
+    be mistaken; the commit line and the time stop an older comment of the same kind (a stay in the round that was pressed, left, and
+    pressed again) from counting. A row made before `closing` was kept has no comment sign: only its label settles it.
+  - **Held.** Neither sign: the row is `unconfirmed`, stamped with when the service stopped waiting (`gave_up_at`, the clock read right
+    after the update returned) and with what is known. The section says plainly not to press again and that the page settles itself
+    (a sentence, with the status or the no-answer words; no button, and no Notify the team, since the notes went with the press and
+    sending them a second way could send them twice). The section is marked `data-qa-pending="held"`, and `view.js` asks for it again
+    (`GET /section?key=...&held=1`): the first ask 5 seconds after the page was drawn, then every 10, thirty asks (5 minutes) at most,
+    stopping at once when the section is no longer held. A place that is being read keeps its own short schedule (4, 12 and 30 seconds).
+  - **The poll settles by reading one ticket.** That request reads the ticket (one call) and, when it still carries the label, its newest
+    20 comments (one more): two board calls per poll per held press, one when the label is gone, none once the row is settled or
+    given back. It queues no board refresh and never sends the update; the update is sent once in the life of a press, whatever opens
+    the page or presses by hand (a press made while held settles by the same reads and says "already pressed" or that it is held).
+    Without script, any open of the view settles it: the read behind the page does the same for each held press (the label from the list
+    it just read, and the comments of a ticket that still carries it). A read that failed settles nothing and gives nothing back.
+  - **The button comes back** only when a read begun two minutes (`GIVE_BACK_AFTER_S`) or more after the service stopped waiting for the
+    update finds neither sign. The count is from `gave_up_at`, never from when the request began. A row with no such time (a crash left it
+    in flight, or it was made before the column) counts from its press's time plus 30 seconds; an in-flight row is taken for a crash's
+    when older than 45 seconds. Giving back keeps the row as history (`superseded`, `given_back_at`), the unique index lets a new press in,
+    and the drafts stay for it. The page that was showing the hold is told once that it did not land.
+  - **A late landing after that.** The next press of that round of that ticket, when the newest record is such a given-back press and the
+    ticket still carries the label, reads the comments before it sends anything: the press's comment there means it landed late, the row
+    stands again as `done`, its drafts go, and nothing is sent ("already pressed"). One extra read, only in that case; a comment read that
+    fails refuses the press and says so.
+  - **When it settles done**, the section shows the press's ordinary result, from the record: "QA complete posted on <ticket>. Sent, with your
+    note. ..." The notes that rode in the one update are counted from the record's drafts, so the sentence is the same whoever settled
+    it first, and it is said once, to the page that was showing the hold. A note written while it was held stays a draft.
+  - **The log.** A press that does not end `done` writes one line to the `qa` log: `press not done: kind=<kind> ticket=<identifier> the update:
+    <status or no answer after N s>[; the re-read: ...] outcome=<held, to be settled by a read | refused, record taken back>`. Never a
+    body, a key, a note or comment text, or the board's own words.
+  A 500 to the update is treated the same way, not as a refusal: it can follow a write that was part done. A
   refusal with a status of 400, 404 or 422 may be about a label or agent the board no longer has: the kept ids and the time the
-  labels were asked are dropped, so the next press and the next refresh look them up again, and the refusal says so. That read fails: the record is `unconfirmed`, the section links the ticket. In both cases the drafts stay.
-  An `unconfirmed` record, and an `inflight` one left by a crash (older than the 20-second press budget plus 5 seconds), is settled
-  by the read behind the next page open, and by the next press attempt: no longer carrying the label means it landed; carrying
-  it after the 30 seconds means it did not, and the record is taken back. The list a read keeps is as of when the read
-  began, so a press is settled only by a read that began after it, and "did not land" only by one that began 30 seconds after it. Until then the section says it is not known and
-  links the ticket, and after the hold it offers the press button again: pressing settles first, and sends an update only if
-  the first did not land. Notify the team and New Ticket say it may have been sent and hold those drafts back: they stay,
-  marked, and are sent again only by Send again, or deleted by Discard these notes.
+  labels were asked are dropped, so the next press and the next refresh look them up again, and the refusal says so. A re-read that
+  fails: the record is `unconfirmed`, the section links the ticket. In both cases the drafts stay. A read begun before the press says
+  nothing of it, and the list a read keeps is as of when the read began. Notify the team and New Ticket say it may have been sent and
+  hold those drafts back: they stay, marked, and are sent again only by Send again, or deleted by Discard these notes.
 - **Drafts are claimed.** The drafts a Notify or a press sends are marked as being sent by that request, in one transaction
   made inside the guarded block, so a second request at once finds none. They are deleted when the board accepts, released when
   it refuses or when something fails on the service's side before the board answered, and held when it did not answer or
@@ -709,7 +758,8 @@ and protected release tags that only the service's release token may create. Wha
   marked `data-qa-pending`. It asks for that section alone, `GET /section?key=<key>` (keeping `?frame=1`), which answers one
   section's HTML from what is kept and starts no board refresh; the runs step is queued behind it. It swaps in the section,
   never one he has the focus in or whose boxes hold text that differs from what they started with; without script the next
-  load shows it.
+  load shows it. A section marked `data-qa-pending="held"` is a press the board did not answer (see "Not known and how it ends"):
+  it is asked for as `&held=1`, on its own longer schedule, and settles by reading that one ticket; no runs read is queued for it.
 - **Calls for this:** none when no pressed ticket has a section. With one: one read of the runs, and one read of each pressed
   ticket that has left the lists (to see that it was closed). A ticket found closed is remembered with the runs and not read
   again.

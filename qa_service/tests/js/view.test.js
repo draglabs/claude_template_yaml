@@ -259,6 +259,7 @@ function pendingNode(id, options = {}) {
   made.replaceWith = (other) => { made.replaced = other; };
   made.contains = (one) => Boolean(one) && one === made.focusInside;
   made.hasAttribute = (name) => name === "data-qa-pending" && made.pending;
+  made.getAttribute = (name) => (name === "data-qa-pending" && made.pending ? (options.held ? "held" : "1") : null);
   made.querySelectorAll = () => made.fields;
   return made;
 }
@@ -267,19 +268,19 @@ function pendingSetup(options = {}) {
   const field = options.dirty ? [{ type: "textarea", value: "typed", defaultValue: "" }]
     : options.clean ? [{ type: "textarea", value: "", defaultValue: "" }, { type: "checkbox", checked: false, defaultChecked: false },
       { type: "hidden", value: "tok", defaultValue: "tok" }] : [];
-  const olds = (options.olds || ["acts-t-ACM-1"]).map((id) => pendingNode(id, { focusInside: options.typing ? "box" : false, fields: field }));
+  const olds = (options.olds || ["acts-t-ACM-1"]).map((id) => pendingNode(id, { focusInside: options.typing ? "box" : false, fields: field, held: options.held }));
   const fresh = {};
-  for (const id of options.fresh || ["acts-t-ACM-1"]) fresh[id] = pendingNode(id, { pending: options.stillPending === true });
+  for (const id of options.fresh || ["acts-t-ACM-1"]) fresh[id] = pendingNode(id, { pending: options.stillPending === true, held: options.stillHeld });
   const calls = [];
   const live = olds.slice();           // what is on the page: a replaced section's place is taken by its replacement
   for (const one of olds) one.replaceWith = (other) => { one.replaced = other; live[live.indexOf(one)] = other; };
   const doc = {
     activeElement: options.typing ? "box" : null,
     querySelectorAll: (selector) => (selector === "[data-qa-pending]" ? live.filter((one) => one.pending) : []),
-    importNode: (one) => pendingNode(one.id, { pending: one.pending }),
+    importNode: (one) => pendingNode(one.id, { pending: one.pending, held: one.getAttribute("data-qa-pending") === "held" }),
   };
   const deps = {
-    doc, sectionUrl: (key) => "/section?key=" + key + "&frame=1",
+    doc, sectionUrl: (key, held) => "/section?key=" + key + (held ? "&held=1" : "") + "&frame=1",
     DOMParser: class { parseFromString(html) {
       const id = /id="([^"]+)"/.exec(html);
       return { body: { firstElementChild: id ? fresh[id[1]] || null : null } };
@@ -398,4 +399,49 @@ test("an in-place answer that is still pending starts the watch, and one that is
   other.fresh.hasAttribute = () => false;
   await api.submitInPlace(other.form, null, other.deps);
   assert.equal(watched.length, 1);
+});
+
+test("a section that holds a press is asked for as held, so the answer says how the hold ended", async () => {
+  const { deps, calls } = pendingSetup({ held: true });
+  await api.refreshPressed(deps);
+  assert.equal(calls[0][0], "/section?key=t-ACM-1&held=1&frame=1");
+  const plain = pendingSetup();
+  await api.refreshPressed(plain.deps);
+  assert.equal(plain.calls[0][0], "/section?key=t-ACM-1&frame=1");
+});
+
+test("a held press is watched on its own, longer schedule: the first ask after 5 seconds, then every 10, for 5 minutes; a place that is being read keeps the short one", async () => {
+  assert.equal(api.HELD_DELAYS_MS[0], 5000);
+  assert.ok(api.HELD_DELAYS_MS.slice(1).every((ms) => ms === 10000));
+  assert.equal(api.HELD_DELAYS_MS.reduce((sum, ms) => sum + ms, 0), 5000 + 29 * 10000);
+  const { deps, calls } = pendingSetup({ held: true, stillPending: true, stillHeld: true });
+  const waited = [];
+  const queue = [];
+  api.watchPressed(deps, [10, 20, 30], (task, ms) => { waited.push(ms); queue.push(task); }, null, null, [5, 6, 7, 8, 9]);
+  for (let round = 0; round < 12 && queue.length; round += 1) {
+    queue.shift()();
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  assert.deepEqual(waited, [5, 6, 7, 8, 9]);           // five held tries: the short schedule did not cut it to three
+  assert.equal(calls.length, 5);
+  const place = pendingSetup({ stillPending: true });
+  const short = [];
+  api.watchPressed(place.deps, [10, 20, 30], (task, ms) => { short.push(ms); }, null, null, [5, 6, 7, 8, 9]);
+  assert.deepEqual(short, [10]);
+});
+
+test("a held press that settles stops the watch: nothing more is asked once the section is no longer held", async () => {
+  const { deps, calls } = pendingSetup({ held: true });
+  const queue = [];
+  let done = 0;
+  api.watchPressed(deps, [10, 20, 30], (task) => queue.push(task), () => { done += 1; }, null, [5, 6, 7, 8, 9]);
+  queue.shift()();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(calls.length, 1);
+  assert.equal(queue.length, 0);
+  assert.equal(done, 1);
+});
+
+test("the held schedule is five minutes", () => {
+  assert.equal(api.HELD_DELAYS_MS.length, 30);
 });
