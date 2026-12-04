@@ -50,9 +50,22 @@ def one_section(request: Request) -> Response:
     return Response.html(pages.render_for(request, "_acts.html", acts=shown, csrf=request.session.csrf))
 
 
+def settle_press(request: Request, press) -> bool:
+    """Reads the press's ticket (alone) and acts on the record, when no read for it was made in the last READ_EVERY_S seconds,
+    whoever asked; otherwise the kept state stands. True when the read found the comment with the label still on."""
+    if not request.store.touch_read(press.id, request.now, settle.READ_EVERY_S):
+        return False
+    signs, _ = settle.read(section.board_for_press(request), press)
+    if signs is None:
+        return False
+    settle.apply(request.store, press, signs, request.now, request.app.clock())
+    return signs.carries and signs.commented
+
+
 def _settle_held(request: Request, acts) -> Optional[str]:
     """Settles the section's press when it is held, by reading its ticket alone. None when nothing of the kind was held here;
-    otherwise the sentence to show (empty unless the page said it was showing the hold, and the hold has ended)."""
+    otherwise the sentence to show: empty unless the page said it was showing the hold (`held=1`), it is the presser who asks, and
+    the sentence has not been given to a page before."""
     ticket_id, round_ = acts.get("ticket_id"), acts.get("round")
     store = request.store
     if not ticket_id or not round_:
@@ -60,20 +73,17 @@ def _settle_held(request: Request, acts) -> Optional[str]:
     press = store.live_press(ticket_id, round_)
     applying = False
     if press is not None and settle.held_by(press, request.now):
-        signs, _ = settle.read(section.board_for_press(request), press)
-        if signs is not None:
-            settle.apply(store, press, signs, request.now, request.app.clock())
-            applying = signs.carries and signs.commented
+        applying = settle_press(request, press)
     elif request.query.get("held") != "1":
         return None
     if request.query.get("held") != "1":
         return ""
     latest = store.latest_press(ticket_id, round_)
     kind = presses_rules.KINDS.get(latest.kind) if latest else None
-    if latest is None or kind is None:
+    if latest is None or kind is None or latest.username != request.user:
         return ""
-    if latest.state == "done":
+    if latest.state == "done" and store.tell_once(latest.id):
         return press_handlers.result(latest, kind, applying)
-    if latest.state == "superseded" and latest.given_back_at is not None:
+    if latest.state == "superseded" and latest.given_back_at is not None and store.tell_once(latest.id):
         return press_handlers.given_back_words(kind.first_line)
     return ""

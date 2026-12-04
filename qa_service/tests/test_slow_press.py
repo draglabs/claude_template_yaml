@@ -36,12 +36,12 @@ class Slow(n.Case):
 
     def poll_until(self, seconds, every=10, held=True, key=KEYS):
         """Polls the section every `every` seconds, as the page's script does, for `seconds` seconds; the last text."""
-        text, spent = "", 0
+        text, spent = "", 0                               # every answer joined: the sentence of how it ended is said once, in one of them
         while spent < seconds:
             step = min(every, seconds - spent)
             self.clock.forward(step)
             spent += step
-            text = self.section_now(key=key, held=held)
+            text += self.section_now(key=key, held=held)
         return text
 
 
@@ -112,7 +112,9 @@ class AppliedAfterADelayTest(Slow):
         self.press()
         gave_up = self.row().gave_up_at
         self.assertEqual(gave_up, self.row().pressed_at + 30)
-        self.clock.now = gave_up + 119
+        self.clock.now = gave_up + 108
+        self.section_now()
+        self.clock.now = gave_up + 114                        # a read is made at most every 5 seconds for a held press
         text = self.section_now()
         self.assertEqual(self.row().state, "unconfirmed")
         self.assertNotIn('name="kind"', text)
@@ -246,9 +248,11 @@ class NeverSentAgainTest(Slow):
         self.assertNotIn('name="kind"', text)
         del self.board.problems["issue"]
         self.board.problems["comments"] = "reading the comments on a ticket could not be done: the board did not answer"
+        self.clock.forward(6)
         self.section_now()
         self.assertEqual(self.row().state, "unconfirmed")                     # the label is on, and the comments could not be read
         del self.board.problems["comments"]
+        self.clock.forward(6)
         self.section_now()
         self.assertIsNone(self.registry_store().live_press("id-1", "1"))
 
