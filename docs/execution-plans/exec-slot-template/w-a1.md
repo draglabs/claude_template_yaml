@@ -4,9 +4,9 @@ touches:
   - slot_supervisor/
 references:
   - path: docs/dev_framework/slot-supervisor.md
-    purpose: §"Who owns what"
+    purpose: '§"Who owns what"'
   - path: slot_supervisor/README.md
-    purpose: the contract as built; "A project template" and "How a developer uses a slot" are rewritten by this item
+    purpose: 'the contract as built; "A project template" and "How a developer uses a slot" are rewritten by this item'
 ---
 
 # W-A1

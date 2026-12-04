@@ -4,11 +4,11 @@ touches:
   - qa_service/
 references:
   - path: docs/dev_framework/qa-service.md
-    purpose: §"The Release Manager"
+    purpose: '§"The Release Manager"'
   - path: docs/dev_framework/qa-view-build.md
-    purpose: section 7, for what a release row shows
+    purpose: 'section 7, for what a release row shows'
   - path: paperclip-feedback/2026-12-02-release-manager-console.md
-    purpose: the user's words on the Release Manager (untracked file; read, do not commit)
+    purpose: 'the user''s words on the Release Manager (untracked file; read, do not commit)'
 ---
 
 # W-F1

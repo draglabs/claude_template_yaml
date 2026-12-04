@@ -4,7 +4,7 @@ touches:
   - qa_service/
 references:
   - path: docs/dev_framework/qa-service.md
-    purpose: §"The settings page"
+    purpose: '§"The settings page"'
 ---
 
 # W-B5

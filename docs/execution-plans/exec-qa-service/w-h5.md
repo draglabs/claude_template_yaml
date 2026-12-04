@@ -4,9 +4,9 @@ touches:
   - qa_service/
 references:
   - path: docs/dev_framework/qa-service.md
-    purpose: §"The board chat"; §"The settings page" for how a secret is taken
+    purpose: '§"The board chat"; §"The settings page" for how a secret is taken'
   - path: docs/dev_framework/adrs/fwadr-048-central-qa-service.md
-    purpose: decision 11
+    purpose: 'decision 11'
 ---
 
 # W-H5

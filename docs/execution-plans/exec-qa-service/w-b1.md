@@ -4,9 +4,9 @@ touches:
   - qa_service/
 references:
   - path: docs/dev_framework/qa-view-build.md
-    purpose: §"On a Paperclip board: by ticket" sections 1 to 5, §"The comments on a ticket", §"What the view asks the board"
+    purpose: '§"On a Paperclip board: by ticket" sections 1 to 5, §"The comments on a ticket", §"What the view asks the board"'
   - path: docs/dev_framework/qa-service.md
-    purpose: §"The board", §"What a project provides" point 2
+    purpose: '§"The board", §"What a project provides" point 2'
 ---
 
 # W-B1

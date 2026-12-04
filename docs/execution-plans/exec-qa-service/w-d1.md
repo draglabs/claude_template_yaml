@@ -4,7 +4,7 @@ touches:
   - qa_service/
 references:
   - path: docs/dev_framework/qa-service.md
-    purpose: §"Harness runs"
+    purpose: '§"Harness runs"'
 ---
 
 # W-D1

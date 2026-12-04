@@ -6,7 +6,7 @@ touches:
   - qa_service/README.md
 references:
   - path: slot_supervisor/README.md
-    purpose: §"Installing on a server", the shape to follow
+    purpose: '§"Installing on a server", the shape to follow'
 ---
 
 # W-E1

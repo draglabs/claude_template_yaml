@@ -4,9 +4,9 @@ touches:
   - qa_service/
 references:
   - path: docs/dev_framework/qa-view-build.md
-    purpose: §"The bubble", §"The overlay"
+    purpose: '§"The bubble", §"The overlay"'
   - path: docs/dev_framework/qa-service.md
-    purpose: §"The bubble"
+    purpose: '§"The bubble"'
 ---
 
 # W-C1
