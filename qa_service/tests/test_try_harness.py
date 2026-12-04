@@ -331,6 +331,33 @@ class HttpBoardTest(unittest.TestCase):
         self.assertEqual(fake.ctl("raw", {"project": "north", "path": "x", "status": 200, "body": ""})[0], 400)
 
 
+class BrowserHelperTest(unittest.TestCase):
+    """The helper's refusals, in words, without a browser: the service's own tests never need Playwright."""
+
+    def run_dir(self, front):
+        directory = tempfile.mkdtemp(prefix="try-test-")
+        self.addCleanup(shutil.rmtree, directory, True)
+        with open(os.path.join(directory, "users.json"), "w") as handle:
+            json.dump({}, handle)
+        with open(os.path.join(directory, "run.json"), "w") as handle:
+            json.dump({"front": front, "users": os.path.join(directory, "users.json"), "ports": {}, "projects": {}}, handle)
+        return directory
+
+    def test_it_refuses_a_run_with_no_front_and_a_missing_browsers_directory_and_says_how_to_get_playwright(self):
+        import trybrowser
+        with self.assertRaisesRegex(trybrowser.NoBrowser, "--no-front"):
+            trybrowser.TryBrowser(self.run_dir(False), browsers=tempfile.gettempdir())
+        with self.assertRaisesRegex(trybrowser.NoBrowser, "PLAYWRIGHT_BROWSERS_PATH"):
+            trybrowser.TryBrowser(self.run_dir(True), browsers=os.path.join(tempfile.gettempdir(), "no-such-browsers-dir"))
+        try:
+            import playwright  # noqa: F401
+        except ImportError:
+            with self.assertRaisesRegex(trybrowser.NoBrowser, "pip install playwright"):
+                trybrowser.TryBrowser(self.run_dir(True), browsers=tempfile.gettempdir())
+        else:
+            self.skipTest("Playwright is installed in this Python, so its absence cannot be shown here")
+
+
 @unittest.skipUnless(shutil.which("openssl"), "the TLS front makes its certificate with `openssl`, which is not on PATH here")
 class FrontTest(unittest.TestCase):
     def test_the_front_serves_the_project_over_https_on_its_made_up_host_and_a_framing_page_on_the_dev_host(self):

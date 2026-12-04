@@ -1,0 +1,173 @@
+"""The try harness's browser helper: a signed-in page of a try run in Chromium, through the run's TLS front on its made-up https host.
+
+Playwright is not a dependency of the service: it is imported here, lazily, and nothing of the service imports this file. Run it with a
+Python of your own that has Playwright (`pip install playwright`), and an installed Chromium that it only reads: the browsers directory
+is `browsers=` or `PLAYWRIGHT_BROWSERS_PATH`; nothing is installed into it or cleaned from it. Each page has a profile directory of its
+own under the run's directory (<dir>/browser/).
+
+    from trybrowser import TryBrowser
+    with TryBrowser("/path/to/run") as browser:
+        opened = browser.open("north", user="presser")          # script on, not framed
+        opened.page.get_by_role("button", name="QA complete").first.click()
+        opened.hide(); opened.show()                             # a hidden tab, emulated
+        opened.shot("after-press")                               # <dir>/shots/after-press.png
+
+`open(project, user="presser" | "viewer", script=True, framed=False, path="/")`: `framed` opens the project's made-up dev page
+(dev.<project>.example.test, served by the front), opens the bubble and signs in inside its frame; `opened.view` is then that frame and
+`opened.page` the dev page. Headless Chromium never changes `visibilityState` by itself: `hide()` and `show()` emulate it (the
+document's `visibilityState` and `hidden`, and a `visibilitychange` event), and say so in the page's console.
+The selectors are few and by role or label: the sign-in form's two labelled fields and its button, and the bubble's link ("Open the QA view")."""
+from __future__ import annotations
+
+import itertools
+import json
+import os
+from typing import Any, Optional
+
+# Installed before any script of the page runs: `window.__tryVisibility("hidden" | "visible")` sets what the document says and fires
+# the event, as a browser does when a tab is hidden or shown.
+VISIBILITY = """
+(() => {
+  let state = "visible";
+  Object.defineProperty(Document.prototype, "visibilityState", { configurable: true, get() { return state; } });
+  Object.defineProperty(Document.prototype, "hidden", { configurable: true, get() { return state === "hidden"; } });
+  window.__tryVisibility = (next) => {
+    state = next;
+    console.log("try harness: visibilityState emulated as " + next);
+    document.dispatchEvent(new Event("visibilitychange"));
+  };
+})();
+"""
+
+
+class NoBrowser(Exception):
+    pass
+
+
+# Playwright's driver: one per process (a second one in the same thread is refused), shared by every TryBrowser, stopped with the last.
+_driver = {"playwright": None, "users": 0}
+
+
+def _playwright():
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError:
+        raise NoBrowser("the browser helper needs Playwright, which the service does not install: in a virtual environment of your own, "
+                        "`pip install playwright`, then run this with that environment's Python") from None
+    return sync_playwright
+
+
+class Opened:
+    def __init__(self, browser: "TryBrowser", context, page, view):
+        self.browser, self.context, self.page, self.view = browser, context, page, view
+        self.closed = False
+
+    def _frames(self):
+        return [self.page] + ([self.view] if self.view is not self.page else [])
+
+    def hide(self) -> None:
+        for one in self._frames():
+            one.evaluate("window.__tryVisibility('hidden')")
+
+    def show(self) -> None:
+        for one in self._frames():
+            one.evaluate("window.__tryVisibility('visible')")
+
+    def shot(self, name: str, full_page: bool = True) -> str:
+        path = os.path.join(self.browser.dir, "shots", name + ".png")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        self.page.screenshot(path=path, full_page=full_page)
+        return path
+
+    def close(self) -> None:
+        if not self.closed:
+            self.closed = True
+            self.context.close()
+
+
+class TryBrowser:
+    def __init__(self, run_dir: str, browsers: Optional[str] = None, headless: bool = True):
+        self.dir = os.path.realpath(run_dir)
+        with open(os.path.join(self.dir, "run.json"), encoding="utf-8") as handle:
+            self.info = json.load(handle)
+        with open(self.info["users"], encoding="utf-8") as handle:
+            self.users = json.load(handle)
+        if not self.info["front"]:
+            raise NoBrowser("this run was started with --no-front: a browser needs the TLS front (start a run without --no-front)")
+        browsers = browsers or os.environ.get("PLAYWRIGHT_BROWSERS_PATH")
+        if not browsers or not os.path.isdir(browsers):
+            raise NoBrowser("say where an installed Chromium is: browsers=<dir> or PLAYWRIGHT_BROWSERS_PATH=<dir>, a directory that "
+                            "`playwright install chromium` filled (it is only read). None was given, or %r is no directory" % browsers)
+        os.environ["PLAYWRIGHT_BROWSERS_PATH"] = browsers
+        self.headless = headless
+        if _driver["playwright"] is None:
+            _driver["playwright"] = _playwright()().start()
+        _driver["users"] += 1
+        self._driver = _driver["playwright"]
+        self._count = itertools.count(1)
+        self._opened = []
+
+    def __enter__(self) -> "TryBrowser":
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.close()
+
+    def url(self, project: str, path: str = "/") -> str:
+        return "https://%s%s" % (self.info["projects"][project]["qa_host"], path)
+
+    def open(self, project: str = "north", user: str = "presser", script: bool = True, framed: bool = False, path: str = "/",
+             viewport: Any = None) -> Opened:
+        if framed and not script:
+            raise NoBrowser("a framed view is opened from the bubble, which is a script: open it with script on")
+        label = "%s-%s-%s%s-%d" % (project, user, "script" if script else "noscript", "-framed" if framed else "", next(self._count))
+        context = self._driver.chromium.launch_persistent_context(
+            os.path.join(self.dir, "browser", label), headless=self.headless, ignore_https_errors=True, java_script_enabled=script,
+            viewport=viewport or {"width": 1200, "height": 1000},
+            args=["--host-resolver-rules=MAP *.example.test 127.0.0.1:%d" % self.info["ports"]["front"]])
+        context.add_init_script(VISIBILITY)
+        page = context.pages[0] if context.pages else context.new_page()
+        password = self.users[project][user]
+        if framed:
+            page.goto("https://%s/" % self.info["projects"][project]["dev_host"])
+            page.get_by_role("link", name="Open the QA view").click()
+            frame = None
+            for _ in range(100):
+                frame = next((one for one in page.frames if "frame=1" in one.url and self.info["projects"][project]["qa_host"] in one.url), None)
+                if frame is not None:
+                    break
+                page.wait_for_timeout(100)
+            if frame is None:
+                context.close()
+                raise NoBrowser("the bubble opened no frame of the QA view on the dev page of %s" % project)
+            frame.wait_for_load_state()
+            self._sign_in(frame, user, password)
+            view = frame
+        else:
+            page.goto(self.url(project, "/signin"))
+            self._sign_in(page, user, password)
+            if path != "/":
+                page.goto(self.url(project, path))
+            view = page
+        opened = Opened(self, context, page, view)
+        self._opened.append(opened)
+        return opened
+
+    @staticmethod
+    def _sign_in(where, user: str, password: str) -> None:
+        where.get_by_label("Username").fill(user)
+        where.get_by_label("Password").fill(password)
+        where.get_by_role("button", name="Sign in").click()
+        try:
+            where.get_by_label("Password").wait_for(state="detached", timeout=15000)
+        except Exception as error:          # Playwright's TimeoutError: said in words, with what it said
+            raise NoBrowser("signing %s in did not work: the sign-in form was still there after 15 s (%s)" % (user, type(error).__name__))
+        where.wait_for_load_state()
+
+    def close(self) -> None:
+        for one in self._opened:
+            one.close()
+        _driver["users"] -= 1
+        if _driver["users"] == 0:
+            _driver["playwright"], playwright = None, _driver["playwright"]
+            playwright.stop()
