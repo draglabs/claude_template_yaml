@@ -30,6 +30,8 @@ references:
 
 ## Contingencies
 
+- Built behind a feature switch (W-H8), off by default: with it off the view is exactly as it was. QA runs main, switches it on and works it.
+
 - Read the SDK's own documentation for the exact request shape before writing the real side; do not write it from memory. Known and to verify: on `claude-sonnet-5-5` thinking cannot be set to disabled (that is a 400) and effort is `output_config: {effort: ...}`; `temperature` and the like are refused; a response can end with `stop_reason: "refusal"` and must be checked before its content is read; server-side fallbacks for a refusal exist as a beta (`fallbacks: "default"`), and using it is the Executor's call, said in the README.
 - The service's server is waitress. If a streamed answer cannot be served without holding a worker other requests need, say what it costs and what the bound on open chats is; do not add a second server.
 - "FAST" in the user's words is the experience: Sonnet, low effort, streamed. Fast mode is not offered on Sonnet.
