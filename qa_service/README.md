@@ -1121,9 +1121,25 @@ A project's dev page includes one line: `<script src="https://qa.<domain>/bubble
   says neither. On close the page hides the panel, removes it 100 ms later so the view has the
   message, and returns focus to the bubble. Escape, the dimmed area, the close button and the bubble
   close it.
-- **Framing:** every response of a registered host carries `Content-Security-Policy:
-  frame-ancestors <dev_origins>; script-src 'self'` (`frame-ancestors 'none'` with no origins).
-  No page has an inline script.
+- **The page's own policy:** every response of a registered host carries one content-security policy, built in
+  `wsgi.content_security_policy`. The page may load and send only what this service serves, whatever its text says (a fault in the
+  Markdown renderer then loads nothing). Verbatim, with `<framing>` the project's `dev_origins` (or `'none'`):
+  `default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; style-src-attr 'none'; img-src 'self'; connect-src 'self';
+  form-action 'self'; frame-src 'none'; base-uri 'none'; object-src 'none'; frame-ancestors <framing>`. The same policy goes
+  with every page kind (sign-in, the view, the framed view, a section answered in place, status, harness, settings, the Release
+  Manager, the 403, 404 and 500 pages, `view.js`, `bubble.js`, the health check); they differ only in `frame-ancestors`: the dev
+  origins for the view, the framed view, sign-in, status, harness and the section answer, and `'none'` for the Release Manager
+  (every path under `/release`) and the settings page and its posts, as before. Why each allowance exists:
+  `script-src 'self'`: the pages' one script, `/view.js`; no page has an inline script. `style-src 'unsafe-inline'`: every page has
+  its own `<style>` element (the rules differ page to page, so one served stylesheet would have to merge them; that was left alone
+  and the allowance is stated instead); `style-src-attr 'none'` forbids style attributes, and the five in the settings page became
+  a class. `img-src 'self'`: no page loads an image; the browser's request for `/favicon.ico` is the only one. `connect-src 'self'`:
+  `view.js` fetches a form's own action and `/section?key=...`. `form-action 'self'`: every form posts to a path on the service.
+  `frame-src 'none'`: the pages frame nothing (the bubble's frame is made by `bubble.js` on the dev site, under that site's policy;
+  it loads our framed view, which `frame-ancestors` lets the dev origin do). `base-uri 'none'`, `object-src 'none'` and
+  `default-src 'none'` stop everything else, so no font, media, worker, manifest or remote anything. An image drawn from a ticket is a
+  link, never an `img`, so it needs nothing from `img-src`. `bubble.js` itself keeps the headers it had (no CORP, no
+  `X-Frame-Options`), so a dev page can still run it; this policy governs only what that response would load, which is nothing.
 - **The window** is the signed-in page with a list at the top: the QA view, then the project's
   `links`. A slot is a plain link with `target="_top"`; the service never fetches or frames it.
   The frame marker stays through sign-in, sign-out and their redirects.
@@ -1209,7 +1225,7 @@ it. Jinja2 does not escape unless told to, and the view shows text that agents
 and people wrote.
 
 **The Markdown renderer is written here, not pinned.** Text from the board (what to try, the review, the Strategist's last
-comment, the summary, a person's notes) is drawn as Markdown by `qa/markdown.py`, from the text alone and never trusted.
+comment and a person's notes) is drawn as Markdown by `qa/markdown.py`, from the text alone and never trusted.
 A library (markdown-it-py, mistune) would be a fourth pin, with its own dependencies, for a parser whose job here is the
 opposite of a general one: it has to draw a small fixed set of elements and refuse everything else. Its options, and the
 plugins for tables, task boxes and strikethrough, would each be a thing to get wrong (raw HTML off, link validation, image
@@ -1220,32 +1236,49 @@ writer that escapes every string as it writes it: no chain of substitutions on a
 and repaired. It has no recursion that input can deepen: blocks recurse to at most six levels, inline text does not recurse.
 
 - **What the output can hold.** Tags: `p br hr h1`-`h6 strong em del code pre ul ol li blockquote table thead tbody tr th td div a
-  span details summary`. Attributes: `class` (a fixed list), `href` `target` `rel` on a link, `start` (a whole number) on `ol`,
+  span`. Attributes: `class` (a fixed list), `href` `target` `rel` on a link, `start` (a whole number) on `ol`,
   `role` and `aria-label` (constants) on a task box. No `style`, no event attribute, no `img`, no `input`, no `form`, no `iframe`.
   HTML in the text, comments, CDATA and entities are shown as the characters written. The one place the result is marked safe is
-  the last line of `markdown.render`; a test reads every module and template and fails if another `Markup(` or `|safe` exists.
+  the last line of `markdown.render`; a test parses every module with `ast` and every template, and fails on any other `Markup`,
+  `markupsafe` import (aliased or not), `mark_safe`, `|safe` or `autoescape`.
 - **Addresses** (`text.link_target`, the rule shared with the sentences the service writes): a link goes only to an `https` address
   with a plain host (no userinfo, backslash, space or control character, no non-ASCII, no quote or angle bracket) or, root-relative
-  (`/x`, never `//x`), to the board. `http:` was accepted by the earlier rule and no longer is. Entity- and percent-encoded schemes are
+  (`/x`, never `//x`), to the board. `http:` was accepted by the earlier rule and no longer is. A bare address ends at whitespace, a
+  quote, an angle bracket or one of `[ ] * ~`, so text is scanned once. In `[words](address)` the address may be `<...>`, hold balanced
+  parentheses, and be followed by a `"title"` or `'title'` (dropped); an empty link is drawn as its address. Entity- and percent-encoded schemes are
   never decoded, so they never match. Reference-style links and their definitions are not drawn at all, so none can carry an
   address in. A link opens in a new tab with `rel="noopener noreferrer"`. When a link's words are themselves an address that is not
-  where it goes, the page adds "goes to <address>". An image is a link to its address (`class="qa-image"`, its alt words, or the
+  where it goes, the page adds "goes to <address>": whenever the words (an image's alt words too) hold any token that is a scheme
+  address or a dot-separated name ending in 2-24 letters, with or without port, path, query, fragment, userinfo or the punctuation
+  around it, and its host is not the target's host (`www.` ignored). When in doubt it is shown. Characters that draw nothing
+  (zero-width, bidi, format and control) are taken out of link words. An image is a link to its address (`class="qa-image"`, its alt words, or the
   word "image") and nothing loads: no `img`, no `srcset`, no CSS `url`.
 - **Links and images off** (`links=False`, for the chat's answers): link and image words stay as text, the address is dropped, a
   bare address and an autolink stay as text, and no ticket identifier is linked.
-- **A ticket identifier** with the project's own prefix (`ticket_prefix`) is a link to the ticket on the board; mentions and every
-  other prefix stay text, and so does anything inside code.
+- **A ticket identifier** with the project's own prefix (`ticket_prefix`) is a link to the ticket on the board (made by
+  `board.issue_url`), only when it stands as its own word in prose: `(ACM-1)`, `ACM-1.`, `**ACM-1**`. Inside an address or a path
+  (`www.x.test/ACM-1`, `mailto:ACM-1@x`), as a mention (`@ACM-1`), with another prefix, or inside code, it stays text. Notes are
+  drawn with the board address and the prefix, exactly as comments are. The one-line summary in a section's header is plain text with
+  its marks stripped (`~~x~~`, `***x***` and the rest), and no link is made in it.
 - **A single newline** is a line break (`markdown.SINGLE_NEWLINE_IS_BREAK`, one constant). The board's own rendering could not be
   checked from here; agents type a newline to start a new line, and a reader would notice it vanish.
 - **Headings** are drawn below the section's own: `render(text, level=3)` draws `#` as `h4`, capped at `h6`.
-- **Bounds:** a text over 60,000 characters is drawn in part; quotes and list items nested over 6 levels, and emphasis nested over
-  6 levels, are shown as written; a table over 20 columns or 300 rows is shown as written. Each says so in a sentence under the
-  text. Any error while drawing shows the whole text escaped, with a sentence, and is never a 500. Hostile text (10,000 `>` or
+- **Bounds:** a text over **100,000 characters** (`MAX_CHARS`, far above any real comment; a guard against a hostile or runaway
+  text) is drawn in part, cut at a block boundary that is not inside a fence (a fence in a quote or a list item counts), with a
+  sentence. **A page has a budget of 400,000 characters** (`PAGE_BUDGET`, opened by `pages.render` for every page): once the texts
+  drawn on one page add up past it, each further text is shown escaped and plain with a sentence, so a page of thirty hostile tickets
+  costs about four of them. Quotes and list items nested over 6 levels, and emphasis nested over 6 levels, are shown without
+  their formatting; a table over 20 columns or 300 rows is shown as written. Each says so in a sentence under the text. Address
+  scanning is linear (each character is looked at a bounded number of times), and the tests check that time at twice the text is under
+  2.5 times the time. Any error while drawing shows the whole text escaped, with a sentence, and is never a 500. Hostile text (10,000 `>` or
   `[`, 50,000 `*` `_` `` ` ``, huge table rows, unclosed fences, deep lists) is drawn inside a time bound by a test.
-- **Not drawn:** HTML, reference links, indented code blocks, setext headings (`---` under a line is a rule), footnotes.
-- **Folds:** a text over `FOLD_CHARS` is drawn cut before drawing, at a blank line outside a fence (so no fence, table, link or
-  emphasis run is split), followed by a fold that opens the whole. Redaction has already been done by the real sides, as before.
-  The one thing rendering shows that redaction could not see: a secret broken up by marks (`sec*re*t`) was never matched as one string.
+- **Parsed:** headings, bold, italic, strikethrough, lists (nested, numbered, loose or tight; an empty item does not make a list loose),
+  task boxes (a text mark, never a control; the item loses its bullet), quotes (with lazy continuation lines), inline code, fenced
+  code, tables (also straight after a line of text), rules, links, images and autolinks. **Not drawn:** HTML, reference links,
+  indented code blocks, setext headings (`---` under a line is a rule), footnotes.
+- **No folding is added by this renderer.** What folded before (the section's own fold) is unchanged, and a text is never cut for
+  length except by the bounds above. Redaction has already been done by the real sides, as before. The one thing rendering shows
+  that redaction could not see: a secret broken up by marks (`sec*re*t`) was never matched as one string.
 - **Left plain on purpose:** the sentence at the head of a section about a press (`acts.said`) is written by the service and only
   has its bare addresses made links (`text.addresses`); the text in a note's edit box is the text as typed.
 
