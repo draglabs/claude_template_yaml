@@ -221,6 +221,23 @@ class CallsTest(Case):
         self.assertIn("could not be read just now", page)
 
 
+class FailuresTest(Case):
+    def test_a_list_read_that_fails_with_nothing_kept_says_so(self):
+        self.board.problems["closed_with_label"] = "reading could not be done: the board answered HTTP 400"
+        self.warm()
+        page = self.page()
+        self.assertIn("The rundowns to read could not be read just now", page)
+        self.assertIn("HTTP 400", page)
+        del self.board.problems["closed_with_label"]
+        self.refresh()
+        self.assertNotIn("could not be read just now", self.page())
+
+    def test_while_the_board_is_down_the_step_makes_no_call(self):
+        self.warm()
+        self.board.problems["who_am_i"] = "the board did not answer within 5 seconds"
+        self.assertEqual(self.refresh(), ["who_am_i"])
+
+
 class PressCase(Case):
     def setUp(self):
         super().setUp()
@@ -409,6 +426,36 @@ class SlowTest(PressCase):
         self.app.refresher.read_behind(self.project, refresh.VIEW_STEPS)
         self.fake.run_behind()
         self.assertEqual(self.registry_store().latest_press("id-30", rundowns.ROUND).state, "done")
+
+
+class ToldOnceTest(PressCase):
+    def test_a_held_press_settled_by_a_read_is_told_once_in_its_own_section_or_at_the_top_never_in_another(self):
+        self.board.rows_by_label["label-7"].append(closed(2, at="2026-12-04T10:00:00Z"))
+        self.board.issues["id-2"] = n.fresh(2, n.L2, n.OTHER)
+        self.post("/press", ticket="id-2", kind="accept")              # ACM-2's Accept section stands while its rundown is listed
+        self.board.rows_by_label["label-2"] = []
+        self.refresh()
+        self.board.issues["id-2"] = closed(2)
+        self.board.answer_lost.add("update_issue")
+        self.press("id-2")
+        self.board.answer_lost.discard("update_issue")
+        self.board.issues["id-2"] = closed(2, labels=(n.OTHER,))
+        self.board.rows_by_label["label-7"] = [one for one in self.board.rows_by_label["label-7"] if one["id"] != "id-2"]
+        self.clock.forward(10)
+        self.app.refresher.read_behind(self.project, refresh.VIEW_STEPS)
+        self.fake.run_behind()
+        self.assertEqual(self.registry_store().latest_press("id-2", rundowns.ROUND).state, "done")
+        page = self.page()
+        told = "fdr_review_pending is removed from ACM-2"
+        self.assertEqual(page.count(told), 1)
+        self.assertIn(told, n.section(page, "top"))
+
+    def test_a_post_for_a_rundown_that_left_is_never_answered_in_another_section_of_the_ticket(self):
+        self.press()
+        self.board.rows_by_label["label-7"] = [one for one in self.board.rows_by_label["label-7"] if one["id"] != "id-30"]
+        self.refresh()
+        response = self.post("/press", ticket="id-30", kind="rundown", stay="1", inplace=True)
+        self.assertIn('id="acts-top"', response.text)
 
 
 class NotesTest(PressCase):

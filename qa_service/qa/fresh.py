@@ -85,7 +85,7 @@ def version(page: Mapping[str, Any]) -> str:
         if key in planning:
             parts.append((key, acts_print(planning[key]).split(".")[0]))
     if page.get("rundowns") is not None:          # W-H9, with its switch on: each rundown is a unit, and the tabs count them apart
-        parts.append(tuple((tab["id"], tab.get("to_read", 0)) for tab in page["tabs"]))
+        parts.append((page["rundowns"]["problem"], tuple((tab["id"], tab.get("to_read", 0)) for tab in page["tabs"])))
         for entry in page["rundowns"]["entries"]:
             parts.append((entry["acts"]["key"], head_print(entry).split(".")[0], acts_print(entry["acts"]).split(".")[0]))
     return _digest(repr(parts))

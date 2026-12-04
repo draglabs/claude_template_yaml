@@ -1138,7 +1138,8 @@ on for the project on the settings page. The numbers are in one place, `qa/fresh
   13. Before this (W-H7 as first merged) the same idle hour was 480 with 3 tickets and about 1,100 with 13. Add, while a pressed ticket has
   a section, one read of the runs and one read of each pressed ticket that left the lists, a refresh (about 60 + 60 an hour each);
   a held press's ticket has its comments read at every refresh (60 an hour) until it settles, besides W-H4's own reads of that one ticket
-  (at most one in 5 seconds while the page shows the hold). The apps' status addresses are asked in the same refresh (two GETs per app,
+  (at most one in 5 seconds while the page shows the hold). With the `rundowns` switch on, one more list call a refresh (about 60 an
+  hour), and one comment read for each closed ticket new to it (see "Rundowns to read"). The apps' status addresses are asked in the same refresh (two GETs per app,
   not the board). Any number of pages of the project in front: the same, one read a minute. A hidden
   page, a closed overlay or no page: nothing. A board that is down: at most 12 tries an hour, about one call each (who the key is).
   The pull-request step rides the same reads, so while a page asks it runs as it did on an open, at most every 10 minutes: when a
@@ -1231,7 +1232,10 @@ founder has read it ([`paperclip-mode.md`](../docs/dev_framework/paperclip-mode.
   side with it and only for tickets new to the list, one comment read each, and the project names when a rundown names a project not yet
   known. **The bound:** whether the board applies the label and the status filters together is not known, so every row is checked here
   on its own word (it carries the label, it is `done`, its identifier has the registration's prefix): a board that ignores the label
-  filter answers its newest 100 closed tickets (`rundowns.LIST_LIMIT`), and a rundown older than those is not shown. The label's id is
+  filter gives the first 100 closed tickets it answers (`rundowns.LIST_LIMIT`; in what order is not known), and a rundown outside those
+  is not shown. A list read that fails keeps the last list and says so in the section ("The rundowns to read could not be read just
+  now..."), or, with none kept, under the board's head: a refused or failing list is never shown as "none to read". While the board's
+  own read is failing the step asks nothing. The label's id is
   one of the wanted labels while the switch is on: switched on with a warm list, the labels are asked once at the next refresh; a board
   with no such label has no section, makes no list call, and is asked again only by the hourly recheck that every wanted label has.
   With a press held: one read of its ticket each refresh until it settles.

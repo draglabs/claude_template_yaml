@@ -469,8 +469,8 @@ class Refresher:
         store = project.store
         kept_list = store.load_list()
         snapshot = waiting.snapshot_of(kept_list.body if kept_list else None)
-        if snapshot is None or snapshot.refusal:
-            return
+        if snapshot is None or snapshot.refusal or kept_list.problem:
+            return          # the board's latest read failed: nothing more is asked of it until one goes well
         label_id = snapshot.labels.get(rundowns.LABEL, "")
         kept = store.load_rundowns()
         previous = {one.id: one for one in (rundowns.from_json(kept.body) if kept and kept.body else None) or ()}

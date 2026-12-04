@@ -3,7 +3,7 @@ from typing import Optional
 
 from ..answer import Deadline
 
-from .. import chat, chat_flow, pages, presses as presses_rules, settle, view
+from .. import chat, chat_flow, pages, presses as presses_rules, rundowns, settle, view
 from . import fresh as fresh_handlers, harness as harness_runs, presses as press_handlers, section
 from ..web import Request, Response
 
@@ -37,12 +37,21 @@ def _told_on_open(request: Request) -> dict:
     poll does: the ordinary result, with the notes that went with it. Only to the person who pressed, and only for a press that was
     held (one answered at once said so in its own answer)."""
     told = {}
+    listed = {one.id for one in section.rundown_list(request)[0] or ()}
     for one in request.store.all_presses():
         kind = presses_rules.KINDS.get(one.kind)
         if (kind is not None and one.state == "done" and one.gave_up_at is not None and one.username == request.user and not one.told
                 and request.store.tell_once(one.id)):
-            told[view.key_of(one.identifier)] = press_handlers.result(one, kind, one.comment_seen_at is not None and one.rest_at is None)
+            told[_told_key(one, listed)] = press_handlers.result(one, kind, one.comment_seen_at is not None and one.rest_at is None)
     return told
+
+
+def _told_key(press, listed_rundowns) -> str:
+    """Where a press's once-only sentence is said: its own section. A Rundown read's is its rundown's section while the ticket is still
+    listed, else the top of the page: never another section of the same ticket."""
+    if press.round == rundowns.ROUND:
+        return rundowns.key_of(press.identifier) if press.ticket in listed_rundowns else view.TOP_KEY
+    return view.key_of(press.identifier)
 
 
 def one_section(request: Request) -> Response:

@@ -89,7 +89,8 @@ def locate(found: Optional[Snapshot], ticket_id: str, round_: str, store=None, u
         if one.id == ticket_id and round_ == rundowns.ROUND:
             return view.RUNDOWN_KIND, one
     live = store.live_press(ticket_id, round_) if store is not None else None
-    if live is not None and live.state in pressed_module.STANDING and live.identifier:
+    # A Rundown read keeps no pressed section (its ticket is closed): a post for one that left the list is never put in another section.
+    if live is not None and live.state in pressed_module.STANDING and live.identifier and round_ != rundowns.ROUND:
         return "pressed", PressedHead(live.ticket, live.identifier)
     mine = store.drafts_for(user, ticket_id, round_) if store is not None and user else []
     if mine:

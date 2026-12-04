@@ -1,7 +1,7 @@
 {% set mine = page.rundowns.by_tab.get(tab.id, []) %}{% if mine %}
   <h2>Rundowns to read</h2>
   <p class="qa-sub">Tickets the Lead has closed with a rundown you have not read yet. Rundown read takes the <code>fdr_review_pending</code> label off the ticket and changes nothing else.</p>
-  {% if page.rundowns.problem %}<p class="qa-problem">The rundowns could not be read just now, so this is the last list read: {{ page.rundowns.problem }}</p>{% endif %}
+  {% if page.rundowns.problem %}<p class="qa-problem">The rundowns to read could not be read just now, so this is the last list read: {{ page.rundowns.problem }}</p>{% endif %}
   {% for entry in mine %}{% set r = entry.ticket %}
   <article class="qa-ticket qa-ticket-rundown"{% if refresh %} data-qa-unit="{{ entry.acts.key }}" data-qa-fp="{{ entry|head_print }}"{% endif %}>
     <h3>
