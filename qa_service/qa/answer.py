@@ -5,7 +5,7 @@ Nothing here reads a clock: a Deadline is given the clock it counts with.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Callable, Generic, Optional, TypeVar
+from typing import Callable, Generic, Optional, Tuple, TypeVar
 
 T = TypeVar("T")
 
@@ -26,6 +26,9 @@ class Answer(Generic[T]):
     # The status of a 2xx answer that could not be used (empty, not JSON, too large, the wrong shape). Not `status`: that stays what
     # it always meant, an answer the board made with a refusal or an error, so no caller reads an unusable 2xx as one.
     http: int = 0
+    # The ticket rows a list read left out because their id or identifier cannot be used (board_http): (id, identifier) as text, each
+    # "" when it was not text, so a caller can count them once and tell another ticket prefix's from its own.
+    dropped: Tuple[Tuple[str, str], ...] = ()
 
     @property
     def ok(self) -> bool:

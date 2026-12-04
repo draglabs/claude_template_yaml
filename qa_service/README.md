@@ -563,7 +563,8 @@ and protected release tags that only the service's release token may create. Wha
   (one transaction per read, an open stay is never moved). **How long a ticket has waited**, shown as "Waiting N" and used for the order
   of the lists and the tab opened first, is from the board's `blockedTransitionAt` as the stay was first seen with it; with none, it is
   "Waiting at least N" from the row's `updatedAt` as it stood at the stay's first sighting (W-H12: kept with the stay as `updated`, never
-  later than the sighting, so a later comment does not move it; a stay opened before W-H12 has none and counts from its first sighting).
+  later than the sighting, so a later comment does not move it; a stay opened before W-H12 has none and counts from its first sighting;
+  a bound under a minute, from a future, missing or unreadable `updatedAt`, reads "Waiting less than a minute", with no "at least").
   That is a duration for a person, never which stay it is. A kept list says each ticket's stay (`stay_began`); a
   list kept by a version before W-H10 says none and is no list: the first open reads the board in its request.
 - **A store from before W-H10 is carried over** at its first read. It has no `stays`, and its presses carry the old `since`
@@ -582,10 +583,15 @@ and protected release tags that only the service's release token may create. Wha
   replaces any list kept before it.
 - **Tickets are found by label, and the comments on them by a first line.** The one place that looks at a
   comment's author is the planning stage (see "Notes and presses"). A ticket whose identifier does not
-  start with the registration's `board.ticket_prefix` and a dash is not shown. A board answer that names a ticket (its id or
-  identifier) in text that is not well formed, a lone surrogate or a control character, is refused whole by `board_http` like one that
-  is not JSON (the label lists, the accepted and closed lists, the single-ticket read): the list kept stays, the view says the board
-  could not be read, and the next read is tried as usual.
+  start with the registration's `board.ticket_prefix` and a dash is not shown. **Every text the board sends is made well-formed as it
+  is read** (`board_http.well_formed`, over every decoded answer, keys included): a lone surrogate becomes U+FFFD, so no page fails to
+  encode; a control character in a title or a comment is drawn as it is. **A ticket row whose id or identifier cannot be used** (an id
+  empty or not text; either holding a lone surrogate or a control character, as sent) is left out of the label lists, the accepted list
+  and the Archive's closed list, and the rest of the list stays and presses. The waiting page says once "N tickets from the board could
+  not be read." (`Snapshot.unreadable`, kept with the list, so the page and the self-refresh fragment say the same; it also counts a
+  row with no identifier; a row whose identifier names another prefix, or one in two lists, is not counted twice or at all); the
+  Archive says the same of its closed list (`archive.Kept.unreadable`); the accepted list drops it silently. The single-ticket read
+  refuses such a row, so a press or a finish says "Nothing was sent: …" and sends nothing.
 - **The board's framework commit** is the commit of the agents stamped last (`metadata.stamped_at`) among those that carry
   one (`metadata.framework_commit`). Agents stamped within `waiting.SYNC_WINDOW_S` (60 seconds) of the latest stamp are the
   sync; an agent with an earlier stamp, or with a commit and no stamp while another is stamped, was not in it: the footer names

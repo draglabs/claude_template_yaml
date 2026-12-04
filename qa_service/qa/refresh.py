@@ -190,7 +190,7 @@ def read_board(board: Board, company: str, prefix: str, previous: Optional[Snaps
     tickets, unreadable = waiting.tickets_from(qa_rows, comments, names, prefix)
     commit, late = waiting.framework_of(agents.value) if agents.ok else ("", ())
     return Answer(value=Snapshot(
-        labels=labels, projects=names, tickets=tuple(tickets), unreadable=unreadable,
+        labels=labels, projects=names, tickets=tuple(tickets), unreadable=unreadable + waiting.dropped_count(rows.dropped, prefix),
         framework_commit=commit, framework_late=late,
         framework_problem="" if agents.ok else agents.problem, labels_at=labels_at,
         agents=agent_ids,
@@ -238,7 +238,7 @@ def _rows(board: Board, labels: Dict[str, str]) -> Answer:
     for one in answers:
         if not one.ok:
             return Answer(problem=one.problem, status=one.status)
-    return Answer(value={name: list(one.value) for name, one in zip(names, answers)})
+    return Answer(value={name: list(one.value) for name, one in zip(names, answers)}, dropped=tuple(d for one in answers for d in one.dropped))
 
 
 def read_accepted(board: Board, prefix: str, snapshot: Snapshot, board_projects: Collection[str]) -> Answer[Tuple[Accepted, ...]]:
@@ -508,7 +508,8 @@ class Refresher:
                     asked = _one_ask(board.projects, "reading the board's projects")
                     if asked.ok:
                         names.update(asked.value)
-                found = archive.Kept(tuple(entries), tuple(sorted(names.items())), len(answer.value) >= archive.LIST_BOUND)
+                found = archive.Kept(tuple(entries), tuple(sorted(names.items())), len(answer.value) >= archive.LIST_BOUND,
+                                     waiting.dropped_count(answer.dropped, registered.ticket_prefix))
             with self._held(project) as current:
                 if not current:
                     return

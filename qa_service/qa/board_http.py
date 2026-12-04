@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 import unicodedata
 from dataclasses import replace
-from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 from urllib.parse import quote
 
 from .answer import Answer, Deadline
@@ -44,17 +44,45 @@ def _board_words(text: str, secrets: Sequence[str]) -> str:
     return ""
 
 
-def _well_formed(text: str) -> bool:
-    """Text with no lone surrogate and no control character: what a ticket's id or identifier must be to be kept, shown and stored."""
+REPLACEMENT = "\ufffd"
+
+
+def _text_of(text: str) -> str:
+    """The text with every code unit UTF-8 cannot encode (a lone surrogate: JSON's escapes allow one) replaced by U+FFFD."""
+    try:
+        text.encode("utf-8")
+        return text
+    except UnicodeEncodeError:
+        return "".join(REPLACEMENT if "\ud800" <= one <= "\udfff" else one for one in text)
+
+
+def well_formed(value: Any) -> Any:
+    """A decoded answer with every string in it, keys included, encodable: what every answer of the board is made into as it is read,
+    so no page or store can fail on a text the board sent."""
+    if isinstance(value, str):
+        return _text_of(value)
+    if isinstance(value, list):
+        return [well_formed(one) for one in value]
+    if isinstance(value, dict):
+        return {well_formed(key): well_formed(one) for key, one in value.items()}
+    return value
+
+
+def _usable_text(text: str) -> bool:
     return not any(unicodedata.category(one) in ("Cs", "Cc") for one in text)
 
 
-def _tickets_readable(decoded: Any) -> bool:
-    """Whether every ticket row of an answer (a list of rows, or one row) names it in well-formed text. Only the id and the identifier
-    are checked, and only when they are text: a title or a description may hold a line break, and a row with no id is the caller's."""
-    rows = decoded if isinstance(decoded, list) else [decoded]
-    return all(_well_formed(row[key]) for row in rows if isinstance(row, dict) for key in ("id", "identifier")
-               if isinstance(row.get(key), str))
+def _usable(row: Mapping[str, Any]) -> bool:
+    """Whether a ticket row, as the board sent it, can be used: its id is non-empty text that the replacement would not change and that
+    holds no control character (it goes into addresses and the store as it is), and its identifier, when it is text, the same. A row
+    with no identifier is the caller's to count (waiting.tickets_from)."""
+    ticket, identifier = row.get("id"), row.get("identifier")
+    return (isinstance(ticket, str) and bool(ticket.strip()) and _usable_text(ticket)
+            and (not isinstance(identifier, str) or _usable_text(identifier)))
+
+
+def _dropped(row: Mapping[str, Any]) -> Tuple[str, str]:
+    return tuple(_text_of(row[key]) if isinstance(row.get(key), str) else "" for key in ("id", "identifier"))
 
 
 class HttpBoard(Board):
@@ -66,21 +94,22 @@ class HttpBoard(Board):
         self._company = quote(company, safe="")
         self._key, self._transport, self._deadline, self._timeout_s = key, transport, deadline, timeout_s
 
-    def _get(self, path: str, what: str, expect: type, readable: Optional[Callable[[Any], bool]] = None) -> Answer[Any]:
-        """`readable`: a check of the decoded answer; one that fails it is an answer that cannot be read, like one that is not JSON."""
-        return self._call("GET", path, what, expect, readable=readable)
+    def _get(self, path: str, what: str, expect: type, tickets: bool = False) -> Answer[Any]:
+        """`tickets`: the answer is ticket rows (a list: a row that cannot be used is left out and named in `dropped`) or one ticket (one
+        that cannot be used is a refusal)."""
+        return self._call("GET", path, what, expect, tickets=tickets)
 
     def _redact(self, words: str) -> str:
         """The board's own words with every secret of the project, and any bearer token it repeats, taken out."""
         return redact.redact(words.replace(self._key, "[key removed]") if self._key else words, self._secrets)
 
     def _call(self, method: str, path: str, what: str, expect: type, body: Optional[Mapping[str, Any]] = None,
-              whole: bool = False, readable: Optional[Callable[[Any], bool]] = None) -> Answer[Any]:
-        answer = self._call_raw(method, path, what, expect, body, whole, readable)
+              whole: bool = False, tickets: bool = False) -> Answer[Any]:
+        answer = self._call_raw(method, path, what, expect, body, whole, tickets)
         return replace(answer, problem=self._redact(answer.problem)) if answer.problem else answer
 
     def _call_raw(self, method: str, path: str, what: str, expect: type, body: Optional[Mapping[str, Any]] = None,
-                  whole: bool = False, readable: Optional[Callable[[Any], bool]] = None) -> Answer[Any]:
+                  whole: bool = False, tickets: bool = False) -> Answer[Any]:
         """`whole`: the call is given all that is left of the budget, not the shorter timeout a read has. Only a press's update is."""
         write = method != "GET"
         left = self._deadline.remaining()
@@ -122,10 +151,17 @@ class HttpBoard(Board):
         if not isinstance(decoded, expect):
             return Answer(problem=_problem(what, "the board's answer was not %s" % ("a list" if expect is list else "an object")),
                           unknown=write, http=reply.status, cause="answer of the wrong kind")
-        if readable is not None and not readable(decoded):
-            return Answer(problem=_problem(what, "the board's answer named a ticket in text that cannot be read"),
+        dropped: List[Tuple[str, str]] = []
+        if tickets and isinstance(decoded, dict) and not _usable(decoded):
+            return Answer(problem=_problem(what, "the board's answer named the ticket in text that cannot be read"),
                           unknown=write, http=reply.status, cause="answer not readable text")
-        return Answer(value=decoded)
+        if tickets and isinstance(decoded, list):
+            dropped = [_dropped(row) for row in decoded if isinstance(row, dict) and not _usable(row)]
+            decoded = [row for row in decoded if not isinstance(row, dict) or _usable(row)]
+        try:
+            return Answer(value=well_formed(decoded), dropped=tuple(dropped))
+        except RecursionError:
+            return Answer(problem=_problem(what, "the board's answer was not JSON"), unknown=write, http=reply.status, cause="answer not JSON")
 
     def who_am_i(self) -> Answer[Identity]:
         answered = self._get("cli-auth/me", "asking the board whose key this is", dict)
@@ -138,11 +174,11 @@ class HttpBoard(Board):
         return Answer(value=Identity(tuple(companies), admin))
 
     def _rows(self, path: str, what: str, tickets: bool = False) -> Answer[List[Dict[str, Any]]]:
-        """`tickets`: the rows are tickets, and an answer that names one in text that is not well formed is refused whole."""
-        answered = self._get(path, what, list, _tickets_readable if tickets else None)
+        """`tickets`: the rows are tickets, and one whose id or identifier cannot be used is left out and named in `dropped`."""
+        answered = self._get(path, what, list, tickets)
         if not answered.ok:
             return replace(answered, value=None)
-        return Answer(value=[row for row in answered.value if isinstance(row, dict)])
+        return Answer(value=[row for row in answered.value if isinstance(row, dict)], dropped=answered.dropped)
 
     def labels(self) -> Answer[Dict[str, str]]:
         answered = self._rows("companies/%s/labels" % self._company, "reading the board's labels")
@@ -191,7 +227,7 @@ class HttpBoard(Board):
     # --- the one ticket read and the three writes ---
 
     def issue(self, issue_id: str) -> Answer[Dict[str, Any]]:
-        return self._get("issues/%s" % quote(issue_id, safe=""), "reading the ticket", dict, _tickets_readable)
+        return self._get("issues/%s" % quote(issue_id, safe=""), "reading the ticket", dict, tickets=True)
 
     def add_comment(self, issue_id: str, body: str) -> Answer[Dict[str, Any]]:
         return self._call("POST", "issues/%s/comments" % quote(issue_id, safe=""), "posting the comment", dict, {"body": body})

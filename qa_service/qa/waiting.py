@@ -185,6 +185,12 @@ def tickets_from(rows: Sequence[Mapping[str, Any]], comments: Mapping[str, Answe
     return found, unreadable
 
 
+def dropped_count(dropped: Sequence[Tuple[str, str]], prefix: str) -> int:
+    """How many of the ticket rows the board's answers left out (Answer.dropped: (id, identifier)) may be this project's: each once, and
+    not one whose identifier says it is of another ticket prefix."""
+    return len({one for one in dropped if not (one[1].strip() and not one[1].strip().startswith(prefix + "-"))})
+
+
 # Agents whose stamps are this close are one sync: a sync stamps every agent of the package together, a few seconds apart.
 SYNC_WINDOW_S = 60
 
