@@ -3,8 +3,8 @@ from typing import Optional
 
 from ..answer import Deadline
 
-from .. import chat, chat_flow, pages, presses as presses_rules, rundowns, settle, view
-from . import fresh as fresh_handlers, harness as harness_runs, presses as press_handlers, section
+from .. import chat, chat_flow, pages, presses as presses_rules, settle, view
+from . import archive as archive_handlers, fresh as fresh_handlers, harness as harness_runs, presses as press_handlers, section
 from ..web import Request, Response
 
 
@@ -17,10 +17,16 @@ def get(request: Request) -> Response:
     kept = project.store.load_list()
     said = project.store.take_results(request.session_token, request.now)       # what a press without script came back with
     said.update(_told_on_open(request))
+    sub = archive_handlers.sub_of(request)          # W-H11: the Archive sub-tab; "" with its switch off
     page = view.build(project.registration, kept, project.store.load_statuses(), request.now, app.framework_commit,
                       section.viewer_for(request, said), held=section.held_pulls(project),
-                      tab=request.query.get("tab", ""), framed=bool(request.frame_suffix), **harness_runs.parts_for_view(request, said))
+                      tab=request.query.get("tab", ""), framed=bool(request.frame_suffix),
+                      archive_tabs=archive_handlers.tabs_for(request, section.snapshot(request)), sub=sub,
+                      **harness_runs.parts_for_view(request, said))
     refresh = fresh_handlers.page_part(request, page) if fresh_handlers.on(project) else None       # W-H7: the page keeps itself current
+    archive_part = archive_handlers.view_part(request, page, sub, said)
+    if archive_part is not None:
+        page["archive"] = archive_part
     return Response.html(pages.render_for(request, "view.html", nav=True, project=project.registration.project, user=request.user,
                                       host=request.host, csrf=request.session.csrf, page=page, chat=_chat(project), refresh=refresh))
 
@@ -37,21 +43,12 @@ def _told_on_open(request: Request) -> dict:
     poll does: the ordinary result, with the notes that went with it. Only to the person who pressed, and only for a press that was
     held (one answered at once said so in its own answer)."""
     told = {}
-    listed = {one.id for one in section.rundown_list(request)[0] or ()}
     for one in request.store.all_presses():
         kind = presses_rules.KINDS.get(one.kind)
         if (kind is not None and one.state == "done" and one.gave_up_at is not None and one.username == request.user and not one.told
                 and request.store.tell_once(one.id)):
-            told[_told_key(one, listed)] = press_handlers.result(one, kind, one.comment_seen_at is not None and one.rest_at is None)
+            told[view.key_of(one.identifier)] = press_handlers.result(one, kind, one.comment_seen_at is not None and one.rest_at is None)
     return told
-
-
-def _told_key(press, listed_rundowns) -> str:
-    """Where a press's once-only sentence is said: its own section. A Rundown read's is its rundown's section while the ticket is still
-    listed, else the top of the page: never another section of the same ticket."""
-    if press.round == rundowns.ROUND:
-        return rundowns.key_of(press.identifier) if press.ticket in listed_rundowns else view.TOP_KEY
-    return view.key_of(press.identifier)
 
 
 def one_section(request: Request) -> Response:

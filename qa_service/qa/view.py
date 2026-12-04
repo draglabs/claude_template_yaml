@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
-from . import presses as press_rules, pressed as pressed_rules, pulls as pull_rules, rundowns as rundown_rules, statuses, tabs as tab_rules
+from . import archive as archive_rules, comments, presses as press_rules, pressed as pressed_rules, pulls as pull_rules, statuses, tabs as tab_rules
 from .appsite import DEV
 from .board import api_base, issue_url
 from .planning import PlanningTicket
@@ -131,10 +131,9 @@ class Viewer:
     runs: Optional["KeptList"] = None                                                      # the board's runs as last kept, for where a pressed ticket is
     # (ticket id, round) -> the newest press record, when it is one whose button was given back: the section says why it is back
     given_back: Mapping[Tuple[str, str], "PressRow"] = field(default_factory=dict)
-    # Rundowns to read (W-H9): the kept list while the `rundowns` switch is on, else None (and nothing of it is drawn or asked); and why
-    # the latest read of it failed, when it did.
-    rundowns: Optional[Sequence["rundown_rules.Rundown"]] = None
-    rundowns_problem: str = ""
+    # W-H11, with the `archive` switch on: the tickets the kept Archive holds. His drafts on them are in the Archive, not with the notes on
+    # tickets that are no longer waiting.
+    archived: frozenset = frozenset()
 
 
 def key_of(identifier: str) -> str:
@@ -186,7 +185,8 @@ def place_of(press: "PressRow", viewer: Viewer, agents: Mapping[str, str]) -> Di
             "pending": False, "problem": failed if kept.problem and (kept.tried_at or 0) > kept.read_at else ""}
 
 
-ROUND_WORDS = dict(ROUND_WORDS_WAITING, planning="Planning", **{rundown_rules.ROUND: rundown_rules.ROUND_WORDS})
+# The Archive's round (W-H11): a note written there follows its ticket like any other round's.
+ROUND_WORDS = dict(ROUND_WORDS_WAITING, planning="Planning", **{archive_rules.ROUND: archive_rules.ROUND_WORDS})
 
 
 def _round_groups(drafts: Sequence["Draft"]) -> List[Dict[str, Any]]:
@@ -204,7 +204,7 @@ def orphans(snapshot: Snapshot, viewer: Viewer, registration: "Registration", sh
     board = registration.board
     by_ticket: Dict[str, List["Draft"]] = {}
     for one in viewer.drafts if viewer.may_press else ():
-        if one.ticket and one.ticket not in shown and one.round in ROUND_WORDS:
+        if one.ticket and one.ticket not in shown and one.ticket not in viewer.archived and one.round in ROUND_WORDS:
             by_ticket.setdefault(one.ticket, []).append(one)
     # The identifier and the link are shown only for a ticket the board confirmed: a draft kept for it while a list held it, or this
     # service's own press record of it (the press read it from the board). A form's identifier is not shown, and nor is the board's
@@ -272,31 +272,20 @@ def acts(key: str, kind: str, ticket_id: str, identifier: str, round_: str, sinc
         "riding": [{"id": one.id, "body": one.body} for one in riding],
         "drafts": [{"id": one.id, "body": one.body} for one in mine if not one.held],
         "held": [{"id": one.id, "body": one.body} for one in mine if one.held],
-        "press": {"first_line": press_rules.name_of(pressed.kind), "by": pressed.username,
+        "press": {"first_line": comments.FIRST_LINES.get(pressed.kind, pressed.kind), "by": pressed.username,
                   "when": when_words(pressed.pressed_at), "unconfirmed": pressed.state == "unconfirmed",
                   # What is known of the board's answer to a held press, in this service's own words (a status, or no answer after N s).
                   "known": press_rules.person_words(pressed.answer) if pressed.state == "unconfirmed" else "",
                   "mine": viewer.user == pressed.username, "notes": len(pressed.draft_ids)} if pressed else None,
         "given_back": ("The earlier press (%s) showed no sign on the board two minutes after the service stopped waiting for it, so it "
-                       "can be pressed again." % press_rules.name_of(back.kind))
+                       "can be pressed again." % comments.FIRST_LINES.get(back.kind, back.kind))
                       if (back := viewer.given_back.get((ticket_id, round_))) and pressed is None
-                      and (said or viewer.said.get(key, "")) != GIVEN_BACK_SAID % press_rules.name_of(back.kind) else "",
+                      and (said or viewer.said.get(key, "")) != GIVEN_BACK_SAID % comments.FIRST_LINES.get(back.kind, back.kind) else "",
         "button": button, "keep_flag": bool(button and button["kind"] == "accept"),
         "carried": carried,
-        # A Rundown read has no "where it is": its ticket is closed, and it leaves its list at the next read.
         "place": ({"state": "applying", "sentence": comment_only, "age": "", "pending": False, "problem": ""} if comment_only
-                  else place_of(pressed, viewer, agents or {}) if pressed is not None and pressed.state == "done" and kind != RUNDOWN_KIND
-                  else None),
+                  else place_of(pressed, viewer, agents or {}) if pressed is not None and pressed.state == "done" else None),
     }
-
-
-RUNDOWN_KIND = "rundown"          # the kind of section, and of press, of a rundown to read
-RUNDOWN_BUTTON = {"kind": rundown_rules.KIND, "label": "Rundown read"}
-
-
-def rundown_tab(one: "rundown_rules.Rundown", snapshot: Snapshot) -> str:
-    return tab_rules.tab_of(tab_rules.writable_id(one.project_id), one.project or snapshot.projects.get(one.project_id, ""),
-                            snapshot.planning_project_id)
 
 
 def standing_presses(snapshot: Optional[Snapshot], viewer: Viewer) -> List["PressRow"]:
@@ -336,14 +325,8 @@ def all_acts(snapshot: Optional[Snapshot], viewer: Viewer, registration: "Regist
             key_of(one.identifier), "planning" if one.round == PLANNING_ROUND else "waiting", one.ticket, one.identifier, one.round,
             one.since, viewer, issue_url(board.base_url, board.ticket_prefix, one.identifier), (), None, agents=agents,
             tab=press_tab(one, snapshot))
-    for one in viewer.rundowns or ():
-        found[rundown_rules.key_of(one.identifier)] = acts(
-            rundown_rules.key_of(one.identifier), RUNDOWN_KIND, one.id, one.identifier, rundown_rules.ROUND, one.since, viewer,
-            issue_url(board.base_url, board.ticket_prefix, one.identifier), (), RUNDOWN_BUTTON, agents=agents,
-            tab=rundown_tab(one, snapshot), listed=True)
     found[NEW_KEY] = acts(NEW_KEY, "new", "", "", NEW_ROUND, 0.0, viewer, tab=tab_rules.PLANNING_TAB)
-    shown = {t.id for t in snapshot.tickets} | {p.id for p in snapshot.planning} | {p.ticket for p in standing_presses(snapshot, viewer)} \
-        | {one.id for one in viewer.rundowns or ()}
+    shown = {t.id for t in snapshot.tickets} | {p.id for p in snapshot.planning} | {p.ticket for p in standing_presses(snapshot, viewer)}
     found[ORPHANS_KEY] = orphans(snapshot, viewer, registration, shown)
     return found
 
@@ -383,33 +366,10 @@ def _longest_waiting(entries: Sequence[Dict[str, Any]]) -> str:
     return min(waiting)[3] if waiting else ""
 
 
-def _rundowns(registration: "Registration", snapshot: Optional[Snapshot], sections: Mapping[str, Dict[str, Any]], viewer: Viewer,
-              held: Optional[pull_rules.Held], now: float) -> Optional[Dict[str, Any]]:
-    """Rundowns to read (W-H9): None while the switch is off. Each ends the tab of its board project, newest closed first, with its
-    rundown and its pull requests (by the prefix rule: a closed ticket's branch is not read). With none in a tab, nothing is drawn there."""
-    if viewer.rundowns is None:
-        return None
-    board = registration.board
-    entries = []
-    for one in viewer.rundowns if snapshot is not None and not snapshot.refusal else ():
-        key = rundown_rules.key_of(one.identifier)
-        entries.append({"ticket": one, "url": issue_url(board.base_url, board.ticket_prefix, one.identifier), "tab": sections[key]["tab"],
-                        "closed": when_words(one.closed_at) if one.closed_at else "", "empty": rundown_rules.NO_RUNDOWN,
-                        "acts": sections[key],
-                        "pulls": pull_rules.for_ticket(one.id, one.identifier, held or pull_rules.Held(), [repo.name for repo in registration.repos],
-                                                       registration.git_api_url, now)})
-    by_tab: Dict[str, List[Dict[str, Any]]] = {}
-    for entry in entries:
-        by_tab.setdefault(entry["tab"], []).append(entry)
-    return {"entries": entries, "by_tab": by_tab, "problem": viewer.rundowns_problem, "board_base": api_base(board.base_url),
-            "ticket_prefix": board.ticket_prefix}
-
-
 def _tabs(registration: "Registration", snapshot: Optional[Snapshot], waiting: Dict[str, Any], planning: Dict[str, Any],
-          asked: str, framed: bool, rundowns: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+          asked: str, framed: bool, extra: Optional[Mapping[str, str]] = None, sub: str = "") -> Dict[str, Any]:
     """The row of tabs: each project that has a ticket on the page, and Planning last. A tab counts the tickets waiting in it
-    (a pressed ticket that has left the lists keeps its section and its tab, and is not counted). With rundowns to read (W-H9) a tab
-    also counts those, apart ("1 waiting, 2 to read"), and a rundown never makes the tab the page opens on."""
+    (a pressed ticket that has left the lists keeps its section and its tab, and is not counted)."""
     entries = list(waiting.get("tickets", [])) + list(planning.get("tickets", []))
     names = dict(snapshot.projects) if snapshot is not None else {}
     found: Dict[str, Dict[str, Any]] = {tab_rules.PLANNING_TAB: {"id": tab_rules.PLANNING_TAB, "count": 0,
@@ -424,18 +384,14 @@ def _tabs(registration: "Registration", snapshot: Optional[Snapshot], waiting: D
             label = names.get(ident[len(tab_rules.PROJECT_PREFIX):], "") or entry["ticket"].project
         tab = found.setdefault(ident, {"id": ident, "count": 0, "label": label})
         tab["count"] += 0 if entry["pressed_only"] else 1
-    for entry in (rundowns or {}).get("entries", ()):
-        ident = entry["tab"]
-        label = (tab_rules.UNKNOWN_WORDS if ident == tab_rules.UNKNOWN_TAB else found[ident]["label"] if ident in found
-                 else names.get(ident[len(tab_rules.PROJECT_PREFIX):], "") or entry["ticket"].project)
-        tab = found.setdefault(ident, {"id": ident, "count": 0, "label": label})
-        tab["to_read"] = tab.get("to_read", 0) + 1
+    for ident, label in (extra or {}).items():          # W-H11: a project whose only tickets are in the Archive has its tab, counting none
+        found.setdefault(ident, {"id": ident, "count": 0, "label": label})
     ordered = tab_rules.order(found.values())
     ids = [tab["id"] for tab in ordered]
     default = _longest_waiting(entries) or tab_rules.PLANNING_TAB
     current = tab_rules.chosen(asked, ids, default)
     for index, tab in enumerate(ordered):
-        tab.update(href=tab_rules.address(tab["id"], framed), current=tab["id"] == current, index=index)
+        tab.update(href=tab_rules.address(tab["id"], framed, sub=sub), current=tab["id"] == current, index=index)
     return {"tabs": ordered, "tab": current}
 
 
@@ -443,7 +399,7 @@ def build(registration: "Registration", kept: Optional["KeptList"], rows: Mappin
           now: float, framework_commit: Optional[str], viewer: Optional[Viewer] = None,
           tested: Optional[Mapping[str, Dict[str, Any]]] = None, rerun: Optional[Dict[str, str]] = None,
           harness_said: Optional[Mapping[str, str]] = None, held: Optional[pull_rules.Held] = None,
-          tab: str = "", framed: bool = False) -> Dict[str, Any]:
+          tab: str = "", framed: bool = False, archive_tabs: Optional[Mapping[str, str]] = None, sub: str = "") -> Dict[str, Any]:
     """The page. Each app's header and flags come from the status the service keeps (statuses.py), the same
     one the status page reads. `tested` is each app's harness words by name (harness.tested), `rerun` whether
     "Run it again" is drawn, `harness_said` the sentence a press of it came back with, by app."""
@@ -462,7 +418,6 @@ def build(registration: "Registration", kept: Optional["KeptList"], rows: Mappin
     for entry in waiting.get("tickets", []) + planning.get("tickets", []):
         entry["pulls"] = pull_rules.for_ticket(entry["ticket"].id, entry["ticket"].identifier, held or pull_rules.Held(),
                                                [repo.name for repo in registration.repos], registration.git_api_url, now)
-    rundowns = _rundowns(registration, snapshot, sections, viewer, held, now)
     footer = ""
     if waiting["state"] == "list":
         footer = framework_words(snapshot.framework_commit, snapshot.framework_problem, framework_commit,
@@ -473,5 +428,6 @@ def build(registration: "Registration", kept: Optional["KeptList"], rows: Mappin
     return {"apps": apps, "waiting": waiting, "footer": footer, "planning": planning, "top": sections[TOP_KEY],
             "site_url": registration.dev_origins[0] if registration.dev_origins else "",
             "release_url": "https://%s/release" % registration.qa_host if registration.releases else "",
-            "no_result": NO_RESULT, "rerun": rerun or {"state": "absent"}, "harness_said": harness_said or {}, "rundowns": rundowns,
-            **_tabs(registration, snapshot, waiting, planning, tab, framed, rundowns)}
+            "no_result": NO_RESULT, "rerun": rerun or {"state": "absent"}, "harness_said": harness_said or {},
+            **_tabs(registration, snapshot, waiting, planning, tab, framed, archive_tabs, sub),
+            **({"archive_on": True} if archive_tabs is not None else {})}       # W-H11: with the switch on, a tab may have only an Archive

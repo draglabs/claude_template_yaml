@@ -8,9 +8,9 @@ from __future__ import annotations
 
 import secrets
 
-from .. import comments, planning, presses, settle, view
+from .. import comments, planning, presses, settle
 from ..web import Request, Response
-from . import section
+from . import archive as archive_handlers, section
 
 NOTHING_TO_SEND = "There is no draft here to send, so nothing was posted."
 ONLY_DELETE = ("Notes that may already have been sent can only be deleted from here: they are sent again only from the "
@@ -31,7 +31,7 @@ def note(request: Request) -> Response:
         return refused
     form, user, store = request.form, request.user, request.store
     ticket_form, round_form = form.get("ticket", "").strip(), form.get("round", "").strip()
-    found = section.locate(section.snapshot(request), ticket_form, round_form, store, user, section.rundown_list(request)[0])
+    found = archive_handlers.locate(request, ticket_form, round_form) or section.locate(section.snapshot(request), ticket_form, round_form, store, user)
     do, body = form.get("do", "").strip(), _clean(form.get("note", ""))
     if found is None:
         if do == "delete":       # his own draft can always be deleted, whatever has become of the ticket
@@ -67,6 +67,7 @@ def note(request: Request) -> Response:
     return section.answer(request, key, "Note saved. It is a draft: nothing has gone to the team. Notify the team sends it, and so does a press.")
 
 
+SENT_TO_TEAM = "Sent to the team: %d note%s on %s as one comment. Nothing else on the ticket was changed."
 ALREADY_SAVED = "That note is already saved as a draft, so nothing new was saved. Nothing has gone to the team."
 
 
@@ -74,11 +75,6 @@ HELD_PRESS = ("Nothing was sent: the press of this ticket is held, and the notes
               "will be on the ticket, in its comment, if it lands. Sending them a second way could put them on the ticket twice.")
 HELD_NEW = ("Nothing was sent. Your new note is saved as a draft, and it will be there to send once the press settles; "
             "the press of this ticket is held, and the notes that went with it will be on the ticket, in its comment, if it lands.")
-# W-H9: a note from a rundown to read is a comment on a closed ticket; the service leaves the label to the Lead.
-REOPENS = (" A comment on a closed ticket reopens it for the Lead, so it leaves Rundowns to read at the next read of the board. Its "
-           "fdr_review_pending label was not touched.")
-HELD_LABEL_ONLY = ("Nothing was sent: the Rundown read of this ticket has not been answered by the board yet. Your notes are kept here as "
-                   "drafts, to send once it settles.")
 RIDING = ("That note went with a press the board has not answered yet, so it cannot be changed or deleted until the press settles. "
           "Nothing was changed.")
 
@@ -92,7 +88,7 @@ def notify(request: Request) -> Response:
     user, store = request.user, request.store
     round_ = request.form.get("round", "").strip()
     ticket_form = request.form.get("ticket", "").strip()
-    found = section.locate(section.snapshot(request), ticket_form, round_, store, user, section.rundown_list(request)[0])
+    found = archive_handlers.locate(request, ticket_form, round_) or section.locate(section.snapshot(request), ticket_form, round_, store, user)
     if found is None:
         return section.answer(request, "", section.left_the_list(request, ticket_form, round_))
     kind, ticket = found
@@ -101,22 +97,25 @@ def notify(request: Request) -> Response:
     too_long = section.typed_note(request, ticket_id, round_, ticket.identifier if ticket else "",
                                   verified=kind != "orphan")          # what is typed goes with it, kept first
     draft_round = request.form.get("draft_round", "").strip() or round_      # drafts written in another round travel with the ticket
-    if draft_round != round_ and draft_round not in section.rounds_for(request):
+    if draft_round != round_ and draft_round not in section.rounds(request):
         return section.answer(request, key, NOT_A_NOTE)
     if request.form.get("resend") == "yes" and (draft_round != round_ or kind == "orphan"):
         return section.answer(request, key, ONLY_DELETE)
-    if kind == "orphan":
-        # No list holds this ticket: it is read fresh from the board first, and written to only if it is this project's.
-        confirmed, said = section.confirm_ticket(request, section.board_for_press(request), ticket.id)
+    reopened = ""
+    if kind in ("orphan", "archive"):
+        # No list holds this ticket, or only the Archive's (a closed ticket, W-H11): it is read fresh from the board first, and written to
+        # only if it is this project's. An archived ticket found no longer closed still gets the note, and the answer says so.
+        confirmed, said, row = section.confirm_ticket_row(request, section.board_for_press(request), ticket.id)
         if confirmed is None:
             return section.answer(request, key, said)
         ticket = section.PressedHead(ticket.id, confirmed)
-        store.confirm_ticket(user, ticket.id, confirmed)
+        if kind == "orphan":
+            store.confirm_ticket(user, ticket.id, confirmed)
+        elif row.get("status") != archive_handlers.archive.CLOSED:
+            reopened = " " + archive_handlers.archive.NO_LONGER_CLOSED % confirmed
     if too_long:
         return section.answer(request, key, too_long)
     held = store.live_press(ticket_id, round_) if ticket_id else None
-    if held is not None and held.state == "unconfirmed" and not presses.KINDS[held.kind].comment:
-        return section.answer(request, key, HELD_LABEL_ONLY)
     if held is not None and held.state == "unconfirmed":
         riding = store.riding_draft_ids(user)
         fresh = [one for one in store.drafts_for(user, ticket_id, round_) if one.id not in riding]
@@ -139,9 +138,8 @@ def notify(request: Request) -> Response:
         else:
             posted = board.add_comment(ticket.id, comments.notes_comment(bodies, user, shown))
             result = "sent" if posted.ok else "unknown" if posted.unknown else "refused"
-            sentence = ("Sent %d note%s on %s as one comment. Neither a press nor a decision was made.%s"
-                        % (len(drafts), "" if len(drafts) == 1 else "s", ticket.identifier or "that ticket",
-                           REOPENS if kind == view.RUNDOWN_KIND else "") if result == "sent"
+            sentence = ("Sent %d note%s on %s as one comment. Neither a press nor a decision was made."
+                        % (len(drafts), "" if len(drafts) == 1 else "s", ticket.identifier or "that ticket") if result == "sent"
                         else MAY_HAVE_BEEN_SENT if result == "unknown"
                         else "Nothing was sent: %s Your notes are safe here." % posted.problem)
         returned = True
@@ -149,6 +147,9 @@ def notify(request: Request) -> Response:
             store.delete_claimed(token)          # exactly the drafts that went, and only because the board accepted them
             if kind != "new":
                 store.add_posted(ticket.id, round_, "\n\n".join(bodies), request.now)
+            if kind == "archive":
+                archive_handlers.sent(request, ticket.id)
+                sentence = SENT_TO_TEAM % (len(drafts), "" if len(drafts) == 1 else "s", ticket.identifier) + reopened
         elif result == "unknown":
             store.hold_claim(token)
         else:

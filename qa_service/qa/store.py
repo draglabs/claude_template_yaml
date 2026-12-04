@@ -145,15 +145,31 @@ create table if not exists board_runs (
     problem   text not null default '',
     tried_at  real
 );
--- Rundowns to read (W-H9, the `rundowns` switch): the closed tickets carrying fdr_review_pending as last read, each with its rundown and
--- its stay (qa/rundowns.py), and when the board's labels were last asked while that label was wanted.
-create table if not exists rundown_list (
+-- The Archive (W-H11, the `archive` switch, qa/archive.py): the closed tickets as last read (one row), each archived ticket's rundown as
+-- read when it was opened, and who sent a note from the Archive on which closing of a ticket.
+create table if not exists archive_list (
     id        integer primary key check (id = 1),
     read_at   real,               -- when the list in `body` was read; null while none has been
-    body      text,               -- rundowns.to_json
+    body      text,               -- archive.Kept as JSON
     problem   text not null default '',
     tried_at  real,
-    label_asked_at real           -- when the labels were asked with fdr_review_pending wanted; null: never
+    asked_at  real                -- when a read was asked for whatever the list's age (a note was sent from it); null: never
+);
+create table if not exists archive_rundowns (
+    ticket     text primary key,  -- the board's id of the ticket
+    asked_at   real,              -- when it was last opened with nothing good kept: a read is wanted when this is after tried_at
+    updated_at text not null default '',  -- the row's updatedAt the text was read for
+    read_at    real,              -- when the text was read; null while none has been
+    text       text,              -- the rundown, redacted and cut; '' when the ticket had none
+    problem    text not null default '',
+    tried_at   real
+);
+create table if not exists archive_sent (
+    ticket     text not null,
+    closed     text not null,     -- the completedAt (else updatedAt) of the closing the note was sent on, as the list had it
+    username   text not null,
+    at         real not null,
+    primary key (ticket, closed)
 );
 create table if not exists posted_notes (
     ticket    text not null,
@@ -275,6 +291,24 @@ MAX_RUNS_PER_APP = 200
 class KeptList(NamedTuple):
     read_at: Optional[float]
     body: Optional[str]
+    problem: str
+    tried_at: Optional[float]
+
+
+class ArchiveList(NamedTuple):
+    read_at: Optional[float]
+    body: Optional[str]
+    problem: str
+    tried_at: Optional[float]
+    asked_at: Optional[float]
+
+
+class ArchiveRundown(NamedTuple):
+    ticket: str
+    asked_at: Optional[float]
+    updated_at: str
+    read_at: Optional[float]
+    text: Optional[str]
     problem: str
     tried_at: Optional[float]
 
@@ -788,39 +822,72 @@ class Store:
             conn.execute("update board_runs set problem = ?, tried_at = ? where id = 1", (problem, tried_at))
             conn.execute("commit")
 
-    # --- rundowns to read (W-H9) ---
+    # --- the Archive (W-H11) ---
 
-    def load_rundowns(self) -> Optional[KeptList]:
+    def load_archive(self) -> Optional["ArchiveList"]:
         with closing(self._connect()) as conn:
-            row = conn.execute("select read_at, body, problem, tried_at from rundown_list where id = 1").fetchone()
-        return KeptList(*row) if row else None
+            row = conn.execute("select read_at, body, problem, tried_at, asked_at from archive_list where id = 1").fetchone()
+        return ArchiveList(*row) if row else None
 
-    def save_rundowns(self, read_at: float, body: str) -> None:
-        """A good read: the list replaces the last (a ticket no longer in it is dropped with what was kept of it)."""
-        with closing(self._connect()) as conn:
-            conn.execute("begin immediate")
-            conn.execute("insert or ignore into rundown_list (id) values (1)")
-            conn.execute("update rundown_list set read_at = ?, body = ?, problem = '', tried_at = ? where id = 1", (read_at, body, read_at))
-            conn.execute("commit")
-
-    def save_rundowns_problem(self, tried_at: float, problem: str) -> None:
+    def save_archive(self, read_at: float, body: str) -> None:
         with closing(self._connect()) as conn:
             conn.execute("begin immediate")
-            conn.execute("insert or ignore into rundown_list (id) values (1)")
-            conn.execute("update rundown_list set problem = ?, tried_at = ? where id = 1", (problem, tried_at))
+            conn.execute("insert or ignore into archive_list (id) values (1)")
+            # A read begun at or after an ask answers it: the ask is cleared, so it is not read again for it.
+            conn.execute("update archive_list set read_at = ?, body = ?, problem = '', tried_at = ?, "
+                         "asked_at = case when asked_at <= ? then null else asked_at end where id = 1", (read_at, body, read_at, read_at))
             conn.execute("commit")
 
-    def rundown_label_asked_at(self) -> Optional[float]:
-        with closing(self._connect()) as conn:
-            row = conn.execute("select label_asked_at from rundown_list where id = 1").fetchone()
-        return row[0] if row else None
-
-    def note_rundown_label_asked(self, at: float) -> None:
+    def save_archive_problem(self, tried_at: float, problem: str) -> None:
         with closing(self._connect()) as conn:
             conn.execute("begin immediate")
-            conn.execute("insert or ignore into rundown_list (id) values (1)")
-            conn.execute("update rundown_list set label_asked_at = ? where id = 1", (at,))
+            conn.execute("insert or ignore into archive_list (id) values (1)")
+            conn.execute("update archive_list set problem = ?, tried_at = ? where id = 1", (problem, tried_at))
             conn.execute("commit")
+
+    def ask_archive(self, at: float) -> None:
+        """A read of the list is wanted whatever its age (a note was sent from it)."""
+        with closing(self._connect()) as conn:
+            conn.execute("begin immediate")
+            conn.execute("insert or ignore into archive_list (id) values (1)")
+            conn.execute("update archive_list set asked_at = ? where id = 1", (at,))
+            conn.execute("commit")
+
+    def archive_rundowns(self) -> Dict[str, "ArchiveRundown"]:
+        with closing(self._connect()) as conn:
+            rows = conn.execute("select ticket, asked_at, updated_at, read_at, text, problem, tried_at from archive_rundowns").fetchall()
+        return {row[0]: ArchiveRundown(*row) for row in rows}
+
+    def ask_rundown(self, ticket: str, at: float) -> None:
+        with closing(self._connect()) as conn:
+            conn.execute("insert or ignore into archive_rundowns (ticket) values (?)", (ticket,))
+            conn.execute("update archive_rundowns set asked_at = ? where ticket = ?", (at, ticket))
+
+    def wanted_rundowns(self) -> List["ArchiveRundown"]:
+        """The rundowns asked for since their last try, oldest ask first."""
+        with closing(self._connect()) as conn:
+            rows = conn.execute("select ticket, asked_at, updated_at, read_at, text, problem, tried_at from archive_rundowns "
+                                "where asked_at is not null and (tried_at is null or asked_at > tried_at) order by asked_at").fetchall()
+        return [ArchiveRundown(*row) for row in rows]
+
+    def keep_rundown(self, ticket: str, tried_at: float, updated_at: str, text: Optional[str], problem: str) -> None:
+        """A read of a rundown: its text and the updatedAt it was read for, or why it failed (the text read before is kept)."""
+        with closing(self._connect()) as conn:
+            if text is None:
+                conn.execute("update archive_rundowns set problem = ?, tried_at = ? where ticket = ?", (problem, tried_at, ticket))
+            else:
+                conn.execute("update archive_rundowns set updated_at = ?, read_at = ?, text = ?, problem = '', tried_at = ? where ticket = ?",
+                             (updated_at, tried_at, text, tried_at, ticket))
+
+    def record_archive_sent(self, ticket: str, closed: str, username: str, at: float) -> None:
+        with closing(self._connect()) as conn:
+            conn.execute("insert or replace into archive_sent values (?, ?, ?, ?)", (ticket, closed, username, at))
+
+    def archive_sent(self) -> Dict[Tuple[str, str], Tuple[str, float]]:
+        """(ticket, closing) -> (who, when) of the latest note sent from the Archive on that closing of the ticket."""
+        with closing(self._connect()) as conn:
+            rows = conn.execute("select ticket, closed, username, at from archive_sent").fetchall()
+        return {(ticket, closed): (username, at) for ticket, closed, username, at in rows}
 
     # --- what is running where ---
 

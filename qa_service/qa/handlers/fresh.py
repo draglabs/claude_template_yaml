@@ -9,7 +9,7 @@ from typing import Any, Dict
 
 from .. import fresh, pages, switches, view
 from ..web import Request, Response
-from . import section
+from . import archive as archive_handlers, section
 
 SIGNED_OUT: Dict[str, Any] = {"signed_in": False}
 
@@ -23,7 +23,8 @@ def board_page(request: Request, tab: str) -> Dict[str, Any]:
     project = request.project
     return view.build(project.registration, project.store.load_list(), project.store.load_statuses(), request.now,
                       request.app.framework_commit, section.viewer_for(request), held=section.held_pulls(project), tab=tab,
-                      framed=bool(request.frame_suffix))
+                      framed=bool(request.frame_suffix), archive_tabs=archive_handlers.tabs_for(request, section.snapshot(request)),
+                      sub=archive_handlers.sub_of(request))
 
 
 def page_part(request: Request, page: Dict[str, Any]) -> Dict[str, Any]:
@@ -45,8 +46,8 @@ def version(request: Request) -> Response:
     words, ok = fresh.heard(kept.read_at if kept else None, kept.problem if kept else "", kept.tried_at if kept else None, request.now)
     request.app.refresher.on_poll(request.project)
     # `read`: the board head's "Read N ago.", which the page re-words with every answer (W-H7 fix 3)
-    return Response.json({"version": fresh.version(page), "ages": fresh.ages(request.now), "heard": words, "board_ok": ok,
-                          "read": page["waiting"].get("age", ""), "signed_in": True})
+    return Response.json(dict({"version": fresh.version(page), "ages": fresh.ages(request.now), "heard": words, "board_ok": ok,
+                               "read": page["waiting"].get("age", ""), "signed_in": True}, **archive_handlers.poll(request)))
 
 
 def board(request: Request) -> Response:
