@@ -1,6 +1,7 @@
 """W-H7: the open view keeps itself current, behind the `self-refresh` switch. Through the WSGI app against the fake board on the
 fake clock: the page's poll (`/view/version`), the fragment it draws from (`/view/board`), and the board reads the polls drive.
 Every value is made up; nothing opens a connection and nothing sleeps."""
+import dataclasses
 import json
 import re
 
@@ -9,6 +10,8 @@ import switch_help
 import test_notes_presses as n
 import test_view_page as tv
 from qa import fresh, refresh, switches
+from qa.githost import OPEN, PullRequest
+from qa.handlers import fresh as fresh_handlers
 
 HOST = n.HOST
 ON = fresh.SWITCH
@@ -401,3 +404,59 @@ class TheWholeFlowTest(RefreshCase):
         text = self.fragment().text
         self.assertIn('<article class="qa-ticket qa-ticket-2" data-qa-unit="t-ACM-1"', text)
         self.assertRegex(text, r'data-qa-tab="p-p1"[^>]*>App <span class="qa-count">3<')
+
+
+def unordered(value, path="page"):
+    """Where in the page's value a print could differ from one process to the next: a set, or a value whose repr is its address."""
+    if isinstance(value, (set, frozenset)):
+        return [path]
+    if " at 0x" in object.__repr__(value) and not isinstance(value, (str, int, float, bool, type(None), dict, list, tuple)) \
+            and not dataclasses.is_dataclass(value) and not hasattr(value, "_fields"):
+        return [path + " (%s)" % type(value).__name__]
+    if isinstance(value, dict):
+        return [one for key, item in value.items() for one in unordered(item, "%s.%s" % (path, key))]
+    if dataclasses.is_dataclass(value):
+        return [one for item in dataclasses.fields(value) for one in unordered(getattr(value, item.name), "%s.%s" % (path, item.name))]
+    if isinstance(value, (list, tuple)):
+        return [one for index, item in enumerate(value) for one in unordered(item, "%s[%d]" % (path, index))]
+    return []
+
+
+class ThePrintsAreStableTest(RefreshCase):
+    """With pull requests kept, a pressed ticket whose runs were read, a carried draft, a held note and Finish this press offered, the
+    version is the same from one poll to the next with nothing changed, and nothing it is made of is ordered by chance."""
+
+    def setUp(self):
+        super().setUp()
+        self.on()
+
+    def test_every_kind_of_section_prints_the_same_twice_and_holds_nothing_unordered(self):
+        self.fake.githost("alpha").set_pulls("app", PullRequest("app", 7, OPEN, "ACM-2-work", "A change",
+                                                                "https://git.example.test/acme/app/-/merge_requests/7/diffs"))
+        self.save(ticket="id-2", round_="1", note="written in the first round")            # carried into round two's section
+        self.board.clock = self.clock
+        self.board.slow = (1, 10 ** 9)
+        self.post("/press", ticket="id-1", kind="complete", inplace=True)                   # its comment lands, the rest never does
+        self.board.run_rows = [{"issueId": "id-1", "agentId": "a-ref", "status": "running", "createdAt": "2027-01-15T08:00:00Z",
+                                "startedAt": "2027-01-15T08:00:00Z", "finishedAt": None}]
+        self.clock.forward(11 * 60)                                                         # Finish this press is offered
+        self.page()
+        self.fake.run_behind()
+        self.page()
+        self.fake.run_behind()
+        request_page = self.client.get("/view/board", HOST).text
+        self.assertIn("Pull request 7", request_page)
+        self.assertIn("Finish this press", request_page)
+        self.assertIn("written in the first round", request_page)
+        first = version_of(self.poll())["version"]
+        self.fake.run_behind()
+        self.clock.forward(fresh.POLL_EVERY_S)
+        self.assertEqual(version_of(self.poll())["version"], first)
+        captured = {}
+        real = fresh.version
+        fresh_handlers.fresh.version = lambda page: captured.setdefault("page", page) and real(page)
+        try:
+            self.poll()
+        finally:
+            fresh_handlers.fresh.version = real
+        self.assertEqual(unordered(captured["page"]), [])

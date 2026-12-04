@@ -1115,7 +1115,9 @@ on for the project on the settings page. The numbers are in one place, `qa/fresh
   same refresh (two GETs per app, not the board). An open page in front: about 60 refreshes an hour, so about 420 to 660 board calls an
   hour, plus the runs while a pressed ticket shows. Any number of pages of the project in front: the same, one read a minute. A hidden
   page, a closed overlay or no page: nothing. A board that is down: at most 12 tries an hour, about one call each (who the key is).
-  The pull requests are read as before, at most every 10 minutes.
+  The pull-request step rides the same reads, so while a page asks it runs as it did on an open, at most every 10 minutes: when a
+  registered repo has a pull request, one board read of each waiting and planning ticket's branch (`GET issues/<id>`), about 6 an hour
+  per ticket; and on the git host, up to 5 pages per repo, about 30 calls an hour per repo at most (one a minute per repo while it fails).
 - **Drawn in place.** When the version or the ages period moved, the page fetches `GET /view/board?tab=<the tab on view>` (keeping
   `frame=1`): the same templates' board part (`_board.html`), with the version it is of. Each unit (a ticket's article, the New Ticket
   box, the notes on tickets no longer waiting) and its block of notes and buttons carry `data-qa-fp`, "<print without ages>.<whole print>".
