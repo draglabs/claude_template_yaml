@@ -15,7 +15,9 @@
   <nav class="qa-tabs" aria-label="Board projects"><ul>
     {% for tab in page.tabs %}<li><a href="{{ tab.href }}" data-qa-tab="{{ tab.id }}"{% if tab.current %} aria-current="page"{% endif %}>{{ tab.label }} <span class="qa-count">{{ tab.count }}<span class="qa-sr"> waiting</span></span></a></li>
     {% endfor %}
-  </ul></nav>
+  </ul></nav>{% set archived = page.get("archive") %}{% if archived %}
+{% include "_subtabs.html" %}
+  <div class="qa-waiting" data-qa-waiting{% if archived.open %} hidden{% endif %}>{% endif %}
   {% set planning = page.planning %}
   {% for tab in page.tabs %}
   <div class="qa-panel" id="qa-tab-{{ tab.index }}" data-qa-panel="{{ tab.id }}"{% if not tab.current %} hidden{% endif %}>
@@ -91,4 +93,6 @@
     {% endif %}
   {% endif %}
   </div>
-  {% endfor %}
+  {% endfor %}{% if archived %}
+  </div>
+  <div data-qa-archives>{% if archived.section %}{% with part = archived.section %}{% include "_archive.html" %}{% endwith %}{% endif %}</div>{% endif %}

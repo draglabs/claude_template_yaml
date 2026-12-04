@@ -1,0 +1,505 @@
+"""W-H11: accepted tickets in an Archive sub-tab, reopened by a note. Through the WSGI app against the fake board, on a fake clock.
+
+Every value is made up; nothing opens a connection.
+"""
+import json
+import re
+
+import dataclasses
+
+from markupsafe import escape
+
+import helpers
+import test_notes_presses as n
+import test_view_page as tv
+from qa import archive, fresh
+from qa.answer import Answer, Deadline
+from qa.board_http import HttpBoard
+from qa.fakes.transport import FakeTransport
+from qa.transport import Reply
+
+HOST = n.HOST
+
+
+def closed(number, project="p1", day=None, **extra):
+    """A closed ticket: accepted on 1 November plus `day` days (by default number - 100), at ten."""
+    day = (number - 100) if day is None else day
+    when = "2026-11-%02dT10:00:00Z" % day if day <= 30 else "2026-12-%02dT10:00:00Z" % (day - 30)
+    row = {"id": "id-%d" % number, "identifier": "ACM-%d" % number, "title": "Closed ticket %d" % number, "status": "done",
+           "projectId": project, "completedAt": when, "updatedAt": when, "labels": [], "labelIds": [], "companyId": "acme"}
+    row.update(extra)
+    return row
+
+
+def rundown(body, at="2026-11-30T09:00:00Z"):
+    return {"id": "c-%s" % abs(hash(body)), "body": body, "createdAt": at, "authorType": "agent", "authorAgentId": "a-lead"}
+
+
+class Case(n.Case):
+    def setUp(self):
+        super().setUp()
+        self.rows = [closed(number) for number in range(101, 126)]          # 25 closed tickets in App, ACM-125 accepted last
+        self.board.rows_by_status = {"done": self.rows}
+        for row in self.rows:
+            self.board.issues[row["id"]] = dict(row)
+        self.page()
+        self.fake.run_behind()
+        self.board.calls.clear()
+
+    def store(self):
+        return self.registry_store()
+
+    def on(self, state=True):
+        self.store().set_switch(archive.SWITCH, state)
+
+    def names(self, method):
+        return [name for name, _ in self.board.calls if name == method]
+
+    def archive(self, path="/?tab=p-p1&sub=archive"):
+        return self.page(path=path)
+
+    def opened(self):
+        """The Archive of App opened, its list read behind the open, and the page drawn again."""
+        self.on()
+        self.archive()
+        self.fake.run_behind()
+        text = self.archive()
+        self.fake.run_behind()
+        return text
+
+    def shown(self, text):
+        return re.findall(r'data-qa-archived="a-(ACM-\d+)"', text)
+
+
+class OffTest(Case):
+    def test_off_the_view_its_routes_and_its_board_calls_are_as_without_the_item(self):
+        before = self.page(path="/?tab=p-p1")
+        self.assertNotIn("Archive", before)
+        self.assertEqual(self.page(path="/?tab=p-p1&sub=archive"), before)
+        self.assertNotIn("sub=", before)
+        for path in ("/archive/items?tab=p-p1", "/archive/rundown?ticket=id-125"):
+            response = self.client.get(path, HOST)
+            self.assertEqual(response.status, 404, path)
+            self.assertEqual(response.text, self.client.get("/no-such-address", HOST).text)
+        self.fake.run_behind()
+        self.assertEqual(self.names("closed_tickets"), [])
+
+
+class SubTabsTest(Case):
+    def calls_of_an_open(self):
+        self.clock.forward(60)
+        self.board.calls.clear()
+        text = self.page(path="/?tab=p-p1")
+        self.fake.run_behind()
+        return text, list(self.board.calls)
+
+    def test_on_and_not_open_each_tab_has_two_sub_tabs_and_nothing_archived_is_read_or_drawn(self):
+        _, off = self.calls_of_an_open()
+        self.on()
+        text, on = self.calls_of_an_open()
+        self.assertEqual(on, off)                                        # not one board call more than with the switch off
+        self.assertEqual(self.names("closed_tickets"), [])
+        self.assertIn('aria-label="Waiting tickets or the Archive"', text)
+        self.assertRegex(text, r'<a href="/\?tab=p-p1" data-qa-sub="waiting" aria-current="page">')
+        self.assertRegex(text, r'<a href="/\?tab=p-p1&amp;sub=archive" data-qa-sub="archive">')
+        self.assertEqual(self.shown(text), [])
+        self.assertIn('<span class="qa-count">1<span class="qa-sr"> waiting</span>', text)      # the tab still counts what waits
+
+    def test_the_sub_tab_is_in_the_address_and_in_every_link_field_and_redirect_that_carries_the_tab(self):
+        text = self.opened()
+        self.assertRegex(text, r'<a href="/\?tab=p-p1&amp;sub=archive" data-qa-sub="archive" aria-current="page">')
+        self.assertIn('href="/?tab=planning&amp;sub=archive" data-qa-tab="planning"', text)
+        self.assertIn('<input type="hidden" name="sub" value="archive" data-qa-sub-field>', text)
+        answer = self.post("/note", ticket="id-125", round=archive.ROUND, note="kept", do="save", tab="p-p1", sub="archive")
+        self.assertEqual(answer.status, 303)
+        self.assertEqual(answer.header("Location"), "/?tab=p-p1&sub=archive#acts-a-ACM-125")
+        framed = self.page(path="/?frame=1&tab=p-p1&sub=archive")
+        self.assertIn('href="/?frame=1&amp;tab=p-p1&amp;sub=archive" data-qa-sub="archive" aria-current="page"', framed)
+
+    def test_a_sub_value_that_is_not_one_of_the_two_is_the_waiting_tickets(self):
+        self.on()
+        for asked in ("ARCHIVE", "archive%00", "x", "<b>"):
+            text = self.page(path="/?tab=p-p1&sub=" + asked)
+            self.assertRegex(text, r'data-qa-sub="waiting" aria-current="page"', asked)
+            self.assertNotIn("<b>", text.split("qa-subtabs", 1)[1][:400])
+
+
+class ListTest(Case):
+    def test_the_first_open_says_it_is_being_read_reads_once_behind_and_shows_the_newest_ten(self):
+        self.on()
+        first = self.archive()
+        self.assertIn(archive.BEING_READ, first)
+        self.assertEqual(self.shown(first), [])
+        self.fake.run_behind()
+        self.assertEqual([args for name, args in self.board.calls if name == "closed_tickets"], [(archive.LIST_BOUND,)])
+        text = self.archive()
+        self.assertEqual(self.shown(text), ["ACM-%d" % number for number in range(125, 115, -1)])
+        self.assertIn('href="/?tab=p-p1&amp;sub=archive&amp;shown=20#a-ACM-115"', text)        # Show 10 more, without script
+        self.assertIn("Show 10 more", text)
+
+    def test_reaching_the_end_loads_the_next_ten_then_five_and_the_end_from_what_is_kept(self):
+        self.opened()
+        self.board.calls.clear()
+        more = self.client.get("/archive/items?tab=p-p1&after=a-ACM-116", HOST)
+        self.assertEqual(more.status, 200)
+        self.assertEqual(self.shown(more.text), ["ACM-%d" % number for number in range(115, 105, -1)])
+        last = self.client.get("/archive/items?tab=p-p1&after=a-ACM-106", HOST)
+        self.assertEqual(self.shown(last.text), ["ACM-%d" % number for number in range(105, 100, -1)])
+        self.assertIn(archive.END % 25, last.text)
+        self.assertNotIn("Show 10 more", last.text)
+        self.fake.run_behind()
+        self.assertEqual(self.board.calls, [])                          # paging is from the kept list: no board call
+
+    def test_without_script_show_10_more_is_a_page_with_ten_more_and_a_hostile_count_is_bounded(self):
+        self.opened()
+        self.assertEqual(len(self.shown(self.archive("/?tab=p-p1&sub=archive&shown=20"))), 20)
+        for asked, count in (("-5", 10), ("abc", 10), ("20.5", 10), ("999999999999", 25), ("15", 20), ("", 10), ("0", 10)):
+            self.assertEqual(len(self.shown(self.archive("/?tab=p-p1&sub=archive&shown=" + asked))), count, asked)
+
+    def test_newest_accepted_first_by_completed_at_falling_back_to_updated_at(self):
+        self.on()
+        self.board.rows_by_status["done"] = [closed(201, day=3), closed(202, day=9, completedAt=None, updatedAt="2026-11-09T10:00:00Z"),
+                                             closed(203, day=5), closed(204, completedAt="never", updatedAt="never")]
+        self.archive()
+        self.fake.run_behind()
+        self.assertEqual(self.shown(self.archive()), ["ACM-202", "ACM-203", "ACM-201", "ACM-204"])
+
+    def test_a_row_that_is_not_closed_not_this_boards_or_another_companys_is_not_listed(self):
+        self.on()
+        self.board.rows_by_status["done"] = [closed(201), closed(202, status="in_progress"), closed(203, identifier="OTH-203"),
+                                             closed(204, companyId="other"), "not a row", closed(201)]
+        self.archive()
+        self.fake.run_behind()
+        self.assertEqual(self.shown(self.archive()), ["ACM-201"])
+
+    def test_a_list_cut_at_the_bound_says_so_on_the_page(self):
+        self.on()
+        self.board.rows_by_status["done"] = [closed(1000 + number, day=1) for number in range(archive.LIST_BOUND + 5)]
+        self.archive()
+        self.fake.run_behind()
+        text = self.archive("/?tab=p-p1&sub=archive&shown=%d" % archive.LIST_BOUND)
+        self.assertEqual(len(self.shown(text)), archive.LIST_BOUND)
+        self.assertIn(escape(archive.CUT % archive.LIST_BOUND), text)
+
+    def test_a_read_that_fails_keeps_the_last_list_and_says_so(self):
+        self.opened()
+        self.board.problems["closed_tickets"] = "reading the closed tickets could not be done: HTTP 502"
+        self.clock.forward(archive.LIST_EVERY_S)
+        self.archive()
+        self.fake.run_behind()
+        text = self.archive()
+        self.assertEqual(len(self.shown(text)), 10)
+        self.assertIn("HTTP 502", text)
+
+    def test_the_list_is_read_again_only_when_it_is_older_than_its_period(self):
+        self.opened()
+        self.board.calls.clear()
+        self.clock.forward(archive.LIST_EVERY_S - 1)
+        self.archive()
+        self.fake.run_behind()
+        self.assertEqual(self.names("closed_tickets"), [])
+        self.clock.forward(1)
+        self.archive()
+        self.fake.run_behind()
+        self.assertEqual(self.names("closed_tickets"), ["closed_tickets"])
+
+
+class TabsTest(Case):
+    def test_planning_has_an_archive_and_a_ticket_with_no_project_is_in_project_not_known(self):
+        self.on()
+        self.board.rows_by_status["done"] = [closed(201, project="pp"), closed(202, project=""), closed(203, project="p9")]
+        self.board.project_names["p9"] = "Quiet project"
+        self.archive()
+        self.fake.run_behind()
+        self.assertEqual(self.shown(self.archive("/?tab=planning&sub=archive")), ["ACM-201"])
+        self.assertEqual(self.shown(self.archive("/?tab=unknown&sub=archive")), ["ACM-202"])
+        self.assertEqual(self.shown(self.archive("/?tab=p-p9&sub=archive")), ["ACM-203"])
+        text = self.archive("/?tab=planning&sub=archive")
+        # A project with nothing waiting has a tab once its closed tickets are known: it counts nothing waiting.
+        self.assertIn('data-qa-tab="p-p9">Quiet project <span class="qa-count">0<', text)
+        self.assertIn('data-qa-tab="unknown">Project not known <span class="qa-count">0<', text)
+
+
+class RundownTest(Case):
+    def setUp(self):
+        super().setUp()
+        self.board.comments_by_issue["id-125"] = [rundown("## Rundown\n**All met.** <script>x</script>"),
+                                                  {"body": "QA notes\n> later", "createdAt": "2026-11-30T10:00:00Z", "authorType": "user"}]
+        self.opened()
+        self.board.calls.clear()
+
+    def ask(self, ticket="id-125"):
+        return self.client.get("/archive/rundown?ticket=" + ticket, HOST)
+
+    def test_it_is_read_once_when_opened_drawn_as_markdown_and_kept_until_updated_at_moves(self):
+        first = self.ask()
+        self.assertEqual(first.status, 200)
+        self.assertIn('data-qa-rundown-state="reading"', first.text)
+        self.assertEqual(self.board.calls, [])                          # never in the request
+        self.ask()
+        self.fake.run_behind()
+        self.assertEqual(self.board.calls, [("comments", ("id-125", archive.RUNDOWN_COMMENTS))])
+        drawn = self.ask().text
+        self.assertIn('data-qa-rundown-state="read"', drawn)
+        self.assertIn("<strong>All met.</strong>", drawn)
+        self.assertIn("&lt;script&gt;", drawn)
+        self.assertNotIn("<script>x", drawn)
+        self.fake.run_behind()
+        self.assertEqual(len(self.names("comments")), 1)                 # opened again: kept
+        self.board.rows_by_status["done"][-1] = closed(125, updatedAt="2026-12-02T10:00:00Z")
+        self.clock.forward(archive.LIST_EVERY_S)
+        self.archive()
+        self.fake.run_behind()
+        self.assertIn('data-qa-rundown-state="reading"', self.ask().text)
+        self.fake.run_behind()
+        self.assertEqual(len(self.names("comments")), 2)
+
+    def test_a_ticket_the_kept_list_of_this_project_does_not_hold_is_not_read(self):
+        for ticket in ("id-1", "id-999", "", "id-125%00", "<x>"):
+            self.assertEqual(self.ask(ticket).status, 404, ticket)
+        self.fake.run_behind()
+        self.assertEqual(self.board.calls, [])
+
+    def test_without_script_a_link_opens_the_ticket_and_the_next_load_shows_it(self):
+        text = self.archive()
+        self.assertIn('href="/?tab=p-p1&amp;sub=archive&amp;shown=10&amp;open=ACM-125#a-ACM-125"', text)
+        opened = self.archive("/?tab=p-p1&sub=archive&open=ACM-125")
+        self.assertIn(archive.RUNDOWN_BEING_READ, opened)
+        self.fake.run_behind()
+        self.assertIn("<strong>All met.</strong>", self.archive("/?tab=p-p1&sub=archive&open=ACM-125"))
+        self.assertEqual(len(self.names("comments")), 1)
+
+    def test_no_agent_comment_is_said(self):
+        self.board.comments_by_issue["id-124"] = [{"body": "QA notes\n> hi", "createdAt": "2026-11-30T10:00:00Z", "authorType": "user"}]
+        self.ask("id-124")
+        self.fake.run_behind()
+        self.assertIn(escape(archive.NO_RUNDOWN), self.ask("id-124").text)
+
+
+class SendTest(Case):
+    def setUp(self):
+        super().setUp()
+        self.opened()
+        self.board.calls.clear()
+
+    def send(self, note="please look again", client=None, **kw):
+        return self.post("/notify", client=client, ticket="id-125", round=archive.ROUND, note=note, tab="p-p1", sub="archive", **kw)
+
+    def test_send_to_team_posts_one_comment_with_the_by_line_and_changes_nothing_else(self):
+        text = self.archive()
+        self.assertIn("Send to team", text)
+        self.assertIn(escape(archive.SENDING_SAYS), text)
+        self.send()
+        writes = self.board.writes
+        self.assertEqual([one["call"] for one in writes], ["add_comment"])
+        self.assertEqual(writes[0]["ticket"], "id-125")
+        body = writes[0]["body"]
+        self.assertTrue(body.startswith("QA notes\n"))
+        self.assertIn("\n> please look again\n", body)
+        self.assertIn("By: alice", body)
+        self.assertEqual(self.names("issue"), ["issue"])                 # the fresh read that confirms it is this project's
+        after = self.archive()
+        self.assertIn("<strong>Sent to the team</strong> by alice on ", after)
+        self.assertEqual(self.store().drafts_of("alice"), [])
+
+    def test_a_send_asks_for_one_read_of_the_list_and_a_failing_board_is_not_asked_again_at_once(self):
+        self.send()
+        self.fake.run_behind()
+        self.assertEqual(self.names("closed_tickets"), ["closed_tickets"])
+        self.archive()
+        self.fake.run_behind()
+        self.assertEqual(self.names("closed_tickets"), ["closed_tickets"])      # the ask was answered by that read
+        self.board.problems["closed_tickets"] = "reading the closed tickets could not be done: HTTP 502"
+        self.send(note="a second note")
+        self.fake.run_behind()
+        self.archive()
+        self.fake.run_behind()
+        self.assertEqual(len(self.names("closed_tickets")), 2)                  # failed: not tried again within the minute
+        self.clock.forward(archive.LIST_RETRY_S)
+        self.archive()
+        self.fake.run_behind()
+        self.assertEqual(len(self.names("closed_tickets")), 3)
+
+    def test_only_a_presser_and_only_through_the_gate(self):
+        bob = self.sign_in("bob")
+        self.assertEqual(self.send(client=bob).status, 403)
+        bad = self.client.post("/notify", HOST, {"ticket": "id-125", "round": archive.ROUND, "note": "x", "csrf_token": "wrong"})
+        self.assertEqual(bad.status, 403)
+        self.assertEqual(self.board.writes, [])
+
+    def test_once_reopened_on_the_board_it_leaves_the_archive_and_comes_back_waiting_with_its_note(self):
+        self.send()
+        self.board.comments_by_issue["id-125"] = [{"id": "c-1", "body": self.board.writes[0]["body"], "createdAt": "2026-12-02T10:00:00Z",
+                                                   "authorType": "user"}]
+        self.board.rows_by_status["done"] = self.rows[:-1]                # the board reopened it
+        self.fake.run_behind()                                           # the send asked for the list to be read again
+        text = self.archive()
+        self.assertNotIn("ACM-125", "".join(self.shown(text)))
+        self.board.rows_by_label["label-1"].append(tv.row(125, (n.L1,)))
+        self.page()
+        self.fake.run_behind()
+        waiting = self.page(path="/?tab=p-p1")
+        self.assertIn('id="acts-t-ACM-125"', waiting)
+        self.assertIn("please look again", waiting.split('<a href="https://board.example.test/ACM/issues/ACM-125"', 1)[1])
+
+    def test_a_board_that_does_not_answer_holds_the_note_and_nothing_is_sent_twice(self):
+        self.board.answer_lost.add("add_comment")
+        answer = self.send()
+        self.assertEqual(answer.status, 303)
+        self.assertIn("may have been sent", self.archive())
+        self.send(note="")                                                # a second Send with nothing new: nothing goes
+        self.assertEqual(len(self.board.writes), 1)
+        held = [one for one in self.store().drafts_of("alice") if one.held]
+        self.assertEqual([one.body for one in held], ["please look again"])
+
+    def test_a_ticket_reopened_before_the_send_still_gets_the_note_and_the_page_says_so(self):
+        self.board.issues["id-125"]["status"] = "in_progress"
+        answer = self.send(inplace=True)
+        self.assertEqual(len(self.board.writes), 1)
+        self.assertIn(archive.NO_LONGER_CLOSED % "ACM-125", answer.text)
+
+    def test_a_ticket_the_fresh_read_shows_is_not_this_projects_is_not_written_to(self):
+        for change in ({"identifier": "OTH-125"}, {"companyId": "other"}):
+            self.board.issues["id-125"] = dict(closed(125), **change)
+            self.send(note="kept %s" % sorted(change))
+        self.assertEqual(self.board.writes, [])
+        self.assertEqual(sorted(one.body for one in self.store().drafts_of("alice")), ["kept ['companyId']", "kept ['identifier']"])
+
+    def test_a_draft_saved_in_the_archive_follows_the_ticket_back_to_the_waiting_list(self):
+        self.post("/note", ticket="id-125", round=archive.ROUND, note="draft in the archive", do="save", tab="p-p1", sub="archive")
+        self.assertEqual([(one.round, one.body) for one in self.store().drafts_of("alice")], [(archive.ROUND, "draft in the archive")])
+        self.assertNotIn("Notes on tickets that are no longer waiting", self.page(path="/?tab=planning"))
+        self.board.rows_by_status["done"] = self.rows[:-1]
+        self.board.rows_by_label["label-1"].append(tv.row(125, (n.L1,)))
+        self.clock.forward(archive.LIST_EVERY_S)
+        self.archive()
+        self.fake.run_behind()
+        waiting = self.page(path="/?tab=p-p1").split('id="acts-t-ACM-125"', 1)[1]
+        self.assertIn("written in the Archive of ACM-125", waiting)
+        self.assertIn("draft in the archive", waiting)
+        self.post("/notify", ticket="id-125", round="1", draft_round=archive.ROUND)
+        self.assertEqual([one["call"] for one in self.board.writes], ["add_comment"])
+
+    def test_the_real_board_is_sent_one_read_and_one_comment_and_nothing_else(self):
+        transport = FakeTransport()
+        base = "https://board.example.test/api/"
+        transport.replies[base + "issues/id-125"] = Reply(200, json.dumps(closed(125)))
+        transport.write_replies[("POST", base + "issues/id-125/comments")] = Reply(201, json.dumps({"id": "c-9"}))
+        self.app.services = dataclasses.replace(self.app.services, board_for=lambda project, deadline: HttpBoard(
+            base, "acme", "k" * 20, transport, Deadline(30, self.clock), 5, []))
+        self.send()
+        self.assertEqual([one[0] for one in transport.calls], [base + "issues/id-125"])
+        self.assertEqual([(one[0], one[1]) for one in transport.writes], [("POST", base + "issues/id-125/comments")])
+        self.assertEqual(sorted(json.loads(transport.writes[0][3])), ["body"])
+
+
+class CostTest(Case):
+    def test_the_poll_reads_the_list_of_an_open_archive_once_a_period_and_nothing_else(self):
+        self.store().set_switch(fresh.SWITCH, True)
+        self.opened()
+        self.fake.run_behind()
+        self.board.calls.clear()
+        self.client.get("/view/version", HOST)                           # no Archive open on this page
+        self.clock.forward(archive.LIST_EVERY_S)
+        self.client.get("/view/version", HOST)
+        self.fake.run_behind()
+        self.assertEqual(self.names("closed_tickets"), [])
+        answer = self.client.get("/view/version?tab=p-p1&sub=archive", HOST)
+        self.assertIn("archive", answer.text)
+        self.fake.run_behind()
+        self.assertEqual(self.names("closed_tickets"), ["closed_tickets"])
+        self.client.get("/view/version?tab=p-p1&sub=archive", HOST)
+        self.fake.run_behind()
+        self.assertEqual(self.names("closed_tickets"), ["closed_tickets"])
+
+    def test_the_poll_answer_says_when_the_first_ten_moved(self):
+        self.store().set_switch(fresh.SWITCH, True)
+        self.opened()
+        before = json.loads(self.client.get("/view/version?tab=p-p1&sub=archive", HOST).text)["archive"]
+        self.board.rows_by_status["done"] = self.rows + [closed(126)]
+        self.clock.forward(archive.LIST_EVERY_S)
+        self.client.get("/view/version?tab=p-p1&sub=archive", HOST)
+        self.fake.run_behind()
+        after = json.loads(self.client.get("/view/version?tab=p-p1&sub=archive", HOST).text)["archive"]
+        self.assertNotEqual(before, after)
+        plain = json.loads(self.client.get("/view/version", HOST).text)
+        self.assertNotIn("archive", plain)
+
+
+class OldStoreTest(helpers.Workspace):
+    def test_a_store_opens_with_the_new_tables_and_twice(self):
+        import os
+        from qa.store import Store
+        path = os.path.join(self.data, "one.sqlite3")
+        Store(path)
+        store = Store(path)
+        self.assertIsNone(store.load_archive())
+
+
+class TwoProjectsTest(helpers.Workspace):
+    """One project's Archive, kept list, rundowns, notes and drafts never show on or act for another."""
+
+    def setUp(self):
+        super().setUp()
+        from qa.board import Identity
+        from qa.fakes.services import FakeServices
+        from qa.wsgi import App
+        users = {"alice": helpers.hash_for(n.PW["alice"])}
+        self.add_project("alpha", users=users)
+        self.add_project("beta", users=users, board={"base_url": "https://board.beta.example.test", "company": "beta-co",
+                                                     "ticket_prefix": "BET", "planning_project": "Planning"})
+        self.clock = helpers.Clock()
+        self.fake = FakeServices(self.clock)
+        self.alpha, self.beta = self.fake.board("alpha"), self.fake.board("beta")
+        self.beta.identity = Answer(value=Identity(("beta-co",), False))
+        for board in (self.alpha, self.beta):
+            board.project_names = {"p1": "App"}
+        self.alpha.rows_by_status = {"done": [closed(n_) for n_ in range(101, 104)]}
+        self.beta.rows_by_status = {"done": [closed(n_, identifier="BET-%d" % n_, id="b-%d" % n_, companyId="beta-co") for n_ in range(201, 203)]}
+        for board in (self.alpha, self.beta):
+            board.issues = {row["id"]: dict(row) for row in board.rows_by_status["done"]}
+        self.app = App(self.load_registry(), self.clock, self.fake.services)
+        self.client = helpers.Client(self.app)
+        for host in ("qa.alpha.example.test", "qa.beta.example.test"):
+            page = self.client.get("/signin", host)
+            token = re.search(r'name="csrf_token" value="([^"]+)"', page.text).group(1)
+            self.client.post("/signin", host, {"username": "alice", "password": n.PW["alice"], "csrf_token": token})
+            self.client.get("/", host)
+        self.fake.run_behind()
+
+    def store(self, name):
+        return self.app.registry._projects[name].store
+
+    def get(self, host, path):
+        return self.client.get(path, "qa.%s.example.test" % host)
+
+    def test_each_project_has_its_own_archive_and_acts_only_for_itself(self):
+        self.store("alpha").set_switch(archive.SWITCH, True)
+        self.get("alpha", "/?tab=p-p1&sub=archive")
+        self.get("beta", "/?tab=p-p1&sub=archive")
+        self.fake.run_behind()
+        self.assertEqual(self.beta.count("closed_tickets"), 0)                  # beta's switch is off: nothing of it is read
+        self.assertNotIn("Archive", self.get("beta", "/?tab=p-p1&sub=archive").text)
+        self.assertEqual(self.get("beta", "/archive/items?tab=p-p1").status, 404)
+        self.store("beta").set_switch(archive.SWITCH, True)
+        self.get("beta", "/?tab=p-p1&sub=archive")
+        self.fake.run_behind()
+        alpha = self.get("alpha", "/?tab=p-p1&sub=archive").text
+        beta = self.get("beta", "/?tab=p-p1&sub=archive").text
+        self.assertIn("ACM-103", alpha)
+        self.assertNotIn("BET-201", alpha)
+        self.assertIn("BET-201", beta)
+        self.assertNotIn("ACM-10", beta)
+        self.assertEqual(self.get("beta", "/archive/rundown?ticket=id-103").status, 404)
+        self.assertEqual(self.get("alpha", "/archive/rundown?ticket=b-201").status, 404)
+        token = re.search(r'name="csrf_token" value="([^"]+)"', beta).group(1)
+        sent = self.client.post("/notify", "qa.beta.example.test", {"ticket": "id-103", "round": archive.ROUND, "note": "wrong project",
+                                                                    "csrf_token": token})
+        self.assertEqual(sent.status, 303)
+        self.assertEqual(self.alpha.writes + self.beta.writes, [])
+        self.client.post("/notify", "qa.beta.example.test", {"ticket": "b-201", "round": archive.ROUND, "note": "right project",
+                                                            "csrf_token": token})
+        self.assertEqual([(one["call"], one["ticket"]) for one in self.beta.writes], [("add_comment", "b-201")])
+        self.assertEqual(self.alpha.writes, [])
+        self.assertEqual(self.store("alpha").archive_sent(), {})
+        self.assertEqual(self.store("alpha").drafts_of("alice"), [])

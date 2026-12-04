@@ -158,6 +158,9 @@ class HttpBoard(Board):
         return self._rows("companies/%s/issues?status=%s" % (self._company, quote(status, safe="")),
                           "reading the tickets in one status")
 
+    def closed_tickets(self, limit: int) -> Answer[List[Dict[str, Any]]]:
+        return self._rows("companies/%s/issues?status=done&limit=%d" % (self._company, int(limit)), "reading the closed tickets")
+
     def runs(self, limit: int) -> Answer[List[Dict[str, Any]]]:
         return self._rows("companies/%s/heartbeat-runs?limit=%d" % (self._company, int(limit)), "reading the board's runs")
 

@@ -16,10 +16,11 @@ import json
 from dataclasses import asdict
 from typing import Callable, Collection, ContextManager, Dict, Iterator, List, Mapping, Optional, Set, Tuple
 
-from . import accepted, comment_reads, fresh, planning, presses, pressed, pulls, redact, release_follow, release_read, releases, settle, stays, waiting
+from . import accepted, archive, comment_reads, fresh, planning, presses, pressed, pulls, redact, release_follow, release_read, releases, settle, stays, waiting
 from .appsite import DEV, PRODUCTION
 from .answer import Answer, Deadline
 from .board import Board, Identity
+from . import switches
 from .registry import Project, releases_of
 from . import statuses
 from .services import Services
@@ -60,7 +61,10 @@ STATUS_PAGE_STEPS = PAGE_STEPS + ("accepted", "git")
 # Neither is in a step list of the view or the status page, which never reach them.
 RELEASE_PAGE_STEPS = ("board", "apps", "accepted", "release", "follow")
 FOLLOW_STEPS = ("apps", "follow")
-ALL_STEPS = ("board", "runs", "apps", "accepted", "git", "pulls", "release", "follow")
+# The Archive (W-H11) is its own step, asked for only by a page that shows an Archive, by a note sent from it, or by a rundown opened in it:
+# never part of a step list above, so a view with the Archive closed (or its switch off) reads nothing of it.
+ARCHIVE_STEPS = ("archive",)
+ALL_STEPS = ("board", "runs", "apps", "accepted", "git", "pulls", "release", "follow", "archive")
 # A release in flight is followed this often, off any page, until it is live, failed or no longer followed.
 FOLLOW_EVERY_S = 30
 
@@ -475,6 +479,63 @@ class Refresher:
             else:
                 project.store.save_accepted_problem(self._clock(), answer.problem)
 
+    def _keep_archive(self, project: Project, deadline: Deadline) -> None:
+        """The Archive (W-H11): the list of closed tickets, one call, when it is due (archive.list_due), with the project names when a row
+        names a project not known; then the rundown of each ticket a person opened since its last read, side by side, one read each."""
+        if not switches.is_on(project, archive.SWITCH):
+            return
+        store, now = project.store, self._clock()
+        kept = store.load_archive()
+        board = None
+        if kept is None or archive.list_due(kept.read_at, kept.tried_at, kept.problem, kept.asked_at, now):
+            board = self._services.board_for(project, deadline)
+            began = self._clock()
+            answer = _one_ask(lambda: board.closed_tickets(archive.LIST_BOUND), "reading the closed tickets")
+            registered = project.registration.board
+            if answer.ok:
+                entries = archive.select(answer.value, registered.ticket_prefix, registered.company)
+                before = archive.Kept.from_json(kept.body if kept else None)
+                waiting_list = store.load_list()
+                listed = waiting.snapshot_of(waiting_list.body if waiting_list else None)
+                names = dict(before.projects if before else ())
+                names.update(listed.projects if listed else {})
+                if archive.unknown_projects(entries, names):
+                    asked = _one_ask(board.projects, "reading the board's projects")
+                    if asked.ok:
+                        names.update(asked.value)
+                found = archive.Kept(tuple(entries), tuple(sorted(names.items())), len(answer.value) >= archive.LIST_BOUND)
+            with self._held(project) as current:
+                if not current:
+                    return
+                if answer.ok:
+                    store.save_archive(began, found.to_json())
+                else:
+                    store.save_archive_problem(began, answer.problem)
+        self._keep_rundowns(project, deadline, board)
+
+    def _keep_rundowns(self, project: Project, deadline: Deadline, board: Optional[Board]) -> None:
+        store = project.store
+        kept = store.load_archive()
+        listed = archive.Kept.from_json(kept.body if kept else None)
+        wanted = [(one, listed.find(one.ticket)) for one in store.wanted_rundowns()] if listed else []
+        wanted = [(one, entry) for one, entry in wanted if entry is not None][:archive.RUNDOWNS_AT_ONCE]
+        if not wanted:
+            return
+        board = board or self._services.board_for(project, deadline)
+        secrets = project.secrets.all_values()
+        with ThreadPoolExecutor(max_workers=min(AT_ONCE, len(wanted))) as pool:
+            answers = list(pool.map(lambda pair: _one_ask(lambda: board.comments(pair[1].id, archive.RUNDOWN_COMMENTS),
+                                                          "reading a closed ticket's comments"), wanted))
+        tried = self._clock()
+        with self._held(project) as current:
+            if not current:
+                return
+            for (one, entry), answer in zip(wanted, answers):
+                if answer.ok:
+                    store.keep_rundown(one.ticket, tried, entry.updated_at, archive.kept_text(archive.rundown_text(answer.value), secrets), "")
+                else:
+                    store.keep_rundown(one.ticket, tried, entry.updated_at, None, answer.problem)
+
     def _keep_statuses(self, project: Project, deadline: Deadline) -> None:
         """Asks every status address the registration names, side by side, and keeps each answer or failure."""
         sites = self._services.appsite_for(project, deadline)
@@ -692,7 +753,7 @@ class Refresher:
         deadline = Deadline(budget_s, self._services.monotonic)
         for name, step in (("board", self._keep_board), ("runs", self._keep_runs), ("apps", self._keep_statuses),
                            ("accepted", self._keep_accepted), ("git", self._keep_aheads), ("pulls", self._keep_pulls),
-                           ("release", self._keep_release), ("follow", self._keep_follow)):
+                           ("release", self._keep_release), ("follow", self._keep_follow), ("archive", self._keep_archive)):
             if name in steps:
                 try:
                     step(project, deadline)

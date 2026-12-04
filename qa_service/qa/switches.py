@@ -39,6 +39,9 @@ SWITCHES: tuple = (
     Switch("self-refresh", "Keeps the open view current by itself: while it is in front it asks this service for changes on a timer, "
            "the service reads the board again only while some page asks, and what changed is drawn in place without touching what "
            "anyone is typing.", "W-H7", "2026-12-04"),
+    Switch("archive", "Gives each tab of the view an Archive beside its waiting tickets: that board project's closed tickets, the most "
+           "recently accepted first, ten at a time as the list is scrolled, each with its rundown when opened and a note box whose Send "
+           "to team posts the note on the closed ticket.", "W-H11", "2026-12-04"),
 )
 
 

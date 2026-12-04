@@ -1,0 +1,6 @@
+<div class="qa-try" data-qa-rundown-body data-qa-rundown-state="{{ r.state }}">
+{% if r.state == "read" %}{% if r.text %}{{ r.text|markdown(3, qa.board_base, qa.ticket_prefix) }}{% else %}<p class="qa-empty">{{ archive_words.no_rundown }}</p>{% endif %}
+{% elif r.state == "reading" %}<p class="qa-empty" role="status">{{ archive_words.rundown_being_read }}{% if not script %}{{ archive_words.reload }}{% endif %}</p>
+{% else %}{% if r.state == "failed" %}<p class="qa-problem">It could not be read: {{ r.problem }}</p>{% endif %}
+<p class="qa-empty">It is read from the board when this is opened.{% if href %} <a href="{{ href }}">Read it</a>{% endif %}</p>
+{% endif %}</div>

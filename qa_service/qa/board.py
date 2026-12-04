@@ -58,6 +58,11 @@ class Board:
         """The company's tickets in one status (`done`)."""
         raise NotImplementedError
 
+    def closed_tickets(self, limit: int) -> Answer[List[Dict[str, Any]]]:
+        """The company's closed tickets, at most `limit` (the Archive's one list call, W-H11). The board is not known to sort or page
+        it: which ones it answers is the board's choice, and the caller sorts them."""
+        raise NotImplementedError
+
     def runs(self, limit: int) -> Answer[List[Dict[str, Any]]]:
         """The company's newest `limit` heartbeat runs: one read, for where a pressed ticket is."""
         raise NotImplementedError

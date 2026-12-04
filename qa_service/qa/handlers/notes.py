@@ -10,7 +10,7 @@ import secrets
 
 from .. import comments, planning, presses, settle
 from ..web import Request, Response
-from . import section
+from . import archive as archive_handlers, section
 
 NOTHING_TO_SEND = "There is no draft here to send, so nothing was posted."
 ONLY_DELETE = ("Notes that may already have been sent can only be deleted from here: they are sent again only from the "
@@ -31,7 +31,7 @@ def note(request: Request) -> Response:
         return refused
     form, user, store = request.form, request.user, request.store
     ticket_form, round_form = form.get("ticket", "").strip(), form.get("round", "").strip()
-    found = section.locate(section.snapshot(request), ticket_form, round_form, store, user)
+    found = archive_handlers.locate(request, ticket_form, round_form) or section.locate(section.snapshot(request), ticket_form, round_form, store, user)
     do, body = form.get("do", "").strip(), _clean(form.get("note", ""))
     if found is None:
         if do == "delete":       # his own draft can always be deleted, whatever has become of the ticket
@@ -67,6 +67,7 @@ def note(request: Request) -> Response:
     return section.answer(request, key, "Note saved. It is a draft: nothing has gone to the team. Notify the team sends it, and so does a press.")
 
 
+SENT_TO_TEAM = "Sent to the team: %d note%s on %s as one comment. Nothing else on the ticket was changed."
 ALREADY_SAVED = "That note is already saved as a draft, so nothing new was saved. Nothing has gone to the team."
 
 
@@ -87,7 +88,7 @@ def notify(request: Request) -> Response:
     user, store = request.user, request.store
     round_ = request.form.get("round", "").strip()
     ticket_form = request.form.get("ticket", "").strip()
-    found = section.locate(section.snapshot(request), ticket_form, round_, store, user)
+    found = archive_handlers.locate(request, ticket_form, round_) or section.locate(section.snapshot(request), ticket_form, round_, store, user)
     if found is None:
         return section.answer(request, "", section.left_the_list(request, ticket_form, round_))
     kind, ticket = found
@@ -100,13 +101,18 @@ def notify(request: Request) -> Response:
         return section.answer(request, key, NOT_A_NOTE)
     if request.form.get("resend") == "yes" and (draft_round != round_ or kind == "orphan"):
         return section.answer(request, key, ONLY_DELETE)
-    if kind == "orphan":
-        # No list holds this ticket: it is read fresh from the board first, and written to only if it is this project's.
-        confirmed, said = section.confirm_ticket(request, section.board_for_press(request), ticket.id)
+    reopened = ""
+    if kind in ("orphan", "archive"):
+        # No list holds this ticket, or only the Archive's (a closed ticket, W-H11): it is read fresh from the board first, and written to
+        # only if it is this project's. An archived ticket found no longer closed still gets the note, and the answer says so.
+        confirmed, said, row = section.confirm_ticket_row(request, section.board_for_press(request), ticket.id)
         if confirmed is None:
             return section.answer(request, key, said)
         ticket = section.PressedHead(ticket.id, confirmed)
-        store.confirm_ticket(user, ticket.id, confirmed)
+        if kind == "orphan":
+            store.confirm_ticket(user, ticket.id, confirmed)
+        elif row.get("status") != archive_handlers.archive.CLOSED:
+            reopened = " " + archive_handlers.archive.NO_LONGER_CLOSED % confirmed
     if too_long:
         return section.answer(request, key, too_long)
     held = store.live_press(ticket_id, round_) if ticket_id else None
@@ -141,6 +147,9 @@ def notify(request: Request) -> Response:
             store.delete_claimed(token)          # exactly the drafts that went, and only because the board accepted them
             if kind != "new":
                 store.add_posted(ticket.id, round_, "\n\n".join(bodies), request.now)
+            if kind == "archive":
+                archive_handlers.sent(request, ticket.id)
+                sentence = SENT_TO_TEAM % (len(drafts), "" if len(drafts) == 1 else "s", ticket.identifier) + reopened
         elif result == "unknown":
             store.hold_claim(token)
         else:

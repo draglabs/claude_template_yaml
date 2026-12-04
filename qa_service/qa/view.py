@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
-from . import comments, presses as press_rules, pressed as pressed_rules, pulls as pull_rules, statuses, tabs as tab_rules
+from . import archive as archive_rules, comments, presses as press_rules, pressed as pressed_rules, pulls as pull_rules, statuses, tabs as tab_rules
 from .appsite import DEV
 from .board import api_base, issue_url
 from .planning import PlanningTicket
@@ -131,6 +131,9 @@ class Viewer:
     runs: Optional["KeptList"] = None                                                      # the board's runs as last kept, for where a pressed ticket is
     # (ticket id, round) -> the newest press record, when it is one whose button was given back: the section says why it is back
     given_back: Mapping[Tuple[str, str], "PressRow"] = field(default_factory=dict)
+    # W-H11, with the `archive` switch on: the tickets the kept Archive holds. His drafts on them are in the Archive, not with the notes on
+    # tickets that are no longer waiting.
+    archived: frozenset = frozenset()
 
 
 def key_of(identifier: str) -> str:
@@ -182,7 +185,8 @@ def place_of(press: "PressRow", viewer: Viewer, agents: Mapping[str, str]) -> Di
             "pending": False, "problem": failed if kept.problem and (kept.tried_at or 0) > kept.read_at else ""}
 
 
-ROUND_WORDS = dict(ROUND_WORDS_WAITING, planning="Planning")
+# The Archive's round (W-H11): a note written there follows its ticket like any other round's.
+ROUND_WORDS = dict(ROUND_WORDS_WAITING, planning="Planning", **{archive_rules.ROUND: archive_rules.ROUND_WORDS})
 
 
 def _round_groups(drafts: Sequence["Draft"]) -> List[Dict[str, Any]]:
@@ -200,7 +204,7 @@ def orphans(snapshot: Snapshot, viewer: Viewer, registration: "Registration", sh
     board = registration.board
     by_ticket: Dict[str, List["Draft"]] = {}
     for one in viewer.drafts if viewer.may_press else ():
-        if one.ticket and one.ticket not in shown and one.round in ROUND_WORDS:
+        if one.ticket and one.ticket not in shown and one.ticket not in viewer.archived and one.round in ROUND_WORDS:
             by_ticket.setdefault(one.ticket, []).append(one)
     # The identifier and the link are shown only for a ticket the board confirmed: a draft kept for it while a list held it, or this
     # service's own press record of it (the press read it from the board). A form's identifier is not shown, and nor is the board's
@@ -363,7 +367,7 @@ def _longest_waiting(entries: Sequence[Dict[str, Any]]) -> str:
 
 
 def _tabs(registration: "Registration", snapshot: Optional[Snapshot], waiting: Dict[str, Any], planning: Dict[str, Any],
-          asked: str, framed: bool) -> Dict[str, Any]:
+          asked: str, framed: bool, extra: Optional[Mapping[str, str]] = None, sub: str = "") -> Dict[str, Any]:
     """The row of tabs: each project that has a ticket on the page, and Planning last. A tab counts the tickets waiting in it
     (a pressed ticket that has left the lists keeps its section and its tab, and is not counted)."""
     entries = list(waiting.get("tickets", [])) + list(planning.get("tickets", []))
@@ -380,12 +384,14 @@ def _tabs(registration: "Registration", snapshot: Optional[Snapshot], waiting: D
             label = names.get(ident[len(tab_rules.PROJECT_PREFIX):], "") or entry["ticket"].project
         tab = found.setdefault(ident, {"id": ident, "count": 0, "label": label})
         tab["count"] += 0 if entry["pressed_only"] else 1
+    for ident, label in (extra or {}).items():          # W-H11: a project whose only tickets are in the Archive has its tab, counting none
+        found.setdefault(ident, {"id": ident, "count": 0, "label": label})
     ordered = tab_rules.order(found.values())
     ids = [tab["id"] for tab in ordered]
     default = _longest_waiting(entries) or tab_rules.PLANNING_TAB
     current = tab_rules.chosen(asked, ids, default)
     for index, tab in enumerate(ordered):
-        tab.update(href=tab_rules.address(tab["id"], framed), current=tab["id"] == current, index=index)
+        tab.update(href=tab_rules.address(tab["id"], framed, sub=sub), current=tab["id"] == current, index=index)
     return {"tabs": ordered, "tab": current}
 
 
@@ -393,7 +399,7 @@ def build(registration: "Registration", kept: Optional["KeptList"], rows: Mappin
           now: float, framework_commit: Optional[str], viewer: Optional[Viewer] = None,
           tested: Optional[Mapping[str, Dict[str, Any]]] = None, rerun: Optional[Dict[str, str]] = None,
           harness_said: Optional[Mapping[str, str]] = None, held: Optional[pull_rules.Held] = None,
-          tab: str = "", framed: bool = False) -> Dict[str, Any]:
+          tab: str = "", framed: bool = False, archive_tabs: Optional[Mapping[str, str]] = None, sub: str = "") -> Dict[str, Any]:
     """The page. Each app's header and flags come from the status the service keeps (statuses.py), the same
     one the status page reads. `tested` is each app's harness words by name (harness.tested), `rerun` whether
     "Run it again" is drawn, `harness_said` the sentence a press of it came back with, by app."""
@@ -423,4 +429,4 @@ def build(registration: "Registration", kept: Optional["KeptList"], rows: Mappin
             "site_url": registration.dev_origins[0] if registration.dev_origins else "",
             "release_url": "https://%s/release" % registration.qa_host if registration.releases else "",
             "no_result": NO_RESULT, "rerun": rerun or {"state": "absent"}, "harness_said": harness_said or {},
-            **_tabs(registration, snapshot, waiting, planning, tab, framed)}
+            **_tabs(registration, snapshot, waiting, planning, tab, framed, archive_tabs, sub)}

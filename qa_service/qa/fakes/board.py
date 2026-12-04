@@ -172,6 +172,10 @@ class FakeBoard(Board):
     def issues_with_status(self, status):
         return self._note("issues_with_status", status) or Answer(value=list(self.rows_by_status.get(status, [])))
 
+    def closed_tickets(self, limit):
+        # As the board is believed to: the closed tickets in its own order (here, as a test wrote them), cut at the limit.
+        return self._note("closed_tickets", limit) or Answer(value=[self._moved(one) for one in self.rows_by_status.get("done", [])][:limit])
+
     def runs(self, limit):
         # The board answers the newest runs first, cut at the limit; so does the fake, whatever order a test wrote them in.
         newest = sorted((dict(one) for one in self.run_rows), key=lambda one: -(parse_time(one.get("createdAt")) or float("-inf")))

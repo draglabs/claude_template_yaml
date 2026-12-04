@@ -757,7 +757,7 @@
 
   // Starts the asking, when the page carries #qa-refresh (the switch is on). `watch` starts the held and pending watch again, for a
   // block drawn with data-qa-pending. Returns { stop, release }, or null with the switch off.
-  function startRefresh(win, doc, watch) {
+  function startRefresh(win, doc, watch, archive) {
     var el = doc.querySelectorAll("#qa-refresh")[0];
     if (!el) return null;
     var config = JSON.parse(el.getAttribute("data-qa-refresh"));
@@ -806,7 +806,8 @@
     var get = function (url) { return win.fetch(url, { method: "GET", credentials: "same-origin" }); };
     var draw = function () {
       var tab = currentTab(doc);
-      return get("/view/board?tab=" + encodeURIComponent(tab) + (frame ? "&frame=1" : "")).then(function (response) {
+      var sub = archive && archive.open() ? "&sub=archive" : "";            // W-H11: the tab row's links keep the Archive
+      return get("/view/board?tab=" + encodeURIComponent(tab) + sub + (frame ? "&frame=1" : "")).then(function (response) {
         if (refused(response)) return undefined;
         return response.text().then(function (html) {
           var fragment = new win.DOMParser().parseFromString(html, "text/html").body.querySelector("[data-qa-fragment]");
@@ -829,13 +830,15 @@
       state.timer = null;
       if (state.stopped || state.asking) return;
       state.asking = true;
-      get("/view/version" + (frame ? "?frame=1" : "")).then(function (response) {
+      var extra = archive ? archive.pollQuery() : "";                        // W-H11: an open Archive is named, so its first ten are watched
+      get("/view/version" + (frame ? "?frame=1" : "") + (extra ? (frame ? "&" : "?") + extra : "")).then(function (response) {
         if (refused(response)) return undefined;
         return response.json().then(function (found) {
           uncover(found);
           heard(String(found.heard || ""));
           state.delay = nextDelay(state.delay, config, true);       // the service answered; a board that did not is the service's to back off
           if (!state.serviceOk) { state.serviceOk = true; state.notes.push(SERVICE_BACK); }
+          if (archive && found.archive) archive.answered(String(found.archive));
           var boardOk = Boolean(found.board_ok);
           if (boardOk !== state.boardOk) { state.boardOk = boardOk; state.notes.push(boardOk ? BOARD_BACK : BOARD_LOST); }
           if (!ctx.stale && String(found.version) === state.version && String(found.ages) === state.ages) return release(doc, ctx, win);
@@ -878,6 +881,283 @@
              elsewhere: function (form, fresh) { return savedElsewhere(doc, ctx, form, fresh); } };
   }
 
+  // --- W-H11: the Archive (the `archive` switch; with it off the page has no [data-qa-archives] and none of this runs) ---
+  // Each tab has two sub-tabs, its waiting tickets and its Archive, in the address (`sub=archive`). They are plain links; with script a
+  // click shows the other one in place (the waiting tickets stay in the page, hidden, with anything typed in them), and a tab's Archive is
+  // fetched the first time it is shown. An open Archive shows ten closed tickets; reaching its end (the "Show 10 more" link at its foot
+  // coming into view, or pressed) fetches the next ten once, which are added after the last: nothing above them is drawn again, and the
+  // focus stays where it was. A ticket's rundown is fetched when its opener is opened. Everything inserted is the service's own HTML.
+  var ARCHIVE_RETRY_MS = [1500, 3000, 6000, 12000, 24000];
+  var MORE_FAILED = "The next ten could not be loaded just now. Show 10 more tries again.";
+  var MORE_SIGNED_OUT = "You have been signed out, so no more can be loaded here. Copy anything you typed, then sign in again.";
+  var ARCHIVE_LOADING = "The Archive is being loaded.";
+  var LEFT_ARCHIVE = " has left the Archive: it was reopened. What you typed is still in the box: Save note keeps it as a draft.";
+
+  // A tab link's address with the Archive in it, or without. The service writes `sub` last, after the tab.
+  function withSub(href, on) {
+    var bare = String(href || "").replace("&sub=archive", "");
+    return on ? bare + "&sub=archive" : bare;
+  }
+
+  function startArchive(win, doc, deps) {
+    var holder = doc.querySelectorAll("[data-qa-archives]")[0];          // (querySelectorAll: the smallest stand-ins of the tests have only that)
+    var waiting = doc.querySelectorAll("[data-qa-waiting]")[0];
+    if (!holder || !waiting) return null;
+    var frame = /(^|[?&])frame=1(&|$)/.test(win.location.search) ? "&frame=1" : "";
+    var later = deps.later || function (fn, ms) { return win.setTimeout(fn, ms); };
+    var Observer = deps.IntersectionObserver || win.IntersectionObserver;
+    var loading = new WeakSet(), asking = new WeakSet();
+    var fetchPage = function (url) { return win.fetch(url, { method: "GET", credentials: "same-origin" }); };
+    var parsed = function (html) { return new win.DOMParser().parseFromString(html, "text/html").body; };
+    var open = function () { return waiting.hasAttribute("hidden"); };
+    var sections = function () { return list(holder.querySelectorAll("[data-qa-archive]")); };
+    var sectionOf = function (tab) { return sections().filter(function (one) { return one.getAttribute("data-qa-archive") === tab; })[0] || null; };
+    var itemsUrl = function (tab) { return "/archive/items?tab=" + encodeURIComponent(tab) + frame; };
+    var observer = Observer ? new Observer(function (entries) {
+      entries.forEach(function (one) { if (one.isIntersecting) more(one.target); });
+    }) : null;
+
+    function watchFoot(section) {
+      var foot = section.querySelector("[data-qa-archive-foot]");
+      if (observer && foot && foot.querySelector("a[data-qa-archive-more]")) observer.observe(foot);
+    }
+
+    // After the new ten are in and the page has laid them out: watched afresh, so a foot still in view loads once more, and one pushed
+    // out of view waits until it is reached again.
+    function afterLayout(fn) {
+      if (win.requestAnimationFrame) win.requestAnimationFrame(function () { later(fn, 0); }); else later(fn, 0);
+    }
+
+    function footSays(foot, words) {
+      var old = foot.querySelector("[data-qa-archive-said]");
+      if (old) old.remove();
+      var note = doc.createElement("span");
+      note.className = "qa-problem";
+      note.setAttribute("data-qa-archive-said", "");
+      note.setAttribute("role", "status");
+      note.textContent = " " + words;
+      foot.appendChild(note);
+    }
+
+    // The next ten after the last the list holds, once: a load in flight for this list ignores every other reach of its end.
+    function more(foot) {
+      var section = foot.closest ? foot.closest("[data-qa-archive]") : null;
+      var link = foot.querySelector("a[data-qa-archive-more]");
+      var listed = section ? section.querySelector("[data-qa-archive-list]") : null;
+      if (!section || !link || !listed || section.hasAttribute("hidden") || !open() || loading.has(section)) return undefined;
+      loading.add(section);
+      var count = listed.querySelectorAll("[data-qa-archived]").length;
+      var url = "/archive/items?tab=" + encodeURIComponent(section.getAttribute("data-qa-archive")) + "&after="
+        + encodeURIComponent(foot.getAttribute("data-qa-archive-after") || "") + "&count=" + count + frame;
+      var ok = false;
+      return fetchPage(url).then(function (response) {
+        if (response.status === 401) { footSays(foot, MORE_SIGNED_OUT); return undefined; }
+        if (!response.ok) throw new Error("not answered");
+        return response.text().then(function (html) {
+          var part = parsed(html).querySelector("[data-qa-archive-part]");
+          var fresh = part ? part.querySelector("[data-qa-archive-foot]") : null;
+          if (!fresh) throw new Error("not a part");
+          var have = {};
+          list(listed.querySelectorAll("[data-qa-archived]")).forEach(function (one) { have[one.getAttribute("data-qa-archived")] = true; });
+          list(part.querySelectorAll("[data-qa-archived]")).forEach(function (one) {
+            if (!have[one.getAttribute("data-qa-archived")]) listed.appendChild(doc.importNode(one, true));
+          });
+          if (observer) observer.unobserve(foot);
+          foot.setAttribute("data-qa-archive-after", fresh.getAttribute("data-qa-archive-after") || "");
+          var said = foot.querySelector("[data-qa-archive-said]");
+          if (said) said.remove();
+          var freshLink = fresh.querySelector("a[data-qa-archive-more]");
+          if (freshLink) {
+            link.setAttribute("href", freshLink.getAttribute("href"));        // the same link: the focus, if it is there, stays on it
+          } else {
+            var had = doc.activeElement === link;
+            list(foot.childNodes).forEach(function (child) { foot.removeChild(child); });
+            list(fresh.childNodes).forEach(function (child) { foot.appendChild(doc.importNode(child, true)); });
+            if (had) { foot.setAttribute("tabindex", "-1"); foot.focus({ preventScroll: true }); }
+          }
+          ok = true;
+          return undefined;
+        });
+      }).catch(function () { footSays(foot, MORE_FAILED); }).then(function () {
+        loading.delete(section);
+        if (ok) afterLayout(function () { watchFoot(section); });
+      });
+    }
+
+    // A section the service is still reading: asked for again after each delay until it is a list (nothing in it can hold text).
+    function fill(section, attempt) {
+      if (attempt >= ARCHIVE_RETRY_MS.length) return;
+      later(function () {
+        if (!section.isConnected) return;
+        fetchPage(itemsUrl(section.getAttribute("data-qa-archive"))).then(function (response) {
+          return response.ok ? response.text() : "";
+        }).then(function (html) {
+          var fresh = html ? parsed(html).querySelector("[data-qa-archive]") : null;
+          if (!fresh || fresh.getAttribute("data-qa-archive-state") === "reading" || !section.isConnected) return fill(section, attempt + 1);
+          return place(section, fresh);
+        }).catch(function () { fill(section, attempt + 1); });
+      }, ARCHIVE_RETRY_MS[attempt]);
+    }
+
+    // A fetched section takes the place of `old`, shown or hidden as `old` was, and starts its own watching.
+    function place(old, fresh) {
+      var made = doc.importNode(fresh, true);
+      if (old.hasAttribute("hidden")) made.setAttribute("hidden", ""); else made.removeAttribute("hidden");
+      old.replaceWith(made);
+      begin(made);
+      return made;
+    }
+
+    function begin(section) {
+      watchFoot(section);
+      if (section.getAttribute("data-qa-archive-state") === "reading") fill(section, 0);
+      list(section.querySelectorAll("details[data-qa-rundown]")).forEach(function (one) { if (one.open) rundown(one, 0); });
+    }
+
+    // The Archive of a tab, fetched the first time it is shown.
+    function load(tab) {
+      var made = doc.createElement("section");
+      made.className = "qa-archive";
+      made.setAttribute("data-qa-archive", tab);
+      made.setAttribute("data-qa-archive-state", "loading");
+      var words = doc.createElement("p");
+      words.className = "qa-empty";
+      words.setAttribute("role", "status");
+      words.textContent = ARCHIVE_LOADING;
+      made.appendChild(words);
+      holder.appendChild(made);
+      fetchPage(itemsUrl(tab)).then(function (response) { return response.ok ? response.text() : ""; }).then(function (html) {
+        var fresh = html ? parsed(html).querySelector("[data-qa-archive]") : null;
+        if (fresh && made.isConnected) place(made, fresh); else if (made.isConnected) fill(made, 0);
+      }).catch(function () { if (made.isConnected) fill(made, 0); });
+    }
+
+    // Shows the waiting tickets or the Archive of the tab on view, and keeps every link and field that carries the tab saying which.
+    function show(sub, tab) {
+      var on = sub === "archive";
+      if (on) waiting.setAttribute("hidden", ""); else waiting.removeAttribute("hidden");
+      sections().forEach(function (one) {
+        if (on && one.getAttribute("data-qa-archive") === tab) one.removeAttribute("hidden"); else one.setAttribute("hidden", "");
+      });
+      var base = linksOf(doc).filter(function (one) { return one.getAttribute("data-qa-tab") === tab; })[0];
+      linksOf(doc).forEach(function (one) { one.setAttribute("href", withSub(one.getAttribute("href"), on)); });
+      list(doc.querySelectorAll("a[data-qa-sub]")).forEach(function (one) {
+        var mine = one.getAttribute("data-qa-sub");
+        if (mine === sub) one.setAttribute("aria-current", "page"); else one.removeAttribute("aria-current");
+        if (base) one.setAttribute("href", withSub(base.getAttribute("href"), mine === "archive"));
+      });
+      list(doc.querySelectorAll("input[data-qa-sub-field]")).forEach(function (one) {
+        if (!one.closest("[data-qa-archive]")) one.value = on ? "archive" : "";
+      });
+      if (on && !sectionOf(tab)) load(tab);
+    }
+
+    // A rundown, fetched when its opener is opened; asked again while the service is reading it.
+    function rundown(details, attempt) {
+      var body = details.querySelector("[data-qa-rundown-body]");
+      if (!body || body.getAttribute("data-qa-rundown-state") === "read" || asking.has(details)) return;
+      asking.add(details);
+      fetchPage("/archive/rundown?ticket=" + encodeURIComponent(details.getAttribute("data-qa-rundown")) + frame).then(function (response) {
+        return response.ok ? response.text() : "";
+      }).then(function (html) {
+        asking.delete(details);
+        var fresh = html ? parsed(html).querySelector("[data-qa-rundown-body]") : null;
+        var now = details.querySelector("[data-qa-rundown-body]");
+        if (!fresh || !now) return;
+        now.replaceWith(doc.importNode(fresh, true));
+        if (fresh.getAttribute("data-qa-rundown-state") === "reading" && attempt < ARCHIVE_RETRY_MS.length) {
+          later(function () { if (details.open && details.isConnected) rundown(details, attempt + 1); }, ARCHIVE_RETRY_MS[attempt]);
+        }
+      }).catch(function () { asking.delete(details); });
+    }
+
+    // The open view's poll said the first ten of the open Archive moved: they are drawn again, each one he is not in; one that left the
+    // Archive goes (or, while he is in it, says so and stays); a new one is put where the service has it. Below the first ten nothing is
+    // touched. One he is in keeps the old version on the section, so the next answer tries again.
+    function answered(version) {
+      var section = open() ? sectionOf(currentTab(doc)) : null;
+      if (!section || section.getAttribute("data-qa-archive-version") === version || loading.has(section)) return;
+      fetchPage(itemsUrl(section.getAttribute("data-qa-archive"))).then(function (response) {
+        return response.ok ? response.text() : "";
+      }).then(function (html) {
+        var fresh = html ? parsed(html).querySelector("[data-qa-archive]") : null;
+        if (fresh && section.isConnected && !loading.has(section)) merge(section, fresh);
+      }).catch(function () { return undefined; });
+    }
+
+    function merge(section, fresh) {
+      var listed = section.querySelector("[data-qa-archive-list]");
+      if (!listed || fresh.getAttribute("data-qa-archive-state") !== "list") {
+        if (!listed) place(section, fresh);
+        return;
+      }
+      var keys = {};
+      String(fresh.getAttribute("data-qa-archive-keys") || "").split(" ").forEach(function (one) { if (one) keys[one] = true; });
+      var kept = false;
+      list(listed.children).forEach(function (one) {
+        var key = one.getAttribute("data-qa-archived");
+        if (keys[key]) return;
+        if (!holdsHim(one, doc)) { one.remove(); return; }
+        kept = true;
+        if (!one.hasAttribute("data-qa-archive-gone")) {
+          one.setAttribute("data-qa-archive-gone", "");
+          var named = one.querySelector("h3 a");
+          var note = doc.createElement("p");
+          note.className = "qa-problem";
+          note.textContent = (named ? named.textContent : "This ticket") + LEFT_ARCHIVE;
+          one.insertBefore(note, one.firstChild);
+        }
+      });
+      var mine = {};
+      list(listed.children).forEach(function (one) { mine[one.getAttribute("data-qa-archived")] = one; });
+      var cursor = null;
+      list(fresh.querySelectorAll("[data-qa-archived]")).forEach(function (one) {
+        var key = one.getAttribute("data-qa-archived");
+        var old = mine[key];
+        if (!old) {
+          var made = doc.importNode(one, true);
+          insertAfter(listed, made, cursor);
+          cursor = made;
+          return;
+        }
+        var oldActs = actsOf(old), freshActs = actsOf(one);
+        var changed = printOf(old).stable !== printOf(one).stable || (oldActs && freshActs && printOf(oldActs).stable !== printOf(freshActs).stable);
+        if (changed && holdsHim(old, doc)) kept = true;
+        else if (changed) { var drawn = doc.importNode(one, true); old.replaceWith(drawn); old = drawn; }
+        cursor = old;
+      });
+      section.setAttribute("data-qa-archive-keys", fresh.getAttribute("data-qa-archive-keys") || "");
+      if (!kept) section.setAttribute("data-qa-archive-version", fresh.getAttribute("data-qa-archive-version") || "");
+    }
+
+    doc.addEventListener("click", function (event) {
+      if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      var target = event.target && event.target.closest ? event.target : null;
+      if (!target) return;
+      var sub = target.closest("a[data-qa-sub]");
+      if (sub && !event.defaultPrevented && win.history && win.history.replaceState) {
+        event.preventDefault();
+        show(sub.getAttribute("data-qa-sub"), currentTab(doc));
+        win.history.replaceState(null, "", sub.getAttribute("href"));
+        return;
+      }
+      var tab = target.closest("a[data-qa-tab]");
+      if (tab && event.defaultPrevented && open()) { show("archive", tab.getAttribute("data-qa-tab")); return; }     // tabClick showed it
+      var link = target.closest("a[data-qa-archive-more]");
+      if (link && !event.defaultPrevented) { event.preventDefault(); more(link.closest("[data-qa-archive-foot]")); }
+    });
+    // An opener opened: its rundown is fetched. `toggle` does not bubble, so it is heard on the way down.
+    doc.addEventListener("toggle", function (event) {
+      var details = event.target && event.target.closest ? event.target.closest("details[data-qa-rundown]") : null;
+      if (details && details === event.target && details.open) rundown(details, 0);
+    }, true);
+    sections().forEach(begin);
+    return {
+      open: open, answered: answered, more: more, show: show,
+      pollQuery: function () { return open() ? "tab=" + encodeURIComponent(currentTab(doc)) + "&sub=archive" : ""; }
+    };
+  }
+
   function inPlace(win, doc) {
     doc.addEventListener("click", function (event) { tabClick(event, doc, win.history); });
     var latest = 0;
@@ -892,7 +1172,8 @@
       watchPressed(deps, PENDING_DELAYS_MS, function (task, ms) { win.setTimeout(task, ms); }, null, function () { return mine === latest; }, HELD_DELAYS_MS);
     };
     watch();
-    var refresher = win.fetch ? startRefresh(win, doc, watch) : null;
+    var archive = win.fetch ? startArchive(win, doc, {}) : null;
+    var refresher = win.fetch ? startRefresh(win, doc, watch, archive) : null;
     doc.addEventListener("submit", function (event) {
       var form = event.target;
       if (!form.matches || !form.matches("form[data-qa-inplace]") || !win.fetch) return;
@@ -938,6 +1219,6 @@
                        refreshPressed: refreshPressed, watchPressed: watchPressed, hasTypedText: hasTypedText, HELD_DELAYS_MS: HELD_DELAYS_MS,
                        busy: busy, markInFlight: markInFlight, watchLine: watchLine, WATCHING: WATCHING, STOPPED: STOPPED,
                        showTab: showTab, tabClick: tabClick, start: start, startRefresh: startRefresh, drawBoard: drawBoard,
-                       nextDelay: nextDelay, SHOW_NEWER: SHOW_NEWER };
+                       nextDelay: nextDelay, SHOW_NEWER: SHOW_NEWER, startArchive: startArchive, withSub: withSub, ARCHIVE_RETRY_MS: ARCHIVE_RETRY_MS };
   }
 })(this);

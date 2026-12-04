@@ -8,7 +8,7 @@ never put into a page, an address or a header.
 """
 from __future__ import annotations
 
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 from urllib.parse import quote
 
 PLANNING_TAB = "planning"
@@ -49,10 +49,13 @@ def tab_of_press(project_id: str, words: str, round_is_planning: bool, names: Ma
     return tab_of(owners[0], words, planning_project_id) if len(owners) == 1 else UNKNOWN_TAB
 
 
-def address(tab: str, framed: bool = False, fragment: str = "") -> str:
-    """The view's address for a tab, built only from an id this page has. The frame marker stays in it."""
+def address(tab: str, framed: bool = False, fragment: str = "", sub: str = "", extra: Sequence[Tuple[str, str]] = ()) -> str:
+    """The view's address for a tab, built only from an id this page has. The frame marker stays in it. `sub` is the sub-tab (W-H11: the
+    Archive), the service's own word, after the tab; `extra` are further pairs of the service's own (the Archive's `shown` and `open`)."""
     # The frame marker comes first, as it does on every other address of the service (`?frame=1`).
-    query = "&".join(part for part in ("frame=1" if framed else "", ("tab=" + quote(tab, safe="")) if tab else "") if part)
+    parts = ["frame=1" if framed else "", ("tab=" + quote(tab, safe="")) if tab else "", ("sub=" + quote(sub, safe="")) if sub else ""]
+    parts += ["%s=%s" % (quote(name, safe=""), quote(value, safe="")) for name, value in extra]
+    query = "&".join(part for part in parts if part)
     return "/" + ("?" + query if query else "") + ("#" + quote(fragment, safe="-_.~") if fragment else "")
 
 

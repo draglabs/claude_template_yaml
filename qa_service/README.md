@@ -519,7 +519,7 @@ and protected release tags that only the service's release token may create. Wha
   side; then in one wave the newest 20 comments of each waiting and planning ticket that needs them read (below), the project names
   (only when a ticket names one not yet known, or the Planning project's id is not) and the agents (kept by name, with their ids).
   Three tickets cold: 9 calls; warm and nothing moved: 4 on a board with no `fdr_question` label. With the label and one planning
-  ticket: 11 cold, 5 warm.
+  ticket: 11 cold, 5 warm. The Archive (W-H11) adds nothing to it: its list is its own step, read only while an Archive is shown (see "The Archive").
 - **A ticket's comments are read again only when they may have changed** (W-H7 fix 2, `qa/comment_reads.py`, kept per ticket in the
   store's `ticket_comments` with the row's `updatedAt` they were read at). A refresh reads them when the row's `updatedAt` is not that
   one (or the row has none), when the ticket has a press the board did not answer (W-H4 looks for the press's own comment there), when
@@ -1173,7 +1173,7 @@ on for the project on the settings page. The numbers are in one place, `qa/fresh
   a section, one read of the runs and one read of each pressed ticket that left the lists, a refresh (about 60 + 60 an hour each);
   a held press's ticket has its comments read at every refresh (60 an hour) until it settles, besides W-H4's own reads of that one ticket
   (at most one in 5 seconds while the page shows the hold). The apps' status addresses are asked in the same refresh (two GETs per app,
-  not the board). Any number of pages of the project in front: the same, one read a minute. A hidden
+  not the board). With an Archive shown (W-H11), its list at most once in 5 minutes (see "The Archive"). Any number of pages of the project in front: the same, one read a minute. A hidden
   page, a closed overlay or no page: nothing. A board that is down: at most 12 tries an hour, about one call each (who the key is).
   The pull-request step rides the same reads, so while a page asks it runs as it did on an open, at most every 10 minutes: when a
   registered repo has a pull request, one board read of each waiting and planning ticket's branch (`GET issues/<id>`), about 6 an hour
@@ -1234,6 +1234,113 @@ on for the project on the settings page. The numbers are in one place, `qa/fresh
   page; the script then measures nothing to move), `toggle` heard on the capture phase, the frame's visibility following the top tab,
   and a screen reader saying the region's sentence once. `tests/js/refresh.test.js` runs the real `view.js` against the service's own
   pages and fragments (`tests/js/fixtures`, checked against the templates by `test_self_refresh_fixtures.py`) in a stand-in document.
+
+### The Archive
+
+Behind the `archive` feature switch (W-H11). It ships off; off, the view, its sections, its answers, their headers, its routes and its
+board calls are as they were: `/archive/items` and `/archive/rundown` answer as any unknown address does, a `sub` in the address is
+ignored, and nothing of the Archive is read. It takes the place of W-H9's "Rundowns to read" section and its "Rundown read" press, which
+this item removed (a stored `rundowns` switch row is deleted at start as any undeclared switch is; the `rundown_list` table a store kept by
+that version holds is left unused). The user (2026-12-04): "a better thing to do with accepted tickets is to slip them into an archive
+subtab where the most recently one that was accepted lives there at the top of the list... inf scrollable with pagination on the scroll
+10 additional items at a time... and then i would have the inherent ability to re-open tickets by adding comments and clicking send to
+team even if it was already finally accepted." The rules are in `qa/archive.py`, the page's part in `qa/archive_page.py`, the requests
+in `qa/handlers/archive.py`, the templates `_subtabs.html`, `_archive*.html`.
+
+- **Two sub-tabs under the tab row:** Waiting (the tab's waiting tickets, as before, shown first) and Archive. The choice is in the
+  address beside the tab, `/?tab=<id>&sub=archive` (`/?frame=1&tab=<id>&sub=archive` in the bubble's panel): a reload and a link land on
+  it. `sub` is only ever compared with `archive`; anything else is Waiting, and what is written back is the service's own word. Every
+  tab link, the hidden `sub` field of each form of the Archive (and of Run it again), and the redirect after a note, Notify or Run it
+  again without script carry it. The tab's count stays the count of waiting tickets. The sub-tabs are plain links (a labelled
+  `nav`, `aria-current` on the chosen one); with script a click shows the other one in place, as a tab click does: the waiting tickets
+  stay in the page, hidden, with anything typed in them, and a tab's Archive is fetched the first time it is shown. With the Archive
+  open, a tab click shows that tab's Archive in place.
+- **Which tickets, and which tab.** The Archive of a tab is that board project's closed tickets (status `done`). Each row is checked on
+  its own word: `done`, its identifier with the registration's prefix and, when it names a company, the registration's. A ticket is in
+  the tab its board project gives it, by the rule of the waiting tickets (`tabs.tab_of`): the **Planning tab has an Archive** (the
+  Planning project's closed tickets), and **"Project not known"** holds the closed tickets with no project, or one the board gives no
+  name. A board project with nothing waiting has a tab (counting 0) once the kept Archive holds one of its tickets.
+- **The list: one board call, bounded at 200.** `GET companies/<id>/issues?status=done&limit=200` (`Board.closed_tickets`,
+  `archive.LIST_BOUND`), for the whole company. The board is known to take `status` and `limit` (and `labelId`) on this call, with
+  `limit=100` seen working on a real board; it is **not** known to sort or to page a list call, nor whether it honours 200. So which 200
+  closed tickets come back is the board's choice; the service sorts them by `completedAt` (else `updatedAt`), newest first, keeps them
+  in the project's store (`archive_list`), and pages from what it keeps. When the board gave 200, the end of the list says it may be
+  cut. With a row naming a board project whose name is not known, one more call reads the project names.
+- **When it is read.** Never in a request: behind a page that shows an Archive (an open with `sub=archive`, a tab's Archive fetched,
+  the open view's poll naming an open Archive) when the kept list is 5 minutes old (`archive.LIST_EVERY_S`), and right after a note is
+  sent from it; a read that failed is not tried again for a minute (`LIST_RETRY_S`) and leaves the last list, said under the heading.
+  The first open with nothing kept says the Archive is being read: with script it fills in place when the read lands (asked again after
+  1.5, 3, 6, 12 and 24 seconds), without script at the next load. So the list call is **one per 5 minutes while an Archive is shown,
+  plus one after each note sent from it**, not one per ten shown: paging costs nothing.
+- **Ten at a time.** The first ten, then ten more each time the list's end comes into view (an IntersectionObserver on the foot of the
+  list): exactly one load per reach of the end (a reach while one is in flight is ignored), the new ten added after the last one from
+  the service's own escaped HTML (`GET /archive/items?tab=<id>&after=<key of the last>&count=<how many are shown>`), nothing above
+  them drawn again, and the focus left where it was. The end is watched afresh once the new ten are laid out: still in view, it loads
+  once more; pushed out of view, it waits to be reached again. Without script the foot is a link, **Show 10 more**, to the page with
+  ten more (`&shown=20`, landing on the first new one); `shown` is digits only, rounded up to ten, at least 10 and at most 200. The end
+  of the list says so: "That is the end of the Archive: 25 closed tickets."
+- **Each archived ticket** shows its identifier linked to the board, its title, when it was accepted ("Accepted 2026-12-01 10:00 UTC, 3
+  days before this was drawn": a date and an age measured to when it was drawn, never one that runs on), and its pull requests by the
+  prefix rule (`MOS-66-...`); the branch the board holds is not read for a closed ticket.
+- **Its rundown, when opened.** Each ticket has an opener, "The Lead's rundown on ...". Opening it fetches `GET
+  /archive/rundown?ticket=<id>`, whose id must be one the kept Archive of THIS project holds (else 404). A rundown kept for the ticket
+  as listed now is drawn at once; otherwise the request asks for it and answers that it is being read, and the Archive's step reads the
+  ticket's newest 20 comments behind it (**one comments read per ticket opened**; two opens before it lands make one), takes the newest
+  live one an agent wrote, redacts every secret of the project, cuts it at 20,000 characters, and keeps it (`archive_rundowns`) with the
+  ticket's `updatedAt`. The page asks again (1.5, 3, 6, 12, 24 seconds) and draws it through `markdown.render`. It is read again only
+  when opened after the ticket's `updatedAt` moved (a new comment moves it). Without script the opener holds a link that loads the page
+  with that ticket opened (`&open=<identifier>`, looked up among the listed tickets), which asks for it; the next load shows it.
+- **Send to team.** Each archived ticket has the note box of every section, Save note, and **Send to team**, which is Notify the team
+  on this ticket: the same gate (the form token tied to the session, the Origin, a signed-in user) and the same presser check (a
+  presser, as for Notify), what is typed kept as a draft first, and the drafts posted as ONE comment on the ticket: first line `QA notes`,
+  the notes quoted, then the `By:` and commit lines. It changes nothing else: no label, no status, no assignee (the real side sends one
+  read of the ticket and one `POST issues/<id>/comments` with only `body`). Before it, the ticket is read fresh: it must be this
+  project's (prefix and company), or nothing is sent and the drafts stay; found no longer closed (someone reopened it), the note is
+  still sent, as what was asked, and the answer says it is now an ordinary note on an open ticket. It is recorded as every note is (the
+  drafts go only when the board took the comment; what was posted is shown under the box), and who sent it on which closing of the
+  ticket (`archive_sent`). A board that does not answer: the drafts are held, marked as possibly sent, and sent again only by the
+  person's Send again, never by themselves (the rule of every note). Beside the box one sentence, written in one place
+  (`archive.SENDING_SAYS`), says that it posts the note on the closed ticket, changes nothing else, and that by the board's rule a
+  comment on a closed ticket reopens it for the team, and if this board does not, the ticket stays marked as sent.
+- **After a send** the ticket shows "Sent to the team by <user> on <when>" while the Archive lists it on that closing; the list is read
+  again behind the answer, and a ticket the board no longer has `done` leaves the Archive. It appears among the waiting tickets when it
+  next carries a waiting label, its notes among the notes already sent. That a comment reopens a closed ticket is the board's rule
+  ([`paperclip-mode.md`](../docs/dev_framework/paperclip-mode.md) §"After the ticket is closed") and is **not proven on Paperclip
+  v2026.1202.0**: the first real note will say. If it does not reopen, the ticket stays in the Archive marked as sent; the service never
+  changes a ticket's status. The view neither shows nor changes `fdr_review_pending`.
+- **Drafts.** A note saved in the Archive is a draft of the round `archive`: it is in that ticket's box in the Archive, follows the
+  ticket like any round's ("written in the Archive of ...", with Notify the team) when it is waiting again, and is under "Notes on
+  tickets that are no longer waiting" only when the Archive no longer holds the ticket (or the switch is off).
+- **The open view keeps it current** (with `self-refresh` on too). The poll names the open Archive (`/view/version?tab=<id>&sub=archive`)
+  and its answer carries `archive`, a print of that tab's first ten and their sent marks. When it moved, the page fetches the first ten
+  and draws again each one nobody is in; a new one is put where the service has it; one that left the Archive goes, or, while he is in
+  it (text, focus, its opener open), stays marked as having left until he leaves it. Below the first ten nothing is drawn again.
+  Nothing else is read for it: the list on the poll is read only when it is 5 minutes old.
+- **What it costs the board.** Switch off: nothing. On, no Archive shown: nothing (an open makes exactly the calls it makes with the
+  switch off). An Archive shown: one list call (plus the project names when one is new) when the kept list is 5 minutes old, and one
+  after each note sent from it, so at most about 12 an hour while it is open, however many tickets are paged; one comments read per
+  ticket opened whose rundown is not kept for it; Send to team: one ticket read and one comment.
+- **Two projects:** the list, the rundowns, the notes, the drafts, the sent marks and the switch are per project; a ticket id of one
+  project is refused on the other's addresses.
+- **Not shown without a real browser:** the IntersectionObserver's real timing and the real scroll geometry (the tests fire a stand-in
+  observer by hand), that the end watched afresh after ten arrive reports its true state, and the keyboard walk of the sub-tabs with a
+  screen reader. `tests/js/archive.test.js` runs the real `view.js` against the service's own pages and fragments (checked by
+  `test_archive_fixtures.py`).
+
+**Trying it.** On the settings page switch `archive` on (and `self-refresh`, to see it kept current). Then open a tab's Archive. With the
+fake board (tests, or a scratch WSGI driver), closed tickets with an agent's rundown (ids with the registration's ticket prefix, here
+`XYZ`), and a reopen:
+
+```python
+rows = [{"id": "id-%d" % n, "identifier": "XYZ-%d" % n, "title": "Closed %d" % n, "status": "done", "projectId": "p1",
+         "completedAt": "2026-11-%02dT10:00:00Z" % (n - 100), "updatedAt": "2026-11-%02dT10:00:00Z" % (n - 100)} for n in range(101, 126)]
+board.rows_by_status["done"] = rows
+board.issues.update({row["id"]: dict(row) for row in rows})
+board.comments_by_issue["id-125"] = [{"id": "c1", "body": "## Rundown\n**All met.**", "createdAt": "2026-11-25T09:00:00Z", "authorType": "agent"}]
+project.store.set_switch("archive", True)
+# the board reopens XYZ-125 after a note: it is no longer in the closed list
+board.rows_by_status["done"] = rows[:-1]
+```
 
 ### The board chat
 
@@ -1788,6 +1895,8 @@ qa_service/
     markdown.py             text from the board drawn as Markdown, escaped as it is written (the one place text becomes markup)
     view.py                 the sections of a page, assembled from the above
     tabs.py                 the view's tabs: ids by board project, the default tab, the address of a tab
+    archive.py              the Archive (W-H11): the closed tickets checked and sorted, paging, a rundown's text, when the list is due
+    archive_page.py         the Archive's part of the view, assembled from what is kept
 
     --- touches; one interface each, with a fake ---
     board.py                interface Board         real: board_http.py     fake: fakes/board.py

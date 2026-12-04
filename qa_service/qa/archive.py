@@ -1,0 +1,211 @@
+"""The Archive (W-H11), behind the `archive` switch: each tab's accepted tickets, newest accepted first, ten at a time, each reopenable
+by a note. Decides only: no request, no file, no clock.
+
+- **The list** is ONE read of the board, `issues?status=done&limit=LIST_BOUND`, for the whole company: the board is not known to sort
+  or page a list call, so which LIST_BOUND closed tickets it answers is the board's choice. The service sorts what came back by
+  `completedAt` (else `updatedAt`), newest first, keeps it in the project's store and pages from it, PAGE at a time. It is read again
+  behind a page that shows an Archive when it is LIST_EVERY_S old, and after a note is sent from it.
+- **Every row is checked on its own word:** closed (`done`), this board's (its identifier has the registration's prefix), and, when it
+  names a company, the registration's. A row is placed in the tab of its board project, as a waiting ticket is (qa/tabs.py).
+- **A rundown** (the ticket's newest live comment written by an agent) is read only when the ticket is opened, from its newest
+  RUNDOWN_COMMENTS comments, redacted and cut at TEXT_MAX, and kept with the `updatedAt` it was read at: it is read again only when
+  opened after that moved.
+- **A note** from the Archive is a draft of the round ROUND, sent by the ordinary Notify path as one `QA notes` comment.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from dataclasses import asdict, dataclass, fields
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
+
+from . import comments, redact, tabs as tab_rules
+from .times import parse_time
+
+SWITCH = "archive"
+# The sub-tab in the address, beside `tab`: absent (or anything else) is the waiting tickets.
+SUB = "sub"
+SUB_ARCHIVE = "archive"
+# The round of a note written in the Archive: its drafts follow the ticket like any other round's.
+ROUND = "archive"
+ROUND_WORDS = "Archive"
+KEY_PREFIX = "a-"                   # an archived ticket's key: never the "t-" key of the same ticket's other sections
+CLOSED = "done"
+# The one list call asks for this many closed tickets, for the whole company.
+LIST_BOUND = 200
+# How many archived tickets are shown at first, and added at each reach of the end of the list.
+PAGE = 10
+# The kept list is read again behind a page that shows an Archive (an open, or the open view's poll) when it is this old.
+LIST_EVERY_S = 300
+# A list read that failed is not tried again for this long.
+LIST_RETRY_S = 60
+# A rundown is the newest comment by an agent among this many of the ticket's newest comments.
+RUNDOWN_COMMENTS = 20
+# The longest rundown kept and drawn, after redaction; a longer one is cut, with a mark.
+TEXT_MAX = 20000
+CUT_MARK = "\n\n…"
+# The most rundowns one step reads (each is a ticket a person opened).
+RUNDOWNS_AT_ONCE = 10
+
+BEING_READ = "The Archive is being read from the board. It is shown here when that read is done."
+RUNDOWN_BEING_READ = "The rundown is being read from the board."
+RUNDOWN_RELOAD = " Reload this page to see it."
+NO_RUNDOWN = "No comment by an agent was found among this ticket's newest comments, so there is no rundown to show here. Open the ticket."
+END = "That is the end of the Archive: %d closed tickets."
+EMPTY = "No closed ticket of this board project is in the Archive."
+CUT = ("The board was asked for its newest %d closed tickets, for all of its projects, and gave that many: older ones may be missing "
+       "here. Which ones the board gives is the board's choice.")
+# The one place the page speaks of what a note on a closed ticket does on the board (a board fact, unproven on this version).
+SENDING_SAYS = ("Send to team posts your note as one comment on this closed ticket and changes nothing else on it. By the board's rule a "
+                "comment on a closed ticket reopens it for the team; if this board does not, the ticket stays here, marked as sent.")
+NO_LONGER_CLOSED = "%s was no longer closed when this page read it before sending: someone had reopened it, so this note is on an open ticket."
+
+
+def _text(raw: Any) -> str:
+    return raw.strip() if isinstance(raw, str) else ""
+
+
+@dataclass(frozen=True)
+class Entry:
+    id: str
+    identifier: str
+    title: str
+    project_id: str = ""
+    completed_at: str = ""          # the board's completedAt, as written
+    updated_at: str = ""            # the board's updatedAt, as written: a kept rundown is good while this is the same
+
+    @property
+    def accepted(self) -> Optional[float]:
+        """When it was accepted: completedAt, else updatedAt (on this board anything but a label change reopens a closed ticket)."""
+        return parse_time(self.completed_at) or parse_time(self.updated_at)
+
+    @property
+    def key(self) -> str:
+        return key_of(self.identifier)
+
+
+def key_of(identifier: str) -> str:
+    return KEY_PREFIX + re.sub(r"[^A-Za-z0-9_-]", "-", identifier)
+
+
+@dataclass(frozen=True)
+class Kept:
+    """The list as read: newest accepted first, the project names it was read with, and whether it was cut at the bound."""
+    entries: Tuple[Entry, ...]
+    projects: Tuple[Tuple[str, str], ...] = ()
+    cut: bool = False
+
+    def to_json(self) -> str:
+        return json.dumps({"entries": [asdict(one) for one in self.entries], "projects": [list(one) for one in self.projects], "cut": self.cut})
+
+    @classmethod
+    def from_json(cls, body: Optional[str]) -> Optional["Kept"]:
+        """None when there is none or it cannot be read (the next read replaces it)."""
+        try:
+            data = json.loads(body or "")
+            names = {one.name for one in fields(Entry)}
+            entries = tuple(Entry(**{key: value for key, value in one.items() if key in names}) for one in data["entries"])
+            projects = tuple((str(a), str(b)) for a, b in data.get("projects", []))
+            return cls(entries, projects, bool(data.get("cut")))
+        except (ValueError, RecursionError, TypeError, AttributeError, KeyError):
+            return None
+
+    def find(self, ticket_id: str) -> Optional[Entry]:
+        return next((one for one in self.entries if one.id == ticket_id), None)
+
+
+def select(rows: Iterable[Any], prefix: str, company: str) -> List[Entry]:
+    """The closed tickets of this board, once each, newest accepted first (one whose time does not read, last)."""
+    found: List[Entry] = []
+    seen = set()
+    for row in rows:
+        if not isinstance(row, Mapping):
+            continue
+        issue_id, identifier = _text(row.get("id")), _text(row.get("identifier"))
+        named = row.get("companyId")
+        if (not issue_id or issue_id in seen or not identifier.startswith(prefix + "-") or _text(row.get("status")) != CLOSED
+                or (isinstance(named, str) and named != company)):
+            continue
+        seen.add(issue_id)
+        project = _text(row.get("projectId"))
+        found.append(Entry(issue_id, identifier, _text(row.get("title")) or identifier, tab_rules.writable_id(project),
+                           _text(row.get("completedAt")), _text(row.get("updatedAt"))))
+    return sorted(found, key=lambda one: (one.accepted is None, -(one.accepted or 0.0), one.identifier))
+
+
+def unknown_projects(entries: Iterable[Entry], known: Mapping[str, str]) -> bool:
+    """Whether a row names a board project whose name is not known: the one case the list read asks the board for the names."""
+    return any(one.project_id and one.project_id not in known for one in entries)
+
+
+def tab_of(entry: Entry, names: Mapping[str, str], planning_project_id: str) -> str:
+    return tab_rules.tab_of(entry.project_id, names.get(entry.project_id, ""), planning_project_id)
+
+
+def of_tab(kept: Kept, tab: str, names: Mapping[str, str], planning_project_id: str) -> List[Entry]:
+    return [one for one in kept.entries if tab_of(one, names, planning_project_id) == tab]
+
+
+def tabs_of(kept: Optional[Kept], names: Mapping[str, str], planning_project_id: str) -> Dict[str, str]:
+    """Each tab the kept list has a closed ticket in, with its label: a board project with nothing waiting still has its Archive."""
+    found: Dict[str, str] = {}
+    for one in kept.entries if kept else ():
+        tab = tab_of(one, names, planning_project_id)
+        found.setdefault(tab, tab_rules.UNKNOWN_WORDS if tab == tab_rules.UNKNOWN_TAB else names.get(one.project_id, ""))
+    return found
+
+
+def after(listed: Sequence[Entry], key: str, count: int) -> Tuple[List[Entry], bool]:
+    """The `count` entries after the one with this key (from the start when the key is "" or not listed), and whether more follow."""
+    keys = [one.key for one in listed]
+    start = keys.index(key) + 1 if key in keys else 0
+    return list(listed[start:start + count]), start + count < len(listed)
+
+
+def shown_count(raw: Any) -> int:
+    """How many a page without script shows: `shown` from the address, digits only, rounded up to a whole PAGE, at least PAGE and at
+    most LIST_BOUND. Anything else is PAGE."""
+    text = raw if isinstance(raw, str) else ""
+    if not re.fullmatch(r"[0-9]+", text):
+        return PAGE
+    asked = int(text) if len(text) <= 6 else LIST_BOUND
+    if asked <= 0:
+        return PAGE
+    return min(LIST_BOUND, -(-asked // PAGE) * PAGE)
+
+
+def first_print(listed: Sequence[Entry], extra: Any = ()) -> str:
+    """What the open view's poll compares to know the first ten of an open Archive moved (with what else is drawn of them)."""
+    return hashlib.sha256(repr(([asdict(one) for one in listed[:PAGE]], extra)).encode("utf-8")).hexdigest()[:16]
+
+
+def rundown_text(listed: Sequence[Mapping[str, Any]]) -> str:
+    """The newest live comment an agent wrote, whole; "" when none of these is an agent's."""
+    live = [one for one in listed if isinstance(one, Mapping) and not one.get("deletedAt") and isinstance(one.get("body"), str)
+            and comments.author_kind(one) == "agent"]
+    found = comments.newest(live)
+    return found["body"].strip() if found else ""
+
+
+def kept_text(text: str, secrets: Iterable[Optional[str]]) -> str:
+    """What is kept and drawn of a rundown: every secret of the project taken out FIRST, then cut."""
+    clean = redact.redact(text, secrets)
+    return clean if len(clean) <= TEXT_MAX else clean[:TEXT_MAX] + CUT_MARK
+
+
+def list_due(read_at: Optional[float], tried_at: Optional[float], problem: str, asked_at: Optional[float], now: float) -> bool:
+    """Whether the list should be read now: never read; a failed try (the latest) only LIST_RETRY_S after it, whatever asked; asked
+    for since the last good read (a note was sent from it; a good read clears the ask); else when it is LIST_EVERY_S old."""
+    if read_at is None and tried_at is None:
+        return True
+    if problem and tried_at is not None and (read_at is None or tried_at >= read_at):
+        return now - tried_at >= LIST_RETRY_S
+    if asked_at is not None and (read_at is None or asked_at >= read_at):
+        return True
+    return read_at is None or now - read_at >= LIST_EVERY_S
+
+
+def sub_of(raw: Any) -> str:
+    """The sub-tab asked for: the Archive only when the address says exactly that; anything else is the waiting tickets ("")."""
+    return SUB_ARCHIVE if raw == SUB_ARCHIVE else ""
