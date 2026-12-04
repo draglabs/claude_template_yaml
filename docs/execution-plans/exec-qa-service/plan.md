@@ -50,7 +50,7 @@
 | W-H3 | [The view's tickets under one tab per board project](w-h3.md) | S | — | pending | — | W-H2 |
 | W-H4 | [A press the board is slow to answer settles by itself](w-h4.md) | S | ⚠️ | pending | — | W-H3 |
 | W-H5 | [The board chat](w-h5.md) | M | ⚠️ | pending | — | W-H3 |
-| W-H6 | [Markdown from the board is drawn as Markdown](w-h6.md) | S | ⚠️ | pending | — | W-H3 |
+| W-H6 | [Markdown from the board is drawn as Markdown](w-h6.md) | S | ⚠️ | in_progress | Orchestrator (template orchestrator) | W-H3 |
 
 ## Notes
 
