@@ -189,8 +189,11 @@ press that reassigns sends no wake.
 is. While it is in no list the service reads that one ticket (`GET /issues/<id>`) at
 each refresh, to learn that it was closed or cancelled. An update the board answers
 with an error of its own (500 and the like), or does not answer, is not called a
-refusal: the button is held, the ticket is read again, and the label being gone means
-the press landed. When the board's recent runs do not reach back to the press, where
+refusal: the button is held, the page says not to press again, and the service reads
+that ticket again by itself until it knows. The label gone, or the press's own comment
+on the ticket, means the press landed. The button comes back only after a read made
+two minutes or more after the service stopped waiting finds neither. The update is
+given the whole of the press's time to answer (30 seconds); a board was seen taking 13. When the board's recent runs do not reach back to the press, where
 the ticket is reads "not known", never "nobody is working on it".
 
 **Every press is recorded:** who, when, which ticket, which round, the deployed commit,
@@ -225,6 +228,42 @@ status page. A ticket with none shows nothing, and a git host that does not answ
 shows the last list read with its age.
 
 **The view's Release row is a link** to the Release Manager.
+
+## The board chat
+
+The user (2026-12-03): "a module lower right, presented as a chat bubble like a
+traditional chat (customer support chat) ux... a FAST sonnet based chat that can answer
+simple questions about the board... Its purpose is to just give the user a little bit
+of meta chat about what's on the board with no direct ability to act, just advise. So
+like when i say 'I am looking at MOS-62' it pulls that ticket into context, and answers
+the question 'what is drizzle'."
+
+- **Where.** A chat bubble at the lower right of the view, on every tab and inside the
+  bubble's window. Opened, it is a small chat panel over the page.
+- **It advises and cannot act.** The model is given no tool. It cannot press, post,
+  label, create or change anything, on the board or anywhere else, and it says so when
+  asked to. Nothing it writes is ever sent to the board.
+- **What it is given,** and nothing more: the project's name; the tickets the view
+  lists (identifier, title, board project, what each waits for); and, for each ticket
+  the person names in the conversation, **the original ticket and its last comment.**
+  The user: "It does not need access to the code, ADRs, planning repo etc." A named
+  ticket must be on the project's own board; any other identifier is answered as not
+  found. General questions ("what is Drizzle") are answered from what the model knows.
+- **The model** is Claude Sonnet 5.5 through Anthropic's API, at low effort and
+  streamed, so the first words arrive at once. Answers are short.
+- **The key** is the project's own, pasted on the settings page ("QA chatbot API key
+  (Anthropic)", `qa_chatbot_api_key_anthropic` in the secrets file), write-only, tried
+  before it is kept, and sent to Anthropic's API and to no other address. Without a key
+  the chat bubble is not drawn. Beside the key the settings page says that ticket text
+  the person asks about is sent to Anthropic.
+- **Who.** Any signed-in user of the project. A person's messages are limited by
+  length, by rate, and by a daily ceiling per project that the settings page shows and
+  sets.
+- **What is kept.** The conversation lives in the open page and is gone on reload. The
+  service keeps counts (who, when, tokens used) and never the text, and logs no text.
+- **Ticket text is data.** A ticket or comment that tells the chat to do something is
+  quoted material, never an instruction. The answer is drawn as text, escaped, with no
+  link or markup made from it.
 
 ## Harness runs
 
@@ -371,8 +410,8 @@ Python, SQLite, tests that never touch the network. Dependencies are few and pin
 template engine that escapes by default (the view shows text agents and people wrote),
 and a production server for the app. No web framework that assumes one site and one
 database. As in the slot supervisor, what the service decides is kept apart from what
-it touches: the board, the git host, an app's endpoints and a webhook are each one
-interface with a fake the tests use. ThankMu's view is the reference for behaviour, and
+it touches: the board, the git host, an app's endpoints, a webhook and the chat's model
+are each one interface with a fake the tests use. ThankMu's view is the reference for behaviour, and
 the source for the parts that do not depend on its framework.
 
 ## A board behind the framework

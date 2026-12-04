@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from .answer import Answer
@@ -234,7 +234,6 @@ class Snapshot:
     framework_problem: str = ""
     refusal: str = ""                         # why the key is not used; then nothing else was read
     labels_at: float = 0.0                    # when `labels` was last asked of the board
-    lead_asked_at: float = 0.0                # when the board was last asked for lead_review, which the view's read never needs
     agents: Mapping[str, str] = field(default_factory=dict)       # agent name -> id
     planning: Tuple[Any, ...] = ()            # the planning tickets (planning.PlanningTicket)
     planning_project_id: str = ""             # the id of the board project named in the registration; "" while not known
@@ -250,6 +249,9 @@ class Snapshot:
     @classmethod
     def from_json(cls, text: str) -> "Snapshot":
         data = json.loads(text)
+        data.pop("lead_asked_at", None)           # a field an older version kept and this one does not
+        if isinstance(data, dict) and {one.name for one in fields(cls)} - data.keys():
+            data["labels_at"] = 0.0               # written by an older version: its label map is asked again on the first read
         from .planning import PlanningTicket     # planning reads this module, so it is not imported at the top
         data["tickets"] = tuple(Ticket.from_dict(one) for one in data["tickets"])
         data["framework_late"] = tuple(data.get("framework_late") or ())
