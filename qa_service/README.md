@@ -1090,7 +1090,7 @@ each project's store is deleted at the next start.
 
 Behind the `board-chat` feature switch (W-H5). It ships off. A presser switches it on for the project on the settings page.
 A chat bubble sits at the lower right of the view. A signed-in person uses it to ask simple questions about what is on the board.
-It reads the tickets the person names (the ticket and its last comment) and answers through Claude Sonnet 5.5. It advises and cannot act.
+It reads the tickets the person names (each one's title, description and newest comment, with whether an agent or a person wrote it and when) and answers through Claude Sonnet 5.5. It advises and cannot act.
 
 - **The switch.** Off, everything is as it was before the item: the view, the window and the settings page draw nothing of the chat,
   and `/chat`, `/chat.js` and `/settings/chat-ceiling` answer exactly as an unknown path does (`wsgi.SWITCHED_ROUTES`, checked before

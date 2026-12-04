@@ -1,5 +1,5 @@
 <h2>The board chat</h2>
-<p class="note">When a signed-in person asks the chat on the view about a ticket, that ticket's description and its last comment are sent to Anthropic, with the list of tickets the view shows, the project's name and what the person typed. Nothing else of the board is sent, and none of it is kept here: the service keeps who asked, when, and the tokens Anthropic counted.</p>
+<p class="note">When a signed-in person asks the chat on the view about a ticket, that ticket's title and description and its newest comment, with whether an agent or a person wrote it and when, are sent to Anthropic, with the list of tickets the view shows, the project's name and what the person typed. Nothing else of the board is sent, and none of it is kept here: the service keeps who asked, when, and the tokens Anthropic counted.</p>
 <table>
 <tr><th>Secret</th><th>State</th><th>Change it</th></tr>
 <tr><td>{{ chat.key.label }}<br><span class="note">{{ chat.key.tried }}</span></td><td>{{ state(chat.key) }}</td><td>{{ secret_form(chat.key, csrf) }}</td></tr>
