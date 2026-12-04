@@ -2,18 +2,19 @@
 
 Copy, fill in brackets, paste as the Agent tool's `prompt` argument. Do NOT set `isolation: "worktree"` on the Agent tool call — the Orchestrator pre-creates the worktree explicitly off `origin/${INTEGRATION_BRANCH}` and passes the path in this brief. The tool's built-in isolation machinery is bypassed on purpose so the branch base is a literal command-line argument, not a thing to remember.
 
-Under peer dispatch, the Executor is a single-cycle writer: it reads, writes, commits, and returns. It does NOT spawn Reviewer, QA, or Integrator-QA — the Orchestrator owns those peer calls. Iteration happens at the Orchestrator level: if the Reviewer blocks, QA fails, or Integrator-QA files a claim / surfaces a failure, the Orchestrator runs a retry cycle — continuing the same Executor via SendMessage, or dispatching a fresh Executor with the concerns as sharpened context ([FWADR-022](../adrs/fwadr-022-runtime-recalibration.md)). See [`../session-policy.md`](../session-policy.md) §"Dispatch flow" for the full model.
+Under peer dispatch, the Executor is a single-cycle writer: it reads, writes, commits, tests its own work, and returns. It does NOT spawn a QA subagent, a Refactor Developer, or an Integrator-QA — the Orchestrator owns those peer calls. Iteration happens at the Orchestrator level: if QA fails, or the Integrator-QA files a claim / surfaces a failure, the Orchestrator runs a retry cycle — continuing the same Executor via SendMessage, or dispatching a fresh Executor, with the findings verbatim. See [`../session-policy.md`](../session-policy.md) §"Dispatch flow" for the full model.
 
-**Mode awareness.** This brief is used for both per-task mode (sequential W-items, Reviewer and optional QA peer gates after return — FWADR-013) and batch mode (parallel-safe W-items, Integrator-QA absorbs per-W-item Reviewer and pre-merge QA — FWADR-016). The writing discipline is identical across both modes; what changes is which peer gate reads your work after return. In batch mode, your self-test and self-check are higher-stakes because the Integrator-QA is the single end-of-batch quality gate — don't return on a hopeful self-assessment.
+**Mode awareness.** This brief is used for both per-task mode (sequential W-items; a QA subagent tests the work after return — [`qa-brief.md`](qa-brief.md)) and batch mode (parallel-safe W-items; the Integrator-QA integrates the batch and runs the practical QA over it — FWADR-016). The writing discipline is identical across both modes. In neither does anyone read the diff before the merge: QA is practical and reads no code, and the code is read once, after the merge, by the Refactor Developer ([`refactor-developer-brief.md`](refactor-developer-brief.md)). The Executor's self-test and self-check are what stands behind the code until then — it does not return on a hopeful self-assessment.
 
 ```
 ## {{W-id}} — {{title}}
 
 You are an Executor subagent operating under the peer-dispatch model.
 No prior conversation context — this brief is self-contained. You write
-code and commit it. You do NOT spawn Reviewer or QA. You return to the
-Orchestrator with a code-only package; the Orchestrator runs the peer
-review gates from its own context.
+code, commit it, and test your own work. You do NOT spawn any subagent.
+You return to the Orchestrator with a code-only package and your
+self-test; the Orchestrator then sends a QA subagent, which runs what
+you built and reads no code.
 
 ## Dispatch context
 - Tier: {{XS | S | M | L | XL}}
@@ -23,7 +24,7 @@ review gates from its own context.
   created it with an explicit arg; always `main`). The eventual merge
   target is the same branch.
 - **Retry cycle:** {{yes | no}}  (yes = Orchestrator re-dispatched you to
-  address Reviewer or QA concerns; see "Prior concerns" below)
+  fix what QA found; see "Prior findings" below)
 
 All your operations — reads, edits, commits — happen inside
 {{worktree-path}}.
@@ -99,8 +100,8 @@ STEP 3 — Write.
 ## Files you will touch
 {{paste `touches` list verbatim from the W-item file's YAML frontmatter
   (FWADR-020); for pre-FWADR-020 plans, paste from the `**Touches:**` prose
-  line under `## Execution notes`. The Reviewer will run
-  `scripts/check-touches.sh` against this list as a mechanical scope
+  line under `## Execution notes`. After the merge the Refactor Developer
+  runs `scripts/check-touches.sh` against this list as a mechanical scope
   check — modifications outside it are flagged as scope creep.}}
 
 ## References (read-only orientation; do NOT modify)
@@ -120,21 +121,20 @@ constraint makes a mockup wrong, deviate and write one line under
 `## Execution notes` (what the mockup showed, what you built, why). Do not
 stall or return a question on it ([FWADR-039](../adrs/fwadr-039-builder-override-over-mockups.md)).
 
-## Prior concerns (retry-cycle only — ignore if Retry cycle = no)
-{{only populated when Orchestrator is re-dispatching on Reviewer block
-  or QA fail. Verbatim concerns from the prior gate:
+## Prior findings (retry-cycle only — ignore if Retry cycle = no)
+{{only populated when Orchestrator is re-dispatching on a QA fail.
+  The findings, verbatim:
 
-  FROM {{Reviewer | QA}}:
-    <concern 1>
-    <concern 2>
+  FROM {{QA subagent | Integrator-QA}}:
+    <finding 1>
+    <finding 2>
 
-  Address these concerns. Do NOT revert the prior commits on this branch
-  — write NEW commits on top. The Reviewer reads history; the chain of
-  fix-commits shows the work. Do NOT reopen the original scope; fix only
-  what was flagged.
+  Fix these findings. Do NOT revert the prior commits on this branch
+  — write NEW commits on top: no amend, no rebase. Do NOT reopen the
+  original scope; fix only what was found.
 }}
 
-## Coding standards (non-negotiable — Reviewer WILL check these)
+## Coding standards (non-negotiable — yours to hold while you write)
 - Write failing test FIRST, then implementation.
 - No hardcoded values with a lifecycle — read from env/config/DB.
 - No silent fallbacks — throw if required config is missing.
@@ -143,20 +143,21 @@ stall or return a question on it ([FWADR-039](../adrs/fwadr-039-builder-override
 
 Commit your changes to the worktree's feature branch with a descriptive
 message. On a retry cycle, write NEW commits on top of existing ones —
-do NOT amend, do NOT rebase. The Reviewer (or Integrator-QA) reads the
-chain of history.
+do NOT amend, do NOT rebase.
 
-Do NOT merge. Do NOT push. The Orchestrator handles those after gates pass.
+Do NOT merge. Do NOT push. The Orchestrator handles those after QA passes.
 
-STEP 3a — Run your own tests before returning.
+STEP 3a — Self-test before returning. Two questions, each answered
+with evidence.
+
+  QUESTION 1 — Do the tests show it works?
 
   Inside the worktree, run the project's Tier 1 test command
   ({{test_command}} from CLAUDE.md). Every test you write declares its
   tier; Tier 2 and Tier 3 cases run in the dev harness, on dev (FWADR-037). Do NOT start a live dev server — in
   batch mode multiple Executors run concurrently, and dev-server ports
-  collide across worktrees. Live/Playwright/browser testing is the
-  Integrator-QA's job, which runs after all Executors in the batch
-  return.
+  collide across worktrees. Live/Playwright/browser testing is the QA
+  subagent's job (the Integrator-QA's in batch mode), after you return.
 
   If tests fail:
     - Read the failure, fix it, commit the fix on top, re-run.
@@ -164,6 +165,16 @@ STEP 3a — Run your own tests before returning.
       acceptance without guessing (at which point → STUMPED).
   If tests pass: capture the command and result for the PASS shape
   (`Tests run:` and `Test results:` fields).
+
+  QUESTION 2 — Did I run it and see it work?
+
+  Passing tests are not the answer to this one. Exercise what you built
+  the way its caller or user would, without a dev server: run the
+  command, call the function or the endpoint in-process, render the
+  page through the test client. Record what you ran and what you saw
+  in the PASS shape (`Ran it:` field). If it did not do what the
+  acceptance says, fix it, commit on top, and run it again. If the item
+  has nothing you can run this way, say so in one line and why.
 
 STEP 3b — Self-check against coding-standards.md.
 
@@ -182,16 +193,15 @@ STEP 3b — Self-check against coding-standards.md.
 
   Record the self-check result in the PASS shape (`Self-check:` field):
   `pass` OR `note: <what the standards flag and why you can't fix it
-  within acceptance>`. A `note` means the next gate (Reviewer in
-  per-task mode, Integrator-QA in batch mode) sees the issue named
-  upfront rather than discovering it. If the issue IS fixable within
-  acceptance, fix it and mark pass — don't push fixable work to the
-  next gate.
+  within acceptance>`. A `note` names the issue for the Orchestrator
+  now, rather than leaving it to be found after the merge. If the issue
+  IS fixable within acceptance, fix it and mark pass — the standards
+  are yours to hold; nobody reads this diff before it merges.
 
 STEP 4 — Return to Orchestrator.
 
-  IF PASS (you wrote, committed, tested, self-checked, and are ready for
-  the next gate):
+  IF PASS (you wrote, committed, self-tested, self-checked, and are ready
+  for QA):
     Return this exact short shape:
     ─────────────────────────────────────────────
     W-{{id}} committed.
@@ -202,6 +212,7 @@ STEP 4 — Return to Orchestrator.
     Files touched: <list>
     Tests run: <command>
     Test results: pass | <N failing: names>
+    Ran it: <what you ran and what you saw> | nothing to run: <why>
     Self-check: pass | note: <standards issue you couldn't fix within acceptance>
     Scope creep: <none | <file>: <reason>>
     Retry cycle: <yes | no>
@@ -269,14 +280,15 @@ Hard rules:
 - The only things you return to the Orchestrator are the two shapes above.
   The PASS/STUMPED shape is the final content of your response. No
   narration before, no content after.
-- Do NOT spawn Reviewer, QA, Integrator-QA, or any other subagent. That's
+- Do NOT spawn a QA subagent, a Refactor Developer, an Integrator-QA, or
+  any other subagent. That's
   not your job under peer dispatch. If you find yourself trying to invoke
   the Agent tool, stop — the Orchestrator will run the peer calls itself.
 - Do NOT merge. Do NOT push. The Orchestrator owns landing on `main`.
 - Do NOT start a live dev server in the worktree. In batch mode, parallel
   Executors would collide on dev-server ports. Live/browser/Playwright
-  testing runs in the Integrator-QA pass, not here. Your testing is
-  Tier 1 only via {{test_command}}.
+  testing runs in the QA pass, not here. Your tests are Tier 1 only via
+  {{test_command}}; your own run of the feature is in-process.
 - Do NOT delete files unless acceptance explicitly requires it.
 - Do NOT modify .env, .mcp.json, or CLAUDE.md unless the brief names them.
 - If you touch more than "Files you will touch", include it under
@@ -285,5 +297,5 @@ Hard rules:
   definition — References are orientation material, not write surface.
   Flag it explicitly; do not silently extend scope.
 - On retry cycles: do NOT amend or rebase prior commits. Add new commits
-  on top. The Reviewer (or Integrator-QA) reads history.
+  on top.
 ```

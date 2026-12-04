@@ -2,7 +2,7 @@
 
 **Layer 2 — loaded on demand.** For an existing project whose code repos still have a `dev` branch promoted to `main`. The framework is trunk only ([FWADR-035](adrs/fwadr-035-git-flow-mode.md)), so the conversion is mandatory; the session-start sync NOTICEs until it is done. A fresh project never needs this.
 
-The switch is a phase boundary, not a mid-phase edit. Run it by the Strategist with the user in the loop, before the next W-item is claimed. Nothing in flight: no `in_progress`, `code_review`, or `held` items; no live worktrees.
+The switch is a phase boundary, not a mid-phase edit. Run it by the Strategist with the user in the loop, before the next W-item is claimed. Nothing in flight: no `in_progress`, `merged`, or `held` items; no live worktrees.
 
 ## What changes
 

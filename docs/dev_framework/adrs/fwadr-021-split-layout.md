@@ -135,7 +135,7 @@ target-repo: api        # optional; defaults to DEFAULT_CODE_SUBDIR from $PROJEC
 
 The Orchestrator and Developer resolve `$CODE_ROOT` from this field before creating worktrees or running git commands. Single-repo projects omit the field; FWADR-020's existing schema is unchanged for them.
 
-The Reviewer's `scripts/check-touches.sh` (mechanical scope check shipped under FWADR-020) treats `target-repo` as a known-orthogonal field and ignores it — `touches` paths remain relative to `$CODE_ROOT`, so the script's `git diff --name-only` comparison still works in either layout.
+The Refactor Developer's `scripts/check-touches.sh` (mechanical scope check shipped under FWADR-020) treats `target-repo` as a known-orthogonal field and ignores it — `touches` paths remain relative to `$CODE_ROOT`, so the script's `git diff --name-only` comparison still works in either layout.
 
 ---
 
@@ -176,7 +176,7 @@ Two categories of scripts, with different homes:
 - `scripts/teardown_local.sh` — dev-slot teardown ([FWADR-019](fwadr-019-dev-slots-and-deploy-stubs.md))
 - `scripts/setup_dev_slots.sh` — one-time slot + Caddyfile setup ([FWADR-019](fwadr-019-dev-slots-and-deploy-stubs.md))
 - `scripts/main_to_prod.sh` — named escape hatch for user-approved direct-to-prod deploy ([FWADR-019](fwadr-019-dev-slots-and-deploy-stubs.md))
-- `scripts/check-touches.sh` — Reviewer-side mechanical scope check ([FWADR-020](fwadr-020-yaml-frontmatter-w-items.md))
+- `scripts/check-touches.sh` — the Refactor Developer's mechanical scope check ([FWADR-020](fwadr-020-yaml-frontmatter-w-items.md))
 - `docs/dev/slots.yaml` — slot registry (committed) and `.local/dev_slots/<slot>.yaml` — slot live state (gitignored)
 
 The sync hook seeds these under `$PROJECT_DIR/` — agents invoke them from the parent.
@@ -187,7 +187,7 @@ The sync hook seeds these under `$PROJECT_DIR/` — agents invoke them from the 
 - Language-specific build/test/migrate scripts (npm scripts in `package.json`, `alembic` migrations, `prisma` schemas, `Makefile`, etc.)
 - Code-shaped consistency checks the project owns (e.g., the project-local `scripts/check-consistency.sh` mentioned in CLAUDE.md — note: this one is project-owned, not template-shipped)
 
-**Adopter rule of thumb:** if the script is something a framework AGENT ROLE invokes (Developer launching a slot, Orchestrator triggering a deploy, Reviewer running scope check), it lives at parent. If it's something the codebase itself owns (CI runs it, a code commit changes it, a language tool invokes it), it lives in the code repo. The reason production-deploy commands live at the parent (`scripts/main_to_prod.sh`) is that they are agent-orchestration of release operations — the code repo's role in deploys is the CI config, not the deploy invocation. About the only deploy-shaped thing that lives in the code repo is the CI config.
+**Adopter rule of thumb:** if the script is something a framework AGENT ROLE invokes (Developer launching a slot, Orchestrator triggering a deploy, Refactor Developer running the scope check), it lives at parent. If it's something the codebase itself owns (CI runs it, a code commit changes it, a language tool invokes it), it lives in the code repo. The reason production-deploy commands live at the parent (`scripts/main_to_prod.sh`) is that they are agent-orchestration of release operations — the code repo's role in deploys is the CI config, not the deploy invocation. About the only deploy-shaped thing that lives in the code repo is the CI config.
 
 **Invocation under split layout.** Agents invoke parent-side scripts from `$PROJECT_DIR`. The scripts use CWD-relative internal paths (`docs/dev/slots.yaml`, `.local/dev_slots/`), so they must be run with `$PROJECT_DIR` as the working directory — not from inside `$CODE_ROOT` or a worktree. Each consuming doc (developer.md, CLAUDE.md commands block) spells this out explicitly at the invocation site.
 
@@ -220,7 +220,7 @@ The following docs have not been updated to reference `$CODE_ROOT` or the split-
 
 - `docs/dev_framework/coding-standards.md`
 - `docs/dev_framework/strategist.md`
-- `docs/dev_framework/templates/reviewer-brief.md`
+- `docs/dev_framework/templates/refactor-developer-brief.md`
 - `docs/dev_framework/templates/integrator-qa-brief.md`
 
 These files are not blockers for adopters working in split layout today — the cd discipline is defined in `developer.md §Working directory: $CODE_ROOT` and `context-management.md §Project layout`, and those are the primary references roles read. The above files will be updated in a follow-up pass once the split layout is validated across more adopters.

@@ -72,16 +72,16 @@ Git parses trailers only from the message's **last paragraph** — put them in t
 
 - **Strategist:** reads the full tree. ADRs + diagrams are primary material for architectural judgment.
 - **Orchestrator:** reads targeted docs when briefing an Executor on a constrained surface (e.g. auth, billing, data migration). Does NOT load the whole tree.
-- **Executor:** reads only the ADR(s) named in their brief, if any. Most W-items don't need architecture context.
-- **Reviewer:** reads an ADR when the Executor claims the work follows it, to verify alignment. Cites ADR numbers in concerns.
+- **Executor / Developer (the builder):** reads the ADR(s) named in the brief or W-item while writing, if any. Most W-items don't need architecture context.
+- **Refactor Developer:** reads the ADRs the merged diff touches, after the merge, to check the code against them. Cites ADR numbers in what it fixes, declines, and reports as a `doc-conflict`.
 
 ## Living architecture, not doctrine
 
 **An ADR is the best current record of a decision. It is not a constraint that outranks a live instruction from the user.** See [FWADR-027](../dev_framework/adrs/fwadr-027-living-architecture.md).
 
-When a user instruction conflicts with an accepted ADR, the ADR is what changes — rewritten to state the decision that now holds, or escalated to the user when their intent isn't clear. What must never happen is the silent inverse: code built to the user's order, blocked at a review gate for "canonical misalignment," and quietly re-coded back to the stale ADR. Review gates are fresh subagents that cannot see the conversation, so they need the deviation recorded on the W-item (`## User-directed deviation` — [`../execution-plans/README.md`](../execution-plans/README.md)) to tell an ordered departure from a careless one.
+When a user instruction conflicts with an accepted ADR, the ADR is what changes — rewritten to state the decision that now holds, or escalated to the user when their intent isn't clear. What must never happen is the silent inverse: code built to the user's order, then quietly re-coded back to the stale ADR by the refactor pass for "canonical misalignment." The Refactor Developer and the Integrator-QA are fresh subagents that cannot see the conversation, so they need the deviation recorded on the W-item (`## User-directed deviation` — [`../execution-plans/README.md`](../execution-plans/README.md)) to tell an ordered departure from a careless one.
 
-This does not weaken §"Docs before code": an *undocumented* architectural addition is still a `block`. The distinction is between code that has no decision behind it, and code that has a *newer* decision behind it than the file does.
+This does not weaken §"Docs before code": an item whose architectural addition has no merged doc is still not dispatched. The distinction is between code that has no decision behind it, and code that has a *newer* decision behind it than the file does.
 
 ## Staleness rule
 

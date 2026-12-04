@@ -69,11 +69,11 @@ Everything downstream assumes Claude Code was launched with `.env` in its proces
 | Split layout: which subdirectory holds the primary code repo? | `DEFAULT_CODE_SUBDIR=my-repo` | (no CLAUDE.md mirror — `.env` only) |
 | CI placement — **run, don't ask.** `./scripts/check-ci-placement.sh $CODE_ROOT`. Every runner lives on the ephemeral host; CI runs Tier 1 only (plus lint, typecheck, build) and no job starts or reaches a database; Tier 2 and Tier 3 are the dev harness, a page on the dev site ([FWADR-037](../adrs/fwadr-037-ci-runner-topology.md)). `FAIL:` lines are the migration list — hand them to the Developer as the first W-item. `NOTE: no pipeline file` means [`../dev-environment.md`](../dev-environment.md) step 5 is still ahead. | (no .env mirror — the pipeline file in `$CODE_ROOT`) | (none) |
 
-**Block 2 — dev-slot shape (fills slots.yaml + informs Developer / Reviewer):**
+**Block 2 — dev-slot shape (fills slots.yaml + informs the Developer):**
 
 | Question | Where it lands |
 |---|---|
-| Does this project expose an HTTP surface that needs Caddy routing? Most web apps: yes. CLI tools, libraries, headless scripts, data-pipeline jobs: no. | `setup_dev_slots.sh` asks this interactively and writes `http_surface: true \| false` (top-level in slots.yaml). If `false`, no routes are generated and the Reviewer's QA-target MED rule no-ops — but a comment-only ledger block is still written to the Caddyfile so the range shows up in `port_ledger.sh`. |
+| Does this project expose an HTTP surface that needs Caddy routing? Most web apps: yes. CLI tools, libraries, headless scripts, data-pipeline jobs: no. | `setup_dev_slots.sh` asks this interactively and writes `http_surface: true \| false` (top-level in slots.yaml). If `false`, no routes are generated and the Developer's QA-the-slot-hostname rule no-ops — but a comment-only ledger block is still written to the Caddyfile so the range shows up in `port_ledger.sh`. |
 | Does each slot need secondary ports for project services? Examples: per-slot Postgres for test isolation (`db: 5441` on dev1, `5442` on dev2, …), per-slot Redis, per-slot message-queue. | Project-managed: edit `extras: { db: ..., redis: ... }` under each slot in `slots.yaml` by hand after running `setup_dev_slots.sh`. The script prints the edit pattern but does NOT write extras. |
 
 **Block 3 — MCP servers (fills `.mcp.json` + the MCP roster docs):**

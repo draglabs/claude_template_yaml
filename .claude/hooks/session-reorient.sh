@@ -62,7 +62,7 @@ dropped. Re-orient before your next substantive action:
   3. If Developer: read your active W-item's working log file
      (docs/execution-plans/<plan>/w-<id>.log.md) to recover phase + working
      context. The latest timestamped header names the current phase
-     (Build / QA / Code Review). If unclear, ask the user. Re-read the
+     (Build / QA / Refactor). If unclear, ask the user. Re-read the
      matching subsection of developer.md §"Phase discipline" — that is
      the discipline target for this phase, not the whole role doc.
   4. If Orchestrator: reconcile the status ledger per

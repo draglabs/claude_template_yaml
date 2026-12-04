@@ -45,7 +45,7 @@ The choice is an ADR — see `docs/architecture/stack.md` "Dev environment hosti
 
 ## Orchestrator's role in first-time setup
 
-On a fresh project, the first-time dev-environment setup is **bootstrap work, not a W-item**. The Orchestrator runs it directly — one-time orientation with no diff to produce — similar to how 🔍 spikes are handled. No Executor dispatch, no Reviewer gate.
+On a fresh project, the first-time dev-environment setup is **bootstrap work, not a W-item**. The Orchestrator runs it directly — one-time orientation with no diff to produce — similar to how 🔍 spikes are handled. No Executor dispatch, no refactor pass.
 
 The trigger: user starts the first Orchestrator session, says "set up the dev environment." Orchestrator reads this doc and the ADR, then walks the user through the chosen mode.
 
@@ -137,7 +137,7 @@ Each slot carries a `hostname` (`<slot>.{{sub}}.localhost`, auto-resolves via RF
 
 **Sync semantics.** All four scripts and `slots.yaml` ship as **idempotent-init stubs** under `docs/dev_framework/_stubs/` in the canonical template ([FWADR-014](adrs/fwadr-014-framework-sync-on-session-start.md) sync flow). First sync copies them; subsequent syncs leave the adopter's filled-in versions alone.
 
-**Discipline.** When a script is still a stub (exit-1 with "PROJECT-SPECIFIC ... is not implemented yet"), halt — fill it in and commit before launching. Never improvise `docker run` or `docker stop` outside the scripts. The Reviewer enforces the same rule for `main_to_prod.sh`: any prod-deploy commit by a path other than `main_to_prod.sh` is a `block`.
+**Discipline.** When a script is still a stub (exit-1 with "PROJECT-SPECIFIC ... is not implemented yet"), halt — fill it in and commit before launching. Never improvise `docker run` or `docker stop` outside the scripts. The same rule holds for `main_to_prod.sh`: the Refactor Developer treats any prod-deploy commit by a path other than `main_to_prod.sh` as a finding to fix.
 
 ## CI runners
 
@@ -167,7 +167,7 @@ deploy:dev:
     - deploy/remote-deploy.sh dev    # ships the image and the harness, runs deploy.sh then dev_harness.sh ON dev
 ```
 
-**Mechanism:** `./scripts/check-ci-placement.sh <repo>` (framework-owned) FAILs on `self-hosted`, on an untagged job, on a datastore under `services:` or in a `docker run` line, and on a non-deploy job that names a database connection (`*DATABASE_URL`, a `postgres://`-style URL, `psql`, an `ssh -L` tunnel); WARNs on `ephemeral-shell` and on a deploy job that never calls the harness. SessionStart runs it for every code repo and emits a NOTICE while CI is unmigrated; the Reviewer runs it on any pipeline diff and each FAIL is a `block`; the first-contact interview runs it so a new project starts compliant. Runner registration and capacity (`concurrent`, per-runner `limit`, `request_concurrency`) are server state owned by the user, recorded in the project's deploy README.
+**Mechanism:** `./scripts/check-ci-placement.sh <repo>` (framework-owned) FAILs on `self-hosted`, on an untagged job, on a datastore under `services:` or in a `docker run` line, and on a non-deploy job that names a database connection (`*DATABASE_URL`, a `postgres://`-style URL, `psql`, an `ssh -L` tunnel); WARNs on `ephemeral-shell` and on a deploy job that never calls the harness. SessionStart runs it for every code repo and emits a NOTICE while CI is unmigrated; the Refactor Developer runs it on any pipeline diff and fixes each FAIL; the first-contact interview runs it so a new project starts compliant. Runner registration and capacity (`concurrent`, per-runner `limit`, `request_concurrency`) are server state owned by the user, recorded in the project's deploy README.
 
 ## How a build reaches a host
 
@@ -279,7 +279,7 @@ clickhouse-server:
     - ./clickhouse-config/system-logs.xml:/etc/clickhouse-server/config.d/system-logs.xml:ro
 ```
 
-The override file is copied from [`_stubs/dittofeed/clickhouse-system-logs.xml`](_stubs/dittofeed/clickhouse-system-logs.xml) — the file by name, never the whole `config.d` directory. On a stack that already runs, truncate `system.text_log` before recreating the container with the mount. `./scripts/check-ditto-stack.sh <compose-file>` checks all of this; the Reviewer runs it on any diff touching the stack's compose, and the deploy README runs it before `up -d`.
+The override file is copied from [`_stubs/dittofeed/clickhouse-system-logs.xml`](_stubs/dittofeed/clickhouse-system-logs.xml) — the file by name, never the whole `config.d` directory. On a stack that already runs, truncate `system.text_log` before recreating the container with the mount. `./scripts/check-ditto-stack.sh <compose-file>` checks all of this; the Refactor Developer runs it on any diff touching the stack's compose, and the deploy README runs it before `up -d`.
 
 ## Relationship to production
 

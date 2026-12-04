@@ -41,7 +41,7 @@ add a bubble to the dev page."
    docs at the template's `main`) plus one mode document.
 2. **One mode document, [`paperclip-mode.md`](../paperclip-mode.md),** holds every
    substitution: ask-the-user → a question comment and a label naming who must answer;
-   approval → first comment, then proceed; Executors and the Reviewer stay subagents;
+   approval → first comment, then proceed; Executors stay subagents;
    PR handoff → the holder merges;
    plus the record rule (git is the record, Paperclip is the queue; two issue classes),
    the carve-outs (working notes live on the issue between milestones and reach the W-item
@@ -70,8 +70,8 @@ add a bubble to the dev page."
 5. **Agents merge; the release is the human's.** The planning repo's `main` is everyone's
    shared page: any agent writing to it opens an MR and merges it itself at once, the MR
    staying as the record — no stacked or long-lived planning branches. In a code repo the
-   agent that holds the ticket merges to `main` once its gates pass (its Reviewer
-   subagent ships, QA evidence including screenshots, CI green); the human approves the release in the QA view on dev, at the end of
+   agent that holds the ticket merges to `main` once its gates pass (its
+   self-test, QA evidence including screenshots, CI green); the human approves the release in the QA view on dev, at the end of
    an epic or phase. **The release tag is never an agent's.** That covers every MR, CI configuration and deploy and
    release scripts included: a merged pipeline change reaches dev at once, which is
    accepted, and production is protected because only the release tag deploys it. One
@@ -82,8 +82,8 @@ add a bubble to the dev page."
    straight to `FW_Parallel_Developer`, by whoever triaged it: it builds, self-tests,
    merges, and checks the deploy. The Orchestrator is for big work —
    about 5 points and up, and a judgement that two or more agents in parallel, threaded
-   into one work item, would finish faster — and on a board it runs Executors and the
-   Reviewer as subagents inside its run, as in a chat session. The user: "it should not
+   into one work item, would finish faster — and on a board it runs Executors
+   as subagents inside its run, as in a chat session. The user: "it should not
    be reassigning, it should be running subagents." There is no `FW_Developer`: every run
    on a board gets a worktree, which removes what sets the Default Developer apart; on
    2026-11-08, when every item went to one in a shared checkout, the runs collided.
@@ -162,7 +162,7 @@ add a bubble to the dev page."
   Block 4). The pre-push guard does not run on the agent host.
 - **Named gap:** "no agent writes `accepted`" is English-only.
 - **Named gap:** the checkpoint interval is English-only; the Paperclip Lead's look at each
-  live run (a recent push, a current note) and the Reviewer's check that the note names
+  live run (a recent push, a current note) and the refactor developer's check that the note names
   the final commit are what notice a run that is not checkpointing. Unproven: no run has
   yet resumed from a note.
 - **Named gap:** "only the Strategist creates a ticket" is English-only unless the board
@@ -199,4 +199,4 @@ add a bubble to the dev page."
   sections; `dev_framework.md` §"Paperclip mode"; `context-management.md` Layer 1;
   CLAUDE.md managed block; `first-contact-interview.md` Block 4; `.env.example`
   (`PAPERCLIP_*`); `sync-framework.sh` 5f; the `paperclip/` package; the stub script;
-  `templates/reviewer-brief.md` (`env.yaml` line).
+  `templates/refactor-developer-brief.md` (`env.yaml` line).

@@ -24,8 +24,8 @@ fw() { curl -fsSL "https://raw.githubusercontent.com/{{framework_repo}}/{{framew
 1. `CLAUDE.md` of the planning repo — Layer 0.
 2. `docs/framework_exceptions/dev_framework_exceptions.md`, including its "Paperclip" section.
 3. `fw session-policy.md`, `fw templates/orchestrator-bootstrap.md`, and the briefs you
-   dispatch: `fw templates/executor-brief.md`, `fw templates/reviewer-brief.md`,
-   `fw templates/qa-brief.md`, `fw templates/integrator-qa-brief.md`.
+   dispatch: `fw templates/executor-brief.md`, `fw templates/qa-brief.md`,
+   `fw templates/integrator-qa-brief.md`.
 4. The active plan's `plan.md` from the planning repo workspace.
 5. `fw paperclip-mode.md`.
 
@@ -40,12 +40,12 @@ Bootstrap report as the first comment; proceed unless `approve-first`.
 - **You are for big work:** a ticket the triager judged faster with two or more agents in
   parallel, threaded into one work item. A planned ticket of ordinary size goes straight
   to `FW_Parallel_Developer` and never reaches you.
-- **Executors and the Reviewer are subagents inside your run,** exactly as in a chat
+- **Executors are subagents inside your run,** exactly as in a chat
   session. You never reassign the ticket and never hand work to another board agent. Each
   Executor works in its own worktree and pushes its branch at every step, so nothing
   pushed is lost if your run dies; you rewrite the resume note at least every 15 minutes.
 - One MR per work item, threaded from the Executors' branches, built behind a feature
-  flag unless the ticket says `flag: none`. **No Reviewer before the merge:** you
+  flag unless the ticket says `flag: none`. **No QA subagent and no Refactor Developer subagent:** you
   self-test (do tests confirm the feature, is it what was asked), and with QA evidence
   (screenshots included) and CI green **you merge the MR to `main`**, MRs that touch CI
   configuration or deploy scripts included. Then the order in `fw paperclip-mode.md`

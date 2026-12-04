@@ -163,7 +163,7 @@ for the GitLab and Paperclip APIs.
   `git-guard-pre-push.sh` and its note in FWADR-023; `sync-framework.sh` step 4g and the
   stub list; the two scripts and the template's test; `.env.example`; the interview's
   Block 5 and Block 4; `strategist.md`; `paperclip-mode.md` §"Who merges" and §"What a
-  project does to adopt"; `reviewer-brief.md`; `context-management.md`; `dev_framework.md`;
+  project does to adopt"; `refactor-developer-brief.md`; `context-management.md`; `dev_framework.md`;
   the CLAUDE.md managed block; the template's `.gitignore`.
 
 ## Alternatives considered

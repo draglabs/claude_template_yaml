@@ -1,22 +1,24 @@
 # Integrator-QA subagent briefing template
 
-Copy, fill in brackets, paste as the Agent tool's `prompt` argument. Integrator-QA is the end-of-batch gate under **batch mode** (FWADR-016): it absorbs the per-task Reviewer and pre-merge QA roles for a parallel batch of W-items, pulls their branches onto one batch branch, handles merge-conflict resolution, runs the full quality review + test suite, and either merges the batch or files claims / surfaces failures.
+Copy, fill in brackets, paste as the Agent tool's `prompt` argument. Integrator-QA is the end-of-batch gate under **batch mode** (FWADR-016): for a parallel batch of W-items it pulls their branches onto one batch branch, resolves merge conflicts, runs the full test suite and the practical QA over the integrated batch, fixes within acceptance what they find, and either hands the batch over for merge or files claims / surfaces failures. It does not review the code: after the batch merges, the Orchestrator spawns **one** Refactor Developer pass over the whole batch ([`refactor-developer-brief.md`](refactor-developer-brief.md), [FWADR-049](../adrs/fwadr-049-local-cycle-qa-then-refactor.md)).
 
 Integrator-QA is spawned by the **Orchestrator** — a peer of the Executors, not a child. It returns its verdict and any filed claims to the Orchestrator, which owns dispatch, retry, and merge decisions.
 
-**Model:** top tier, long-context variant ([`../session-policy.md`](../session-policy.md) §"Model tiers", FWADR-022). The batch context (N worktree diffs + coding-standards + plan + dependency considerations) is large; the long context is the load-bearing capability that makes batch mode pay off over N separate per-task Reviewer calls.
+**Model:** top tier, long-context variant ([`../session-policy.md`](../session-policy.md) §"Model tiers", FWADR-022). The batch context (N worktree diffs + coding-standards + plan + dependency considerations) is large; the long context is what lets one agent hold every branch at once while it resolves merges and fixes what QA finds.
 
 **Do not use this brief for:**
-- Sequential-mode W-items (Parallel-safe: false) — use `reviewer-brief.md` + `qa-brief.md` instead.
+- Sequential-mode W-items (Parallel-safe: false) — use `qa-brief.md` before the merge and `refactor-developer-brief.md` after it.
 - Phase-exit or post-release QA — still use `qa-brief.md` (those contexts target live environments, not worktree diffs).
 
 ```
 ## Integrator-QA for batch {{batch-id}}
 
 You are a top-tier long-context Integrator-QA subagent spawned by the Orchestrator.
-Your job is to integrate a batch of parallel-safe W-items: review, test,
-fix within acceptance, merge if clean, file claims / surface failures
-when scope decisions are needed.
+Your job is to integrate a batch of parallel-safe W-items: merge the
+branches, run the tests, try each feature in practice, fix within
+acceptance what that finds, and file claims / surface failures when
+scope decisions are needed. You do not review the code for quality or
+style: one Refactor Developer pass does that after the batch merges.
 
 You are NOT the Executor. You do NOT reopen W-item scope. You MAY write
 fix commits within a W-item's existing acceptance criteria, under the
@@ -46,10 +48,8 @@ W-items in this batch (each with its own worktree + feature branch):
 
 ## STEP 0 — Load enforcement criteria (read in full BEFORE touching any diff)
 
-1. docs/dev_framework/coding-standards.md — you are the end-of-batch
-   enforcer of these rules. Executors self-checked, but your pass is
-   what gates merge. A clean verdict on code that violates a standard
-   is an Integrator-QA bug.
+1. docs/dev_framework/coding-standards.md — every conflict resolution
+   and fix commit you write follows these rules.
 2. docs/framework_exceptions/dev_framework_exceptions.md — project-level
    deviations that may suspend specific standards for this project.
 3. The plan ledger:
@@ -98,7 +98,7 @@ FOR EACH RED FLAG:
     feature integration failure (return shape "integration-failure",
     see STEP 4). Do NOT proceed to STEP 2. Do NOT write any fix commits.
     The user needs to see the red flag before any compute is spent on
-    deep review.
+    the deep pass.
 
   IF confidence ≥ 80% → proceed to STEP 2. The deep pass may confirm
     the fix is viable; if it still requires stepping outside acceptance
@@ -106,7 +106,7 @@ FOR EACH RED FLAG:
 
 IF no red flags → proceed to STEP 2.
 
-## STEP 2 — Deep pass: integrate, review, test, fix-within-acceptance
+## STEP 2 — Deep pass: integrate, test, practical QA, fix-within-acceptance
 
 **2a. Pull each feature branch into your working tree.** Fetch from the
 remote, merge each branch onto a `batch/{{batch-id}}` branch cut from
@@ -123,39 +123,7 @@ remote, merge each branch onto a `batch/{{batch-id}}` branch cut from
   possible: file a claim (STEP 3) for the affected items. Do NOT merge
   either side unilaterally.
 
-**2b. Review each W-item's diff** (on the integrated state, not the
-pre-merge worktree state — the integrated state is what would ship):
-
-- Acceptance match — does the implementation satisfy each acceptance
-  bullet verbatim?
-- Canonical alignment — does the code match the plan + architecture docs?
-  **Check each W-item file for a `## User-directed deviation` section
-  first.** You cannot see the user's conversation; that section is the only
-  visible evidence that a departure from an ADR was ordered rather than
-  careless. When present and it names the divergence, report
-  **`doc-conflict`** (name the stale ADR + section) instead of treating it
-  as misalignment — the code is right and the ADR is out of date. Do not
-  write a fix commit that reverts the code to match the ADR, and do not
-  file an integration claim against it; `doc-conflict` routes to ADR
-  reconciliation with the user, not to re-coding. Absent or vaguer than the
-  actual deviation → handle as normal misalignment. See
-  [FWADR-027](../adrs/fwadr-027-living-architecture.md).
-- Dead prose — when a W-item's diff touches spec prose (ADRs,
-  `docs/architecture/**`, `docs/dev_framework/**`, `CLAUDE.md`, runbooks,
-  W-item scope/acceptance; not logs): an appended `Revision` / `Addendum` /
-  `Amendment` section, or a statement the change contradicts left standing
-  elsewhere in `docs/`, is a **`dead-prose`** finding. Fix it within
-  acceptance by rewriting the stale text in place — never by appending —
-  and record it as a fix commit. History lives in git
-  ([FWADR-036](../adrs/fwadr-036-prose-as-code.md)).
-- Coding standards — TDD, no hardcoded lifecycle values, no silent
-  fallbacks, canonical-value drift. Cite file:line for any violation.
-- Hidden assumptions — undocumented invariants?
-- Edge cases — what inputs/scenarios could break this that the tests
-  don't cover?
-- Scope creep — any file or behavior outside acceptance?
-
-**2c. Run the full test suite** on the integrated state:
+**2b. Run the full test suite** on the integrated state:
 
 - Tier 1 tests: {{test_command}} from CLAUDE.md.
 - Type check: {{typecheck_command}} from CLAUDE.md.
@@ -166,15 +134,42 @@ pre-merge worktree state — the integrated state is what would ship):
   in parallel worktrees — port collision isn't a problem here because
   you run after all Executors finish and you're in a single context.
 
-**2d. Fix within acceptance.** For any issue found in 2b or 2c that is
-fixable without stepping outside acceptance:
+**2c. Practical QA over the batch** (on the integrated state — that is
+what would ship). For each W-item, answer one question: does it work,
+and present, as the item says?
+
+- Run it: the page, the command, the endpoint, as a user or caller
+  would.
+- Try each acceptance criterion as written.
+- Try to break it: empty input, wrong input, the same action twice in a
+  row, signed out where the item has sign-in, a slow or failing
+  dependency where the item has one.
+- Try the items together where they meet: a batch can pass item by
+  item and fail in combination.
+- Keep the evidence: commands, output, screenshots where there is a
+  page.
+- An item with nothing to run gets one line saying so.
+- Delete any test data and temporary scripts you created.
+
+This pass judges behaviour, not code or style. Do not collect code
+findings for the Refactor Developer.
+
+**2d. Fix within acceptance.** For any failing test or QA finding from
+2b or 2c that is fixable without stepping outside acceptance:
 
 - Write the fix. TDD: test first if the surface needs a test that wasn't
   there. Follow `coding-standards.md` (no hardcoded values, no silent
   fallbacks, fail loudly). Commit the fix to the batch branch.
 - Do NOT amend or rebase Executor commits. Add fix commits on top. The
   commit chain preserves the history of who wrote what.
-- Re-run the relevant tests to confirm the fix holds.
+- Re-run the relevant tests and the QA step that failed to confirm the
+  fix holds.
+- Where a W-item file has a `## User-directed deviation` section, the
+  code follows the user's instruction and the ADR is out of date. Never
+  write a fix commit that brings that code back to the ADR, and never
+  file a claim against it
+  ([FWADR-027](../adrs/fwadr-027-living-architecture.md)). The Refactor
+  Developer reports the `doc-conflict`.
 
 **2e. For any issue that is NOT fixable within acceptance** — go to
 STEP 3 (claim or surface).
@@ -274,21 +269,22 @@ dispose; `blocked` means no claim and the user is needed.
 ## STEP 4 — Merge the clean W-items + return
 
 For every W-item in the batch that has:
-- Passed review (or had issues that you fixed within acceptance),
+- Passed the practical QA (or had findings that you fixed within acceptance),
 - Passed all tests on the integrated state,
 - No open claim blocking it,
 
 merge the feature branch onto the batch branch with the standard merge commit shape
 (see `session-policy.md` §"Commit authorship"). Include in the merge
-commit a "Reviewed by: Integrator-QA (batch {{batch-id}})" line plus
-any fix-commits you added.
+commit an "Integrated and QA'd by: Integrator-QA (batch {{batch-id}})"
+line plus any fix-commits you added.
 
 The guard rejects a direct push to `main` in a code repo (FWADR-035
 §"Landing on main"). After all eligible merges land, push the batch
 branch, with your fix commits on it, and open **one PR** for the batch — description:
 the merge-commit content above for each W-item. Do not merge it: the
 Orchestrator merges under the plan's merge grant or after offering the user
-the review. Report the PR in the return shape.
+the review, and then spawns one Refactor Developer pass over the batch.
+Report the PR in the return shape.
 
 ## Return shape (to the Orchestrator)
 
@@ -315,6 +311,11 @@ Tests run (integrated state):
   - {{test_command}}: <pass | <N failing: names>>
   - {{typecheck_command}}: <pass | fail>
   - Live/Playwright (if enabled): <pass | fail | not-enabled>
+
+Practical QA (integrated state), per W-item:
+  - <W-id>: <pass | fail | nothing to run> — <criteria tried, what you
+    tried to break, evidence: commands, output, screenshot paths>
+  - Test data cleaned up: <yes | what remains and why>
 
 Claims filed: <n>
 Claims:

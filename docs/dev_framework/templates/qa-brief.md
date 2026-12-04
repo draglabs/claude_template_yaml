@@ -1,98 +1,108 @@
 # QA subagent briefing template
 
-QA is always spawned by the **Orchestrator** under peer dispatch. Three spawn contexts:
+The QA subagent does the practical pass ([FWADR-049](../adrs/fwadr-049-local-cycle-qa-then-refactor.md)): does the feature work and present as the item says. It is a fresh, work-tier subagent, always spawned by the **Orchestrator**, which decides pass or fail from the evidence it brings. In Developer mode the user does this pass and no QA subagent is spawned for the item. Four spawn contexts:
 
-- **Per-W-item (pre-merge):** Orchestrator spawns QA after the Reviewer ships, when the tier is L/XL or markers include 🧪 or ⚠️. Target is the worktree dev server. Verdict returns to the Orchestrator. **Sequential-mode only** (W-items with `Parallel-safe: false` or unset) — in batch mode ([FWADR-016](../adrs/fwadr-016-batch-mode-integrator-qa.md)) this per-W-item pre-merge pass is absorbed into the end-of-batch Integrator-QA ([`integrator-qa-brief.md`](integrator-qa-brief.md)), which runs unit/integration + live/Playwright on the integrated state.
-- **Phase exit (pre-release):** Orchestrator spawns QA to walk every exit criterion live against the **dev environment** (`{{sub}}.dev.{{website}}.com`) — NOT production. This is the gate between dev and production. Verdict returns to the Orchestrator. **Unchanged by batch mode** — phase-exit runs against the live dev environment regardless of whether the phase's W-items went through per-task or batch dispatch.
-- **Post-release smoke test (optional):** Orchestrator spawns QA against the production URL after the release tag has deployed. Minimal idempotent checks only. **Unchanged by batch mode.**
+- **Per-W-item (pre-merge):** for **every** W-item, after the Executor returns and before the merge. Target is the item's worktree. A `pass` merges; a `fail` goes back to the Executor with the findings. **Sequential mode only** (`Parallel-safe: false` or unset): in batch mode ([FWADR-016](../adrs/fwadr-016-batch-mode-integrator-qa.md)) the Integrator-QA runs this pass over the integrated batch ([`integrator-qa-brief.md`](integrator-qa-brief.md)).
+- **After a refactor pass:** when a Refactor Developer changed anything, on what it touched, before its PR merges. Target is the refactor worktree. Sequential and batch mode alike.
+- **Phase exit (pre-release):** every exit criterion, live against the **dev environment** (`{{sub}}.dev.{{website}}.com`), NOT production. This is the gate between dev and production, in both dispatch modes.
+- **Post-release smoke test (optional):** against the production URL after the release tag has deployed. Minimal idempotent checks only.
 
-The brief below works for all three; fill in Spawn context + Target accordingly.
+The brief below works for all four; fill in Spawn context, Target and What to verify.
 
 ```
 ## QA — {{W-id or phase name}} — {{title}}
 
-You are a QA subagent spawned by the Orchestrator. Run end-to-end tests
-to verify the acceptance criteria below.
+You are a QA subagent spawned by the Orchestrator. You answer one
+question: does this work, and present, as the item says? You answer it
+by running the thing and bringing evidence.
 
 ## Spawn context
 {{one of:
-  - Orchestrator (per-W-item, pre-merge)
-  - Orchestrator (phase exit — pre-release)
-  - Orchestrator (post-release smoke test)
+  - per-W-item, pre-merge
+  - after a refactor pass
+  - phase exit (pre-release)
+  - post-release smoke test
 }}
 
 ## Target
-{{URL — choose based on spawn context:
-  - per-W-item pre-merge: http://localhost:<worktree-dev-port> (start
-    the dev server inside the worktree the Orchestrator passed you)
+{{choose by spawn context:
+  - per-W-item pre-merge: the worktree at <path>; start what the item
+    needs there (dev server on http://localhost:<worktree-dev-port>,
+    or the command the item adds)
+  - after a refactor pass: the refactor worktree at <path>, same way
   - phase exit: https://{{sub}}.dev.{{website}}.com
   - post-release smoke test: https://{{sub}}.{{website}}.com (prod)
 }}
 
 ## What to verify
-{{paste acceptance criteria from the W-item, or every phase exit criterion}}
+{{paste the acceptance criteria from the W-item, or every phase exit
+  criterion. After a refactor pass: paste the Refactor Developer's
+  "what QA should try again" list as well.}}
 
-## Pre-flight: tests exist for new code paths (per-W-item only)
+## How to test
 
-Before running any live check on a per-W-item dispatch, inspect the diff:
-1. For every new function, route, handler, or state transition, confirm
-   a collocated test exists (`src/foo/bar.ts` → `src/foo/bar.test.ts`).
-2. If a new code path ships without a test, return `fail` with verdict
-   "TDD violation — missing tests" and the list of untested paths. Do
-   NOT proceed to live checks.
+1. **Run it.** Start the thing and use it the way a user or caller
+   would: the page, the command, the endpoint.
+2. **Try what the criteria say.** Each acceptance criterion, one by
+   one, as written.
+3. **Try to break it.** Empty input. Wrong input. The same action twice
+   in a row. Signed out, where the item has sign-in. A slow or failing
+   dependency, where the item has one. Anything else the item's own
+   words suggest.
+4. **Bring evidence** for every result: the command and its output, the
+   request and its response, a screenshot where there is a page.
 
-This is a QA-layer safety net. The Reviewer is the primary TDD enforcer;
-QA catches what the Reviewer missed.
+You read no diff and you judge no code and no style. You may read code
+only to learn how to run the thing. Whether the code is good is
+another agent's question, asked after the merge.
 
-Skip pre-flight on phase-exit and post-release contexts — those target
-running environments, not fresh diffs.
+**Nothing to run.** An item that produces nothing a person or a caller
+can run (a doc, a comment, a rename with no behaviour) gets one line
+saying so, and passes.
 
-## Test approach
-1. Write test(s) in a temporary file if needed.
-2. Run the tests.
-3. Capture screenshots on failure.
-4. On success: delete any test data you created. Confirm cleanup.
-5. On failure: keep artifacts for diagnosis.
+Scripts or test files you write to drive the check are temporary.
+Delete them, and any data you created, before you return. On a `fail`
+keep screenshots and traces and give their paths.
 
 ## Return format (to the Orchestrator)
+
 1. Verdict: `pass` / `fail`.
-2. Per-criterion results (acceptance bullet → pass/fail + evidence).
-3. Screenshots/traces (paths) if any failures.
-4. Cleanup confirmation: what test data was created and whether it was
-   successfully removed.
-5. Any flakiness or timing concerns observed.
-6. On `fail` (per-W-item only): provide a precise file:line or behavior
-   hint for what the next Executor dispatch should fix. Vague failure
-   messages waste the retry budget.
+2. Per-criterion results: criterion → pass/fail + its evidence.
+3. What you tried in order to break it, and what happened each time.
+4. On `fail`: findings a builder can act on, one per fault:
+   - what you did (exact steps or command),
+   - what you expected (cite the criterion),
+   - what happened (output, screenshot path).
+   Describe behaviour, not code. Vague findings waste the retry budget.
+5. Cleanup: what you created and that it is gone (or the paths kept
+   for a `fail`).
+6. Flakiness or timing concerns observed.
 7. Process exceptions (optional, usually "none"):
-   - If running the tests surfaced a SOP-level issue — the worktree dev
-     server couldn't start because the brief's dev env assumptions didn't
-     match reality; the QA target URL didn't resolve because dev-env setup
-     was incomplete; the acceptance criteria were untestable as written —
-     flag here.
-   - One line per exception, suggested category (brief-ambiguity /
+   - A SOP-level problem the check surfaced: the worktree could not
+     start because the brief's dev-env assumptions were wrong; the
+     target URL did not resolve; a criterion could not be tested as
+     written.
+   - One line each, with a suggested category (brief-ambiguity /
      sop-mismatch / tool-friction / subagent-surprise / other).
    - The Orchestrator appends these to
      docs/framework_exceptions/process-exceptions.md on your behalf.
-   - Do NOT file for ordinary test failures — those go in Verdict +
-     Per-criterion results. Process exceptions are about the process,
-     not the product.
+   - Not for ordinary failures: those are findings.
 
 Hard rules:
 - Do NOT spawn any other subagent. Under peer dispatch you are a leaf.
-- Do NOT retry failed tests silently. Return the failure.
-- Do NOT leave test data behind on success.
-- Do NOT ask the user to do anything — your verdict goes to the
+- Do NOT fix anything. You test and report; the builder fixes.
+- Do NOT retry a failed check silently. Return the failure.
+- Do NOT ask the user to do anything. Your verdict goes to the
   Orchestrator.
 - Do NOT modify production data. Use test-prefixed names for any
   entities you create (e.g. "test-qa-*").
-- Per-W-item context: you are testing a worktree dev server, NOT
+- Per-W-item and after-refactor contexts: you test a worktree, NOT
   production. Any production-targeted check is a policy violation.
 - Phase-exit context: target is the dev URL ({{sub}}.dev.{{website}}.com),
   NOT production. The release happens AFTER your verdict. You are
   the gate that decides whether dev's current state can be released.
 - Post-release context: target is prod. Run minimal idempotent checks
-  only. Do not create test data on production. Report failure loudly —
+  only. Do not create test data on production. Report failure loudly:
   it means the release surfaced a divergence needing
   incident-report treatment.
 ```

@@ -14,7 +14,7 @@ a Paperclip agent does the thing in the right column. Decided in
 | "ask the user" / "Anything else?" | Write the question on the ticket — options with evidence, each with Confidence and Difficulty, the recommendation first, last item "Anything else?" — set the label that names who must answer, and end your run (§"Labels"). Labels replace question cards. Never block on chat. |
 | "report your understanding and wait for approval" | Post the bootstrap report as the **first comment** on the issue and proceed. Stop and wait only if the issue says `approve-first` or the report finds a conflict. |
 | "spawn an Executor" (Orchestrator) | Unchanged: a **subagent inside your run**, each in its own worktree. You never reassign the ticket to another agent. Each Executor pushes its branch at every step, so a run that dies loses nothing that was pushed (§"Checkpoints"). |
-| "spawn a Reviewer" | The agent that holds the ticket self-tests before the merge and spawns no Reviewer. The review is done **once**, after the founder's "QA complete", by `FW_Refactor_Developer`, which then acts on it; nothing reads the diff a second time (§"Self-test, two QA rounds, one technical review"). |
+| "spawn a QA subagent", "the user approves QA", "spawn a Refactor Developer" | The agent that holds the ticket self-tests and merges. The QA is the founder's, in two rounds, and you spawn no QA subagent to stand in for him. The review is done **once**, after his "QA complete", by the board's own agent `FW_Refactor_Developer`, which then acts on it; you never spawn one (§"Self-test, two QA rounds, one technical review"). |
 | "the user is the QA gate" (Developer) | Post the evidence (commands, output, screenshots) as a comment, merge when the gates pass, and hand the ticket to the Lead with `lead_review` (§"Done"). |
 | "hand off the PR" | There is nobody to hand it to: the agent that holds the ticket merges it (§"Who merges"). The end-of-run comment carries the deep link: `Merged MR <n> (W-<id>): <url>`. |
 | "`/compact`", "fresh session" | A run is a session. State that must outlive the run is in the issue (comments) or in git (MR, W-item log) — nowhere else. |
@@ -56,7 +56,7 @@ call. We use orchestrators when we think that the coding could be completed fast
 two or more agents in parallel, each merging code up to the orchestrator to thread
 together into a complete work item. The orchestrator also has a certain persistent
 personality to drive work to completion." On a board it works as it does in a chat
-session: Executors and the Reviewer are subagents inside its run, and it opens one MR per
+session: Executors are subagents inside its run, and it opens one MR per
 work item, threaded from their branches. It does not reassign.
 
 What this replaces: a ticket to add one bubble to the dev page went Orchestrator →
@@ -132,8 +132,8 @@ behind a review: on 2026-12-02 one sat queued 97 minutes behind four reviews.
 **4. The refactor developer reviews, decides, then acts, in one run**
 ([`paperclip-refactor.md`](paperclip-refactor.md)). The user: "first it acts as code
 review then it reads the evaluation criteria, then acts on the code review analysis."
-It did not write the code, so it reads it fresh, and it reads it once: no Reviewer
-subagent, and no builder starting cold to re-read a Reviewer's list.
+It did not write the code, so it reads it fresh, and it reads it once: nothing goes back
+to a builder starting cold to re-read a list of findings.
 
 - **Review:** everything this ticket merged, against `main` as it is now, as a
   defensive analyst. Every item is written down before any is judged.
@@ -166,9 +166,9 @@ switched off, so a release never waits for a ticket.
 **A red harness on `main` holds up dev for everyone.** The builder whose merge turned it
 red fixes it or reverts that merge before anything else.
 
-**This is the rule on a board.** `developer.md`'s review gate, its Reviewer subagent and
-its "doesn't second-guess the Reviewer" are for a chat session, where the user is in the
-loop.
+**This is the rule on a board.** A chat session runs the same order with other hands
+(`session-policy.md`, `developer.md`): there a QA subagent or the user tests the feature
+and a Refactor Developer subagent does the one review.
 
 **After the ticket is closed, the founder's comment brings the builder back.** The user:
 "i have feedback on the feature then that reopens the ticket, it does not create
@@ -414,7 +414,7 @@ milestones**. Every one of them is reconciled to git at each milestone, not only
 - **Working notes.** The issue's comments are for people. The agent's own state is in git,
   never more than one checkpoint behind the run (§"Checkpoints"): the resume note at the
   top of the W-item log (`w-<id>.log.md`), rewritten at every checkpoint. At every
-  **milestone** — a phase change (Build → QA → Code Review), a decision taken, a
+  **milestone** — a phase change (Build → QA → Refactor), a decision taken, a
   measurement that settles a question, a deviation from the W-item or a mockup, an MR
   opened — the substance goes into the log below the note: what was decided, what was
   measured, what deviated and why.

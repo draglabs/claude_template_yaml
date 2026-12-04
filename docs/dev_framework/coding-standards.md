@@ -1,8 +1,8 @@
 # Coding standards
 
-> **Who loads this doc:** the Executor subagent at spawn (authoring), the Reviewer subagent at spawn (enforcing — sequential mode), and the Integrator-QA subagent at spawn (enforcing — batch mode, and authoring its own fix commits). The Orchestrator and Strategist do NOT carry this file in session-start context — code-level enforcement is delegated to the subagent layer. See [`context-management.md`](context-management.md) for the layering rules.
+> **Who loads this doc:** whoever writes the code — the Executor subagent at spawn, the Developer at session start, the Integrator-QA subagent at spawn (batch mode, for its own fix commits) — and the Refactor Developer subagent at spawn, which holds the merged code to it. The Orchestrator and Strategist do NOT carry this file in session-start context. See [`context-management.md`](context-management.md) for the layering rules.
 >
-> **Fix commits follow the same rules as Executor commits, regardless of who writes them.** In batch mode ([FWADR-016](adrs/fwadr-016-batch-mode-integrator-qa.md)) the Integrator-QA may write fix commits within a W-item's existing acceptance. Those commits are subject to the full discipline below — TDD, no hardcoded lifecycle values, no silent fallbacks, canonical-value grep. Batch mode is NOT a quiet bypass of the standards; a clean Integrator-QA verdict on code that violates a rule here is an Integrator bug.
+> **Fix commits follow the same rules as Executor commits, regardless of who writes them.** In batch mode ([FWADR-016](adrs/fwadr-016-batch-mode-integrator-qa.md)) the Integrator-QA may write fix commits within a W-item's existing acceptance, and the Refactor Developer writes its own after the merge. Those commits are subject to the full discipline below — TDD, no hardcoded lifecycle values, no silent fallbacks, canonical-value grep.
 
 Enforced practices for all agents writing code in this repo. These aren't aspirational — they're the result of real incidents where shortcuts caused silent regressions, lost work, or wasted sessions.
 
@@ -48,9 +48,9 @@ deploy takes longer than 15 minutes i consider the fast tier as failing." The wa
 under it is fewer and faster Tier 1 tests, never a longer limit.
 
 **Tests prove function; they are not counted.** Test what a user or a caller can
-observe, not how the code is arranged inside. On a Paperclip board the refactor
-developer trims each ticket's tests to targeted proof once the founder has tried the
-work ([`paperclip-refactor.md`](paperclip-refactor.md)).
+observe, not how the code is arranged inside. The Refactor Developer trims each
+item's tests to targeted proof after the merge (on a Paperclip board:
+[`paperclip-refactor.md`](paperclip-refactor.md)).
 
 CI never starts a database and never reaches one. Full rule, the harness page and the definition of done: [`dev-environment.md`](dev-environment.md) §"Test tiers and the dev harness" ([FWADR-037](adrs/fwadr-037-ci-runner-topology.md)).
 
@@ -148,20 +148,24 @@ Code should fail with a clear error rather than silently doing the wrong thing.
 
 The worst class of bug is one where the system appears to work but is silently wrong. Every fallback and default is a potential silent failure mode. Prefer explicit errors over graceful degradation for infrastructure values.
 
-## Code review via the Reviewer subagent
+## The refactor pass
 
-Under peer dispatch, the Reviewer is spawned **by the Orchestrator** as a peer of the Executor (see `docs/dev_framework/session-policy.md` §"Dispatch flow" and FWADR-013). The Executor writes and commits; the Orchestrator then spawns the Reviewer independently. The Reviewer returns its verdict directly to the Orchestrator, which runs the retry loop on `block` — an Executor fix cycle (continuation or fresh dispatch, per session-policy §"Orchestrator-owned retry mechanics") with the concerns as sharpened context.
+The standards are held twice: by whoever writes the code, and once more, after the item has passed QA and merged, by a fresh **Refactor Developer** subagent ([`templates/refactor-developer-brief.md`](templates/refactor-developer-brief.md), [FWADR-049](adrs/fwadr-049-local-cycle-qa-then-refactor.md)), spawned by the Orchestrator or the Developer. QA reads no code. The Refactor Developer reads the item's whole diff once and asks:
 
-The Reviewer checks these questions (from reviewer-brief.md):
+1. **Canonical alignment** — does the code match the plan + architecture docs?
+2. **Coding standards** — TDD, no hardcoded lifecycle values, no silent fallbacks.
+3. **Hidden assumptions** — undocumented invariants?
+4. **Edge cases** — what inputs/scenarios could break this?
+5. **Scope creep** — anything outside the item's `touches` (`scripts/check-touches.sh`)?
 
-1. **Acceptance match** — does the implementation satisfy each acceptance bullet?
-2. **Canonical alignment** — does the code match the plan + architecture docs?
-3. **Coding standards** — TDD, no hardcoded lifecycle values, no silent fallbacks.
-4. **Hidden assumptions** — undocumented invariants?
-5. **Edge cases** — what inputs/scenarios could break this?
-6. **Scope creep** — anything added that wasn't in scope?
+It decides on every finding before it changes anything. A finding is:
 
-The Reviewer returns: `ship` / `ship-with-concerns` / `block` (with a Block class on `block` — FWADR-022). A `block` causes the Orchestrator to run an Executor fix cycle with the concerns verbatim — continuing the same Executor or dispatching a fresh one per the Block class; either way the Executor adds fix-commits on top of the existing branch (no amend, no rebase — the Reviewer reads history). The Orchestrator re-spawns the Reviewer after each fix cycle. On exhausting the retry cap with an unresolved block, the Orchestrator escalates the W-item as stumped.
+- **Declined** — the expected end for most: a preference no standard asks for, an edge case the product never meets.
+- **Fixed** — it changes the code itself and trims the builder's tests. The change lands by its own PR after QA runs again on what it touched; a pass that changes nothing opens no PR.
+- **Reported as `doc-conflict`** — the code follows the user's instruction and an accepted ADR says otherwise. The ADR is rewritten, not the code ([FWADR-027](adrs/fwadr-027-living-architecture.md)).
+- **Claimed** — what it cannot settle (a wrong approach, a change of scope, a doc that must change) becomes a claim for a new W-item.
+
+It sends nothing back to the builder and never reverts a merged item.
 
 ## Execution incidents
 

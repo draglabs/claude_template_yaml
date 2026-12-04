@@ -8,9 +8,10 @@
 # approved direct-to-server deploy. When that's the case, ALL prod deploys
 # go through this script — never improvise prod commands outside it.
 #
-# Reviewer enforcement: a commit that runs prod deploy by any path other
-# than this script is a `block`. See docs/dev_framework/adrs/fwadr-019-dev-slots-and-deploy-stubs.md
-# §"Reviewer-side enforcement".
+# Refactor-pass enforcement: the Refactor Developer reports a commit that
+# runs prod deploy by any path other than this script. See
+# docs/dev_framework/adrs/fwadr-019-dev-slots-and-deploy-stubs.md
+# §"Refactor-pass enforcement".
 #
 # THIS IS A STUB. Before first use, an agent must scope the real server with
 # the user and fill in the body — connection, code update, dependencies,
@@ -29,7 +30,7 @@ echo "  - how services are restarted or reloaded (systemctl, pm2, docker compose
 echo "  - how deploy success is verified (health check curl, log tail, smoke test)"
 echo ""
 echo "Once filled in: every prod deploy MUST go through this script. Never improvise."
-echo "Reviewer will block any commit that ran a prod deploy by any other path."
+echo "The Refactor Developer reports any commit that ran a prod deploy by any other path."
 echo ""
 echo "Canonical doctrine: docs/dev_framework/adrs/fwadr-019-dev-slots-and-deploy-stubs.md"
 exit 1

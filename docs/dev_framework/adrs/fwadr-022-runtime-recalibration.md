@@ -14,7 +14,7 @@ The framework was written against a specific runtime snapshot (early 2026) and e
 
 The runtime moved: `SendMessage` now exists (a prior Executor can be continued with its context intact); the model ladder gained a tier above Opus (Fable/Mythos class), and subagents now inherit the parent session's model by default; no `advisor` tool exists in the harness.
 
-Each stale fact is a distinct failure mode. (1) invites a future session to "discover" SendMessage, correctly conclude the doc is stale, and feel licensed to improvise. (2) can silently *invert the review gate* — a top-tier Developer session spawning a literal-Opus Reviewer puts a weaker judge over a stronger writer — and makes the mandated commit trailer record a falsehood when the spawned agent actually inherited a different model. For a framework whose doctrine is "a ledger that lies is worse than no ledger," that is self-inflicted. (3) stalls a Developer session hunting for a tool that isn't there.
+Each stale fact is a distinct failure mode. (1) invites a future session to "discover" SendMessage, correctly conclude the doc is stale, and feel licensed to improvise. (2) can silently *invert the code review* — a top-tier Developer session spawning a literal-Opus reviewing subagent puts a weaker judge over a stronger writer — and makes the mandated commit trailer record a falsehood when the spawned agent actually inherited a different model. For a framework whose doctrine is "a ledger that lies is worse than no ledger," that is self-inflicted. (3) stalls a Developer session hunting for a tool that isn't there.
 
 ## Decisions
 
@@ -22,28 +22,27 @@ Each stale fact is a distinct failure mode. (1) invites a future session to "dis
 
 Framework docs and briefs no longer name literal models. Two named tiers:
 
-- **Top tier** — the strongest generally available Claude model in the harness at the moment of spawn. Used for judgment work: Reviewer, Integrator-QA, and the persistent judgment-heavy sessions (Strategist, Developer, Template Developer, Orchestrator when retry judgment matters).
-- **Work tier** — a cost-efficient tier below the top tier, sufficient for well-briefed, bounded work: Executor, QA, Doc/Code Consultants, Designer.
+- **Top tier** — the strongest generally available Claude model in the harness at the moment of spawn. Used for judgment work: Refactor Developer, Integrator-QA, and the persistent judgment-heavy sessions (Strategist, Developer, Template Developer, Orchestrator when retry judgment matters).
+- **Work tier** — a cost-efficient tier below the top tier, sufficient for well-briefed, bounded work: Executor, QA subagent, Doc/Code Consultants, Designer.
 
 The Integrator-QA additionally requires the **long-context variant** available at the top tier — its batch context (N worktree diffs + standards + plan) is the load-bearing capability of batch mode.
 
-**Invariant: a review gate runs at a tier ≥ the tier that wrote the code.** This is the property the old "Reviewer is always Opus" rule was actually protecting.
+**Invariant: the code review runs at a tier ≥ the tier that wrote the code.** This is the property a literal "the reviewer is always Opus" rule only approximates.
 
-**Mechanism.** Subagents inherit the parent session's model by default in the current harness. At spawn time the Orchestrator (or Developer, for its Reviewer) resolves tiers to concrete models: set the work-tier model explicitly for Executors/QA/consultants; for the Reviewer, inherit when the session itself runs top tier, otherwise set the top-tier model explicitly. The merge-commit trailer records the **actual resolved model names**, never names copied from a template — the templates now carry `<model resolved at spawn>` placeholders.
+**Mechanism.** Subagents inherit the parent session's model by default in the current harness. At spawn time the Orchestrator (or Developer, for its Refactor Developer) resolves tiers to concrete models: set the work-tier model explicitly for Executors/QA subagents/consultants; for the Refactor Developer, inherit when the session itself runs top tier, otherwise set the top-tier model explicitly. The merge-commit trailer records the **actual resolved model names**, never names copied from a template — the templates now carry `<model resolved at spawn>` placeholders.
 
-### 2. Retries default to continuation via SendMessage; fresh dispatch is retained for approach-level blocks
+### 2. Retries default to continuation via SendMessage; fresh dispatch is retained for a finding that comes back
 
-The retry loop keeps its shape (Orchestrator-owned, counted against tier caps, new commits on top — no rebase/amend) but gains two mechanisms:
+A retry is one Executor fix cycle after a QA `fail` ([FWADR-049](fwadr-049-local-cycle-qa-then-refactor.md)). The retry loop keeps its shape (Orchestrator-owned, counted against tier caps, new commits on top — no rebase/amend) and has two mechanisms:
 
-- **Continuation (default).** The Orchestrator sends the blocking concerns to the *same* Executor via `SendMessage`. Context intact, cheapest path. Appropriate when the block is about incomplete or incorrect *execution* of a sound approach.
-- **Fresh dispatch.** A new Executor spawned from a rebuilt brief (branch name + verbatim concerns + no-scope-reopen instruction), exactly as under FWADR-013. **Mandatory** when any of:
-  1. The Reviewer classifies the block as **approach-level** — the approach is wrong, not the execution. A continued Executor tends to rationalize its own prior choices; fresh eyes don't.
-  2. The same concern (or its direct descendant) survives a continuation retry — one continuation attempt per concern, then fresh eyes.
-  3. The prior Executor is no longer reachable.
+- **Continuation (default).** The Orchestrator sends the QA findings to the *same* Executor via `SendMessage`. Context intact, cheapest path.
+- **Fresh dispatch.** A new Executor spawned from a rebuilt brief (branch name + verbatim findings + no-scope-reopen instruction), exactly as under FWADR-013. **Mandatory** when either of:
+  1. The same finding (or its direct descendant) comes back after a continuation retry — one continuation attempt per finding, then fresh eyes. A continued Executor tends to rationalize its own prior choices; fresh eyes don't.
+  2. The prior Executor is no longer reachable.
 
-**Mechanism.** The Reviewer's `block` return now carries a **Block class** field — `execution` or `approach` — so the Orchestrator routes mechanically instead of interpreting prose. Either mechanism consumes one retry against the cap.
+**Mechanism.** The Orchestrator routes on a fact it can see — did this finding come back? — and classifies nothing: a QA finding describes behaviour, and carries no judgment on whether the approach or the execution is at fault. Either mechanism consumes one retry against the cap. The refactor pass consumes none: it runs after the merge and sends nothing back to the Executor.
 
-The old rule's *stated* rationale (platform constraint) is retired; the fresh-dispatch mechanism survives on its actual merits (independent judgment, deterministic briefs) in the cases where those merits bind.
+Fresh dispatch is not a platform constraint; it is kept on its actual merits (independent judgment, deterministic briefs) in the cases where those merits bind.
 
 ### 3. The Developer's 80/20 middle rung is a consultant subagent
 
@@ -62,13 +61,14 @@ Two further observations from the same runtime assessment are **deliberately def
 
 - Docs and briefs stop going stale on every model-generation change; the only spawn-time obligation is tier resolution.
 - The commit-trailer ledger records truth (actual models) instead of template fiction.
-- Retries get cheaper in the common case (execution-level fixes) while preserving fresh-eyes review where it matters.
-- The Reviewer brief grows one field (Block class); the Orchestrator bootstrap's retry step routes on it.
+- Retries get cheaper in the common case (a fix the same Executor can make) while preserving fresh eyes where a finding has already survived one.
+- No brief carries a routing field; the Orchestrator bootstrap's retry step routes on whether the same finding came back.
 - FWADR-013's peer-dispatch topology (no nested subagent spawns; every subagent a peer under the Orchestrator) is **unchanged** and re-verified — only its retry-mechanism section is superseded.
 
 ## Alternatives considered
 
 - **Literal-name refresh** (update Sonnet/Opus → current names): rejected — reintroduces the same staleness bug on the next model generation.
 - **Single-source model-ladder table** (one file maps role → current model): considered; rejected in favor of role-relative language because the table itself goes stale and adds a doc every role must consult. Spawn-time resolution puts the freshness burden at the only moment freshness is checkable.
-- **SendMessage continuation for *all* retries**: rejected — approach-level blocks are precisely where a continued Executor's self-consistency bias is most costly.
+- **SendMessage continuation for *all* retries**: rejected — a finding that survives one continuation is precisely where a continued Executor's self-consistency bias is most costly.
+- **Routing by a class the judging subagent assigns** (`execution` vs `approach`): rejected ([FWADR-049](fwadr-049-local-cycle-qa-then-refactor.md)) — it needs a subagent that reads the code before the merge, and QA reads none. A wrong approach that still works is the Refactor Developer's to return as a claim.
 - **Keeping fresh-dispatch-only, re-justified on merits**: viable and simpler, but forgoes real cost savings on the most common retry class (small execution fixes); user decision 2026-07-19 chose continuation-by-default.

@@ -16,7 +16,7 @@ etc.", and "this will make testing both faster more useful and less cumbersome."
 Read everything this ticket merged, against `main` as it is now: `git log` for the
 ticket's MRs, their diffs, the W-item and its acceptance criteria. Review as a defensive
 analyst, with the questions of
-[`templates/reviewer-brief.md`](templates/reviewer-brief.md): what breaks, leaks, slows
+[`templates/refactor-developer-brief.md`](templates/refactor-developer-brief.md): what breaks, leaks, slows
 or surprises under inputs and states nobody tried. Then read the tests the ticket added
 or changed.
 

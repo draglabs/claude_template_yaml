@@ -19,21 +19,22 @@ Cross-framework convention is uniform: LangGraph (Supervisor), CrewAI, AutoGen (
 
 ## Decision
 
-**The Orchestrator dispatches Executor, Reviewer, and QA as peers.** No subagent spawns another subagent. The Executor writes and commits; the Orchestrator separately spawns the Reviewer (top tier) and, when required, the QA (work tier) — tiers per [FWADR-022](fwadr-022-runtime-recalibration.md). The Orchestrator owns the retry loop; on a Reviewer `block` or QA `fail`, it runs one Executor fix cycle with the concerns verbatim as sharpened context — continuation of the same Executor via `SendMessage` by default, fresh dispatch on the prior branch for approach-level blocks, a concern that survives one continuation, or an unreachable Executor (FWADR-022; `session-policy.md` §"Orchestrator-owned retry mechanics").
+**The Orchestrator dispatches every subagent as a peer: Executor, QA subagent, Refactor Developer, Integrator-QA, and the consultants.** No subagent spawns another subagent. The Executor writes, tests its own work and commits; the Orchestrator separately spawns a fresh QA subagent (work tier) for the practical pass on every W-item, merges on a `pass`, and then spawns a fresh Refactor Developer (top tier) for the one code review, after the merge — tiers per [FWADR-022](fwadr-022-runtime-recalibration.md), the cycle per [FWADR-049](fwadr-049-local-cycle-qa-then-refactor.md). In batch mode an Integrator-QA stands where the per-item QA subagent does ([FWADR-016](fwadr-016-batch-mode-integrator-qa.md)). The Orchestrator owns the retry loop; on a QA `fail`, it runs one Executor fix cycle with the findings verbatim as sharpened context — continuation of the same Executor via `SendMessage` by default, fresh dispatch on the prior branch when the same finding comes back after a continuation or the Executor is unreachable (FWADR-022; `session-policy.md` §"Orchestrator-owned retry mechanics").
 
 ### Flow
 
 ```
 Orchestrator
-  → Executor (worktree, writes + commits, returns code-only package)
-  → Reviewer (top tier, passed worktree path + commit SHA)
-     block? → Executor fix cycle with concerns; re-run Reviewer
-  → QA (work tier, only after Reviewer ships, only if tier/markers require)
-     fail? → Executor fix cycle with QA findings; re-run from Reviewer
-  → merge to dev, push, auto-advance
+  → Executor (worktree, writes + self-tests + commits, returns code-only package)
+  → QA subagent (work tier, fresh, every W-item; passed the worktree path)
+     fail? → Executor fix cycle with the findings; fresh QA subagent
+  → merge to main by PR
+  → Refactor Developer (top tier, fresh, passed the merge commit)
+     changed anything? → QA subagent on what it touched → its own PR
+  → auto-advance
 ```
 
-**Sequential, not parallel:** Reviewer runs first, QA only after `ship`. Parallel execution would waste QA cycles on code that's about to change.
+**One at a time, in this order:** QA before the merge, the code review after it. Nothing but the practical QA stands between a built feature and `main`; the Refactor Developer sends nothing back to the Executor, so its pass consumes no retries.
 
 **Retry budget:** Orchestrator-owned counter. Default caps (2 for XS/S/M, 3 for L/XL/⚠️) unchanged from the prior model. Each fix cycle consumes one retry, whichever mechanism ran it. On exhaustion, escalate to the user with the unresolved concern and what was tried.
 
@@ -43,30 +44,30 @@ Orchestrator
 
 **Mechanical wins:**
 
-- **Provenance by construction.** The Orchestrator itself called the Reviewer via the Agent tool; the result is in the Orchestrator's own message history, with `agentId` returned automatically. Fabrication — the EI-001 failure mode — is impossible. No `Reviewer subagent id:` field or verification ritual is needed.
+- **Provenance by construction.** The Orchestrator itself called the QA subagent and the Refactor Developer via the Agent tool; each result is in the Orchestrator's own message history, with `agentId` returned automatically. Fabrication — the EI-001 failure mode — is impossible. No subagent-id field or verification ritual is needed.
 - **Works with the Claude Code CLI as shipped.** No reliance on nested Agent-tool calls; fresh dispatch remains available whenever continuation is not.
 - **Aligned with Anthropic's documented constraint** and with every major multi-agent framework's convention.
 
 **Softened claims the framework used to make:**
 
-- **"Orchestrator doesn't read code."** Softens to: *Orchestrator reads Reviewer and QA verdicts, which may cite `file:line`. Orchestrator does not open diffs or source files directly.* Code reading still happens only inside Executor and Reviewer contexts.
-- **"Orchestrator context grows linearly, small per-item."** Verdicts are larger than the old 6-line pass packages (Reviewer returns per-question answers; QA returns per-criterion results). Growth is still linear and bounded — the structured shapes are the cap — but the per-item cost is higher than under A2. See `context-management.md` for updated budget.
+- **"Orchestrator doesn't read code."** Softens to: *Orchestrator reads the QA subagent's and the Refactor Developer's returns, which may cite `file:line`. Orchestrator does not open diffs or source files directly.* Code reading still happens only inside Executor, Refactor Developer and Integrator-QA contexts.
+- **"Orchestrator context grows linearly, small per-item."** Returns are larger than the old 6-line pass packages (QA returns per-criterion results with evidence; the Refactor Developer returns what it changed and what it declined). Growth is still linear and bounded — the structured shapes are the cap — but the per-item cost is higher than under A2. See `context-management.md` for updated budget.
 
 **Rejected as obsoleted by the structural fix:**
 
-- The tactical mitigations proposed for EI-001 — a `Reviewer subagent id:` field in the Executor's PASS shape, a "final bytes" rule for the shape, an explicit "do not paste Reviewer report inline" prohibition — were considered. They are all made unnecessary by peer dispatch: the Orchestrator has direct provenance, so no return-shape lie is possible. Shipping tactical mitigations for a pattern we're removing would be a drift attractor of its own.
+- The tactical mitigations proposed for EI-001 — a reviewing-subagent id field in the Executor's PASS shape, a "final bytes" rule for the shape, an explicit "do not paste a review report inline" prohibition — were considered. They are all made unnecessary by peer dispatch: the Orchestrator has direct provenance, so no return-shape lie is possible. Shipping tactical mitigations for a pattern we're removing would be a drift attractor of its own.
 
 ## Alternatives considered
 
 1. **Keep nested spawning; try harder.** Add concrete JSON Agent-tool invocation examples to the Executor brief, require a specific `subagent_type`, hope for reliability. Rejected because Anthropic's SDK docs state nested spawning is unsupported regardless of how the brief is written. We would be hardening a mechanism against its own constraint.
-2. **SendMessage continuation for every retry.** Rejected ([FWADR-022](fwadr-022-runtime-recalibration.md)): continuation is the default for execution-level blocks, but approach-level blocks go to a fresh Executor — a continued Executor tends to rationalize its own prior choices.
-3. **Parallel Reviewer + QA.** Rejected as premature optimization; sequential is simpler and avoids wasted QA cycles.
+2. **SendMessage continuation for every retry.** Rejected ([FWADR-022](fwadr-022-runtime-recalibration.md)): continuation is the default, but a finding that comes back after one continuation goes to a fresh Executor — a continued Executor tends to rationalize its own prior choices.
+3. **A code review in front of the merge, beside or before QA.** Rejected ([FWADR-049](fwadr-049-local-cycle-qa-then-refactor.md)): it puts round trips over the diff between a working feature and `main`. The code is reviewed once, after the merge, by an agent that acts.
 4. **Keep the A2 name, redefine internally.** Rejected; a misleading name violates the policy-mechanism coherence doctrine just as English-only rules do.
 
 ## Carry-over and retired content
 
 - The `A2` acronym is removed from all framework docs (`session-policy.md`, all brief templates, `dev_framework.md`, `context-management.md`, `coding-standards.md`, `dev-environment.md`, `execution-plans/README.md`).
-- The Executor brief's STEP 4 (self-gate Reviewer + QA loop) collapses into a return-after-commit shape.
-- The Reviewer and QA briefs update their "spawned by" headers to name the Orchestrator.
-- The Orchestrator bootstrap gains explicit STEPs for Reviewer dispatch and QA dispatch, with the retry loop documented.
-- Emergency bypass retrospective Reviewer (session-policy §"When to suspend this policy") was already an Orchestrator-direct spawn pattern — it now matches the standard model instead of being an exception.
+- The Executor brief has no self-gating loop: it returns after its self-test and commit.
+- The QA and Refactor Developer briefs name their spawner in the header.
+- The Orchestrator bootstrap carries explicit STEPs for QA dispatch and the refactor pass, with the retry loop documented.
+- The emergency bypass's refactor pass on the bypass commit (session-policy §"When to suspend this policy") is an Orchestrator-direct spawn like every other — the standard model, not an exception.

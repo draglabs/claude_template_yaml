@@ -10,12 +10,12 @@ Applies to any session (any model tier) driving work items from [execution-plans
 
 Framework docs and briefs never name literal models — model generations change under the framework. Two named tiers, resolved to concrete model names **at spawn time**:
 
-- **Top tier** — the strongest generally available Claude model in the harness at the moment of spawn. Judgment work: Reviewer, Integrator-QA, and judgment-heavy persistent sessions.
-- **Work tier** — a cost-efficient tier below the top tier, sufficient for well-briefed, bounded work: Executor, QA, consultants.
+- **Top tier** — the strongest generally available Claude model in the harness at the moment of spawn. Judgment work: Refactor Developer, Integrator-QA, and judgment-heavy persistent sessions.
+- **Work tier** — a cost-efficient tier below the top tier, sufficient for well-briefed, bounded work: Executor, QA subagent, consultants.
 
 The Integrator-QA additionally requires the **long-context variant** available at the top tier (see §"Batch mode").
 
-**Invariant: a review gate runs at a tier ≥ the tier that wrote the code.** Subagents inherit the parent session's model by default in the current harness — so the spawner sets the work-tier model *explicitly* for Executors/QA/consultants, and for a Reviewer either inherits (when the session itself runs top tier) or explicitly sets the top-tier model. Merge-commit trailers record the **actual resolved model names**, never names copied from a template. See [FWADR-022](adrs/fwadr-022-runtime-recalibration.md).
+**Invariant: the code review runs at a tier ≥ the tier that wrote the code.** Subagents inherit the parent session's model by default in the current harness — so the spawner sets the work-tier model *explicitly* for Executors/QA subagents/consultants, and for a Refactor Developer either inherits (when the session itself runs top tier) or explicitly sets the top-tier model. Merge-commit trailers record the **actual resolved model names**, never names copied from a template. See [FWADR-022](adrs/fwadr-022-runtime-recalibration.md).
 
 ## Under Paperclip mode
 
@@ -27,11 +27,11 @@ As the `FW_Orchestrator` agent on a Paperclip board this policy is unchanged;
 
 | Role | Played by | Responsibility |
 |---|---|---|
-| **Orchestrator** | The active Claude Code session. | **Dispatcher + merger + review coordinator.** Picks the next W-item, pre-creates the worktree off `origin/${INTEGRATION_BRANCH}`, dispatches Executor, then spawns Reviewer and (when required) QA as peer subagents, owns the retry loop, merges, pushes. Does NOT write code. Does NOT open diffs or `src/` directly — reads Reviewer/QA verdicts instead (which may cite `file:line`). |
-| **Executor** | Work-tier subagent spawned via Agent tool by the Orchestrator. | **Writer.** Writes code + tests in a pre-created worktree, commits to the feature branch, returns a code-only package to the Orchestrator. Does NOT spawn Reviewer or QA. Does NOT merge or push. |
-| **Reviewer** | Top-tier subagent spawned via Agent tool **by the Orchestrator**. Sequential-mode (per-task) only. | Reviews the Executor's diff against canonical docs + coding standards. Returns verdict + concerns to the Orchestrator. Does not modify files. |
-| **QA** | Work-tier subagent spawned via Agent tool **by the Orchestrator** — per-W-item (pre-merge, sequential mode only), at phase exit, or post-release. | Runs end-to-end tests against a pre-merge worktree build or the live dev environment. Returns structured pass/fail to the Orchestrator. Cleans up test artifacts on success. |
-| **Integrator-QA** | Top-tier long-context subagent spawned via Agent tool **by the Orchestrator** — batch mode (FWADR-016) only, end of parallel batch. | Integrates N parallel-safe W-item branches, resolves merges, reviews against coding standards, runs full test suite (including live/Playwright), fixes within acceptance, files claims for scope changes. Absorbs per-task Reviewer and pre-merge QA for items in the batch. |
+| **Orchestrator** | The active Claude Code session. | **Dispatcher + QA decider + merger.** Picks the next W-item, pre-creates the worktree off `origin/${INTEGRATION_BRANCH}`, dispatches the Executor, spawns the QA subagent and decides pass or fail from its evidence in the user's place, owns the retry loop, merges, pushes, then spawns the Refactor Developer. Does NOT write code. Does NOT test with its own hands. Does NOT open diffs or `src/` directly — reads the subagents' returns instead (which may cite `file:line`). |
+| **Executor** | Work-tier subagent spawned via Agent tool by the Orchestrator. | **Builder.** Writes code + tests in a pre-created worktree, tests its own work, commits to the feature branch, returns a code-only package with that evidence. Spawns no one. Does NOT merge or push. |
+| **QA subagent** | Work-tier subagent spawned fresh via Agent tool **by the Orchestrator** — every W-item before its merge, what a refactor pass touched, and phase exit. | **Practical pass.** Does the feature work and present as the item says: runs it, tries the acceptance criteria, tries to break it. Reads no diff, judges no code. Returns `pass` or `fail` with findings and evidence; an item with nothing to run says so in one line. Cleans up test artifacts. |
+| **Refactor Developer** | Top-tier subagent spawned fresh via Agent tool **by the Orchestrator**, after the merge. | **The one code review.** Reads the whole diff once against canonical docs + coding standards, decides per finding (expected to decline most), fixes what it keeps, trims tests, runs `scripts/check-touches.sh`. Sends nothing back to the Executor. Returns what it changed (or "nothing to change"), what it declined and why, claims, and doc-conflicts. |
+| **Integrator-QA** | Top-tier long-context subagent spawned via Agent tool **by the Orchestrator** — batch mode (FWADR-016) only, end of parallel batch. | Integrates N parallel-safe W-item branches, resolves merges, runs the full test suite (including live/Playwright) and the practical QA over the batch, fixes within acceptance, files claims for scope changes. |
 | **Doc Consultant** | Work-tier subagent spawned by any role. | Reads the doc corpus and answers a targeted question. Returns a short citation-backed answer. Does not modify files. |
 | **Code Consultant** | Work-tier subagent spawned primarily by the Strategist. | Reads code and answers a targeted question. Returns a short citation-backed answer. Does not modify files. |
 
@@ -41,84 +41,93 @@ Briefing templates for each subagent role live in [`templates/`](templates/). Lo
 
 ### Dispatch flow
 
+One order for every W-item ([FWADR-049](adrs/fwadr-049-local-cycle-qa-then-refactor.md)):
+
 ```
 User ↔ Orchestrator
            │
-           ├─▶ Executor (work tier, worktree) ── code-only return ───▶ Orchestrator
+           ├─▶ Executor (work tier, worktree) ── code + self-test evidence ─▶ Orchestrator
            │
-           ├─▶ Reviewer (top tier)            ── verdict + concerns ─▶ Orchestrator
+           ├─▶ QA subagent (work tier, fresh) ── pass | fail + evidence ───▶ Orchestrator
            │       │
-           │       └─ on block: Orchestrator retries the Executor —
-           │         continuation or fresh dispatch per §"Orchestrator-
-           │         owned retry mechanics" — then re-spawns Reviewer.
+           │       └─ Orchestrator decides. On fail: findings go back
+           │         to the Executor, then a fresh QA subagent.
            │         Consumes one retry.
            │
-           ├─▶ QA (work tier, when required)  ── verdict + results ──▶ Orchestrator
-           │       │
-           │       └─ on fail: same retry loop with QA findings as the
-           │         concerns; re-runs Reviewer then QA. Consumes one
-           │         retry.
+           ▼ on pass (or retry cap + escalation)
+       Orchestrator ──▶ merge PR to main            (Status: merged)
            │
-           ▼ on ship + pass (or retry cap + escalation)
-       Orchestrator ──▶ merge PR to main ──▶ auto-advance
-                                                    │
-                (at phase boundary + user OK) ──────┘
-                                │
-                                ▼
-                        user approves in the QA view → release tag → production CI deploy
+           ├─▶ Refactor Developer (top tier, fresh) ── changed | nothing,
+           │       │                          declined, claims, doc-conflicts
+           │       └─ if it changed anything: QA subagent on what it
+           │         touched ─▶ its own PR to main
+           │
+           ▼ refactor pass finished                  (Status: done)
+       auto-advance
+           │
+           (at phase boundary + user OK)
+           ▼
+       user approves in the QA view → release tag → production CI deploy
 ```
 
-Sequential by design: Reviewer first, QA only after `ship`. Parallel execution would waste QA cycles on code that's about to change.
+**Docs before code is checked at dispatch:** an item whose architectural addition has no merged doc stays `pending` and goes to the Strategist.
 
 ## Tiered execution pattern (sequential mode)
 
 Applies to sequential-mode (per-task) dispatch — W-items with `Parallel-safe: false` or unset. For batch-mode dispatch (`Parallel-safe: true`), see §"Batch mode" below; batch mode does NOT use tier-based retry caps, it uses verdict-driven outcomes from the Integrator-QA.
 
-All tiers use the same peer-dispatch flow. Tiers differ only in **which gates are mandatory** and **how many retries the Orchestrator gets before escalating**.
+All tiers run the same cycle and differ only in **how many retries the Orchestrator gets before escalating**. "Retries" means attempts **after** the initial build: `retries: 2` means build → QA, and if QA fails, up to 2 more (Executor fix cycle with the findings → QA) loops.
 
-"Retries" means attempts **after** the initial write. `retries: 2` means: write → Reviewer (+ QA), and if blocked, up to 2 more (Executor fix cycle with concerns → Reviewer + QA) loops.
+| Tier | Bucket | Retries | Total loops | Notes |
+|---|---|---|---|---|
+| **XS** | Easy | 2 | 3 | Trivial edits. |
+| **S** | Easy | 2 | 3 | |
+| **M** | Unknown tier | 2 | 3 | Ambiguous effort — same budget as easy by default. |
+| **L** | Hard | 3 | 4 | |
+| **XL** | Hard | 3 | 4 | Split if > 4h. |
+| ⚠️ override | — | 3 | 4 | Locks to Hard regardless of base tier. |
 
-| Tier | Bucket | Executor | Reviewer | QA | Retries | Total loops | Notes |
-|---|---|---|---|---|---|---|---|
-| **XS** | Easy | Work tier, worktree | Top tier (required) | Skip unless 🧪 | 2 | 3 | Trivial edits. |
-| **S** | Easy | Work tier, worktree | Top tier (required) | Skip unless 🧪 | 2 | 3 | |
-| **M** | Unknown tier | Work tier, worktree | Top tier (required) | Skip unless 🧪 | 2 | 3 | Ambiguous effort — same budget as easy by default. |
-| **L** | Hard | Work tier, worktree | Top tier (required) | Required | 3 | 4 | |
-| **XL** | Hard | Work tier, worktree | Top tier (required) | Required | 3 | 4 | Split if > 4h. |
-| ⚠️ override | — | Work tier, worktree | Top tier (required) | Required (forced) | 3 | 4 | Locks to Hard regardless of base tier. |
-
-**Every W-item** gets a worktree + a feature branch (`w-<id>/<slug>`). Nothing lands on `main` except via a merged PR after all required gates pass.
+**Every W-item** gets a worktree + a feature branch (`w-<id>/<slug>`), and every tier gets the QA subagent and the refactor pass. Nothing lands on `main` except via a merged PR after QA passes.
 
 ### How the retry budget is used
 
-- **Initial attempt:** Orchestrator dispatches Executor; Executor writes, commits, returns. Orchestrator spawns Reviewer. Orchestrator spawns QA if required. This initial cycle is NOT a retry.
-- **Each retry:** Reviewer `block` or QA `fail` triggers one Executor fix cycle — continuation or fresh dispatch per §"Orchestrator-owned retry mechanics" — with the concerns verbatim as sharpened context, then re-spawn Reviewer (and QA if required). One fix cycle consumes one retry.
-- **Exhaustion:** on retry cap reached with an unresolved block, Orchestrator escalates to the user (see §"When to escalate to the user"). The W-item flips to `blocked` in the plan.
-- A fix that satisfies Reviewer but breaks QA (or vice versa) still counts as one retry, not two. One fix cycle = one retry regardless of which gate failed and which mechanism was used.
+- **Initial attempt:** build, then QA. NOT a retry.
+- **Each retry:** a QA `fail` triggers one Executor fix cycle (§"Orchestrator-owned retry mechanics") with the findings verbatim, then a fresh QA subagent. One fix cycle consumes one retry.
+- **Exhaustion:** on retry cap reached with QA still failing, Orchestrator escalates to the user (see §"When to escalate to the user"). The W-item flips to `blocked` in the plan.
+- The refactor pass consumes no retries.
 
 ### Orchestrator-owned retry mechanics
 
-Retry state lives in the Orchestrator session; it is NOT written to the plan ledger. The plan records only Status transitions (`pending` → `in_progress` → `blocked` / `done` / `shipped`) — retry counts are ephemeral.
+Retry state lives in the Orchestrator session; it is NOT written to the plan ledger. The plan records only Status transitions (`pending` → `in_progress` → `blocked` / `merged` → `done` → `shipped`) — retry counts are ephemeral.
 
 Two retry mechanisms exist ([FWADR-022](adrs/fwadr-022-runtime-recalibration.md)):
 
-- **Continuation (default).** The Orchestrator sends the blocking concerns to the *same* Executor via SendMessage — context intact, cheapest path. The message contains the full verbatim concerns from the Reviewer (or QA) and the one-line instruction: "address these concerns; do not reopen the original scope." Appropriate when the block is about incomplete or incorrect *execution* of a sound approach.
-- **Fresh dispatch.** A new Executor spawned via the Agent tool with a rebuilt brief containing: the feature branch name (worktree already exists; Executor checks out the existing commits), the full verbatim concerns, and the same no-scope-reopen instruction. **Mandatory** when any of:
-  1. The Reviewer's `block` carries `Block class: approach` — the approach is wrong, not the execution. A continued Executor tends to rationalize its own prior choices; fresh eyes don't.
-  2. The same concern (or its direct descendant) survives a continuation retry — one continuation attempt per concern, then fresh eyes.
-  3. The prior Executor is no longer reachable (session ended, agent expired).
+- **Continuation (default).** The Orchestrator sends the QA findings to the *same* Executor via SendMessage — context intact, cheapest path. The message carries the findings and evidence verbatim and one instruction: "fix these findings; do not reopen the original scope."
+- **Fresh dispatch.** A new Executor spawned via the Agent tool with a rebuilt brief containing: the feature branch name (worktree already exists; Executor checks out the existing commits), the full verbatim findings, and the same no-scope-reopen instruction. **Mandatory** when either of:
+  1. The same finding (or its direct descendant) comes back after a continuation — one continuation per finding, then fresh eyes.
+  2. The prior Executor is no longer reachable (session ended, agent expired).
 
-The routing signal is mechanical: the Reviewer's `block` return includes a **Block class** field (`execution` / `approach`); QA `fail`s are treated as `execution` unless the QA return says otherwise. Either mechanism consumes one retry against the tier cap.
+Either mechanism consumes one retry against the tier cap.
 
-The Executor writes a new commit on top of the existing ones — **no rebase, no amend.** The Reviewer reads history; the chain of fix-commits shows the loop's work.
-
-**History note.** Earlier framework versions mandated fresh dispatch exclusively because SendMessage was unavailable in the Claude Code CLI runtime (FWADR-013, verified 2026-04-23). The runtime now provides SendMessage; continuation-by-default is a deliberate choice, with fresh dispatch retained where independent judgment matters. See FWADR-022.
+The Executor writes a new commit on top of the existing ones — **no rebase, no amend.** The chain of fix-commits shows the loop's work.
 
 Escalation triggers and non-triggers are stated once in §"When to escalate to the user".
 
+### The refactor pass
+
+Runs once per W-item, straight after its merge and before the next dispatch ([FWADR-049](adrs/fwadr-049-local-cycle-qa-then-refactor.md)).
+
+1. Orchestrator pre-creates a worktree off the merged `origin/${INTEGRATION_BRANCH}` on branch `w-<id>/refactor` and spawns a fresh Refactor Developer (`templates/refactor-developer-brief.md`) on the item's merge commit.
+2. **Nothing to change** → no PR opens; the item flips `merged → done`.
+3. **A change** → a fresh QA subagent runs on what it touched. On `pass` the change lands by its own PR. On `fail` the findings go back to the same Refactor Developer once; a second `fail` drops the change, with a Notes line on the plan. Either way `merged → done`.
+4. **Claims** — what it cannot settle: a wrong approach, a change of scope, a doc that must change. The Orchestrator files each as an open IC-NNN entry that holds no item; the Strategist turns it into a new W-item or rejects it (§"Claim resolution"). A merged item is never reverted.
+5. **Doc-conflicts** — code that follows a live instruction where an ADR says otherwise — go on the plan's Notes and to the user; the ADR is then rewritten ([FWADR-027](adrs/fwadr-027-living-architecture.md)).
+
+Only the plan's `merged` status makes the pass happen, so no phase exits and no release is proposed while any item is `merged`.
+
 ## Batch mode
 
-An alternative dispatch path for W-items marked `Parallel-safe: true` on the plan. Introduced in [FWADR-016](adrs/fwadr-016-batch-mode-integrator-qa.md) to amortize top-tier review cost across independent work. When multiple parallel-safe W-items are ready to dispatch, the Orchestrator runs them as a batch instead of serially.
+An alternative dispatch path for W-items marked `Parallel-safe: true` on the plan. Decided in [FWADR-016](adrs/fwadr-016-batch-mode-integrator-qa.md). When multiple parallel-safe W-items are ready to dispatch, the Orchestrator runs them as a batch instead of serially.
 
 ### Batch dispatch flow
 
@@ -138,8 +147,9 @@ Orchestrator
               │     └─ red flag + <80% confidence → integration-failure
               │                                    (surface to user; no merge)
               │
-              ├─ Deep pass: pull → merge → review → test (incl. Playwright)
-              │     └─ fix within acceptance (TDD, coding-standards)
+              ├─ Deep pass: pull → merge → test (incl. Playwright) →
+              │     practical QA over the integrated batch
+              │     └─ fix within acceptance
               │
               ├─ Scope-change path (outside acceptance)
               │     ├─ ≥80% confident → file IC-NNN claim on plan; named
@@ -147,18 +157,22 @@ Orchestrator
               │     └─ <80% confident → integration-failure (surface)
               │
               ▼
-         Orchestrator merges clean items to main → auto-advance
+         Orchestrator merges clean items to main (Status: merged)
+              │
+              ▼
+  ─▶ Refactor Developer — ONE pass over the whole batch
+              ▼
+         merged items → done → auto-advance
 ```
 
 ### How batch mode differs from sequential mode
 
 | Concern | Sequential (FWADR-013) | Batch (FWADR-016) |
 |---|---|---|
-| Reviewer stage | Per-task top-tier call | Absorbed into Integrator-QA (one top-tier long-context call per batch) |
-| Pre-merge QA | Per-task work-tier call (L/XL/🧪/⚠️) | Absorbed into Integrator-QA |
-| Phase-exit QA | Unchanged (live dev env) | Unchanged |
-| Retries on `block` | Executor retry cycle (continuation or fresh dispatch) + fresh Reviewer, counted against cap | Integrator-QA fixes inline within acceptance — no Executor bounce. Claim path handles scope issues. |
-| Merge authority | Orchestrator, after Reviewer ships | Orchestrator, after Integrator-QA returns `clean` or `partial` (only clean items merge on partial) |
+| Practical QA before merge | Per-item QA subagent | Integrator-QA, over the integrated batch |
+| Refactor pass after merge | One per item | ONE pass over the whole batch |
+| On a QA `fail` | Executor fix cycle + fresh QA subagent, counted against cap | Integrator-QA fixes inline within acceptance — no Executor bounce. Claim path handles scope issues. |
+| Merge authority | Orchestrator, after QA passes | Orchestrator, after Integrator-QA returns `clean` or `partial` (only clean items merge on partial) |
 | Conflict resolution | Orchestrator (conflicts rare — one branch merges at a time) | Integrator-QA (single long-context view sees all diffs; conflicts more likely given concurrent work) |
 
 ### Eligibility
@@ -179,7 +193,7 @@ Unlike per-task retries, batch-mode does not have a fixed "retry cap." The Integ
 - **Returns `integration-failure`** — first-pass red flag or low-confidence scope issue. Nothing merged. Surface to user immediately.
 - **Returns `stumped`** — deep pass revealed something the Integrator can't resolve, including within-acceptance. Nothing merged. Surface to user.
 
-There is no "re-run the Integrator-QA" loop the way sequential mode runs Reviewer loops. If the Integrator can't close a batch, the user decides next steps. Re-dispatching Executors to the same items with sharpened briefs is one option the user may choose, but it's a user decision, not an automatic retry.
+There is no "re-run the Integrator-QA" loop the way sequential mode runs QA loops. If the Integrator can't close a batch, the user decides next steps. Re-dispatching Executors to the same items with sharpened briefs is one option the user may choose, but it's a user decision, not an automatic retry.
 
 ### Claim resolution
 
@@ -191,7 +205,9 @@ Status writes on the active execution plan are **atomic with the git events that
 
 - **Orchestrator** (Orchestrator-mode phases) — owns most transitions:
   - `pending → in_progress` on Executor dispatch (commit the plan update **before** spawning the Executor; no "update later").
-  - `in_progress → done` alongside the merge commit.
+  - `in_progress → merged` alongside the merge commit: on `main`, refactor pass outstanding.
+  - `merged → done` when the refactor pass has finished (its PR landed, or it changed nothing).
+  - Files the IC-NNN claim a refactor pass returns, as an open entry in `claims.md` that holds no item.
   - `in_progress → blocked` on Executor stumped or Integrator-QA integration failure.
   - `blocked → in_progress` on re-dispatch with sharpened brief.
   - `done → shipped` once the release tag that carries the item is cut.
@@ -199,16 +215,15 @@ Status writes on the active execution plan are **atomic with the git events that
 - **Strategist** — owns `held → in_progress` (claim approve / modify) and `held → blocked` (claim reject). Atomic with claim disposition: one commit moves the IC-NNN entry from "## Open" to "## Resolved" on `claims.md` AND flips the named W-items' Status on the index. If the disposition revises acceptance, the W-item file edit is part of the same commit.
 - **Developer** (Developer-mode phases) — owns Developer-mode lifecycle transitions ([FWADR-018](adrs/fwadr-018-developer-role.md)):
   - `pending → in_progress` on item claim (atomic with branch creation + the user-anchor message).
-  - `in_progress → code_review` when the user confirms the feature works (atomic with a "ready for review" commit on the W-item branch; Developer then spawns a Reviewer subagent).
-  - `code_review → done` on Reviewer-subagent ship verdict (atomic with the merge to `main` + Implementation log written on the W-item file).
-  - `code_review → in_progress` on a self-review block, user-mediated re-engagement (NOT auto-loop).
+  - `in_progress → merged` when the user confirms the feature works (atomic with the merge to `main` + Implementation log written on the W-item file; the Developer then spawns a Refactor Developer subagent).
+  - `merged → done` when that refactor pass has finished.
   - `in_progress → blocked` when an issue is unblockable.
   - `in_progress → held` when filing a claim mid-work (rare path; same shape as Integrator-QA's claim filing).
   - `done → shipped` when the phase is Developer-driven, once the release tag that carries the item is cut.
 
-A retry dispatch (`blocked → in_progress` or `code_review → in_progress`) does NOT increment any counter on the plan — the W-item simply moves through Status. Retry counts are role-internal (Orchestrator's tier-based caps, Developer's user-mediated re-engagement).
+A retry dispatch (`blocked → in_progress`) does NOT increment any counter on the plan — the W-item simply moves through Status. Retry counts are role-internal (Orchestrator's tier-based caps, Developer's user-mediated re-engagement).
 
-**Mode coexistence per item (FWADR-018 §"Mode field is advisory, not binding").** Orchestrator and Developer modes both write Status. Per-item collision is naturally enforced by the mode-specific Status paths — Orchestrator's `pending → in_progress → done` and Developer's `pending → in_progress → code_review → done` take different routes from `in_progress`. Plans carry a Strategist-set `Mode` field as a recommendation (advisory, not binding); mixed-mode phases are allowed. Items lock into a mode at claim time via the path they take. Claim attribution lives in the plan's Notes section for at-a-glance disambiguation of in-flight items.
+**Mode coexistence per item (FWADR-018 §"Mode field is advisory, not binding").** Orchestrator and Developer modes both write Status. Both modes move an item through the same statuses; they differ in who answers for QA — the Orchestrator or the user. Plans carry a Strategist-set `Mode` field as a recommendation (advisory, not binding); mixed-mode phases are allowed. An item locks into a mode at claim time: the claim line in the plan's Notes section says which session owns it, and the other mode leaves it alone.
 
 PLAN-WRITE DISCIPLINE — the read-fresh / Edit / single-commit / verify-pushed sequence — applies at all four write sites. The Orchestrator's discipline lives in [`templates/orchestrator-bootstrap.md`](templates/orchestrator-bootstrap.md) (top of file). The Integrator-QA's lives in [`templates/integrator-qa-brief.md`](templates/integrator-qa-brief.md) §STEP 3. The Strategist's lives in [`strategist.md`](strategist.md) §"Plan-write discipline (claim disposition)." The Developer's lives in [`developer.md`](developer.md) §"Plan-write discipline (Developer)."
 
@@ -229,11 +244,11 @@ CLAUDE.md's Status line is a one-liner ("Phase 2 active, stream A in flight") po
 
 ### Reconciliation on session start
 
-On Orchestrator bootstrap, STEP 0 reconciles the ledger against git reality. See [`templates/orchestrator-bootstrap.md`](templates/orchestrator-bootstrap.md) STEP 0. If the plan says `pending` but a branch with commits exists, or if the plan says `in_progress` on a branch that's been deleted, the Orchestrator surfaces the discrepancy to the user before dispatching anything new.
+On Orchestrator bootstrap, STEP 0 reconciles the ledger against git reality. See [`templates/orchestrator-bootstrap.md`](templates/orchestrator-bootstrap.md) STEP 0. If the plan says `pending` but a branch with commits exists, or if the plan says `in_progress` on a branch that's been deleted, the Orchestrator surfaces the discrepancy to the user before dispatching anything new. An item found at `merged` owes its refactor pass first.
 
 ## Auto-advance after merge
 
-After merging to **`main`** (and after flipping the W-item Status to `done`), **immediately orient on the next W-item**. No "Ready for your go?" pause.
+After merging to **`main`** and finishing the item's refactor pass (Status `done`), **immediately orient on the next W-item**. No "Ready for your go?" pause.
 
 **Pause only if:**
 - Retry cap was exhausted and the W-item flipped to `blocked`.
@@ -246,32 +261,32 @@ After merging to **`main`** (and after flipping the W-item Status to `done`), **
 
 ## Mandatory overrides
 
-- **⚠️ items** — Top-tier review is already the default. ⚠️ additionally forces QA regardless of tier and bumps the retry cap to 3.
+- **⚠️ items** — bumps the retry cap to 3 regardless of tier.
 - **🔍 items** — The Orchestrator runs the spike directly (research, not code). 2h max. No Executor dispatch. Validate conclusions in the real runtime environment, not simplified tests. This is the ONE case where the Orchestrator touches content, because there's no diff to produce.
-- **🧪 items** — QA required regardless of tier. Orchestrator dispatches QA after Reviewer ships.
+- **🧪 items** — the practical QA must run the feature live; "nothing to run" is not an accepted return.
 - **Parallel execution** — only for dependency-graph-independent W-items marked `Parallel-safe: true` on the plan (see [FWADR-016](adrs/fwadr-016-batch-mode-integrator-qa.md) and `execution-plans/README.md §"Parallel-safe field"`). Two dispatch paths:
-  - **Batch mode (Parallel-safe: true):** Orchestrator dispatches up to ~3 concurrent Executors, one worktree each. When all return, a single Integrator-QA (top tier, long-context) call absorbs per-task Reviewer + pre-merge QA — one top-tier call amortized across the batch instead of N. See §"Batch mode" below.
-  - **Sequential mode (Parallel-safe: false or unset):** Orchestrator runs each W-item through its own per-task peer chain (Executor, Reviewer, optional QA) serially. This is the FWADR-013 default.
+  - **Batch mode (Parallel-safe: true):** Orchestrator dispatches up to ~3 concurrent Executors, one worktree each. When all return, a single Integrator-QA (top tier, long-context) call integrates and QAs the batch. See §"Batch mode" below.
+  - **Sequential mode (Parallel-safe: false or unset):** Orchestrator runs each W-item through its own cycle serially. This is the FWADR-013 default.
   Practical cap on batch size is ~3 W-items — wider batches increase Integrator-QA blast radius on failure.
 - **Doc questions → Doc Consultant, not inline reads.** When the Orchestrator needs to check a locked decision, cross-reference acceptance criteria, or verify a constraint, spawn a Doc Consultant subagent instead of reading the docs inline. The Consultant's 10-line answer costs far less context than loading 3 full docs. Exception: docs already loaded at session start (Layer 1).
 - **Strategist code questions → Code Consultant.** The Strategist does not load project `src/`. When it needs a code-level fact to approve a plan or verify a claim, it spawns a Code Consultant subagent.
-- **Code-quality rules live in the subagent layer.** The Orchestrator does not carry `docs/dev_framework/coding-standards.md`. TDD, no-hardcoded-values, and fail-loudly enforcement happens in the Executor brief (authoring) and Reviewer brief (blocking merge). If a Reviewer returns `ship` on code that violates the standards, that's a Reviewer bug — file an execution incident.
+- **Code-quality rules live in the subagent layer.** The Orchestrator does not carry `docs/dev_framework/coding-standards.md`. TDD, no-hardcoded-values, and fail-loudly enforcement happens in the Executor brief (authoring) and the Refactor Developer brief (fixing after the merge).
 
 ## Trust but verify
 
-Under peer dispatch, the Orchestrator called each subagent itself. Provenance is mechanical — the Agent tool results are in the Orchestrator's own message history, each with an `agentId`. Fabrication of a verdict is impossible by construction.
+The Orchestrator called each subagent itself, so provenance is mechanical: the Agent tool results are in its own message history, each with an `agentId`.
 
 On each subagent return the Orchestrator checks:
 
-1. **Executor return.** Confirms the worktree branch exists and matches the claimed `w-<id>/<slug>` name. Reads the 1-line diff summary and the Files touched list. Flags scope creep (files outside the brief's Touches) — this is the one code-level check the Orchestrator does, because the Reviewer hasn't run yet.
-2. **Reviewer return.** Reads the verdict (`ship` / `ship-with-concerns` / `block`) and the per-question answers. On `block`, reads the listed concerns — they become the next Executor's brief.
-3. **QA return (when required).** Reads the verdict and per-criterion results. On `fail`, reads the precise file:line or behavior hint — that becomes the next Executor's brief.
+1. **Executor return.** Confirms the worktree branch exists and matches the claimed `w-<id>/<slug>` name. Reads the 1-line diff summary and the Files touched list. Flags scope creep (files outside the brief's Touches) — this is the one code-level check the Orchestrator does before the merge. Confirms the self-test evidence is there.
+2. **QA return.** Reads `pass` / `fail`, the findings and the evidence, and **decides pass or fail in the user's place**. A `pass` counts only when every acceptance criterion carries evidence (a command and its output, a screenshot), or the one line saying there is nothing to run; a criterion without evidence goes to a fresh QA subagent, not to the merge. On `fail`, the findings go to the Executor.
+3. **Refactor Developer return.** Reads what it changed, what it declined and why, claims and doc-conflicts, and acts per §"The refactor pass".
 
-The Orchestrator does NOT open diffs or source files directly. Verdicts cite `file:line`; the Orchestrator reads the citations as evidence, not the code itself. Code reading remains bounded to Executor and Reviewer contexts.
+The Orchestrator does NOT open diffs or source files directly. Returns cite `file:line`; it reads the citations as evidence, not the code. Code reading stays in Executor and Refactor Developer contexts.
 
 ## Orchestrator model choice
 
-Under peer dispatch the Orchestrator sees Reviewer and QA verdicts inline — per-question answers, per-criterion results — which is more context than the old 6-line pass packages of earlier models. The **top tier** is preferred when retry judgment is likely to matter (⚠️ density, ambiguous Reviewer concerns, scope-creep calls). The **work tier** remains sufficient for phases of routine W-items where most items ship on first pass.
+The **top tier** is preferred when the Orchestrator's judgment is likely to matter (⚠️ density, ambiguous QA evidence, scope-creep calls). The **work tier** remains sufficient for phases of routine W-items where most items pass QA first time.
 
 ## Branching and isolation (main → release)
 
@@ -289,7 +304,7 @@ feature (w-<id>/<slug>) ───PR────▶ main ──Approve in QA view
 
 See [`dev-environment.md`](dev-environment.md) for local vs remote dev mode.
 
-Every W-item follows one of two flows depending on its `Parallel-safe` field (see §"Batch mode" above and [FWADR-016](adrs/fwadr-016-batch-mode-integrator-qa.md)). The sequential flow described below is per-task mode (FWADR-013); batch-mode items follow the batch flow in §"Batch mode" §"Batch dispatch flow" instead of steps 3–4 below.
+Every W-item follows one of two flows depending on its `Parallel-safe` field (see §"Batch mode" above and [FWADR-016](adrs/fwadr-016-batch-mode-integrator-qa.md)). The sequential flow described below is per-task mode (FWADR-013); batch-mode items follow the batch flow in §"Batch mode" §"Batch dispatch flow" instead of steps 3–5 below.
 
 ### Sequential mode (Parallel-safe: false or unset)
 
@@ -297,20 +312,20 @@ Every W-item follows one of two flows depending on its `Parallel-safe` field (se
 
    **Mechanism, not intention.** The Agent tool's `isolation: "worktree"` flag creates a worktree from the parent session's current HEAD. If the Orchestrator happens to be sitting on `main` (or any other branch) when it dispatches, the worktree — and therefore the feature branch — inherits THAT base. Rule compliance here requires the Orchestrator to pre-create the worktree off `origin/${INTEGRATION_BRANCH}` explicitly so the base becomes a literal command-line argument. "I read the rule" is not enforcement. The command is.
 
-2. **Executor** writes code + tests inside the worktree, commits to the feature branch, runs its own Tier 1 tests + coding-standards self-check, returns a code-only package to the Orchestrator.
+2. **Executor** writes code + tests inside the worktree, commits to the feature branch, runs its own Tier 1 tests + coding-standards self-check, runs the feature, returns a code-only package to the Orchestrator.
 
-3. **Orchestrator** spawns the Reviewer (top tier) as a peer Agent-tool call, passing the worktree path and the latest commit SHA. On `block`, Orchestrator runs one Executor fix cycle — continuation or fresh dispatch per §"Orchestrator-owned retry mechanics" — and re-spawns the Reviewer. Retry cap per tier.
+3. **Orchestrator** spawns a fresh QA subagent on the worktree and decides from its evidence. On `fail`: one Executor fix cycle per §"Orchestrator-owned retry mechanics", then a fresh QA subagent. Retry cap per tier.
 
-4. **Orchestrator** (if tier L/XL or marker 🧪 or ⚠️) spawns the QA as a peer Agent-tool call after Reviewer ships. Same retry pattern on `fail`.
+4. **Orchestrator** verifies the returns per §"Trust but verify", lands the feature branch on **`main`** by PR ([FWADR-035](adrs/fwadr-035-git-flow-mode.md)); Status `merged`. If remote-hosted dev, CI now deploys to `{{sub}}.dev.{{website}}.com`: confirm the dev harness is green on that deploy and post the result link on the W-item ([`dev-environment.md`](dev-environment.md) §"Test tiers and the dev harness").
 
-5. **Orchestrator** verifies the return per §"Trust but verify", lands the feature branch on **`main`** by PR ([FWADR-035](adrs/fwadr-035-git-flow-mode.md)). If remote-hosted dev, CI now deploys to `{{sub}}.dev.{{website}}.com`: confirm the dev harness is green on that deploy and post the result link on the W-item ([`dev-environment.md`](dev-environment.md) §"Test tiers and the dev harness"). Auto-advance to next W-item.
+5. **Orchestrator** runs the refactor pass (§"The refactor pass"); Status `done`. Auto-advance to next W-item.
 
 ### Batch mode (Parallel-safe: true)
 
 Same worktree pre-creation discipline per item (step 1), same Executor self-test discipline (step 2). Differences:
 
 - Orchestrator dispatches up to ~3 Executors concurrently.
-- When all N Executors return, Orchestrator spawns a single Integrator-QA (top tier, long-context) that absorbs per-task Reviewer + pre-merge QA for every item in the batch (replaces steps 3–4).
+- When all N Executors return, Orchestrator spawns a single Integrator-QA (top tier, long-context) that integrates and QAs the batch (replaces step 3).
 - Integrator-QA returns `clean` / `partial` / `integration-failure` / `stumped`. On `clean`, Orchestrator merges every item. On `partial`, Orchestrator merges the non-blocked items and leaves the claim-blocked items for Strategist disposition. On `integration-failure` or `stumped`, Orchestrator surfaces to the user (no merge).
 - Fix commits authored by the Integrator-QA are already on the batch's branch when its return lands; Orchestrator does not re-merge those.
 
@@ -326,8 +341,7 @@ Merge w-a2/some-feature: short description
 <diff 1-line summary from Executor>
 
 Executor: <model resolved at spawn> (worktree-isolated)
-Reviewer: <model resolved at spawn>, <verdict>
-QA: <model resolved at spawn>, <pass | n/a>
+QA: <model resolved at spawn>, pass
 Retries used: <n>/<retries>
 
 Lessons learned:
@@ -335,8 +349,9 @@ Lessons learned:
   - <bullet>
 
 Co-Authored-By: Claude <executor model> <noreply@anthropic.com>
-Co-Authored-By: Claude <reviewer model> <noreply@anthropic.com>
 ```
+
+A refactor pass's merge commit (`Refactor w-a2: <what changed>`) names its Refactor Developer and QA models the same way.
 
 Model lines record the **actual model names resolved at spawn time** — never copy literal names from a template. A trailer that names a model the agent didn't run on is a ledger that lies (FWADR-022).
 
@@ -354,11 +369,11 @@ All W-items done is necessary but not sufficient. Phase exit requires **demonstr
 
 ### Steps
 
-1. Confirm every W-item in the phase is merged to `main` (no `blocked` items outstanding).
+1. Confirm every W-item in the phase is `done` — none `blocked`, none `merged` (refactor pass outstanding; run it first).
 2. Tier 1 green in CI on `main`; Tier 2 and Tier 3 green on the dev harness page.
 3. Apply all pending migrations (on the dev environment or locally if local-hosted).
 4. Wait for CI on the head of `main` to pass and deploy the dev environment — this is the exact commit the tag will release.
-5. **Orchestrator spawns a QA subagent against `{{sub}}.dev.{{website}}.com`** (this is the same peer-dispatch pattern as per-W-item QA; spawn context is "phase exit"). Record pass/fail per criterion.
+5. **Orchestrator spawns a QA subagent against `{{sub}}.dev.{{website}}.com`** (the same peer-dispatch pattern as per-W-item QA; spawn context is "phase exit"). Record pass/fail per criterion.
 6. Report per-criterion results to the user. **Explicit user authorization required to proceed.** The user sees the QA verdict; the user approves in the QA view or holds.
 7. The user works the checklist in the QA view on dev and presses **Approve**; the `release` job cuts the tag `v<X.Y.Z>` ([`dev-environment.md`](dev-environment.md) §"Release by approval"). Production CI deploys the tag.
 8. Optional post-release smoke test against production URL (`{{sub}}.{{website}}.com`). Strongly recommended for phases that touched critical paths (auth, billing, data migration). Not mandatory.
@@ -380,14 +395,14 @@ The Orchestrator relays to the user when:
 - Retry cap exhausted on a W-item with an unresolved concern.
 - Executor returned "brief ambiguity at confirm" — no code produced, the brief needs judgment the Orchestrator can't provide.
 - A W-item returned with architectural ambiguity the Orchestrator cannot resolve (locked-decision collision, plan contradiction, scope ambiguity).
-- A sensitive surface (auth, keys, billing, data migration) surfaced a Reviewer concern the retry loop couldn't close.
+- A sensitive surface (auth, keys, billing, data migration) surfaced a QA finding the retry loop couldn't close, or a Refactor Developer claim.
 - A W-item consumed substantially more than the effort-estimate budget (> 50% over).
 - A spike (🔍) diverged from the expected approach.
 
 The Orchestrator does NOT escalate when:
 
-- All gates passed within the retry cap — merge, auto-advance, no interruption.
-- A single retry closed the concern cleanly.
+- QA passed within the retry cap — merge, refactor pass, auto-advance, no interruption.
+- A single retry closed the finding cleanly.
 
 ## Automatic re-orientation on context resets
 
@@ -432,23 +447,23 @@ Peer-dispatch discipline is for normal operations. When production is on fire an
 
 Under bypass:
 
-1. **Orchestrator writes the fix itself and lands it by an expedited PR to `main`**, merged at once — no Reviewer, no review offer. The pre-push guard (FWADR-023) blocks a direct push to `main` and every tag push even during a fire; there is no bypass. This is the single explicit exception to "Orchestrator doesn't write code." CI deploys the dev environment.
+1. **Orchestrator writes the fix itself and lands it by an expedited PR to `main`**, merged at once — no Executor, no QA subagent, no review offer. The pre-push guard (FWADR-023) blocks a direct push to `main` and every tag push even during a fire; there is no bypass. This is the single explicit exception to "Orchestrator doesn't write code." CI deploys the dev environment.
 2. **Commit with a `[bypass]` tag** in the first line, plus a one-line reason:
    ```
    [bypass] Fix null-deref on /api/login — prod error rate spike
 
-   Reason: blocking all logins as of <timestamp>. Peer-dispatch review
-   suspended per user request. Retrospective Reviewer within 24h.
+   Reason: blocking all logins as of <timestamp>. Peer dispatch
+   suspended per user request. Refactor pass within 24h.
    ```
 3. **The user approves the fix in the QA view on dev**; the `release` job cuts the tag and production CI deploys ([`dev-environment.md`](dev-environment.md) §"Release by approval"). If the QA view itself is down, the user cuts the tag in the git host's UI.
 
-   **Race note:** if an Executor is mid-flight when the bypass lands, let it complete. Its feature branch was based on pre-bypass `main`, and its Reviewer ran against pre-bypass state; merge `main` into the branch before its PR lands. After the merge, CI on `main` (remote-hosted) or a quick local smoke (local-hosted) re-verifies the combined state. The auto-advance rule already gates the next W-item on that CI being green. If it fails, treat it as a normal red-`main` incident and fix by PR.
-4. **Within 24h, Orchestrator spawns a retrospective Reviewer** on the bypass commit (use the Reviewer brief as-is, pass the commit SHA instead of a worktree path). This is the same peer-dispatch call as a normal Reviewer spawn — the emergency path uses the standard mechanism, not a bespoke one. Two outcomes:
-   - **`ship` or `ship-with-concerns`** — log the Reviewer verdict as a follow-up commit or annotation. Discipline is restored.
-   - **`block`** — the bypass introduced a new problem. Open a cleanup W-item in the active plan with the Reviewer's concerns as acceptance criteria, and run it through the normal flow.
+   **Race note:** if an Executor is mid-flight when the bypass lands, let it complete. Its feature branch was based on pre-bypass `main`, and its QA ran against pre-bypass state; merge `main` into the branch before its PR lands. After the merge, CI on `main` (remote-hosted) or a quick local smoke (local-hosted) re-verifies the combined state. The auto-advance rule already gates the next W-item on that CI being green. If it fails, treat it as a normal red-`main` incident and fix by PR.
+4. **Within 24h, Orchestrator runs the refactor pass on the bypass commit** (§"The refactor pass") — the standard mechanism, not a bespoke one. Two outcomes:
+   - **Nothing to change, or a change that lands by its own PR after QA** — discipline is restored.
+   - **A claim** — the bypass introduced a problem the pass cannot settle. It becomes a cleanup W-item and runs through the normal flow.
 5. **Log the bypass in `execution-incidents.md`.** Every bypass is an incident by definition — the process failed to be fast enough to handle a real need. Incidents feed policy improvement.
 
-Bypass is explicit and ugly on purpose. The `[bypass]` tag makes it searchable. The 24h retrospective is a forcing function. If bypasses are happening more than a few times a quarter, the dispatch pattern isn't fitting the reality and needs policy review.
+Bypass is explicit and ugly on purpose. The `[bypass]` tag makes it searchable. The 24h refactor pass is a forcing function. If bypasses are happening more than a few times a quarter, the dispatch pattern isn't fitting the reality and needs policy review.
 
 ### Other suspensions
 
