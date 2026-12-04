@@ -773,7 +773,10 @@ and protected release tags that only the service's release token may create. Wha
   it refuses or when something fails on the service's side before the board answered, and held when it did not answer or
   something failed after it did. When the service starts, every claim an earlier process left is turned into held: it may have
   been sent, so it is neither released nor hidden, and its owner sees the two choices. Text typed that equals a draft already
-  saved in that section is not saved again, so it is not sent twice.
+  saved in that section is not saved again, so it is not sent twice. **The same words are one draft** (W-H7 fix 3): Save note with
+  the words of a draft he already keeps for that ticket and round (unsent, not held back, not being sent) keeps nothing new and says
+  "That note is already saved as a draft, so nothing new was saved."; and the store itself (`Store.save_draft`, in one transaction)
+  never keeps a second identical draft, whatever posts it (a second Save, a plain post without script, a repeated or forged one).
 - **What Notify posted is shown at once** under the notes already sent, from what the service kept, and stays until the
   ticket's comments, as read, hold that text. It is never dropped by the time of a read alone.
 - **The deployed commit** and the closing lines are as above. The board's own words in a refusal have the key and any bearer
@@ -1159,7 +1162,12 @@ on for the project on the settings page. The numbers are in one place, `qa/fresh
   that left while he was typing in it keeps its section: "<the ticket> is no longer waiting for you. What you typed is still in the box: Save
   note keeps it as a draft, shown under "Notes on tickets that are no longer waiting" beside the New Ticket box, from where Notify the
   team can still send it to the ticket." A tab whose last ticket left while he typed stays until he is done. The chat panel is outside
-  every unit and is never touched.
+  every unit and is never touched. **Save note there** (W-H7 fix 3): the service keeps the draft and answers at the top of the page as
+  before, its sentence marked `data-qa-draft-saved`; the page then says it in the section he was in, with the focus on it, the box
+  gone (its words are the draft now, so nothing is left to lose and nothing to save twice), and a button, "Show Notes on tickets that
+  are no longer waiting", that shows the Planning tab and moves the focus to that block. The section goes when he leaves it, and the
+  live line then says where the note is kept. A save the service did not keep (a refusal) leaves the box, its words and the section
+  as they were. Without script the post comes back to the top of the tab it was made on, where the sentence is.
 - **Held presses** keep their own, faster watch (5 seconds, then every 10): the refresh never replaces a block marked
   `data-qa-pending="held"`, so its once-only sentence ("Sent, with your note.") is said by that watch and then kept through later draws.
   The fragment says nothing once-only (no `tell_once`, no kept result sentence). A block drawn with `data-qa-pending` starts that watch.
@@ -1172,6 +1180,13 @@ on for the project on the settings page. The numbers are in one place, `qa/fresh
   in them…"), counted from the page each time a section is drawn, marked or released, and is empty when none is; correcting it is not
   announced. Focus resting on a result sentence (where a press or a note puts it) holds nothing back: the section is drawn and the focus
   stays on the same sentence.
+- **No age is claimed while the page does not ask** (W-H7 fix 3). While the page asks, the heard line and the head's "Read N ago." are
+  the service's words of the last answer (every 20 seconds), and the sections' ages are drawn again at least every 5 minutes. When it
+  stops or cannot ask (signed out, the switch turned off, this service not answering, the page not in front), every line that says an
+  age (the heard line, the head's "Read N ago.", a pull request list's age, a place's "as of N ago") is replaced by words true without a
+  clock ("This page stopped looking for changes when you were signed out, so what it shows may be old.", "Read when this page last
+  heard from this service; it may be old.", "…, as of when this page last heard from this service."). An answer puts them back and the
+  draw after it gives them afresh.
 - **Hidden, closed, failing, signed out.** A hidden tab cancels the next ask and asks again at once when it is shown. In the bubble's
   overlay the frame's visibility follows the tab; closing the overlay posts `qa:close` (already), on which the page stops asking, and the
   frame is removed; opening it again loads the view afresh. When this service does not answer, the page waits twice as long each time

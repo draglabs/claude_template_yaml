@@ -60,9 +60,14 @@ def note(request: Request) -> Response:
     if do == "update":
         changed = form.get("note_id", "").isdigit() and store.update_draft(user, int(form["note_id"]), body)
         return section.answer(request, key, "Draft changed. It has still gone nowhere." if changed else "That draft is not there.")
+    if any(one.body == body and not one.held for one in store.drafts_for(user, ticket_id, round_)):
+        return section.answer(request, key, ALREADY_SAVED)        # the same words are one draft (store.save_draft holds to it too)
     store.save_draft(user, ticket_id, round_, body, request.now, ticket.identifier if ticket else "",
                      kind != "orphan")
     return section.answer(request, key, "Note saved. It is a draft: nothing has gone to the team. Notify the team sends it, and so does a press.")
+
+
+ALREADY_SAVED = "That note is already saved as a draft, so nothing new was saved. Nothing has gone to the team."
 
 
 HELD_PRESS = ("Nothing was sent: the press of this ticket is held, and the notes you wrote before it went with the press: they "

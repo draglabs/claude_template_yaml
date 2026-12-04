@@ -44,8 +44,9 @@ def version(request: Request) -> Response:
     kept = request.store.load_list()
     words, ok = fresh.heard(kept.read_at if kept else None, kept.problem if kept else "", kept.tried_at if kept else None, request.now)
     request.app.refresher.on_poll(request.project)
+    # `read`: the board head's "Read N ago.", which the page re-words with every answer (W-H7 fix 3)
     return Response.json({"version": fresh.version(page), "ages": fresh.ages(request.now), "heard": words, "board_ok": ok,
-                          "signed_in": True})
+                          "read": page["waiting"].get("age", ""), "signed_in": True})
 
 
 def board(request: Request) -> Response:

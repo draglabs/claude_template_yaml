@@ -6,7 +6,7 @@
   {% elif waiting.state == "refused" %}
     <p class="qa-problem">{{ waiting.sentence }}</p>
   {% else %}
-    <p class="qa-sub">{{ waiting.age }}
+    <p class="qa-sub">{% if refresh %}<span data-qa-read>{% endif %}{{ waiting.age }}{% if refresh %}</span>{% endif %}
       {% if waiting.problem %}The board could not be read {{ waiting.problem_ago }} ago, so this is the last list it gave: {{ waiting.problem }}{% endif %}</p>
     {% if waiting.unreadable %}<p class="qa-problem">{{ waiting.unreadable }}</p>{% endif %}
     {% if not waiting.tickets and not waiting.unreadable %}<p class="qa-empty">{{ waiting.empty }}</p>{% endif %}
