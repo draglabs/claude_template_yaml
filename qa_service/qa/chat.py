@@ -178,6 +178,7 @@ class Read:
     comment: str = ""
     comment_by: str = ""        # "an agent", "a person", or "" when the board does not say
     comment_at: str = ""        # the board's own time text, or ""
+    comment_unread: bool = False   # the ticket was read, its comments could not be
 
 
 def listed_from(snapshot: Any, planning_project: str) -> List[Listed]:
@@ -221,7 +222,9 @@ def material(reads: Sequence[Read]) -> str:
         if one.state == FOUND:
             row = {"identifier": one.identifier, "state": "found on this project's board", "title": _cut(one.title, MAX_TITLE_CHARS),
                    "description": _cut(one.description, MAX_DESCRIPTION_CHARS) or "(no description)"}
-            if one.comment:
+            if one.comment_unread:
+                row["newest_comment"] = "(its comments could not be read just now)"
+            elif one.comment:
                 row["newest_comment"] = {"by": one.comment_by or "not said", "at": one.comment_at or "not said",
                                          "text": _cut(one.comment, MAX_COMMENT_CHARS)}
             else:

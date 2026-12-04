@@ -58,6 +58,7 @@ body { max-width: none; margin: 0; padding: 0; }
 @media (max-width: 34rem) { .qa dl { grid-template-columns: minmax(0, 1fr); } .qa dd { margin-bottom: .4rem; } }
 </style>
 {% endblock %}
+{% block head %}{% if chat %}{% include "_chat_style.html" %}{% endif %}{% endblock %}
 {% block body %}
 <main class="qa">
   <p class="qa-eyebrow">QA</p>
@@ -216,5 +217,5 @@ body { max-width: none; margin: 0; padding: 0; }
   {% endif %}
 
   {% if page.footer %}<p class="qa-footer">{{ page.footer }}</p>{% endif %}
-</main>
+</main>{% if chat %}{% include "_chat.html" %}{% endif %}
 {% endblock %}

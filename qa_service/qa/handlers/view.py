@@ -1,5 +1,5 @@
 """The signed-in page: the kept list at once, the board and the apps read again behind it."""
-from .. import pages, pulls, view
+from .. import chat, chat_flow, pages, pulls, view
 from . import harness as harness_runs, section
 from ..web import Request, Response
 
@@ -15,7 +15,14 @@ def get(request: Request) -> Response:
                       section.viewer_for(request, said), held=_held(project),
                       tab=request.query.get("tab", ""), framed=bool(request.frame_suffix), **harness_runs.parts_for_view(request, said))
     return Response.html(pages.render_for(request, "view.html", nav=True, project=project.registration.project, user=request.user,
-                                      host=request.host, csrf=request.session.csrf, page=page))
+                                      host=request.host, csrf=request.session.csrf, page=page, chat=_chat(project)))
+
+
+def _chat(project):
+    """The board chat's part of the page (W-H5): None, and nothing drawn, unless its switch is on and the project has a chat key."""
+    if not chat_flow.drawn(project):
+        return None
+    return {"max_message": chat.MAX_MESSAGE_CHARS, "max_turns": chat.MAX_TURNS}
 
 
 def _held(project) -> pulls.Held:
