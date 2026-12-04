@@ -1089,8 +1089,10 @@ each project's store is deleted at the next start.
 
 ### The open view keeps itself current
 
-Behind the `self-refresh` feature switch (W-H7). It ships off; off, the view, its script and every response are byte for byte as
-before, `/view/version` and `/view/board` answer as any unknown address does, and the page starts no timer. On, a presser switched it
+Behind the `self-refresh` feature switch (W-H7). It ships off; off, every response the service gives (the view, a section, a
+press's answer, their headers) is byte for byte as before, `/view/version` and `/view/board` answer as any unknown address does,
+and `view.js`, whose file did change, behaves as before: it finds no `#qa-refresh` on the page, so it starts no timer and asks for
+nothing more than it did. On, a presser switched it
 on for the project on the settings page. The numbers are in one place, `qa/fresh.py`, and reach the page from the service.
 
 - **The page asks.** While the view is in front (Page Visibility), `view.js` asks `GET /view/version` every 20 seconds
@@ -1111,10 +1113,14 @@ on for the project on the settings page. The numbers are in one place, `qa/fresh
   page asking no read is made, and the last read is the one the last poll queued. While the board does not answer, the service waits
   before trying again as long as the board has been failing (60, 120, 240 seconds, then every 300, `fresh.BOARD_BACKOFF_CEILING_S`);
   the first good read brings it back to the minute.
-- **What an open page costs the board.** One refresh is 7 to 11 board calls (see "How the view reads"), plus, while a pressed ticket
-  has a section, one read of the runs and one read of each pressed ticket that left the lists; the apps' status addresses are asked in the
-  same refresh (two GETs per app, not the board). An open page in front: about 60 refreshes an hour, so about 420 to 660 board calls an
-  hour, plus the runs while a pressed ticket shows. Any number of pages of the project in front: the same, one read a minute. A hidden
+- **What an open page costs the board.** A refresh reads each waiting ticket's and each planning ticket's comments, so its cost grows
+  with them. With W tickets waiting for him (both rounds) and P planning tickets, a warm refresh is **5 + W + P** board calls: who the key
+  is, the three labels' ticket lists, the agents, and one comment read per ticket (**4 + W** on a board with no `fdr_question` label;
+  a cold one adds the labels and the project names). Add, while a pressed ticket has a section, one read of the runs and one read of each
+  pressed ticket that left the lists. The apps' status addresses are asked in the same refresh (two GETs per app, not the board). An open
+  page in front makes about 60 refreshes an hour, so about **60 × (5 + W + P)** board calls an hour. Measured: 3 tickets, 8 calls a
+  refresh, 480 an hour (QA on the fake board, and the count above); 13 tickets, 18 calls a refresh and 19 with a runs read (QA measured
+  19), about 1,100 an hour. Any number of pages of the project in front: the same, one read a minute. A hidden
   page, a closed overlay or no page: nothing. A board that is down: at most 12 tries an hour, about one call each (who the key is).
   The pull-request step rides the same reads, so while a page asks it runs as it did on an open, at most every 10 minutes: when a
   registered repo has a pull request, one board read of each waiting and planning ticket's branch (`GET issues/<id>`), about 6 an hour
