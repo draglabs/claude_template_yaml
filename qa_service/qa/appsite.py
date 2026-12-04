@@ -48,9 +48,10 @@ class Status:
 
     @classmethod
     def from_json(cls, text: Any) -> Optional["Status"]:
-        """A kept status, or None when what is kept is not one: a kept body is never trusted to be whole."""
+        """A kept status, or None when what is kept is not one: a kept body is never trusted to be whole, nor well-formed (a status
+        kept before W-H14 may hold half of a character)."""
         try:
-            data = json.loads(text)
+            data = well_formed(json.loads(text))
             return cls(app=data["app"], environment=data["environment"], commit=data["commit"],
                        committed_at=data["committed_at"], deployed_at=data["deployed_at"], version=data["version"],
                        flags=tuple(Flag(f["name"], f["ticket"], date.fromisoformat(f["added"])) for f in data["flags"]))

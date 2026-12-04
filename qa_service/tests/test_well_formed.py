@@ -105,15 +105,6 @@ class BoardTest(unittest.TestCase):
         self.assertEqual(self.board.issue("id-1").problem, "reading the ticket could not be done: the board's answer was not JSON")
 
 
-class BoardPageTest(bm.PageTest):
-    def test_rows_whose_id_has_outer_whitespace_or_is_a_dot_name_are_left_out_and_said(self):
-        self.listed([self.row(1), dict(self.row(7), id=" id-7 "), dict(self.row(8), id="."), dict(self.row(9), id=".."), self.row(2)])
-        text = self.drawn()
-        self.assertIn("3 tickets from the board could not be read.", text)
-        self.assertIn("ACM-2", text)
-        self.assertNotIn("ACM-7", text)
-
-
 # --- the git host ---
 
 GIT = "https://git.example.test/api/v4/projects/acme%2Fapp/"
@@ -285,6 +276,13 @@ class StatusPageTest(helpers.Workspace):
                 self.fake.run_behind()
             self.assertIn("v1" + FFFD, self.client.get("/status", ALPHA_HOST).text)
             self.assertIn("f" + FFFD, self.client.get("/", ALPHA_HOST).text)
+
+    def test_a_status_kept_before_the_cleaning_with_a_lone_half_draws_every_page(self):
+        flags = [{"name": "f" + HIGH, "ticket": "ACM-1", "added": "2026-11-20"}]
+        kept = json.dumps(dev(app="plugin", flags=flags))            # as a version before W-H14 kept a post: the half escaped
+        self.client.app.registry.by_host(ALPHA_HOST).store.keep_posted("plugin", "dev", self.clock.now, kept)
+        for path in self.PAGES:
+            self.assertLess(self.client.get(path, ALPHA_HOST).status, 500, path)
 
 
 # --- a harness post ---

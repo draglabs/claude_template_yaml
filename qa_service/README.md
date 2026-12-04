@@ -494,7 +494,8 @@ and protected release tags that only the service's release token may create. Wha
   - **the board** (`board_http`): every answer, and the words of a refused write;
   - **the git host** (`githost_http`): every read (the compare, the project, branches, refs, tags, pipelines, pull requests) and the
     tag write's answer and refusal;
-  - **an app's status**, asked or posted (`appsite.parse_status`), so the view, the status page and every other page draw it;
+  - **an app's status**, asked or posted (`appsite.parse_status`), so the view, the status page and every other page draw it; a
+    status kept before this rule, which may hold a half, is cleaned as it is read back (`Status.from_json`);
   - **the chat model's answer** (`chat_flow`): each streamed piece. A piece that ends with the first half of a pair holds it back for
     the next, so a character split between two pieces comes through whole, in the stream and in the drawn answer; a half left at the
     end becomes U+FFFD;
@@ -674,7 +675,8 @@ and protected release tags that only the service's release token may create. Wha
     pull requests**; a ticket whose pull request is older than that shows none. So with the host answering, at most 5 calls per repo per 10 minutes, however
     often the view is opened and however many tickets it holds; with the host failing, one try per repo per minute (the first page
     fails, so one call), until it answers. A GitLab `merged` or `closed` is that; `opened` and `locked` are open;
-    a row that is not whole, or has any other state, makes the whole read a failed one. The diff address is the row's `web_url` plus
+    a row whose number or branch cannot be used is left out (see "Text from outside"); any other row that is not whole, or has any
+    other state, makes the whole read a failed one. The diff address is the row's `web_url` plus
     `/diffs`; the host-specific shaping lives in `HttpGitHost`, and only GitLab is supported (`GitHost.pull_requests`).
   - *And of the board.* Only when some repo has a pull request: one read of the single ticket (`GET issues/<id>`) for each waiting and
     planning ticket whose kept branch is older than 10 minutes (a failed read: a minute), side by side, at most six at a time, behind
