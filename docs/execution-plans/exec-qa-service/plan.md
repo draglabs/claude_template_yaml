@@ -54,7 +54,7 @@ Items started before 2026-12-04 (through W-H4 and W-H6) ran the earlier cycle: a
 | W-H2 | [A ticket's pull requests, linked to their diffs](w-h2.md) | S | — | done | Orchestrator (template orchestrator) | W-G1 |
 | W-H3 | [The view's tickets under one tab per board project](w-h3.md) | S | — | done | Orchestrator (template orchestrator) | W-H2 |
 | W-H4 | [A press the board is slow to answer settles by itself](w-h4.md) | S | ⚠️ | pending | — | W-H3 |
-| W-H5 | [The board chat](w-h5.md) | M | ⚠️ | pending | — | W-H3 |
+| W-H5 | [The board chat](w-h5.md) | M | ⚠️ | merged | Orchestrator (template orchestrator) | W-H3 |
 | W-H6 | [Markdown from the board is drawn as Markdown](w-h6.md) | S | ⚠️ | done | Orchestrator (template orchestrator) | W-H3 |
 | W-H7 | [The open view keeps itself current](w-h7.md) | M | ⚠️ | pending | — | W-H4 |
 | W-H8 | [Feature switches on the settings page](w-h8.md) | S | — | done | Orchestrator (template orchestrator) | W-H4 |
