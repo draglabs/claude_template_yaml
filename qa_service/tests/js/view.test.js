@@ -622,3 +622,13 @@ test("a poll that replaces a section moves focus to its new result sentence when
     assert.equal(said.attrs.tabindex, "-1", where);
   }
 });
+
+test("an opener open anywhere in the section's ticket makes it busy, not only one inside the section", () => {
+  const section = sectionNode();
+  const ticket = { querySelectorAll: (selector) => (selector === "details[open]" ? [{}] : []) };
+  section.closest = (selector) => (selector === "article" ? ticket : null);
+  assert.equal(api.busy(section), true);
+  const closed = sectionNode();
+  closed.closest = (selector) => (selector === "article" ? { querySelectorAll: () => [] } : null);
+  assert.equal(api.busy(closed), false);
+});

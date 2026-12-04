@@ -354,3 +354,107 @@ class WordsTest(Slow):
         new = self.post("/notify", ticket="id-1", round="1", note="a new thought", inplace=True).text
         self.assertNotIn("are in its comment", new)
         self.assertIn("will be on the ticket, in its comment, if it lands", new)
+
+
+class GuardedRulesTest(FinishCase):
+    """R6: rules the suite did not guard; each test fails against the named mutation."""
+
+    def test_the_real_board_sends_a_finish_with_no_comment_key_and_a_press_with_one(self):
+        from qa.answer import Deadline
+        from qa.board_http import HttpBoard
+        from qa.fakes.transport import FakeTransport
+        from qa.transport import Reply
+        transport = FakeTransport()
+        transport.write_replies[("PATCH", "https://board.example.test/api/issues/i1")] = Reply(200, json.dumps({"id": "i1"}))
+        board = HttpBoard("https://board.example.test/api/", "acme", "k" * 20, transport, Deadline(30, helpers.Clock()), 5, [])
+        board.update_issue("i1", label_ids=["a"], assignee_agent_id="ag", status="in_progress")              # as _finish_locked sends it
+        board.update_issue("i1", comment="QA complete\n", label_ids=["a"], assignee_agent_id="ag", status="in_progress")
+        finish, press = (json.loads(one[3]) for one in transport.writes)
+        self.assertEqual(sorted(finish), ["assigneeAgentId", "labelIds", "status"])
+        self.assertEqual(sorted(press), ["assigneeAgentId", "comment", "labelIds", "status"])
+
+    def held_with_the_comment_after_the_re_read(self):
+        self.page()
+        self.slow(55, NEVER)                                       # the press's own re-read, at 30 s, does not find it
+        self.press()
+        self.assertEqual(self.row().state, "unconfirmed")
+
+    def test_the_poll_notes_the_comment_s_first_sighting(self):
+        self.held_with_the_comment_after_the_re_read()
+        self.clock.forward(26)
+        self.section_now()
+        self.assertEqual((self.row().state, self.row().comment_seen_at), ("done", self.clock.now))
+
+    def test_the_board_step_notes_the_comment_s_first_sighting(self):
+        self.held_with_the_comment_after_the_re_read()
+        self.clock.forward(24)
+        self.section_now()                                         # a read before the comment: the page's own read is now throttled
+        self.clock.forward(2)
+        self.page()
+        self.assertEqual(self.row().state, "unconfirmed")
+        self.fake.run_behind()
+        self.assertEqual(self.row().state, "done")
+        self.assertIsNotNone(self.row().comment_seen_at)
+
+    def test_the_first_sighting_is_never_moved_later(self):
+        store = self.registry_store()
+        pid = store.record_press(ticket="id-1", round="1", since=1.0, kind="complete", username="alice", now=1.0, commit="")
+        store.mark_comment_seen(pid, 10.0)
+        store.mark_comment_seen(pid, 20.0)
+        self.assertEqual(store.latest_press("id-1", "1").comment_seen_at, 10.0)
+
+    def test_a_second_finish_within_two_minutes_of_one_with_no_answer_sends_nothing(self):
+        self.stuck()
+        self.clock.now = self.seen() + 600
+        self.page()
+        self.board.slow = (0, NEVER)
+        self.finish()
+        updates = self.board.count("update_issue")
+        self.clock.forward(60)
+        said = self.finish().text
+        self.assertIn("sent a moment ago", said)
+        self.assertEqual(self.board.count("update_issue"), updates)
+
+    def test_finish_takes_its_own_ticket_s_lock(self):
+        import types
+        from qa.handlers import section as handler_section
+        self.stuck()
+        self.clock.now = self.seen() + 600
+        self.page()
+        project = self.app.registry._projects["alpha"]
+        lock = handler_section.ticket_lock(types.SimpleNamespace(project=project), "id-1")
+        lock.acquire()
+        handler_section.LOCK_WAIT_S = 0.05
+        updates = self.board.count("update_issue")
+        try:
+            said = self.finish().text
+        finally:
+            handler_section.LOCK_WAIT_S = 5
+            lock.release()
+        self.assertIn("in progress", said)
+        self.assertEqual(self.board.count("update_issue"), updates)
+
+    def test_a_note_that_rode_in_a_held_press_cannot_be_deleted_through_a_ticket_no_list_holds(self):
+        self.page()
+        self.save(note="carried")
+        self.slow(NEVER, NEVER)
+        self.press()
+        note_id = self.drafts()[0].id
+        said = self.post("/note", ticket="id-nowhere", round="1", do="delete", note_id=str(note_id), inplace=True).text
+        self.assertIn("went with a press the board has not answered", said)
+        self.assertEqual([d.body for d in self.drafts()], ["carried"])
+
+    def test_a_late_comment_after_the_ticket_came_back_into_the_round_is_no_landing(self):
+        self.page()
+        self.save(note="carried")
+        self.slow(160, NEVER)
+        self.press()
+        self.clock.now = self.row().gave_up_at + 121
+        self.section_now()
+        self.assertEqual(self.row().state, "superseded")
+        self.clock.forward(19)                                     # the comment is there now
+        later = "2027-01-15T08:03:00Z"                             # and the ticket was blocked in the round again after the press
+        self.board.issues["id-1"] = n.fresh(1, n.L1, n.OTHER, blockedTransitionAt=later, updatedAt=later)
+        said = self.post("/notify", ticket="id-1", round="1", inplace=True).text
+        self.assertNotIn("did land after all", said)
+        self.assertEqual(self.row().state, "superseded")
