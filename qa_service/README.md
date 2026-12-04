@@ -699,11 +699,16 @@ and protected release tags that only the service's release token may create. Wha
     is busy is tried again at the next ask. After a swap the focus goes to the new result sentence.
   - **The poll settles by reading one ticket.** That request reads the ticket (one call) and, when it still carries the label, its newest 100
     comments (one more). A held press is read for at most once in 5 seconds (`READ_EVERY_S`, kept on the row) whoever asks, so 50 asks in a
-    second make one read; the others get the kept state. It queues no board refresh and never sends the update; the update is sent once in the
-    life of a press, whatever opens the page or presses by hand. Without script, opening the view settles each held press first: one bounded
-    read of that one ticket inside the request, so one reload tells the truth, and the board step does the same for each held press.
-    A read that failed settles nothing and gives nothing back. When it settles done the page that was showing the hold is told the ordinary
-    result once, and only the person who pressed; while only the comment is there it says so and that the board is still applying the rest.
+    second make one read; the others get the kept state. A read that failed counts as the attempt: it is noted when it ended, so a board
+    that does not answer is asked no more often than one that does. It queues no board refresh and never sends the update; the update is sent once in the
+    life of a press, whatever opens the page or presses by hand. Opening the view settles held presses first, inside the request, so one reload tells
+    the truth: every read it makes for them shares ONE budget of 2 seconds (`OPEN_SETTLE_BUDGET_S`), whoever opens the page, so a board
+    that does not answer costs an open about 2 seconds however many presses are held; a held press that does not fit, or was read for in
+    the last 5 seconds, is left to the poll, the board step or the next open. The board step does the same for each held press.
+    A read that failed settles nothing and gives nothing back. When it settles done the person who pressed is told the ordinary result once, with
+    the notes that went with it ("Sent, with your note."): by the poll of the page that was showing the hold, or, without script, by the
+    next page he opens; while only the comment is there it says so and that the board is still applying the rest. A held press's own answer
+    says what is known of the board once (in the section), and a given-back press's sentence is said once.
   - **The button comes back** only when a read begun two minutes (`GIVE_BACK_AFTER_S`) or more after the service stopped waiting for the
     update finds neither sign. The count is from `gave_up_at`, never from when the request began. A row with no such time (a crash left it in
     flight, or it was made before the column) counts from its press's time plus 30 seconds; an in-flight row is taken for a crash's when older
@@ -715,16 +720,24 @@ and protected release tags that only the service's release token may create. Wha
     send nothing and say "That press did land after all: your notes are on the ticket already"; the board step, which reads each such
     press's ticket for an hour (`GIVEN_BACK_WATCH_S`) after it was given back; and the section's poll. The ticket having come back into the
     round since (its blocked time later than that press) is no landing, and a press then goes on. Nothing is inferred from an agent's comment.
-  - **Finish this press.** The press's own comment is on the ticket and, ten minutes after it was first seen (`FINISH_AFTER_S`), the
+  - **Finish this press.** The press's own comment is on the ticket and, ten minutes after it was first seen (`FINISH_AFTER_S`; noted once, never moved, by whichever read first finds it with the label on: the press's own re-read, the poll, the board step, a late landing found by any of them or by Notify or a press), the
     round's label is still there (by the list as last read): the section says "The board recorded the comment of this press but did not
     finish the rest of it (the label change and the hand-over) N after writing it. Finish this press sends the same update again, without
     the comment", links the ticket, and offers one button. `POST /finish` passes the same gate, presser check and lock as a press and
     makes the same fresh read: with the label already gone it sends nothing. Otherwise it sends `PATCH issues/<id>` with `labelIds`,
     `assigneeAgentId` and `status` (the values `presses.decide` gives for the original press's kind and the ticket as it is now, never
     taken from the form) and **no `comment`**. It is recorded as a finish of the original row (`finishes`: when, by whom, what the board
-    answered), not as a new press. A usable answer: "Finished: ..."; a refusal: said, the row stays and the button is still offered; no
-    answer: re-read, label gone is finished, else it is held and not offered again for two minutes (never resent by itself). Never
-    before the ten minutes, for a row with no comment seen, or by a non-presser. A second finish changes nothing (nothing in it is added
+    answered), not as a new press. A usable answer: "Finished: ..."; a refusal: "The board refused the finish: it said "..." (HTTP 422).
+    The press stays as it was, and Finish this press is still offered."; no answer: re-read, label gone is finished, else it is held,
+    never resent by itself, and the section says "A finish of this press was sent N ago and the board did not answer, so it may still be
+    applied. Finish this press is offered here again two minutes after it was sent, if the label is still there then." Whether it is
+    offered and whether `POST /finish` may send it are one rule (`presses.finish_state`): never before the ten minutes, for a row with no
+    comment seen, by a non-presser, or for a press of an earlier stay (the ticket blocked in the round again since: by the list, or by the
+    fresh read's blocked time), which is refused in words with nothing sent. Once a finish is answered, or a read finds the label gone
+    (`rest_at` on the row), the section is the ordinary settled one at once, in the answer itself and on the next draw. While only the
+    comment is on the ticket, the section's "where it is" line says "The comment of this press is on ACM-1, but the board has not yet
+    applied the label change and the hand-over, so it has not been handed on.", and before the ten minutes "If that is still so ten
+    minutes after the comment appeared, Finish this press will be offered here." A second finish changes nothing (nothing in it is added
     twice).
   - **The log.** A press that does not end `done` writes one line to the `qa` log: `press not done: kind=<kind> ticket=<identifier> the update:
     <status or no answer after N s>[; the re-read: ...] outcome=<held, to be settled by a read | refused, record taken back>`, and giving a
