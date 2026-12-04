@@ -71,6 +71,15 @@ Items started before 2026-12-04 (through W-H4 and W-H6) ran the earlier cycle: a
 
 ## Notes
 
+### W-H11 — 2026-12-04
+`merged`, behind the `archive` switch (off as shipped); the switch stays until the installer has seen it on the real board, then it is removed and the item is done. Built by opus (PR 31, `3bceb98`), which also removed W-H9. Real-browser QA failed once (a held note's block not redrawn after Send again; two minor), one fix-forward (PR 34, `bd00cff`), second browser QA passed. Refactor pass (the security review; 35 mutations, 406 forged GETs, hostile lists and rundowns): 16 found, 7 acted on, 9 declined; QA passed its branch in a real browser.
+1. Fixed (security): a note that rode an unanswered Accept could be posted a second time from the Archive.
+2. Fixed (security): a failed rundown read was retried on every open by any signed-in user; now once a minute, and the opener says why.
+3. Fixed (security): a forged `count` gave HTTP 500 (now W-H14's number rule).
+4. Fixed: tests for the rundown's redaction and cut; four tests that passed with their protection out.
+5. Added on the owner's ruling: the kept list is cut at 200 after sorting when the board sends more.
+Declined and left: a draft written in the Archive can still be sent after the switch is turned off mid-use (accepted by the owner). Not known without the real board: whether a comment reopens a closed ticket; whether more than 100 closed rows come back.
+
 ### W-H12 — 2026-12-04
 Two faults found by W-H10's refactor pass, `flag: none`. Built by opus (PR 32, `1dd40e5`); QA passed the wait sentence and confirmed a third fault of the same class (a lone surrogate in a title gave HTTP 500), so the item's owner widened criterion 3 and one fix-forward landed (PR 33, `880b2a9`): every board answer made well-formed in `board_http`, a bad row dropped and said once. QA passed it through the real `HttpBoard` in a real browser. Refactor pass (the security review; 32 mutations, 60,000 fuzzed answers, worst 0.37 s on a 4 MB answer): 15 found, 4 acted on, 11 declined.
 1. Fixed (security): a refused write's own words bypassed the cleaning and made the press answer HTTP 500.
