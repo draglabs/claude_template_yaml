@@ -99,5 +99,22 @@ class PageTest(n.Case):
         self.assertIn("First look. Waiting 2 days.", self.page())
 
 
+class UnderAMinuteTest(n.Case):
+    """A lower bound under a minute is no bound worth saying: a future, missing or unreadable updatedAt reads as it did before."""
+
+    def test_a_bound_under_a_minute_reads_less_than_a_minute_and_one_over_reads_at_least(self):
+        now = self.clock.now
+        no_time = n.tv.row(3, (n.L1,))
+        del no_time["updatedAt"]
+        self.board.rows_by_label = {"label-1": [n.tv.row(1, (n.L1,), updatedAt=iso(now + DAY)), n.tv.row(2, (n.L1,), updatedAt="not a time"),
+                                                no_time, n.tv.row(4, (n.L1,), updatedAt=iso(now - 60)), n.tv.row(5, (n.L1,), updatedAt=iso(now - 45))],
+                                    "label-2": [], "label-4": []}
+        self.board.comments_by_issue.update({"id-3": [], "id-4": [], "id-5": []})
+        text = self.page()
+        self.assertEqual(text.count("First look. Waiting less than a minute."), 4)
+        self.assertNotIn("at least less than", text)
+        self.assertIn("First look. Waiting at least 1 minute.", text)
+
+
 if __name__ == "__main__":
     unittest.main()

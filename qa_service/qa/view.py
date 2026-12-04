@@ -163,11 +163,13 @@ READ_FAILED = "Where it is could not be read just now: %s"
 
 def _waited(since: Optional[float], kept: Optional["KeptList"], now: float, at_least: bool = False) -> str:
     """How long a ticket has waited, as of when the list was READ (a kept list is not a present: the time does not run on past it), with
-    when that was when the list is not fresh. "at least" when the board did not say when it began waiting (qa/stays.py)."""
+    when that was when the list is not fresh. "at least" when the board did not say when it began waiting (qa/stays.py), unless that bound is
+    itself under a minute: "at least less than a minute" says nothing."""
     if since is None:
         return ""
     read = kept.read_at if kept is not None and kept.read_at is not None else now
-    words = ("at least " if at_least else "") + how_long(max(0.0, read - since))
+    waited = max(0.0, read - since)
+    words = ("at least " if at_least and waited >= 60 else "") + how_long(waited)
     return words if now - read <= pressed_rules.RUNS_STALE_S else "%s as of %s ago" % (words, how_long(now - read))
 
 
