@@ -8,14 +8,15 @@ Applies to any session (any model tier) driving work items from [execution-plans
 
 ## Model tiers (role-relative, FWADR-022)
 
-Framework docs and briefs never name literal models — model generations change under the framework. Two named tiers, resolved to concrete model names **at spawn time**:
+Framework docs and briefs never name a model version — model generations change under the framework. Three named tiers, resolved to concrete model names **at spawn time**:
 
 - **Top tier** — the strongest generally available Claude model in the harness at the moment of spawn. Judgment work: Refactor Developer, Integrator-QA, and judgment-heavy persistent sessions.
-- **Work tier** — a cost-efficient tier below the top tier, sufficient for well-briefed, bounded work: Executor, QA subagent, consultants.
+- **Build tier** — the newest Opus-family model in the harness, for the code itself: the Executor. The user: "opus (latest) should be the coding sub agent, not sonnet. that increases the odds that it gets it right the first time."
+- **Work tier** — a cost-efficient tier below those, sufficient for well-briefed, bounded work: QA subagent, consultants.
 
 The Integrator-QA additionally requires the **long-context variant** available at the top tier (see §"Batch mode").
 
-**Invariant: the code review runs at a tier ≥ the tier that wrote the code.** Subagents inherit the parent session's model by default in the current harness — so the spawner sets the work-tier model *explicitly* for Executors/QA subagents/consultants, and for a Refactor Developer either inherits (when the session itself runs top tier) or explicitly sets the top-tier model. Merge-commit trailers record the **actual resolved model names**, never names copied from a template. See [FWADR-022](adrs/fwadr-022-runtime-recalibration.md).
+**Invariant: the code review runs at a tier ≥ the tier that wrote the code.** Subagents inherit the parent session's model by default in the current harness — so the spawner sets the build-tier model *explicitly* for Executors and the work-tier model for QA subagents/consultants, and for a Refactor Developer either inherits (when the session itself runs top tier) or explicitly sets the top-tier model. Merge-commit trailers record the **actual resolved model names**, never names copied from a template. See [FWADR-022](adrs/fwadr-022-runtime-recalibration.md).
 
 ## Under Paperclip mode
 
@@ -28,7 +29,7 @@ As the `FW_Orchestrator` agent on a Paperclip board this policy is unchanged;
 | Role | Played by | Responsibility |
 |---|---|---|
 | **Orchestrator** | The active Claude Code session. | **Dispatcher + merger + QA decider.** Dispatches the Executor into a worktree it pre-creates, merges on the self-test evidence and green CI, spawns the QA subagent on what `main` deployed and decides pass or fail from its evidence in the user's place, owns the retry loop, then spawns the Refactor Developer. Does NOT write code. Does NOT test with its own hands. Does NOT open diffs or `src/` directly — reads the subagents' returns instead (which may cite `file:line`). |
-| **Executor** | Work-tier subagent spawned via Agent tool by the Orchestrator. | **Builder.** Writes code + tests in a pre-created worktree, behind a feature flag unless the item says `flag: none`, tests its own work, commits to the feature branch, returns a code-only package with that evidence. Spawns no one. Does NOT merge or push. |
+| **Executor** | Build-tier subagent spawned via Agent tool by the Orchestrator. | **Builder.** Writes code + tests in a pre-created worktree, behind a feature flag unless the item says `flag: none`, tests its own work, commits to the feature branch, returns a code-only package with that evidence. Spawns no one. Does NOT merge or push. |
 | **QA subagent** | Work-tier subagent spawned fresh via Agent tool **by the Orchestrator** — every W-item after its merge, a refactor change before it lands, and phase exit. | **Practical pass.** Does the feature work and present as the item says: runs it, tries the acceptance criteria, tries to break it. Reads no code. Returns `pass` or `fail` with findings and evidence, naming what it tested and at which commit; an item with nothing to run says so in one line. Cleans up test artifacts. |
 | **Refactor Developer** | Top-tier subagent spawned fresh via Agent tool **by the Orchestrator**, after QA passes. | **The one code review.** Reads the whole diff once against canonical docs + coding standards, decides per finding (expected to decline most), fixes what it keeps, trims tests, runs `scripts/check-touches.sh`, removes the feature flag last. Sends nothing back to the Executor. Returns what it changed, what it declined and why, claims, and doc-conflicts. |
 | **Integrator-QA** | Top-tier long-context subagent spawned via Agent tool **by the Orchestrator** — batch mode (FWADR-016) only, end of parallel batch. | Integrates N parallel-safe W-item branches behind their flags, resolves merges, runs the full test suite (including live/Playwright) as its self-test of the integration, fixes within acceptance, files claims for scope changes. The practical QA follows the merge. |
@@ -46,7 +47,7 @@ One order for every W-item ([FWADR-049](adrs/fwadr-049-local-cycle-qa-then-refac
 ```
 User ↔ Orchestrator
            │
-           ├─▶ Executor (work tier, worktree) ── code behind a flag
+           ├─▶ Executor (build tier, worktree) ── code behind a flag
            │                              + self-test evidence ─▶ Orchestrator
            │
            ▼ evidence there + CI green
@@ -143,9 +144,9 @@ An alternative dispatch path for W-items marked `Parallel-safe: true` on the pla
 
 ```
 Orchestrator
-  ├─▶ Executor (worktree, work tier) — W-X1   ─┐
-  ├─▶ Executor (worktree, work tier) — W-X2   ─┤  concurrent,
-  ├─▶ Executor (worktree, work tier) — W-X3   ─┘  ~3 cap
+  ├─▶ Executor (worktree, build tier) — W-X1   ─┐
+  ├─▶ Executor (worktree, build tier) — W-X2   ─┤  concurrent,
+  ├─▶ Executor (worktree, build tier) — W-X3   ─┘  ~3 cap
               │
               ▼ all return with PASS shapes (Tests + Self-check included)
          Orchestrator
