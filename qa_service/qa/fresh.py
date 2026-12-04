@@ -37,6 +37,8 @@ BACKOFF_CEILING_S = 120
 BOARD_BACKOFF_CEILING_S = 300
 # How often the ages on the page ("waiting 3 hours", "as of 5 minutes ago") are drawn again when nothing else changed.
 AGES_EVERY_S = 300
+# How long the page's live line keeps a sentence it said before clearing it, silently: an event, said once, is not left as a present claim.
+SAID_KEPT_S = 60
 
 # The words waiting.how_long writes: an age, taken out of the first half of a print, with the "as of ... ago" a kept read is drawn with.
 _AS_OF = re.compile(r" as of (?:less than a minute|\d+ (?:minute|hour|day)s?) ago")
@@ -124,4 +126,4 @@ def board_due(read_at: Optional[float], problem: str, tried_at: Optional[float],
 
 def config() -> Dict[str, int]:
     """What the page's script needs of the numbers above, so the two cannot drift: it reads them from the page."""
-    return {"poll_ms": POLL_EVERY_S * 1000, "ceiling_ms": BACKOFF_CEILING_S * 1000}
+    return {"poll_ms": POLL_EVERY_S * 1000, "ceiling_ms": BACKOFF_CEILING_S * 1000, "said_ms": SAID_KEPT_S * 1000}

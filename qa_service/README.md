@@ -830,7 +830,8 @@ and protected release tags that only the service's release token may create. Wha
   call), and the note is sent only if the read succeeds and the row's identifier carries the registration's ticket prefix and,
   when the row names a company, it is the registration's; else nothing is sent and the drafts stay. The identifier shown and kept
   is the board's, never the form's (the note form carries one for display only). A draft saved for a ticket no list held is not
-  confirmed: it is listed as "a ticket this page could not confirm", with delete and Notify, never calls the board when saved,
+  confirmed: it is listed under the identifier this service's own press record of the ticket kept, with its link, and with none as
+  "A ticket this page could not confirm", never with the board's internal id; with delete and Notify; it never calls the board when saved,
   and a user holds at most 50 such drafts (`MAX_UNVERIFIED_DRAFTS`), the 51st refused in a sentence with the text left in the
   box. Drafts that may already have been sent can be deleted from another round or from the block and nothing else: a post that
   asks to send them again is refused.
@@ -1088,8 +1089,10 @@ each project's store is deleted at the next start.
 
 ### The open view keeps itself current
 
-Behind the `self-refresh` feature switch (W-H7). It ships off; off, the view, its script and every response are byte for byte as
-before, `/view/version` and `/view/board` answer as any unknown address does, and the page starts no timer. On, a presser switched it
+Behind the `self-refresh` feature switch (W-H7). It ships off; off, every response the service gives (the view, a section, a
+press's answer, their headers) is byte for byte as before, `/view/version` and `/view/board` answer as any unknown address does,
+and `view.js`, whose file did change, behaves as before: it finds no `#qa-refresh` on the page, so it starts no timer and asks for
+nothing more than it did. On, a presser switched it
 on for the project on the settings page. The numbers are in one place, `qa/fresh.py`, and reach the page from the service.
 
 - **The page asks.** While the view is in front (Page Visibility), `view.js` asks `GET /view/version` every 20 seconds
@@ -1110,10 +1113,14 @@ on for the project on the settings page. The numbers are in one place, `qa/fresh
   page asking no read is made, and the last read is the one the last poll queued. While the board does not answer, the service waits
   before trying again as long as the board has been failing (60, 120, 240 seconds, then every 300, `fresh.BOARD_BACKOFF_CEILING_S`);
   the first good read brings it back to the minute.
-- **What an open page costs the board.** One refresh is 7 to 11 board calls (see "How the view reads"), plus, while a pressed ticket
-  has a section, one read of the runs and one read of each pressed ticket that left the lists; the apps' status addresses are asked in the
-  same refresh (two GETs per app, not the board). An open page in front: about 60 refreshes an hour, so about 420 to 660 board calls an
-  hour, plus the runs while a pressed ticket shows. Any number of pages of the project in front: the same, one read a minute. A hidden
+- **What an open page costs the board.** A refresh reads each waiting ticket's and each planning ticket's comments, so its cost grows
+  with them. With W tickets waiting for him (both rounds) and P planning tickets, a warm refresh is **5 + W + P** board calls: who the key
+  is, the three labels' ticket lists, the agents, and one comment read per ticket (**4 + W** on a board with no `fdr_question` label;
+  a cold one adds the labels and the project names). Add, while a pressed ticket has a section, one read of the runs and one read of each
+  pressed ticket that left the lists. The apps' status addresses are asked in the same refresh (two GETs per app, not the board). An open
+  page in front makes about 60 refreshes an hour, so about **60 × (5 + W + P)** board calls an hour. Measured: 3 tickets, 8 calls a
+  refresh, 480 an hour (QA on the fake board, and the count above); 13 tickets, 18 calls a refresh and 19 with a runs read (QA measured
+  19), about 1,100 an hour. Any number of pages of the project in front: the same, one read a minute. A hidden
   page, a closed overlay or no page: nothing. A board that is down: at most 12 tries an hour, about one call each (who the key is).
   The pull-request step rides the same reads, so while a page asks it runs as it did on an open, at most every 10 minutes: when a
   registered repo has a pull request, one board read of each waiting and planning ticket's branch (`GET issues/<id>`), about 6 an hour
@@ -1140,8 +1147,15 @@ on for the project on the settings page. The numbers are in one place, `qa/fresh
 - **Held presses** keep their own, faster watch (5 seconds, then every 10): the refresh never replaces a block marked
   `data-qa-pending="held"`, so its once-only sentence ("Sent, with your note.") is said by that watch and then kept through later draws.
   The fragment says nothing once-only (no `tell_once`, no kept result sentence). A block drawn with `data-qa-pending` starts that watch.
-- **Told once.** The page has one polite live region; after a draw it says what changed in one sentence ("1 ticket arrived and 1 left.",
-  "1 ticket is held back while you are in it."), and nothing for a poll that brought nothing or a draw of ages only.
+- **Two status lines, each true whenever it is shown** (W-H7 fix 1). The live line (one polite live region) says an event once: what a
+  draw changed, in one sentence ("1 ticket arrived and 1 left.", "1 ticket is held back while you are in it."), and a state beginning or
+  ending ("The board has stopped answering…", "The board is answering again.", the same for this service, signed out, the switch turned
+  off). It says nothing for a poll that brought nothing or a draw of ages only. It is cleared, silently, a minute after it was said
+  (`fresh.SAID_KEPT_S`), and at once when a section it said was held back is released, so it never stays as a present claim; signed out
+  and switched off stay, as they stay true. The held line, not live, says what is held back now ("2 tickets are held back while you are
+  in them…"), counted from the page each time a section is drawn, marked or released, and is empty when none is; correcting it is not
+  announced. Focus resting on a result sentence (where a press or a note puts it) holds nothing back: the section is drawn and the focus
+  stays on the same sentence.
 - **Hidden, closed, failing, signed out.** A hidden tab cancels the next ask and asks again at once when it is shown. In the bubble's
   overlay the frame's visibility follows the tab; closing the overlay posts `qa:close` (already), on which the page stops asking, and the
   frame is removed; opening it again loads the view afresh. When this service does not answer, the page waits twice as long each time
