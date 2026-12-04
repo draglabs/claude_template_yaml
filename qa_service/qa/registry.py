@@ -46,7 +46,9 @@ JSON_MAX_DEPTH, JSON_MAX_CHARS = 8, 16_000
 # A temporary file older than this belongs to a writer that died.
 STALE_TEMP_SECONDS = 300
 SECRETS_KEYS = ("board_key", "repo_tokens", "app_token", "harness_token", "webhook_secrets", "users")
-SECRETS_OPTIONAL = ("release_tokens",)
+SECRETS_OPTIONAL = ("release_tokens", "qa_chatbot_api_key_anthropic")
+# The board chat's key (W-H5): Anthropic's, the project's own. A project without one is valid and has no chat.
+CHAT_KEY = "qa_chatbot_api_key_anthropic"
 
 
 def normalise_host(raw: Optional[str]) -> Optional[str]:
@@ -108,10 +110,11 @@ class Secrets:
     webhook_secrets: Dict[str, str]
     users: Dict[str, str]
     release_tokens: Dict[str, str] = field(default_factory=dict)    # repo name -> the token that may create its release tag
+    chat_key: str = ""          # the board chat's Anthropic key; "" when the project has none (then there is no chat)
 
     def all_values(self) -> Tuple[str, ...]:
         """Every token and key of the project (not the users' password hashes): what a host's words are redacted of."""
-        found = [self.board_key, self.app_token, self.harness_token]
+        found = [self.board_key, self.app_token, self.harness_token, self.chat_key]
         for table in (self.repo_tokens, self.webhook_secrets, self.release_tokens):
             found += list(table.values())
         return tuple(one for one in found if one)
@@ -344,6 +347,7 @@ def parse_secrets(data: Mapping[str, Any], registration: Registration, where: st
         harness_token=_string(data["harness_token"], where + " harness_token"),
         webhook_secrets=_string_map(data["webhook_secrets"], where + " webhook_secrets"), users=users,
         release_tokens=release_tokens,
+        chat_key=_string(data[CHAT_KEY], where + " " + CHAT_KEY) if CHAT_KEY in data else "",
     )
 
 

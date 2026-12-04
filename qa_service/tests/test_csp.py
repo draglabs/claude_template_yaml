@@ -267,6 +267,13 @@ class WhatTheScriptsFetchTest(unittest.TestCase):
         for action in actions:
             self.assertTrue(action.startswith("/"), action)
 
+    def test_chat_js_fetches_only_its_forms_own_path_and_writes_no_markup(self):
+        body = self.read("chat.js")
+        code = re.sub(r"/\*.*?\*/|//[^\n]*", "", body, flags=re.S)
+        self.assertIsNone(re.search(r"https?://", code))
+        self.assertEqual(re.findall(r"fetch\(([^,)]*)", body), ['form.getAttribute("action"'])
+        self.assertIsNone(re.search(r"new (WebSocket|EventSource)|sendBeacon|XMLHttpRequest|importScripts|\.src\s*=|innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(|new Function", code))
+
     def test_bubble_js_names_only_the_service_origin_it_was_loaded_from(self):
         body = self.read("bubble.js")
         self.assertIsNone(re.search(r"https?://[a-z]", re.sub(r"/\*.*?\*/|//[^\n]*", "", body, flags=re.S)))
@@ -293,6 +300,40 @@ class BubbleAndFramingTest(PolicyCase):
     def test_the_policy_is_not_a_restriction_on_the_page_that_runs_bubble_js(self):
         policy = self.client.get("/bubble.js", rc.QA).header("Content-Security-Policy")
         self.assertEqual(policy, EXPECTED % DEV_ORIGIN)   # it governs only what this response itself would load (a script response loads nothing)
+
+
+class ChatPageKindsTest(PolicyCase):
+    """The board chat's responses (W-H5), with its switch on and a chat key: the view and window that draw it, its script, a streamed
+    answer, a one-sentence refusal, and the settings page's chat part. The same one policy; nothing it loads comes from elsewhere."""
+
+    def setUp(self):
+        super().setUp()
+        project = self.registry.by_host(rc.QA)
+        project.store.set_switch("board-chat", True)
+        response = self.client.post("/settings/secret", rc.QA, {"kind": "chat_key", "value": "fake-chat-key-for-the-policy-1",
+                                                               "csrf_token": self.csrf()})
+        self.assertEqual(response.status, 200)
+
+    def test_the_view_and_the_window_with_the_chat(self):
+        for path in ("/", "/?frame=1"):
+            response = self.client.get(path, rc.QA)
+            self.assertIn("data-qa-chat", response.text)
+            self.check(response, path, DEV_ORIGIN)
+
+    def test_the_chat_script_and_answers(self):
+        self.check(self.client.get("/chat.js", rc.QA), "/chat.js", DEV_ORIGIN)
+        form = {"csrf_token": self.csrf(), "conversation": '[{"role": "user", "content": "hi"}]'}
+        answered = self.client.post("/chat", rc.QA, form)
+        self.assertEqual(answered.status, 200)
+        self.check(answered, "/chat streamed", DEV_ORIGIN)
+        refused = self.client.post("/chat", rc.QA, dict(form, conversation="[]"))
+        self.assertEqual(refused.status, 400)
+        self.check(refused, "/chat refused", DEV_ORIGIN)
+        self.check(self.client.post("/chat", rc.QA, dict(form, csrf_token="wrong")), "/chat gate", DEV_ORIGIN)
+
+    def test_the_settings_page_with_the_chat_part_is_never_framed(self):
+        self.check(self.client.get("/settings", rc.QA), "/settings", "'none'")
+        self.check(self.client.post("/settings/chat-ceiling", rc.QA, {"ceiling": "9", "csrf_token": self.csrf()}), "ceiling", "'none'")
 
 
 class OnePolicyTest(unittest.TestCase):

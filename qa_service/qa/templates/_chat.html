@@ -1,0 +1,18 @@
+<div class="qa-chat" id="qa-chat" data-qa-chat data-qa-max-turns="{{ chat.max_turns }}" hidden>
+  <section class="qa-chat-panel" id="qa-chat-panel" role="dialog" aria-modal="false" aria-labelledby="qa-chat-title" hidden>
+    <div class="qa-chat-head">
+      <h2 id="qa-chat-title">Ask about the board</h2>
+      <button type="button" class="qa-chat-close" data-qa-chat-close>Close<span class="qa-sr"> the chat</span></button>
+    </div>
+    <p class="qa-chat-note">Name a ticket (its identifier) and ask about it. The chat reads that ticket and its last comment, and advises; it cannot press or change anything. Your questions and those tickets are sent to Anthropic. Nothing is kept: a reload starts again.</p>
+    <div class="qa-chat-log" id="qa-chat-log" role="log" aria-live="polite" aria-label="The conversation"></div>
+    <form class="qa-chat-form" method="post" action="/chat" data-qa-chat-form>
+      <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <label for="qa-chat-text">Your question</label>
+      <textarea id="qa-chat-text" rows="2" maxlength="{{ chat.max_message }}" required></textarea>
+      <button type="submit" class="qa-btn">Ask</button>
+    </form>
+  </section>
+  <button type="button" class="qa-chat-bubble" id="qa-chat-open" aria-expanded="false" aria-controls="qa-chat-panel">Ask about the board</button>
+</div>
+<script src="/chat.js" defer></script>

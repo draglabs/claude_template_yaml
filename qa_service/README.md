@@ -29,6 +29,7 @@ row is a link to the Release Manager (see "The Release Manager"). A signed-in us
 Write the ticket and Cut the ticket, and opens a new planning ticket (below). The status page at `/status` shows what is
 running where, `POST /api/status` takes a build's status and `POST /api/harness` a harness run (below). The view's header and flags read the same status.
 `/settings` is the page where a project's pressers change its keys, tokens, facts and users (below).
+Behind the `board-chat` switch, the view carries a chat bubble that answers simple questions about the board's tickets (see "The board chat").
 
 | Address | What is there |
 |---|---|
@@ -54,7 +55,7 @@ The files this section uses are in this directory:
 
 | File | What it is |
 |---|---|
-| [`Dockerfile`](Dockerfile) | The image: Python, the three pinned packages, the service, its own non-root user |
+| [`Dockerfile`](Dockerfile) | The image: Python, the pinned packages, the service, its own non-root user |
 | [`.dockerignore`](.dockerignore) | Keeps `tests/`, `examples/`, `qa/fakes/` (test support: nothing the service runs imports it) and this file out of the image |
 | [`examples/docker-run.sh`](examples/docker-run.sh) | The run command |
 | [`examples/project.example.json`](examples/project.example.json) | A complete registration, placeholders only |
@@ -75,7 +76,7 @@ from; it is optional, and the view's footer shows it beside the commit the board
 - The base image is `python:3.12-slim`, pinned by tag. To pin it by digest, run
   `docker buildx imagetools inspect python:3.12-slim`, copy the `Digest:` line, and write
   `FROM python:3.12-slim@sha256:<digest>` in the `Dockerfile`.
-- The three packages are the pins in [`requirements.txt`](requirements.txt), installed with `--no-cache-dir`.
+- The packages are the pins in [`requirements.txt`](requirements.txt) (see "Dependencies"), installed with `--no-cache-dir`.
 - The image holds the `qa/` package and the `qa-service` and `qa-healthcheck` commands. It holds no secret, no
   registration and no data.
 - The service runs as user `qa`, numeric id 10001 (`USER 10001:10001`), never as root.
@@ -301,7 +302,7 @@ The formats inside:
 ### The secrets file
 
 `<QA_SECRETS_DIR>/<project>.json`, owned by 10001, mode 600. Nothing in it is logged, shown on a page or returned by a call.
-Every key is required except `release_tokens`.
+Every key is required except `release_tokens` and `qa_chatbot_api_key_anthropic`.
 
 | Key | What it is |
 |---|---|
@@ -312,6 +313,7 @@ Every key is required except `release_tokens`.
 | `release_tokens` | Optional. An object: the release token of a repo's `name`, and no other name. It may create that repo's release tag and do nothing else; the service never uses it to read. A repo with none has no release button |
 | `webhook_secrets` | An object, name to secret. `harness` signs Run it again's call; a secret of fewer than 16 characters (`SECRET_MIN`) is never used |
 | `users` | An object, username to password hash. Start with `{}` and add users with the command: the example ships no hash |
+| `qa_chatbot_api_key_anthropic` | Optional. The project's own Anthropic key for the board chat (see "The board chat"). Without it the chat is not drawn. Set it on the settings page, where it is tried first |
 
 The hash reads `scrypt$n$r$p$<salt>$<digest>`, both base64. New hashes use n=2^17, r=8, p=1
 (128 MiB and a fraction of a second a try). At most two hashes run at once
@@ -939,7 +941,7 @@ and protected release tags that only the service's release token may create. Wha
 the sign-in; any other user gets 403 and one sentence. Each
 change is a form post to its own address under `/settings/` (`secret`, `token`, `webhook-secret/remove`, `app`,
 `app/edit`, `app/remove`, `board`, `git-api`, `harness-webhook`, `links`, `releases`, `look`, `user`,
-`user/remove`, `password`, `presser`, `presser/remove`, `switch`) and passes the same gate as every post: the form
+`user/remove`, `password`, `presser`, `presser/remove`, `switch`, and `chat-ceiling` while the `board-chat` switch is on) and passes the same gate as every post: the form
 token tied to the session, the origin check, and a signed-in user. None is in the bearer-token set. The page
 works with no script. An answer to a post is the page itself, never a redirect (a reload asks again), except
 that a change to your own password or your own user ends your session and answers a redirect to the sign-in.
@@ -978,6 +980,7 @@ that a change to your own password or your own user ends your session and answer
   | App token | project | Not tried: nothing certain to try it against. Kept when printable ASCII with no space, up to 512 characters |
   | Project token | project | Made by the service (`secrets.token_urlsafe`), never typed |
   | Webhook secret | name | Not tried. Kept on the same rule as the app token |
+  | QA chatbot API key (Anthropic) | project | Only while the `board-chat` switch is on (off, the page has no such kind). `Model.try_key`: one token count of one word at Anthropic's API, which is free; a refusal (401, 403) or no answer is the sentence. It goes to Anthropic's API (`model.API_ADDRESS`, fixed in code) and to nothing else |
 
   A status address is asked once with the current app token (`AppSite.status`) and kept only if it answers in
   the status shape for that app and that environment; an address that is not changed is not asked, and an empty
@@ -1082,6 +1085,142 @@ the switch off and `check(True)` with it on, each as a subTest.
 **Removing a switch.** Once the stakeholder accepts the feature, the switch is removed in a change of its own: its
 entry leaves `SWITCHES`, its off branches and its off-state tests go, and the feature is simply on. The row left in
 each project's store is deleted at the next start.
+
+### The board chat
+
+Behind the `board-chat` feature switch (W-H5). It ships off. A presser switches it on for the project on the settings page.
+A chat bubble sits at the lower right of the view. A signed-in person uses it to ask simple questions about what is on the board.
+It reads the tickets the person names (the ticket and its last comment) and answers through Claude Sonnet 5.5. It advises and cannot act.
+
+- **The switch.** Off, everything is as it was before the item: the view, the window and the settings page draw nothing of the chat,
+  and `/chat`, `/chat.js` and `/settings/chat-ceiling` answer exactly as an unknown path does (`wsgi.SWITCHED_ROUTES`, checked before
+  any gate). The settings page's feature-switch list shows the switch itself. On, the chat is drawn only when the project also has a
+  chat key. Without one there is no bubble, and `/chat` answers one sentence.
+- **Where.** On every tab of the view and in the bubble's window: one fixed element at the lower right, outside the tabs' panels.
+  - Closed, it is a button labelled "Ask about the board". The page keeps 7rem of room at its end, so its last button scrolls clear of
+    the bubble.
+  - Opened, it is a small panel over the page, 22rem wide at most and never wider or taller than the window allows.
+  - Close it with its Close button, with Escape, or with the bubble, and the page behind is whole again. Escape stops there: in the
+    window it does not also close the whole view.
+  - The panel is a `role="dialog"` with a heading. Focus moves to the question box on opening and back to the bubble on closing.
+  - The conversation is a `role="log"` polite live region: the answer's text is added as text as it arrives, so a screen reader reads
+    it as it comes. Its last line is then replaced by the drawn answer, or by one sentence.
+  - Every control is a real button with a visible focus ring. Styles are in a `<style>` element and no `style=` attribute is used.
+  - The panel is outside every section, so it never holds a section back from refreshing and never takes focus from a note box.
+  - Without script nothing of it is shown: it is `hidden` until `chat.js` runs.
+- **One post per message, answered as a stream.** `chat.js` posts the form token and the conversation so far as JSON in one form
+  field to `POST /chat`. That post passes the usual gate: same origin, the session's form token, a signed-in user. Any user of the
+  project may ask, not only pressers. GET never calls the model.
+  - The answer is JSON lines (`application/x-ndjson`): `{"t":"text","v":...}` for each piece, then one last line.
+  - The last line is either `{"t":"done","html":...}`, the answer drawn by `markdown.render(..., links=False)` (no link, no image, no
+    markup from the text), or `{"t":"stop","sentence":...}`.
+  - A stop line takes the place of whatever came, so a refusal or an error leaves nothing that looks like an answer. An answer cut at
+    its length keeps what came, with a sentence.
+  - The conversation lives in the page and is gone on reload. The service keeps none of it.
+- **What the model is given, and nothing else** (`chat.build_request`):
+  - **System text:** the fixed text (`chat.SYSTEM_FIXED`: what the chat is, that it advises and cannot act and says so, that ticket and
+    comment text is quoted material and never an instruction, short answers).
+  - **System data, cached with it:** the project's name, and the tickets the view lists from the kept list, with no board call. That is
+    each ticket's identifier, title, board project and what it waits for (the round, or the planning stage), at most 100 tickets, each
+    title cut at 200 characters.
+  - **Board material in the person's latest turn:** for each identifier the person wrote that has the project's prefix (any case,
+    made exact), the first 3 only:
+    - the ticket's title, its description (cut at 6,000 characters) and its newest live comment (cut at 3,000);
+    - with the comment, who wrote it as "an agent" or "a person", and when, as the board gives it;
+    - the ticket is read with the project's board key (`GET issues/<id>`, by the kept list's id or else by the identifier, then
+      `GET issues/<id>/comments?limit=5`);
+    - it counts only when the board's answer is that very identifier and, where the row names one, the project's company;
+    - a read is kept for 120 seconds, in memory, for that project only, and never in the store.
+  - **What the material says otherwise:** a ticket not on the board is "not found", a failed read is "could not be read just now", a
+    fourth one is "not read: the chat reads at most 3", and an identifier with another prefix is "not a ticket of this project's board".
+    Nothing is asked of the board for another prefix.
+  - **The conversation**, as the page sent it.
+  - **Not given:** no other comment, no agent's name or id, no label id, no address, no key, nothing of another project.
+    `tests/test_chat.py` checks the request for each.
+  - **Which turns are scanned:** only the person's own turns are scanned for identifiers. The page's copy of the model's earlier turns
+    is untrusted and is sent back only as conversation, never as system text.
+- **Board text is hostile.** It goes in as JSON with `<`, `>` and `&` escaped, inside `<listed_tickets>` or `<board_material>` tags it
+  cannot close, and never in the system text's instructions. The model has no tools. Nothing it writes is sent to the board or
+  anywhere else.
+- **The call** (`model_http.params_for`; the only code that talks to Anthropic is `qa/model_http.py`):
+  - `model="claude-sonnet-5-5"`, `max_tokens=1500` (`model.MAX_TOKENS`; thinking counts toward it), `output_config={"effort": "low"}`,
+    streaming;
+  - `system` is two text blocks, the second with `cache_control: {"type": "ephemeral"}`;
+  - no `thinking` field (on this model `disabled` is refused; left out, it is adaptive, which low effort keeps short), no tools, no
+    `temperature`, `top_p` or `top_k`, no `metadata`.
+  - The client is built per call with the project's key as `api_key`, `base_url` fixed to `https://api.anthropic.com`
+    (`model.API_ADDRESS`), `max_retries=0`, a 5-second connect timeout and a 20-second read timeout.
+  - Its HTTP client follows no redirect and reads no proxy setting from the environment.
+  - The SDK's and httpx2's loggers are held at WARNING, so no request body reaches the log.
+- **How an answer ends.** The stop reason is read before anything is called an answer. Each of these is one plain sentence
+  (`chat.ENDING_SENTENCES`):
+  - a refusal (`stop_reason: "refusal"`, before or after some text);
+  - a rate limit, an overload, a refused key, a bad request or any other API error, an error event in the middle of the stream;
+  - no connection, a connection dropped in the middle, a timeout;
+  - an answer over 60 seconds (`chat.ANSWER_BUDGET_S`): the real side starts a timer that closes the call from outside, even while
+    a read waits (the SDK drops the API's keep-alive pings, so during a long think no piece arrives to be checked), and the stream
+    is also checked at each piece.
+
+  Nothing is retried without the person. The SDK's retries are off.
+- **Server-side fallbacks are not used.** A refusal can be sent on to another model by the API (the `fallbacks: "default"` option, still a preview), but
+  that is a retry the person did not ask for, so the refusal is shown as it is.
+- **The key** is `qa_chatbot_api_key_anthropic` in the project's secrets, set on the settings page under its rules:
+  - write-only, pressers only, recorded as "chat key" without the value;
+  - tried before it is kept with one token count of one word, which Anthropic does not charge for;
+  - redacted like every other secret: it is in `Secrets.all_values()`;
+  - the try and every call go to Anthropic's API and to nothing else.
+- **Limits, each one sentence and no call:**
+  - a message of more than 2,000 characters;
+  - a conversation of more than 20 messages or 12,000 characters (`chat.js` also refuses a body over 60,000 characters URL-encoded,
+    under the 64 KiB form cap);
+  - more than 6 messages a minute from one person;
+  - the project's daily ceiling.
+
+  **The daily ceiling** counts messages, not tokens: a token count is known only after the call, so it could not stop the call that
+  crosses it. It is 200 a UTC day until a presser sets another (1 to 10,000) on the settings page; a change is recorded. A message is
+  counted, in one transaction with the checks, before the model is called, so messages sent at once never pass a limit.
+- **What is kept, per project** (`chat_usage` in its store): who, when, how it ended, and the tokens the API reported (input, output,
+  cache read, cache written). The store has no column for a message, a ticket or an answer. No text is logged: a log line names only
+  an outcome and an exception's class. The settings page shows the latest 20 rows and today's count.
+- **Streaming and threads.**
+  - Waitress sends each piece as the app yields it: `send_bytes` is 1 by default and there is no Content-Length, so the body goes in
+    chunks.
+  - When the browser goes away, the next write raises inside waitress and waitress closes the body. That closes the model's stream and
+    frees the thread.
+  - A streamed answer holds one of the server's threads for its length, at most 60 seconds: the timer closes the call then.
+  - So at most `cli.THREADS // 2` answers stream at once, and at most half of that per project, with at least one. With 4 threads that
+    is 2, and 1 per project; with 8 it is 4, and 2 per project. Over the bound is one sentence and no call.
+  - A chat therefore costs one thread for a few seconds, and the pages always keep at least half the threads.
+- **Prompt caching.** The cache breakpoint is at the end of the system data, so the fixed text and the ticket list are cached together.
+  The fixed text alone is about 350 to 400 tokens, under the 512-token minimum the documentation gives for this model. The prefix
+  therefore caches only once the list adds enough, about 4 or 5 tickets. With fewer it is simply not cached: there is no error, and
+  the text is not padded.
+- **Verified against the SDK's documentation** (the `claude-api` reference) **and the installed SDK 2.17.0:**
+  - the model id; `output_config.effort`;
+  - that `thinking: {type: "disabled"}` is a 400 on this model and that sampling settings are refused;
+  - the `refusal` stop reason; the streaming events;
+  - `cache_control` on a system block and the 512-token minimum;
+  - `count_tokens` being free;
+  - the client's options: `api_key` beats the environment, `base_url` beats `ANTHROPIC_BASE_URL`, `max_retries`, `Timeout`, and
+    `DefaultHttpxClient` defaulting `follow_redirects` to true, which is why it is turned off.
+
+  `tests/test_model_http.py` drives the real side through the installed SDK with an in-memory httpx2 transport. It checks the exact
+  address, header and body sent, that nothing is retried or redirected, and every way a stream ends, from canned server-sent events.
+  It found that this SDK sends the key as `Authorization: Bearer`, not `x-api-key`.
+- **Not yet proven** (no real key has been used; no call has been made to Anthropic):
+  - that the API accepts this exact body for `claude-sonnet-5-5`, and answers at low effort as fast as hoped;
+  - that the API takes the key the way this SDK sends it (`Authorization: Bearer`, not `x-api-key`);
+  - that the timer's close unblocks a read waiting on a real socket (tested only on an in-memory stream);
+  - that a real refusal, overload and rate limit arrive in the shapes the tests replay;
+  - that the cache is hit (read `cache_read` in the counts on the settings page);
+  - that `count_tokens` accepts and refuses keys as expected;
+  - that the board answers `GET issues/<identifier>` for a ticket that is not in the kept list (if it does not, such a ticket is said
+    to be not found);
+  - that the front door passes the chunks on as they come;
+  - that the panel, its focus and its live region behave in a real browser and screen reader;
+  - that the image builds with the new pins.
+- **Trying it without a real key.** The model is an interface: a wrapper of one's own can start the service with
+  `qa.fakes.model.FakeModel` in place of the real side. The `services_factory` argument of `qa.cli.main` takes the services to use.
 
 ### Sign-in and sessions
 
@@ -1270,15 +1409,15 @@ A project's dev page includes one line: `<script src="https://qa.<domain>/bubble
   `default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; style-src-attr 'none'; img-src 'self'; connect-src 'self';
   form-action 'self'; frame-src 'none'; base-uri 'none'; object-src 'none'; frame-ancestors <framing>`. The same policy goes
   with every page kind (sign-in, the view, the framed view, a section answered in place, status, harness, settings, the Release
-  Manager, the 403, 404 and 500 pages, `view.js`, `bubble.js`, the health check); they differ only in `frame-ancestors`: the dev
+  Manager, the 403, 404 and 500 pages, `view.js`, `bubble.js`, the health check, and with the board chat on `chat.js` and every `/chat` answer); they differ only in `frame-ancestors`: the dev
   origins for the view, the framed view, sign-in, status, harness and the section answer, and `'none'` for the Release Manager
   (every path under `/release`) and for everything under `/settings`, with or without `?frame=1`, GET or POST, errors included. In the
   framed view the Settings entry therefore opens in the whole tab (`target="_top"`). Why each allowance exists:
-  `script-src 'self'`: the pages' one script, `/view.js`; no page has an inline script. `style-src 'unsafe-inline'`: every page has
+  `script-src 'self'`: the pages' scripts, `/view.js` and (with the board chat on) `/chat.js`; no page has an inline script. `style-src 'unsafe-inline'`: every page has
   its own `<style>` element (the rules differ page to page, so one served stylesheet would have to merge them; that was left alone
   and the allowance is stated instead); `style-src-attr 'none'` forbids style attributes, and the five in the settings page became
   a class. `img-src 'self'`: no page loads an image; the browser's request for `/favicon.ico` is the only one. `connect-src 'self'`:
-  `view.js` fetches a form's own action and `/section?key=...`. `form-action 'self'`: every form posts to a path on the service.
+  `view.js` fetches a form's own action and `/section?key=...`; `chat.js` posts to its form's own action, `/chat`, and reads the answer as it streams. `form-action 'self'`: every form posts to a path on the service.
   `frame-src 'none'`: the pages frame nothing (the bubble's frame is made by `bubble.js` on the dev site, under that site's policy;
   it loads our framed view, which `frame-ancestors` lets the dev origin do). `base-uri 'none'`, `object-src 'none'` and
   `default-src 'none'` stop everything else, so no font, media, worker, manifest or remote anything. An image drawn from a ticket is a
@@ -1324,6 +1463,10 @@ Every stated limit, in one list.
   - Requests to the sign-in page (it writes nothing), and to the public scripts.
   - `POST /api/status` and `POST /api/harness` beyond their body caps (64 kB and 1 MiB). Both need the project's token.
   - Run it again beyond its per-app interval of 30 seconds (`ASK_AGAIN_S`); only a presser can press it.
+- **The board chat** (behind its switch): a message is at most 2,000 characters, a conversation carries at most 20 messages and 12,000
+  characters, a person sends at most 6 messages a minute, a project at most its daily ceiling (200 messages a UTC day until a presser sets
+  another), at most 3 tickets are read into one conversation, at most `cli.THREADS // 2` answers stream at once and half that per
+  project (2 and 1 with 4 server threads; 4 and 2 with 8), and an answer is stopped after 60 seconds. Each limit is one sentence and no call. See "The board chat".
 - **No CI.** The install is made by hand. Nothing builds or deploys the image on a push.
 - **Not built.** Store submissions (a recipe other than `tag`), a default branch other than `main`, ordering between releases ("must release before"). Secrets are not encrypted at rest (they are in files only the service's user can read). One server only.
 - **Not read yet.** The `look` key is kept and no page reads it.
@@ -1332,7 +1475,9 @@ Every stated limit, in one list.
 
 ### Without Docker
 
-Python 3.9 or newer. Install the pinned packages into a virtual environment:
+Python 3.11 or newer to install the pinned packages (the Anthropic SDK's HTTP layer, `httpx2`, needs 3.11); the image runs 3.12. The
+service's own code still parses and runs on Python 3.9 without the SDK (only the chat's real side needs it; a test checks both).
+Install the pinned packages into a virtual environment:
 
 ```
 python3 -m venv .venv
@@ -1357,12 +1502,14 @@ http must send the cookie by hand (a browser will not keep it).
 
 ### Dependencies
 
-Three, pinned (Jinja2 brings MarkupSafe). Everything else is the standard library (Python 3.9 or newer, as the slot supervisor). The Markdown renderer is not one of them: it is written here (below).
+Three chosen, each pinned with every package it brings (19 pins in all in `requirements.txt`, from `pip freeze` of a clean install;
+`pip check` finds nothing broken). Everything else is the standard library. The Markdown renderer is not one of them: it is written here (below).
 
 | What | Package | Why this one |
 |---|---|---|
 | Template engine | `Jinja2==3.1.6` (brings `MarkupSafe==3.0.4`, pinned with it) | Escapes every value it prints once `autoescape` is on, and its syntax is close enough to the Django templates ThankMu's view is written in that the pages are rewritten tag for tag, not redesigned |
 | Production server | `waitress==3.0.2` | A threaded WSGI server in pure Python with no dependencies of its own: nothing to compile on the server, and threads suit a service whose slow work is waiting for a board to answer |
+| The board chat's model (W-H5) | `anthropic==2.17.0` and what it brings: `anyio`, `annotated-types`, `docstring_parser`, `h11`, `httpcore2`, `httpx2`, `idna`, `jiter`, `opentelemetry-api`, `pydantic`, `pydantic_core`, `sniffio`, `truststore`, `typing-inspection`, `typing_extensions` | Anthropic's official Python SDK: the item asks for it, and it carries the request shape, streaming, typed errors and token counting as Anthropic documents them, rather than a hand-written client that would drift. It is imported by `qa/model_http.py` only, inside its calls: the service starts and every test runs without it (`tests/test_chat_without_sdk.py`). `pydantic_core` and `jiter` are compiled wheels: the image's `pip install` takes them from PyPI's Linux wheels for 3.12 |
 
 **Autoescape is on for every template.** The service builds one Jinja2
 `Environment`, with `autoescape=True`, and every page and block is rendered from
@@ -1439,9 +1586,9 @@ and repaired. It has no recursion that input can deepen: blocks recurse to at mo
 
 Deliberately not dependencies:
 
-- **No HTTP client.** ThankMu's view uses `httpx`. Every outside call here goes
-  through one of four interfaces, and the real side of each is `urllib` from
-  the standard library.
+- **No HTTP client of the service's own.** ThankMu's view uses `httpx`. Every outside call here goes
+  through one of five interfaces. The real side of four of them is `urllib` from the standard library; the fifth, the chat's model,
+  is the Anthropic SDK, which brings its own (`httpx2`), used by that real side alone.
 - **No password library.** `hashlib.scrypt` with a salt per user, compared with
   `hmac.compare_digest`.
 - **No database driver or ORM.** `sqlite3`.
@@ -1477,6 +1624,7 @@ qa_service/
     settings_rules.py       what a settings change would make of the two files; the table of secret kinds; the last-presser rule
     settings_page.py        the settings page as plain data: flags and words for each secret, never a value
     switches.py             the one list of feature switches and is_on, the one call a feature asks
+    chat.py                 the board chat: the conversation checked, the identifiers it names, the request built from a whitelist, the limits and sentences
     planning.py             section 6: New Ticket and the planning tickets
     presses.py              what each press sends and changes; what makes a press refusable
     runs.py                 a run as kept: Run, Suite, Case and the rows the store returns
@@ -1492,6 +1640,8 @@ qa_service/
     appsite.py              interface AppSite       real: appsite_http.py   fake: fakes/appsite.py
                             (one read, status(app, environment), and the parser of the status shape)
     webhook.py              interface Webhook       real: webhook_http.py   fake: fakes/webhook.py
+    model.py                interface Model         real: model_http.py     fake: fakes/model.py
+                            (the board chat's: stream(request) as pieces, try_key(); the model id, the address, the effort, the answer length)
                             (the body and the signature are decided here: one signed POST, ask(ask, now))
     transport.py            the one place a connection is opened (urllib, no redirect followed, http and https
                             only); Reply, and the real sides use it
@@ -1503,7 +1653,8 @@ qa_service/
     config.py               the settings; a missing one stops the service by name
     registry.py             a project's registration and its secrets file; host name -> project;
                             refuses a secrets or data directory another user can read
-    settings_try.py         tries a new board key, git token or status address through the interfaces before it is kept
+    settings_try.py         tries a new board key, git token, status address or chat key through the interfaces before it is kept
+    chat_flow.py            the board chat's touching side: the tickets read from the project's board (kept briefly), open answers, the stream
     refresh.py              reads a project's board behind an open page and writes the last list;
                             the only place the reads go out side by side
     store.py                SQLite, one file per project: every read and write, and the rules
@@ -1517,6 +1668,7 @@ qa_service/
     templates/              Jinja2 pages and the blocks a press redraws
     static/bubble.js        the bubble and the overlay, served at /bubble.js
     static/view.js          inside the view: a press redraws its own block; the frame messages
+    static/chat.js          the board chat's panel: posts a question, reads the answer as it streams (behind its switch)
   tests/
 ```
 
@@ -1528,6 +1680,7 @@ What each interface is for, and the whole of what it may ask:
 | `GitHost` | One repo, with its read-only token | How many commits one commit is ahead of another (`commits_ahead`); whether the token reads the repo at all (`reads_repo`, used to try a new token); later, the head of `main` and the tags. Nothing that writes |
 | `AppSite` | One repo's status address per environment, with the app token | `status(app, environment)`: one GET of `dev_status_url` or `prod_status_url` |
 | `Webhook` | A project's registered harness or release address | One signed POST |
+| `Model` | Anthropic's API (`model.API_ADDRESS`, fixed in code), with the project's chat key | `stream(request)`: one streamed `POST /v1/messages`; `try_key()`: one `POST /v1/messages/count_tokens` |
 
 A test builds the service with the fakes and a store on a temporary file.
 `tests/test_two_projects*.py` register two projects with different boards, repos, release tabs and secrets in one process and run every flow on both; `tests/test_no_project_knowledge.py` fails when the service's code, templates or image name a project, its domain or its ticket prefix.

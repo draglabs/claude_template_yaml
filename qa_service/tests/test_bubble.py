@@ -136,7 +136,7 @@ class ScriptSourceTest(unittest.TestCase):
             return handle.read()
 
     def test_neither_script_writes_a_style_element_or_attribute(self):
-        for name in ("bubble.js", "view.js"):
+        for name in ("bubble.js", "view.js", "chat.js"):
             text = self.source(name)
             for needle in ('createElement("style")', "createElement('style')", "<style", 'setAttribute("style"',
                            "cssText", "innerHTML", "insertAdjacentHTML"):

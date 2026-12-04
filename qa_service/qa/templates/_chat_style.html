@@ -1,0 +1,31 @@
+<style>
+/* The board chat (W-H5): a bubble at the lower right and, opened, a small panel over the page. Closed, nothing of the page is under it:
+   the page keeps room at its end so its last button scrolls clear of the bubble. */
+.qa { padding-bottom: 7rem; }
+.qa-chat { position: fixed; right: 1rem; bottom: 1rem; z-index: 50; display: flex; flex-direction: column; align-items: flex-end; gap: .5rem; max-width: calc(100vw - 2rem); }
+.qa-chat[hidden], .qa-chat-panel[hidden] { display: none; }
+.qa-chat-bubble { margin: 0; min-height: 3rem; padding: .6rem 1.1rem; border-radius: 1.5rem; border: 1px solid #1d4e89; background: #1d4e89; color: #fff; font: 600 .95rem/1.3 system-ui, sans-serif; cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,.25); }
+.qa-chat-bubble:focus-visible, .qa-chat-panel :focus-visible { outline: 3px solid #a33f00; outline-offset: 2px; }
+.qa-chat-panel { display: flex; flex-direction: column; width: min(22rem, calc(100vw - 2rem)); max-height: min(32rem, calc(100vh - 6rem)); background: Canvas; color: CanvasText; border: 1px solid rgba(128,128,128,.55); border-radius: .6rem; box-shadow: 0 4px 18px rgba(0,0,0,.3); overflow: hidden; }
+.qa-chat-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding: .4rem .5rem .4rem .8rem; border-bottom: 1px solid rgba(128,128,128,.35); }
+.qa-chat-head h2 { margin: 0; font-size: 1rem; }
+.qa-chat-close { margin: 0; padding: .3rem .7rem; font: 600 .85rem/1.4 system-ui, sans-serif; cursor: pointer; }
+.qa-chat-note { margin: 0; padding: .4rem .8rem; font-size: .8rem; opacity: .8; }
+.qa-chat-log { flex: 1 1 auto; overflow-y: auto; padding: .3rem .8rem; font-size: .92rem; min-height: 4rem; }
+.qa-chat-turn { margin: .5rem 0; }
+.qa-chat-who { display: block; font: 600 .75rem/1.4 system-ui, sans-serif; opacity: .7; }
+.qa-chat-asked { white-space: pre-wrap; overflow-wrap: anywhere; }
+.qa-chat-streaming { white-space: pre-wrap; overflow-wrap: anywhere; }
+.qa-chat-said { border-left: 3px solid #8a6100; padding-left: .5rem; }
+.qa-chat-answer > :first-child { margin-top: 0; }
+.qa-chat-answer > :last-child { margin-bottom: 0; }
+.qa-chat-answer p { margin: .35rem 0; }
+.qa-chat-answer :is(ul, ol) { margin: .35rem 0; padding-left: 1.3rem; }
+.qa-chat-answer code { font: .85em ui-monospace, SFMono-Regular, Menlo, monospace; background: rgba(128,128,128,.18); padding: .05rem .25rem; border-radius: .2rem; }
+.qa-chat-answer pre { margin: .4rem 0; padding: .4rem .6rem; overflow-x: auto; background: rgba(128,128,128,.14); border-radius: .3rem; }
+.qa-chat-answer pre code { background: none; padding: 0; }
+.qa-chat-form { margin: 0; padding: .5rem .8rem .7rem; border-top: 1px solid rgba(128,128,128,.35); }
+.qa-chat-form label { display: block; font-size: .8rem; margin: 0 0 .2rem; }
+.qa-chat-form textarea { width: 100%; box-sizing: border-box; font: inherit; padding: .35rem; resize: vertical; }
+.qa-chat-form button { margin-top: .4rem; }
+</style>

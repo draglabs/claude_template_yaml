@@ -7,7 +7,7 @@ A refusal is a 400 with one sentence and changes nothing. The page never renders
 import logging
 import sqlite3
 
-from .. import pages, settings_page, settings_rules as rules, settings_try, signin, switches
+from .. import chat, chat_flow, pages, settings_page, settings_rules as rules, settings_try, signin, switches
 from ..registry import PartialWrite
 from ..web import Request, Response
 
@@ -70,7 +70,20 @@ def _page(request: Request, message: str = "", ok: bool = True, status: int = 20
                                project.store.load_changes(settings_page.RECORD_ROWS))
     return Response.html(pages.render_for(request, "settings.html", nav=True, project=registration.project, user=request.user,
                                           host=request.host, csrf=request.session.csrf, page=page, message=message, ok=ok,
-                                          new_token=new_token, typed=typed, switches=switches.listing(project)), status)
+                                          new_token=new_token, typed=typed, switches=switches.listing(project),
+                                          chat=_chat_part(request, project)), status)
+
+
+CHAT_ROWS = 20
+
+
+def _chat_part(request: Request, project):
+    """The board chat's part of the page (W-H5): None, and nothing drawn, while its switch is off."""
+    if not chat_flow.enabled(project):
+        return None
+    store = project.store
+    return settings_page.chat_part(project.secrets, store.last_secret_changes(), store.chat_ceiling() or chat.DAILY_CEILING_DEFAULT,
+                                   store.chat_used(chat_flow.day_of(request.now)), store.chat_rows(CHAT_ROWS))
 
 
 def get(request: Request) -> Response:
@@ -88,7 +101,8 @@ def _base(request: Request) -> rules.Base:
     registry = request.registry
     registration, secrets = registry.read_files(request.project.registration.project)
     flying = {row.tab: row.state for row in request.store.releases_in_flight()}
-    return rules.Base(registration, secrets, request.user, registry.min_n, registry.hash_n, signin.new_salt(), signin.new_token(), flying)
+    return rules.Base(registration, secrets, request.user, registry.min_n, registry.hash_n, signin.new_salt(), signin.new_token(), flying,
+                      chat_on=chat_flow.enabled(request.registry.by_host(request.host)))
 
 
 def _finish_up(request: Request, store, change: rules.Change) -> list:

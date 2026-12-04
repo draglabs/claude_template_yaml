@@ -41,6 +41,14 @@ alone: what you understood, what you propose, what you need from him, each optio
 Confidence and Difficulty and your recommendation first, the last item "Anything else?".
 Never "see above". The one exception is a ticket you have cut, which you close.
 
+**What you say about another ticket comes from the board, read in this run.** Before
+you tell the founder where another ticket stands (waiting on him, written, cut,
+running), read that ticket now: its status and labels, its newest comment, and whether a
+run is in flight on it. You may be that run yourself, in another session: two planning
+tickets run side by side and do not share what they know. A ticket with a press as its
+newest comment or a run in flight is being handled, not waiting. Never say it from the
+planning repo, from an earlier comment of your own, or from memory.
+
 ## Answering
 
 Ask until the request is a concrete objective

@@ -389,6 +389,37 @@ def _ascii_lower(text: str) -> str:
     """Lower case for ASCII letters only, as SQLite's lower() does, so a title and a filter fold the same way."""
     return "".join(char.lower() if char.isascii() else char for char in text)
 
+# The board chat (W-H5): per message who and when, then how it ended and the tokens the API reported; and the project's daily
+# ceiling. Never the text of a message, a ticket or an answer: there is no column for it.
+CHAT_SCHEMA = """
+create table if not exists chat_usage (
+    id            integer primary key,
+    at            real not null,
+    day           text not null,              -- the UTC day it counts against the ceiling, YYYY-MM-DD
+    username      text not null,
+    ending        text not null default 'open',   -- model.ENDINGS, or 'open' while the answer is coming
+    input_tokens  integer not null default 0,
+    output_tokens integer not null default 0,
+    cache_read    integer not null default 0,
+    cache_write   integer not null default 0
+);
+create index if not exists chat_usage_day on chat_usage (day);
+create table if not exists chat_settings (
+    id            integer primary key check (id = 1),
+    daily_ceiling integer not null
+);
+"""
+
+
+class ChatRow(NamedTuple):
+    at: float
+    username: str
+    ending: str
+    input_tokens: int
+    output_tokens: int
+    cache_read: int
+    cache_write: int
+
 
 def _hash(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
@@ -423,6 +454,8 @@ class Store:
             # now: it is held for its owner to choose, never released as if it had not gone and never hidden.
             conn.execute("update drafts set claim = '', held = 1 where claim != ''")
         self._clean_switches()
+        with closing(self._connect()) as conn, conn:
+            conn.executescript(CHAT_SCHEMA)
 
     def _connect(self) -> sqlite3.Connection:
         # One connection per call: the server is threaded and a connection is not shared.
@@ -1176,3 +1209,53 @@ class Store:
     def clear_failures(self, username: str) -> None:
         with closing(self._connect()) as conn:
             conn.execute("delete from failures where username = ?", (username,))
+
+    # --- the board chat (W-H5): counts, never text ---
+
+    def chat_begin(self, at: float, day: str, username: str, rate_since: float, rate_max: int, ceiling: int) -> Tuple[Optional[int], Optional[str]]:
+        """Counts one message before it is sent, in one transaction with the checks, so messages at once never pass a limit:
+        (its row, None), or (None, "rate") when the person sent `rate_max` since `rate_since`, or (None, "ceiling") when the
+        project has sent `ceiling` on `day`. A refused message is not counted."""
+        with closing(self._connect()) as conn:
+            conn.execute("begin immediate")
+            mine = conn.execute("select count(*) from chat_usage where username = ? and at > ?", (username, rate_since)).fetchone()[0]
+            if mine >= rate_max:
+                conn.execute("commit")
+                return None, "rate"
+            today = conn.execute("select count(*) from chat_usage where day = ?", (day,)).fetchone()[0]
+            if today >= ceiling:
+                conn.execute("commit")
+                return None, "ceiling"
+            row = conn.execute("insert into chat_usage (at, day, username) values (?, ?, ?)", (at, day, username)).lastrowid
+            conn.execute("commit")
+        return row, None
+
+    def chat_end(self, row: int, ending: str, usage) -> None:
+        """How the message ended and the tokens the API reported (model.Usage)."""
+        with closing(self._connect()) as conn:
+            conn.execute("update chat_usage set ending = ?, input_tokens = ?, output_tokens = ?, cache_read = ?, cache_write = ? where id = ?",
+                         (ending, usage.input_tokens, usage.output_tokens, usage.cache_read, usage.cache_write, row))
+
+    def chat_rows(self, limit: int) -> List[ChatRow]:
+        with closing(self._connect()) as conn:
+            rows = conn.execute("select at, username, ending, input_tokens, output_tokens, cache_read, cache_write from chat_usage "
+                                "order by id desc limit ?", (limit,)).fetchall()
+        return [ChatRow(*row) for row in rows]
+
+    def chat_used(self, day: str) -> int:
+        with closing(self._connect()) as conn:
+            return conn.execute("select count(*) from chat_usage where day = ?", (day,)).fetchone()[0]
+
+    def chat_ceiling(self) -> Optional[int]:
+        """The project's daily ceiling as a presser set it; None when none was set (the caller uses chat.DAILY_CEILING_DEFAULT)."""
+        with closing(self._connect()) as conn:
+            row = conn.execute("select daily_ceiling from chat_settings where id = 1").fetchone()
+        return row[0] if row else None
+
+    def set_chat_ceiling(self, ceiling: int, change: Tuple[float, str, str]) -> None:
+        """Sets the daily ceiling and records the change (when, who, what) in the same transaction."""
+        with closing(self._connect()) as conn:
+            conn.execute("begin immediate")
+            conn.execute("insert or replace into chat_settings (id, daily_ceiling) values (1, ?)", (ceiling,))
+            conn.execute("insert into settings_changes (at, username, what, secret) values (?, ?, ?, null)", change)
+            conn.execute("commit")

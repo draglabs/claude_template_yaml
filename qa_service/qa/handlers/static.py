@@ -59,3 +59,8 @@ def bubble_js(request: Request) -> Response:
 
 def view_js(request: Request) -> Response:
     return _answer(request, _read("view.js").encode("utf-8"))
+
+
+def chat_js(request: Request) -> Response:
+    """The board chat's script (W-H5): served only while the project's switch is on (wsgi), the same bytes for every project."""
+    return _answer(request, _read("chat.js").encode("utf-8"))

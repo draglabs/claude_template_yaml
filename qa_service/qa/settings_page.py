@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from . import releases as release_rules, settings_rules as rules
-from . import signin
+from . import chat, signin
 from .registry import Registration, Secrets
 from .store import ChangeRow
 
@@ -95,3 +95,12 @@ def build(registration: Registration, secrets: Secrets, users: Sequence[str], la
         "pressers": [{"name": name, "can_sign_in": name in can_sign_in} for name in registration.pressers],
         "record": [{"when": when_text(row.at), "who": row.username, "what": row.what} for row in changes[:RECORD_ROWS]],
     }
+
+
+def chat_part(secrets: Secrets, last: Mapping[str, Tuple[float, str]], ceiling: int, used: int, rows: Sequence[Any]) -> Dict[str, Any]:
+    """The board chat's part of the page (W-H5), drawn only while its switch is on: the key as set or not (never its value), the
+    daily ceiling, today's count, and the latest messages as counts (who, when, how it ended, tokens): no text is kept to show."""
+    return {"key": _row(rules.kind_of("chat_key"), "", secrets.chat_key, last), "ceiling": ceiling, "used": used,
+            "max": chat.DAILY_CEILING_MAX,
+            "rows": [{"when": when_text(row.at), "who": row.username, "ending": row.ending, "tokens_in": row.input_tokens,
+                      "tokens_out": row.output_tokens, "cache_read": row.cache_read, "cache_write": row.cache_write} for row in rows]}

@@ -35,7 +35,11 @@ class Switch:
 
 
 # The one list. Empty while no feature is waiting for acceptance.
-SWITCHES: tuple = ()
+SWITCHES: tuple = (
+    Switch("board-chat", "Draws the board chat on the view: a bubble at the lower right where a signed-in person asks simple "
+           "questions about the board's tickets, answered by Claude through Anthropic's API with this project's chat key.",
+           "W-H5", "2026-12-04"),
+)
 
 
 class UndeclaredSwitch(LookupError):
