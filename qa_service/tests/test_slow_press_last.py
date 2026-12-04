@@ -32,3 +32,47 @@ class CommentWithNoIdTest(Slow):
         self.assertTrue(comments.press_comment_found([{"id": "c1", "body": body}], "QA complete", closing, []))
         for row in ({"body": body}, {"id": 3, "body": body}, {"id": "", "body": body}):
             self.assertFalse(comments.press_comment_found([row], "QA complete", closing, []), row)
+
+
+class LateCommentIsNotedTest(Slow):
+    """R2: a press given back whose comment lands late, with the rest never following, is noted as seen on every path that finds
+    it while the label is on, so Finish is offered ten minutes on."""
+
+    def given_back_then_comment(self):
+        self.page()
+        self.save(note="carried")
+        self.slow(160, NEVER)
+        self.press()
+        self.clock.now = self.row().gave_up_at + 121
+        self.section_now()
+        self.assertEqual(self.row().state, "superseded")
+        self.clock.forward(19)                                       # 170 s after the update was sent: the comment is there
+
+    def check_finish_offered(self):
+        row = self.row()
+        self.assertEqual(row.state, "done")
+        self.assertIsNotNone(row.comment_seen_at)
+        self.assertEqual(row.comment_seen_at, self.clock.now)
+        self.clock.forward(1800)
+        self.assertIn("Finish this press", n.section(self.page(), KEYS))
+
+    def test_the_board_step(self):
+        self.given_back_then_comment()
+        self.page()
+        self.fake.run_behind()
+        self.check_finish_offered()
+
+    def test_the_poll(self):
+        self.given_back_then_comment()
+        self.section_now(held=False)
+        self.check_finish_offered()
+
+    def test_notify_s_check(self):
+        self.given_back_then_comment()
+        self.post("/notify", ticket="id-1", round="1", inplace=True)
+        self.check_finish_offered()
+
+    def test_the_next_press(self):
+        self.given_back_then_comment()
+        self.assertIn("did land after all", self.press().text)
+        self.check_finish_offered()

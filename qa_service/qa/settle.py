@@ -153,5 +153,8 @@ def settle_late(store: Store, board: Board, ticket_id: str, round_: str, now: fl
         return LATE_UNREAD % ("the re-read: " + got.what_is_known)
     if returned_since(got.value, latest.pressed_at) or not store.restore_done(latest.id, LATE_ANSWER):
         return ""
+    kind = presses.KINDS.get(latest.kind)
+    if kind is not None and carries_label(got.value, kind.remove):
+        store.mark_comment_seen(latest.id, now)          # the comment with the label still on: Finish is offered ten minutes from here
     store.delete_drafts(latest.username, latest.draft_ids)
     return LATE_WORDS
