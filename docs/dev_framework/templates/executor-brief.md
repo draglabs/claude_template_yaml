@@ -2,19 +2,20 @@
 
 Copy, fill in brackets, paste as the Agent tool's `prompt` argument. Do NOT set `isolation: "worktree"` on the Agent tool call — the Orchestrator pre-creates the worktree explicitly off `origin/${INTEGRATION_BRANCH}` and passes the path in this brief. The tool's built-in isolation machinery is bypassed on purpose so the branch base is a literal command-line argument, not a thing to remember.
 
-Under peer dispatch, the Executor is a single-cycle writer: it reads, writes, commits, tests its own work, and returns. It does NOT spawn a QA subagent, a Refactor Developer, or an Integrator-QA — the Orchestrator owns those peer calls. Iteration happens at the Orchestrator level: if QA fails, or the Integrator-QA files a claim / surfaces a failure, the Orchestrator runs a retry cycle — continuing the same Executor via SendMessage, or dispatching a fresh Executor, with the findings verbatim. See [`../session-policy.md`](../session-policy.md) §"Dispatch flow" for the full model.
+Under peer dispatch, the Executor is a single-cycle writer: it reads, writes, commits, tests its own work, and returns. It does NOT spawn a QA subagent, a Refactor Developer, or an Integrator-QA — the Orchestrator owns those peer calls. The Orchestrator merges the work on the Executor's self-test and green CI, and QA follows on dev. Iteration happens at the Orchestrator level: if QA fails, or the Integrator-QA files a claim / surfaces a failure, the Orchestrator runs a retry cycle — continuing the same Executor via SendMessage, or dispatching a fresh Executor, with the findings verbatim. See [`../session-policy.md`](../session-policy.md) §"Dispatch flow" for the full model.
 
-**Mode awareness.** This brief is used for both per-task mode (sequential W-items; a QA subagent tests the work after return — [`qa-brief.md`](qa-brief.md)) and batch mode (parallel-safe W-items; the Integrator-QA integrates the batch and runs the practical QA over it — FWADR-016). The writing discipline is identical across both modes. In neither does anyone read the diff before the merge: QA is practical and reads no code, and the code is read once, after the merge, by the Refactor Developer ([`refactor-developer-brief.md`](refactor-developer-brief.md)). The Executor's self-test and self-check are what stands behind the code until then — it does not return on a hopeful self-assessment.
+**Mode awareness.** This brief is used for both per-task mode (sequential W-items; a QA subagent tests the work on dev after the merge — [`qa-brief.md`](qa-brief.md)) and batch mode (parallel-safe W-items; the Integrator-QA integrates the batch and runs the practical QA over it — FWADR-016). The writing discipline is identical across both modes. In neither does anyone read the diff before the merge: QA is practical and reads no code, and the code is read once, after QA passes, by the Refactor Developer ([`refactor-developer-brief.md`](refactor-developer-brief.md)). The Executor's self-test is the gate to `main`, and its self-check is what stands behind the code until the refactor pass — it does not return on a hopeful self-assessment.
 
 ```
 ## {{W-id}} — {{title}}
 
 You are an Executor subagent operating under the peer-dispatch model.
 No prior conversation context — this brief is self-contained. You write
-code, commit it, and test your own work. You do NOT spawn any subagent.
-You return to the Orchestrator with a code-only package and your
-self-test; the Orchestrator then sends a QA subagent, which runs what
-you built and reads no code.
+code behind a feature flag, commit it, and test your own work. You do
+NOT spawn any subagent. You return to the Orchestrator with a code-only
+package and your self-test. On that evidence and green CI the
+Orchestrator merges to `main`; only then does it send a QA subagent,
+which tries what you built on dev and reads no code.
 
 ## Dispatch context
 - Tier: {{XS | S | M | L | XL}}
@@ -24,7 +25,11 @@ you built and reads no code.
   created it with an explicit arg; always `main`). The eventual merge
   target is the same branch.
 - **Retry cycle:** {{yes | no}}  (yes = Orchestrator re-dispatched you to
-  fix what QA found; see "Prior findings" below)
+  fix what QA found; see "Prior findings" below. A fix after the merge is
+  a new branch off `main`, which already holds your earlier work.)
+- **Feature flag:** {{environment setting (the project has a dev) |
+  soft switch (the app has no dev instance) | `flag: none`}}  (the form
+  is the project's, `flag: none` the W-item's; neither is yours to decide)
 
 All your operations — reads, edits, commits — happen inside
 {{worktree-path}}.
@@ -129,12 +134,22 @@ stall or return a question on it ([FWADR-039](../adrs/fwadr-039-builder-override
     <finding 1>
     <finding 2>
 
-  Fix these findings. Do NOT revert the prior commits on this branch
-  — write NEW commits on top: no amend, no rebase. Do NOT reopen the
-  original scope; fix only what was found.
+  Fix these findings forward. If your earlier work has merged, this
+  branch is new, off `main`, and lands by a new PR: revert nothing on
+  `main`; the flag keeps the feature off in production meanwhile. If
+  it has not merged, this is the same branch: write NEW commits on top,
+  no amend, no rebase. Do NOT reopen the original scope; fix only what
+  was found.
 }}
 
 ## Coding standards (non-negotiable — yours to hold while you write)
+- Build behind a feature flag, in the form "Feature flag" above names;
+  its rules are coding-standards.md §"Feature flags". Test both states:
+  off, the product behaves as it did before your change. On a retry,
+  keep the item's existing flag.
+  When "Feature flag" above says `flag: none`, build without one. If
+  the work cannot sit behind a flag, build without one too and say why
+  on the `Flag:` line of your return; that is not a reason to stop.
 - Write failing test FIRST, then implementation.
 - No hardcoded values with a lifecycle — read from env/config/DB.
 - No silent fallbacks — throw if required config is missing.
@@ -142,10 +157,11 @@ stall or return a question on it ([FWADR-039](../adrs/fwadr-039-builder-override
   value (version, domain, path, etc.).
 
 Commit your changes to the worktree's feature branch with a descriptive
-message. On a retry cycle, write NEW commits on top of existing ones —
+message. Within one branch, write NEW commits on top of existing ones —
 do NOT amend, do NOT rebase.
 
-Do NOT merge. Do NOT push. The Orchestrator handles those after QA passes.
+Do NOT merge. Do NOT push. The Orchestrator merges on your self-test and
+green CI; QA follows on dev.
 
 STEP 3a — Self-test before returning. Two questions, each answered
 with evidence.
@@ -157,7 +173,7 @@ with evidence.
   tier; Tier 2 and Tier 3 cases run in the dev harness, on dev (FWADR-037). Do NOT start a live dev server — in
   batch mode multiple Executors run concurrently, and dev-server ports
   collide across worktrees. Live/Playwright/browser testing is the QA
-  subagent's job (the Integrator-QA's in batch mode), after you return.
+  subagent's job (the Integrator-QA's in batch mode), after the merge.
 
   If tests fail:
     - Read the failure, fix it, commit the fix on top, re-run.
@@ -171,7 +187,8 @@ with evidence.
   Passing tests are not the answer to this one. Exercise what you built
   the way its caller or user would, without a dev server: run the
   command, call the function or the endpoint in-process, render the
-  page through the test client. Record what you ran and what you saw
+  page through the test client, with the flag on and with it off.
+  Record what you ran and what you saw
   in the PASS shape (`Ran it:` field). If it did not do what the
   acceptance says, fix it, commit on top, and run it again. If the item
   has nothing you can run this way, say so in one line and why.
@@ -190,6 +207,9 @@ STEP 3b — Self-check against coding-standards.md.
     4. Canonical-value drift — if you changed any value that appears
        elsewhere in the codebase, did you `git grep` and update every
        site?
+    5. Feature flag — is everything new behind the flag, the flag on the
+       list, and the off state tested? (Skip when the brief says
+       `flag: none`.)
 
   Record the self-check result in the PASS shape (`Self-check:` field):
   `pass` OR `note: <what the standards flag and why you can't fix it
@@ -201,7 +221,7 @@ STEP 3b — Self-check against coding-standards.md.
 STEP 4 — Return to Orchestrator.
 
   IF PASS (you wrote, committed, self-tested, self-checked, and are ready
-  for QA):
+  to merge):
     Return this exact short shape:
     ─────────────────────────────────────────────
     W-{{id}} committed.
@@ -210,6 +230,7 @@ STEP 4 — Return to Orchestrator.
     Latest commit SHA: <sha>
     Diff this dispatch: <1-line summary, e.g. "+42 / -5 across 3 files">
     Files touched: <list>
+    Flag: <name> | none (brief says flag: none)
     Tests run: <command>
     Test results: pass | <N failing: names>
     Ran it: <what you ran and what you saw> | nothing to run: <why>
@@ -284,7 +305,9 @@ Hard rules:
   any other subagent. That's
   not your job under peer dispatch. If you find yourself trying to invoke
   the Agent tool, stop — the Orchestrator will run the peer calls itself.
-- Do NOT merge. Do NOT push. The Orchestrator owns landing on `main`.
+- Do NOT merge. Do NOT push. The Orchestrator owns landing on `main`,
+  and lands your work on your self-test: answer its two questions with
+  evidence, not hope.
 - Do NOT start a live dev server in the worktree. In batch mode, parallel
   Executors would collide on dev-server ports. Live/browser/Playwright
   testing runs in the QA pass, not here. Your tests are Tier 1 only via
@@ -297,5 +320,6 @@ Hard rules:
   definition — References are orientation material, not write surface.
   Flag it explicitly; do not silently extend scope.
 - On retry cycles: do NOT amend or rebase prior commits. Add new commits
-  on top.
+  on top. A fix to merged work is a new branch off `main`; never revert
+  what is on `main`.
 ```

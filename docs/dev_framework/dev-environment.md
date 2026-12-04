@@ -94,7 +94,7 @@ Same reasoning as 🔍 spikes: research-flavored work with no diff, run by Orche
 
 ## After bootstrap: routine operation
 
-Once set up, dev follows `main`: every merged PR deploys there. The stakeholder reviews on `{{sub}}.dev.{{website}}.com`, works the checklist in the QA view, and approves the release from that page.
+Once set up, dev follows `main`: every merged PR deploys there, and that deploy is where each W-item's QA happens — after its merge, by the user in Developer mode and by a QA subagent in Orchestrator mode. The stakeholder reviews on `{{sub}}.dev.{{website}}.com`, works the checklist in the QA view, and approves the release from that page.
 
 The user doesn't interact with dev-environment details again unless:
 - A new subdomain is needed (spawns a mini-bootstrap).
@@ -111,7 +111,7 @@ Each project gets a fixed port range at first-time setup, recorded as `{{ports}}
 
 **Allocation is fixed for the project's lifetime.** The range is proposed by the ledger and confirmed by the user at first-time setup so different projects on the same laptop don't collide. Moving it after the fact requires updating reverse-proxy configs, `mkcert` certs, and any hardcoded references — possible but not free, so pick a range that won't conflict with existing tools (avoid `3000`, `8000`, `8080` defaults if those are already in use elsewhere).
 
-**Per-W-item binding + teardown.** When a Developer (Default or Parallel) brings up a local runtime to drive the user-QA loop, it picks a port within `{{ports}}`. When the W-item ships through to `done`, the runtime is torn down — see [`developer.md`](developer.md) §"Cleanup at done-flip". Leaving containers running between W-items accumulates resource residue and burns port slots the next session expects to be free.
+**Per-W-item binding + teardown.** When a Developer (Default or Parallel) brings up a local runtime (its own self-test; the user's check of the refactor PR; the user's QA where no dev deploys `main`), it picks a port within `{{ports}}`. When the W-item ships through to `done`, the runtime is torn down — see [`developer.md`](developer.md) §"Cleanup at done-flip". Leaving containers running between W-items accumulates resource residue and burns port slots the next session expects to be free.
 
 ## Slot registry and launch scripts
 
@@ -297,7 +297,7 @@ Sometimes WIP needs to be reachable at the prod URL before it has been released 
 Discipline:
 
 1. **Pre-flight.** User flips CI's prod deploy from release tags to `main` or `<feature>`. Whatever surface CI watches (workflow file, deploy config, manual trigger) is project-specific. Confirm the flip took effect at the prod URL before the Developer starts iterating.
-2. **Work normally.** Developer (or Orchestrator) drives the W-item through its standard lifecycle. The user-mediated QA loop runs against the prod URL since that's where the WIP is now reachable. Plan-writes follow PLAN-WRITE DISCIPLINE as usual — the prod-pointer flip changes deploy mechanics, not branching mechanics.
+2. **Work normally.** Developer (or Orchestrator) drives the W-item through its standard lifecycle. The user's QA runs against the prod URL since that's where the work is now reachable. Plan-writes follow PLAN-WRITE DISCIPLINE as usual — the prod-pointer flip changes deploy mechanics, not branching mechanics.
 3. **Land and release.** Standard path: PR to `main`, then Approve in the QA view.
 4. **Post-flight: flip back.** Switch CI's prod deploy back to release tags. **This is easy to forget** — if you skip it, prod silently keeps deploying a branch, and the next release tag doesn't reach the live URL until someone notices the divergence.
 

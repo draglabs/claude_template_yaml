@@ -70,6 +70,7 @@ The "Execution notes" section header retires — every field that lived under it
 | `parallel-safe` | bool | Yes (defaults to `false` if omitted) | Gates Orchestrator batch-mode dispatch (FWADR-016). |
 | `parallel-safe-considered` | list of strings | Required when `parallel-safe: true`; omit otherwise | Names the shared surfaces the Strategist evaluated. |
 | `touches` | list of strings | Yes | File paths the item is permitted to modify; an entry ending in `/` is a directory and covers every file under it. The scope check reads from here. |
+| `flag` | string | Optional | `none` when the item is built without a feature flag ([FWADR-049](fwadr-049-local-cycle-qa-then-refactor.md)). Omitted: the item is flagged. The Strategist sets it. |
 | `references` | list of objects | Optional | Each entry: `path` (required), `lines` (optional, e.g. `"120-280"`), `purpose` (optional, short string). Read-only orientation material; modifying a References file is scope creep. |
 | `target-repo` | string | Optional | Multi-repo split layout only. Names the code subdirectory for this W-item. Defaults to `DEFAULT_CODE_SUBDIR` from `$PROJECT_DIR/.env` when unset. Added by [FWADR-021](fwadr-021-split-layout.md); `check-touches.sh` ignores it (orthogonal to the touches scope check). |
 

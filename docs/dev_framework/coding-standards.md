@@ -91,20 +91,31 @@ When introducing any value that might change independently of the file it's in, 
 
 ### Feature flags
 
-Work that is merged but not yet accepted by the stakeholder sits behind a feature flag:
-on in dev, off in production ([FWADR-045](adrs/fwadr-045-feature-flags-two-qa-rounds.md)).
-Required on a Paperclip board; elsewhere when the plan says so.
+Work that is merged but not yet accepted by the stakeholder sits behind a feature flag
+([FWADR-045](adrs/fwadr-045-feature-flags-two-qa-rounds.md)). Required of every item,
+on a Paperclip board and in a local session
+([FWADR-049](adrs/fwadr-049-local-cycle-qa-then-refactor.md)), unless the item says
+`flag: none`. Locally, unflaggable work merges without one; the builder says why. A flag takes one of two forms:
 
-- **One setting per environment turns unaccepted work on or off,** required, with no
+- **A project with a dev environment: one setting per environment,** required, with no
   default (`FEATURE_FLAGS`: `on` in dev, `off` in production). Not one setting per flag:
-  a new flag must never wait for someone to edit an env file.
+  a new flag must never wait for someone to edit an env file. One image serves both
+  environments: a client asks the server which flags are on.
+- **An app with no dev instance: each flag is a soft switch,** turned on and off on the
+  running app, with no deploy and no restart, by whoever administers the app. It ships
+  off. It exists so that a feature that breaks the program when switched on can be
+  switched back off.
+
+In both forms:
+
 - **Every flag is declared in one list in the code,** with the ticket that added it and
   the date. A name that is not on the list is an error, never "off".
-- **One image serves both environments:** a client asks the server which flags are on.
 - **Both states are tested.** Off, the product behaves as it did before the change.
 - **Migrations are not behind a flag:** they are additive and safe with the feature off.
 - **A flag is removed, not left on:** in a change of its own, after the stakeholder's
-  acceptance. The dev harness reports every flag older than 30 days.
+  acceptance. On a board, as the board's documents say; in a local session, by the
+  refactor pass, last, once QA has passed. The dev harness reports every flag older
+  than 30 days.
 - **No flag** on a fix to a feature that is already live, on CI or on infrastructure,
   and only when the ticket says `flag: none`.
 
@@ -150,7 +161,7 @@ The worst class of bug is one where the system appears to work but is silently w
 
 ## The refactor pass
 
-The standards are held twice: by whoever writes the code, and once more, after the item has passed QA and merged, by a fresh **Refactor Developer** subagent ([`templates/refactor-developer-brief.md`](templates/refactor-developer-brief.md), [FWADR-049](adrs/fwadr-049-local-cycle-qa-then-refactor.md)), spawned by the Orchestrator or the Developer. QA reads no code. The Refactor Developer reads the item's whole diff once and asks:
+The standards are held twice: by whoever writes the code, and once more, after the item has merged and passed QA, by a fresh **Refactor Developer** subagent ([`templates/refactor-developer-brief.md`](templates/refactor-developer-brief.md), [FWADR-049](adrs/fwadr-049-local-cycle-qa-then-refactor.md)), spawned by the Orchestrator or the Developer. QA reads no code. The Refactor Developer reads the item's whole diff once and asks:
 
 1. **Canonical alignment** — does the code match the plan + architecture docs?
 2. **Coding standards** — TDD, no hardcoded lifecycle values, no silent fallbacks.
@@ -161,11 +172,11 @@ The standards are held twice: by whoever writes the code, and once more, after t
 It decides on every finding before it changes anything. A finding is:
 
 - **Declined** — the expected end for most: a preference no standard asks for, an edge case the product never meets.
-- **Fixed** — it changes the code itself and trims the builder's tests. The change lands by its own PR after QA runs again on what it touched; a pass that changes nothing opens no PR.
+- **Fixed** — it changes the code itself and trims the builder's tests.
 - **Reported as `doc-conflict`** — the code follows the user's instruction and an accepted ADR says otherwise. The ADR is rewritten, not the code ([FWADR-027](adrs/fwadr-027-living-architecture.md)).
 - **Claimed** — what it cannot settle (a wrong approach, a change of scope, a doc that must change) becomes a claim for a new W-item.
 
-It sends nothing back to the builder and never reverts a merged item.
+Last, in a commit of its own, it removes the item's feature flag. Its PR lands after QA runs again on what it touched, with the feature now on; only a `flag: none` item with nothing to change opens no PR. It sends nothing back to the builder and never reverts a merged item.
 
 ## Execution incidents
 

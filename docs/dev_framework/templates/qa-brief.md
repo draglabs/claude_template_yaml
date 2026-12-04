@@ -2,8 +2,8 @@
 
 The QA subagent does the practical pass ([FWADR-049](../adrs/fwadr-049-local-cycle-qa-then-refactor.md)): does the feature work and present as the item says. It is a fresh, work-tier subagent, always spawned by the **Orchestrator**, which decides pass or fail from the evidence it brings. In Developer mode the user does this pass and no QA subagent is spawned for the item. Four spawn contexts:
 
-- **Per-W-item (pre-merge):** for **every** W-item, after the Executor returns and before the merge. Target is the item's worktree. A `pass` merges; a `fail` goes back to the Executor with the findings. **Sequential mode only** (`Parallel-safe: false` or unset): in batch mode ([FWADR-016](../adrs/fwadr-016-batch-mode-integrator-qa.md)) the Integrator-QA runs this pass over the integrated batch ([`integrator-qa-brief.md`](integrator-qa-brief.md)).
-- **After a refactor pass:** when a Refactor Developer changed anything, on what it touched, before its PR merges. Target is the refactor worktree. Sequential and batch mode alike.
+- **Per-W-item (post-merge):** for **every** W-item, once it is merged to `main`. Target is the project's dev environment, once it runs the merge commit: the Orchestrator confirms that before it spawns and passes the commit and the dev address. A project with no dev that deploys `main` ships its flag as a soft switch ([`coding-standards.md`](../coding-standards.md) §"Feature flags"): the QA subagent runs `main` at the merge commit itself (a checkout, a worktree or a local slot), switches the feature on and works it; the Orchestrator's brief names the switch and how to change it. A `pass` starts the refactor pass; a `fail` is fixed forward by a new PR while the item stays `merged`. In batch mode ([FWADR-016](../adrs/fwadr-016-batch-mode-integrator-qa.md)) one pass covers the merged batch: fill the brief with every item in it.
+- **After a refactor pass:** on what the Refactor Developer touched, before its PR merges: the one check that runs before a merge. Target is the refactor branch, run from its worktree, with the feature on because the pass removed the flag. Sequential and batch mode alike.
 - **Phase exit (pre-release):** every exit criterion, live against the **dev environment** (`{{sub}}.dev.{{website}}.com`), NOT production. This is the gate between dev and production, in both dispatch modes.
 - **Post-release smoke test (optional):** against the production URL after the release tag has deployed. Minimal idempotent checks only.
 
@@ -18,7 +18,7 @@ by running the thing and bringing evidence.
 
 ## Spawn context
 {{one of:
-  - per-W-item, pre-merge
+  - per-W-item, post-merge
   - after a refactor pass
   - phase exit (pre-release)
   - post-release smoke test
@@ -26,18 +26,35 @@ by running the thing and bringing evidence.
 
 ## Target
 {{choose by spawn context:
-  - per-W-item pre-merge: the worktree at <path>; start what the item
-    needs there (dev server on http://localhost:<worktree-dev-port>,
-    or the command the item adds)
-  - after a refactor pass: the refactor worktree at <path>, same way
+  - per-W-item post-merge, project with a dev that deploys main:
+    <dev address>, which runs merge commit <sha> (confirmed by the
+    Orchestrator before this spawn)
+  - per-W-item post-merge, no such dev: main at merge commit <sha>,
+    run by you from <checkout, worktree or local slot>; switch the
+    feature on there and work it; say in your return that you ran it
+    yourself
+  - after a refactor pass: the refactor branch in the worktree at
+    <path>, at commit <sha>; start what the item needs there (dev
+    server on http://localhost:<worktree-dev-port>, or the command
+    the item adds)
   - phase exit: https://{{sub}}.dev.{{website}}.com
   - post-release smoke test: https://{{sub}}.{{website}}.com (prod)
+}}
+
+## Feature flag
+{{per-W-item and after-refactor contexts; one of:
+  - <flag name>: on in dev, off in production
+  - soft switch <name>: ships off; changed on the running app by
+    <how to switch it on and off>
+  - none: the item is marked `flag: none`
+  - removed: after a refactor pass, the feature is on everywhere
 }}
 
 ## What to verify
 {{paste the acceptance criteria from the W-item, or every phase exit
   criterion. After a refactor pass: paste the Refactor Developer's
-  "what QA should try again" list as well.}}
+  "what QA should try again" list as well. Say if the item carries
+  the 🧪 marker.}}
 
 ## How to test
 
@@ -49,39 +66,57 @@ by running the thing and bringing evidence.
    in a row. Signed out, where the item has sign-in. A slow or failing
    dependency, where the item has one. Anything else the item's own
    words suggest.
-4. **Bring evidence** for every result: the command and its output, the
+4. **Check both states of the flag,** for a flagged item. With the
+   flag on (as dev has it) the feature works as the criteria say.
+   With the flag off the product behaves as it did before the item:
+   check that wherever you can run the product yourself with flags
+   off. Never change a shared dev's flag setting; where you cannot
+   check the off state, say so.
+   **Soft switch** (you run `main` yourself): first use the product
+   with the switch off, as it ships; then switch the feature on and
+   work it. If switching it on breaks the program, switch it back
+   off: that is a `fail`, with what broke as its finding.
+5. **Bring evidence** for every result: the command and its output, the
    request and its response, a screenshot where there is a page.
 
 You read no diff and you judge no code and no style. You may read code
 only to learn how to run the thing. Whether the code is good is
-another agent's question, asked after the merge.
+another agent's question, asked after you pass the feature.
 
 **Nothing to run.** An item that produces nothing a person or a caller
 can run (a doc, a comment, a rename with no behaviour) gets one line
-saying so, and passes.
+saying so, and passes. Not for an item carrying 🧪: that one is run
+live, or it fails.
 
 Scripts or test files you write to drive the check are temporary.
-Delete them, and any data you created, before you return. On a `fail`
-keep screenshots and traces and give their paths.
+Delete them, and any data you created, before you return: a shared
+dev keeps no test data of yours. On a `fail` keep screenshots and
+traces and give their paths.
 
 ## Return format (to the Orchestrator)
 
 1. Verdict: `pass` / `fail`.
-2. Per-criterion results: criterion → pass/fail + its evidence.
-3. What you tried in order to break it, and what happened each time.
-4. On `fail`: findings a builder can act on, one per fault:
+2. Where you tested and at which commit: the dev address, or `main` /
+   the refactor branch run by you, and the commit it ran.
+3. Per-criterion results: criterion → pass/fail + its evidence.
+4. Flag or soft switch: on → result; off → result, or why you could
+   not check it; whether switching it on broke anything.
+   "No flag" for a `flag: none` item or after a refactor pass.
+5. What you tried in order to break it, and what happened each time.
+6. On `fail`: findings a builder can fix forward by a new PR, one per
+   fault:
    - what you did (exact steps or command),
    - what you expected (cite the criterion),
    - what happened (output, screenshot path).
    Describe behaviour, not code. Vague findings waste the retry budget.
-5. Cleanup: what you created and that it is gone (or the paths kept
+7. Cleanup: what you created and that it is gone (or the paths kept
    for a `fail`).
-6. Flakiness or timing concerns observed.
-7. Process exceptions (optional, usually "none"):
-   - A SOP-level problem the check surfaced: the worktree could not
-     start because the brief's dev-env assumptions were wrong; the
-     target URL did not resolve; a criterion could not be tested as
-     written.
+8. Flakiness or timing concerns observed.
+9. Process exceptions (optional, usually "none"):
+   - A SOP-level problem the check surfaced: dev did not run the
+     commit the brief names; the target could not start because the
+     brief's dev-env assumptions were wrong; the target URL did not
+     resolve; a criterion could not be tested as written.
    - One line each, with a suggested category (brief-ambiguity /
      sop-mismatch / tool-friction / subagent-surprise / other).
    - The Orchestrator appends these to
@@ -96,8 +131,10 @@ Hard rules:
   Orchestrator.
 - Do NOT modify production data. Use test-prefixed names for any
   entities you create (e.g. "test-qa-*").
-- Per-W-item and after-refactor contexts: you test a worktree, NOT
-  production. Any production-targeted check is a policy violation.
+- Per-W-item and after-refactor contexts: you test dev, `main` or the
+  refactor branch, NOT production. Any production-targeted check is a
+  policy violation.
+- On a shared dev: leave no test data behind and change no setting.
 - Phase-exit context: target is the dev URL ({{sub}}.dev.{{website}}.com),
   NOT production. The release happens AFTER your verdict. You are
   the gate that decides whether dev's current state can be released.

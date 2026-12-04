@@ -73,7 +73,7 @@ Git parses trailers only from the message's **last paragraph** — put them in t
 - **Strategist:** reads the full tree. ADRs + diagrams are primary material for architectural judgment.
 - **Orchestrator:** reads targeted docs when briefing an Executor on a constrained surface (e.g. auth, billing, data migration). Does NOT load the whole tree.
 - **Executor / Developer (the builder):** reads the ADR(s) named in the brief or W-item while writing, if any. Most W-items don't need architecture context.
-- **Refactor Developer:** reads the ADRs the merged diff touches, after the merge, to check the code against them. Cites ADR numbers in what it fixes, declines, and reports as a `doc-conflict`.
+- **Refactor Developer:** reads the ADRs the merged diff touches, after the merged item has passed QA, to check the code against them. Cites ADR numbers in what it fixes, declines, and reports as a `doc-conflict`.
 
 ## Living architecture, not doctrine
 

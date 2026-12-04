@@ -10,8 +10,8 @@ A multi-instance model where four **product-side** persistent Claude Code sessio
 
 - **Strategist** — the architect. Owns planning docs and operational docs (runbooks, SOPs, checklists). Doesn't read code. Writes the artifact the user named, at the path they named; a missing ADR is a question for the user, not work to create ([FWADR-025](adrs/fwadr-025-named-deliverables.md)).
 - **Designer** — owns UI mockups. Writes only to `mockups/`.
-- **Orchestrator** — dispatches implementation work, decides QA and merges. Doesn't write code (except emergency bypass — see [`session-policy.md`](session-policy.md) §"When to suspend this policy").
-- **Developer** — user-invoked persistent session for hands-on coding work; user-mediated QA loop, then merge and a spawned Refactor Developer subagent ([FWADR-049](adrs/fwadr-049-local-cycle-qa-then-refactor.md)). Two named invocations: **Default** (`"you are the Developer"`, works in main checkout on a feature branch) and **Parallel** (`"you are the parallel developer"`, works in a worktree, runs alongside Default on a non-competing item). Parallel mode to Orchestrator dispatch; mixed-mode phases allowed.
+- **Orchestrator** — dispatches implementation work, merges and decides QA. Doesn't write code (except emergency bypass — see [`session-policy.md`](session-policy.md) §"When to suspend this policy").
+- **Developer** — user-invoked persistent session for hands-on coding work; it builds behind a feature flag and merges, the user QAs on dev, then a spawned Refactor Developer subagent ([FWADR-049](adrs/fwadr-049-local-cycle-qa-then-refactor.md)). Two named invocations: **Default** (`"you are the Developer"`, works in main checkout on a feature branch) and **Parallel** (`"you are the parallel developer"`, works in a worktree, runs alongside Default on a non-competing item). Parallel mode to Orchestrator dispatch; mixed-mode phases allowed.
 
 A fifth product-side session audits the corpus the other four produce:
 
@@ -23,8 +23,8 @@ An optional sixth product-side session exists for projects that configure it:
 
 Work gets done via two parallel modes — **a phase runs end-to-end under one mode**:
 
-- **Orchestrator dispatch** (default, autonomous): the Orchestrator spawns an **Executor** (who writes, commits and self-tests), then a **QA subagent** that tests the feature in practice and reads no code. A pass merges; a fail goes back to the Executor with the findings. After the merge a **Refactor Developer** makes one pass over the code ([FWADR-049](adrs/fwadr-049-local-cycle-qa-then-refactor.md)). See [`session-policy.md`](session-policy.md) §"Dispatch flow" and [FWADR-013](adrs/fwadr-013-peer-dispatch.md) for the full model and rationale.
-- **Developer mode** (hands-on, user-in-loop): the user invokes the Developer directly. Developer codes one W-item at a time conversationally, runs a user-mediated QA loop inside `in_progress` (no separate `qa` state), then at user-confirmation hands the user the PR and, once it is merged, spawns a Refactor Developer subagent. The Developer remains the persistent owner end-to-end (claim → code → user-QA → merge → refactor pass → `done`). A per-W-item **working log file** (`w-<id>.log.md`) preserves the chronological journey across `/compact` boundaries and is distilled into the Implementation log at the merge ([FWADR-018](adrs/fwadr-018-developer-role.md) §"Working log and phase discipline"). See [`developer.md`](developer.md) and [FWADR-018](adrs/fwadr-018-developer-role.md).
+- **Orchestrator dispatch** (default, autonomous): the Orchestrator spawns an **Executor** (who writes behind a feature flag, commits and self-tests) and merges on that evidence. A **QA subagent** then tests the feature on dev and reads no code; a fail goes back to the Executor, fixed forward by a new PR. After QA passes a **Refactor Developer** makes one pass over the code and removes the flag ([FWADR-049](adrs/fwadr-049-local-cycle-qa-then-refactor.md)). See [`session-policy.md`](session-policy.md) §"Dispatch flow" and [FWADR-013](adrs/fwadr-013-peer-dispatch.md) for the full model and rationale.
+- **Developer mode** (hands-on, user-in-loop): the user invokes the Developer directly. The Developer remains the persistent owner of one W-item at a time, end-to-end (claim → code behind a flag → merge → user-QA on dev → refactor pass → `done`). A per-W-item **working log file** (`w-<id>.log.md`) preserves the chronological journey across `/compact` boundaries and is distilled into the Implementation log at the merge ([FWADR-018](adrs/fwadr-018-developer-role.md) §"Working log and phase discipline"). See [`developer.md`](developer.md) and [FWADR-018](adrs/fwadr-018-developer-role.md).
 
 Outside the product-side stack entirely, the **Template Developer** maintains the canonical `claude_template_yaml` repo itself (the framework docs, hooks, ADRs, and managed CLAUDE.md block that every adopter inherits via destructive sync). It is only meaningful when operating in the template repo; in adopter repos the role is inert and framework changes are made by opening a PR against the template. Template Developer sits outside the product-side stack — it does not dispatch Executors, does not produce product artifacts, and does not interact with the four product-side roles during a session. See [`template-developer.md`](template-developer.md) and [FWADR-015](adrs/fwadr-015-template-developer-role.md).
 
@@ -33,20 +33,21 @@ Outside the product-side stack entirely, the **Template Developer** maintains th
 ```
 User ↔ Strategist          (doc-only, opens planning: PRs)
 User ↔ Designer            (mockups/ only, opens design: PRs)
-User ↔ Orchestrator        (dispatcher + QA decision + merger)
+User ↔ Orchestrator        (dispatcher + merger + QA decision)
            │
-           ├─▶ Executor (work tier, worktree off `main`) ── code + self-test
+           ├─▶ Executor (work tier, worktree off `main`) ── code behind a flag
+           │                                               + self-test
+           ▼  self-test + CI green
+       Orchestrator ──▶ merge PR to `main` ──▶ dev
            │
            ├─▶ QA subagent (work tier, every item)      ── evidence to Orchestrator
            │       │
            │       └─ fail? Orchestrator retries the Executor with the
-           │         findings (per session-policy); retries capped per tier
+           │         findings, fixed forward by a new PR; retries capped
            │
            ▼  QA pass
-       Orchestrator ──▶ merge PR to `main`
-           │
-           ├─▶ Refactor Developer (top tier)            ── one pass; own PR, or
-           │                                               "nothing to change"
+           ├─▶ Refactor Developer (top tier)            ── one pass; removes the
+           │                                               flag; own PR
            ▼
        auto-advance ───────────────────────────────────┐
                                                        │
@@ -63,9 +64,9 @@ User ↔ Orchestrator        (dispatcher + QA decision + merger)
 
 Every subagent is a peer under the Orchestrator — no subagent spawns another subagent (hard constraint of the Claude Agent SDK; see [FWADR-013](adrs/fwadr-013-peer-dispatch.md)). The Orchestrator never opens diffs or source files; it reads the QA, Refactor Developer and Integrator-QA returns. Production only moves at the phase-exit release.
 
-The stack above shows sequential (per-task) Orchestrator dispatch. For W-items marked `Parallel-safe: true` on the plan, the Orchestrator uses **batch mode** ([FWADR-016](adrs/fwadr-016-batch-mode-integrator-qa.md)): up to ~3 Executors dispatched concurrently, followed by a single **Integrator-QA** (top tier, long-context) call that integrates the batch, runs the practical QA over it, writes fix commits within acceptance, files integration claims for scope changes (routed through Strategist + user), and merges the clean items to `main`; one refactor pass over the batch follows. Sequential mode and batch mode coexist within Orchestrator dispatch — the choice is per-item at dispatch time, based on the `Parallel-safe` field.
+The stack above shows sequential (per-task) Orchestrator dispatch. For W-items marked `Parallel-safe: true` on the plan, the Orchestrator uses **batch mode** ([FWADR-016](adrs/fwadr-016-batch-mode-integrator-qa.md)): up to ~3 Executors dispatched concurrently, followed by a single **Integrator-QA** (top tier, long-context) call that integrates the batch behind the items' flags, merges it to `main`, runs the practical QA over the merged batch, writes fix commits within acceptance, and files integration claims for scope changes (routed through Strategist + user); one refactor pass over the batch follows. Sequential mode and batch mode coexist within Orchestrator dispatch — the choice is per-item at dispatch time, based on the `Parallel-safe` field.
 
-**Developer mode** ([FWADR-018](adrs/fwadr-018-developer-role.md)) is a parallel mode to the Orchestrator dispatch chain shown above. The user invokes the Developer directly. The user is the QA gate (real-time, in the loop, throughout `in_progress`); a **spawned Refactor Developer subagent** reads the code once after the merge (fresh process, sees only the diff, the W-item and the docs). The Developer codes one W-item at a time, runs the user-mediated QA loop, hands the user the PR, then spawns the refactor pass, whose change lands by its own PR. Both modes take one Status path: `in_progress → merged → done`. **Mixed-mode phases are allowed** — an item stays with the mode that claimed it, so Orchestrator-driven items and Developer-driven items can coexist on the same plan with no per-plan exclusivity. The plan's `Mode` field is the Strategist's recommendation, not a lock.
+**Developer mode** ([FWADR-018](adrs/fwadr-018-developer-role.md)) is a parallel mode to the Orchestrator dispatch chain shown above. The Developer merges its own PR on its self-test and green CI; the user is the QA gate, on dev; a **spawned Refactor Developer subagent** then reads the code once (fresh process, sees only the diff, the W-item and the docs) and removes the flag, by a PR the user checks before it merges. Both modes take one Status path: `in_progress → merged → done`. **Mixed-mode phases are allowed** — an item stays with the mode that claimed it, so Orchestrator-driven items and Developer-driven items can coexist on the same plan with no per-plan exclusivity. The plan's `Mode` field is the Strategist's recommendation, not a lock.
 
 ## Role docs
 
@@ -85,8 +86,8 @@ Subagent briefs (load on spawn, not at session start):
 | Role | Brief | Spawned by |
 |---|---|---|
 | Executor | [`templates/executor-brief.md`](templates/executor-brief.md) | Orchestrator (both modes) |
-| QA subagent | [`templates/qa-brief.md`](templates/qa-brief.md) | Orchestrator — every W-item before its merge (**sequential mode**), phase exit (both modes), post-release smoke (both modes) |
-| Refactor Developer | [`templates/refactor-developer-brief.md`](templates/refactor-developer-brief.md) | Orchestrator or Developer — once per merged W-item (once per batch in batch mode) |
+| QA subagent | [`templates/qa-brief.md`](templates/qa-brief.md) | Orchestrator — every W-item after its merge (**sequential mode**), phase exit (both modes), post-release smoke (both modes) |
+| Refactor Developer | [`templates/refactor-developer-brief.md`](templates/refactor-developer-brief.md) | Orchestrator or Developer — once per W-item that passed QA (once per batch in batch mode) |
 | Integrator-QA | [`templates/integrator-qa-brief.md`](templates/integrator-qa-brief.md) | Orchestrator — **batch mode only**, end of parallel batch; integrates it and runs its practical QA |
 | Doc Consultant | [`templates/doc-consultant-brief.md`](templates/doc-consultant-brief.md) | Any role |
 | Code Consultant | [`templates/code-consultant-brief.md`](templates/code-consultant-brief.md) | Primarily Strategist |

@@ -6,19 +6,19 @@
 
 ## Context
 
-The framework has a single dispatch model: User ↔ Orchestrator → Executor → QA subagent → Refactor Developer. It is well-suited to autonomous batch work where the user wants to be hands-off. It is poorly suited to work where the user wants to be in the loop — driving the test cadence personally, talking to the coding agent conversationally, calling pivots in real-time.
+The framework has a single dispatch model: User ↔ Orchestrator → Executor → merge → QA subagent → Refactor Developer. It is well-suited to autonomous batch work where the user wants to be hands-off. It is poorly suited to work where the user wants to be in the loop — driving the test cadence personally, talking to the coding agent conversationally, calling pivots in real-time.
 
 Three specific frictions surfaced:
 
 1. **Conversational coding has no first-class shape.** The user can talk to a Claude Code session and code with it directly, but doing so leaves the framework's plan ledger behind — Status doesn't flip, branches aren't tracked, the artifacts the framework expects (W-item file references, lessons learned in commits, plan-side Notes) aren't produced. The user-in-the-loop mode exists in practice as ad-hoc work outside the SOP.
 
-2. **Code review for hands-on work.** Orchestrator mode runs a Refactor Developer over every merged item; Developer mode needs the same pass, spawned by the persistent Developer (the user is the QA gate and dispatches nothing).
+2. **Code review for hands-on work.** Orchestrator mode runs a Refactor Developer over every merged item that has passed QA; Developer mode needs the same pass, spawned by the persistent Developer (the user is the QA gate and dispatches nothing).
 
 3. **QA-loop context bloat.** A persistent session linearly accumulates the full feature-build context plus every QA round-trip's investigation, and nothing in the loop sheds that mid-item. `/clear`-per-W-item bounds the cost but burns a full bootstrap reload (~12K tokens of Layer 0+1) per item. `/compact` is cheaper, but only workable if the session has a durable on-disk record to re-establish working state from — the role doc alone is not enough.
 
 ## Decision
 
-Add a fourth product-side persistent role, **Developer**, that operates as a parallel mode to Orchestrator dispatch. The Developer is user-invoked, drives one W-item at a time conversationally, runs a user-mediated QA loop within `in_progress`, keeps a working log that survives `/compact`, merges to `main` on the user's QA approval, and then spawns a Refactor Developer subagent for the one code review ([FWADR-049](fwadr-049-local-cycle-qa-then-refactor.md)). Its gates are, in order: the user's QA approval, the merge, the refactor pass. No code review stands in front of the merge. The Developer remains the persistent owner of each W-item end-to-end.
+Add a fourth product-side persistent role, **Developer**, that operates as a parallel mode to Orchestrator dispatch. The Developer is user-invoked, drives one W-item at a time conversationally, builds it behind a feature flag, tests its own work and merges its own PR to `main`, runs a user-mediated QA loop on dev within `merged`, keeps a working log that survives `/compact`, and on the user's QA approval spawns a Refactor Developer subagent for the one code review, which removes the flag ([FWADR-049](fwadr-049-local-cycle-qa-then-refactor.md)). Its gates are, in order: its own self-test and green CI, the merge, the user's QA approval, the refactor pass. No code review and no QA stands in front of the merge. The Developer remains the persistent owner of each W-item end-to-end.
 
 ### Mode field is advisory, not binding
 
@@ -41,34 +41,35 @@ Developer-mode items take the same lifecycle as Orchestrator-mode items:
 
 ```
 pending → in_progress → merged → done → shipped
-              │           (on main; refactor pass outstanding)
+              │           (on main behind its flag; QA, then refactor pass outstanding)
               │
               ├─(unblockable)──→ blocked
               │
               └─(acceptance ambiguity; claim)──→ held ──→ in_progress / blocked (Strategist)
 ```
 
-`merged` means the item is on `main` and its refactor pass is outstanding; `done` means the refactor pass has finished.
+`merged` means the item is on `main` behind its flag with the user's QA, the refactor pass or both outstanding; `done` means QA has passed and the refactor pass has finished.
 
-**No `qa` state.** User-mediated QA happens inside `in_progress`. `in_progress` exits only when the user confirms the feature works and the item's PR merges. A `qa` state would never be observed long enough to matter — the user is personally pushing items through QA, with no automatic bounce and no asynchronous wait.
+**No `qa` state.** User-mediated QA happens inside `merged`, on what `main` deployed to dev (on `main` itself where the project has no dev). `in_progress` exits when the Developer has tested its own work, CI is green and the item's PR merges. A `qa` state would never be observed long enough to matter — the user is personally pushing items through QA, with no automatic bounce and no asynchronous wait.
 
-**Nothing returns from `merged` to `in_progress`.** The refactor pass sends nothing back for the Developer to re-code: it acts, or it returns a claim for a new W-item. The merged item is never reverted on the pass's word.
+**Nothing returns from `merged` to `in_progress`.** A QA fail is fixed forward by a new PR to `main` while the item stays `merged`; each fix counts against the item's retries, and at the cap the item is `blocked` with its flag off and nothing reverted. The refactor pass sends nothing back for the Developer to re-code: it acts, or it returns a claim for a new W-item. The merged item is never reverted on the pass's word.
 
-### After the user's QA: merge, then a spawned Refactor Developer
+### Merge on the self-test, the user's QA on dev, then a spawned Refactor Developer
 
-At the user's QA-complete confirmation:
+When the Developer has built the item behind its flag and tested its own work:
 
-1. **Sync the feature branch with `origin/main` by local rebase.** Conflicts surface to the user before anything lands; if the rebase changed what the user tested, they test it again.
+1. **Sync the feature branch with `origin/main` by local rebase.** Conflicts surface to the user before anything lands; if the rebase changed what the Developer tested, it tests again.
 2. **Write the Implementation log** on the W-item file, distilled from the working log, and commit it on the feature branch.
-3. **Land by PR.** The branch is pushed for the first time when its PR opens — never force-pushed. The PR carries the W-item summary, the self-test and the QA evidence; the user merges it or says the word. The user's QA approval is the only gate in front of this merge.
+3. **Land by PR.** The branch is pushed for the first time when its PR opens — never force-pushed. The PR carries the W-item summary and the self-test; with CI green the Developer merges it and gives the user the link. The self-test and green CI are the only gate in front of this merge.
 4. **Plan-write Status flip `in_progress → merged`**, visible to other sessions immediately (§"Developer as fourth Status writer").
-5. **`/compact` (recommended)** — collapses the QA-loop journey from session memory; the working log keeps the durable record. Optional, not required for correctness.
-6. **Spawn a Refactor Developer subagent** on a branch of its own cut from the merged `main` — the same brief Orchestrator mode uses ([`refactor-developer-brief.md`](../templates/refactor-developer-brief.md)). It gets the fresh-eyes property by being a separate process, not by context manipulation in the same session. It reads the item's whole diff once against the canonical docs and the coding standards, decides per finding before it changes anything and is expected to decline most, fixes what it keeps, trims the tests, runs the scope check, and reports each `doc-conflict`. The Developer remains owner: it spawned the pass, reads the return, lands the pass's PR, files its claims.
+5. **The user's QA on dev.** Once dev runs the merge commit the user tries the feature there. A fail is fixed forward by a new PR to `main`; the item stays `merged`.
+6. **`/compact` (recommended)** at the user's QA-complete confirmation — collapses the QA-loop journey from session memory; the working log keeps the durable record. Optional, not required for correctness.
+7. **Spawn a Refactor Developer subagent** on a branch of its own cut from `main` — the same brief Orchestrator mode uses ([`refactor-developer-brief.md`](../templates/refactor-developer-brief.md)). It gets the fresh-eyes property by being a separate process, not by context manipulation in the same session. It reads the item's whole diff once against the canonical docs and the coding standards, decides per finding before it changes anything and is expected to decline most, fixes what it keeps, trims the tests, runs the scope check, reports each `doc-conflict`, and removes the item's flag in a commit of its own. The Developer remains owner: it spawned the pass, reads the return, lands the pass's PR, files its claims.
 
 The pass has four returns, and the Developer acts on each:
 
-- **Nothing to change** — no PR; `merged → done`.
-- **A change** — it lands by its own PR. The user checks again what the pass touched; on their word the PR merges, then `merged → done`.
+- **A change** — always, for a flagged item: at least the flag's removal. It lands by its own PR. The user checks again what the pass touched, with the feature now on; on their word the PR merges, then `merged → done`.
+- **Nothing to change** — only on a `flag: none` item; no PR; `merged → done`.
 - **A `doc-conflict`** — the code follows the user's instruction and an ADR says otherwise. The Developer never re-codes; it rewrites the ADR or asks ([FWADR-027](fwadr-027-living-architecture.md)).
 - **Something it cannot settle** — a wrong approach, a change of scope, a doc that must change. The Developer files a claim for a new W-item; the item still goes to `done`.
 
@@ -81,7 +82,7 @@ Status writers expand from three to four:
 - **Orchestrator** — owns Orchestrator-mode transitions (unchanged).
 - **Integrator-QA** — owns `in_progress → held` in batch mode (unchanged).
 - **Strategist** — owns `held → in_progress / blocked` (unchanged).
-- **Developer** — owns Developer-mode transitions: `pending → in_progress`, `in_progress → merged` (with the item's PR merge), `in_progress → held` (rare), `in_progress → blocked`, `merged → done` (refactor pass finished), `done → shipped` (when phase is Developer-driven).
+- **Developer** — owns Developer-mode transitions: `pending → in_progress`, `in_progress → merged` (with the item's PR merge), `in_progress → held` (rare), `in_progress → blocked`, `merged → blocked` (retry cap), `merged → done` (QA passed and refactor pass finished), `done → shipped` (when phase is Developer-driven).
 
 PLAN-WRITE DISCIPLINE applies at every Developer write site, same form as the other three writers: read fresh, edit, single commit alongside trigger event, verify pushed.
 
@@ -107,11 +108,11 @@ The Implementation log does NOT violate FWADR-017's "static SOW" principle for t
 
 ### Working log and phase discipline
 
-1. **Live working log file.** Each Developer-claimed W-item gets a sibling `w-<id>.log.md` in the plan folder, separate from the W-item SOW. Created lazily at the `pending → in_progress` claim. Freeform chronological — the Developer appends decisions, dead ends, fixes, retest outcomes, and **phase-transition markers** (`ready for QA`, `QA complete`, `merged`) at every meaningful state change. Distilled into the Implementation log at the merge; the log file persists in the plan folder and archives with the plan. It is the durable artifact that lets the session `/compact` aggressively mid-item without losing the journey.
+1. **Live working log file.** Each Developer-claimed W-item gets a sibling `w-<id>.log.md` in the plan folder, separate from the W-item SOW. Created lazily at the `pending → in_progress` claim. Freeform chronological — the Developer appends decisions, dead ends, fixes, retest outcomes, and **phase-transition markers** (`merged, ready for QA`, `QA complete`, `refactor done`) at every meaningful state change. Distilled into the Implementation log at the merge; the log file persists in the plan folder and archives with the plan. It is the durable artifact that lets the session `/compact` aggressively mid-item without losing the journey.
 
    **Why a separate file:** the W-item file's 200-line limit is structural — it gates per-dispatch context cost (the Refactor Developer reads it, Strategist re-reads it on triage, fresh sessions re-bootstrap it). A QA cycle with 10+ rounds easily exceeds 200 lines of chronological log. Embedding the log would force either softening the limit (degrading the cost model for every reader) or truncating the log (losing the honest record). A separate file keeps the W-item file bounded and reader-cheap while the log grows freely, read only by the Developer that owns the item — and gives the Refactor Developer a clean exclusion (it reads diff + W-item file + canonical docs + `coding-standards.md`, never the working log).
 
-2. **Session-level phase discipline.** `in_progress` covers two session-level phases — **Build** (pre-QA) and **QA** (post-QA-handoff). After the merge comes the third phase, **Refactor**, which has its own Status state (`merged`). The Build/QA split is a session-level convention — Build → QA has no Status flip. `developer.md` §"Phase discipline" has one subsection per phase, each a re-read target after `/compact`. The user `/compact`s at QA-handoff and again at the merge; the agent re-reads the matching subsection plus the working log to recover phase and working state.
+2. **Session-level phase discipline.** `in_progress` is the **Build** phase, which ends at the merge. `merged` covers two session-level phases — **QA** (the user on dev) and **Refactor**. The QA/Refactor split is a session-level convention — QA → Refactor has no Status flip. `developer.md` §"Phase discipline" has one subsection per phase, each a re-read target after `/compact`. The user `/compact`s at the merge and again at QA complete; the agent re-reads the matching subsection plus the working log to recover phase and working state.
 
 3. **Reorient hook differentiation.** The `compact` branch of `.claude/hooks/session-reorient.sh` tells a Developer to read its active W-item's working log in addition to the role doc, and to ask the user which phase is current if unclear (the latest timestamped header in the log names it). Other roles and other reorient sources are unaffected.
 
@@ -140,7 +141,7 @@ Why two invocations instead of one role with conditional behavior: the working-d
 
 Per the framework-change doctrine: adding a role updates five surfaces in one PR.
 
-1. `docs/dev_framework/developer.md` — the role doc itself, including §"Phase discipline" (Build / QA / Merge / Refactor).
+1. `docs/dev_framework/developer.md` — the role doc itself, including §"Phase discipline" (Build / Merge / QA / Refactor).
 2. `CLAUDE.md` §Roles table — two rows (Default + Parallel) pointing at the same role doc.
 3. `docs/dev_framework/dev_framework.md` §Role docs — role row + brief mention in agent stack.
 4. `docs/dev_framework/context-management.md` Layer 1 — bootstrap reading set, including `coding-standards.md` (Developer writes code, unlike Orchestrator/Strategist) + the active plan's `plan.md`.
@@ -159,7 +160,7 @@ Half-shipping any of these creates an incoherent state — agents read a role do
 **What this buys:**
 
 - **First-class shape for conversational coding.** The user-in-the-loop mode now produces the same plan ledger, branches, and persistent record as Orchestrator mode. Work no longer has to fall outside the framework to be done conversationally.
-- **Fresh-eyes code review without losing ownership, and without holding the merge.** The Refactor Developer subagent gives fresh-eyes review by being a separate process, after the feature the user approved is on `main`; the Developer remains the persistent owner because it merged the item, spawned the pass, reads its return, and lands its PR. Same brief Orchestrator mode uses (no new mechanism).
+- **Fresh-eyes code review without losing ownership, and without holding the merge.** The Refactor Developer subagent gives fresh-eyes review by being a separate process, after the merged feature has the user's approval; the Developer remains the persistent owner because it merged the item, spawned the pass, reads its return, and lands its PR. Same brief Orchestrator mode uses (no new mechanism).
 - **Documented journey on the project.** The working log records what actually happened chronologically; the Implementation log curates it next to the W-item — pivots, advisor calls, decisions reversed — in places that survive session resets. Commit messages alone don't aggregate this.
 - **Cheap mid-item context shedding.** `/compact` at phase boundaries recovers from the working log + phase subsection instead of a full bootstrap reload.
 - **Disciplined escalation.** The Developer follows an **80/20 confidence ladder** at decision forks (self ≥80% → act; self <80% → advisor or consultant subagent; advisor <80% → escalate to user), consistent with Integrator-QA's claim-filing threshold. Mechanizes "when to interrupt the user" so the dialogue stays high-signal. Detail in `developer.md` §"Confidence-driven escalation (80/20 rule)".
@@ -176,8 +177,8 @@ Half-shipping any of these creates an incoherent state — agents read a role do
 
 - **Does not change Orchestrator dispatch.** FWADR-013 sequential mode and FWADR-016 batch mode flow unchanged. Both modes share one Status path.
 - **Does not change claim semantics.** FWADR-016's claim shape and FWADR-017's claim location unchanged. Developer becomes a second filer (after Integrator-QA), but the protocol is identical.
-- **Does not add a second kind of code review.** The Refactor Developer is spawned by the Orchestrator after each sequential item's merge (FWADR-013), once per batch after a batch's merge (FWADR-016), AND by the Developer once its item is `merged`. Same brief, three invocation points. What it reads (diff + W-item file + canonical docs + `coding-standards.md`) does not include the working log.
-- **Does not spawn a QA subagent.** In Developer mode the user answers for QA, before the merge and again on what the refactor pass touched.
+- **Does not add a second kind of code review.** The Refactor Developer is spawned by the Orchestrator once a merged sequential item has passed QA (FWADR-013), once per batch after the merged batch has passed QA (FWADR-016), AND by the Developer once the user has approved its merged item. Same brief, three invocation points. What it reads (diff + W-item file + canonical docs + `coding-standards.md`) does not include the working log.
+- **Does not spawn a QA subagent.** In Developer mode the user answers for QA, on dev after the merge and again on what the refactor pass touched.
 - **Does not change phase exit gates.** Phase exit still requires QA against the dev environment + user authorization, regardless of mode. The Developer can run the phase-exit smoke pass itself or coordinate with the user to run it; the gate is not waived.
 
 ## Alternatives considered
@@ -187,8 +188,8 @@ Half-shipping any of these creates an incoherent state — agents read a role do
 
    **Per-plan binding Mode field with refuse-on-mismatch.** Tried as the mechanism behind per-phase mode-exclusivity and abandoned after field testing: it locked the Developer out of Strategist-drafted Orchestrator plans even when no W-item had been claimed. The actual collision boundary is per-W-item (enforced by the claim), not per-plan. Mode is advisory with prompt-on-explicit-mismatch instead (§"Mode field is advisory, not binding").
 3. **Code review via chat-rewind + blind self-review.** Tried and retired after field testing. The Developer would produce a structured rewind summary, the user would rewind chat to a pre-coding anchor and paste it, and the Developer would self-review from the clean context — "same persistent session, different context." In practice it was cumbersome (multi-step UI gymnastics — rewind chat, paste summary, re-prompt — on every W-item), easy to skip under time pressure, and coupled to Claude Code's chat-rewind affordance. A spawned subagent gets the same fresh-eyes property via a separate process at lower workflow cost. The objection that a subagent "loses project context" was overstated — its brief reconstructs project context from the W-item file + diff, the same artifacts a rewound self would read; the real difference is same-session vs different-session, not context-aware vs context-blind. Workflow simplicity wins.
-4. **A Reviewer subagent gating the PR, its verdict deciding the merge.** Rejected ([FWADR-049](fwadr-049-local-cycle-qa-then-refactor.md)): it holds a feature the user has approved behind round trips over the diff, and the Developer re-codes from findings a fresh reader could have acted on itself. The Refactor Developer reads the code once, after the merge, and acts.
-5. **Add a `qa` state.** Rejected — the user is the QA gate in real-time. State doesn't bounce between `qa` and `in_progress`; `in_progress` covers the whole loop until user confirmation. A separate `qa` state would never be observed long enough to matter. The Build/QA split is carried by session-level phase discipline instead.
+4. **A Reviewer subagent gating the PR, its verdict deciding the merge.** Rejected ([FWADR-049](fwadr-049-local-cycle-qa-then-refactor.md)): it holds a built feature behind round trips over the diff, and the Developer re-codes from findings a fresh reader could have acted on itself. The Refactor Developer reads the code once, after the user has approved the merged feature, and acts.
+5. **Add a `qa` state.** Rejected — the user is the QA gate in real-time. State doesn't bounce between `qa` and `merged`; `merged` covers the whole loop until user confirmation and the refactor pass. A separate `qa` state would never be observed long enough to matter. The QA/Refactor split is carried by session-level phase discipline instead.
 6. **Universal Implementation log (all modes).** Deferred — Developer-mode-specific because that's where `/compact` collapses the persistent session's journey and the spawned Refactor Developer never sees it. Easy to extend to Orchestrator mode if usage shows benefit.
 7. **Skip ADR; document in role doc only.** Rejected — adding a role + state machine extension + new write authority is a load-bearing decision touching eight framework surfaces. Future readers need a single decision record explaining why.
 8. **Plan-writes on the feature branch** (Status flip committed alongside the sync). Rejected — invisible from `origin/main`, so concurrent plan-readers cannot see the claim. See §"Developer as fourth Status writer".

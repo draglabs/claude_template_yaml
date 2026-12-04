@@ -33,14 +33,14 @@ The Integrator-QA additionally requires the **long-context variant** available a
 
 ### 2. Retries default to continuation via SendMessage; fresh dispatch is retained for a finding that comes back
 
-A retry is one Executor fix cycle after a QA `fail` ([FWADR-049](fwadr-049-local-cycle-qa-then-refactor.md)). The retry loop keeps its shape (Orchestrator-owned, counted against tier caps, new commits on top — no rebase/amend) and has two mechanisms:
+A retry is one Executor fix cycle after a QA `fail` ([FWADR-049](fwadr-049-local-cycle-qa-then-refactor.md)). The item is already on `main`, so each fix lands by a new PR. The retry loop keeps its shape (Orchestrator-owned, counted against tier caps, no rebase/amend) and has two mechanisms:
 
 - **Continuation (default).** The Orchestrator sends the QA findings to the *same* Executor via `SendMessage`. Context intact, cheapest path.
-- **Fresh dispatch.** A new Executor spawned from a rebuilt brief (branch name + verbatim findings + no-scope-reopen instruction), exactly as under FWADR-013. **Mandatory** when either of:
+- **Fresh dispatch.** A new Executor spawned from a rebuilt brief (the item's merge commits + verbatim findings + no-scope-reopen instruction), exactly as under FWADR-013. **Mandatory** when either of:
   1. The same finding (or its direct descendant) comes back after a continuation retry — one continuation attempt per finding, then fresh eyes. A continued Executor tends to rationalize its own prior choices; fresh eyes don't.
   2. The prior Executor is no longer reachable.
 
-**Mechanism.** The Orchestrator routes on a fact it can see — did this finding come back? — and classifies nothing: a QA finding describes behaviour, and carries no judgment on whether the approach or the execution is at fault. Either mechanism consumes one retry against the cap. The refactor pass consumes none: it runs after the merge and sends nothing back to the Executor.
+**Mechanism.** The Orchestrator routes on a fact it can see — did this finding come back? — and classifies nothing: a QA finding describes behaviour, and carries no judgment on whether the approach or the execution is at fault. Either mechanism consumes one retry against the cap. The refactor pass consumes none: it runs after QA passes and sends nothing back to the Executor.
 
 Fresh dispatch is not a platform constraint; it is kept on its actual merits (independent judgment, deterministic briefs) in the cases where those merits bind.
 

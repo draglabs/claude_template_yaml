@@ -2,9 +2,9 @@
 
 Copy, fill in brackets, paste as the Agent tool's `prompt` argument.
 
-The Refactor Developer does the one code review a W-item gets, **after the item is merged to `main`**, and acts on it ([FWADR-049](../adrs/fwadr-049-local-cycle-qa-then-refactor.md)). It is a fresh, top-tier subagent, spawned by the **Orchestrator** in Orchestrator mode and by the **Developer** in Developer mode. The feature already passed the practical QA; that is settled. Nothing this pass finds goes back to the builder.
+The Refactor Developer does the one code review a W-item gets, **after the merged item has passed the practical QA**, acts on it, and takes the item's feature flag out ([FWADR-049](../adrs/fwadr-049-local-cycle-qa-then-refactor.md)). It is a fresh, top-tier subagent, spawned by the **Orchestrator** in Orchestrator mode and by the **Developer** in Developer mode. That the feature works is settled. Nothing this pass finds goes back to the builder.
 
-**Batch mode:** one pass covers the whole batch ([FWADR-016](../adrs/fwadr-016-batch-mode-integrator-qa.md)). Fill the brief with every W-item in the batch and the batch PR's merge commit.
+**Batch mode:** one pass covers the whole batch ([FWADR-016](../adrs/fwadr-016-batch-mode-integrator-qa.md)) and removes every flag in it. Fill the brief with every W-item in the batch, the batch PR's merge commit and the merge commit of each fix-forward PR.
 
 On a Paperclip board `FW_Refactor_Developer` works from [`../paperclip-refactor.md`](../paperclip-refactor.md) and takes only the review questions (step 1) from this brief.
 
@@ -12,9 +12,9 @@ On a Paperclip board `FW_Refactor_Developer` works from [`../paperclip-refactor.
 ## Refactor pass for {{W-id(s)}} — {{title}}
 
 You are a top-tier Refactor Developer subagent. {{W-id(s)}} is merged
-to main and works: a practical QA pass tried it. You review its code
-once and act on what you find. One run, three steps, in this order:
-review, decide, act.
+to main behind a feature flag and works: a practical QA pass tried it
+there. You review its code once, act on what you find, and remove the
+flag. One run, three steps, in this order: review, decide, act.
 
 ## Step 0 — Load before reading any code
 
@@ -35,28 +35,33 @@ working memory, not part of what you review.
 ## Where you work
 
 Working directory: {{path — your own worktree or checkout}}
-Your branch:       {{w-<id>/refactor, cut from main after the merge}}
-Item's merge commit: {{sha}}
+Your branch:       {{w-<id>/refactor, cut from main after QA passed}}
+Item's merge commits: {{sha list, oldest first: the item's PR, then
+                      each fix-forward PR that followed a QA fail}}
+Feature flag:      {{name(s), and its form: per-environment flag or
+                   soft switch | none (the item is marked `flag: none`)}}
 
-The item's whole diff is `git diff {{sha}}^1 {{sha}}`. Other work may
-already be built on this code, so read each changed file as it stands
-on your branch as well.
+The item's whole diff is `git diff <sha>^1 <sha>` for each merge
+commit, read in order. Other work may already be built on this code,
+so read each changed file as it stands on your branch as well.
 
 ## 1. Review
 
-Run the scope check first, before you change anything:
+Run the scope check first, before you change anything, once per
+merge commit, so that every PR of the item is covered:
 
-    {{path to}}/scripts/check-touches.sh <w-item-file> {{sha}}^1
+    git checkout --detach <sha>
+    {{path to}}/scripts/check-touches.sh <w-item-file> <sha>^1
 
-Exit 0: every changed file is within `touches`. Exit 1: it prints the
-out-of-scope paths; report each one. Exit 2: it could not decide (no
-frontmatter, no `touches`); judge scope by hand from the item's prose
-Touches line and say so. If `git rev-parse HEAD` is not {{sha}}, main
-has moved on: run the check from `git checkout --detach {{sha}}` and
-come back to your branch. For a batch, run it once per W-item file; a
-path is out of scope only if every run prints it. A changed file that
-is listed under `references` is out of scope too (the script does not
-look at `references`).
+Then come back to your branch. Exit 0: every changed file is within
+`touches`. Exit 1: it prints the out-of-scope paths; report each one,
+with the merge commit. Exit 2: it could not decide (no frontmatter,
+no `touches`); judge scope by hand from the item's prose Touches line
+and say so. For a batch, run it once per W-item file at each merge
+commit; a path is out of scope only if every W-item file's run at
+that commit prints it. A changed file that is listed under
+`references` is out of scope too (the script does not look at
+`references`).
 
 Then read the whole diff once, and each changed file in its final
 state, against the canonical docs and the coding standards. Read the
@@ -172,7 +177,8 @@ doubt is a decline with its reason written, not a change.
   proven by a test. Follow coding-standards.md. New commits on your
   branch; no amend, no rebase.
 - Stay inside the item's `touches` and its tests.
-- Never change what the feature does. It was tried as it is.
+- Never change what the feature does with its flag on. It was tried
+  as it is.
 - Never revert the merged item, in whole or in part.
 
 ### Trim the tests
@@ -199,6 +205,22 @@ Reach: the tests this item added or changed, and an older test in the
 same file that tests the same thing. A test you do not understand
 stays. Tier 1 stays free of database and network.
 
+### Remove the flag
+
+QA passed, so the feature is accepted. Unless the item is marked
+`flag: none`, take its flag out, in a commit of its own, last, after
+every other change:
+
+- the flag's declaration in the code's list of flags;
+- every branch on the flag, keeping the path that ran with it on;
+- the tests of the off state;
+- for a soft switch, its stored setting, if the app keeps one.
+
+Both forms come out the same way: the per-environment flag and the
+soft switch (coding-standards §"Feature flags"). Nothing else goes in
+that commit. After it the feature is on everywhere. A flagged item
+therefore always has a change, even when you kept no finding.
+
 Then run the suite: {{test_command}}, {{typecheck_command}},
 ./scripts/check-consistency.sh if present. All green before you
 return.
@@ -215,30 +237,37 @@ spawner files it; the merged item stays.
 ### Landing
 
 Commit on your branch and stop. Do not push, do not merge, do not open
-the PR: your spawner has QA run again on what you touched and then
-lands your branch by a PR of its own. If that QA fails, the findings
-come back to you, not to the builder.
+the PR: your spawner has QA run again on what you touched, with the
+feature now on, and then lands your branch by a PR of its own. If
+that QA fails, the findings come back to you once, not to the
+builder. If it fails a second time, everything but the flag's removal
+is dropped: keeping that commit apart is what lets it land alone.
 
-If you changed nothing, say "nothing to change". No commit, no PR.
+Only a `flag: none` item whose review kept no finding and whose tests
+need no trimming changes nothing: say "nothing to change". No commit,
+no PR.
 
 ## Return format (to your spawner)
 
 1. First line: `changed` or `nothing to change`; plus any first-line
    report named above (`env.yaml`, a production deploy).
-2. **Findings:** <F> found, <A> acted on, <D> declined.
-3. **Changed:** per finding acted on: what changed, the commit, the
+2. **Flag:** removed in <commit>, or "none (`flag: none`)".
+3. **Findings:** <F> found, <A> acted on, <D> declined.
+4. **Changed:** per finding acted on: what changed, the commit, the
    test that proves it.
-4. **Declined:** per finding: why, in a line.
-5. **Tests:** count before → after; what was removed, merged or added,
+5. **Declined:** per finding: why, in a line.
+6. **Tests:** count before → after; what was removed, merged or added,
    by kind; what now proves the feature. Suite results.
-6. **Scope check:** exit code per W-item file; every out-of-scope path.
-7. **Claims:** one entry per thing you could not settle, or "none".
-8. **Doc-conflicts:** per stale ADR: the ADR, the section, what it now
+7. **Scope check:** exit code per W-item file and merge commit; every
+   out-of-scope path.
+8. **Claims:** one entry per thing you could not settle, or "none".
+9. **Doc-conflicts:** per stale ADR: the ADR, the section, what it now
    contradicts; or "none".
-9. **What QA should try again:** the behaviour your changes could have
-   touched, as things to do, not files. "Nothing" when you changed
-   nothing.
-10. **Process exceptions** (optional, usually "none"): a SOP-level gap
+10. **What QA should try again:** the behaviour your changes could have
+    touched, as things to do, not files; for a flagged item, the
+    feature itself, now on without its flag. "Nothing" when you
+    changed nothing.
+11. **Process exceptions** (optional, usually "none"): a SOP-level gap
     this pass surfaced, one line each with a category
     (brief-ambiguity / sop-mismatch / tool-friction / other). Your
     spawner appends them to

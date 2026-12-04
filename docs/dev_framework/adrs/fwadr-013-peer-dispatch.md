@@ -19,22 +19,22 @@ Cross-framework convention is uniform: LangGraph (Supervisor), CrewAI, AutoGen (
 
 ## Decision
 
-**The Orchestrator dispatches every subagent as a peer: Executor, QA subagent, Refactor Developer, Integrator-QA, and the consultants.** No subagent spawns another subagent. The Executor writes, tests its own work and commits; the Orchestrator separately spawns a fresh QA subagent (work tier) for the practical pass on every W-item, merges on a `pass`, and then spawns a fresh Refactor Developer (top tier) for the one code review, after the merge — tiers per [FWADR-022](fwadr-022-runtime-recalibration.md), the cycle per [FWADR-049](fwadr-049-local-cycle-qa-then-refactor.md). In batch mode an Integrator-QA stands where the per-item QA subagent does ([FWADR-016](fwadr-016-batch-mode-integrator-qa.md)). The Orchestrator owns the retry loop; on a QA `fail`, it runs one Executor fix cycle with the findings verbatim as sharpened context — continuation of the same Executor via `SendMessage` by default, fresh dispatch on the prior branch when the same finding comes back after a continuation or the Executor is unreachable (FWADR-022; `session-policy.md` §"Orchestrator-owned retry mechanics").
+**The Orchestrator dispatches every subagent as a peer: Executor, QA subagent, Refactor Developer, Integrator-QA, and the consultants.** No subagent spawns another subagent. The Executor writes behind a feature flag, tests its own work and commits; with that self-test and CI green the Orchestrator merges, then spawns a fresh QA subagent (work tier) for the practical pass on what `main` deployed, on every W-item, and after a `pass` spawns a fresh Refactor Developer (top tier) for the one code review, which removes the flag — tiers per [FWADR-022](fwadr-022-runtime-recalibration.md), the cycle per [FWADR-049](fwadr-049-local-cycle-qa-then-refactor.md). In batch mode an Integrator-QA integrates the batch for one merge ([FWADR-016](fwadr-016-batch-mode-integrator-qa.md)). The Orchestrator owns the retry loop; on a QA `fail`, it runs one Executor fix cycle with the findings verbatim as sharpened context, landed by a new PR to `main` — continuation of the same Executor via `SendMessage` by default, fresh dispatch when the same finding comes back after a continuation or the Executor is unreachable (FWADR-022; `session-policy.md` §"Orchestrator-owned retry mechanics").
 
 ### Flow
 
 ```
 Orchestrator
-  → Executor (worktree, writes + self-tests + commits, returns code-only package)
-  → QA subagent (work tier, fresh, every W-item; passed the worktree path)
-     fail? → Executor fix cycle with the findings; fresh QA subagent
-  → merge to main by PR
-  → Refactor Developer (top tier, fresh, passed the merge commit)
-     changed anything? → QA subagent on what it touched → its own PR
+  → Executor (worktree, writes behind a flag + self-tests + commits, returns code-only package)
+  → merge to main by PR (self-test + CI green)
+  → QA subagent (work tier, fresh, every W-item; passed the merge commit and the dev address)
+     fail? → Executor fix cycle with the findings → new PR to main; fresh QA subagent
+  → Refactor Developer (top tier, fresh, passed the item's merge commits; removes the flag)
+     → QA subagent on what it touched → its own PR
   → auto-advance
 ```
 
-**One at a time, in this order:** QA before the merge, the code review after it. Nothing but the practical QA stands between a built feature and `main`; the Refactor Developer sends nothing back to the Executor, so its pass consumes no retries.
+**One at a time, in this order:** the merge, QA on what `main` deployed, the code review after QA passes. Nothing but the Executor's self-test and green CI stands between a built feature and `main`; its flag keeps it off in production until the refactor pass takes the flag out. The Refactor Developer sends nothing back to the Executor, so its pass consumes no retries.
 
 **Retry budget:** Orchestrator-owned counter. Default caps (2 for XS/S/M, 3 for L/XL/⚠️) unchanged from the prior model. Each fix cycle consumes one retry, whichever mechanism ran it. On exhaustion, escalate to the user with the unresolved concern and what was tried.
 
@@ -61,7 +61,7 @@ Orchestrator
 
 1. **Keep nested spawning; try harder.** Add concrete JSON Agent-tool invocation examples to the Executor brief, require a specific `subagent_type`, hope for reliability. Rejected because Anthropic's SDK docs state nested spawning is unsupported regardless of how the brief is written. We would be hardening a mechanism against its own constraint.
 2. **SendMessage continuation for every retry.** Rejected ([FWADR-022](fwadr-022-runtime-recalibration.md)): continuation is the default, but a finding that comes back after one continuation goes to a fresh Executor — a continued Executor tends to rationalize its own prior choices.
-3. **A code review in front of the merge, beside or before QA.** Rejected ([FWADR-049](fwadr-049-local-cycle-qa-then-refactor.md)): it puts round trips over the diff between a working feature and `main`. The code is reviewed once, after the merge, by an agent that acts.
+3. **A code review in front of the merge.** Rejected ([FWADR-049](fwadr-049-local-cycle-qa-then-refactor.md)): it puts round trips over the diff between a built feature and `main`. The code is reviewed once, after the merged feature has passed QA, by an agent that acts.
 4. **Keep the A2 name, redefine internally.** Rejected; a misleading name violates the policy-mechanism coherence doctrine just as English-only rules do.
 
 ## Carry-over and retired content
