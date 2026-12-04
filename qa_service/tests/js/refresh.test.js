@@ -10,6 +10,16 @@ const api = require("../../qa/static/view.js");
 const FIX = (name) => fs.readFileSync(path.join(__dirname, "fixtures", name), "utf8");
 const settle = async () => { for (let i = 0; i < 20; i += 1) await new Promise((resolve) => setImmediate(resolve)); };
 
+// What a form sends: its named boxes, as the browser's FormData gives them.
+class FieldsOf {
+  constructor(form) {
+    this.items = form.querySelectorAll("input, textarea").filter((one) => one.name && !((one.type === "checkbox" || one.type === "radio") && !one.checked))
+      .map((one) => [one.name, one.value]);
+  }
+  append(name, value) { this.items.push([name, value]); }
+  [Symbol.iterator]() { return this.items[Symbol.iterator](); }
+}
+
 function harness(options = {}) {
   const html = options.html || FIX("page.html");
   const doc = dom.page(html);
@@ -18,20 +28,24 @@ function harness(options = {}) {
   const replaced = [];
   const scrolled = [];
   const listeners = {};
+  const asked = [];
   const answers = {
     version: options.version || (() => ({ status: 200, body: JSON.stringify({ version: current(doc).version, ages: Number(current(doc).ages), heard: "Heard from the board less than a minute ago.", board_ok: true, signed_in: true }) })),
     board: options.board || (() => ({ status: 200, body: FIX("fragment_same.html") })),
+    post: options.post || (() => ({ status: 200, body: "" })),
   };
+  const clock = { now: 0 };
   const win = {
     document: doc, location: { search: options.search || "?tab=p-p1" }, history: { replaceState: (s, t, url) => replaced.push(url) },
-    DOMParser: dom.DOMParser, FormData: class {}, URLSearchParams,
-    setTimeout: (fn, ms) => { const one = { fn, ms, cleared: false, ran: false }; timers.push(one); return one; },
+    DOMParser: dom.DOMParser, FormData: FieldsOf, URLSearchParams,
+    setTimeout: (fn, ms) => { const one = { fn, ms, at: clock.now + ms, cleared: false, ran: false }; timers.push(one); return one; },
     clearTimeout: (one) => { if (one) one.cleared = true; },
     scrollBy: (x, y) => scrolled.push(y),
     addEventListener: (type, fn) => { (listeners[type] = listeners[type] || []).push(fn); },
     fetch: (url, init) => {
       fetched.push(url);
-      const which = url.startsWith("/view/version") ? "version" : url.startsWith("/view/board") ? "board" : "other";
+      asked.push([url, clock.now]);
+      const which = url.startsWith("/view/version") ? "version" : url.startsWith("/view/board") ? "board" : init && init.method === "POST" ? "post" : "other";
       if (which === "other") return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve("") });
       let answer;
       try { answer = answers[which](url, init); } catch (e) { return Promise.reject(e); }
@@ -41,16 +55,24 @@ function harness(options = {}) {
     },
   };
   win.parent = win;
-  const live = () => timers.filter((one) => !one.cleared && !one.ran);
+  // The timers waiting, soonest first (in the order they were set, among equals): the page's own clock is this harness's.
+  const live = () => timers.filter((one) => !one.cleared && !one.ran).sort((a, b) => a.at - b.at);
   const tick = async () => {
     const next = live()[0];
     assert.ok(next, "a timer is waiting");
     next.ran = true;
+    clock.now = Math.max(clock.now, next.at);
     next.fn();
     await settle();
     return next.ms;
   };
-  return { doc, win, timers, fetched, replaced, scrolled, listeners, answers, live, tick };
+  // Runs every timer due within `ms` from now, in order, and moves the clock there.
+  const wait = async (ms) => {
+    const until = clock.now + ms;
+    for (let next = live()[0]; next && next.at <= until; next = live()[0]) await tick();
+    clock.now = until;
+  };
+  return { doc, win, timers, fetched, asked, replaced, scrolled, listeners, answers, live, tick, wait, clock };
 }
 
 function current(doc) {
@@ -233,7 +255,7 @@ test("the New Ticket box on the Planning tab, typed into and left for another ta
     .replace('A note for a new ticket (saved here; nothing is sent)', 'A note for a new ticket (saved here; nothing is sent) NEW WORDS');
   h.answers.version = () => ({ status: 200, body: JSON.stringify({ version: "moved", ages: 6000000, heard: "", board_ok: true, signed_in: true }) });
   h.answers.board = () => ({ status: 200, body: changed });
-  await h.tick();
+  await h.wait(20000);
   assert.equal(h.doc.getElementById("note-new"), box);
   assert.equal(box.value, "a new idea");
   assert.ok(unit(h.doc, "new").querySelector(".qa-newer"));
@@ -366,9 +388,9 @@ test("a framed page asks with the frame marker, so what it draws keeps it", asyn
 test("the service not answering backs the asking off to its ceiling and the first good answer brings it back; nothing is drawn", async () => {
   const h = start(harness());
   h.answers.version = () => "throw";
-  const waits = [await h.tick()];
-  for (let i = 0; i < 5; i += 1) waits.push(await h.tick());
-  assert.deepEqual(waits, [20000, 40000, 80000, 120000, 120000, 120000]);
+  await h.wait(20000 + 40000 + 80000 + 120000 * 3);
+  const at = h.asked.filter((one) => one[0].startsWith("/view/version")).map((one) => one[1]);
+  assert.deepEqual(at.map((one, i) => one - (at[i - 1] || 0)), [20000, 40000, 80000, 120000, 120000, 120000]);
   assert.match(h.doc.querySelector("[data-qa-heard]").textContent, /could not reach this service/);
   assert.deepEqual(units(h.doc, "p-p1"), ["t-ACM-1", "t-ACM-2"]);
   h.answers.version = () => ({ status: 500, body: "" });
@@ -448,4 +470,176 @@ test("the page does not jump: what was in view stays where it was when something
   try { await h.tick(); } finally { dom.Element.prototype.getBoundingClientRect = original; }
   // ACM-2 was second (top 100 - 150 = -50: the first in view is ACM-2... the anchor is the first unit whose bottom is in view).
   assert.deepEqual(h.scrolled, [-100]);
+});
+
+// --- W-H7 fix 1: the status lines are true at every moment they are shown (QA's F1 and its polish) ---
+
+function heldLine(doc) { const line = doc.querySelector("[data-qa-held]"); return line ? line.textContent : "(no held line)"; }
+function config(doc) { return JSON.parse(doc.getElementById("qa-refresh").getAttribute("data-qa-refresh")); }
+// Every value written to the live region from now on, in order: what a screen reader would be told (an empty one is a silent clear).
+function watchSaid(doc) {
+  const region = doc.querySelector("[data-qa-said]");
+  const writes = [];
+  const real = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Object.getPrototypeOf(region)), "textContent");
+  Object.defineProperty(region, "textContent", { get() { return real.get.call(this); }, set(v) { writes.push(String(v)); real.set.call(this, v); } });
+  return writes;
+}
+function actsAnswer(name, key, sentence) {
+  const block = new RegExp('<div class="qa-acts" id="acts-' + key + '"[\\s\\S]*?\\n</div>').exec(FIX(name))[0];
+  return block.replace(/(<div class="qa-acts"[^>]*>)/, '$1  <p class="qa-result" role="status" tabindex="-1">' + sentence + "</p>\n");
+}
+async function leave(h, id) { const box = h.doc.getElementById(id); box.value = ""; box.focus(); box.blur(); await h.wait(0); }
+
+test("F1, QA's steps: text in ACM-2's box, ACM-2 changes, a poll; then the box is cleared and left: no line still says it is held back", async () => {
+  const h = start(harness());
+  h.doc.getElementById("note-t-ACM-2").value = "half a thought";
+  changeTo(h, "fragment_changed.html");
+  await h.tick();
+  assert.match(said(h.doc), /held back while you are in it/);
+  const shownWhileHeld = heldLine(h.doc);
+  const writes = watchSaid(h.doc);
+  await leave(h, "note-t-ACM-2");
+  assert.match(unit(h.doc, "t-ACM-2").textContent, /try two, again/);       // drawn
+  assert.doesNotMatch(said(h.doc), /held back/);                             // QA's F1: this line stayed
+  assert.match(shownWhileHeld, /^1 ticket is held back while you are in it/);
+  assert.equal(heldLine(h.doc), "");
+  assert.ok(writes.every((one) => one === ""), "the correction is a silent clear, never a new announcement: " + JSON.stringify(writes));
+});
+
+test("F1, two held sections: the held line counts what is held now, and is empty when the last is released", async () => {
+  const h = start(harness());
+  h.doc.getElementById("note-t-ACM-1").value = "one";
+  h.doc.getElementById("note-t-ACM-2").value = "two";
+  changeTo(h, "fragment_back.html");
+  await h.tick();
+  assert.match(heldLine(h.doc), /^2 tickets are held back while you are in them/);
+  const writes = watchSaid(h.doc);
+  await leave(h, "note-t-ACM-1");
+  assert.match(heldLine(h.doc), /^1 ticket is held back while you are in it/);
+  assert.doesNotMatch(said(h.doc), /held back/);
+  await leave(h, "note-t-ACM-2");
+  assert.equal(heldLine(h.doc), "");
+  assert.ok(writes.every((one) => one === ""), JSON.stringify(writes));
+});
+
+for (const way of ["leaving it", "a finished send", "closing the opener", "Show the newer state"]) {
+  test("F1, released by " + way + ": the held words go at once", async () => {
+    const h = start(harness());
+    const box = h.doc.getElementById("note-t-ACM-2");
+    if (way === "closing the opener") unit(h.doc, "t-ACM-2").querySelector("details").open = true;
+    else box.value = "words";
+    changeTo(h, "fragment_changed.html");
+    await h.tick();
+    assert.match(heldLine(h.doc), /held back/, way);
+    if (way === "leaving it") await leave(h, "note-t-ACM-2");
+    if (way === "closing the opener") {
+      const opener = unit(h.doc, "t-ACM-2").querySelector("details");
+      opener.open = false;
+      opener.dispatchEvent({ type: "toggle", target: opener });
+      await h.wait(0);
+    }
+    if (way === "Show the newer state") { unit(h.doc, "t-ACM-2").querySelector(".qa-newer button").click(); await settle(); }
+    if (way === "a finished send") {
+      h.answers.post = () => ({ status: 200, body: actsAnswer("fragment_changed.html", "t-ACM-2", "Note saved.") });
+      const form = box.closest("form");
+      h.doc.dispatchEvent({ type: "submit", target: form, submitter: form.querySelector('button[value="save"]') });
+      box.value = "";
+      await settle();
+      await h.wait(0);
+    }
+    assert.equal(Boolean(unit(h.doc, "t-ACM-2").querySelector(".qa-newer")), false, way);
+    assert.equal(heldLine(h.doc), "", way);
+    assert.doesNotMatch(said(h.doc), /held back/, way);
+  });
+}
+
+test("F1, a release that comes with a new change: the line says the new change, and nothing held", async () => {
+  const h = start(harness());
+  h.doc.getElementById("note-t-ACM-2").value = "words";
+  changeTo(h, "fragment_changed.html");
+  await h.tick();
+  const box = h.doc.getElementById("note-t-ACM-2");
+  box.value = "";
+  box.focus();
+  box.blur();
+  changeTo(h, "fragment_back.html");
+  await h.wait(20000);
+  assert.match(said(h.doc), /arrived/);
+  assert.doesNotMatch(said(h.doc), /held back/);
+  assert.equal(heldLine(h.doc), "");
+});
+
+test("the live line states a change once and is cleared, silently, the stated while after", async () => {
+  const h = start(harness());
+  const keep = config(h.doc).said_ms;
+  assert.equal(typeof keep, "number");
+  changeTo(h, "fragment_changed.html");
+  await h.tick();
+  assert.match(said(h.doc), /arrived/);
+  h.answers.version = () => ({ status: 200, body: JSON.stringify({ version: versionOf("fragment_changed.html"), ages: 6000000, heard: "Heard from the board less than a minute ago.", board_ok: true, signed_in: true }) });
+  await h.wait(keep - 1);
+  assert.match(said(h.doc), /arrived/);
+  await h.wait(1);
+  assert.equal(said(h.doc), "");
+});
+
+test("polish 2: after a note is saved on a held section, focus on its result sentence does not keep it held", async () => {
+  const h = start(harness());
+  const box = type(h.doc, "note-t-ACM-2", "saving this");
+  changeTo(h, "fragment_changed.html");
+  await h.tick();
+  h.answers.post = () => ({ status: 200, body: actsAnswer("fragment_same.html", "t-ACM-2", "Note saved. It is a draft.") });
+  const form = box.closest("form");
+  h.doc.dispatchEvent({ type: "submit", target: form, submitter: form.querySelector('button[value="save"]') });
+  await settle();
+  await h.wait(0);
+  const now = unit(h.doc, "t-ACM-2");
+  assert.equal(Boolean(now.querySelector(".qa-newer")), false);
+  assert.match(now.textContent, /try two, again/);
+  assert.ok(h.doc.activeElement.matches(".qa-result"), "focus rests on the result sentence: " + h.doc.activeElement.tagName);
+  assert.ok(now.contains(h.doc.activeElement));
+  await h.wait(300000);
+  assert.equal(Boolean(unit(h.doc, "t-ACM-2").querySelector(".qa-newer")), false);
+});
+
+test("polish 1: a board that stops answering, and answers again, is told once each, politely", async () => {
+  const h = start(harness());
+  const writes = watchSaid(h.doc);
+  const answer = (ok) => () => ({ status: 200, body: JSON.stringify({ version: current(h.doc).version, ages: 6000000, heard: ok ? "Heard from the board less than a minute ago." : "The board has not answered: it was last heard from 2 minutes ago.", board_ok: ok, signed_in: true }) });
+  h.answers.version = answer(false);
+  await h.wait(60000);
+  assert.deepEqual(writes.filter(Boolean), ["The board has stopped answering. This page keeps asking, and will say when it answers again."]);
+  h.answers.version = answer(true);
+  await h.wait(20000);
+  assert.deepEqual(writes.filter(Boolean).slice(1), ["The board is answering again."]);
+});
+
+test("polish 1: the service not answering, and answering again, is told once each", async () => {
+  const h = start(harness());
+  const writes = watchSaid(h.doc);
+  const good = h.answers.version;
+  h.answers.version = () => "throw";
+  await h.wait(20000 + 40000 + 80000);
+  assert.deepEqual(writes.filter(Boolean), ["This page cannot reach this service just now. It keeps trying, and will say when it can again."]);
+  h.answers.version = good;
+  await h.wait(120000);
+  assert.deepEqual(writes.filter(Boolean).slice(1), ["This page reaches this service again."]);
+});
+
+test("polish 1: the switch turned off is told in the live line", async () => {
+  const h = start(harness());
+  h.answers.version = () => ({ status: 404, body: "<!doctype html>" });
+  await h.tick();
+  assert.match(said(h.doc), /no longer looks for changes by itself/);
+});
+
+test("polish 4: the signed-out sentence says what happens: sign-in opens in a new tab, and this page's forms will not send after it", async () => {
+  const h = start(harness());
+  h.answers.version = () => ({ status: 401, body: JSON.stringify({ signed_in: false }) });
+  await h.tick();
+  const words = said(h.doc);
+  assert.doesNotMatch(words, /copy it before you sign in again/);
+  assert.match(words, /still on this page/);
+  assert.match(words, /new tab/);
+  assert.match(words, /forms on this page will not send/);
 });
