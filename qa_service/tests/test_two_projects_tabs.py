@@ -25,6 +25,7 @@ class TwinTabsTest(Flows):
             self.assertIn(spec.apps[0]["board_project"], nav)
             self.assertNotIn(other_of(spec).apps[0]["board_project"], nav)
             self.assertNotIn(other_of(spec).planning, nav)
+            self.assertIn(spec.planning, nav)                # the Planning tab is named as the registration names the board's project
 
     def test_the_other_projects_tab_id_opens_the_default_and_reveals_nothing_of_the_other(self):
         for spec in (ALPHA, BETA):

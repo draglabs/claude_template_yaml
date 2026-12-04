@@ -61,7 +61,7 @@ test("a click on a tab link makes no request, is not followed, and puts the tab 
 
 test("a click with a modifier, or without history, is left to the browser to follow the link", () => {
   const { doc, links } = page(["planning", "p-a"], "planning");
-  for (const extra of [{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { button: 1 }]) {
+  for (const extra of [{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { altKey: true }, { button: 1 }, { defaultPrevented: true }]) {
     const event = click(links[1], extra);
     assert.equal(api.tabClick(event, doc, history()), false);
     assert.equal(event.prevented, false);
@@ -74,13 +74,6 @@ test("a click with a modifier, or without history, is left to the browser to fol
 test("a click that is not on a tab link is not handled", () => {
   const { doc } = page(["planning"], "planning");
   assert.equal(api.tabClick(click(element({})), doc, history()), false);
-});
-
-test("the tab an address asks for is read as text, and nothing when it asks for none or cannot be decoded", () => {
-  assert.equal(api.tabAsked("?frame=1&tab=p-a%20b"), "p-a b");
-  assert.equal(api.tabAsked("?tab=planning"), "planning");
-  assert.equal(api.tabAsked("?frame=1"), "");
-  assert.equal(api.tabAsked("?tab=%ff"), "");
 });
 
 test("a press in one tab replaces that tab's section, leaves another tab's typed text alone, and puts focus on the sentence", async () => {
@@ -122,4 +115,21 @@ test("a click on a tab link moves the tab field of such a form along with the pa
   const { doc, links, fields } = page(["planning", "p-a"], "p-a");
   assert.equal(api.tabClick(click(links[0]), doc, history()), true);
   assert.deepEqual(fields.map((one) => one.value), ["planning", "planning"]);
+});
+
+test("the page registers the click listener, and a click that reaches it switches tabs with no request", () => {
+  const { doc, links, panels } = page(["planning", "p-a"], "planning");
+  const listeners = {};
+  doc.addEventListener = (type, fn) => { listeners[type] = fn; };
+  doc.body = { getAttribute: () => null };
+  const h = history();
+  let fetched = 0;
+  api.start({ history: h, fetch: () => { fetched += 1; }, location: { search: "" } }, doc);
+  assert.equal(typeof listeners.click, "function");
+  const event = click(links[1]);
+  listeners.click(event);
+  assert.equal(event.prevented, true);
+  assert.deepEqual(h.replaced, ["/?tab=p-a&frame=1"]);
+  assert.deepEqual(panels.map((one) => "hidden" in one.attrs), [true, false]);
+  assert.equal(fetched, 0);
 });

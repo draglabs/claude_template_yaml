@@ -24,6 +24,7 @@ BOARD_DOWN = ("The board cannot be reached, so the tickets waiting for you canno
 NO_RESULT = "There is no harness result for this commit. Nothing was tested on it, as far as this service knows: this is not a pass."
 NOTHING_WAITING = "Nothing is waiting for you. No ticket carries fdr_qa_1 or fdr_qa_2."
 SHORT = 7
+NO_QA_TICKETS = "No ticket carries fdr_qa_1 or fdr_qa_2. A planning ticket is waiting for you: see the Planning tab."
 NOTHING_PLANNING = "No planning ticket is waiting for you."
 NEW_KEY, TOP_KEY, ORPHANS_KEY = "new", "top", "orphans"
 NEW_ROUND = "new"
@@ -324,7 +325,7 @@ def _tabs(registration: "Registration", snapshot: Optional[Snapshot], waiting: D
     current = tab_rules.chosen(asked, ids, default)
     for index, tab in enumerate(ordered):
         tab.update(href=tab_rules.address(tab["id"], framed), current=tab["id"] == current, index=index)
-    return {"tabs": ordered, "tab": current, "default_tab": default}
+    return {"tabs": ordered, "tab": current}
 
 
 def build(registration: "Registration", kept: Optional["KeptList"], rows: Mapping[Tuple[str, str, str], "StatusRow"],
@@ -344,6 +345,8 @@ def build(registration: "Registration", kept: Optional["KeptList"], rows: Mappin
     for entry in waiting.get("tickets", ()):
         entry["acts"] = sections[key_of(entry["ticket"].identifier)]
     planning = _planning(registration, snapshot, sections, now, left)
+    if waiting["state"] == "list" and any(not entry["pressed_only"] for entry in planning.get("tickets", ())):
+        waiting["empty"] = NO_QA_TICKETS       # a planning ticket waits, so "nothing is waiting for you" would not be true
     # Each ticket's pull requests, from what the store holds: never a call to the git host.
     for entry in waiting.get("tickets", []) + planning.get("tickets", []):
         entry["pulls"] = pull_rules.for_ticket(entry["ticket"].id, entry["ticket"].identifier, held or pull_rules.Held(),

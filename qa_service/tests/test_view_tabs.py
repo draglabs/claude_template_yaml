@@ -62,6 +62,14 @@ class TabRowTest(TabsCase):
         self.assertIn("Nothing is waiting for you.", text)
         self.assertIn("New Ticket", panels(text)[PLAN][1])
 
+    def test_with_only_a_planning_ticket_waiting_the_page_does_not_say_that_nothing_is_waiting_above_a_tab_that_counts_one(self):
+        self.waiting(planning=True)
+        text = self.page()
+        self.assertEqual([one[1] for one in links(text)], ["Planning 1 waiting"])
+        self.assertNotIn("Nothing is waiting for you", text)
+        self.assertIn("No ticket carries fdr_qa_1 or fdr_qa_2.", text)
+        self.assertIn("A planning ticket is waiting", text)
+
     def test_the_planning_tab_holds_the_planning_tickets_and_the_new_ticket_box_and_no_other_tab_does(self):
         self.waiting(project(1, "p1"))
         found = panels(self.page())
@@ -105,6 +113,14 @@ class TabRowTest(TabsCase):
         self.assertEqual([(one[0], one[1]) for one in row], [("unknown", "Project not known 2 waiting"), (PLAN, "Planning 1 waiting")])
         self.assertIn("ACM-1", panels(text)["unknown"][1])
         self.assertIn("ACM-2", panels(text)["unknown"][1])
+
+    def test_a_project_id_that_cannot_be_written_in_an_address_puts_its_ticket_in_the_unknown_tab_never_a_500(self):
+        bad = "p\ud800x"
+        self.board.project_names[bad] = "Broken id"
+        self.waiting(project(1, bad))
+        text = self.page()
+        self.assertEqual([(one[0], one[1]) for one in links(text)], [("unknown", "Project not known 1 waiting"), (PLAN, "Planning 1 waiting")])
+        self.assertIn("ACM-1", panels(text)["unknown"][1])
 
     def test_the_count_is_the_tickets_waiting_in_the_tab_a_pressed_one_keeps_its_section_and_tab_and_is_not_counted(self):
         self.waiting(project(1, "p1"), project(3, "p2"))
@@ -165,12 +181,10 @@ class OpeningTabTest(TabsCase):
             for path in ("/?tab=" + value, "/?tab=" + quote(value, safe=""), "/?tab=p-p2&tab=" + value, "/?tab[]=" + value):
                 with self.subTest(path=path[:60]):
                     now, text = self.current(path)
-                    self.assertIn(now, (["p-p1"], ["p-p2"]))
+                    self.assertEqual(now, ["p-p2"] if path.startswith("/?tab=p-p2&tab=") else ["p-p1"])      # the default: the longest waiting
                     self.assertNotIn("<script>alert(1)", text)
                     self.assertNotIn("<img src=x", text)
                     self.assertNotIn("Set-Cookie: a=b", text)
-                    if now == ["p-p1"]:
-                        self.assertEqual(now, ["p-p1"])                      # the default: the longest waiting
 
     def test_a_tab_value_is_never_echoed_into_the_page(self):
         self.waiting(project(1, "p1"))
@@ -227,7 +241,6 @@ class AddressTest(TabsCase):
         text = self.page(path="/?tab=p-p1")
         for identifier in ("ACM-1", "ACM-3", "ACM-20"):
             self.assertIn('id="acts-t-%s"' % identifier, text)
-        self.assertIn("data-qa-default", text)
         self.assertNotIn("<script>", text)
         self.assertEqual(len(re.findall(r"<script\b", text)), 1)            # view.js, from the service's own address
 
@@ -369,12 +382,6 @@ class StayOnTheTabTest(TabsCase):
         self.assertIn("a draft in tab two", panels(text)["p-p2"][1])
         self.assertNotIn("a draft in tab two", panels(text)["p-p1"][1])
 
-    def test_the_run_it_again_redirect_keeps_the_tab_and_the_frame(self):
-        self.waiting(project(1, "p1"))
-        text = self.page(path="/?tab=p-p1")
-        self.assertNotIn('name="tab" value="p-p1"', text.split("What was tested")[1].split("Still behind")[0])   # no webhook here, so no form
-        self.assertEqual(tabs.address("p-p1", True, "harness-app"), "/?frame=1&tab=p-p1#harness-app")
-
 
 class AddressRulesTest(TabsCase):
     def test_the_address_is_built_from_an_id_and_cannot_leave_the_site(self):
@@ -393,3 +400,106 @@ class AddressRulesTest(TabsCase):
         self.assertEqual(tabs.chosen("c", ["a", "b"], "b"), "b")
         self.assertEqual(tabs.chosen(None, ["a"], "a"), "a")
         self.assertEqual(tabs.chosen("a" * 10 ** 6, ["a"], "a"), "a")
+
+
+class PressedTabTest(TabsCase):
+    def settle(self, ticket, **kw):
+        """Presses the ticket, the board takes its label away, and the page is read again: the pressed ticket has left the lists."""
+        self.page()
+        self.post("/press", ticket=ticket, kind="complete", inplace=True, **kw)
+        self.board.rows_by_label["label-1"] = [r for r in self.board.rows_by_label["label-1"] if r["id"] != ticket]
+        self.clock.forward(30)
+        self.page()
+        self.fake.run_behind()
+        return self.page()
+
+    def test_with_nothing_waiting_but_a_pressed_ticket_still_shown_the_view_opens_on_planning_not_on_that_tab(self):
+        self.waiting(project(1, "p1", updatedAt="2026-10-01T10:00:00Z"), planning=False)
+        text = self.settle("id-1")
+        self.assertEqual([(one[0], one[1], one[3]) for one in links(text)], [("p-p1", "App 0 waiting", False), (PLAN, "Planning 0 waiting", True)])
+
+    def test_a_pressed_ticket_never_decides_the_default_tab_even_when_it_has_waited_longer_than_what_waits(self):
+        self.waiting(project(1, "p1", updatedAt="2026-09-01T10:00:00Z"), project(3, "p2", updatedAt="2026-12-01T10:00:00Z"), planning=False)
+        text = self.settle("id-1")
+        self.assertEqual([one[0] for one in links(text) if one[3]], ["p-p2"])
+
+    def test_a_pressed_ticket_is_placed_by_its_projects_id_so_of_two_projects_with_one_name_it_stays_in_its_own(self):
+        self.waiting(project(1, "p2", updatedAt="2026-12-01T10:00:00Z"), project(3, "p3", updatedAt="2026-12-01T11:00:00Z"),
+                     project(4, "p3", updatedAt="2026-12-01T12:00:00Z"))
+        text = self.settle("id-3")
+        found = panels(text)
+        self.assertIn('id="acts-t-ACM-3"', found["p-p3"][1])
+        self.assertNotIn('id="acts-t-ACM-3"', found["p-p2"][1])
+        self.assertEqual([(one[0], one[1]) for one in links(text)][:2], [("p-p2", "Website 1 waiting"), ("p-p3", "Website 1 waiting")])
+        self.assertNotIn("unknown", [one[0] for one in links(text)])
+
+
+class FormsKeepTheirTabTest(TabsCase):
+    def every_form_carries(self, markup, tab):
+        forms = re.findall(r"<form\b.*?</form>", markup, re.S)
+        self.assertTrue(forms, "the section has no form")
+        for form in forms:
+            self.assertIn('name="tab" value="%s"' % tab, form)
+        return forms
+
+    def test_the_new_ticket_box_and_the_planning_ticket_forms_carry_the_planning_tab(self):
+        self.waiting(project(1, "p1"))
+        text = self.page()
+        self.every_form_carries(section(text, "new"), PLAN)
+        self.every_form_carries(section(text, "t-ACM-20"), PLAN)
+
+    def test_a_draft_and_the_forms_that_change_it_carry_the_tab_of_their_section(self):
+        self.waiting(project(1, "p1"), project(3, "p2"))
+        self.page()
+        self.save(ticket="id-1", note="a draft")
+        forms = self.every_form_carries(section(self.page(), "t-ACM-1"), "p-p1")
+        self.assertGreaterEqual(len(forms), 2)               # the note box and the draft's own form
+        self.every_form_carries(section(self.page(), "t-ACM-3"), "p-p2")
+
+    def test_the_forms_of_notes_carried_from_another_round_carry_the_tab(self):
+        self.waiting(project(1, "p1"))
+        self.page()
+        self.save(ticket="id-1", note="written in the first look")
+        self.waiting(fresh(1, L2, projectId="p1"))
+        text = self.page()
+        self.clock.forward(30)
+        self.page()
+        self.fake.run_behind()
+        markup = section(self.page(), "t-ACM-1")
+        self.assertIn("written in the first look", markup)
+        self.assertIn("Notify the team (1)", markup)
+        self.every_form_carries(markup, "p-p1")
+
+    def test_the_forms_of_notes_that_may_have_been_sent_carry_the_tab(self):
+        self.waiting(project(1, "p1"))
+        self.page()
+        self.save(ticket="id-1", note="maybe sent")
+        self.board.answer_lost.add("add_comment")
+        self.post("/notify", ticket="id-1", round="1", inplace=True)
+        markup = section(self.page(), "t-ACM-1")
+        self.assertIn("Send again", markup)
+        self.every_form_carries(markup, "p-p1")
+
+    def test_the_forms_of_a_pressed_ticket_still_in_the_list_and_of_one_that_has_left_it_carry_the_tab(self):
+        self.waiting(project(1, "p1"))
+        self.page()
+        self.post("/press", ticket="id-1", kind="complete", inplace=True)
+        self.save(ticket="id-1", note="after the press")
+        markup = section(self.page(), "t-ACM-1")
+        self.assertIn("Notify the team", markup)
+        self.every_form_carries(markup, "p-p1")
+        self.board.rows_by_label["label-1"] = []
+        self.clock.forward(30)
+        self.page()
+        self.fake.run_behind()
+        left = self.page()
+        self.assertIn('id="acts-t-ACM-1"', panels(left)["p-p1"][1])
+        self.every_form_carries(section(left, "t-ACM-1"), "p-p1")
+
+    def test_the_forms_of_notes_on_tickets_no_list_holds_carry_the_planning_tab(self):
+        self.waiting(project(1, "p1"))
+        self.page()
+        self.post("/note", ticket="id-404", round="1", note="a note on a ticket that is gone", do="save", identifier="ACM-404")
+        markup = section(self.page(), "orphans")
+        self.assertIn("a note on a ticket that is gone", markup)
+        self.every_form_carries(markup, PLAN)

@@ -196,13 +196,6 @@
     return true;
   }
 
-  // The tab an address asks for, "" when it asks for none.
-  function tabAsked(search) {
-    var found = /(?:^|[?&])tab=([^&#]*)/.exec(String(search || ""));
-    if (!found) return "";
-    try { return decodeURIComponent(found[1]); } catch (e) { return ""; }
-  }
-
   // A plain click on a tab link. Returns whether it was handled (and so the link is not followed).
   function tabClick(event, doc, history) {
     var link = event.target && event.target.closest ? event.target.closest("a[data-qa-tab]") : null;
@@ -265,6 +258,6 @@
   if (typeof module === "object" && module.exports) {
     module.exports = { parseOrigins: parseOrigins, isClose: isClose, post: post, targetOrigins: targetOrigins, sectionId: sectionId, submitInPlace: submitInPlace,
                        refreshPressed: refreshPressed, watchPressed: watchPressed, hasTypedText: hasTypedText,
-                       showTab: showTab, tabClick: tabClick, tabAsked: tabAsked };
+                       showTab: showTab, tabClick: tabClick, start: start };
   }
 })(this);

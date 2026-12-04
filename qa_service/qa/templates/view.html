@@ -94,7 +94,7 @@ body { max-width: none; margin: 0; padding: 0; }
     {% if not waiting.tickets and not waiting.unreadable %}<p class="qa-empty">{{ waiting.empty }}</p>{% endif %}
   {% endif %}
 
-  <nav class="qa-tabs" aria-label="Board projects" data-qa-default="{{ page.default_tab }}"><ul>
+  <nav class="qa-tabs" aria-label="Board projects"><ul>
     {% for tab in page.tabs %}<li><a href="{{ tab.href }}" data-qa-tab="{{ tab.id }}"{% if tab.current %} aria-current="page"{% endif %}>{{ tab.label }} <span class="qa-count">{{ tab.count }}<span class="qa-sr"> waiting</span></span></a></li>
     {% endfor %}
   </ul></nav>
