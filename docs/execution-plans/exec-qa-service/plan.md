@@ -61,6 +61,14 @@ Items started before 2026-12-04 (through W-H4 and W-H6) ran the earlier cycle: a
 
 ## Notes
 
+### W-H5 — 2026-12-04
+FWADR-049 cycle. Executor: opus. Merged on its self-test and the gate (PR 20, `cf31d6d`), behind the `board-chat` switch, off as shipped. Practical QA on main with stand-ins for the model and the board: pass, all eleven criteria with evidence, no retry. Refactor pass (claude-fable-5-2): 14 findings, 4 acted on, 9 declined, 1 claim; the item's tests 85 → 71; QA on the refactor branch: pass.
+**Status stays `merged`: only the switch's removal is outstanding, and it waits for the installer's word** after the first real answer from Anthropic on the server (the Template Developer's decision). What the removal takes out is listed in the refactor PR's description.
+The claim, settled by the Template Developer as wording: a named ticket's material also carries its title and the newest comment's author kind and time; the item and the spec now say so. The settings page's sentence and the panel's note are to say it too (carried in W-H7's PR).
+Proven on the server by the Template Developer: the image builds with the SDK's pins; a real key passes the key try. Not yet proven: a real streamed answer; the front door passing chunks as they come; the panel in a real browser and with a screen reader.
+Declined by the refactor pass and left: a model that goes silent after the browser has left holds its slot and worker until its next piece or the 60 s limit; an answer whose browser went away records no tokens; a key try answered with 400, 404, 429 or 5xx says "Anthropic did not answer".
+Dependencies: `anthropic==2.17.0` and its closure, 19 pins; the install floor is Python 3.11.
+
 ### W-H4 — 2026-12-04
 Ran the earlier cycle. Executors: sonnet for the build and first retry, opus for the second. Reviewer: `fix` twice, then `ship` (retries 2 of 2). QA: three passes, the last a pass.
 What holds: a press's time is 30 s and its one update gets all that is left; a held press is never resent and settles by a read of its one ticket (the poll, the board step, a page open within one 2 s budget); landed is the label gone or the press's own comment, known by an id that was not there when the press began; the button comes back two minutes after the give-up when neither shows; ten minutes after the comment is first seen with the label still on, Finish this press sends labels, assignee and status without the comment; notes that rode in a held press are shown as sent and cannot be changed until it settles; eight server threads, two sign-in hashes at once; a duration from kept data is measured to when it was read. Folded in: the page budget is 1,000,000 characters.
