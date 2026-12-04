@@ -22,9 +22,10 @@ references:
 - [ ] Bounds: a text over a stated size, nesting over a stated depth, and a table over a stated width are drawn in part or as plain text with a sentence saying so; no input makes rendering slow (a test with hostile nesting and long runs of marks has a time bound)
 - [ ] Text cut for a folded section is cut before rendering at a boundary that leaves no half mark, and the fold still opens the whole
 - [ ] The one-line summaries that today strip emphasis marks keep doing so
+- [ ] The one-line summary stays plain text: no link is made in it. A person's own notes are drawn exactly as comments are, ticket identifiers and board links included
 - [ ] Whether to write the renderer or pin a library is the Executor's choice; a library must be pure Python, pinned, give escaped output by default with raw HTML off, and its use is covered by the planted-input tests above. The README says which and why
 
 ## Contingencies
 
-- The view's content-security policy already forbids inline script and remote images; nothing here loosens it.
+- The service's content-security policy today is only `frame-ancestors` and `script-src 'self'` (found in review): it does not stop a remote image, a form posting elsewhere, a foreign style or a frame. This item tightens it as §"The board", "The page's own policy is the second guard" says, on every page, with a test per page kind that everything the page really loads fits the policy, and that the bubble's frame and `bubble.js` on a dev origin still work.
 - If the board's own rendering differs in a way a reader would notice (mentions, ticket identifiers as links), make a ticket identifier with the project's prefix a link to the board and leave the rest as text.

@@ -223,6 +223,13 @@ never trusted: HTML written in a ticket is shown as text, a link is drawn only t
 `https` address or to the board and opens in a new tab, and an image is a link to it
 and is never loaded. The chat's answers are drawn the same way, without links.
 
+**The page's own policy is the second guard.** Every page the service serves carries a
+content-security policy that allows only what the service itself serves: its own
+script, style, images and form posts, connections back to itself, framing by the
+project's `dev_origins` only (never, for the Release Manager and the settings page),
+and nothing else: no image, script, style, form target, frame or object from any
+other place, and no base address. A fault in the renderer then loads nothing.
+
 **The code behind a ticket is one click away.** The user: "I just want to be able to
 take a look at the code diff by clicking a link." Each ticket's section links its pull
 requests, each straight to its diff, with its number and whether it is open, merged or
