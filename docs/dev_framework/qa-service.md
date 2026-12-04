@@ -204,6 +204,16 @@ label or assigns an agent (QA complete, Accept, the planning presses), the servi
 checks that the label and the agent exist on that board. Missing: one sentence saying
 the board is behind the framework and needs a sync, and nothing is posted.
 
+**The open view keeps itself current.** The user: "i think i would prefer it refresh
+automatically". While the view is open and in front, the page asks the service on a
+timer whether anything changed, and the service reads the board again on its own timer
+for as long as some page is asking; a closed or hidden page costs the board nothing.
+What changed is drawn in place: a ticket that arrived, left, or moved stage, the counts
+on the tabs, where a pressed ticket is. **What he is typing is never touched:** a
+section whose notes box holds text or focus, or whose press is in flight, is left as
+it is and marked as having newer state until he is done. The page says when it last
+heard from the board, and says so plainly when the board has not answered.
+
 **One tab per board project.** The user: "have tabs along the top... so i can see the
 website tickets, the planning tickets etc. broken out by tab. that way they dont get
 mixed up." The view's tickets are under a row of tabs, one for each board project with
