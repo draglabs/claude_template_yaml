@@ -1914,7 +1914,8 @@ the identifier; the button's name), so the helper is about what a person sees, n
 count tickets (articles carrying an identifier); `count_visible(locator)` counts whatever the locator matches that is visible, so
 `count_visible(view.get_by_role("article"))` also counts the New Ticket box, an article with no identifier (on the Planning tab, one
 more than `count_tickets()`). `chat(text)` uses the panel's dialog ("Ask about the board"), its text box (`#qa-chat-text`) and its
-Ask button, and returns the conversation's last entry once it has stopped growing for 1.5 seconds. Wait with `opened.wait(ms)` (the page's
+Ask button, and returns the conversation's last entry once it has stopped growing for 1.5 seconds, as drawn: its speaker's label
+and the answer ("Chat An answer, in two pieces."). Wait with `opened.wait(ms)` (the page's
 own timer): `time.sleep` in a helper script holds Playwright's callbacks and the page's timers with it. The browser is started with
 `--host-resolver-rules="MAP *.example.test 127.0.0.1:<front port>"` and certificate errors ignored, so the page is on
 `https://qa.north.example.test/`: an https origin with no port, as the session cookie and the Origin check need.

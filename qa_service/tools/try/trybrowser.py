@@ -106,7 +106,7 @@ class Opened:
 
     def chat(self, text: str, within_ms: int = 30000) -> str:
         """Opens the board chat's panel (if closed), asks `text`, and waits until the answer has stopped growing for 1.5 s (or
-        `within_ms`); the answer as drawn (the conversation's last entry, as text)."""
+        `within_ms`); the conversation's last entry as drawn: its speaker's label and the answer ("Chat An answer, in two pieces.")."""
         page = self.view
         panel = page.get_by_role("dialog", name="Ask about the board")
         if not panel.is_visible():
