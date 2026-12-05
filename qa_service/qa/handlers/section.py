@@ -122,7 +122,8 @@ def viewer_for(request: Request, said: Optional[Dict[str, str]] = None) -> view.
     mine = request.user in registration.pressers
     pressed: Dict[Tuple[str, str], Tuple[int, object]] = {}
     newest: Dict[Tuple[str, str], object] = {}
-    for one in sorted(request.store.all_presses(), key=lambda row: row.id):
+    rows = sorted(request.store.all_presses(), key=lambda row: row.id)
+    for one in rows:
         newest[(one.ticket, one.round)] = one
         count, live = pressed.get((one.ticket, one.round), (0, None))
         pressed[(one.ticket, one.round)] = (count + (one.state in ("done", "unconfirmed", "superseded")),
@@ -137,9 +138,12 @@ def viewer_for(request: Request, said: Optional[Dict[str, str]] = None) -> view.
         user=request.user or "", may_press=mine, drafts=request.store.drafts_of(request.user) if mine and request.user else (),
         presses=pressed, posted=request.store.posted_all(), said=said or {}, now=request.now, runs=request.store.load_board_runs(),
         given_back={key: one for key, one in newest.items() if one.state == "superseded" and one.given_back_at is not None and one.unsent_at is None},
-        unsent={one.ticket: one for one in sorted(newest.values(), key=lambda row: row.unsent_at or 0.0)
-                if (one.state == "superseded" and one.unsent_at is not None)
-                or (one.state == "done" and (one.unsent_at is not None or one.answer.endswith(presses.NOTE_KEPT)))})
+        # An earlier stay's press whose comment was found after it was said not to have reached the ticket stays said (taken back, for
+        # its day) after a newer press of the round, unless that press has such a sentence of its own.
+        unsent={**{one.ticket: one for one in rows if one.state == "superseded" and presses.reached_after_all(one)},
+                **{one.ticket: one for one in sorted(newest.values(), key=lambda row: row.unsent_at or 0.0)
+                   if (one.state == "superseded" and one.unsent_at is not None)
+                   or (one.state == "done" and (one.unsent_at is not None or one.answer.endswith(presses.NOTE_KEPT)))}})
 
 
 def held_pulls(project) -> pulls.Held:
