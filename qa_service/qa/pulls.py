@@ -15,7 +15,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 from .githost import CLOSED, MERGED, OPEN, PullRequest
 from .hostlink import diff_link
 from .waiting import how_long
-from .wellformed import changed_at
+from .wellformed import as_kept
 
 STATES = (OPEN, MERGED, CLOSED)
 
@@ -53,10 +53,10 @@ def from_json(body: Optional[str]) -> Optional[Tuple[PullRequest, ...]]:
     if not body:
         return None
     try:
-        data = json.loads(body)
-        if not isinstance(data, list) or changed_at(data) is not None:
-            return None
+        data = as_kept(body)
     except (ValueError, RecursionError):
+        return None
+    if not isinstance(data, list):
         return None
     found = tuple(_one_from(one) for one in data)
     return None if any(one is None for one in found) else found  # type: ignore[return-value]

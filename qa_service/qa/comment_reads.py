@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from typing import Any, Dict, Mapping, Optional
 
 from .answer import Answer
+from .wellformed import as_kept
 
 # The safety net: every ticket's comments are read again at least once in this long, whatever its `updatedAt` says.
 SAFETY_S = 1800
@@ -37,6 +38,15 @@ class Kept:
     def answer(self) -> Answer:
         return Answer(value=json.loads(self.body)) if self.body is not None and not self.problem else Answer(problem=self.problem)
 
+    def as_written(self) -> bool:
+        """Whether the kept comments are what this code keeps: comments kept before the cleaning (wellformed.py) may hold half of a
+        character, and are read again."""
+        try:
+            as_kept(self.body)
+            return True
+        except (ValueError, RecursionError, TypeError):
+            return False
+
 
 def may_have_changed(row_updated_at: Any, kept_updated_at: str) -> bool:
     """THE rule: a ticket's comments may have changed since they were read when its row's `updatedAt` is not the one they were read at.
@@ -51,7 +61,7 @@ def spread(ticket_id: str) -> float:
 
 def must_read(row: Mapping[str, Any], kept: Optional[Kept], newest: int, held: bool, now: float) -> bool:
     """Whether this refresh reads the ticket's comments, or uses the ones kept."""
-    if held or kept is None or kept.problem or kept.body is None or kept.newest != newest:
+    if held or kept is None or kept.problem or kept.body is None or kept.newest != newest or not kept.as_written():
         return True
     if may_have_changed(row.get("updatedAt"), kept.updated_at):
         return True

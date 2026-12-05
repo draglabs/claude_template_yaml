@@ -4,15 +4,17 @@ JSON's escapes can carry half of a character (a lone surrogate, "\\ud800"), whic
 reader of an outside source passes the whole decoded answer or body through `well_formed` before anything else sees it: the board
 (board_http), the git host (githost_http), an app's status, asked or posted (appsite.parse_status), and the chat model's answer
 (chat_flow, piece by piece), and the conversation the chat page sends, which is JSON too (chat.read_conversation). A harness post is
-refused instead when the cleaning would change it (harness.parse_run, by `changed_at`); a pull request list kept before this rule is
-not used when it would (pulls.from_json). The harness webhook's answer is never read. And every number a form, an address or a
-cookie sends is read by `whole_number`.
+refused instead when the cleaning would change it (harness.parse_run, by `changed_at`), and so is a post, of a run or a status, whose
+bytes are not UTF-8 (`undecodable_at`): a post is kept only as it was sent. A JSON body the store kept before this rule is not used
+when the cleaning would change it (`as_kept`, in every kept reader). The harness webhook's answer is never read. And every number a
+form, an address or a cookie sends is read by `whole_number`.
 Decides only: no request, no file, no clock.
 
 A value nested deeper than the walk goes raises RecursionError, and each reader refuses that answer as "not JSON".
 """
 from __future__ import annotations
 
+import json
 import re
 import unicodedata
 from typing import Any, List, Optional
@@ -61,6 +63,32 @@ def changed_at(value: Any) -> Optional[str]:
     if found is None:
         return None
     return "".join(reversed(found)).lstrip(".") or "the body"
+
+
+def as_kept(body: Any) -> Any:
+    """A JSON body the store keeps, decoded. ValueError when the cleaning would change it: this code keeps none such (one kept
+    before the cleaning may be), so it is not what is kept. Every kept reader refuses a body that does not decode, and so this one:
+    it is not shown, and its source is read again."""
+    data = json.loads(body)
+    if changed_at(data) is not None:
+        raise ValueError("a kept body the cleaning would change")
+    return data
+
+
+def undecodable_at(raw: bytes) -> Optional[str]:
+    """Where a posted body holds bytes that are not UTF-8, as the words of a refusal ("the text at suites[0].title", or "the body"
+    when it is not JSON either); None when it decodes as it was sent. A post is kept only as it was sent, so it is never decoded
+    with a replacement character."""
+    try:
+        raw.decode("utf-8")
+        return None
+    except UnicodeDecodeError:
+        pass
+    try:
+        where = changed_at(json.loads(raw.decode("utf-8", "surrogateescape")))        # each bad byte a half: `changed_at` finds it
+    except (ValueError, RecursionError):
+        where = None
+    return "the text at %s" % where if where else "the body"
 
 
 def _changed(value: Any) -> Optional[List[str]]:

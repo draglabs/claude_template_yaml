@@ -22,7 +22,7 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from . import comments, redact, tabs as tab_rules
 from .times import parse_time
-from .wellformed import whole_number
+from .wellformed import as_kept, whole_number
 
 SWITCH = "archive"
 # The sub-tab in the address, beside `tab`: absent (or anything else) is the waiting tickets.
@@ -110,7 +110,7 @@ class Kept:
     def from_json(cls, body: Optional[str]) -> Optional["Kept"]:
         """None when there is none or it cannot be read (the next read replaces it)."""
         try:
-            data = json.loads(body or "")
+            data = as_kept(body or "")
             names = {one.name for one in fields(Entry)}
             entries = tuple(Entry(**{key: value for key, value in one.items() if key in names}) for one in data["entries"])
             projects = tuple((str(a), str(b)) for a, b in data.get("projects", []))

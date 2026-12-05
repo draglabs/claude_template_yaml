@@ -5,14 +5,19 @@ answers with a drawn page or a 4xx in words, never a 500. An identifier used to 
 change, or that is empty, not text, `.` or `..`, is not used: its row is dropped. Every value is made up; nothing opens a connection."""
 import dataclasses
 import json
+import os
 import re
+import sqlite3
 import unittest
+from contextlib import closing
 
 import helpers
+import test_archive as ta
 import test_board_malformed as bm
+import test_notes_presses as n
 import test_view_pulls as vp
 from chat_case import ChatCase
-from qa import appsite, wellformed
+from qa import appsite, fresh, pressed, wellformed
 from qa.answer import Deadline
 from qa.appsite_http import HttpAppSite
 from qa.board_http import HttpBoard
@@ -24,6 +29,7 @@ from qa.transport import Reply
 from qa.webhook import Ask
 from qa.webhook_http import HttpWebhook
 from qa.wsgi import App
+from release_case import PAGE, RELEASE, ReleaseCase
 from test_api_harness import HarnessCase, run
 from test_api_status import PLUGIN_REPOS, TOKEN_A
 from test_appsite import SHA, dev, live
@@ -259,12 +265,132 @@ class StatusPageTest(helpers.Workspace):
             self.assertIn("v1" + FFFD, self.client.get("/status", ALPHA_HOST).text)
             self.assertIn("f" + FFFD, self.client.get("/", ALPHA_HOST).text)
 
+    def test_a_posted_status_with_bytes_that_are_not_utf8_is_refused_in_words_and_not_kept(self):
+        good = json.dumps(live(app="plugin", version="Größe " + SMILE), ensure_ascii=False).encode("utf-8")
+        for body, where in ((good.replace("Größe".encode("utf-8"), b"Gr\xf6\xdfe"), "the text at version is not UTF-8"),
+                            (json.dumps(live(app="plugin")).encode("utf-16"), "the body is not UTF-8")):
+            response = self.client.request("POST", "/api/status", ALPHA_HOST, headers={"Authorization": "Bearer " + TOKEN_A}, origin=None, raw=body)
+            self.assertEqual(response.status, 400)
+            self.assertEqual(json.loads(response.body)["error"], "The status was refused: %s." % where)
+            self.assertEqual(self.client.app.registry.by_host(ALPHA_HOST).store.load_statuses(), {})
+        response = self.client.request("POST", "/api/status", ALPHA_HOST, headers={"Authorization": "Bearer " + TOKEN_A}, origin=None, raw=good)
+        self.assertEqual(response.status, 200)
+        self.assertIn("Größe " + SMILE, self.client.get("/status", ALPHA_HOST).text)
+
     def test_a_status_kept_before_the_cleaning_with_a_lone_half_draws_every_page(self):
         flags = [{"name": "f" + HIGH, "ticket": "ACM-1", "added": "2026-11-20"}]
         kept = json.dumps(dev(app="plugin", flags=flags))            # as a version before W-H14 kept a post: the half escaped
         self.client.app.registry.by_host(ALPHA_HOST).store.keep_posted("plugin", "dev", self.clock.now, kept)
         for path in self.PAGES:
             self.assertLess(self.client.get(path, ALPHA_HOST).status, 500, path)
+
+
+# --- a body kept in the store before the cleaning: not kept, not shown, read again ---
+
+# What each page says while a kept body is not used: the sentences the product already has for "not read yet".
+SAYS = {"list": "The board cannot be reached, so the tickets waiting for you cannot be shown.",
+        "archive": "The Archive is being read from the board. It is shown here when that read is done.",
+        "accepted": "Not read yet: the board is asked for these tickets",
+        "release": "Whether it is on main is not known yet."}
+
+ESCAPED = "\\ud800"          # a lone half as json.dumps wrote it into a kept body
+
+
+class KeptBodyTest(ta.Case):
+    """Each kept body, with a lone half put into it as a version before the cleaning could have kept it: the page that draws it says
+    what it says when nothing is kept yet (SAYS), the source is read again, and no page answers 500 meanwhile or after."""
+    PAGES = ("/", "/?tab=p-p1&sub=archive", "/status", "/view/board", "/archive/items?tab=p-p1", "/harness/", "/release")
+
+    def setUp(self):
+        super().setUp()
+        self.kept = self.registry_store()
+        self.kept.set_switch(fresh.SWITCH, True)
+        self.opened()
+        self.get("/status")
+        self.fake.run_behind()
+
+    def get(self, path):
+        response = self.client.get(path, n.HOST)
+        self.assertEqual(response.status, 200, path)
+        return response.text
+
+    def every_page(self):
+        """Every page opened, the reads behind each run: each is drawn. The texts by path."""
+        texts = {}
+        for path in self.PAGES:
+            texts[path] = self.get(path)
+            self.fake.run_behind()
+        return texts
+
+    def halved(self, body, words):
+        self.assertIn(words, body)
+        return body.replace(words, words + ESCAPED)
+
+    def test_a_kept_list_of_the_board_is_read_again_in_the_open_and_while_the_board_fails_the_page_says_so(self):
+        kept = self.kept.load_list()
+        self.kept.save_list(kept.read_at, self.halved(kept.body, "Ticket 1"))
+        self.board.problems = {name: "the board is down" for name in ("issues_with_label", "labels", "who_am_i")}
+        failing = self.every_page()
+        self.assertNotIn("Ticket 1", failing["/"])
+        self.assertIn(SAYS["list"], failing["/"])
+        self.board.problems = {}
+        self.clock.forward(120)
+        self.assertIn("Ticket 1", self.get("/"))                 # read in the open, as with no list kept
+        self.assertNotIn(ESCAPED, self.kept.load_list().body)
+
+    def test_kept_comments_are_read_again_at_the_next_refresh(self):
+        self.board.comments_move_updated = False
+        with closing(sqlite3.connect(os.path.join(self.data, "alpha.sqlite3"))) as conn, conn:
+            body = conn.execute("select body from ticket_comments where ticket = 'id-1'").fetchone()[0]
+            conn.execute("update ticket_comments set body = ? where ticket = 'id-1'", (self.halved(body, "try one"),))
+        self.clock.forward(120)
+        self.every_page()
+        self.assertIn("try one", self.every_page()["/"])
+        self.assertNotIn(ESCAPED, self.kept.load_list().body)
+
+    def test_a_kept_archive_says_it_is_being_read_and_is_read_again(self):
+        kept = self.kept.load_archive()
+        self.kept.save_archive(kept.read_at, self.halved(kept.body, "Closed ticket 125"))
+        first = self.get("/?tab=p-p1&sub=archive")
+        self.assertNotIn("Closed ticket 125", first)
+        self.assertIn(SAYS["archive"], first)
+        self.assertIn(SAYS["archive"], self.get("/archive/items?tab=p-p1"))
+        self.fake.run_behind()
+        self.assertIn("Closed ticket 125", self.every_page()["/?tab=p-p1&sub=archive"])
+        self.assertNotIn(ESCAPED, self.kept.load_archive().body)
+
+    def test_a_kept_accepted_list_is_not_shown_on_the_status_page_and_is_read_again(self):
+        kept = self.kept.load_accepted()
+        self.kept.save_accepted(kept.read_at, self.halved(kept.body, "Closed ticket 125"))
+        first = self.get("/status")
+        self.assertNotIn("Closed ticket 125", first)
+        self.assertIn(SAYS["accepted"], first)
+        self.fake.run_behind()
+        self.assertIn("Closed ticket 125", self.every_page()["/status"])
+
+    def test_kept_runs_of_the_board_are_not_used(self):
+        # A run's fields are compared and never drawn, so no page fails on one; the reader still takes no body the cleaning would change.
+        self.kept.save_board_runs(self.clock.now, json.dumps({"runs": [{"id": "r" + HIGH, "agentId": "a", "issueId": "id-1", "status": "s" + HIGH}],
+                                                              "closed": [], "window": {}}))
+        self.every_page()
+        self.assertIsNone(pressed.RunsRead.from_json(self.kept.load_board_runs().body))
+
+
+class KeptReleaseFactsTest(ReleaseCase):
+    def test_kept_release_facts_are_not_shown_and_are_read_again(self):
+        self.client.get(PAGE, RELEASE)
+        self.fake.run_behind()
+        [(tab, kept)] = self.store().load_release_facts().items()
+        facts = json.loads(kept.body)
+        facts["problems"] = ["reading the tags of app: " + HIGH]
+        self.store().keep_release_facts(tab, self.clock.now, json.dumps(facts))
+        first = self.client.get(PAGE, RELEASE)
+        self.assertEqual(first.status, 200)
+        self.assertIn(SAYS["release"], first.text)
+        self.fake.run_behind()
+        self.assertNotIn(ESCAPED, self.store().load_release_facts()[tab].body)
+
+
 
 
 # --- a harness post ---
@@ -290,6 +416,19 @@ class HarnessTest(HarnessCase):
             self.refused(run(app="app" + half), "app")
             self.refused(run(note={"k" + half: 1}), "note.k" + FFFD)
         self.assertEqual(self.post(run()).status, 200)
+        self.assertEqual(len(self.kept()), 1)
+
+    def test_bytes_that_are_not_utf8_are_refused_in_words_and_nothing_is_kept(self):
+        # What is kept must be what was sent: a body that only decodes with a replacement character is not.
+        body = json.dumps(run(), ensure_ascii=False).encode("utf-8")
+        title = run()["suites"][0]["cases"][1]["title"].encode("utf-8")
+        self.refused(body.replace(title, title + b"\xff"), "the text at suites[0].cases[1].title is not UTF-8")
+        self.refused(body[:-1] + b', "no\xffte": 1}', "the text at no" + FFFD + "te is not UTF-8")
+        self.refused(json.dumps(run()).encode("utf-16"), "the body is not UTF-8")
+        self.refused(b"\xff\xfe not json", "the body is not UTF-8")
+        data = run()
+        data["suites"][0]["cases"][1]["title"] = "Größe " + SMILE + " " + FFFD          # sent so, as UTF-8: kept so
+        self.assertEqual(self.post(json.dumps(data, ensure_ascii=False).encode("utf-8")).status, 200)
         self.assertEqual(len(self.kept()), 1)
 
     def test_the_sentence_never_repeats_the_bad_text(self):
