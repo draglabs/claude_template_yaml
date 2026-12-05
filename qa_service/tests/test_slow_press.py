@@ -221,10 +221,11 @@ class NeverSentAgainTest(Slow):
         self.slow(NEVER, NEVER)
         self.press()
         self.board.issues["id-1"] = n.fresh(1, n.OTHER)
+        helpers.comment_lands(self.board)                  # the board did it: its comment is on the ticket (W-H15)
         self.board.calls.clear()
         self.clock.forward(10)
         self.section_now()
-        self.assertEqual([name for name, _ in self.board.calls], ["issue"])
+        self.assertEqual([name for name, _ in self.board.calls], ["issue", "comments"])     # the ticket, and its comments (W-H15)
         self.assertEqual(self.row().state, "done")
 
     def test_no_poll_goes_to_the_board_once_it_is_settled_or_the_button_is_back(self):

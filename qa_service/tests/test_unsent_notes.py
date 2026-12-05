@@ -1,0 +1,323 @@
+"""W-H15: a held press whose ticket left the round by another hand before the press landed. The label gone counts as landed only when
+the press's own comment is on the ticket; otherwise the press is recorded as not sent and the notes it carried come back as unsent drafts.
+Every board here is the fake board on the fake clock; nothing opens a connection."""
+import sqlite3
+
+import helpers
+import test_notes_presses as n
+import test_slow_press as s
+from qa.store import Store
+
+KEY2 = "t-ACM-2"
+NOT_SENT = "Accept on ACM-2 was not sent: the ticket left the round before the press landed"
+NOTES_BACK = "the notes that went with it are your unsent drafts again; nothing was posted for them."
+
+
+def take_the_label_off(board, ticket="id-2", label="label-2"):
+    """Another hand closes the ticket: its round's label goes, and it leaves the label's list. Nothing of the press is on it."""
+    row = dict(board.issues[ticket])
+    row["labels"] = [one for one in row.get("labels") or [] if one.get("id") != label]
+    row["labelIds"] = [one for one in row.get("labelIds") or [] if one != label]
+    row["status"] = "done"
+    board.issues[ticket] = row
+    board.rows_by_label[label] = [one for one in board.rows_by_label.get(label, []) if one.get("id") != ticket]
+
+
+class Held(s.Slow):
+    def hold(self, ticket="id-2", kind="accept", note="rode with the accept", extra=None):
+        """A press with a note, whose update the board never did and never answered: held (the re-read finds the label on and no
+        comment)."""
+        round_ = n.ROUNDS[kind]
+        if kind == "cut":
+            self.board.comments_by_issue["id-20"].append(n.user_comment("Write the ticket", "2026-12-01T12:00:00Z"))
+        self.page()
+        if note:
+            self.save(ticket=ticket, round_=round_, note=note)
+        self.board.write_lost = {"update_issue"}
+        self.press(ticket=ticket, kind="accept" if kind == "accept_keep" else kind, **(extra or {}))
+        row = self.row(ticket, round_)
+        self.assertEqual(row.state, "unconfirmed")
+        self.assertEqual(row.kind, kind)
+        return row
+
+    def hold_an_accept(self, note="rode with the accept"):
+        return self.hold(note=note)
+
+    def not_sent(self, ticket="id-2", round_="2"):
+        row = self.row(ticket, round_)
+        self.assertEqual(row.state, "superseded")
+        self.assertIsNotNone(row.unsent_at)
+        self.assertIn("not sent: the ticket left the round before the press landed", row.answer)
+        self.assertIsNone(self.registry_store().live_press(ticket, round_))
+        return row
+
+
+class ReproducedTest(Held):
+    def test_a_held_accept_whose_ticket_another_hand_closed_is_not_recorded_as_sent_and_its_note_comes_back(self):
+        held = self.hold_an_accept()
+        take_the_label_off(self.board)
+        self.clock.now = held.gave_up_at + 130
+        self.section_now(key=KEY2)                                   # the page's poll of the held section: the settle-by-a-read path
+        self.assertEqual(self.board.count("update_issue"), 1)
+        self.assertEqual([one["call"] for one in self.writes()], [])  # the board did nothing: no comment carries the note
+        self.assertNotEqual(self.row("id-2", "2").state, "done")
+        self.assertEqual([d.body for d in self.drafts()], ["rode with the accept"])
+
+    def test_the_poll_says_so_once_to_the_page_that_was_showing_the_hold(self):
+        held = self.hold_an_accept()
+        take_the_label_off(self.board)
+        self.clock.now = held.gave_up_at + 130
+        text = self.section_now(key=KEY2)
+        self.not_sent()
+        self.assertIn(NOT_SENT + ", so " + NOTES_BACK, text)
+        self.assertNotIn("Sent, with your note", text)
+        self.assertNotIn("showed no sign", text)                     # not the given-back words: it was not given back for another press
+
+
+class EveryPathTest(Held):
+    """Every path that settles a held press on the label being gone asks whether the press's own comment is on the ticket."""
+
+    def test_the_board_step_reading_the_lists(self):
+        held = self.hold_an_accept()
+        take_the_label_off(self.board)
+        self.board.problems["issue"] = "reading the ticket could not be done: the board answered HTTP 502"     # the open's own read fails
+        self.clock.now = held.gave_up_at + 130
+        self.page()
+        self.assertEqual(self.row("id-2", "2").state, "unconfirmed")      # the open could not read it: nothing judged without the evidence
+        self.board.calls.clear()
+        self.fake.run_behind()                                              # the board step: the list no longer holds it
+        self.not_sent()
+        self.assertEqual([one for one in self.board.calls if one[0] == "comments" and one[1][0] == "id-2"][:1], [("comments", ("id-2", 100))])
+        self.assertEqual([d.body for d in self.drafts()], ["rode with the accept"])
+        self.assertEqual(self.writes(), [])
+
+    def test_the_open_of_the_view(self):
+        held = self.hold_an_accept()
+        take_the_label_off(self.board)
+        self.clock.now = held.gave_up_at + 130
+        self.page()
+        self.not_sent()
+        self.assertEqual([d.body for d in self.drafts()], ["rode with the accept"])
+
+    def test_the_next_press_from_a_page_drawn_before_it_left(self):
+        held = self.hold_an_accept()
+        token = self.token()
+        stay = helpers.drawn_stay(self.registry_store(), "id-2", "2")
+        take_the_label_off(self.board)
+        self.clock.now = held.gave_up_at + 130
+        answer = self.post("/press", ticket="id-2", kind="accept", inplace=True, token=token, drawn=stay)
+        self.not_sent()
+        self.assertIn(NOT_SENT, answer.text)
+        self.assertIn("Nothing was sent now either.", answer.text)
+        self.assertEqual(self.board.count("update_issue"), 1)
+        self.assertEqual([d.body for d in self.drafts()], ["rode with the accept"])
+
+    def test_the_press_s_own_re_read_never_calls_it_landed_on_the_label_alone(self):
+        self.page()
+        self.save(ticket="id-2", round_="2", note="rode with the accept")
+        self.board.write_lost = {"update_issue"}
+        self.board.on_write = lambda call: take_the_label_off(self.board)       # another hand, while the update was out
+        answer = self.press(ticket="id-2", kind="accept")
+        row = self.row("id-2", "2")
+        self.assertEqual(row.state, "unconfirmed")                              # held: a slow board may still write it
+        self.assertIn("has not landed yet", answer.text)
+        self.assertIn("no longer had the fdr_qa_2 label", answer.text)
+        self.assertNotIn("so it landed", answer.text)
+        self.assertEqual([d.body for d in self.drafts()], ["rode with the accept"])
+        self.clock.now = row.gave_up_at + 120
+        self.section_now(key=KEY2)
+        self.not_sent()
+
+    def test_every_kind_of_press(self):
+        kinds = (("complete", "id-1", "label-1", {}), ("accept", "id-2", "label-2", {}), ("accept_keep", "id-2", "label-2", {"keep_flag": "yes"}),
+                 ("write", "id-20", "label-4", {}), ("cut", "id-20", "label-4", {}))
+        for kind, ticket, label, extra in kinds:
+            with self.subTest(kind=kind):
+                self.setUp()
+                held = self.hold(ticket, kind, note="the %s note" % kind, extra=extra)
+                take_the_label_off(self.board, ticket, label)
+                self.clock.now = held.gave_up_at + 130
+                self.section_now(key="t-ACM-%s" % ticket.split("-")[1])
+                self.not_sent(ticket, n.ROUNDS[kind])
+                self.assertEqual([d.body for d in self.drafts()], ["the %s note" % kind])
+                self.assertEqual(self.board.count("update_issue"), 1)
+                self.assertEqual(self.writes(), [])
+
+    def test_a_press_with_no_note_is_judged_the_same(self):
+        held = self.hold(note="")
+        take_the_label_off(self.board)
+        self.clock.now = held.gave_up_at + 130
+        text = self.section_now(key=KEY2)
+        self.not_sent()
+        self.assertIn(NOT_SENT + ".", text)
+        self.assertNotIn(NOTES_BACK, text)
+
+
+class TheRuleTest(Held):
+    def test_with_its_own_comment_on_the_ticket_it_landed_and_the_note_went(self):
+        held = self.hold_an_accept()
+        self.board.writes.append(dict(call="update_issue", ticket="id-2", body=self.press_body()))     # the board did it after all
+        helpers.comment_lands(self.board)
+        take_the_label_off(self.board)
+        self.clock.now = held.gave_up_at + 10
+        text = self.section_now(key=KEY2)
+        self.assertEqual(self.row("id-2", "2").state, "done")
+        self.assertIn("Sent, with your note.", text)
+        self.assertEqual(self.drafts(), [])
+
+    def test_before_two_minutes_after_the_give_up_it_is_held_and_at_two_minutes_it_is_not_sent(self):
+        held = self.hold_an_accept()
+        take_the_label_off(self.board)
+        self.clock.now = held.gave_up_at + 119
+        text = self.section_now(key=KEY2)
+        self.assertEqual(self.row("id-2", "2").state, "unconfirmed")
+        self.assertNotIn("was not sent", text)
+        self.clock.now = held.gave_up_at + 125
+        self.section_now(key=KEY2)
+        self.not_sent()
+
+    def test_comments_that_cannot_be_read_keep_it_held(self):
+        held = self.hold_an_accept()
+        take_the_label_off(self.board)
+        self.board.problems["comments"] = "reading the comments could not be done: the board answered HTTP 502"
+        self.clock.now = held.gave_up_at + 300
+        self.section_now(key=KEY2)
+        self.page()
+        self.fake.run_behind()
+        self.assertEqual(self.row("id-2", "2").state, "unconfirmed")
+        self.assertEqual([d.body for d in self.drafts()], ["rode with the accept"])
+        del self.board.problems["comments"]
+        self.clock.forward(10)
+        self.page()                                         # the ticket is closed and has no section now: the open settles it
+        self.not_sent()
+
+    def test_a_press_whose_comment_cannot_be_looked_for_keeps_its_note_as_may_have_been_sent(self):
+        self.page()
+        self.save(ticket="id-2", round_="2", note="rode with the accept")
+        self.board.problems["comments"] = "reading the comments could not be done: the board answered HTTP 502"   # what was there is not known
+        self.board.write_lost = {"update_issue"}
+        self.press(ticket="id-2", kind="accept")
+        del self.board.problems["comments"]
+        row = self.row("id-2", "2")
+        self.assertEqual((row.state, row.seen_ids), ("unconfirmed", ""))
+        take_the_label_off(self.board)
+        self.clock.now = row.gave_up_at + 10
+        text = self.section_now(key=KEY2)
+        self.assertEqual(self.row("id-2", "2").state, "done")                    # the label went: as before W-H15
+        self.assertNotIn("Sent, with your note", text)
+        self.assertIn("may already have been sent", text)
+        self.assertEqual([(d.body, d.held) for d in self.drafts()], [("rode with the accept", True)])     # never lost, never said sent
+
+    def test_nothing_is_posted_to_make_up_for_it(self):
+        held = self.hold_an_accept()
+        take_the_label_off(self.board)
+        self.clock.now = held.gave_up_at + 130
+        self.section_now(key=KEY2)
+        for _ in range(3):
+            self.clock.forward(60)
+            self.page()
+            self.fake.run_behind()
+        self.assertEqual(self.board.count("update_issue"), 1)
+        self.assertEqual(self.board.count("add_comment"), 0)
+        self.assertEqual(self.writes(), [])
+
+    def test_a_comment_that_turns_up_late_settles_it_as_done_and_the_note_goes(self):
+        held = self.hold_an_accept()
+        take_the_label_off(self.board)
+        self.clock.now = held.gave_up_at + 130
+        self.section_now(key=KEY2)
+        self.not_sent()
+        self.board.writes.append(dict(call="update_issue", ticket="id-2", body=self.press_body()))
+        helpers.comment_lands(self.board)
+        self.clock.forward(60)
+        self.page()
+        self.fake.run_behind()
+        row = self.row("id-2", "2")
+        self.assertEqual((row.state, row.unsent_at), ("done", None))
+        self.assertEqual(self.drafts(), [])
+        self.assertNotIn("was not sent", self.page())
+
+    def press_body(self):
+        """The comment the held press sent, as the board would have written it."""
+        row = self.row("id-2", "2")
+        return "Accept\n\n> rode with the accept\n\n" + row.closing + "\n"
+
+
+class WhereItIsShownTest(Held):
+    def closed_by_another_hand(self):
+        held = self.hold_an_accept()
+        take_the_label_off(self.board)
+        self.board.rows_by_status = {"done": [dict(self.board.issues["id-2"], completedAt="2026-12-02T10:00:00Z", updatedAt="2026-12-02T10:00:00Z")]}
+        self.clock.now = held.gave_up_at + 130
+        self.section_now(key=KEY2)
+        self.not_sent()
+
+    def test_with_the_archive_off_under_notes_on_tickets_that_are_no_longer_waiting(self):
+        self.closed_by_another_hand()
+        self.page()
+        self.fake.run_behind()
+        orphans = n.section(self.page(), "orphans")
+        self.assertIn("Notes on tickets that are no longer waiting", orphans)
+        self.assertIn(NOT_SENT + ", so " + NOTES_BACK, orphans)
+        self.assertIn("rode with the accept", orphans)
+        self.assertIn("Notify the team (1)", orphans)
+
+    def test_with_the_archive_on_in_the_ticket_s_archive_block(self):
+        self.closed_by_another_hand()
+        self.registry_store().set_switch("archive", True)
+        self.page(path="/?tab=p-p1&sub=archive")
+        self.fake.run_behind()
+        text = self.page(path="/?tab=p-p1&sub=archive")
+        block = n.section(text, "a-ACM-2")
+        self.assertIn(NOT_SENT + ", so " + NOTES_BACK, block)
+        self.assertIn("rode with the accept", block)
+        self.assertIn("Notify the team (1)", block)
+
+    def test_in_the_waiting_list_when_the_ticket_waits_again(self):
+        self.closed_by_another_hand()
+        self.board.issues["id-2"] = n.fresh(2, n.L2, n.OTHER)
+        self.board.rows_by_label["label-2"] = [n.tv.row(2, (n.L2,))]
+        self.board.rows_by_status = {}
+        self.page()
+        self.fake.run_behind()
+        block = n.section(self.page(), KEY2)
+        self.assertIn(NOT_SENT + ", so " + NOTES_BACK, block)
+        self.assertIn("rode with the accept", block)
+        self.assertIn('name="kind" value="accept"', block)                # it can be pressed: nothing of that press stands
+        self.assertNotIn("showed no sign", block)                          # it is not said as a press given back for lack of a sign
+
+    def test_to_another_presser_without_the_notes(self):
+        self.closed_by_another_hand()
+        self.board.issues["id-2"] = n.fresh(2, n.L2, n.OTHER)
+        self.board.rows_by_label["label-2"] = [n.tv.row(2, (n.L2,))]
+        self.page()
+        self.fake.run_behind()
+        block = n.section(self.page(self.sign_in("carol")), KEY2)
+        self.assertIn(NOT_SENT + ".", block)
+        self.assertNotIn(NOTES_BACK, block)
+        self.assertNotIn("rode with the accept", block)
+
+
+class CarriedOverTest(Held):
+    def test_a_store_made_before_keeps_its_settled_presses_as_they_were(self):
+        """A press settled done by the label alone before W-H15 (no comment of it on the board) is not judged again, and its notes do not
+        come back; the store gains the column."""
+        self.page()
+        self.save(ticket="id-2", round_="2", note="went with it")
+        self.press(ticket="id-2", kind="accept")                              # answered: done, the note gone
+        store = self.registry_store()
+        path = store.path
+        with sqlite3.connect(path) as conn:
+            conn.execute("alter table presses drop column unsent_at")         # as a file made before W-H15
+            conn.execute("update presses set answer = 'settled by a read: the ticket no longer carried the label'")
+        self.board.comments_by_issue["id-2"] = []                            # nothing of it on the board
+        reopened = Store(path)
+        row = reopened.latest_press("id-2", "2")
+        self.assertEqual((row.state, row.unsent_at), ("done", None))
+        self.board.calls.clear()
+        self.clock.forward(60)
+        self.page()
+        self.fake.run_behind()
+        self.assertEqual(self.row("id-2", "2").state, "done")
+        self.assertEqual(self.drafts(), [])
+        self.assertNotIn(("comments", ("id-2", 100)), self.board.calls)

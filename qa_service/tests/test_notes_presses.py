@@ -746,6 +746,8 @@ class LostAnswerTest(Case):
         self.save(note="carried")
         self.board.answer_lost.add("update_issue")
         real, reads = self.board.issue, []
+        if landed:
+            helpers.comment_lands(self.board)                     # the board did it: its comment is on the ticket (W-H15)
 
         def issue(issue_id):
             reads.append(1)
@@ -834,13 +836,15 @@ class LostAnswerTest(Case):
         self.save(note="carried")
         store = self.registry_store()
         drafts = [d.id for d in self.drafts()]
+        # A row with no closing lines (made before they were kept): its comment cannot be looked for, so the label gone settles it, and its
+        # notes are kept as may have been sent, never said sent and never lost (W-H15).
         press = store.record_press(ticket="id-1", round="1", since=self.stay_of(1), kind="complete", username="alice", now=1.0, commit="", draft_ids=drafts)
         store.mark_unconfirmed(press)
         self.board.issues["id-1"] = fresh(1, OTHER)
         response = self.post("/press", ticket="id-1", kind="complete", stay="1", inplace=True)
         self.assertIn("already", response.text)
         self.assertEqual(store.live_press("id-1", "1").state, "done")
-        self.assertEqual(self.drafts(), [])
+        self.assertEqual([(d.body, d.held) for d in self.drafts()], [("carried", True)])
         self.assertEqual(self.writes(), [])
 
     def test_the_next_successful_read_settles_an_unconfirmed_press_when_it_did_not_land(self):
@@ -941,7 +945,8 @@ class SettledByTheRefreshTest(Case):
         self.board.issues["id-1"] = fresh(1, OTHER)              # and the page's own read of the ticket says the same
         self.refresh()
         self.assertEqual(self.registry_store().live_press("id-1", "1").state, "done")
-        self.assertEqual(self.drafts(), [])
+        # A row with no closing lines: its comment cannot be looked for, so its notes are kept as may have been sent (W-H15).
+        self.assertEqual([(d.body, d.held) for d in self.drafts()], [("carried", True)])
         self.assertEqual(self.writes(), [])
 
     def test_a_press_that_did_not_land_is_taken_back_by_the_next_read_and_the_drafts_stay(self):

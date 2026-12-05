@@ -29,11 +29,14 @@ OUT_OF_DATE_STAY = ("This page is out of date for %s: the ticket came back into 
                     "to try may have changed. Nothing was sent. Reload to see it as it is now.")
 HOLD = ("The earlier press of this ticket got no answer from the board, and the ticket still carries %s and does not show its comment, "
         "so it may still land. Nothing was sent.")
+HOLD_LEFT = ("The earlier press of this ticket got no answer from the board, and the ticket no longer carries its label but does not show "
+             "its comment, so it may still land. Nothing was sent.")
 UNREAD = ("Nothing was sent: the earlier press of this ticket got no answer from the board, and the ticket could not be read to see whether it landed (%s). "
           "Try again in a moment; nothing is lost.")
 # A refusal with one of these statuses may be about a label or an agent the board no longer has.
 ID_REFUSALS = (400, 404, 422)
 IDS_DROPPED = " The label and agent ids kept from the board were dropped, so they are looked up again at the next press."
+KEPT_AS_MAYBE = " Your notes are kept here as may already have been sent: look at the ticket before sending them again."
 PRESSED_ALREADY_LATE = "%s has already been pressed for this round, so nothing was sent."
 WRONG_STAGE = "This planning ticket is not at that stage: it is waiting for %s. Nothing was sent. Reload to see it."
 
@@ -64,6 +67,9 @@ def result(press, kind: presses.Kind, still_applying: bool = False) -> str:
     its comment is on the ticket it says only that, and not that the rest is done: the section's "where it is" line says the rest."""
     if still_applying:
         return "%s is on %s.%s" % (kind.first_line, press.identifier, _with_notes(len(press.draft_ids)))
+    if press.answer.endswith(settle.BLIND):          # the label went, and whether its comment is there could not be told (W-H15)
+        return ("%s: %s no longer carries %s, but whether the press's comment is on it could not be told.%s"
+                % (kind.first_line, press.identifier, kind.remove, KEPT_AS_MAYBE))
     return "%s posted on %s.%s %s" % (kind.first_line, press.identifier, _with_notes(len(press.draft_ids)), _done(kind))
 
 
@@ -150,7 +156,9 @@ def _press_locked(request: Request, kind: presses.Kind, where: str, ticket) -> s
             if outcome == presses.LANDED:
                 return ALREADY % (ticket.identifier, _first(live.kind), live.username)
             if outcome == presses.WAIT:
-                return HOLD % kind.remove
+                return HOLD % kind.remove if carried else HOLD_LEFT
+            if outcome == presses.LEFT:
+                return view.unsent_words(live, live.username == request.user and bool(live.draft_ids)) + " Nothing was sent now either."
         elif not carried or live.since == kept_since:
             return ALREADY % (ticket.identifier, _first(live.kind), live.username)
         else:
@@ -220,27 +228,32 @@ def _press_locked(request: Request, kind: presses.Kind, where: str, ticket) -> s
             _not_done(kind, ticket, known, "held, to be settled by a read")
             return "It is not known whether %s landed." % plan.first_line         # what is known is said once, in the section
         carried = _carries(again.value, kind.remove)
-        found, why = False, ""
-        if carried:
-            held_row = store.live_press(ticket.id, kind.round)
-            found, why = settle.comment_sign(reread, held_row)
-        if not carried or found:
-            sign = settle.LABEL_GONE if not carried else settle.COMMENT_THERE
+        if not carried:
+            store.end_stay(ticket.id, kind.remove, request.app.clock())
+        # The press's own comment is looked for whether the label is on or gone: the label gone without it is another hand's (W-H15).
+        held_row = store.live_press(ticket.id, kind.round)
+        found, why = settle.comment_sign(reread, held_row)
+        blind = settle.blind(held_row)
+        if found or (not carried and blind and found is not None):
+            sign = settle.COMMENT_THERE if found else settle.BLIND if drafts else settle.LABEL_GONE
             store.finish_press(recorded, "%s; settled by a read: %s" % (known, sign))
             if carried:
                 store.mark_comment_seen(recorded, request.app.clock())
-            else:
-                store.end_stay(ticket.id, kind.remove, request.app.clock())
             settled = True
-            sent = store.delete_claimed(token)
-            carried_note = _with_notes(sent)
+            if not found:
+                # The label went, and whether its comment is there cannot be told: never said sent, never lost (Send again, Discard).
+                store.hold_claim(token)
+                return ("%s was recorded: the board's answer was lost and the ticket no longer carries %s, but whether its comment is on "
+                        "the ticket could not be told.%s" % (plan.first_line, kind.remove, KEPT_AS_MAYBE if drafts else ""))
+            carried_note = _with_notes(store.delete_claimed(token))
             if carried:
                 return ("%s was recorded: the board's answer was lost, but its comment is on the ticket, so it landed.%s"
                         % (plan.first_line, carried_note))
-            return ("%s was recorded: the board's answer was lost, but the ticket no longer carries %s, so it landed.%s %s"
-                    % (plan.first_line, kind.remove, carried_note, _done(kind)))
-        # Still there and no comment: not landed yet, but a slow board may land it. Held; the page settles it by reading the ticket.
-        known += "; the re-read: the ticket still carried %s" % kind.remove + ("; " + why if found is None else "")
+            return ("%s was recorded: the board's answer was lost, but its comment is on the ticket and it no longer carries %s, so it "
+                    "landed.%s %s" % (plan.first_line, kind.remove, carried_note, _done(kind)))
+        # No comment of it (the label on or gone): not landed yet, but a slow board may land it. Held; the page settles it by reading the
+        # ticket, and a ticket that left the round with no comment of the press is judged not sent two minutes after the give-up.
+        known += "; the re-read: the ticket %s %s" % ("still carried" if carried else "no longer carried", kind.remove) + ("; " + why if found is None else "")
         store.mark_unconfirmed(recorded, gave_up, known)
         store.release_claim(token)
         settled = True

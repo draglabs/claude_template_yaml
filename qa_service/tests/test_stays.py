@@ -236,6 +236,7 @@ class StayTest(Slow):
         self.page()
         first = self.stay_now("id-1", L1)
         self.board.answer_lost.add("update_issue")
+        helpers.comment_lands(self.board)                              # the board did it: its comment is on the ticket (W-H15)
         real, reads = self.board.issue, []
 
         def issue(issue_id):

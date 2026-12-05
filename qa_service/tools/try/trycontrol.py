@@ -21,7 +21,7 @@ POST /raw                        {"source": board | git | app | webhook, "projec
                                   answers exactly that; {"source", "project", "clear": true} takes them away
 POST /model                      {"project", "pieces": [text, ...], "delay_s"}: the chat model's next answers, piece by piece
 POST /pull                       {"project", "repo", "number", "identifier", "state"}: a pull request on the stand-in git host
-POST /scenario                   {"name": planning | held-closed, "project", "identifier", "blocked" | "note"}: a named state
+POST /scenario                   {"name": planning | held-closed | held-landed, "project", "identifier", "blocked" | "note"}: a named state
 POST /restart                    {}: the service is built again from its files and store, as after a restart; the board, the clock
                                   and the options are kept
 
@@ -239,8 +239,8 @@ class Control:
     def scenario(self, body):
         name = self._project(body)
         kind, identifier = body.get("name"), body.get("identifier")
-        if kind not in ("planning", "held-closed"):
-            raise Refused("name is planning or held-closed")
+        if kind not in ("planning", "held-closed", "held-landed"):
+            raise Refused("name is planning, held-closed or held-landed")
         if not isinstance(identifier, str) or not identifier:
             raise Refused("identifier is the ticket's identifier, e.g. %s-90" % trydata.PROJECTS[name]["prefix"])
         if kind == "planning":
@@ -250,7 +250,7 @@ class Control:
         note = body.get("note", "A note that rode with the Accept.")
         if not isinstance(note, str):
             raise Refused("note is text (empty: no note)")
-        return dict(self.run.held_closed(name, identifier, note), project=name)
+        return dict(self.run.held_closed(name, identifier, note, landed=kind == "held-landed"), project=name)
 
     def pull(self, body):
         name = self._project(body)

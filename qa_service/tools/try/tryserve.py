@@ -317,11 +317,13 @@ class Run:
                         what, identifier, name, expected, row.state if row else "no press"))
                 self.seeded[name][what] = identifier
 
-    def held_closed(self, name: str, identifier: str, note: str):
-        """A round-2 Accept, with a note saved first, that the board took but whose answer was lost while the re-read failed (so the
-        press is held, the note riding with it), and then the board closed the ticket: it is in the closed list, its waiting row is
-        still in the round-2 list, and reading that one ticket still fails (so the press stays held). The Archive is switched on and
-        its list read. `board {"issue_fails": {}}` lets the ticket be read again: the press then settles at the next read."""
+    def held_closed(self, name: str, identifier: str, note: str, landed: bool = False):
+        """A round-2 Accept, with a note saved first, whose answer was lost while the re-read failed (so the press is held, the note
+        riding with it), and then the board closed the ticket by another hand: it is in the closed list and in no label's list, and reading
+        that one ticket fails. The Archive is switched on and its list read. `landed` False (held-closed): nothing of the update shows, so
+        the press stays held until a read begun two minutes after the service stopped waiting (`clock {"forward": 130}`, then `read`) finds
+        it not sent, and the note comes back as an unsent draft (W-H15). True (held-landed): the press's comment landed (the label change
+        did not), so the scenario's own read settles it done, the note with it."""
         board, store = self.boards[name], self.project(name).store
         tid, now = trydata.ticket_id(identifier), self.clock.now
         trydata.waiting(board, now, identifier, "2")
@@ -332,10 +334,10 @@ class Run:
             token = re.search(r'name="csrf_token" value="([^"]+)"', client.call("GET", "/")[1]).group(1)
             client.call("POST", "/note", {"ticket": tid, "round": "2", "note": note, "do": "save", "csrf_token": token})
         reread = "reading the ticket could not be done: the board answered HTTP 502"
-        # The board does the update and its answer is lost; nothing of it shows (no comment lands, no label goes), and reading the
-        # ticket fails: so the press is held, and stays held.
+        # The update's answer is lost; nothing of it shows (no label goes, and no comment lands unless `landed`), and reading the ticket
+        # fails: so the press is held, and stays held.
         board.answer_lost.add("update_issue")
-        board.applies_updates, landing, board.comments_land = False, board.comments_land, False
+        board.applies_updates, landing, board.comments_land = False, board.comments_land, landed
         board.on_write = lambda call: board.issue_fails.__setitem__(tid, reread)
         try:
             row = self.press(client, name, identifier, "accept")
@@ -347,6 +349,8 @@ class Run:
         closed = dict(board.issues[tid], status="done", completedAt=when, updatedAt=when, labels=[], labelIds=[])
         board.issues[tid] = closed
         board.rows_by_status.setdefault("done", []).insert(0, dict(closed))
+        for label_id in list(board.rows_by_label):            # closed without the label, it is in no label's list (W-H15)
+            board.rows_by_label[label_id] = [one for one in board.rows_by_label[label_id] if one.get("id") != tid]
         board.issue_fails[tid] = reread
         self.read_now(name, ("view", "archive"))
         row = store.latest_press(tid, "2")

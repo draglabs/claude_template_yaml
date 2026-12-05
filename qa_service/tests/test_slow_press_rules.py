@@ -35,10 +35,19 @@ def made(text, at=NOW + 1, **extra):
 
 
 class SettleTest(unittest.TestCase):
-    def test_either_sign_lands_it(self):
-        self.assertEqual(presses.settle(NOW, NOW + 1, carries=False, commented=False), presses.LANDED)
+    def test_the_press_s_own_comment_lands_it_the_label_on_or_gone(self):
         self.assertEqual(presses.settle(NOW, NOW + 1, carries=True, commented=True), presses.LANDED)
         self.assertEqual(presses.settle(NOW, NOW + 1, carries=False, commented=True), presses.LANDED)
+
+    def test_the_label_gone_without_its_comment_is_another_hand_s_not_sent_two_minutes_after_the_give_up_and_not_before(self):
+        # W-H15: the label gone counts as landed only with the press's own comment on the ticket.
+        self.assertEqual(presses.settle(NOW, NOW + 1, carries=False, commented=False), presses.WAIT)
+        self.assertEqual(presses.settle(NOW, NOW + 119, carries=False, commented=False), presses.WAIT)
+        self.assertEqual(presses.settle(NOW, NOW + 120, carries=False, commented=False), presses.LEFT)
+
+    def test_a_press_whose_comment_cannot_be_looked_for_is_landed_by_the_label_gone_as_before(self):
+        self.assertEqual(presses.settle(NOW, NOW + 1, carries=False, commented=False, knowable=False), presses.LANDED)
+        self.assertEqual(presses.settle(NOW, NOW + 120, carries=True, commented=False, knowable=False), presses.NOT_LANDED)
 
     def test_with_neither_sign_the_button_comes_back_two_minutes_after_the_give_up_and_not_before(self):
         self.assertEqual(presses.GIVE_BACK_AFTER_S, 120)
