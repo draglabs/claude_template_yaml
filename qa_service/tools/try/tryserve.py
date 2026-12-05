@@ -24,6 +24,7 @@ sys.path.insert(0, HERE)
 import trycontrol  # noqa: E402
 import trydata  # noqa: E402
 import trysources  # noqa: E402
+from trymodel import TryModel  # noqa: E402
 from tryboard import StandInTransport, TryBoard  # noqa: E402
 
 # The page's periods in a run started with --short-periods: the poll every 2 s, its backoff at most 8 s, a said sentence kept 10 s, and
@@ -90,8 +91,11 @@ class Run:
         registrations = [trydata.registration(name) for name in names]
         trydata.refuse_unless_stand_in(registrations)
         self.paths = {kind: os.path.join(directory, kind) for kind in ("projects", "secrets", "data")}
+        # A reused run (upgrade): its store, users and presses are an earlier version's; the registrations and secrets are written
+        # again as this version has them (the users' passwords are the same), and nothing is pressed at start.
+        self.reused = bool(self.info.get("reused"))
         for path in self.paths.values():
-            os.makedirs(path, mode=0o700)
+            os.makedirs(path, mode=0o700, exist_ok=self.reused)
         with open(os.path.join(directory, "users.json"), encoding="utf-8") as handle:
             users = json.load(handle)
         for one in registrations:
@@ -111,6 +115,8 @@ class Run:
             board.clock = self.clock
             board.reopens_on_comment = spec["reopens_on_comment"]
             self.boards[name] = board
+        for name in names:
+            self.fake.models[name] = TryModel()
         self.githosts = {name: self.fake.githost(name) for name in names}
         self.appsites = {name: self.fake.appsite(name) for name in names}
         self.transports = {name: StandInTransport(self.boards[name], trydata.PROJECTS[name]["company"]) for name in names} \
@@ -126,7 +132,7 @@ class Run:
             if self.sources["webhook"] == "http" else {}
         world = trydata.World(self.boards, self.githosts, self.appsites, self.clock.now)
         trydata.fill(world, self.info["with"])
-        self.planned_seeds = world.seeds
+        self.planned_seeds = {name: [] for name in world.seeds} if self.reused else world.seeds
         self.seeded = {name: {} for name in names}
 
         periods = PagePeriods(**SHORT_PERIODS) if self.info["short_periods"] else None
@@ -360,7 +366,7 @@ class Run:
             tokens[name] = {"harness_token": secrets["harness_token"], "app_token": secrets["app_token"]}
         return {"board": self.info["board"], "sources": self.sources, "short_periods": self.info["short_periods"], "front": self.info["front"],
                 "with": self.info["with"], "ports": self.info["ports"], "projects": self.info["projects"], "seeded": self.seeded,
-                "tokens": tokens, "now": self.clock.now}
+                "tokens": tokens, "reused": self.reused, "now": self.clock.now}
 
 
 def cli_threads() -> int:

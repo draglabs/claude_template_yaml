@@ -6,12 +6,17 @@ its pinned packages are installed in). Every file it writes is under the directo
   tryrun.py ctl     --dir D ACTION [JSON]       one control action (trycontrol.py lists them); with JSON it is a POST
   tryrun.py restart --dir D                     the service built again from its files and store; board, clock and options kept
   tryrun.py stop    --dir D                     ends this run's process, and nothing else
+  tryrun.py old     --dir D --commit C [--no-front] [--board ...] [--short-periods]
+                                                the try harness of an earlier commit (git archive C qa_service into D/code) on D/run
+  tryrun.py upgrade --dir D [--draft project:identifier:round:text ...] [start options]
+                                                drafts saved through the old run, then the current code started on D/run's data
 
 `start` refuses a directory that is not empty or is inside the repo checkout, and returns once the service, the control and the front
 answer. It prints the run (ports, hosts, where the users' passwords are) as JSON; the same is in D/run.json."""
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import os
 import secrets
@@ -21,6 +26,7 @@ import socket
 import ssl
 import subprocess
 import sys
+import tarfile
 import time
 import urllib.error
 import urllib.request
@@ -92,12 +98,17 @@ def _tail(directory: str) -> str:
         return "(no log)"
 
 
-def start(args) -> dict:
-    directory = os.path.realpath(args.dir)
+def _outside_checkout(directory: str) -> None:
     if directory == REPO or directory.startswith(REPO + os.sep):
         raise Refused("%s is inside the repo checkout (%s): give a working directory outside it, e.g. under your scratch directory"
                       % (directory, REPO))
-    if os.path.exists(directory) and os.listdir(directory):
+
+
+def start(args, reuse: str = "") -> dict:
+    """`reuse`: the directory of a stopped run whose registrations, users and store the current code starts on (upgrade)."""
+    directory = os.path.realpath(reuse or args.dir)
+    _outside_checkout(directory)
+    if not reuse and os.path.exists(directory) and os.listdir(directory):
         raise Refused("%s is not empty: every run starts in a fresh directory, so no ticket, store or pid of an earlier run is reused"
                       % directory)
     front = not args.no_front
@@ -129,6 +140,8 @@ def start(args) -> dict:
                 probe.bind(("127.0.0.1", port))
             except OSError:
                 raise Refused("the %s port %d is in use on 127.0.0.1: name another one, or leave it out for a free one" % (kind, port)) from None
+    if reuse:                                   # a failed start on kept data leaves the data as it was
+        return _start(args, directory, ports, front, layers, reuse=True)
     made = not os.path.exists(directory)
     try:
         return _start(args, directory, ports, front, layers)
@@ -147,17 +160,18 @@ def _unmake(directory: str, made: bool) -> None:
         shutil.rmtree(path, ignore_errors=True) if os.path.isdir(path) and not os.path.islink(path) else os.remove(path)
 
 
-def _start(args, directory: str, ports: dict, front: bool, layers: list) -> dict:
+def _start(args, directory: str, ports: dict, front: bool, layers: list, reuse: bool = False) -> dict:
     for dirname in ("", "logs", "pids"):
         os.makedirs(os.path.join(directory, dirname), mode=0o700, exist_ok=True)
     os.chmod(directory, 0o700)
-    users = {name: {trydata.PRESSER: secrets.token_urlsafe(12), trydata.VIEWER: secrets.token_urlsafe(12)} for name in trydata.PROJECTS}
-    _write_json(os.path.join(directory, "users.json"), users, 0o600)
+    if not reuse:
+        users = {name: {trydata.PRESSER: secrets.token_urlsafe(12), trydata.VIEWER: secrets.token_urlsafe(12)} for name in trydata.PROJECTS}
+        _write_json(os.path.join(directory, "users.json"), users, 0o600)
     projects = {name: {"qa_host": trydata.registration(name)["qa_host"], "dev_host": "dev.%s.%s" % (name, trydata.STAND_IN_DOMAIN),
                        "prefix": trydata.PROJECTS[name]["prefix"]} for name in sorted(trydata.PROJECTS)}
     info = {"dir": directory, "ports": ports, "token": secrets.token_urlsafe(24), "board": args.board, "short_periods": args.short_periods,
             "front": front, "with": layers, "githost": args.githost, "apps": args.apps, "webhook": args.webhook, "projects": projects, "users": os.path.join(directory, "users.json"),
-            "presser": trydata.PRESSER, "viewer": trydata.VIEWER, "pid": None}
+            "presser": trydata.PRESSER, "viewer": trydata.VIEWER, "pid": None, "reused": reuse}
     _write_json(os.path.join(directory, "run.json"), info, 0o600)
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
     with open(os.path.join(directory, "logs", "run.log"), "ab") as log:
@@ -179,6 +193,105 @@ def _start(args, directory: str, ports: dict, front: bool, layers: list) -> dict
     tail = _tail(directory)
     stop_pid(directory)
     raise Refused("the try run did not answer within %d s, and was stopped. Its log:\n%s" % (START_WITHIN_S, tail))
+
+
+# --- a store written by an earlier commit's code, reopened by the current code ---
+
+def old(args) -> dict:
+    """Starts the try harness of `args.commit`, from `git archive <commit> qa_service` unpacked in <dir>/code (never a checkout or a
+    worktree), on <dir>/run. The caller drives it with `ctl --dir <dir>/run`, then `upgrade --dir <dir>`."""
+    directory = os.path.realpath(args.dir)
+    _outside_checkout(directory)
+    if os.path.exists(directory) and os.listdir(directory):
+        raise Refused("%s is not empty: an old run starts in a fresh directory" % directory)
+    found = subprocess.run(["git", "-C", REPO, "rev-parse", "--verify", "--quiet", args.commit + "^{commit}"], capture_output=True, text=True)
+    if found.returncode != 0:
+        raise Refused("%r is not a commit of this repo" % args.commit)
+    commit = found.stdout.strip()
+    made = not os.path.exists(directory)
+    try:
+        code = os.path.join(directory, "code")
+        os.makedirs(code, mode=0o700)
+        archive = subprocess.run(["git", "-C", REPO, "archive", "--format=tar", commit, "qa_service"], capture_output=True)
+        if archive.returncode != 0:
+            raise Refused("git archive of %s did not work: %s" % (commit[:12], archive.stderr.decode(errors="replace").strip()))
+        with tarfile.open(fileobj=io.BytesIO(archive.stdout)) as unpacked:
+            unpacked.extractall(code, filter="data")
+        old_tryrun = os.path.join(code, "qa_service", "tools", "try", "tryrun.py")
+        if not os.path.isfile(old_tryrun):
+            raise Refused("commit %s has no try harness (it came later): drive that commit's code through its own qa.cli.main with the "
+                          "fakes (services_factory and serve_fn), writing a data directory of its own, as a script of yours can; "
+                          "upgrade works only on a run of a commit that has the harness" % commit[:12])
+        command = [sys.executable, old_tryrun, "start", "--dir", os.path.join(directory, "run"), "--board", args.board]
+        command += ["--no-front"] if args.no_front else []
+        command += ["--short-periods"] if args.short_periods else []
+        env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
+        started = subprocess.run(command, capture_output=True, text=True, env=env, timeout=START_WITHIN_S + 30)
+        if started.returncode != 0:
+            raise Refused("the try harness of %s did not start: %s" % (commit[:12], (started.stderr or started.stdout).strip()[-600:]))
+        _write_json(os.path.join(directory, "old.json"), {"commit": commit, "run": os.path.join(directory, "run")}, 0o600)
+        return dict(json.loads(started.stdout), commit=commit)
+    except BaseException:
+        stop_pid(os.path.join(directory, "run")) if os.path.isdir(os.path.join(directory, "run", "pids")) else None
+        _unmake(directory, made)
+        raise
+
+
+def _http(info: dict, project: str):
+    """A plain-HTTP client of a run's service port for one project, signed in as its presser (cookies kept by hand)."""
+    import http.client
+    import re
+    from http.cookies import SimpleCookie
+    from urllib.parse import urlencode
+    host, cookies = info["projects"][project]["qa_host"], {}
+
+    def call(method, path, form=None):
+        headers = {"Host": host}
+        if cookies:
+            headers["Cookie"] = "; ".join("%s=%s" % pair for pair in cookies.items())
+        body = urlencode(form).encode() if form is not None else None
+        if form is not None:
+            headers.update({"Origin": "https://" + host, "Content-Type": "application/x-www-form-urlencoded"})
+        connection = http.client.HTTPConnection("127.0.0.1", info["ports"]["service"], timeout=60)
+        connection.request(method, path, body=body, headers=headers)
+        answer = connection.getresponse()
+        text = answer.read().decode("utf-8", "replace")
+        for name, value in answer.getheaders():
+            if name.lower() == "set-cookie":
+                cookie = SimpleCookie()
+                cookie.load(value)
+                cookies.update({key: morsel.value for key, morsel in cookie.items()})
+        connection.close()
+        return answer.status, text
+
+    def token(page):
+        return re.search(r'name="csrf_token" value="([^"]+)"', page).group(1)
+    with open(info["users"], encoding="utf-8") as handle:
+        password = json.load(handle)[project][info["presser"]]
+    status, _ = call("POST", "/signin", {"username": info["presser"], "password": password, "csrf_token": token(call("GET", "/signin")[1])})
+    if status != 303:
+        raise Refused("could not sign %s in to the old run's %s (HTTP %d)" % (info["presser"], project, status))
+    return call, token
+
+
+def upgrade(args) -> dict:
+    """Writes the drafts asked for through the old run's own routes, stops it, and starts the current code on its data directory."""
+    directory = os.path.realpath(args.dir)
+    run = os.path.join(directory, "run")
+    info = _read_run(run)
+    for spec in args.draft:
+        parts = spec.split(":", 3)
+        if len(parts) != 4 or parts[0] not in info["projects"] or not parts[3]:
+            raise Refused("a draft is project:identifier:round:text, e.g. north:NTH-3:2:a note, not %r" % spec)
+        project, identifier, round_, text = parts
+        call, token = _http(info, project)
+        page = call("GET", "/")[1]
+        status, _ = call("POST", "/note", {"ticket": "id-" + identifier, "round": round_, "note": text, "do": "save", "csrf_token": token(page)})
+        if status not in (200, 303):
+            raise Refused("the old run did not keep the draft on %s (HTTP %d)" % (identifier, status))
+    stop_pid(run)
+    args.dir = run
+    return start(args, reuse=run)
 
 
 def _ours(pid: int, directory: str) -> bool:
@@ -240,6 +353,19 @@ def main(argv=None) -> int:
     begin.add_argument("--short-periods", action="store_true", help="the page polls every 2 s and retries sooner (tryserve.SHORT_PERIODS)")
     begin.add_argument("--no-front", action="store_true", help="no TLS front (and no openssl needed): call the service port with a Host header")
     begin.add_argument("--with", dest="with_", action="append", default=[], help="a data layer of trydata.LAYERS, or a file of your own with layer(world), besides the standard data")
+    for name, text in (("upgrade", "draft through the old run, stop it, start the current code on its data"),):
+        late = sub.add_parser(name, help=text)
+        late.add_argument("--dir", required=True, help="the directory `old` was given")
+        late.add_argument("--draft", action="append", default=[], help="project:identifier:round:text, saved through the old run first")
+        for argument in begin._actions[2:]:
+            if argument.dest not in ("dir", "help"):
+                late._add_action(argument)
+    early = sub.add_parser("old", help="start the try harness of an earlier commit (git archive into the directory), for upgrade")
+    early.add_argument("--dir", required=True, help="a new or empty directory outside the checkout: code/ and run/ go in it")
+    early.add_argument("--commit", required=True)
+    early.add_argument("--board", choices=("fake", "http"), default="fake")
+    early.add_argument("--no-front", action="store_true")
+    early.add_argument("--short-periods", action="store_true")
     for name, text in (("stop", "end this run's process"), ("restart", "build the service again; keep the board, clock and options")):
         one = sub.add_parser(name, help=text)
         one.add_argument("--dir", required=True)
@@ -251,6 +377,10 @@ def main(argv=None) -> int:
     try:
         if args.command == "start":
             print(json.dumps(start(args), indent=1, sort_keys=True))
+        elif args.command == "old":
+            print(json.dumps(old(args), indent=1, sort_keys=True))
+        elif args.command == "upgrade":
+            print(json.dumps(upgrade(args), indent=1, sort_keys=True))
         elif args.command == "stop":
             print(stop_pid(os.path.realpath(args.dir)))
         elif args.command == "restart":
