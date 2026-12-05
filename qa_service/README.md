@@ -1830,8 +1830,9 @@ Run the tests from the root of the checkout:
 ```
 
 Everything under `qa_service/tests/` is Tier 1: no network, no server and no database server
-(SQLite on a temporary file only). `tests/test_try_harness.py` and `tests/test_try_more.py` start the try harness's own process on free loopback ports and stop it;
-it needs no browser, and its one test of the TLS front is skipped, with the reason, where `openssl` is missing.
+(SQLite on a temporary file only). The `tests/test_try_*.py` files start the try harness's own process on free loopback ports and stop it;
+they need no browser, and skip, with the reason, the tests of the TLS front where `openssl` is missing and the tests of `old` and
+`upgrade` where the tests are not run in a git checkout that has the harness's history.
 They include the file checks on the install files (`tests/test_examples.py`): the examples load through the real loader and hold
 placeholders only, and the `Dockerfile`, the run script and the Caddy block say what this file says. The script tests need
 Node (`QA_NODE`, or `node` on the path); without it they are skipped with a reason.
@@ -1870,7 +1871,7 @@ their own start scripts, proxy or test data. It is test support: not in the imag
   browser profiles, screenshots), which must be new or empty and outside the checkout: every run starts with fresh data. The users'
   passwords are in `<dir>/users.json`; each project's harness token (the bearer of `POST /api/harness` and `POST /api/status`) and
   app token (what the service sends an app's status address) in `ctl state` under `tokens`, and in `<dir>/secrets/<project>.json`. `stop` ends the one process whose id is in `<dir>/pids/run.pid`,
-  after checking it is still that run's; two runs side by side share nothing. A start that fails (a port in use, a layer refused)
+  after checking it is still that run's (a `tryserve.py` started with exactly this directory); two runs side by side share nothing. A start that fails (a port in use, a layer refused)
   says why in one sentence and leaves nothing in the directory.
 - **What it refuses.** An address or host not under `example.test`, in a registration or in a layer's data (there is no option to name
   one); a bind other than 127.0.0.1; a working directory in the checkout or one already used. The tokens in its secrets files are made
@@ -1879,7 +1880,8 @@ their own start scripts, proxy or test data. It is test support: not in the imag
   retry the Archive from 0.3 seconds, and watch a pressed section after 0.5, 1.5 and 4 seconds and a held one every 2
   (`tryserve.SHORT_PERIODS`). They reach the app through the services the harness builds (`Services.page_periods`, which the real
   services never set; the watches as the body's `data-qa-watch`): no setting, registration key or environment variable can change
-  them, and without the harness the page is byte for byte as before. The service's own clock-driven waits (the minute between board
+  them, and without the harness the page is byte for byte as before. No period is under 100 milliseconds: a shorter one is
+  refused, from the harness too, as a page with it would ask the service many times a second. The service's own clock-driven waits (the minute between board
   reads on a poll, the two minutes before a press's button comes back, ten minutes before Finish this press, ten minutes before pull
   requests are read again) follow the run's clock: move it, or `read` what you need now.
 
@@ -1890,9 +1892,11 @@ its own with Playwright (`pip install playwright`) and an installed Chromium it 
 PY=<the service's venv>/bin/python; T=qa_service/tools/try/tryrun.py
 $PY $T start --dir <scratch>/run1 --short-periods [--board http --githost http --apps http --webhook http] [--with <scratch>/mine.py]
 $PY $T ctl --dir <scratch>/run1 switch '{"project":"north","name":"self-refresh","on":true}'
-$PY $T ctl --dir <scratch>/run1 ticket '{"project":"north","identifier":"NTH-60","round":"2"}'      # read at once: on the next page
+$PY $T ctl --dir <scratch>/run1 ticket '{"project":"north","identifier":"NTH-60","round":"2"}'
 $PY $T stop --dir <scratch>/run1
 ```
+
+A ticket added or changed is read at once: it is on the next page.
 
 ```python
 import sys; sys.path.insert(0, "qa_service/tools/try")
@@ -1913,7 +1917,7 @@ Every `open` has a fresh profile (`<dir>/browser/<project>-<user>-...-<n>`), so 
 the identifier; the button's name), so the helper is about what a person sees, not the markup. `tickets()` and `count_tickets()`
 count tickets (articles carrying an identifier); `count_visible(locator)` counts whatever the locator matches that is visible, so
 `count_visible(view.get_by_role("article"))` also counts the New Ticket box, an article with no identifier (on the Planning tab, one
-more than `count_tickets()`). `chat(text)` uses the panel's dialog ("Ask about the board"), its text box (`#qa-chat-text`) and its
+more than `count_tickets()`). `chat(text)` uses the panel's dialog ("Ask about the board"), its text box and its
 Ask button, and returns the conversation's last entry once it has stopped growing for 1.5 seconds, as drawn: its speaker's label
 and the answer ("Chat An answer, in two pieces."). Wait with `opened.wait(ms)` (the page's
 own timer): `time.sleep` in a helper script holds Playwright's callbacks and the page's timers with it. The browser is started with
@@ -2019,7 +2023,7 @@ variable into words):
 **A builder adds data for a new item** in `tools/try/trydata.py`: one function `def w_xx(world)` that puts what the item needs on the
 boards with the builders there (`waiting`, `planning`, `closed`, `put_ticket`, `pull_request`; `world.seeds` for a press made at start),
 added to `LAYERS`, with identifiers no other layer uses. QA starts the run with `--with w_xx`. A control action the item needs goes in
-`trycontrol.py`, with its test in `tests/test_try_harness.py` or `tests/test_try_more.py`; the item's "What to try" names both.
+`trycontrol.py`, with its test in one of `tests/test_try_*.py`; the item's "What to try" names both.
 
 ### Dependencies
 
