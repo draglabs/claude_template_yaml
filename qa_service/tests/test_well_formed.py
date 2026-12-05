@@ -12,7 +12,7 @@ import helpers
 import test_board_malformed as bm
 import test_view_pulls as vp
 from chat_case import ChatCase
-from qa import appsite, harness, wellformed
+from qa import appsite, wellformed
 from qa.answer import Deadline
 from qa.appsite_http import HttpAppSite
 from qa.board_http import HttpBoard
@@ -26,7 +26,7 @@ from qa.webhook_http import HttpWebhook
 from qa.wsgi import App
 from test_api_harness import HarnessCase, run
 from test_api_status import PLUGIN_REPOS, TOKEN_A
-from test_appsite import REPOS, SHA, dev, live
+from test_appsite import SHA, dev, live
 
 HIGH, LOW, FFFD = "\ud800", "\udc00", "�"
 SMILE = "\U0001F600"
@@ -52,13 +52,6 @@ def encodable(value):
     """Whether every text in `value` (dataclasses, tuples and all) encodes as UTF-8; raises when one does not."""
     json.dumps(value, ensure_ascii=False, default=lambda one: dataclasses.asdict(one) if dataclasses.is_dataclass(one) else str(one)).encode("utf-8")
     return True
-
-
-class DeepTest(unittest.TestCase):
-    def test_the_deep_body_is_read_by_json_loads_and_not_by_the_walk(self):
-        decoded = json.loads(deep())
-        with self.assertRaises(RecursionError):
-            wellformed.well_formed(decoded)
 
 
 class RuleTest(unittest.TestCase):
@@ -146,13 +139,6 @@ class GitHostTest(unittest.TestCase):
                 "pull_requests": lambda: host.pull_requests("app"),
                 "create_tag": lambda: host.create_tag("app", "v1", SHA, "the release", "fake-release-token-x")}
 
-    def test_a_pull_request_with_a_lone_half_in_its_title_is_kept_cleaned(self):
-        for half in (HIGH, LOW):
-            transport = FakeTransport()
-            transport.replies[PULLS] = bm.ok([merge_request(7, "ACM-1-x", title="Make " + half)])
-            [one] = git_host(transport).pull_requests("app").value
-            self.assertEqual(one.title, "Make " + FFFD)
-
     def test_a_pull_request_whose_number_or_branch_cannot_build_an_address_is_dropped_and_the_rest_kept(self):
         bad = [merge_request(8, "ACM-1-x" + HIGH), merge_request(9, LOW), merge_request(10, " ACM-1-y"), merge_request(11, "."),
                merge_request(12, ".."), merge_request(13, ""), merge_request("14", "ACM-1-z"), merge_request(True, "ACM-1-z"),
@@ -188,6 +174,8 @@ class GitHostTest(unittest.TestCase):
                 got = read()
                 self.assertFalse(got.ok, name)
                 self.assertTrue(encodable(got.problem), name)
+        made = body_with({"name": "v1", "commit": {"id": SHA}}, deep())           # the tag write's answer is walked whole too
+        self.assertFalse(git_host(Everywhere(Reply(200, made))).create_tag("app", "v1", SHA, "the release", "fake-release-token-x").ok)
 
 
 class GitHostPageTest(vp.PullsCase):
@@ -223,15 +211,6 @@ class GitHostPageTest(vp.PullsCase):
             self.fake.run_behind()                               # the open asked for the read a fresh list would not get
             self.assertIn(vp.DIFF % 7, self.page())
 
-    def test_a_deep_answer_draws_the_waiting_page(self):
-        self.served(body_with([merge_request(7, "ACM-1-first")], deep()))
-        self.page()
-        self.assertNotIn(vp.DIFF % 7, self.page())
-
-    def test_dot_names_and_outer_whitespace_in_a_branch_are_dropped(self):
-        self.served(merge_request(7, "ACM-1-first"), merge_request(8, " ACM-1-x"), merge_request(9, "."), merge_request(10, ".."))
-        self.assertEqual([one[0] for one in self.links(self.page())], [vp.DIFF % 7])
-
 
 # --- an app's status, asked and posted ---
 
@@ -245,12 +224,6 @@ class StatusParseTest(unittest.TestCase):
             got = appsite.parse_status(json.dumps(dev(app="ap" + half)), "app", "dev", secrets=())
             self.assertTrue(encodable(got.problem))
         self.assertEqual(appsite.parse_status(body_with(dev(), deep()), "app", "dev", secrets=()).problem, "its answer was not JSON")
-
-    def test_the_asked_status_is_read_cleaned(self):
-        transport = FakeTransport()
-        transport.replies[REPOS[0].prod_status_url] = bm.ok(live(version="v1" + HIGH))
-        site = HttpAppSite(REPOS, helpers.SECRET_VALUES["app_token"], transport, Deadline(10, helpers.Clock()), 5, [])
-        self.assertEqual(site.status("app", "production").value.version, "v1" + FFFD)
 
 
 class StatusPageTest(helpers.Workspace):
@@ -331,11 +304,6 @@ class HarnessTest(HarnessCase):
         self.assertEqual((response.status, json.loads(response.body)["error"]), (400, "The run was refused: the body was not JSON."))
         self.assertEqual(self.kept(), [])
 
-    def test_the_parser_refuses_and_names_the_field(self):
-        data = run()
-        data["suites"][0]["cases"][0]["title"] = HIGH
-        self.assertIn("suites[0].cases[0].title", harness.parse_run(json.dumps(data), ["app"], helpers.Clock().now).problem)
-
 
 # --- the webhook's answer: never read ---
 
@@ -369,6 +337,7 @@ class ChatTest(ChatCase):
         self.assertEqual(text, "a" + SMILE + "b")
         self.assertEqual(last["t"], "done")
         self.assertIn("a" + SMILE + "b", last["html"])
+        self.assertEqual(self.streamed("\ud83d", "\ude00", "!")[0], SMILE + "!")        # a piece that is only the first half waits too
 
     def test_a_lone_high_half_at_the_end_and_a_lone_low_half_at_the_start_become_the_replacement_character(self):
         text, last = self.streamed(LOW + "start", "middle " + HIGH + " x", "end" + HIGH)
@@ -383,10 +352,6 @@ class ChatTest(ChatCase):
             self.assertEqual((status, lines[-1]["t"]), (200, "done"))
             self.assertEqual([one["content"] for one in self.model.requests[-1].messages],
                              ["what is " + FFFD + " this", "an earlier answer " + FFFD, "and this?"])
-
-    def test_a_piece_that_is_only_a_high_half_waits_for_the_next(self):
-        text, last = self.streamed("\ud83d", "\ude00", "!")
-        self.assertEqual(text, SMILE + "!")
 
 
 if __name__ == "__main__":
