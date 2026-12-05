@@ -1,22 +1,27 @@
 """The try run's control address: named actions over HTTP with JSON, on 127.0.0.1 only, each refused without the run's token (the
 `X-Try-Token` header; the token is in the run's run.json). Every answer carries `clock_offset`, the seconds the run's clock is ahead.
 
-GET  /state                      the run: board kind, options, ports, projects, the seeded presses, the clock
+GET  /state                      the run: sources, options, ports, projects, the seeded presses, each project's tokens, the clock
 GET  /clock   POST /clock        {"forward": seconds}: moves the run's clock (the service's and the board's) forward
 GET  /board?project=P            what the stand-in board is set to
-POST /board                      {"project", and any of: "slow": [comment s, rest s] | null, "dead": bool, "fail": {call: sentence},
-                                  "answer_lost": [write call], "write_lost": [write call], "sleep": {call: seconds},
-                                  "comments_land": bool, "reopens_on_comment": bool, "blocked_at": time | null}
+POST /board                      {"project", and any of: "fail": {call: sentence}, "refuse": {write call: {"status", "body"}},
+                                  "dead": bool, "sleep": {call: seconds}, "issue_fails": {ticket id: sentence}, "answer_lost": [write
+                                  call], "write_lost": [write call], "slow": [comment s, rest s] | null, "comments_land": bool,
+                                  "reopens_on_comment": bool, "blocked_at": time | null}
 GET  /ticket?project=P&identifier=I   a ticket as the board holds it, with its comments
 POST /ticket                     {"project", "identifier", "round": 1|2|planning|closed|none (to add or move it), "set": {field: value},
-                                  "comment": {"body", "authorType", ...}}: adds or changes a ticket (trydata.put_ticket)
-POST /read                       {"project"}: the service reads the board now, as an open of the view does, and answers when every
-                                  read behind a page has ended (so the next page shows what the board holds)
+                                  "comment": {"body", "authorType", ...}, "read": false}: adds or changes a ticket (trydata.put_ticket),
+                                  then the service reads (unless "read" is false)
+POST /read                       {"project", "kinds": [view | board | runs | apps | pulls | archive | accepted | git]}: the service
+                                  reads now, in this thread (pulls and the Archive whatever their age), and answers when every read ended
 POST /switch                     {"project", "name", "on"}: a feature switch of one project, as the settings page sets it
 GET  /counts  POST /counts       the board's calls by name per project; POST {"reset": true} sets them to nothing
-POST /raw                        {"project", "path", "status", "body"}: with --board http, the board answers that path with that body,
-                                  exactly (e.g. malformed JSON); {"project", "clear": true} takes every one away
+POST /raw                        {"source": board | git | app | webhook, "project", "status", "body", and for the board "path" and
+                                  "method", for the git host "path", for an app "app" and "environment"}: with that source on http, it
+                                  answers exactly that; {"source", "project", "clear": true} takes them away
+POST /model                      {"project", "pieces": [text, ...], "delay_s"}: the chat model's next answers, piece by piece
 POST /pull                       {"project", "repo", "number", "identifier", "state"}: a pull request on the stand-in git host
+POST /scenario                   {"name": planning | held-closed, "project", "identifier", "blocked" | "note"}: a named state
 POST /restart                    {}: the service is built again from its files and store, as after a restart; the board, the clock
                                   and the options are kept
 
@@ -117,6 +122,11 @@ class Control:
         for key in ("comments_land", "reopens_on_comment", "applies_updates"):
             if key in body:
                 setattr(board, key, _flag(body[key], key))
+        if "issue_fails" in body:
+            fails = body["issue_fails"]
+            if not isinstance(fails, dict) or not all(isinstance(key, str) and isinstance(one, str) and one for key, one in fails.items()):
+                raise Refused("issue_fails is {ticket id (id-<identifier>): the sentence reading it fails with}")
+            board.issue_fails = dict(fails)
         if "blocked_at" in body:
             if body["blocked_at"] is not None and not isinstance(body["blocked_at"], str):
                 raise Refused("blocked_at is a board time, or null")

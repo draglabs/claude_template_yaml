@@ -6,6 +6,7 @@ TryBoard adds, each one switchable from the control address:
   A wait as long as the reader would wait (5 s for a read, what is left of a press's 30 s for its update) is not answered at all: the
   call fails as the real reader says a board that did not answer;
 - `down`: every call fails at once as one the board did not answer (no clock is moved; the fake's own `dead` is never used here);
+- `issue_fails`: ticket id -> sentence: reading that one ticket fails (502), every other ticket reads as before;
 - `refuse`: write call -> {"status", "body"}: the board refuses that write with that HTTP status and JSON body, as the real reader
   would say it (in both board modes); nothing is written;
 - `comments_land`: a comment the board took (a comment post, or an update carrying one) is added to the ticket's comments, as the real
@@ -48,6 +49,7 @@ class TryBoard(FakeBoard):
         self.reopens_on_comment = False
         self.down = False
         self.refuse: Dict[str, Dict[str, Any]] = {}
+        self.issue_fails: Dict[str, str] = {}       # ticket id -> the sentence a read of that one ticket fails with
         self._land_lock = threading.Lock()
 
     def counts(self) -> Dict[str, int]:
@@ -100,6 +102,10 @@ class TryBoard(FakeBoard):
     def issue(self, issue_id):
         if self.down:
             return self._note("issue", issue_id)
+        if issue_id in self.issue_fails:
+            with self._lock:
+                self.calls.append(("issue", (issue_id,)))
+            return Answer(problem=self.issue_fails[issue_id], status=502)
         return super().issue(issue_id)
 
     def create_issue(self, *, title, description, assignee_agent_id, project_id):
@@ -150,7 +156,7 @@ class TryBoard(FakeBoard):
         """What the control can set, as it is now."""
         return {"slow": list(self.slow) if self.slow is not None else None, "dead": self.down, "refuse": dict(self.refuse), "fail": dict(self.problems),
                 "answer_lost": sorted(self.answer_lost), "write_lost": sorted(self.write_lost), "sleep": dict(self.sleep),
-                "comments_land": self.comments_land, "reopens_on_comment": self.reopens_on_comment, "blocked_at": self.blocked_at,
+                "comments_land": self.comments_land, "issue_fails": dict(self.issue_fails), "reopens_on_comment": self.reopens_on_comment, "blocked_at": self.blocked_at,
                 "applies_updates": self.applies_updates}
 
 

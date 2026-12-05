@@ -98,8 +98,10 @@ class Opened:
         return len(self.visible(locator))
 
     def tickets(self) -> list:
-        """The identifiers of the tickets shown now, in order: each visible article's first link."""
-        return [one.get_by_role("link").first.inner_text().strip() for one in self.visible(self.view.get_by_role("article"))]
+        """The identifiers of the tickets shown now, in order: the first identifier in each visible article (one with none, such as
+        the New Ticket box, is left out)."""
+        found = (re.search(r"\b[A-Z][A-Z0-9]*-\d+\b", one.inner_text()) for one in self.visible(self.view.get_by_role("article")))
+        return [one.group(0) for one in found if one]
 
     def ticket(self, identifier: str):
         """The visible article of one ticket (waiting, planning or archived)."""

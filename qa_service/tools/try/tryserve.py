@@ -320,8 +320,8 @@ class Run:
     def held_closed(self, name: str, identifier: str, note: str):
         """A round-2 Accept, with a note saved first, that the board took but whose answer was lost while the re-read failed (so the
         press is held, the note riding with it), and then the board closed the ticket: it is in the closed list, its waiting row is
-        still in the round-2 list, and reading the ticket still fails (so the press stays held). The Archive is switched on and its
-        list read. `board fail {}` lets the ticket be read again: the press then settles at the next read (its label is gone)."""
+        still in the round-2 list, and reading that one ticket still fails (so the press stays held). The Archive is switched on and
+        its list read. `board {"issue_fails": {}}` lets the ticket be read again: the press then settles at the next read."""
         board, store = self.boards[name], self.project(name).store
         tid, now = trydata.ticket_id(identifier), self.clock.now
         trydata.waiting(board, now, identifier, "2")
@@ -332,21 +332,24 @@ class Run:
             token = re.search(r'name="csrf_token" value="([^"]+)"', client.call("GET", "/")[1]).group(1)
             client.call("POST", "/note", {"ticket": tid, "round": "2", "note": note, "do": "save", "csrf_token": token})
         reread = "reading the ticket could not be done: the board answered HTTP 502"
+        # The board does the update and its answer is lost; nothing of it shows (no comment lands, no label goes), and reading the
+        # ticket fails: so the press is held, and stays held.
         board.answer_lost.add("update_issue")
-        board.applies_updates = False
-        board.on_write = lambda call: board.problems.__setitem__("issue", reread)
+        board.applies_updates, landing, board.comments_land = False, board.comments_land, False
+        board.on_write = lambda call: board.issue_fails.__setitem__(tid, reread)
         try:
             row = self.press(client, name, identifier, "accept")
         finally:
             board.answer_lost.discard("update_issue")
-            board.applies_updates = True
+            board.applies_updates, board.comments_land = True, landing
             board.on_write = None
         when = trydata.at(self.clock.now)
         closed = dict(board.issues[tid], status="done", completedAt=when, updatedAt=when, labels=[], labelIds=[])
         board.issues[tid] = closed
         board.rows_by_status.setdefault("done", []).insert(0, dict(closed))
-        board.problems["issue"] = reread
+        board.issue_fails[tid] = reread
         self.read_now(name, ("view", "archive"))
+        row = store.latest_press(tid, "2")
         return {"press": row.state if row else None, "ticket": closed, "note": note}
 
     def state(self):
