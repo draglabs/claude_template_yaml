@@ -11,7 +11,7 @@ TryBoard adds, each one switchable from the control address:
   would say it (in both board modes); nothing is written;
 - `comments_land`: a comment the board took and answered (a comment post, or an update carrying one) is added to the ticket's comments,
   as the real board does; off, it is only recorded as a write, as the fake does. A write whose answer was lost lands what `answer_lost`
-  names for it (W-H15: "comment", or "comment and label" for an update), whatever this says;
+  names for it (W-H15: for an update "update without its comment" or "comment and label"), whatever this says;
 - `reopens_on_comment`: a comment on a closed ticket reopens it (status `todo`, out of the closed list), as the board's rule says.
 
 StandInTransport answers the addresses HttpBoard asks, under https://board.example.test/api/ and nothing else, by asking the TryBoard

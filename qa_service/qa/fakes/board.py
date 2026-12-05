@@ -10,14 +10,16 @@ from ..board import Board, Identity
 from ..times import parse_time
 
 
-# W-H15: what a lost answer left on the board, by write call. A press is ONE update (board_http.update_issue: one PATCH carrying the comment,
-# the labels, the assignee and the status), and the board writes its comment first and the rest after it; so a lost answer to an update left
-# the comment only, or the comment and the label change. Nothing at all is `write_lost`. The label without its comment is no state the
-# real board can produce, so it cannot be set.
-LANDED = {"update_issue": ("comment", "comment and label"), "add_comment": ("comment",), "create_issue": ("ticket",)}
-LANDED_WORDS = ('answer_lost names what reached the board for each write call: update_issue "comment" or "comment and label", add_comment '
-                '"comment", create_issue "ticket"; when nothing reached it, use write_lost. The label without its comment is not a state the '
-                'real board can produce: it writes the comment of an update first.')
+# W-H15: what a lost answer left on the board, by write call. A press is ONE request (board_http.update_issue: one PATCH carrying the
+# comment, the labels, the assignee and the status), and the board does it, for a caller with a board user's key as the service is, as
+# two writes: the update first (status, assignee, labels), its comment after (the board's own PATCH handler, v2026.1202.0, as the item's
+# owner read it). So a lost answer to an update left the update without its comment, or both. Nothing at all is `write_lost`. The
+# comment without the update is no state one press can leave on the real board, so it cannot be set.
+UPDATE_ONLY, BOTH = "update without its comment", "comment and label"
+LANDED = {"update_issue": (UPDATE_ONLY, BOTH), "add_comment": ("comment",), "create_issue": ("ticket",)}
+LANDED_WORDS = ('answer_lost names what reached the board for each write call: update_issue "update without its comment" or "comment and '
+                'label", add_comment "comment", create_issue "ticket"; when nothing reached it, use write_lost. The comment of an update '
+                'without the update is not a state the real board can be left in by one press: it writes the update first.')
 
 
 class LostAnswers(dict):
@@ -73,9 +75,11 @@ class FakeBoard(Board):
         self.write_lost: set = set()         # the answer never arrives and nothing reached the board
         self.raises: Dict[str, Exception] = {}      # the call raises before anything is done
         self.on_write = None                 # called with the call name just before a write is recorded
-        # A slow board: its update is applied after a delay, in two parts as the real one was seen to do it (the comment first,
-        # then the labels, the hand-over and the status). Never sleeps: it moves the clock it is given. `slow` is (seconds until
-        # the comment is written, seconds until the rest is applied) from the moment the update is sent; None: applied at once.
+        # A slow board: its update is applied after a delay, in two parts (the comment; the labels, the hand-over and the status),
+        # each at the time a test gives. The real board, for the service's key, writes the rest first and the comment after (see
+        # LANDED): a test that has the comment come first stands for a state one press does not leave there. Never sleeps: it moves
+        # the clock it is given. `slow` is (seconds until the comment is written, seconds until the rest is applied) from the moment
+        # the update is sent; None: applied at once.
         self.clock = None                    # something with .now and .forward(seconds), the test's fake clock
         self.slow: Optional[Tuple[float, float]] = None
         self.deadline: Optional[Deadline] = None      # the budget the press gave the board it was last handed
@@ -119,19 +123,19 @@ class FakeBoard(Board):
                        "createdAt": datetime.datetime.fromtimestamp(at, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")})
 
     def lands_late(self, ticket: str, landed: str) -> None:
-        """The last update this board was sent for the ticket reaches it now, as far as `landed` names ("comment", or "comment and label"):
-        what a slow board does late. Only an update the board was sent can land (one `write_lost` never reached it), and the comment is never
-        written twice."""
+        """The last update this board was sent for the ticket reaches it now, as far as `landed` names (the update without its comment, or
+        both): what a slow board does late. Only an update the board was sent can land (one `write_lost` never reached it), and the
+        comment is never written twice."""
         if landed not in LANDED["update_issue"]:
             raise ValueError("%r: %s" % (landed, LANDED_WORDS))
         sent = [one for one in self.writes if one.get("call") == "update_issue" and one.get("ticket") == ticket]
         if not sent:
             raise ValueError("no update for %s reached this board, so nothing of one can land" % ticket)
         last = sent[-1]
-        if last.get("body") and not any(one.get("body") == last["body"] for one in self.comments_by_issue.get(ticket, [])):
-            self._lost_comment(ticket, last["body"])
-        if landed == "comment and label" and last.get("labels") is not None:
+        if last.get("labels") is not None:
             self._apply_rest(ticket, last["labels"], last["assignee"], last["status"])
+        if landed == BOTH and last.get("body") and not any(one.get("body") == last["body"] for one in self.comments_by_issue.get(ticket, [])):
+            self._lost_comment(ticket, last["body"])
 
     def count(self, method: str) -> int:
         return sum(1 for name, _ in self.calls if name == method)
@@ -295,10 +299,10 @@ class FakeBoard(Board):
             number = len(self.writes)
         landed = self.answer_lost.get(call)
         if landed:
-            if call in ("update_issue", "add_comment"):
-                self._lost_comment(fields["ticket"], fields.get("body", ""))
-            if landed == "comment and label" and fields.get("labels") is not None:
+            if call == "update_issue" and fields.get("labels") is not None:
                 self._apply_rest(fields["ticket"], fields["labels"], fields["assignee"], fields["status"])
+            if call == "add_comment" or landed == BOTH:
+                self._lost_comment(fields["ticket"], fields.get("body", ""))
             return Answer(problem="the call could not be done: " + lost, unknown=True, cause="no answer after 5 s")
         if call == "update_issue" and fields.get("labels") is not None and self.applies_updates:
             self._apply_rest(fields["ticket"], fields["labels"], fields["assignee"], fields["status"])

@@ -5,7 +5,7 @@ read the ticket fresh, settle an earlier press of that round, decide (presses.de
 in flight, send ONE update that carries the comment with the labels, the assignee and the status, then keep what the board
 answered and remove the drafts it carried. A refused update takes the record back. An update that got no answer is not
 known: the ticket is read again, and its comments: the press's own comment says it landed (the label gone without it is another
-hand's, W-H15). Otherwise the press is held: the record keeps when the service stopped waiting and what is known, the page settles it by reading that ticket
+hand's, or the board's own update whose comment it has not written, W-H15). Otherwise the press is held: the record keeps when the service stopped waiting and what is known, the page settles it by reading that ticket
 (qa/settle.py), and the update is never sent a second time for it.
 """
 from __future__ import annotations
@@ -30,7 +30,7 @@ OUT_OF_DATE_STAY = ("This page is out of date for %s: the ticket came back into 
 HOLD = ("The earlier press of this ticket got no answer from the board, and the ticket still carries %s and does not show its comment, "
         "so it may still land. Nothing was sent.")
 HOLD_LEFT = ("The earlier press of this ticket got no answer from the board, and the ticket no longer carries its label but does not show "
-             "its comment, so it may still land. Nothing was sent.")
+             "its comment, which may still arrive. Nothing was sent.")
 UNREAD = ("Nothing was sent: the earlier press of this ticket got no answer from the board, and the ticket could not be read to see whether it landed (%s). "
           "Try again in a moment; nothing is lost.")
 # A refusal with one of these statuses may be about a label or an agent the board no longer has.
@@ -150,9 +150,9 @@ def _press_locked(request: Request, kind: presses.Kind, where: str, ticket) -> s
     if live:
         if live.state in ("inflight", "unconfirmed"):
             # No request holds the lock, so an in-flight record is a crash's, and an unconfirmed one got no answer: the
-            # press's own comment says it landed (the label gone without it: not sent, W-H15), and the button is not given back before two minutes
+            # press's own comment says it landed (the label gone without it: its notes did not reach the board, W-H15), and nothing is judged before two minutes
             # after the service stopped waiting. Nothing is sent here for it.
-            signs, said = settle.read(board, live, carried)
+            signs, said = settle.read(board, live, carried, row, getattr(section.snapshot(request), "agents", None))
             if signs is None:
                 return UNREAD % said
             outcome = settle.apply(store, live, signs, request.now, request.app.clock())
@@ -257,7 +257,7 @@ def _press_locked(request: Request, kind: presses.Kind, where: str, ticket) -> s
             return ("%s was recorded: the board's answer was lost, but its comment is on the ticket and it no longer carries %s, so it "
                     "landed.%s %s" % (plan.first_line, kind.remove, carried_note, _done(kind)))
         # No comment of it (the label on or gone): not landed yet, but a slow board may land it. Held; the page settles it by reading the
-        # ticket, and a ticket that left the round with no comment of the press is judged not sent two minutes after the give-up.
+        # ticket, and a ticket without the label and with no comment of the press has its notes given back two minutes after the give-up.
         known += "; the re-read: the ticket %s %s" % ("still carried" if carried else "no longer carried", kind.remove) + ("; " + why if found is None else "")
         store.mark_unconfirmed(recorded, gave_up, known)
         store.release_claim(token)

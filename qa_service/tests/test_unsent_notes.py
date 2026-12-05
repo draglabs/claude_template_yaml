@@ -1,5 +1,6 @@
-"""W-H15: a held press whose ticket left the round by another hand before the press landed. The label gone counts as landed only when
-the press's own comment is on the ticket; otherwise the press is recorded as not sent and the notes it carried come back as unsent drafts.
+"""W-H15: a held press whose ticket no longer carries the round's label and does not show the press's own comment. Its note did not
+reach the board, whichever hand took the label (another's, or the press's own update whose comment the board never wrote): the notes it
+carried come back as unsent drafts, and the page says only what is known. The label gone counts as landed only with that comment.
 Every board here is the fake board on the fake clock; nothing opens a connection."""
 import sqlite3
 
@@ -9,7 +10,9 @@ import test_slow_press as s
 from qa.store import Store
 
 KEY2 = "t-ACM-2"
-NOT_SENT = "Accept on ACM-2 was not sent: the ticket left the round before the press landed"
+NOT_SENT = ("The comment of Accept did not reach ACM-2, which has left the round (by this press or by another hand: the board shows where "
+            "it stands)")
+LANDED_ITSELF = "Accept itself landed on ACM-2 (it is handed on and in progress, as the press sets it), but its comment did not reach the ticket"
 NOTES_BACK = "the notes that went with it are your unsent drafts again; nothing was posted for them."
 
 
@@ -50,7 +53,7 @@ class Held(s.Slow):
         row = self.row(ticket, round_)
         self.assertEqual(row.state, "superseded")
         self.assertIsNotNone(row.unsent_at)
-        self.assertIn("not sent: the ticket left the round before the press landed", row.answer)
+        self.assertIn("the ticket no longer carried the label and the press's own comment was not on it", row.answer)
         self.assertIsNone(self.registry_store().live_press(ticket, round_))
         return row
 
@@ -184,13 +187,31 @@ class TheRuleTest(Held):
         self.assertIn("Sent, with your note.", text)
         self.assertEqual(self.drafts(), [])
 
+    def test_the_update_applied_and_its_comment_never_written_says_the_press_itself_landed_and_gives_the_note_back(self):
+        self.page()
+        self.save(ticket="id-2", round_="2", note="rode with the accept")
+        self.board.answer_lost["update_issue"] = "update without its comment"       # the board's two writes: the request died between them
+        answer = self.press(ticket="id-2", kind="accept")
+        row = self.row("id-2", "2")
+        self.assertEqual(row.state, "unconfirmed")                                  # a slow board may still write the comment
+        self.assertIn("has not landed yet", answer.text)
+        self.clock.now = row.gave_up_at + 130
+        text = self.section_now(key=KEY2)
+        row = self.not_sent()
+        self.assertTrue(row.answer.endswith("the ticket stood as the press sets it"))
+        self.assertIn(LANDED_ITSELF + ", so " + NOTES_BACK, text)
+        self.assertNotIn("another hand", text)
+        self.assertNotIn("pressed again", text)                                     # nothing suggests pressing a press that landed
+        self.assertEqual([(d.body, d.held) for d in self.drafts()], [("rode with the accept", False)])
+        self.assertEqual(self.board.count("update_issue"), 1)
+
     def test_before_two_minutes_after_the_give_up_it_is_held_and_at_two_minutes_it_is_not_sent(self):
         held = self.hold_an_accept()
         take_the_label_off(self.board)
         self.clock.now = held.gave_up_at + 119
         text = self.section_now(key=KEY2)
         self.assertEqual(self.row("id-2", "2").state, "unconfirmed")
-        self.assertNotIn("was not sent", text)
+        self.assertNotIn("did not reach", text)
         self.clock.now = held.gave_up_at + 125
         self.section_now(key=KEY2)
         self.not_sent()
@@ -246,14 +267,14 @@ class TheRuleTest(Held):
         self.clock.now = held.gave_up_at + 130
         self.section_now(key=KEY2)
         self.not_sent()
-        self.board.lands_late("id-2", "comment")                           # the slow board writes the comment after all
+        self.board.lands_late("id-2", "comment and label")                 # the slow board writes it after all
         self.clock.forward(60)
         self.page()
         self.fake.run_behind()
         row = self.row("id-2", "2")
         self.assertEqual((row.state, row.unsent_at), ("done", None))
         self.assertEqual(self.drafts(), [])
-        self.assertNotIn("was not sent", self.page())
+        self.assertNotIn("did not reach", self.page())
 
 
 class OnlyTheWordsOnTheBoardGoTest(Held):

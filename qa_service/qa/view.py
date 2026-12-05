@@ -136,7 +136,7 @@ class Viewer:
     # W-H11, with the `archive` switch on: the tickets the kept Archive holds. His drafts on them are in the Archive, not with the notes on
     # tickets that are no longer waiting.
     archived: frozenset = frozenset()
-    # W-H15: ticket id -> the newest press record of it found not sent (the ticket left the round before it landed), when it is the newest
+    # W-H15: ticket id -> the newest press record of it whose comment did not reach the ticket (the label gone without it), when it is the newest
     # record of its round: wherever the ticket is shown, one sentence says so.
     unsent: Mapping[str, "PressRow"] = field(default_factory=dict)
 
@@ -229,19 +229,23 @@ def orphans(snapshot: Snapshot, viewer: Viewer, registration: "Registration", sh
             "may_press": viewer.may_press}
 
 
-# W-H15: a held press whose ticket left the round before it landed. Said wherever the ticket is next shown, for as long as a pressed ticket
+# W-H15: a held press whose ticket no longer carries the round's label and does not show the press's comment. Only what is known is said:
+# the comment did not reach the ticket; whether the press's own update took the label or another hand did is said only when the read
+# that settled it found the ticket standing as the press sets it. Said wherever the ticket is next shown, for as long as a pressed ticket
 # keeps its section, or for as long as the person keeps a note that went with it.
-UNSENT_SAID = "%s on %s was not sent: the ticket left the round before the press landed%s"
+UNSENT_SAID = "The comment of %s did not reach %s, which has left the round (by this press or by another hand: the board shows where it stands)%s"
+UNSENT_APPLIED = "%s itself landed on %s (it is handed on and in progress, as the press sets it), but its comment did not reach the ticket%s"
 UNSENT_NOTES = ", so the notes that went with it are your unsent drafts again; nothing was posted for them."
 
 
 def unsent_words(press: "PressRow", notes: bool) -> str:
-    """The one sentence for a press found not sent; `notes`: it speaks of the notes that went with it, which the reader still keeps."""
-    return UNSENT_SAID % (comments.FIRST_LINES.get(press.kind, press.kind), press.identifier or "the ticket", UNSENT_NOTES if notes else ".")
+    """The one sentence for a press whose comment did not reach the ticket; `notes`: it speaks of the notes that went with it, which the
+    reader still keeps."""
+    return (UNSENT_APPLIED if press.answer.endswith(press_rules.APPLIED) else UNSENT_SAID) % (comments.FIRST_LINES.get(press.kind, press.kind), press.identifier or "the ticket", UNSENT_NOTES if notes else ".")
 
 
 def unsent_for(ticket_id: str, viewer: Viewer) -> str:
-    """The sentence a section of this ticket shows for a press of it found not sent, or ""."""
+    """The sentence a section of this ticket shows for a press of it whose comment did not reach the ticket, or ""."""
     press = viewer.unsent.get(ticket_id) if ticket_id else None
     if press is None:
         return ""

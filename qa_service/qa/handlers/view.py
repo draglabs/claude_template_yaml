@@ -108,7 +108,7 @@ def settle_press(request: Request, press, board=None) -> bool:
     store = request.store
     if not store.touch_read(press.id, request.now, settle.READ_EVERY_S):
         return False
-    signs, _ = settle.read(board or section.board_for_press(request), press)
+    signs, _ = settle.read(board or section.board_for_press(request), press, agents=getattr(section.snapshot(request), "agents", None))
     if signs is None:
         store.note_read(press.id, request.app.clock())
         return False
