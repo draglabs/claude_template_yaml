@@ -126,21 +126,6 @@ def drawn_stay(store, ticket, round_, count=None):
     return view.stay_token(store.stay_count(ticket, round_) if count is None else int(count), listed[0] if listed else None)
 
 
-def comment_lands(board):
-    """W-H15: the fake board did the update whose answer was lost, as the real one does it: its comment is on the ticket (written first).
-    From now on each update the board recorded with a comment is among that ticket's comments when they are read."""
-    real = board.comments
-
-    def comments(issue_id, newest=None):
-        listed = board.comments_by_issue.setdefault(issue_id, [])
-        bodies = [one["body"] for one in board.writes if one.get("call") == "update_issue" and one.get("ticket") == issue_id and one.get("body")]
-        for index, body in enumerate(bodies):
-            if not any(one.get("id") == "landed-%d" % index for one in listed):
-                listed.append({"id": "landed-%d" % index, "body": body, "createdAt": "2026-12-02T09:00:00Z", "authorType": "user"})
-        return real(issue_id, newest)
-    board.comments = comments
-
-
 class Response:
     def __init__(self, status, headers, body):
         self.status = int(status.split()[0])

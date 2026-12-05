@@ -220,8 +220,7 @@ class NeverSentAgainTest(Slow):
         self.page()
         self.slow(NEVER, NEVER)
         self.press()
-        self.board.issues["id-1"] = n.fresh(1, n.OTHER)
-        helpers.comment_lands(self.board)                  # the board did it: its comment is on the ticket (W-H15)
+        self.board.lands_late("id-1", "comment and label")         # the board did it, late (W-H15: named)
         self.board.calls.clear()
         self.clock.forward(10)
         self.section_now()
@@ -304,7 +303,6 @@ class WhatIsKeptTest(Slow):
 
     def test_and_for_an_error_of_the_boards_own(self):
         self.page()
-        self.board.answer_lost.add("update_issue")           # the fake's lost answer: no answer, nothing done
         real = self.board.update_issue
         self.board.update_issue = lambda *a, **k: Answer(problem="updating the ticket could not be done: the board answered HTTP 500: words", status=500)
         self.press()

@@ -326,7 +326,7 @@ class Run:
     def held_closed(self, name: str, identifier: str, note: str, landed: bool = False):
         """A round-2 Accept, with a note saved first, whose answer was lost while the re-read failed (so the press is held, the note
         riding with it), and then the board closed the ticket by another hand: it is in the closed list and in no label's list, and reading
-        that one ticket fails. The Archive is switched on and its list read. `landed` False (held-closed): nothing of the update shows, so
+        that one ticket fails. The Archive is switched on and its list read. `landed` False (held-closed): nothing of the update reached the board (`write_lost`), so
         the press stays held until a read begun two minutes after the service stopped waiting (`clock {"forward": 130}`, then `read`) finds
         it not sent, and the note comes back as an unsent draft (W-H15). True (held-landed): the press's comment landed (the label change
         did not), so the scenario's own read settles it done, the note with it."""
@@ -340,16 +340,18 @@ class Run:
             token = re.search(r'name="csrf_token" value="([^"]+)"', client.call("GET", "/")[1]).group(1)
             client.call("POST", "/note", {"ticket": tid, "round": "2", "note": note, "do": "save", "csrf_token": token})
         reread = "reading the ticket could not be done: the board answered HTTP 502"
-        # The update's answer is lost; nothing of it shows (no label goes, and no comment lands unless `landed`), and reading the ticket
-        # fails: so the press is held, and stays held.
-        board.answer_lost.add("update_issue")
-        board.applies_updates, landing, board.comments_land = False, board.comments_land, landed
+        # The update's answer is lost, and what reached the board is named (W-H15): nothing (held-closed: `write_lost`) or its comment only
+        # (held-landed). Reading the ticket fails from the write on: so the press is held.
+        if landed:
+            board.answer_lost["update_issue"] = "comment"
+        else:
+            board.write_lost.add("update_issue")
         board.on_write = lambda call: board.issue_fails.__setitem__(tid, reread)
         try:
             row = self.press(client, name, identifier, "accept")
         finally:
             board.answer_lost.discard("update_issue")
-            board.applies_updates, board.comments_land = True, landing
+            board.write_lost.discard("update_issue")
             board.on_write = None
         when = trydata.at(self.clock.now)
         closed = dict(board.issues[tid], status="done", completedAt=when, updatedAt=when, labels=[], labelIds=[])

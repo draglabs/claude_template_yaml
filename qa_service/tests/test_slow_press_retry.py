@@ -72,8 +72,7 @@ class WiringTest(Slow):
         self.save(note="carried")
         self.slow(NEVER, NEVER)
         self.press()
-        self.board.issues["id-1"] = n.fresh(1, n.OTHER)                    # the label is gone
-        helpers.comment_lands(self.board)                                  # and the press's comment is on the ticket (W-H15)
+        self.board.lands_late("id-1", "comment and label")                 # the board did it, late: its comment, and the label gone
         self.clock.forward(10)
         self.assertNotIn("posted on", self.section_now(held=False))
         self.assertEqual(self.row().state, "done")
@@ -86,8 +85,7 @@ class WiringTest(Slow):
         self.save(note="carried")
         self.slow(NEVER, NEVER)
         self.press()
-        self.board.issues["id-1"] = n.fresh(1, n.OTHER)
-        helpers.comment_lands(self.board)
+        self.board.lands_late("id-1", "comment and label")
         self.clock.forward(10)
         carol = self.sign_in("carol")
         text = carol.get("/section?key=%s&held=1" % KEYS, n.HOST).text

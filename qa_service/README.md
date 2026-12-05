@@ -804,8 +804,8 @@ and protected release tags that only the service's release token may create. Wha
     threads hold ordinary requests, which are small; before this the limit allowed four hashes (about 512 MiB) and no more threads.
   - **Landed means its own comment is there.** After an update that got no answer (or a 500) the ticket is read again, and its newest 100
     comments (`settle.COMMENTS_READ`): the press's own comment among them means landed, the label on or gone. **The label gone without that
-    comment is another hand's (W-H15):** the ticket left the round before the press landed, so a read begun two minutes or more after the
-    service stopped waiting records the press as "not sent: the ticket left the round before the press landed" (`superseded`, `unsent_at`,
+    comment is another hand's (W-H15):** the ticket left the round before the press landed, so a read made two minutes or more after the
+    service stopped waiting (the give-back rule's own period, `GIVE_BACK_AFTER_S`) records the press as "not sent: the ticket left the round before the press landed" (`superseded`, `unsent_at`,
     and `given_back_at`, so a comment that turns up late still settles it, below), the notes that rode in it are his unsent drafts again,
     nothing is posted for them (he decides whether to send them), and wherever the ticket is next shown (its section in the waiting list,
     a pressed section, its Archive block, or "Notes on tickets that are no longer waiting") one sentence says "<press> on <ticket> was not
@@ -1962,7 +1962,7 @@ the run's clock is ahead. The actions, named in `tools/try/trycontrol.py`:
 |---|---|---|
 | `state` | (GET) | the run: sources, options, ports, hosts, the seeded pressed and held tickets, each project's tokens |
 | `clock` | `{"forward": 120}` | moves the clock of the service and the board forward |
-| `board` | `{"project", ...}` with any of `"fail": {"who_am_i": "words"}`, `"refuse": {"update_issue": {"status": 422, "body": {"message": "ticket is locked"}}}`, `"dead": true`, `"sleep": {"issue": 3}`, `"issue_fails": {"id-NTH-7": "words"}`, `"answer_lost": ["update_issue"]`, `"write_lost": [...]`, `"slow": [2, 50]`, `"comments_land"`, `"reopens_on_comment"`, `"blocked_at"` | how the stand-in board answers; GET `board?project=north` says how it is set (see below) |
+| `board` | `{"project", ...}` with any of `"fail": {"who_am_i": "words"}`, `"refuse": {"update_issue": {"status": 422, "body": {"message": "ticket is locked"}}}`, `"dead": true`, `"sleep": {"issue": 3}`, `"issue_fails": {"id-NTH-7": "words"}`, `"answer_lost": {"update_issue": "comment"}`, `"write_lost": [...]`, `"slow": [2, 50]`, `"comments_land"`, `"reopens_on_comment"`, `"blocked_at"` | how the stand-in board answers; GET `board?project=north` says how it is set (see below) |
 | `ticket` | `{"project", "identifier", "round": "1"\|"2"\|"planning"\|"closed"\|"none", "set": {"title", "status", "updatedAt", "blockedTransitionAt", ...}, "comment": {"body", "authorType"}, "read": false}` | adds or changes a ticket (labels follow its round), then the service reads it (`"read": false`: not yet); GET `ticket?project=north&identifier=NTH-1` reads it with its comments |
 | `read` | `{"project", "kinds": ["view"]}` | the service reads now, in the control's own thread, and answers when every read has ended: `view` (what an open reads), or any of `board`, `runs`, `apps`, `pulls` and `archive` (these two whatever their age), `accepted`, `git` |
 | `switch` | `{"project", "name", "on"}` | a feature switch of one project, as the settings page sets it |
@@ -1986,10 +1986,14 @@ answered at all, as `dead` says it. `refuse` answers a write with that HTTP stat
 says it ("updating the ticket could not be done: the board answered HTTP 422: ticket is locked"; 502, 503, 504 and the CDN's 52x are
 a lost answer, not a refusal); nothing is written. `slow` is the fake's own model of a board that applies a press's update late
 (W-H4): it shows only on a press, moves the run's clock instead of waiting (by at most the press's 30 seconds; `clock_offset` says
-by how much), and a press whose update lands after its budget is held. `answer_lost` (done, answer lost), `write_lost` (not done, no
-answer) and `issue_fails` (reading that one ticket fails) are the parts of a held press: a press stays held while its own comment cannot be seen
-(the label on or gone, until 2 minutes after the service stopped waiting), i.e. while the update is not applied (`write_lost`, or `answer_lost` with `comments_land`
-off) or the ticket cannot be read. `reopens_on_comment` is per project, in the same action.
+by how much), and a press whose update lands after its budget is held. A lost answer names what reached the board (W-H15; there is
+no shorthand, and a list is refused): `answer_lost` is `{"update_issue": "comment" | "comment and label", "add_comment": "comment",
+"create_issue": "ticket"}`, the answer lost after that much was done; `write_lost` (a list of calls) is nothing reached the board, no
+answer. A press is one update and the board writes its comment first, so "the label without the comment" is not a state the real board
+can produce and cannot be set; `comments_land` and `applies_updates` are about writes the board answered, never a lost one. A press
+stays held while its own comment cannot be seen (the label on or gone, until a read made two minutes or more after the service stopped
+waiting): `write_lost`, `slow`, or `issue_fails` (reading that one ticket fails); `answer_lost` with "comment" settles at the press's own
+re-read (its comment is there), and with "comment and label" lands at once. `reopens_on_comment` is per project, in the same action.
 
 **Recipes** (paste into a QA brief; first `c() { "$PY" "$T" ctl --dir <scratch>/run1 "$@"; }`, a function, as zsh does not split a
 variable into words):

@@ -202,7 +202,7 @@ class DraftWayOutTest(PressedCase):
 class HeldPressTest(PressedCase):
     def lost(self):
         self.page()
-        self.board.answer_lost.add("update_issue")
+        self.board.write_lost.add("update_issue")             # nothing reached the board: held
         return self.post("/press", ticket="id-1", kind="complete", inplace=True)
 
     def test_during_the_hold_the_section_keeps_its_note_box_and_save_note_but_not_the_press_button(self):
@@ -226,16 +226,17 @@ class FiveHundredTest(PressedCase):
         self.page()
         self.save(note="carried")
         def update(ticket, **fields):
-            if landed:                     # the board did it before it failed: its comment is on the ticket (W-H15)
-                self.board.writes.append(dict(call="update_issue", ticket=ticket, body=fields.get("comment", "")))
+            self.board.writes.append(dict(call="update_issue", ticket=ticket, body=fields.get("comment", ""), labels=fields.get("label_ids"),
+                                          assignee=fields.get("assignee_agent_id"), status=fields.get("status")))
+            if landed:                     # the board did all of it before it failed (W-H15: named)
+                self.board.lands_late(ticket, "comment and label")
             return Answer(problem="updating the ticket could not be done: the board answered HTTP 500", status=500)
         self.board.update_issue = update
-        helpers.comment_lands(self.board)
         real, reads = self.board.issue, []
 
         def issue(issue_id):
             reads.append(1)
-            return Answer(value=fresh(1, OTHER)) if landed and len(reads) > 1 else real(issue_id)
+            return real(issue_id)
         self.board.issue = issue
         return self.post("/press", ticket="id-1", kind="complete", inplace=True), reads
 

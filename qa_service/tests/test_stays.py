@@ -235,17 +235,12 @@ class StayTest(Slow):
     def test_a_lost_answer_settled_by_the_label_being_gone_ends_the_stay(self):
         self.page()
         first = self.stay_now("id-1", L1)
-        self.board.answer_lost.add("update_issue")
-        helpers.comment_lands(self.board)                              # the board did it: its comment is on the ticket (W-H15)
-        real, reads = self.board.issue, []
-
-        def issue(issue_id):
-            reads.append(1)
-            return Answer(value=n.fresh(1, n.OTHER)) if len(reads) > 1 else real(issue_id)      # the board did it: gone when read again
-        self.board.issue = issue
+        self.board.answer_lost["update_issue"] = "comment and label"   # the board did it, and its answer was lost (W-H15: named)
         self.assertIn("no longer carries", self.post("/press", ticket="id-1", kind="complete", inplace=True).text)
-        self.board.issue = real
-        self.read()                                                    # still in its list: back before any read saw it go
+        self.board.answer_lost.clear()
+        self.board.issues["id-1"] = n.fresh(1, n.L1, n.OTHER)             # and the ticket came back into the round by another hand
+        self.board.rows_by_label["label-1"] = [n.tv.row(1, (n.L1,))]
+        self.read()                                                    # back before any read saw it go
         self.assertGreater(self.stay_now("id-1", L1), first)
         self.assertTrue(self.offered("t-ACM-1", "complete"))
 

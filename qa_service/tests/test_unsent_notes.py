@@ -24,16 +24,19 @@ def take_the_label_off(board, ticket="id-2", label="label-2"):
 
 
 class Held(s.Slow):
-    def hold(self, ticket="id-2", kind="accept", note="rode with the accept", extra=None):
-        """A press with a note, whose update the board never did and never answered: held (the re-read finds the label on and no
-        comment)."""
+    def hold(self, ticket="id-2", kind="accept", note="rode with the accept", extra=None, sent=False):
+        """A press with a note, held (the re-read finds the label on and no comment): its update never reached the board (`write_lost`),
+        or, `sent`, it reached a slow board that has applied none of it yet (so it can land later, `lands_late`)."""
         round_ = n.ROUNDS[kind]
         if kind == "cut":
             self.board.comments_by_issue["id-20"].append(n.user_comment("Write the ticket", "2026-12-01T12:00:00Z"))
         self.page()
         if note:
             self.save(ticket=ticket, round_=round_, note=note)
-        self.board.write_lost = {"update_issue"}
+        if sent:
+            self.slow(s.NEVER, s.NEVER)
+        else:
+            self.board.write_lost = {"update_issue"}
         self.press(ticket=ticket, kind="accept" if kind == "accept_keep" else kind, **(extra or {}))
         row = self.row(ticket, round_)
         self.assertEqual(row.state, "unconfirmed")
@@ -155,9 +158,8 @@ class EveryPathTest(Held):
 
 class TheRuleTest(Held):
     def test_with_its_own_comment_on_the_ticket_it_landed_and_the_note_went(self):
-        held = self.hold_an_accept()
-        self.board.writes.append(dict(call="update_issue", ticket="id-2", body=self.press_body()))     # the board did it after all
-        helpers.comment_lands(self.board)
+        held = self.hold(sent=True)
+        self.board.lands_late("id-2", "comment and label")                # the board did it after all, and the ticket closed after
         take_the_label_off(self.board)
         self.clock.now = held.gave_up_at + 10
         text = self.section_now(key=KEY2)
@@ -222,13 +224,12 @@ class TheRuleTest(Held):
         self.assertEqual(self.writes(), [])
 
     def test_a_comment_that_turns_up_late_settles_it_as_done_and_the_note_goes(self):
-        held = self.hold_an_accept()
+        held = self.hold(sent=True)
         take_the_label_off(self.board)
         self.clock.now = held.gave_up_at + 130
         self.section_now(key=KEY2)
         self.not_sent()
-        self.board.writes.append(dict(call="update_issue", ticket="id-2", body=self.press_body()))
-        helpers.comment_lands(self.board)
+        self.board.lands_late("id-2", "comment")                           # the slow board writes the comment after all
         self.clock.forward(60)
         self.page()
         self.fake.run_behind()
@@ -236,11 +237,6 @@ class TheRuleTest(Held):
         self.assertEqual((row.state, row.unsent_at), ("done", None))
         self.assertEqual(self.drafts(), [])
         self.assertNotIn("was not sent", self.page())
-
-    def press_body(self):
-        """The comment the held press sent, as the board would have written it."""
-        row = self.row("id-2", "2")
-        return "Accept\n\n> rode with the accept\n\n" + row.closing + "\n"
 
 
 class WhereItIsShownTest(Held):

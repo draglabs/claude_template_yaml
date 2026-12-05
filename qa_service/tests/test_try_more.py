@@ -207,6 +207,17 @@ class ScenarioTest(Shared):
         self.assertIn("NTH-95", text)
         self.assertEqual(self.try_run.ctl("scenario", {"name": "no-such", "project": "north"})[0], 400)
 
+    def test_a_lost_answer_names_what_reached_the_board(self):
+        # W-H15: no lost answer without what landed; the label without its comment is no state of the real board.
+        for wrong in (["update_issue"], {"update_issue": "label"}, {"update_issue": ""}, {"add_comment": "comment and label"}):
+            status, answer = self.try_run.ctl("board", {"project": "south", "answer_lost": wrong})
+            self.assertEqual(status, 400, wrong)
+            self.assertIn("comment and label", answer["error"])
+        status, answer = self.try_run.ctl("board", {"project": "south", "answer_lost": {"update_issue": "comment"}})
+        self.assertEqual(status, 200, answer)
+        self.assertEqual(self.try_run.ctl("board?project=south")[1]["answer_lost"], {"update_issue": "comment"})
+        self.try_run.ctl("board", {"project": "south", "answer_lost": {}})
+
     def held(self, name, identifier):
         status, answer = self.try_run.ctl("scenario", {"name": name, "project": "north", "identifier": identifier, "note": "rode with the accept"})
         self.assertEqual((status, answer["press"]), (200, "done" if name == "held-landed" else "unconfirmed"), answer)

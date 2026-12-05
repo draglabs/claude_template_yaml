@@ -40,7 +40,7 @@ class ArchiveFixturesTest(ta.Case):
         self.keep("archive_section_moved.html", self.client.get("/archive/items?tab=p-p1", HOST))
         # A held note on ACM-117 (the board kept the comment's answer), then Send again once the board answers, on a board that reopens
         # a closed ticket on a comment, the list read again at once (W-H11 fix-1 F1).
-        self.board.answer_lost.add("add_comment")
+        self.board.answer_lost["add_comment"] = "comment"
         self.post("/notify", ticket="id-117", round=ta.archive.ROUND, note="held one", tab="p-p1", sub="archive")
         self.board.answer_lost.clear()
         self.keep("archive_held_page.html", self.client.get("/?tab=p-p1&sub=archive", HOST))

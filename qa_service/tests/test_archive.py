@@ -433,7 +433,7 @@ class SendTest(Case):
         self.board.add_comment = add_comment
 
     def test_send_again_on_a_held_archive_note_answers_in_its_own_block_even_when_the_ticket_has_just_left(self):
-        self.board.answer_lost.add("add_comment")
+        self.board.answer_lost["add_comment"] = "comment"
         self.send()
         self.board.answer_lost.clear()
         self.reopening_board_read_at_once()
@@ -444,7 +444,7 @@ class SendTest(Case):
         self.assertEqual(len(self.board.writes), 2)
 
     def test_send_again_without_script_comes_back_to_the_archive_and_says_it_where_it_is_drawn(self):
-        self.board.answer_lost.add("add_comment")
+        self.board.answer_lost["add_comment"] = "comment"
         self.send()
         self.board.answer_lost.clear()
         self.reopening_board_read_at_once()
@@ -454,7 +454,7 @@ class SendTest(Case):
         self.assertIn("Sent to the team: 1 note on ACM-125", self.client.get(answer.header("Location").split("#")[0], HOST).text)
 
     def test_discard_on_a_held_archive_note_answers_in_its_own_block_with_its_box(self):
-        self.board.answer_lost.add("add_comment")
+        self.board.answer_lost["add_comment"] = "comment"
         self.send()
         answer = self.post("/note", ticket="id-125", round=archive.ROUND, do="discard_held", tab="p-p1", sub="archive", inplace=True)
         self.assertIn('id="acts-a-ACM-125"', answer.text)
@@ -502,7 +502,7 @@ class SendTest(Case):
         self.assertIn("please look again", block)
 
     def test_a_board_that_does_not_answer_holds_the_note_and_nothing_is_sent_twice(self):
-        self.board.answer_lost.add("add_comment")
+        self.board.answer_lost["add_comment"] = "comment"
         answer = self.send()
         self.assertEqual(answer.status, 303)
         self.assertIn("may have been sent", self.archive())
@@ -516,11 +516,10 @@ class SendTest(Case):
         ticket and the Archive lists it: its block there shows the round 2 note, and does not send it."""
         from qa.handlers import notes
         self.post("/note", ticket="id-2", round="2", note="rode with the accept", do="save")
-        self.board.answer_lost.add("update_issue")
+        self.board.write_lost.add("update_issue")                       # nothing of the update reached the board (W-H15: named)
         self.board.on_write = lambda call: self.board.problems.__setitem__("issue", "reading the ticket could not be done: HTTP 502")
-        self.board.applies_updates = False
         self.post("/press", ticket="id-2", kind="accept")
-        self.board.answer_lost.clear()
+        self.board.write_lost.clear()
         self.board.on_write = None
         self.board.rows_by_status["done"] = self.rows + [closed(126, id="id-2", identifier="ACM-2")]
         self.store().ask_archive(self.clock())                           # the list is read again now, the press still held

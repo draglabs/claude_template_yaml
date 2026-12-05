@@ -744,17 +744,10 @@ class LostAnswerTest(Case):
     def press_with_lost_answer(self, landed):
         self.page()
         self.save(note="carried")
-        self.board.answer_lost.add("update_issue")
-        real, reads = self.board.issue, []
         if landed:
-            helpers.comment_lands(self.board)                     # the board did it: its comment is on the ticket (W-H15)
-
-        def issue(issue_id):
-            reads.append(1)
-            if landed and len(reads) > 1:
-                return Answer(value=fresh(1, OTHER))              # the board did it: the label is gone when read again
-            return real(issue_id)
-        self.board.issue = issue
+            self.board.answer_lost["update_issue"] = "comment and label"     # the board did it, comment first, and the answer was lost
+        else:
+            self.board.write_lost.add("update_issue")                       # nothing of it reached the board
         return self.post("/press", ticket="id-1", kind="complete", inplace=True)
 
     def test_when_the_press_landed_the_record_stays_and_the_drafts_go(self):
@@ -764,7 +757,7 @@ class LostAnswerTest(Case):
         self.assertEqual(self.drafts(), [])
         again = self.post("/press", ticket="id-1", kind="complete", inplace=True)
         self.assertIn("already", again.text)
-        self.assertEqual(len(self.writes()), 1)
+        self.assertEqual(self.board.count("update_issue"), 1)
 
     def test_when_the_re_read_still_shows_the_label_the_press_is_held_for_a_short_while_and_then_it_can_be_pressed_again(self):
         response = self.press_with_lost_answer(landed=False)
@@ -773,10 +766,10 @@ class LostAnswerTest(Case):
         self.assertEqual(self.registry_store().live_press("id-1", "1").state, "unconfirmed")
         self.assertEqual([d.body for d in self.drafts()], ["carried"])
         self.assertNotIn('name="kind"', section(self.page(), "t-ACM-1"))            # held: no button yet
-        self.board.answer_lost.clear()
+        self.board.write_lost.clear()
         again = self.post("/press", ticket="id-1", kind="complete", inplace=True)
         self.assertIn("Nothing was sent", again.text)                               # still held, and nothing is sent
-        self.assertEqual(len(self.writes()), 1)
+        self.assertEqual(self.board.count("update_issue"), 1)
         self.clock.forward(31)                                                      # the old 30 seconds are not enough any more
         self.assertNotIn('name="kind"', section(self.page(), "t-ACM-1"))
         self.clock.forward(100)                                                     # two minutes after the service stopped waiting
@@ -784,13 +777,13 @@ class LostAnswerTest(Case):
         self.fake.run_behind()                                                      # the read behind the page gives the button back
         self.assertIn('name="kind" value="complete"', section(self.page(), "t-ACM-1"))
         self.post("/press", ticket="id-1", kind="complete")                           # the label is still there: it did not land, so it is pressed
-        self.assertEqual(len(self.writes()), 2)
+        self.assertEqual(self.board.count("update_issue"), 2)
         self.assertEqual(self.registry_store().live_press("id-1", "1").state, "done")
 
     def test_when_the_ticket_cannot_be_read_again_the_record_is_kept_unconfirmed_and_it_says_so_with_a_link(self):
         self.page()
         self.save(note="carried")
-        self.board.answer_lost.add("update_issue")
+        self.board.write_lost.add("update_issue")               # nothing reached the board, and the re-read fails
         real = self.board.issue
         calls = []
 
@@ -809,7 +802,7 @@ class LostAnswerTest(Case):
     def test_the_page_offers_the_press_again_on_an_unconfirmed_ticket_and_pressing_from_it_settles_first(self):
         self.page()
         self.save(note="carried")
-        self.board.answer_lost.add("update_issue")
+        self.board.write_lost.add("update_issue")               # nothing reached the board, and the re-read fails
         real, reads = self.board.issue, []
 
         def issue(issue_id):
@@ -817,7 +810,7 @@ class LostAnswerTest(Case):
             return real(issue_id) if len(reads) == 1 else Answer(problem="reading the ticket could not be done: the board did not answer")
         self.board.issue = issue
         self.post("/press", ticket="id-1", kind="complete")
-        self.board.issue, self.board.answer_lost = real, set()
+        self.board.issue, self.board.write_lost = real, set()
         text = section(self.page(), "t-ACM-1")
         self.assertIn("not known whether", text)
         self.assertIn("https://board.example.test/ACM/issues/ACM-1", text)
@@ -828,7 +821,7 @@ class LostAnswerTest(Case):
         text = section(self.page(), "t-ACM-1")
         self.assertIn('name="kind" value="complete"', text)
         self.post("/press", ticket="id-1", kind="complete")                           # the page's own form
-        self.assertEqual(len(self.writes()), 2)
+        self.assertEqual(self.board.count("update_issue"), 2)
         self.assertEqual(self.registry_store().live_press("id-1", "1").state, "done")
 
     def test_the_next_successful_read_settles_an_unconfirmed_press_when_it_landed(self):
@@ -859,7 +852,7 @@ class LostAnswerTest(Case):
     def test_a_notify_whose_answer_was_lost_holds_the_drafts_and_never_resends_by_itself(self):
         self.page()
         self.save(note="maybe sent")
-        self.board.answer_lost.add("add_comment")
+        self.board.answer_lost["add_comment"] = "comment"
         response = self.post("/notify", ticket="id-1", round="1", inplace=True)
         self.assertIn("may have been sent", response.text)
         self.assertEqual(len(self.writes()), 1)
@@ -884,7 +877,7 @@ class LostAnswerTest(Case):
         self.assertEqual(len(self.writes()), 1)
         self.assertEqual(self.drafts(), [])
         self.save(note="two")
-        self.board.answer_lost.add("add_comment")
+        self.board.answer_lost["add_comment"] = "comment"
         self.post("/notify", ticket="id-1", round="1")
         self.post("/note", ticket="id-1", round="1", do="discard_held")
         self.assertEqual(self.drafts(), [])
@@ -892,7 +885,7 @@ class LostAnswerTest(Case):
     def test_a_new_ticket_whose_answer_was_lost_is_held_the_same_way(self):
         self.page()
         self.post("/note", ticket="", round="new", note="maybe", do="save")
-        self.board.answer_lost.add("create_issue")
+        self.board.answer_lost["create_issue"] = "ticket"
         response = self.post("/notify", ticket="", round="new", inplace=True)
         self.assertIn("may have been sent", response.text)
         self.assertEqual([d.held for d in self.drafts()], [True])
