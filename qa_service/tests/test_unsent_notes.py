@@ -369,29 +369,80 @@ class WhereItIsShownTest(Held):
         self.assertIn("Notify the team (1)", block)
         self.sent_once(self.post("/notify", ticket="id-2", round="archive", draft_round="2", tab="p-p1", sub="archive", inplace=True))
 
-    def test_in_the_waiting_list_when_the_ticket_waits_again(self):
+    # --- W-H15 fix-1: the ticket back in the round. The generic press is an earlier press there: nothing of it is said as how the ticket
+    # stands ("has left the round" is not so any more); only the presser who still keeps a note that went with it is told, in the past.
+
+    EARLIER = ("The comment of an earlier press of ACM-2 (Accept) did not reach the ticket, which had left the round then, so the notes that "
+               "went with it are your unsent drafts again; nothing was posted for them.")
+
+    def back_in_the_round(self):
         self.closed_by_another_hand()
         self.board.issues["id-2"] = n.fresh(2, n.L2, n.OTHER)
         self.board.rows_by_label["label-2"] = [n.tv.row(2, (n.L2,))]
         self.board.rows_by_status = {}
         self.page()
         self.fake.run_behind()
+
+    def test_in_the_waiting_list_when_the_ticket_waits_again(self):
+        self.back_in_the_round()
         block = n.section(self.page(), KEY2)
-        self.assertIn(NOT_SENT + ", so " + NOTES_BACK, block)
+        self.assertIn(self.EARLIER, block)                                 # to the presser who keeps the note, in the past
+        self.assertNotIn(NOT_SENT, block)
+        self.assertNotIn("has left the round", block)
         self.assertIn("rode with the accept", block)
         self.assertIn('name="kind" value="accept"', block)                # it can be pressed: nothing of that press stands
         self.assertNotIn("showed no sign", block)                          # it is not said as a press given back for lack of a sign
 
     def test_to_another_presser_without_the_notes(self):
+        self.back_in_the_round()
+        block = n.section(self.page(self.sign_in("carol")), KEY2)
+        self.assertNotIn("did not reach", block)                           # nothing of an earlier press is said to someone else
+        self.assertNotIn("has left the round", block)
+        self.assertNotIn("rode with the accept", block)
+
+    def test_to_the_presser_who_no_longer_keeps_the_note(self):
+        self.back_in_the_round()
+        draft = self.drafts()[0]
+        self.post("/note", ticket="id-2", round="2", note_id=str(draft.id), do="delete")
+        block = n.section(self.page(), KEY2)
+        self.assertNotIn("did not reach", block)
+        self.assertNotIn("has left the round", block)
+
+    def test_where_the_ticket_has_not_come_back_the_present_sentence_stays(self):
         self.closed_by_another_hand()
+        self.page()
+        self.fake.run_behind()
+        orphans = n.section(self.page(), "orphans")
+        self.assertIn(NOT_SENT + ", so " + NOTES_BACK, orphans)
+
+    def note_on_board(self):
+        return sum(one["body"].count("rode with the accept") for one in self.board.comments_by_issue.get("id-2", []))
+
+    def test_a_new_press_from_the_section_carries_the_kept_note_once(self):
+        self.back_in_the_round()
+        self.board.write_lost = set()
+        self.board.slow = None
+        answer = self.press(ticket="id-2", kind="accept")
+        self.assertIn("posted on ACM-2", answer.text)
+        updates = [one for one in self.writes() if one["call"] == "update_issue"]
+        self.assertEqual(len(updates), 1)
+        self.assertEqual(updates[0]["body"].count("> rode with the accept"), 1)
+        self.assertEqual(self.drafts(), [])
+
+    def test_the_earlier_press_s_comment_landing_late_then_a_new_press_puts_the_note_on_the_ticket_once(self):
+        self.hold(sent=True)                                              # a slow board: the update reached it and can land late
+        take_the_label_off(self.board)
+        self.clock.now = self.row("id-2", "2").gave_up_at + 130
+        self.section_now(key=KEY2)
+        self.not_sent()
+        self.board.lands_late("id-2", "comment and label")                # the earlier press reaches the board late, its note with it
         self.board.issues["id-2"] = n.fresh(2, n.L2, n.OTHER)
         self.board.rows_by_label["label-2"] = [n.tv.row(2, (n.L2,))]
         self.page()
-        self.fake.run_behind()
-        block = n.section(self.page(self.sign_in("carol")), KEY2)
-        self.assertIn(NOT_SENT + ".", block)
-        self.assertNotIn(NOTES_BACK, block)
-        self.assertNotIn("rode with the accept", block)
+        self.fake.run_behind()                                            # then the ticket is back in the round, a new stay
+        self.board.slow = None
+        self.press(ticket="id-2", kind="accept")
+        self.assertEqual(self.note_on_board(), 1)
 
     # --- the press's comment lands late, and the page was drawn before any read saw it ---
 

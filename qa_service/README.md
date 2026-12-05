@@ -835,9 +835,12 @@ and protected release tags that only the service's release token may create. Wha
     (Notify's read of a ticket no list holds, or lead_review's list in the accepted tickets read) finds it standing so, never the other
     way, never for a row kept by an earlier version, and never for one settled with the ticket in hand and not standing so; in both no
     "press again" is said, and a ticket that comes back into the round is in a new stay and can be pressed. Where the ticket waits
-    again (that new stay, or its other round) a press that itself landed is no longer said as how the ticket stands: nothing is said
-    of it, except to the person who still keeps a note that went with it, "An earlier press of <ticket> (<press>) itself landed (it was
-    handed on and in progress when it was read, as the press sets it), but its comment did not reach the ticket, so the notes ...".
+    again (that new stay, or its other round) neither press is said as how the ticket stands, which is no longer "has left the round"
+    (W-H15 fix-1): nothing is said of it, except to the person who still keeps a note that went with it, in the past: "An earlier press
+    of <ticket> (<press>) itself landed (it was handed on and in progress when it was read, as the press sets it), but its comment did
+    not reach the ticket, so the notes ..." for the second, and "The comment of an earlier press of <ticket> (<press>) did not reach the
+    ticket, which had left the round then, so the notes ..." for the first. Where it has not come back (its Archive block, "Notes on
+    tickets that are no longer waiting", a pressed section) the sentence is as above.
     Before the
     two minutes it is held, as with the label on, for two reasons: a slow board may still apply an update the service stopped waiting
     for, and one that has applied it may still be between its two writes, the comment not yet written. A ticket with more than 100
@@ -2082,7 +2085,10 @@ variable into words):
   accept ...". `c clock '{"forward":130}'` then `c read '{"project":"north"}'`: the press's comment is found not to have reached the ticket
   (W-H15), the Archive block says "The comment of Accept did not reach NTH-95, which has left the round (by this press or by another
   hand: the board shows where it stands), so the notes ..." and offers the note again with Notify the team; nothing was posted, and the
-  note is not recorded as sent.
+  note is not recorded as sent. Back in the round (W-H15 fix-1): `c ticket '{"project":"north","identifier":"NTH-95","round":"2"}'`,
+  reload: the section offers Accept again and says nothing of the earlier press except, to the presser who still keeps its note, "The
+  comment of an earlier press of NTH-95 (Accept) did not reach the ticket, which had left the round then, so the notes ..."; to
+  `viewer`, or once the note is deleted or sent, nothing.
   Notify answers "Nothing was sent: this page could not confirm ..." while the ticket cannot be read: `c board '{"project":"north","issue_fails":{}}'`
   first, and it sends the note as one QA notes comment. Its twin, `"name":"held-landed"` (another identifier, e.g. NTH-96), is the same
   with all of the press on the board (its comment and the label change, the answer lost): the scenario's own read settles it done, and
