@@ -35,6 +35,8 @@ LANDED, NOT_LANDED, WAIT = "landed", "not landed", "wait"
 LEFT = "left the round"
 # Kept at the end of such a press's answer when the read that settled it had the ticket in hand and it stood as the press sets it. W-H16:
 # such a press landed, and is recorded `done` with this remark kept (landed_unsent); its notes are given back all the same.
+# These two endings are kept in the store and read back by their words (landed_unsent, settle.upgrade, view.unsent_words): changing either
+# re-judges every kept row without a sound, so a change has to carry the rows over (tests/test_landed_stands_done.py holds them as written).
 APPLIED = "the ticket stood as the press sets it"
 # W-H16: kept at the end of a LEFT press's answer when the read that settled it had only the lists (the board step), so how the ticket
 # stood was not seen. Only such a record is upgraded by a later read that has the ticket in hand (settle.upgrade); one recorded before

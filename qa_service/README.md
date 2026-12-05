@@ -821,16 +821,24 @@ and protected release tags that only the service's release token may create. Wha
     ticket itself in hand (the section's poll, an open of the view, the next press; not the board step, which has only its lists and
     makes no call for this) and the ticket stood as the press sets it (in progress, handed to the press's agent by the id kept from the
     board, carrying the label the press adds), the record ends "the ticket stood as the press sets it" and the sentence is "<press>
-    itself landed on <ticket> (it is handed on and in progress, as the press sets it), but its comment did not reach the ticket, so the
-    notes ...". A planning press names no agent of its own, so that is never said of it. **That second press landed, so it stands as done (W-H16):**
+    itself landed on <ticket> (it was handed on and in progress when it was read, as the press sets it), but its comment did not reach
+    the ticket, so the notes ...": how the ticket stood is said as of that read, never as the present, since another hand may move it
+    while the sentence is shown. That is what was seen, and all that is claimed: a ticket another hand put in that state while the
+    press's update was lost reads the same. A planning press names no agent of its own, so that is never said of it. Both endings, and
+    the one below, are kept in the store and read back by their words (`presses.APPLIED`, `presses.NOT_IN_HAND`): a change of those
+    words has to carry the kept rows over. **That second press landed, so it stands as done (W-H16):**
     its row is `done` with the remark kept (`unsent_at`, its answer ending as above), so it has its pressed section and "where it is"
     line like any landed press, says that sentence there (to others without the part about the notes) for as long as the section stands,
     never offers Finish this press (no comment of it was seen), and is watched for its comment as the first is; the first stays
     `superseded` with nothing standing for the round, and one the board step recorded from its lists alone (its answer ending "the
     ticket itself was not in hand to see how it stood") becomes the second when a read the service makes anyway with the ticket in hand
     (Notify's read of a ticket no list holds, or lead_review's list in the accepted tickets read) finds it standing so, never the other
-    way and never for a row kept by an earlier version; in both no "press again" is said, and a ticket that comes back into the round
-    is in a new stay and can be pressed. Before the
+    way, never for a row kept by an earlier version, and never for one settled with the ticket in hand and not standing so; in both no
+    "press again" is said, and a ticket that comes back into the round is in a new stay and can be pressed. Where the ticket waits
+    again (that new stay, or its other round) a press that itself landed is no longer said as how the ticket stands: nothing is said
+    of it, except to the person who still keeps a note that went with it, "An earlier press of <ticket> (<press>) itself landed (it was
+    handed on and in progress when it was read, as the press sets it), but its comment did not reach the ticket, so the notes ...".
+    Before the
     two minutes it is held, as with the label on, for two reasons: a slow board may still apply an update the service stopped waiting
     for, and one that has applied it may still be between its two writes, the comment not yet written. A ticket with more than 100
     newer comments than the press's could hide it, and is then judged the same; its notes come back and nothing is lost. Landed settles
@@ -2083,14 +2091,16 @@ variable into words):
   ticket. `c board '{"project":"north","issue_fails":{}}'`, `c clock '{"forward":130}'`, then **open the view** (it settles the press by
   reading the ticket itself; `c read` is the board step, which has only its lists and records the generic form): the press stands as done
   (W-H16), and its pressed section shows "Accept — pressed by presser ... This round cannot be pressed again.", the "where it is" line,
-  and "Accept itself landed on NTH-97 (it is handed on and in progress, as the press sets it), but its comment did not reach the ticket,
-  so the notes ..." above the note, offered with Notify the team (with `"note": ""` the sentence ends at "the ticket." and there is
+  and "Accept itself landed on NTH-97 (it was handed on and in progress when it was read, as the press sets it), but its comment did not
+  reach the ticket, so the notes ..." above the note, offered with Notify the team (with `"note": ""` the sentence ends at "the ticket." and there is
   nothing to send); it says so on every draw, to `viewer` without the part about the notes, until the section ends. Its comment landing
   late: `c board '{"project":"north","lands_late":"NTH-97"}'`, `c read '{"project":"north","kinds":["board"]}'`: the note goes (it is
   in the comment, once) and the page says "The comment of Accept reached NTH-97 after all ...". The upgrade: leave `issue_fails` on,
   `c clock '{"forward":130}'`, `c read '{"project":"north","kinds":["board"]}'` (the generic "did not reach" form, no pressed section),
   then `c board '{"project":"north","issue_fails":{}}'` and `c read '{"project":"north","kinds":["accepted"]}'` (lead_review's list has
-  the ticket in hand): the next open shows it standing as done.
+  the ticket in hand): the next open shows it standing as done. Back in the round: `c ticket '{"project":"north","identifier":"NTH-97",
+  "round":"2"}'`, reload: the section offers Accept again and says of the earlier press only, to the presser who still keeps its note,
+  "An earlier press of NTH-97 (Accept) itself landed (it was ... when it was read ...) ..." (nothing with `"note": ""`).
 - *A planning ticket:* `c scenario '{"name":"planning","project":"north","identifier":"NTH-90","blocked":true}'`.
 - *A chat send with a half fails as with a real key:* post the chat a conversation holding `\ud800` (as `JSON.stringify` writes a lone
   half); the answer is the stop line "The chat could not get an answer. Send it again to ask again." and the log says "the model's call

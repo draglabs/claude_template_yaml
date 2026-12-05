@@ -12,7 +12,8 @@ from qa.store import Store
 KEY2 = "t-ACM-2"
 NOT_SENT = ("The comment of Accept did not reach ACM-2, which has left the round (by this press or by another hand: the board shows where "
             "it stands)")
-LANDED_ITSELF = "Accept itself landed on ACM-2 (it is handed on and in progress, as the press sets it), but its comment did not reach the ticket"
+LANDED_ITSELF = ("Accept itself landed on ACM-2 (it was handed on and in progress when it was read, as the press sets it), but its comment "
+                 "did not reach the ticket")
 NOTES_BACK = "the notes that went with it are your unsent drafts again; nothing was posted for them."
 
 
