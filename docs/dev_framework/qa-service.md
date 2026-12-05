@@ -190,8 +190,9 @@ is. While it is in no list the service reads that one ticket (`GET /issues/<id>`
 each refresh, to learn that it was closed or cancelled. An update the board answers
 with an error of its own (500 and the like), or does not answer, is not called a
 refusal: the button is held, the page says not to press again, and the service reads
-that ticket again by itself until it knows. The label gone, or the press's own comment
-on the ticket, means the press landed. The button comes back only after a read made
+that ticket again by itself until it knows. The press's own comment on the ticket means the press landed; so does the label
+gone, unless that comment is not there, in which case the ticket left the round by
+another hand and the press's notes are given back as unsent. The button comes back only after a read made
 two minutes or more after the service stopped waiting finds neither. The update is
 given the whole of the press's time to answer (30 seconds); a board was seen taking 13. When the board's recent runs do not reach back to the press, where
 the ticket is reads "not known", never "nobody is working on it".
