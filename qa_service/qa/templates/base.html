@@ -45,7 +45,7 @@ body.qa-framed { padding-top: 4rem; }  /* clears the bubble, which stays over th
 {% block style %}{% endblock %}
 {% block head %}{% endblock %}
 </head>
-<body{% if qa is defined %}{% if qa.framed %} class="qa-framed" data-qa-framed="1"{% endif %} data-qa-origins="{{ qa.origins }}"{% endif %}>
+<body{% if qa is defined %}{% if qa.framed %} class="qa-framed" data-qa-framed="1"{% endif %} data-qa-origins="{{ qa.origins }}"{% if qa.watch %} data-qa-watch="{{ qa.watch }}"{% endif %}{% endif %}>
 {% if qa is defined and qa.nav %}
 <nav class="qa-nav" aria-label="QA"><ul>
 <li><a href="/{{ qa.suffix }}">QA view</a></li>

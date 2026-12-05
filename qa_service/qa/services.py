@@ -37,12 +37,25 @@ class PagePeriods:
     ceiling_ms: int
     said_ms: int
     archive_retry_ms: Tuple[int, ...]
+    # The section watches of view.js (a pressed section asked again; a held press's section asked again): None keeps the script's own.
+    pending_ms: Optional[Tuple[int, ...]] = None
+    held_ms: Optional[Tuple[int, ...]] = None
 
     def __post_init__(self):
-        retries = self.archive_retry_ms
-        numbers = (self.poll_ms, self.ceiling_ms, self.said_ms) + (tuple(retries) if isinstance(retries, tuple) else ("not a tuple",))
-        if not retries or not all(type(one) is int and one > 0 for one in numbers):
-            raise ValueError("a page period is a positive whole number of milliseconds, and there is at least one Archive retry")
+        lists = [self.archive_retry_ms] + [one for one in (self.pending_ms, self.held_ms) if one is not None]
+        numbers = [self.poll_ms, self.ceiling_ms, self.said_ms]
+        for one in lists:
+            numbers += list(one) if isinstance(one, tuple) and one else ["not a tuple of at least one"]
+        if not all(type(one) is int and one > 0 for one in numbers):
+            raise ValueError("a page period is a positive whole number of milliseconds, and each list of them has at least one")
+
+    def watch(self) -> str:
+        """The section watches as the page's body carries them (`data-qa-watch`), or "" when this try run keeps the script's own."""
+        if self.pending_ms is None and self.held_ms is None:
+            return ""
+        import json
+        return json.dumps({key: list(value) for key, value in (("pending_ms", self.pending_ms), ("held_ms", self.held_ms)) if value},
+                          sort_keys=True)
 
 
 @dataclass(frozen=True)

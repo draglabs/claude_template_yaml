@@ -3,14 +3,19 @@
 Everything here is made up. Every address is under `example.test`; `refuse_unless_stand_in` holds the run to that. There is no secret:
 the tokens and the users' passwords are made at each start and written in the run's own directory.
 
-To add data for a new item, write one function `def w_xx(world)` below that puts what the item needs on the boards with the builders
+A QA pass that needs data of its own writes a file outside the checkout with one function `def layer(world)` (it may `import trydata`
+and use the builders) and starts the run with `--with /path/to/that.py`; its data is refused if it names an address outside
+example.test. To add data for a new item, write one function `def w_xx(world)` below that puts what the item needs on the boards with the builders
 (`waiting`, `planning`, `closed`, `put_ticket`, `pull_request`), add it to LAYERS, and say in the item's "What to try" that QA starts
 the run with `--with w_xx`. Use identifiers no other layer uses (each layer below names its range). The standard data is always there.
 """
 from __future__ import annotations
 
 import datetime
+import importlib.util
 import json
+import os
+import re
 import secrets as random_words
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional
 from urllib.parse import urlsplit
@@ -37,29 +42,44 @@ PROJECTS: Dict[str, Dict[str, Any]] = {
     "north": {"company": "co-north", "prefix": "NTH", "tabs": {"p1": "App", "p2": "Website", "pp": "Planning"},
               "repos": [("app", "App"), ("site", "Website")], "reopens_on_comment": True},
     "south": {"company": "co-south", "prefix": "STH", "tabs": {"p1": "App", "pp": "Planning"},
-              "repos": [("app", "App")], "reopens_on_comment": False},
+              "repos": [("app", "App"), ("worker", "App")], "reopens_on_comment": False},
 }
+# Apps with no status address: their builds post what is running (POST /api/status, with the project's app token).
+POSTED_ONLY = {("south", "worker")}
+# The project whose harness webhook is registered (Run it again on the harness page posts to it).
+WEBHOOK = {"north": "https://hook.north.example.test/run"}
 
 
 class NotAStandIn(Exception):
     """A registration names an address or host that is not a made-up one: the run does not start."""
 
 
+class BadLayer(Exception):
+    """A data layer asked for is not there, or is no layer: the run does not start."""
+
+
 def registration(name: str) -> Dict[str, Any]:
     project = PROJECTS[name]
-    return {
+    found = {
         "project": name,
         "qa_host": "qa.%s.%s" % (name, STAND_IN_DOMAIN),
         "dev_origins": ["https://dev.%s.%s" % (name, STAND_IN_DOMAIN)],
         "board": {"base_url": BOARD_URL, "company": project["company"], "ticket_prefix": project["prefix"], "planning_project": "Planning"},
         "git_api_url": GIT_API_URL,
-        "repos": [{"name": repo, "git_project": "%s/%s" % (name, repo), "board_project": board_project,
-                   "dev_status_url": "https://dev.%s.%s/qa/status/%s" % (name, STAND_IN_DOMAIN, repo),
-                   "prod_status_url": "https://%s.%s/qa/status/%s" % (name, STAND_IN_DOMAIN, repo)}
+        "repos": [dict({"name": repo, "git_project": "%s/%s" % (name, repo), "board_project": board_project},
+                       **({} if (name, repo) in POSTED_ONLY else status_addresses(name, repo)))
                   for repo, board_project in project["repos"]],
         "pressers": [PRESSER],
         "releases": [],
     }
+    if name in WEBHOOK:
+        found["harness_webhook"] = WEBHOOK[name]
+    return found
+
+
+def status_addresses(name: str, repo: str) -> Dict[str, str]:
+    return {"dev_status_url": "https://dev.%s.%s/qa/status/%s" % (name, STAND_IN_DOMAIN, repo),
+            "prod_status_url": "https://%s.%s/qa/status/%s" % (name, STAND_IN_DOMAIN, repo)}
 
 
 def made_up_secrets(name: str, users: Mapping[str, str]) -> Dict[str, Any]:
@@ -67,7 +87,8 @@ def made_up_secrets(name: str, users: Mapping[str, str]) -> Dict[str, Any]:
     def word():
         return "try-" + random_words.token_hex(12)
     return {"board_key": word(), "repo_tokens": {repo: word() for repo, _ in PROJECTS[name]["repos"]}, "app_token": word(),
-            "harness_token": word(), "webhook_secrets": {}, "qa_chatbot_api_key_anthropic": word(), "users": dict(users)}
+            "harness_token": word(), "webhook_secrets": {"harness": word()} if name in WEBHOOK else {},
+            "qa_chatbot_api_key_anthropic": word(), "users": dict(users)}
 
 
 def _host_of(address: str) -> str:
@@ -87,12 +108,37 @@ def refuse_unless_stand_in(registrations: Iterable[Mapping[str, Any]]) -> None:
         named += [("dev_origins", origin) for origin in one.get("dev_origins", [])]
         named += [("links", link.get("url", "")) for link in one.get("links", [])]
         for repo in one.get("repos", []):
-            named += [("repos.dev_status_url", repo.get("dev_status_url", "")), ("repos.prod_status_url", repo.get("prod_status_url", ""))]
+            named += [("repos." + key, repo[key]) for key in ("dev_status_url", "prod_status_url") if key in repo]
         named += [("harness_webhook", one["harness_webhook"])] if "harness_webhook" in one else []
         for key, address in named:
             if not _stand_in(_host_of(address)):
                 raise NotAStandIn("%s of %s is %r, which is not a made-up address under %s: the try harness runs only against stand-ins"
                                   % (key, one.get("project"), address, STAND_IN_DOMAIN))
+
+
+_ADDRESS = re.compile(r"https?://([^/\s\"'<>]+)")
+
+
+def refuse_data_unless_stand_in(world: "World") -> None:
+    """Raises NotAStandIn when any text on a stand-in board or git host names an address outside example.test (a layer's data)."""
+    def walk(value, where):
+        if isinstance(value, str):
+            for host in _ADDRESS.findall(value):
+                if not _stand_in(host.split(":")[0]):
+                    raise NotAStandIn("%s names %s, which is not a made-up address under %s: the try harness runs only on stand-in data"
+                                      % (where, host, STAND_IN_DOMAIN))
+        elif isinstance(value, dict):
+            for key, one in value.items():
+                walk(key, where)
+                walk(one, where)
+        elif isinstance(value, (list, tuple)):
+            for one in value:
+                walk(one, where)
+    for name, board in world.boards.items():
+        walk([board.rows_by_label, board.rows_by_status, board.issues, board.comments_by_issue], "the board data of %s" % name)
+    for name, githost in world.githosts.items():
+        walk([[one.diff_url, one.title, one.branch] for answer in githost.pulls.values() if answer.ok for one in answer.value],
+             "the pull requests of %s" % name)
 
 
 # --- the builders: each puts one ticket on a stand-in board, as the real board would answer it ---
@@ -222,6 +268,8 @@ def apps_answering(world: "World", name: str) -> None:
     from qa.appsite import PRODUCTION
     from qa.githost import Ahead
     for repo, _ in PROJECTS[name]["repos"]:
+        if (name, repo) in POSTED_ONLY:
+            continue
         world.appsites[name].set(repo, DEPLOYED)
         world.appsites[name].set(repo, LIVE, environment=PRODUCTION)
         world.githosts[name].ahead[repo] = Answer(value=Ahead(AHEAD, False))
@@ -243,7 +291,9 @@ def standard(world: World) -> None:
     north: round 1 (NTH-1 in review, NTH-2 blocked, NTH-5 on the Website tab), round 2 (NTH-3 in review, NTH-4 blocked), planning
     (NTH-20 in review, NTH-21 blocked); NTH-6 pressed (QA complete) and NTH-7 held (Accept, the board's answer lost); 25 closed tickets
     with rundowns (NTH-101..125, the last five on the Website tab); an open pull request on NTH-1; the board reopens a closed ticket on a comment.
-    south: round 1 (STH-1, STH-2 blocked), round 2 (STH-3), planning (STH-20); 12 closed tickets (STH-101..112); its board does not reopen.
+    south: round 1 (STH-1, STH-2 blocked), round 2 (STH-3), planning (STH-20); STH-6 pressed and STH-7 held as on north; 12 closed
+    tickets (STH-101..112); its board does not reopen; its app `worker` has no status address (its status is only posted).
+    north has a harness webhook (https://hook.north.example.test/run).
     Both: every app answers its dev and live status (dev 3 commits ahead), and no other pull request."""
     now = world.now
     north, south = world.boards["north"], world.boards["south"]
@@ -264,6 +314,9 @@ def standard(world: World) -> None:
     waiting(south, now, "STH-2", "1", blocked=True, hours=8)
     waiting(south, now, "STH-3", "2")
     planning(south, now, "STH-20")
+    waiting(south, now, "STH-6", "1", hours=2)
+    waiting(south, now, "STH-7", "2", hours=2)
+    world.seeds["south"] += [("pressed", "STH-6", "complete"), ("held", "STH-7", "accept")]
     for n in range(101, 113):
         closed(south, now, "STH-%d" % n, days=(113 - n) * 0.5)
     for name in world.boards:
@@ -274,12 +327,30 @@ def standard(world: World) -> None:
 LAYERS: Dict[str, Callable[[World], None]] = {}
 
 
+def layer_from_file(path: str) -> Callable[[World], None]:
+    """The `layer(world)` function of a Python file a QA pass wrote (outside the checkout): `--with /path/to/mine.py`."""
+    spec = importlib.util.spec_from_file_location("try_layer_%d" % abs(hash(path)), path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    if not callable(getattr(module, "layer", None)):
+        raise BadLayer("%s has no function layer(world)" % path)
+    return module.layer
+
+
+def is_layer_file(name: str) -> bool:
+    return name.endswith(".py") or os.sep in name
+
+
 def fill(world: World, extra: Iterable[str] = ()) -> None:
     standard(world)
     for name in extra:
-        if name not in LAYERS:
-            raise KeyError("no data layer %r: the layers are %s" % (name, ", ".join(sorted(LAYERS)) or "none yet"))
-        LAYERS[name](world)
+        if is_layer_file(name):
+            layer_from_file(name)(world)
+        elif name in LAYERS:
+            LAYERS[name](world)
+        else:
+            raise BadLayer("no data layer %r: the layers are %s, or a file of your own" % (name, ", ".join(sorted(LAYERS)) or "none yet"))
+    refuse_data_unless_stand_in(world)
 
 
 def to_json(value: Any) -> str:

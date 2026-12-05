@@ -23,11 +23,17 @@ sys.path.insert(0, HERE)
 
 import trycontrol  # noqa: E402
 import trydata  # noqa: E402
+import trysources  # noqa: E402
 from tryboard import StandInTransport, TryBoard  # noqa: E402
 
 # The page's periods in a run started with --short-periods: the poll every 2 s, its backoff at most 8 s, a said sentence kept 10 s, and
 # the Archive's retries from 0.3 s. The service's own are in qa/fresh.py and qa/archive.py.
-SHORT_PERIODS = dict(poll_ms=2000, ceiling_ms=8000, said_ms=10000, archive_retry_ms=(300, 600, 1200, 2400, 4800))
+SHORT_PERIODS = dict(poll_ms=2000, ceiling_ms=8000, said_ms=10000, archive_retry_ms=(300, 600, 1200, 2400, 4800),
+                     pending_ms=(500, 1500, 4000), held_ms=(1000,) + (2000,) * 29)
+# What each press kind presses, by round.
+ROUND_OF = {"complete": "1", "accept": "2", "accept_keep": "2", "write": "planning", "cut": "planning"}
+# What `read` may be asked to read: "view" is what an open of the view reads; the rest are the refresher's steps by name.
+READ_KINDS = ("view", "board", "runs", "apps", "pulls", "archive", "accepted", "git")
 # Password hashes of the stand-in users are cheap (scrypt N=16), so a sign-in is fast; the floor is lowered to match, for this run only.
 HASH_N, MIN_N = 16, 2
 
@@ -71,6 +77,7 @@ def _write_json(path: str, value, mode: int) -> None:
 
 
 class Run:
+    READ_KINDS = READ_KINDS
     def __init__(self, directory: str):
         from qa import signin
         from qa.fakes.services import FakeServices
@@ -108,14 +115,29 @@ class Run:
         self.appsites = {name: self.fake.appsite(name) for name in names}
         self.transports = {name: StandInTransport(self.boards[name], trydata.PROJECTS[name]["company"]) for name in names} \
             if self.info["board"] == "http" else {}
+        self.sources = {key: self.info.get(key, "fake") for key in ("githost", "apps", "webhook")}
+        self.git_transports = {name: trysources.GitTransport(self.githosts[name], trydata.GIT_API_URL) for name in names} \
+            if self.sources["githost"] == "http" else {}
+        self.app_transports = {name: trysources.AppTransport(self.appsites[name], {
+            address: (repo["name"], environment) for repo in trydata.registration(name)["repos"]
+            for key, environment in (("dev_status_url", "dev"), ("prod_status_url", "production")) if key in repo
+            for address in (repo[key],)}) for name in names} if self.sources["apps"] == "http" else {}
+        self.webhook_transports = {name: trysources.WebhookTransport(address) for name, address in trydata.WEBHOOK.items()} \
+            if self.sources["webhook"] == "http" else {}
         world = trydata.World(self.boards, self.githosts, self.appsites, self.clock.now)
         trydata.fill(world, self.info["with"])
         self.planned_seeds = world.seeds
         self.seeded = {name: {} for name in names}
 
         periods = PagePeriods(**SHORT_PERIODS) if self.info["short_periods"] else None
-        self.services = dataclasses.replace(self.fake.services, board_for=self._board_for, behind=self._behind, later=self._later,
-                                            page_periods=periods)
+        replaced = dict(board_for=self._board_for, behind=self._behind, later=self._later, page_periods=periods)
+        if self.git_transports:
+            replaced["githost_for"] = self._githost_for
+        if self.app_transports:
+            replaced["appsite_for"] = self._appsite_for
+        if self.webhook_transports:
+            replaced["webhook_for"] = self._webhook_for
+        self.services = dataclasses.replace(self.fake.services, **replaced)
         self.wsgi = Switchable()
         self._running, self._running_lock = set(), threading.Lock()
         self.generation = 0          # how many times the app was built again (restart): a timer of an older app does nothing
@@ -134,6 +156,26 @@ class Run:
         return HttpBoard(registration.base_url, registration.company, project.secrets.board_key, self.transports[name], deadline,
                          BOARD_TIMEOUT_S, project.secrets.all_values())
 
+    def _githost_for(self, project, deadline):
+        from qa.githost_http import HttpGitHost
+        from qa.services import GIT_TIMEOUT_S
+        registration = project.registration
+        return HttpGitHost(registration.git_api_url, registration.repos, project.secrets.repo_tokens,
+                           self.git_transports[registration.project], deadline, GIT_TIMEOUT_S, project.secrets.all_values())
+
+    def _appsite_for(self, project, deadline):
+        from qa.appsite_http import HttpAppSite
+        from qa.services import APP_TIMEOUT_S
+        return HttpAppSite(project.registration.repos, project.secrets.app_token, self.app_transports[project.registration.project],
+                           deadline, APP_TIMEOUT_S, project.secrets.all_values())
+
+    def _webhook_for(self, project):
+        from qa.webhook import HARNESS_WEBHOOK_SECRET
+        from qa.webhook_http import HttpWebhook
+        from qa.services import WEBHOOK_TIMEOUT_S
+        return HttpWebhook(project.registration.harness_webhook, project.secrets.webhook_secrets[HARNESS_WEBHOOK_SECRET],
+                           self.webhook_transports[project.registration.project], WEBHOOK_TIMEOUT_S, project.secrets.all_values())
+
     def _behind(self, task):
         def run():
             try:
@@ -146,10 +188,27 @@ class Run:
             self._running.add(thread)
         thread.start()
 
-    def read_now(self, name: str, within_s: float = 30.0) -> bool:
-        """Has the service read the project's board as an open of the view does, and waits for every read behind a page to end. False
-        when they had not ended within `within_s`."""
-        self.wsgi.app.refresher.on_open(self.project(name), with_git=False, with_pulls=True)
+    def read_now(self, name: str, kinds=("view",), within_s: float = 30.0) -> bool:
+        """The service reads now, in this thread, what `kinds` names (READ_KINDS; "view" is what an open of the view reads), then waits
+        for every read behind a page to end. Pull requests and the Archive's list are read whatever their age (what is kept of them is
+        dropped or asked for first). Everything the stand-ins hold when this begins is read. False when it could not end in `within_s`."""
+        from qa import refresh
+        project, refresher = self.project(name), self.wsgi.app.refresher
+        steps = set()
+        for kind in kinds:
+            steps.update(refresh.VIEW_STEPS if kind == "view" else (kind,))
+        if "pulls" in kinds:
+            project.store.forget_pulls([repo.name for repo in project.registration.repos])
+        if "archive" in steps:
+            project.store.ask_archive(self.clock.now)
+        lock = refresher._lock(project)
+        if not lock.acquire(timeout=within_s):
+            return False
+        try:
+            refresher._read_and_keep(project, refresh.BEHIND_BUDGET_S, tuple(step for step in refresh.ALL_STEPS if step in steps))
+        finally:
+            lock.release()
+            refresher._after(project)
         deadline = time.time() + within_s
         while time.time() < deadline:
             with self._running_lock:
@@ -197,6 +256,12 @@ class Run:
                 raise SystemExit("the try run serves on 127.0.0.1 only, not %s" % host)
             self.wsgi.app = app
             self._seed()
+            for name in self.boards:                # so the first page of a pass shows the standard data whole
+                if not self.read_now(name):
+                    raise SystemExit("the first read of %s did not end within 30 s" % name)
+            for board in self.boards.values():      # the counts a pass reads begin at its first look
+                with board._lock:
+                    board.calls.clear()
             trycontrol.serve(trycontrol.Control(self), self.info["ports"]["control"], self.info["token"])
             if self.info["front"]:
                 import tryfront
@@ -211,46 +276,91 @@ class Run:
 
     # --- the pressed and held tickets, made through the service's own press route ---
 
-    def _seed(self) -> None:
-        from qa import view, waiting
+    def _users(self):
         with open(os.path.join(self.dir, "users.json"), encoding="utf-8") as handle:
-            users = json.load(handle)
+            return json.load(handle)
+
+    def client(self, name: str, user: str = trydata.PRESSER) -> "WsgiClient":
+        client = WsgiClient(self.wsgi, trydata.registration(name)["qa_host"])
+        client.sign_in(user, self._users()[name][user])
+        return client
+
+    def press(self, client: "WsgiClient", name: str, identifier: str, kind: str):
+        """Presses `kind` on the ticket through the service's own route, with the form a page drawn now carries; the press as kept."""
+        from qa import view, waiting
+        round_, tid, store = ROUND_OF[kind], trydata.ticket_id(identifier), self.project(name).store
+        page = client.call("GET", "/")[1]
+        snapshot = waiting.snapshot_of(store.load_list().body)
+        began = [one.stay_began for one in list(snapshot.tickets) + list(snapshot.planning) if one.id == tid]
+        token = re.search(r'name="csrf_token" value="([^"]+)"', page).group(1)
+        client.call("POST", "/press", {"ticket": tid, "kind": kind, "csrf_token": token,
+                                       "stay": view.stay_token(store.stay_count(tid, round_), began[0] if began else None)})
+        return store.latest_press(tid, round_)
+
+    def _seed(self) -> None:
         for name, seeds in self.planned_seeds.items():
             if not seeds:
                 continue
-            host = trydata.registration(name)["qa_host"]
-            client = WsgiClient(self.wsgi, host)
-            client.sign_in(trydata.PRESSER, users[name][trydata.PRESSER])
-            page = client.call("GET", "/")[1]
-            store = self.project(name).store
+            client = self.client(name)
+            client.call("GET", "/")
+            board = self.boards[name]
             for what, identifier, kind in seeds:
-                round_ = {"complete": "1", "accept": "2", "accept_keep": "2", "write": "planning", "cut": "planning"}[kind]
-                tid = trydata.ticket_id(identifier)
-                snapshot = waiting.snapshot_of(store.load_list().body)
-                began = [one.stay_began for one in list(snapshot.tickets) + list(snapshot.planning) if one.id == tid]
-                token = re.search(r'name="csrf_token" value="([^"]+)"', page).group(1)
-                board = self.boards[name]
                 if what == "held":
                     board.write_lost.add("update_issue")
                 try:
-                    client.call("POST", "/press", {"ticket": tid, "kind": kind, "csrf_token": token,
-                                                   "stay": view.stay_token(store.stay_count(tid, round_), began[0] if began else None)})
+                    row = self.press(client, name, identifier, kind)
                 finally:
                     board.write_lost.discard("update_issue")
-                row = store.latest_press(tid, round_)
                 expected = {"pressed": "done", "held": "unconfirmed"}[what]
                 if row is None or row.state != expected:
                     raise SystemExit("seeding the %s ticket %s of %s did not leave it %s (%s)" % (
                         what, identifier, name, expected, row.state if row else "no press"))
                 self.seeded[name][what] = identifier
-        for board in self.boards.values():          # the counts a pass reads begin at its first look
-            with board._lock:
-                board.calls.clear()
+
+    def held_closed(self, name: str, identifier: str, note: str):
+        """A round-2 Accept, with a note saved first, that the board took but whose answer was lost while the re-read failed (so the
+        press is held, the note riding with it), and then the board closed the ticket: it is in the closed list, its waiting row is
+        still in the round-2 list, and reading that one ticket still fails (so the press stays held). The Archive is switched on and
+        its list read. `board {"issue_fails": {}}` lets the ticket be read again: the press then settles at the next read."""
+        board, store = self.boards[name], self.project(name).store
+        tid, now = trydata.ticket_id(identifier), self.clock.now
+        trydata.waiting(board, now, identifier, "2")
+        store.set_switch("archive", True)
+        self.read_now(name)
+        client = self.client(name)
+        if note:
+            token = re.search(r'name="csrf_token" value="([^"]+)"', client.call("GET", "/")[1]).group(1)
+            client.call("POST", "/note", {"ticket": tid, "round": "2", "note": note, "do": "save", "csrf_token": token})
+        reread = "reading the ticket could not be done: the board answered HTTP 502"
+        # The board does the update and its answer is lost; nothing of it shows (no comment lands, no label goes), and reading the
+        # ticket fails: so the press is held, and stays held.
+        board.answer_lost.add("update_issue")
+        board.applies_updates, landing, board.comments_land = False, board.comments_land, False
+        board.on_write = lambda call: board.issue_fails.__setitem__(tid, reread)
+        try:
+            row = self.press(client, name, identifier, "accept")
+        finally:
+            board.answer_lost.discard("update_issue")
+            board.applies_updates, board.comments_land = True, landing
+            board.on_write = None
+        when = trydata.at(self.clock.now)
+        closed = dict(board.issues[tid], status="done", completedAt=when, updatedAt=when, labels=[], labelIds=[])
+        board.issues[tid] = closed
+        board.rows_by_status.setdefault("done", []).insert(0, dict(closed))
+        board.issue_fails[tid] = reread
+        self.read_now(name, ("view", "archive"))
+        row = store.latest_press(tid, "2")
+        return {"press": row.state if row else None, "ticket": closed, "note": note}
 
     def state(self):
-        return {"board": self.info["board"], "short_periods": self.info["short_periods"], "front": self.info["front"],
+        tokens = {}
+        for name in self.boards:
+            with open(os.path.join(self.paths["secrets"], name + ".json"), encoding="utf-8") as handle:
+                secrets = json.load(handle)
+            tokens[name] = {"harness_token": secrets["harness_token"], "app_token": secrets["app_token"]}
+        return {"board": self.info["board"], "sources": self.sources, "short_periods": self.info["short_periods"], "front": self.info["front"],
                 "with": self.info["with"], "ports": self.info["ports"], "projects": self.info["projects"], "seeded": self.seeded,
-                "now": self.clock.now}
+                "tokens": tokens, "now": self.clock.now}
 
 
 def cli_threads() -> int:
@@ -299,7 +409,11 @@ class WsgiClient:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dir", required=True)
-    Run(os.path.realpath(parser.parse_args().dir)).start()
+    try:
+        Run(os.path.realpath(parser.parse_args().dir)).start()
+    except (trydata.NotAStandIn, trydata.BadLayer, OSError) as refused:      # said in one sentence: the start command shows it
+        print("tryserve: %s" % (refused.args[0] if refused.args else refused), flush=True)
+        sys.exit(2)
 
 
 if __name__ == "__main__":
