@@ -37,7 +37,6 @@ UNREAD = ("Nothing was sent: the earlier press of this ticket got no answer from
 ID_REFUSALS = (400, 404, 422)
 IDS_DROPPED = " The label and agent ids kept from the board were dropped, so they are looked up again at the next press."
 KEPT_AS_MAYBE = " Your notes are kept here as may already have been sent: look at the ticket before sending them again."
-NOTE_NOT_IN_IT = "a note that went with it is not in its comment: it is still here as your draft. Look at the ticket before sending it again."
 PRESSED_ALREADY_LATE = "%s has already been pressed for this round, so nothing was sent."
 WRONG_STAGE = "This planning ticket is not at that stage: it is waiting for %s. Nothing was sent. Reload to see it."
 
@@ -67,7 +66,7 @@ def result(press, kind: presses.Kind, still_applying: bool = False) -> str:
     """What a press that landed says, from its record: the ordinary sentence, with the notes it carried counted once. While only
     its comment is on the ticket it says only that, and not that the rest is done: the section's "where it is" line says the rest."""
     if press.answer.endswith(settle.NOTE_KEPT):       # its comment is there without the words of a note that went with it
-        return "%s is on %s, but %s" % (kind.first_line, press.identifier, NOTE_NOT_IN_IT)
+        return view.note_kept_words(press)
     if still_applying:
         return "%s is on %s.%s" % (kind.first_line, press.identifier, _with_notes(len(press.draft_ids)))
     if press.answer.endswith(settle.BLIND):          # the label went, and whether its comment is there could not be told (W-H15)

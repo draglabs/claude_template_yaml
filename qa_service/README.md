@@ -888,12 +888,24 @@ and protected release tags that only the service's release token may create. Wha
     it. It is logged (`press given back: kind=... ticket=... no sign after N s`). The section says why: "The earlier press (...) showed no
     sign on the board two minutes after the service stopped waiting for it, so it can be pressed again."
   - **A late landing after that.** A given-back press, or one whose comment had not reached the ticket, whose comment turns up afterwards, with the label on or gone, is settled as `done`
-    (the drafts whose words are in it go) by: any Notify (the section's, and the orphan notes') or press of that ticket, which look first and, if it is there,
-    send nothing and say "That press did land after all: your notes are on the ticket already" (or, when a draft stayed, "That press
-    did land after all, but a note that went with it is not in its comment: it is still here as your draft."); the board step, which reads each such
-    press's ticket for an hour (`GIVEN_BACK_WATCH_S`) after it was given back; and the section's poll. The ticket being in a later stay
-    since (a stay that began after that press's, or the fresh row blocked anew) is no landing, and a press then goes on. Nothing is
-    inferred from an agent's comment.
+    (the drafts whose words are in it go) by: any Notify or press of that ticket, the board step, which reads each such press's ticket
+    for an hour (`GIVEN_BACK_WATCH_S`) after it was given back, and the section's poll. **A returned note is never sent a second time
+    from a page drawn before the comment landed.** Notify (a section's, the Archive block's Send to team, and the notes on tickets no
+    longer waiting) looks for the press's comment first, with the one comments read the late watch makes (and one read of the ticket
+    when the comment is there; no call is added): a note that comment holds goes as sent and nothing is posted for it ("That press did
+    land after all: your notes are on the ticket already. Nothing was sent."); a note it does not hold (changed since, or written
+    since) is still his to send, is sent, and the answer adds "The comment of <press> reached <ticket> after all, with the notes that
+    went with it as they were then."; when the comments cannot be read nothing is sent ("Nothing was sent: the earlier press of this
+    ticket was given back, and its comments could not be read ..."). A press looks first in the same way and, if the comment is there,
+    sends nothing and says so (when a draft stayed: "That press did land after all, but a note that went with it is not in its comment:
+    it is still here as your draft."). The ticket being in a later stay since (a stay that began after that press's, or the fresh row
+    blocked anew) is no landing, and a press then goes on, but a note the old comment holds still goes as sent first, so the new press
+    does not carry it again. A landed press that kept a note says so wherever the ticket is next shown, to the person who pressed, for as
+    long as he keeps that note: its section, its Archive block, or "Notes on tickets that are no longer waiting" ("<press> is on
+    <ticket>, but a note that went with it is not in its comment: it is still here as your draft. Look at the ticket before sending it
+    again."). In the Archive block a returned note can be sent or deleted; it has no box to change it there, so it is changed by
+    deleting it and typing a new one ("Notes on tickets that are no longer waiting" is on the Planning tab; a closed planning ticket's
+    block is at `?tab=planning&sub=archive`). Nothing is inferred from an agent's comment.
   - **Finish this press.** The press's own comment is on the ticket and, ten minutes after it was first seen (`FINISH_AFTER_S`; noted once, never moved, by whichever read first finds it with the label on: the press's own re-read, the poll, the board step, a late landing found by any of them or by Notify or a press), the
     round's label is still there (by the list as last read): the section says "The board recorded the comment of this press but did not
     finish the rest of it (the label change and the hand-over) N after writing it. Finish this press sends the same update again, without

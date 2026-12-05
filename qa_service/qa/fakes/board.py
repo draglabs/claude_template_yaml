@@ -18,8 +18,8 @@ from ..times import parse_time
 UPDATE_ONLY, BOTH = "update without its comment", "comment and label"
 LANDED = {"update_issue": (UPDATE_ONLY, BOTH), "add_comment": ("comment",), "create_issue": ("ticket",)}
 LANDED_WORDS = ('answer_lost names what reached the board for each write call: update_issue "update without its comment" or "comment and '
-                'label", add_comment "comment", create_issue "ticket"; when nothing reached it, use write_lost. The comment of an update '
-                'without the update is not a state the real board can be left in by one press: it writes the update first.')
+                'label", add_comment "comment", create_issue "ticket"; when nothing reached it, use write_lost. The board writes the '
+                'update first, then the comment; so a comment without its update cannot happen.')
 
 
 class LostAnswers(dict):

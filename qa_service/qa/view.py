@@ -136,8 +136,8 @@ class Viewer:
     # W-H11, with the `archive` switch on: the tickets the kept Archive holds. His drafts on them are in the Archive, not with the notes on
     # tickets that are no longer waiting.
     archived: frozenset = frozenset()
-    # W-H15: ticket id -> the newest press record of it whose comment did not reach the ticket (the label gone without it), when it is the newest
-    # record of its round: wherever the ticket is shown, one sentence says so.
+    # W-H15: ticket id -> the newest press record of it whose comment did not reach the ticket (the label gone without it), or which landed
+    # without a note that went with it, when it is the newest record of its round: wherever the ticket is shown, one sentence says so.
     unsent: Mapping[str, "PressRow"] = field(default_factory=dict)
 
 
@@ -244,12 +244,25 @@ def unsent_words(press: "PressRow", notes: bool) -> str:
     return (UNSENT_APPLIED if press.answer.endswith(press_rules.APPLIED) else UNSENT_SAID) % (comments.FIRST_LINES.get(press.kind, press.kind), press.identifier or "the ticket", UNSENT_NOTES if notes else ".")
 
 
+# A press that landed without the words of a note that went with it (press_rules.NOTE_KEPT): said to the person who pressed, wherever the
+# ticket is shown, for as long as he keeps that note.
+NOTE_KEPT_SAID = ("%s is on %s, but a note that went with it is not in its comment: it is still here as your draft. "
+                  "Look at the ticket before sending it again.")
+
+
+def note_kept_words(press: "PressRow") -> str:
+    return NOTE_KEPT_SAID % (comments.FIRST_LINES.get(press.kind, press.kind), press.identifier or "the ticket")
+
+
 def unsent_for(ticket_id: str, viewer: Viewer) -> str:
-    """The sentence a section of this ticket shows for a press of it whose comment did not reach the ticket, or ""."""
+    """The sentence a section of this ticket shows for a press of it whose comment did not reach the ticket, or which landed without a
+    note that went with it; or ""."""
     press = viewer.unsent.get(ticket_id) if ticket_id else None
     if press is None:
         return ""
     mine = [one for one in viewer.drafts if one.id in set(press.draft_ids)] if viewer.may_press and viewer.user == press.username else []
+    if press.state == "done":
+        return note_kept_words(press) if mine else ""
     if not mine and viewer.now - (press.unsent_at or 0.0) >= pressed_rules.PRESSED_KEPT_S:
         return ""
     return unsent_words(press, bool(mine))

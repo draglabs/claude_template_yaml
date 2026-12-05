@@ -78,6 +78,7 @@ SENT_TO_TEAM = "Sent to the team: %d note%s on %s as one comment. Nothing else o
 ALREADY_SAVED = "That note is already saved as a draft, so nothing new was saved. Nothing has gone to the team."
 
 
+LANDED_TOO = " The comment of %s reached %s after all, with the notes that went with it as they were then."
 HELD_PRESS = ("Nothing was sent: the press of this ticket is held, and the notes you wrote before it went with the press: they "
               "will be on the ticket, in its comment, if it lands. Sending them a second way could put them on the ticket twice.")
 HELD_NEW = ("Nothing was sent. Your new note is saved as a draft, and it will be there to send once the press settles; "
@@ -130,11 +131,20 @@ def notify(request: Request) -> Response:
             riding = store.riding_draft_ids(user)
             fresh = [one for one in store.drafts_for(user, ticket_id, each) if one.id not in riding]
             return section.answer(request, key, HELD_NEW if fresh else HELD_PRESS)
+    landed_too = ""
     if ticket_id and kind != "new":
-        for each in dict.fromkeys([round_, draft_round]):          # a press given back may have landed after all: nothing is sent twice
+        # A press given back may have landed after all (its comment is looked for: one read): a note that comment holds is on the ticket
+        # and is never sent twice; one it does not hold (changed since, or written since) is still his to send, and the answer says the
+        # press's comment is there too. When the comments cannot be read, nothing is sent.
+        for each in dict.fromkeys([round_, draft_round]):
             late = settle.settle_late(store, section.board_for_press(request), ticket_id, each, request.now)
-            if late:
+            if late in (settle.LATE_WORDS, settle.LATE_KEPT):
+                pressed = store.latest_press(ticket_id, each)
+                landed_too = LANDED_TOO % (comments.FIRST_LINES.get(pressed.kind, pressed.kind), pressed.identifier or "the ticket")
+            elif late:
                 return section.answer(request, key, late)
+        if landed_too and not [one for one in store.drafts_for(user, ticket_id, draft_round) if not one.held]:
+            return section.answer(request, key, settle.LATE_WORDS)
     token = secrets.token_hex(8)
     returned = False          # the board has answered: a failure after that may be of a comment that went
     try:
@@ -164,6 +174,7 @@ def notify(request: Request) -> Response:
             store.hold_claim(token)
         else:
             store.release_claim(token)
+        sentence += landed_too
     except BaseException:
         # Something failed on our side. Before the board answered nothing went: the drafts are his again. After, they may
         # have gone: they are held, never released to be sent twice and never hidden.

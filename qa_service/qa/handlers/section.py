@@ -138,7 +138,7 @@ def viewer_for(request: Request, said: Optional[Dict[str, str]] = None) -> view.
         presses=pressed, posted=request.store.posted_all(), said=said or {}, now=request.now, runs=request.store.load_board_runs(),
         given_back={key: one for key, one in newest.items() if one.state == "superseded" and one.given_back_at is not None and one.unsent_at is None},
         unsent={one.ticket: one for one in sorted(newest.values(), key=lambda row: row.unsent_at or 0.0)
-                if one.state == "superseded" and one.unsent_at is not None})
+                if (one.state == "superseded" and one.unsent_at is not None) or (one.state == "done" and one.answer.endswith(presses.NOTE_KEPT))})
 
 
 def held_pulls(project) -> pulls.Held:

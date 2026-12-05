@@ -35,6 +35,9 @@ LANDED, NOT_LANDED, WAIT = "landed", "not landed", "wait"
 LEFT = "left the round"
 # Kept at the end of such a press's answer when the read that settled it had the ticket in hand and it stood as the press sets it.
 APPLIED = "the ticket stood as the press sets it"
+# Kept at the end of a landed press's answer when a note that went with it is not in its comment (settle.take_sent_drafts): it did not go
+# with the press, and stays his draft.
+NOTE_KEPT = "a note that went with it is not in its comment, and is kept as a draft"
 PLANNING_ROUND = "planning"
 
 

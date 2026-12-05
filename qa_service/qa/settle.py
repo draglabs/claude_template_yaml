@@ -32,7 +32,7 @@ NO_COMMENT = "the ticket no longer carried the label and the press's own comment
 BLIND = "the ticket no longer carried the label, and the press's comment could not be looked for, so its notes are kept as may have been sent"
 # A note whose words are not in the press's comment did not go with it, whatever the press came to: it stays his draft (a draft he changed
 # after it was given back; a comment that is the press's by the id rule and carries none of it).
-NOTE_KEPT = "a note that went with it is not in its comment, and is kept as a draft"
+NOTE_KEPT = presses.NOTE_KEPT
 LATE_WORDS = "That press did land after all: your notes are on the ticket already. Nothing was sent."
 LATE_KEPT = ("That press did land after all, but a note that went with it is not in its comment: it is still here as your draft. "
              "Nothing was sent.")
@@ -228,6 +228,7 @@ def settle_late(store: Store, board: Board, ticket_id: str, round_: str, now: fl
     if not carries:
         end_stay(store, latest, now)
     if of_another_stay(store, latest, got.value):
+        take_sent_drafts(store, latest, body)          # the press is not restored, but a note its comment holds is on the board: it rides no other press
         return ""
     kept = take_sent_drafts(store, latest, body)
     if not store.restore_done(latest.id, LATE_ANSWER + "; " + NOTE_KEPT if kept else LATE_ANSWER):

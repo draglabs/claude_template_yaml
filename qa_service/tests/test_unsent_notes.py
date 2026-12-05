@@ -391,6 +391,95 @@ class WhereItIsShownTest(Held):
         self.assertNotIn(NOTES_BACK, block)
         self.assertNotIn("rode with the accept", block)
 
+    # --- the press's comment lands late, and the page was drawn before any read saw it ---
+
+    KEPT = "Accept is on ACM-2, but a note that went with it is not in its comment: it is still here as your draft."
+
+    def lands_late_unseen(self, change=None, archive=True):
+        """The ticket closed by another hand and the note given back; then (the draft changed, if asked) the press's comment reaches the
+        ticket, and no read of the board is made after it."""
+        self.hold(sent=True)
+        take_the_label_off(self.board)
+        self.board.rows_by_status = {"done": [dict(self.board.issues["id-2"], completedAt="2026-12-02T10:00:00Z", updatedAt="2026-12-02T10:00:00Z")]}
+        self.clock.now = self.row("id-2", "2").gave_up_at + 130
+        self.section_now(key=KEY2)
+        self.not_sent()
+        self.registry_store().set_switch("archive", archive)
+        path = "/?tab=p-p1&sub=archive" if archive else "/"
+        self.page(path=path)
+        self.fake.run_behind()
+        self.page(path=path)
+        if change:
+            self.registry_store().update_draft("alice", self.drafts()[0].id, change)
+        self.board.lands_late("id-2", "comment and label")
+        self.board.issues["id-2"] = dict(self.board.issues["id-2"], status="done")           # still closed, as the other hand left it
+        self.clock.forward(30)
+
+    def notify(self, archive=True):
+        if archive:
+            return self.post("/notify", ticket="id-2", round="archive", draft_round="2", tab="p-p1", sub="archive", inplace=True)
+        return self.post("/notify", ticket="id-2", round="2", draft_round="2", inplace=True)
+
+    def test_notify_from_a_page_drawn_before_the_comment_landed_sends_nothing_for_a_note_the_press_carried(self):
+        for archive in (True, False):
+            with self.subTest(archive=archive):
+                self.setUp()
+                self.lands_late_unseen(archive=archive)
+                answer = self.notify(archive)
+                self.assertEqual(self.board.count("add_comment"), 0)                 # the note is on the ticket once, in the press's comment
+                self.assertIn("your notes are on the ticket already", answer.text)
+                self.assertEqual(self.drafts(), [])
+                self.assertEqual(self.row("id-2", "2").state, "done")
+
+    def test_a_changed_note_is_sent_and_the_answer_says_the_press_s_comment_is_on_the_ticket_too(self):
+        self.lands_late_unseen(change="changed since")
+        answer = self.notify()
+        posted = [one["body"] for one in self.writes() if one["call"] == "add_comment"]
+        self.assertEqual(len(posted), 1)
+        self.assertIn("> changed since", posted[0])
+        self.assertNotIn("rode with the accept", posted[0])
+        self.assertIn("Sent to the team: 1 note on ACM-2", answer.text)
+        self.assertIn("The comment of Accept reached ACM-2 after all, with the notes that went with it as they were then.", answer.text)
+        self.assertEqual(self.drafts(), [])
+
+    def test_when_the_comments_cannot_be_read_notify_sends_nothing(self):
+        self.lands_late_unseen()
+        self.board.problems["comments"] = "reading the comments could not be done: the board answered HTTP 502"
+        answer = self.notify()
+        self.assertEqual(self.board.count("add_comment"), 0)
+        self.assertIn("Nothing was sent", answer.text)
+        self.assertEqual([d.body for d in self.drafts()], ["rode with the accept"])
+
+    def test_the_kept_note_is_said_in_the_archive_block_and_under_notes_on_tickets_that_are_no_longer_waiting(self):
+        for archive in (True, False):
+            with self.subTest(archive=archive):
+                self.setUp()
+                self.lands_late_unseen(change="changed since", archive=archive)
+                self.fake.run_behind()                                               # the board step settles the press: it landed
+                self.assertEqual(self.row("id-2", "2").state, "done")
+                text = self.page(path="/?tab=p-p1&sub=archive" if archive else "/")
+                block = n.section(text, "a-ACM-2" if archive else "orphans")
+                self.assertIn("changed since", block)
+                self.assertIn(self.KEPT + " Look at the ticket before sending it again.", block)
+                self.assertNotIn("did not reach", block)
+
+    def test_a_new_press_when_the_ticket_waits_again_does_not_carry_a_note_the_old_comment_holds(self):
+        self.lands_late_unseen(archive=False)
+        self.board.issues["id-2"] = n.fresh(2, n.L2, n.OTHER)                        # back in the round: a new stay
+        self.board.rows_by_label["label-2"] = [n.tv.row(2, (n.L2,))]
+        self.board.rows_by_status = {}
+        comments = self.board.comments
+        self.board.problems["comments"] = "x"                                        # the read behind the page does not see the comment
+        self.page()
+        self.fake.run_behind()
+        self.page()
+        del self.board.problems["comments"]
+        self.assertEqual([d.body for d in self.drafts()], ["rode with the accept"])
+        self.press(ticket="id-2", kind="accept")
+        sent = [one["body"] for one in self.writes() if one["call"] == "update_issue"]
+        self.assertEqual(len([one for one in sent if "rode with the accept" in one]), 1)     # only the first press ever carried it
+        self.assertEqual(self.drafts(), [])
+
 
 class CarriedOverTest(Held):
     def test_a_store_made_before_keeps_its_settled_presses_as_they_were(self):
