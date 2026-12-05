@@ -9,8 +9,9 @@ TryBoard adds, each one switchable from the control address:
 - `issue_fails`: ticket id -> sentence: reading that one ticket fails (502), every other ticket reads as before;
 - `refuse`: write call -> {"status", "body"}: the board refuses that write with that HTTP status and JSON body, as the real reader
   would say it (in both board modes); nothing is written;
-- `comments_land`: a comment the board took (a comment post, or an update carrying one) is added to the ticket's comments, as the real
-  board does; off, it is only recorded as a write, as the fake does;
+- `comments_land`: a comment the board took and answered (a comment post, or an update carrying one) is added to the ticket's comments,
+  as the real board does; off, it is only recorded as a write, as the fake does. A write whose answer was lost lands what `answer_lost`
+  names for it (W-H15: "comment", or "comment and label" for an update), whatever this says;
 - `reopens_on_comment`: a comment on a closed ticket reopens it (status `todo`, out of the closed list), as the board's rule says.
 
 StandInTransport answers the addresses HttpBoard asks, under https://board.example.test/api/ and nothing else, by asking the TryBoard
@@ -113,11 +114,15 @@ class TryBoard(FakeBoard):
                                                                      assignee_agent_id=assignee_agent_id, project_id=project_id)
 
     def _taken(self, call: str, answer: Answer) -> bool:
-        """Whether the board did the write: it answered, or it did it and the answer was lost."""
-        return answer.ok or (call in self.answer_lost and call not in self.write_lost and call not in self.problems)
+        """Whether the board did the write and answered. A write whose answer was lost lands what `answer_lost` names (the fake's own
+        rule, `_lost_comment`), whatever `comments_land` says."""
+        return answer.ok
 
-    def _land(self, issue_id: str, body: str) -> None:
-        if not self.comments_land or not body:
+    def _lost_comment(self, ticket: str, body: str) -> None:
+        self._land(ticket, body, named=True)
+
+    def _land(self, issue_id: str, body: str, named: bool = False) -> None:
+        if not (self.comments_land or named) or not body:
             return
         when = datetime.datetime.fromtimestamp(self.clock.now if self.clock else time.time(), datetime.timezone.utc)
         with self._land_lock:
@@ -155,7 +160,7 @@ class TryBoard(FakeBoard):
     def knobs(self) -> Dict[str, Any]:
         """What the control can set, as it is now."""
         return {"slow": list(self.slow) if self.slow is not None else None, "dead": self.down, "refuse": dict(self.refuse), "fail": dict(self.problems),
-                "answer_lost": sorted(self.answer_lost), "write_lost": sorted(self.write_lost), "sleep": dict(self.sleep),
+                "answer_lost": dict(self.answer_lost), "write_lost": sorted(self.write_lost), "sleep": dict(self.sleep),
                 "comments_land": self.comments_land, "issue_fails": dict(self.issue_fails), "reopens_on_comment": self.reopens_on_comment, "blocked_at": self.blocked_at,
                 "applies_updates": self.applies_updates}
 

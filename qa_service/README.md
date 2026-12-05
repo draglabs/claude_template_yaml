@@ -763,12 +763,12 @@ and protected release tags that only the service's release token may create. Wha
   state, the drafts it carried) has a unique index on (ticket, round) over every record that is not `superseded`, so the rule does not
   depend on the stay at all. States:
   - `inflight`: written before the update is sent;
-  - `done`: the board answered, or a read showed the ticket no longer carries the round's label;
+  - `done`: the board answered, or a read found the press's own comment on the ticket (W-H15: the label gone alone is not enough);
   - `unconfirmed`: the board did not answer and it is not known whether the press landed. The row keeps when the service stopped waiting
     (`gave_up_at`), what is known (`answer`: the call, and the board's status or "no answer after N s"), and the lines its comment ends with
     (`closing`: the "By" line and the commit line(s), no note text);
-  - `superseded`: a `done` press that the ticket has since come back from, or a held press whose button was given back (`given_back_at`):
-    history, still counted.
+  - `superseded`: a `done` press that the ticket has since come back from, or a held press whose button was given back (`given_back_at`),
+    or one found not sent because the ticket left the round before it landed (`given_back_at` and `unsent_at`): history, still counted.
   A refused update takes the record back, so it can be pressed again. Before any board call, a `done` record of the stay the kept
   list shows refuses a second press, and a press from a page that is out of date is refused, one sentence and no write: a page drawn
   before an earlier press of that round, or drawn in an earlier stay of the ticket (it left and came back by another hand, so no
@@ -788,7 +788,7 @@ and protected release tags that only the service's release token may create. Wha
   - **The press's time.** A press has 30 seconds (`PRESS_BUDGET_S`) for all its board calls. Its one write, the update, is given
     all that is left of them as its timeout (`HttpBoard.update_issue`), not the 5 seconds a read has (reads are bounded by 5 and by
     what is left). Notify the team and a new ticket keep the 5 seconds. After an update that got no answer the ticket is read once
-    more (and, if the label is still on, its comments), the two reads sharing one budget of 5 seconds, so a press that waited the
+    more, and its comments, the two reads sharing one budget of 5 seconds, so a press that waited the
     whole 30 can take about 35, and about 40 with the wait for the ticket's lock. A board was seen taking 13 seconds.
   - **Fits the server, and what the server costs.** waitress's `channel_timeout` (120 seconds, its default, not changed) closes only a
     connection with no request in progress (`maintenance` skips a channel that has requests, and a request stays queued on its channel
@@ -802,10 +802,18 @@ and protected release tags that only the service's release token may create. Wha
     (the slot is taken before the try is charged). Adding a user (the command) is not bounded by it. Against the container's
     `--memory 1g` (`examples/docker-run.sh`): a hash holds about 128 MiB, so two at once are about 256 MiB at most, and the other six
     threads hold ordinary requests, which are small; before this the limit allowed four hashes (about 512 MiB) and no more threads.
-  - **Landed means either sign.** After an update that got no answer (or a 500) the ticket is read again. The round's label gone:
-    landed. The label still on: the ticket's newest 100 comments (`settle.COMMENTS_READ`) are read, and the press's own comment among
-    them also means landed. A ticket with more than 100 newer comments than the press's could hide it; the label is then the only sign.
-    Landed settles the row as `done` and the drafts it carried go (exactly those). The comment with the label still on means the board
+  - **Landed means its own comment is there.** After an update that got no answer (or a 500) the ticket is read again, and its newest 100
+    comments (`settle.COMMENTS_READ`): the press's own comment among them means landed, the label on or gone. **The label gone without that
+    comment is another hand's (W-H15):** the ticket left the round before the press landed, so a read made two minutes or more after the
+    service stopped waiting (the give-back rule's own period, `GIVE_BACK_AFTER_S`) records the press as "not sent: the ticket left the round before the press landed" (`superseded`, `unsent_at`,
+    and `given_back_at`, so a comment that turns up late still settles it, below), the notes that rode in it are his unsent drafts again,
+    nothing is posted for them (he decides whether to send them), and wherever the ticket is next shown (its section in the waiting list,
+    a pressed section, its Archive block, or "Notes on tickets that are no longer waiting") one sentence says "<press> on <ticket> was not
+    sent: the ticket left the round before the press landed, so the notes that went with it are your unsent drafts again; nothing was
+    posted for them." (to others, and once he no longer keeps them, the sentence alone, for a day). Before the two minutes it is held, as
+    with the label on: a slow board may still write it. A ticket with more than 100 newer comments than the press's could hide it, and is
+    then judged not sent; its notes come back and nothing is lost. Landed settles the row as `done` and the drafts it carried go (exactly
+    those). The comment with the label still on means the board
     is still applying it (it writes the comment first): it is landed for the purpose of never pressing again. The sentence says the
     comment is on the ticket (the "where it is" line says the rest is not yet applied), and the section shows the press as pressed (no button) until the
     board has applied it and the next read of the board takes the ticket out of the waiting list. The time the comment was first seen is
@@ -818,16 +826,17 @@ and protected release tags that only the service's release token may create. Wha
     read is followed by one read of the ticket's comments, and their ids are kept on the row (`seen_ids`): one of those is never the
     press's, however alike, so an older comment of the same kind (a stay pressed, left and pressed again) never counts, and the board's
     clock and the service's are never compared. That read is one more board call for every press (three: the ticket, the comments, the
-    update). If it fails, the row keeps no ids and its comment sign is off: only the label settles it. A row made before these columns
-    has none either.
-  - **Held.** Neither sign: the row is `unconfirmed`, stamped with when the service stopped waiting (`gave_up_at`, the clock read right
+    update). If it fails, the row keeps no ids and its comment sign is off; a row made before these columns has none either. Such a row
+    whose label is gone is settled `done` as before W-H15, but its notes are not said sent: they are kept as "may already have been sent"
+    (Send again, Discard these notes), so they are never lost and never claimed to be on the board.
+  - **Held.** No comment of the press, the label on or gone: the row is `unconfirmed`, stamped with when the service stopped waiting (`gave_up_at`, the clock read right
     after the update returned) and with what is known (the terse form, `the update: no answer after 30 s; the re-read: ...`, which is also
     what the log carries; the section says it for a person: "The board did not answer in 30 seconds. When the ticket was read again it
     still had the fdr_qa_1 label."). The notes that rode in the update are shown as "Sent with this press, kept here until it settles":
     they cannot be changed or deleted (a forged change or delete is refused in words and the text kept), and Notify cannot send them a
     second way. A note typed during the hold is a new draft with its own id: shown as not sent, kept by the settle, and Notify during the
     hold keeps it as a draft and says it will be there to send once the press settles. When the press settles done they go (they are on
-    the board); when the button is given back they are ordinary drafts again.
+    the board); when the button is given back, or the press is found not sent, they are ordinary drafts again.
   - **The held wording.** One paragraph, which says once: do not press again; that it was sent once and the board may still be applying it
     (and that your notes went with it only to the person who pressed, and only if there were notes); what is known; "Reload this page to
     ask the board again. If the board shows no sign of it two minutes after the service stopped waiting for it, the press button comes
@@ -839,8 +848,9 @@ and protected release tags that only the service's release token may create. Wha
     longer held. A section is replaced unless the person is busy in it (`busy()` in `view.js`: text in its notes box, a press or note of that
     section in flight, or an opener (`<details>`) of its ticket open; where focus sits is not one of them; the view keeping itself current, W-H7, also counts a focused notes box). A section skipped because he
     is busy is tried again at the next ask. After a swap the focus goes to the new result sentence.
-  - **The poll settles by reading one ticket.** That request reads the ticket (one call) and, when it still carries the label, its newest 100
-    comments (one more). A held press is read for at most once in 5 seconds (`READ_EVERY_S`, kept on the row) whoever asks, so 50 asks in a
+  - **The poll settles by reading one ticket.** That request reads the ticket (one call) and its newest 100 comments (one more; before W-H15
+    only while the label was on). The board step, which has the label from its lists, reads the comments of each held press's ticket (one
+    call each, the ticket left the list or not). A held press is read for at most once in 5 seconds (`READ_EVERY_S`, kept on the row) whoever asks, so 50 asks in a
     second make one read; the others get the kept state. A read that failed counts as the attempt: it is noted when it ended, so a board
     that does not answer is asked no more often than one that does. It queues no board refresh and never sends the update; the update is sent once in the
     life of a press, whatever opens the page or presses by hand. Opening the view settles held presses first, inside the request, so one reload tells
@@ -852,12 +862,12 @@ and protected release tags that only the service's release token may create. Wha
     next page he opens; while only the comment is there it says only that, and the "where it is" line says the rest. A held press's own answer
     says what is known of the board once (in the section), and a given-back press's sentence is said once.
   - **The button comes back** only when a read begun two minutes (`GIVE_BACK_AFTER_S`) or more after the service stopped waiting for the
-    update finds neither sign. The count is from `gave_up_at`, never from when the request began. A row with no such time (a crash left it in
+    update finds no comment of it and the label still on (with the label gone, it is found not sent, above). The count is from `gave_up_at`, never from when the request began. A row with no such time (a crash left it in
     flight, or it was made before the column) counts from its press's time plus 30 seconds; an in-flight row is taken for a crash's when older
     than 45 seconds. Giving back keeps the row as history (`superseded`, `given_back_at`), a new press can be recorded, and the drafts stay for
     it. It is logged (`press given back: kind=... ticket=... no sign after N s`). The section says why: "The earlier press (...) showed no
     sign on the board two minutes after the service stopped waiting for it, so it can be pressed again."
-  - **A late landing after that.** A given-back press whose comment turns up afterwards, with the label on or gone, is settled as `done`
+  - **A late landing after that.** A given-back press, or one found not sent, whose comment turns up afterwards, with the label on or gone, is settled as `done`
     (its drafts go) by: any Notify (the section's, and the orphan notes') or press of that ticket, which look first and, if it is there,
     send nothing and say "That press did land after all: your notes are on the ticket already"; the board step, which reads each such
     press's ticket for an hour (`GIVEN_BACK_WATCH_S`) after it was given back; and the section's poll. The ticket being in a later stay
@@ -1958,7 +1968,7 @@ the run's clock is ahead. The actions, named in `tools/try/trycontrol.py`:
 |---|---|---|
 | `state` | (GET) | the run: sources, options, ports, hosts, the seeded pressed and held tickets, each project's tokens |
 | `clock` | `{"forward": 120}` | moves the clock of the service and the board forward |
-| `board` | `{"project", ...}` with any of `"fail": {"who_am_i": "words"}`, `"refuse": {"update_issue": {"status": 422, "body": {"message": "ticket is locked"}}}`, `"dead": true`, `"sleep": {"issue": 3}`, `"issue_fails": {"id-NTH-7": "words"}`, `"answer_lost": ["update_issue"]`, `"write_lost": [...]`, `"slow": [2, 50]`, `"comments_land"`, `"reopens_on_comment"`, `"blocked_at"` | how the stand-in board answers; GET `board?project=north` says how it is set (see below) |
+| `board` | `{"project", ...}` with any of `"fail": {"who_am_i": "words"}`, `"refuse": {"update_issue": {"status": 422, "body": {"message": "ticket is locked"}}}`, `"dead": true`, `"sleep": {"issue": 3}`, `"issue_fails": {"id-NTH-7": "words"}`, `"answer_lost": {"update_issue": "comment"}`, `"write_lost": [...]`, `"slow": [2, 50]`, `"comments_land"`, `"reopens_on_comment"`, `"blocked_at"` | how the stand-in board answers; GET `board?project=north` says how it is set (see below) |
 | `ticket` | `{"project", "identifier", "round": "1"\|"2"\|"planning"\|"closed"\|"none", "set": {"title", "status", "updatedAt", "blockedTransitionAt", ...}, "comment": {"body", "authorType"}, "read": false}` | adds or changes a ticket (labels follow its round), then the service reads it (`"read": false`: not yet); GET `ticket?project=north&identifier=NTH-1` reads it with its comments |
 | `read` | `{"project", "kinds": ["view"]}` | the service reads now, in the control's own thread, and answers when every read has ended: `view` (what an open reads), or any of `board`, `runs`, `apps`, `pulls` and `archive` (these two whatever their age), `accepted`, `git` |
 | `switch` | `{"project", "name", "on"}` | a feature switch of one project, as the settings page sets it |
@@ -1966,7 +1976,7 @@ the run's clock is ahead. The actions, named in `tools/try/trycontrol.py`:
 | `raw` | `{"source": "board"\|"git"\|"app"\|"webhook", "project", "status", "body", ...}`, `{"source", "project", "clear": true}` | with that source on `http`, it answers exactly that status and body: the board a `"path"` (after `/api/`) for `"method"` GET, POST or PATCH; the git host a `"path"` after its API root without the query (`projects/north%2Fapp/merge_requests`); an app its `"app"` and `"environment"`; the webhook its POST |
 | `model` | `{"project", "pieces": ["A split ", "\ud83d", "\ude00", " pair."], "delay_s": 0.5, "sdk_encoding": true}` | the chat model's next answers, streamed one piece at a time (a pause before each); with `sdk_encoding` (the default) a conversation holding a lone half fails before it is sent, as the SDK does |
 | `pull` | `{"project", "repo", "number", "identifier", "state": "open"\|"merged"\|"closed"}` | a pull request on the stand-in git host, on the ticket by the prefix rule |
-| `scenario` | `{"name": "planning", "project", "identifier", "blocked": true}`, `{"name": "held-closed", "project", "identifier", "note"}` | a planning ticket (the Strategist's, `fdr_question`, the Planning project), with or without a blocked time; a held Accept whose ticket the board closed (below) |
+| `scenario` | `{"name": "planning", "project", "identifier", "blocked": true}`, `{"name": "held-closed" \| "held-landed", "project", "identifier", "note"}` | a planning ticket (the Strategist's, `fdr_question`, the Planning project), with or without a blocked time; a held Accept whose ticket the board closed, with nothing of it landed or with its comment landed (below) |
 | `forget` | `{"project", "tables": [...]}` (all by default) | deletes what the store keeps of what the service read (the waiting, accepted and Archive lists, pull requests, counts, branches, asked statuses, release facts): the next open finds no list kept, as on a first start. Posted statuses, presses, drafts, notes and sessions stay |
 | `kept` | `{"project", "table": "board_list"\|"accepted_list"\|"archive_list"\|"repo_pulls"\|"release_facts", "key", "body"}` | **test only**: writes `body` (text, JSON or not) exactly as that kept list, read now (`key`: the repo, or the release's name, of the two kept per key), as an earlier version might have left it. Its answer says `read_as_kept`: whether the service reads that body as what is kept; `false` means the service treats it as nothing kept (not the shape it writes, or text the cleaning would change) and reads its source again. GET `kept?project=south&table=board_list` (`&key=app` for the two kept per key) answers the body kept now, as text, to change and write back |
 | `restart` | `{}` | the service built again from its files and store, as after a restart; the board, the clock and the options are kept, and a timer the old app had asked for does nothing |
@@ -1982,10 +1992,14 @@ answered at all, as `dead` says it. `refuse` answers a write with that HTTP stat
 says it ("updating the ticket could not be done: the board answered HTTP 422: ticket is locked"; 502, 503, 504 and the CDN's 52x are
 a lost answer, not a refusal); nothing is written. `slow` is the fake's own model of a board that applies a press's update late
 (W-H4): it shows only on a press, moves the run's clock instead of waiting (by at most the press's 30 seconds; `clock_offset` says
-by how much), and a press whose update lands after its budget is held. `answer_lost` (done, answer lost), `write_lost` (not done, no
-answer) and `issue_fails` (reading that one ticket fails) are the parts of a held press: a press stays held while neither its label
-going nor its own comment can be seen, i.e. while the update is not applied (`write_lost`, or `answer_lost` with `comments_land`
-off) or the ticket cannot be read. `reopens_on_comment` is per project, in the same action.
+by how much), and a press whose update lands after its budget is held. A lost answer names what reached the board (W-H15; there is
+no shorthand, and a list is refused): `answer_lost` is `{"update_issue": "comment" | "comment and label", "add_comment": "comment",
+"create_issue": "ticket"}`, the answer lost after that much was done; `write_lost` (a list of calls) is nothing reached the board, no
+answer. A press is one update and the board writes its comment first, so "the label without the comment" is not a state the real board
+can produce and cannot be set; `comments_land` and `applies_updates` are about writes the board answered, never a lost one. A press
+stays held while its own comment cannot be seen (the label on or gone, until a read made two minutes or more after the service stopped
+waiting): `write_lost`, `slow`, or `issue_fails` (reading that one ticket fails); `answer_lost` with "comment" settles at the press's own
+re-read (its comment is there), and with "comment and label" lands at once. `reopens_on_comment` is per project, in the same action.
 
 **Recipes** (paste into a QA brief; first `c() { "$PY" "$T" ctl --dir <scratch>/run1 "$@"; }`, a function, as zsh does not split a
 variable into words):
@@ -2002,14 +2016,14 @@ variable into words):
 - *A posted status:* `POST https://qa.south.example.test/api/status` with `Authorization: Bearer <tokens.south.harness_token>` and the status
   JSON for `worker`.
 - *A held press with the ticket closed:* `c scenario '{"name":"held-closed","project":"north","identifier":"NTH-95","note":"rode with the accept"}'`.
-  The Accept is held with the note riding, the board closed the ticket (closed list; its round-2 row kept), reading it fails, and the
-  Archive (switched on, read) shows it with "These notes of yours were written in the Final accept ..." and Notify the team, which
-  answers "Nothing was sent: this page could not confirm that that ticket is one of this project's tickets". `board {"issue_fails": {}}`
-  lets it be read again. What happens then, exactly: at the next read the held Accept is settled as landed ("settled by a read: the
-  ticket no longer carried the label"), and the note that rode with it is recorded as sent with that press, so it is no longer
-  offered; but in this scenario the board never took the update (its answer was "lost" and nothing was applied), so no comment
-  carrying the note was written on the board. Whether the service should say so is a question for the item's owner; do not count it
-  as sent to the board.
+  The Accept is held with the note riding, the board closed the ticket by another hand (in the closed list, in no label's list, nothing of
+  the press on it), reading it fails, and the Archive (switched on, read) shows it with "These notes of yours were written in the Final
+  accept ...". `c clock '{"forward":130}'` then `c read '{"project":"north"}'`: the press is found not sent (W-H15: the label gone
+  without the press's own comment is another hand's), the Archive block says "Accept on NTH-95 was not sent: the ticket left the round
+  before the press landed, ..." and offers the note again with Notify the team; nothing was posted, and the note is not recorded as sent.
+  Notify answers "Nothing was sent: this page could not confirm ..." while the ticket cannot be read: `c board '{"project":"north","issue_fails":{}}'`
+  first, and it sends the note as one QA notes comment. Its twin, `"name":"held-landed"` (another identifier, e.g. NTH-96), is the same
+  with the press's comment landed: the scenario's own read settles it done, and the note is on the ticket once (`c ticket` shows it).
 - *A planning ticket:* `c scenario '{"name":"planning","project":"north","identifier":"NTH-90","blocked":true}'`.
 - *A chat send with a half fails as with a real key:* post the chat a conversation holding `\ud800` (as `JSON.stringify` writes a lone
   half); the answer is the stop line "The chat could not get an answer. Send it again to ask again." and the log says "the model's call
@@ -2048,7 +2062,8 @@ variable into words):
 - The seeded held presses (`NTH-7`, `STH-7`) stay held while their ticket keeps its round-2 label and none of the press shows on the
   board. Your own actions can end them: a `read` once the run's clock has moved 2 minutes past the press gives the button back ("The
   earlier press (Accept) showed no sign on the board two minutes after the service stopped waiting for it, so it can be pressed
-  again"); moving the ticket out of round 2 (`ticket` with another `round`) lets a read settle it as landed. To keep one held, keep
+  again"); moving the ticket out of round 2 (`ticket` with another `round`) lets a read begun 2 minutes after the press find it not sent (its
+  comment is not on the ticket; W-H15), its note back as a draft. To keep one held, keep
   clock moves under 2 minutes in all and leave its ticket where it is; for a held press of your own, use `scenario held-closed` or
   `board {"write_lost": ["update_issue"]}` before pressing.
 - `ticket` always takes the identifier (`NTH-5`); the board's id is `id-` and the identifier (`id-NTH-5`, as `issue_fails` wants it).

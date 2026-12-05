@@ -59,7 +59,7 @@ class UnlistedNotifyTest(PressedCase):
     def test_the_boards_identifier_is_what_a_draft_that_is_not_sent_is_shown_under(self):
         self.board.issues["id-30"] = {"id": "id-30", "identifier": "ACM-30"}
         self.keep("id-30", identifier="ACM-111")
-        self.board.answer_lost.add("add_comment")
+        self.board.answer_lost["add_comment"] = "comment"
         self.post("/notify", ticket="id-30", round="1", inplace=True)
         self.assertEqual(self.drafts()[0].identifier, "ACM-30")
 

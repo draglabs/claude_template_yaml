@@ -3,6 +3,8 @@ write carried), never from the form field alone. Through the WSGI app against th
 import html
 import re
 
+import helpers
+
 from test_notes_presses import Case, user_comment
 
 NOTE = "zz-typed-and-never-saved"
@@ -78,9 +80,7 @@ class PressNoteWordsTest(Case):
 
     def test_a_press_whose_answer_was_lost_but_which_landed_says_the_note_went_with_it(self):
         self.page()
-        self.board.answer_lost.add("update_issue")
-        landed = lambda call: self.board.issues.update({"id-1": dict(self.board.issues["id-1"], labels=[])}) if call == "update_issue" else None   # noqa: E731
-        self.board.on_write = landed
+        self.board.answer_lost["update_issue"] = "comment and label"     # the board did it, and its answer was lost (W-H15: named)
         sentence = said(self.go("id-1", "complete", "1", NOTE))
         self.assertIn("it landed", sentence)
         self.assertIn("Sent, with your note.", sentence)

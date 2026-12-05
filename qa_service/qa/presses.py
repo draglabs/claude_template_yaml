@@ -18,8 +18,8 @@ IN_PROGRESS = "in_progress"
 # A press is sent at once, in the request: its board calls share this much time, and its update is given all that is left of it.
 PRESS_BUDGET_S = 30
 # A press the board did not answer may still land, long after the service stopped waiting (13, 25 and 60 seconds were all
-# seen or tried). Its button comes back only when a read begun this long after the service STOPPED WAITING for the update
-# finds neither sign of it (the label gone, the press's own comment on the ticket).
+# seen or tried). Its button comes back (the label still on), or it is found not sent (the label gone, W-H15), only when a read begun
+# this long after the service STOPPED WAITING for the update finds no comment of it on the ticket.
 GIVE_BACK_AFTER_S = 120
 # An in-flight record this much older than its press is one a crash left: no request holds it any more. The press's time, and
 # the one re-read after it (which has its own 5 seconds), and the wait for the ticket's lock.
@@ -28,6 +28,9 @@ GIVE_BACK_AFTER_S = 120
 FINISH_AFTER_S = 600
 STALE_INFLIGHT_S = PRESS_BUDGET_S + 15
 LANDED, NOT_LANDED, WAIT = "landed", "not landed", "wait"
+# W-H15: the round's label is gone and the press's own comment is not on the ticket: another hand took the ticket out of the round before
+# the press landed. The press was not sent, and the notes that rode in it are the person's unsent drafts again.
+LEFT = "left the round"
 PLANNING_ROUND = "planning"
 
 
@@ -127,14 +130,19 @@ def gave_up_of(pressed_at: float, gave_up_at: Optional[float]) -> float:
     return gave_up_at if gave_up_at else pressed_at + PRESS_BUDGET_S
 
 
-def settle(gave_up: float, began: float, carries: bool, commented: bool) -> str:
+def settle(gave_up: float, began: float, carries: bool, commented: bool, knowable: bool = True) -> str:
     """What a press that got no answer came to. `began` is when the read that looked began, `gave_up` when the service stopped waiting.
-    The label gone, or the press's own comment on the ticket: it landed (the comment with the label still on means the board is
-    still applying it, which is landed for the purpose of never pressing again). Neither: it is waited for until a read begun
-    GIVE_BACK_AFTER_S after the give-up (never after the request began) still finds neither. A read that failed is not asked here."""
-    if not carries or commented:
+    The press's own comment on the ticket: it landed (with the label still on, the board is still applying it, which is landed for the
+    purpose of never pressing again). The label gone with no comment of the press: the ticket left the round by another hand, and the
+    press did not land (LEFT); the label still on and no comment: not landed. Either is judged only by a read begun GIVE_BACK_AFTER_S
+    after the give-up (never after the request began): a slow board may still write the press. `knowable` is False for a press whose
+    comment cannot be looked for (no closing lines kept, or no note of what was on the ticket when it began): for it the label gone is
+    landed, as before W-H15, and the caller keeps its notes as may have been sent. A read that failed is not asked here."""
+    if commented or (not carries and not knowable):
         return LANDED
-    return NOT_LANDED if began - gave_up >= GIVE_BACK_AFTER_S else WAIT
+    if began - gave_up < GIVE_BACK_AFTER_S:
+        return WAIT
+    return NOT_LANDED if carries else LEFT
 
 
 # What the section's press is, for "Finish this press" (one rule, for the page that offers it and the request that sends it).
@@ -194,6 +202,9 @@ def person_words(known: str) -> str:
                 said.append("The board gave no usable answer.")
         elif call == "the re-read" and what.startswith("the ticket still carried "):
             said.append("When the ticket was read again it still had the %s label." % what[len("the ticket still carried "):])
+        elif call == "the re-read" and what.startswith("the ticket no longer carried "):
+            said.append("When the ticket was read again it no longer had the %s label, and the press's own comment was not seen on it."
+                        % what[len("the ticket no longer carried "):])
         elif call == "the re-read":
             said.append("The ticket could not be read again.")
         elif call == "the comments read":
