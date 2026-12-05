@@ -262,6 +262,29 @@ class WhereItIsShownTest(Held):
         self.assertIn("rode with the accept", orphans)
         self.assertIn("Notify the team (1)", orphans)
 
+    def sent_once(self, answer):
+        """Notify sent the returned note, as he decided: one QA notes comment carrying it, and the draft gone."""
+        self.assertRegex(answer.text, r"Sent (to the team: )?1 note on ACM-2 as one comment")
+        posted = [one for one in self.writes() if one["call"] == "add_comment"]
+        self.assertEqual(len(posted), 1)
+        self.assertTrue(posted[0]["body"].startswith("QA notes\n"))
+        self.assertIn("> rode with the accept", posted[0]["body"])
+        self.assertEqual(self.drafts(), [])
+
+    def test_the_returned_note_is_sent_by_notify_from_notes_on_tickets_that_are_no_longer_waiting(self):
+        self.closed_by_another_hand()
+        self.page()
+        self.fake.run_behind()
+        self.sent_once(self.post("/notify", ticket="id-2", round="2", draft_round="2", inplace=True))
+
+    def test_the_returned_note_is_sent_by_notify_from_the_archive_block(self):
+        self.closed_by_another_hand()
+        self.registry_store().set_switch("archive", True)
+        self.page(path="/?tab=p-p1&sub=archive")
+        self.fake.run_behind()
+        self.page(path="/?tab=p-p1&sub=archive")
+        self.sent_once(self.post("/notify", ticket="id-2", round="archive", draft_round="2", tab="p-p1", sub="archive", inplace=True))
+
     def test_with_the_archive_on_in_the_ticket_s_archive_block(self):
         self.closed_by_another_hand()
         self.registry_store().set_switch("archive", True)

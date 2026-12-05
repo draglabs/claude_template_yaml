@@ -18,8 +18,8 @@ IN_PROGRESS = "in_progress"
 # A press is sent at once, in the request: its board calls share this much time, and its update is given all that is left of it.
 PRESS_BUDGET_S = 30
 # A press the board did not answer may still land, long after the service stopped waiting (13, 25 and 60 seconds were all
-# seen or tried). Its button comes back only when a read begun this long after the service STOPPED WAITING for the update
-# finds neither sign of it (the label gone, the press's own comment on the ticket).
+# seen or tried). Its button comes back (the label still on), or it is found not sent (the label gone, W-H15), only when a read begun
+# this long after the service STOPPED WAITING for the update finds no comment of it on the ticket.
 GIVE_BACK_AFTER_S = 120
 # An in-flight record this much older than its press is one a crash left: no request holds it any more. The press's time, and
 # the one re-read after it (which has its own 5 seconds), and the wait for the ticket's lock.

@@ -4,8 +4,8 @@ One press at a time per ticket, from the fresh read to the record. It is: refuse
 read the ticket fresh, settle an earlier press of that round, decide (presses.decide), claim the drafts, record the press
 in flight, send ONE update that carries the comment with the labels, the assignee and the status, then keep what the board
 answered and remove the drafts it carried. A refused update takes the record back. An update that got no answer is not
-known: the ticket is read again, and the label, or the press's own comment, says whether it landed. Otherwise the press is
-held: the record keeps when the service stopped waiting and what is known, the page settles it by reading that ticket
+known: the ticket is read again, and its comments: the press's own comment says it landed (the label gone without it is another
+hand's, W-H15). Otherwise the press is held: the record keeps when the service stopped waiting and what is known, the page settles it by reading that ticket
 (qa/settle.py), and the update is never sent a second time for it.
 """
 from __future__ import annotations
@@ -147,7 +147,7 @@ def _press_locked(request: Request, kind: presses.Kind, where: str, ticket) -> s
     if live:
         if live.state in ("inflight", "unconfirmed"):
             # No request holds the lock, so an in-flight record is a crash's, and an unconfirmed one got no answer: the
-            # label, or the press's own comment, says which it was, and the button is not given back before two minutes
+            # press's own comment says it landed (the label gone without it: not sent, W-H15), and the button is not given back before two minutes
             # after the service stopped waiting. Nothing is sent here for it.
             signs, said = settle.read(board, live, carried)
             if signs is None:
@@ -215,8 +215,8 @@ def _press_locked(request: Request, kind: presses.Kind, where: str, ticket) -> s
             return ("Nothing was sent: %s The press was not recorded either, so it can be pressed again. Your notes are safe here.%s"
                     % (answered.problem, dropped))
         # No answer, or a 500, which can follow a write that was part done: either way it is not known. Read the ticket again,
-        # with a read's own short time (the press's time went to the update). The label gone, or the press's own comment on
-        # the ticket, means it landed; neither means it is held and the page settles it.
+        # with a read's own short time (the press's time went to the update), and its comments. The press's own comment on the
+        # ticket means it landed; without it, the label on or gone, it is held and the page settles it.
         known = _known("the update", answered)
         reread = section.board_for_reread(request)             # one short time for both reads after the update
         again = reread.issue(ticket.id)

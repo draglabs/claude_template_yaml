@@ -805,7 +805,7 @@ and protected release tags that only the service's release token may create. Wha
     update). If it fails, the row keeps no ids and its comment sign is off; a row made before these columns has none either. Such a row
     whose label is gone is settled `done` as before W-H15, but its notes are not said sent: they are kept as "may already have been sent"
     (Send again, Discard these notes), so they are never lost and never claimed to be on the board.
-  - **Held.** Neither sign: the row is `unconfirmed`, stamped with when the service stopped waiting (`gave_up_at`, the clock read right
+  - **Held.** No comment of the press, the label on or gone: the row is `unconfirmed`, stamped with when the service stopped waiting (`gave_up_at`, the clock read right
     after the update returned) and with what is known (the terse form, `the update: no answer after 30 s; the re-read: ...`, which is also
     what the log carries; the section says it for a person: "The board did not answer in 30 seconds. When the ticket was read again it
     still had the fdr_qa_1 label."). The notes that rode in the update are shown as "Sent with this press, kept here until it settles":
@@ -838,12 +838,12 @@ and protected release tags that only the service's release token may create. Wha
     next page he opens; while only the comment is there it says only that, and the "where it is" line says the rest. A held press's own answer
     says what is known of the board once (in the section), and a given-back press's sentence is said once.
   - **The button comes back** only when a read begun two minutes (`GIVE_BACK_AFTER_S`) or more after the service stopped waiting for the
-    update finds neither sign. The count is from `gave_up_at`, never from when the request began. A row with no such time (a crash left it in
+    update finds no comment of it and the label still on (with the label gone, it is found not sent, above). The count is from `gave_up_at`, never from when the request began. A row with no such time (a crash left it in
     flight, or it was made before the column) counts from its press's time plus 30 seconds; an in-flight row is taken for a crash's when older
     than 45 seconds. Giving back keeps the row as history (`superseded`, `given_back_at`), a new press can be recorded, and the drafts stay for
     it. It is logged (`press given back: kind=... ticket=... no sign after N s`). The section says why: "The earlier press (...) showed no
     sign on the board two minutes after the service stopped waiting for it, so it can be pressed again."
-  - **A late landing after that.** A given-back press whose comment turns up afterwards, with the label on or gone, is settled as `done`
+  - **A late landing after that.** A given-back press, or one found not sent, whose comment turns up afterwards, with the label on or gone, is settled as `done`
     (its drafts go) by: any Notify (the section's, and the orphan notes') or press of that ticket, which look first and, if it is there,
     send nothing and say "That press did land after all: your notes are on the ticket already"; the board step, which reads each such
     press's ticket for an hour (`GIVEN_BACK_WATCH_S`) after it was given back; and the section's poll. The ticket being in a later stay
@@ -1973,7 +1973,8 @@ off) or the ticket cannot be read. `reopens_on_comment` is per project, in the s
   the press on it), reading it fails, and the Archive (switched on, read) shows it with "These notes of yours were written in the Final
   accept ...". `$C clock '{"forward":130}'` then `$C read '{"project":"north"}'`: the press is found not sent (W-H15), the Archive block says
   "Accept on NTH-95 was not sent: the ticket left the round before the press landed, ..." and offers the note again with Notify the team;
-  nothing was posted. Its twin, `"name":"held-landed"` (another identifier, e.g. NTH-96), is the same with the press's comment landed: the
+  nothing was posted. Notify answers "could not confirm" while the ticket cannot be read: `$C board '{"project":"north","issue_fails":{}}'`
+  first, and it sends the note as one QA notes comment. Its twin, `"name":"held-landed"` (another identifier, e.g. NTH-96), is the same with the press's comment landed: the
   scenario's own read settles it done, and the note is on the ticket once (`$C ticket` shows it).
 - *A planning ticket:* `$C scenario '{"name":"planning","project":"north","identifier":"NTH-90","blocked":true}'`.
 - *A split emoji from the model:* `$C model '{"project":"north","pieces":["A split ","\ud83d","\ude00"," pair."],"delay_s":0.5}'`, then

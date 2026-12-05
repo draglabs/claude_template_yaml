@@ -389,8 +389,8 @@ class Refresher:
         return found
 
     def _read_signs(self, project: Project, board: Board, snapshot: Snapshot, began: float) -> Dict[int, settle.Signs]:
-        """For each press the read may settle, the signs of its landing: the label from the list just read, and, for a ticket that
-        still carries it, that ticket's comments (one read each, and none when nothing is held). A read that failed gives none."""
+        """For each press the read may settle, the signs of its landing: the label from the list just read, and that ticket's comments,
+        the label on or gone (one read each, and none when nothing is held; W-H15). A read that failed gives none."""
         signs: Dict[int, settle.Signs] = {}
         for one, carries in self._held_presses(project, snapshot, began):
             found = _one_ask(lambda: Answer(value=settle.read(board, one, carries)), "reading a held press's ticket")
@@ -400,9 +400,9 @@ class Refresher:
 
     def _settle_presses(self, project: Project, snapshot: Snapshot, began: float, signs: Mapping[int, settle.Signs]) -> None:
         """A press the board did not answer, or one a crash left in flight, is settled by this read, by the rule settle.apply
-        holds: the label gone, or the press's own comment on the ticket, means it landed (the record stands, its drafts go);
-        neither, and the read begun two minutes or more after the service stopped waiting, means it did not (the button comes
-        back). The list is as of when the read began, so a press is settled only by a read that began after it. A round this
+        holds: the press's own comment on the ticket means it landed (the record stands, its drafts go); no comment, and the read begun
+        two minutes or more after the service stopped waiting, means it did not: the button comes back (the label on), or it is
+        recorded not sent and its drafts are his again (the label gone, W-H15). The list is as of when the read began, so a press is settled only by a read that began after it. A round this
         read cannot speak for is left, and so is a press whose ticket or comments could not be read."""
         now, store = self._clock(), project.store
         for one, _ in self._held_presses(project, snapshot, began):
