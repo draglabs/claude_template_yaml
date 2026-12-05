@@ -85,6 +85,7 @@ class FakeBoard(Board):
         self.deadline: Optional[Deadline] = None      # the budget the press gave the board it was last handed
         self.update_timeouts: List[float] = []        # what each update was given to answer in, as the real side would give it
         self._pending: List[Tuple[float, str, str, Dict[str, Any]]] = []      # (at, "comment" or "rest", ticket, what)
+        self._applied: List[Dict[str, Any]] = []      # the updates (the records in `writes`) whose first write the board has made
         # A dead board: a ticket or comments read waits as long as the real side would let it (its 5 s, or what is left of the
         # budget it was handed, whichever is less), moving the test's clock, and fails; with nothing left it is not sent at all.
         self.dead = False
@@ -125,14 +126,16 @@ class FakeBoard(Board):
     def lands_late(self, ticket: str, landed: str) -> None:
         """The last update this board was sent for the ticket reaches it now, as far as `landed` names (the update without its comment, or
         both): what a slow board does late. Only an update the board was sent can land (one `write_lost` never reached it), and the
-        comment is never written twice."""
+        comment is never written twice. An update the board has applied already is not applied a second time: its comment is the second
+        write of the same request and changes nothing else, so a ticket another hand moved since stays as that hand left it."""
         if landed not in LANDED["update_issue"]:
             raise ValueError("%r: %s" % (landed, LANDED_WORDS))
         sent = [one for one in self.writes if one.get("call") == "update_issue" and one.get("ticket") == ticket]
         if not sent:
             raise ValueError("no update for %s reached this board, so nothing of one can land" % ticket)
         last = sent[-1]
-        if last.get("labels") is not None:
+        if last.get("labels") is not None and not any(one is last for one in self._applied):
+            self._applied.append(last)
             self._apply_rest(ticket, last["labels"], last["assignee"], last["status"])
         if landed == BOTH and last.get("body") and not any(one.get("body") == last["body"] for one in self.comments_by_issue.get(ticket, [])):
             self._lost_comment(ticket, last["body"])
@@ -152,6 +155,7 @@ class FakeBoard(Board):
                     {"id": "slow-%d" % len(self.comments_by_issue.get(ticket, [])), "body": what["body"], "createdAt": datetime.datetime.fromtimestamp(at, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                      "authorType": "user"})
                 continue
+            self._applied.append(what["write"])
             self._apply_rest(ticket, what["labels"], what["assignee"], what["status"])
 
     def _apply_rest(self, ticket: str, labels, assignee: str, status: str) -> None:
@@ -178,9 +182,11 @@ class FakeBoard(Board):
         with self._lock:
             self.writes.append(dict(call="update_issue", ticket=ticket, body=body, labels=list(labels) if labels is not None else None,
                                     assignee=assignee, status=status))
+            written = self.writes[-1]
         if body:
             self._pending.append((sent + comment_after, "comment", ticket, {"body": body}))
-        self._pending.append((sent + rest_after, "rest", ticket, {"labels": list(labels or []), "assignee": assignee, "status": status}))
+        self._pending.append((sent + rest_after, "rest", ticket, {"labels": list(labels or []), "assignee": assignee, "status": status,
+                                                                    "write": written}))
         if rest_after <= left:
             self.clock.forward(rest_after)
             self._tick()
@@ -296,15 +302,17 @@ class FakeBoard(Board):
             return Answer(problem="the call could not be done: " + lost, unknown=True, cause="no answer after 5 s")
         with self._lock:
             self.writes.append(dict(call=call, **fields))
-            number = len(self.writes)
+            written, number = self.writes[-1], len(self.writes)
         landed = self.answer_lost.get(call)
         if landed:
             if call == "update_issue" and fields.get("labels") is not None:
+                self._applied.append(written)
                 self._apply_rest(fields["ticket"], fields["labels"], fields["assignee"], fields["status"])
             if call == "add_comment" or landed == BOTH:
                 self._lost_comment(fields["ticket"], fields.get("body", ""))
             return Answer(problem="the call could not be done: " + lost, unknown=True, cause="no answer after 5 s")
         if call == "update_issue" and fields.get("labels") is not None and self.applies_updates:
+            self._applied.append(written)
             self._apply_rest(fields["ticket"], fields["labels"], fields["assignee"], fields["status"])
         return Answer(value={"id": "new-%d" % number, "identifier": "%s-%d" % (self.prefix, 900 + number)})
 

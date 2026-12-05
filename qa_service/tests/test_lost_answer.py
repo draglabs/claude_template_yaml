@@ -74,3 +74,15 @@ class WhatLandedTest(unittest.TestCase):
         press(board)
         board.lands_late("id-1", "comment and label")         # the second write of the same request, made later
         self.assertEqual((len(board.comments_by_issue["id-1"]), labels(board)), (1, []))
+
+    def test_a_comment_landing_late_does_not_apply_again_an_update_the_board_already_applied(self):
+        """The real board's second write is the comment alone: when another hand has put the label back since the update was applied,
+        the late comment leaves the ticket as that hand left it."""
+        board = board_with_a_ticket()
+        board.answer_lost["update_issue"] = "update without its comment"
+        press(board)
+        back = dict(board.issues["id-1"], labels=[{"id": "label-1", "name": "fdr_qa_1"}], labelIds=["label-1"], status="blocked")
+        board.issues["id-1"] = back                           # another hand: back in the round
+        board.lands_late("id-1", "comment and label")
+        self.assertEqual(len(board.comments_by_issue["id-1"]), 1)
+        self.assertEqual((labels(board), board.issues["id-1"]["status"]), (["fdr_qa_1"], "blocked"))

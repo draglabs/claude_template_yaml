@@ -10,7 +10,8 @@ POST /board                      {"project", and any of: "fail": {call: sentence
                                   board writes it first and its comment after), "comment" (a comment post), "ticket" (a new ticket)}, "write_lost": [write call] (nothing reached it), "slow": [comment s,
                                   rest s] | null, "comments_land": bool,
                                   "reopens_on_comment": bool, "blocked_at": time | null, "lands_late": identifier (the last
-                                  update sent for that ticket lands now, with its comment)}
+                                  update sent for that ticket lands now, with its comment; one the board
+                                  applied already is not applied again)}
 GET  /ticket?project=P&identifier=I   a ticket as the board holds it, with its comments
 POST /ticket                     {"project", "identifier", "round": 1|2|planning|closed|none (to add or move it), "set": {field: value},
                                   "comment": {"body", "authorType", ...}, "read": false}: adds or changes a ticket (trydata.put_ticket),
@@ -151,7 +152,8 @@ class Control:
                 raise Refused("blocked_at is a board time, or null")
             board.blocked_at = body["blocked_at"]
         if "lands_late" in body:
-            # W-H16: the last update the board was sent for that ticket lands now, its comment with it (never written twice).
+            # W-H16: the last update the board was sent for that ticket lands now, its comment with it (never written twice; an update
+            # already applied is not applied again: the comment is the board's second write).
             identifier = body["lands_late"]
             if not isinstance(identifier, str) or not identifier:
                 raise Refused("lands_late is a ticket's identifier, e.g. %s-97" % trydata.PROJECTS[name]["prefix"])
