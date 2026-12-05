@@ -70,6 +70,7 @@ Items started before 2026-12-04 (through W-H4 and W-H6) ran the earlier cycle: a
 | W-H13 | [A try harness in the repo, so a QA pass does not build its own](w-h13.md) | S | — | done | Orchestrator (template orchestrator) | — |
 | W-H14 | [Text from every outside source is made well-formed where it enters](w-h14.md) | XS | — | done | Orchestrator (template orchestrator) | — |
 | W-H15 | [A note that rode a press which never landed is given back, not recorded as sent](w-h15.md) | S | ⚠️ | merged | Orchestrator (template orchestrator) | — |
+| W-H16 | [A press known to have landed stands as done even when its comment was lost](w-h16.md) | XS | — | pending | — | — |
 
 ## Notes
 
