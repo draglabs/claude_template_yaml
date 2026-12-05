@@ -2117,8 +2117,8 @@ variable into words):
   the round), `c read '{"project":"north","kinds":["board"]}'`, reload: the draft goes (its words are in the comment, once) and the
   section says, to the presser only and for a day, "The comment of an earlier press of NTH-97 (Accept) reached the ticket after all
   ..." in place of the "did not reach" sentence, also after a new Accept from that section (which carries no note: the note is on
-  the ticket once). Moved out of the round again (`c ticket '{..., "round":"none"}'`) it is said in the ticket's pressed section,
-  or at the top of "Notes on tickets that are no longer waiting" when it has none.
+  the ticket once). Closed by another hand after that (`c ticket '{..., "round":"closed"}'`) it is said in the ticket's Archive
+  block (the scenario switched the Archive on), or at the top of "Notes on tickets that are no longer waiting" with the Archive off.
 - *A planning ticket:* `c scenario '{"name":"planning","project":"north","identifier":"NTH-90","blocked":true}'`.
 - *A chat send with a half fails as with a real key:* post the chat a conversation holding `\ud800` (as `JSON.stringify` writes a lone
   half); the answer is the stop line "The chat could not get an answer. Send it again to ask again." and the log says "the model's call
