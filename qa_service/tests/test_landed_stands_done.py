@@ -216,6 +216,21 @@ class UpgradeTest(Applied):
         self.post("/notify", ticket="id-2", round="2", draft_round="2", inplace=True)
         self.stands()
 
+    def test_an_upgraded_press_is_never_put_back_when_a_later_read_finds_the_ticket_moved_on(self):
+        self.generic()
+        self.board.rows_by_label["label-3"] = [dict(self.board.issues["id-2"])]
+        self.run_steps("accepted")
+        self.stands()
+        moved = dict(self.board.issues["id-2"], assigneeAgentId="a-ref", status="done", labels=[], labelIds=[])
+        self.board.issues["id-2"] = moved
+        self.board.rows_by_label["label-3"] = []
+        self.board.rows_by_status = {"done": [dict(moved, completedAt="2026-12-02T10:00:00Z", updatedAt="2026-12-02T10:00:00Z")]}
+        self.clock.forward(60)
+        self.page()
+        self.run_steps("board", "runs", "accepted")
+        self.post("/notify", ticket="id-2", round="2", draft_round="2", inplace=True)
+        self.assertTrue(presses.landed_unsent(self.stands()))
+
 
 class LateCommentTest(Applied):
     def test_a_comment_that_turns_up_late_is_handled_by_w_h15_s_rules(self):
