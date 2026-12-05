@@ -5,14 +5,19 @@ answers with a drawn page or a 4xx in words, never a 500. An identifier used to 
 change, or that is empty, not text, `.` or `..`, is not used: its row is dropped. Every value is made up; nothing opens a connection."""
 import dataclasses
 import json
+import os
 import re
+import sqlite3
 import unittest
+from contextlib import closing
 
 import helpers
+import test_archive as ta
 import test_board_malformed as bm
+import test_notes_presses as n
 import test_view_pulls as vp
 from chat_case import ChatCase
-from qa import appsite, harness, wellformed
+from qa import appsite, fresh, pressed, wellformed
 from qa.answer import Deadline
 from qa.appsite_http import HttpAppSite
 from qa.board_http import HttpBoard
@@ -24,9 +29,10 @@ from qa.transport import Reply
 from qa.webhook import Ask
 from qa.webhook_http import HttpWebhook
 from qa.wsgi import App
+from release_case import PAGE, RELEASE, ReleaseCase
 from test_api_harness import HarnessCase, run
 from test_api_status import PLUGIN_REPOS, TOKEN_A
-from test_appsite import REPOS, SHA, dev, live
+from test_appsite import SHA, dev, live
 
 HIGH, LOW, FFFD = "\ud800", "\udc00", "�"
 SMILE = "\U0001F600"
@@ -52,13 +58,6 @@ def encodable(value):
     """Whether every text in `value` (dataclasses, tuples and all) encodes as UTF-8; raises when one does not."""
     json.dumps(value, ensure_ascii=False, default=lambda one: dataclasses.asdict(one) if dataclasses.is_dataclass(one) else str(one)).encode("utf-8")
     return True
-
-
-class DeepTest(unittest.TestCase):
-    def test_the_deep_body_is_read_by_json_loads_and_not_by_the_walk(self):
-        decoded = json.loads(deep())
-        with self.assertRaises(RecursionError):
-            wellformed.well_formed(decoded)
 
 
 class RuleTest(unittest.TestCase):
@@ -146,13 +145,6 @@ class GitHostTest(unittest.TestCase):
                 "pull_requests": lambda: host.pull_requests("app"),
                 "create_tag": lambda: host.create_tag("app", "v1", SHA, "the release", "fake-release-token-x")}
 
-    def test_a_pull_request_with_a_lone_half_in_its_title_is_kept_cleaned(self):
-        for half in (HIGH, LOW):
-            transport = FakeTransport()
-            transport.replies[PULLS] = bm.ok([merge_request(7, "ACM-1-x", title="Make " + half)])
-            [one] = git_host(transport).pull_requests("app").value
-            self.assertEqual(one.title, "Make " + FFFD)
-
     def test_a_pull_request_whose_number_or_branch_cannot_build_an_address_is_dropped_and_the_rest_kept(self):
         bad = [merge_request(8, "ACM-1-x" + HIGH), merge_request(9, LOW), merge_request(10, " ACM-1-y"), merge_request(11, "."),
                merge_request(12, ".."), merge_request(13, ""), merge_request("14", "ACM-1-z"), merge_request(True, "ACM-1-z"),
@@ -188,6 +180,8 @@ class GitHostTest(unittest.TestCase):
                 got = read()
                 self.assertFalse(got.ok, name)
                 self.assertTrue(encodable(got.problem), name)
+        made = body_with({"name": "v1", "commit": {"id": SHA}}, deep())           # the tag write's answer is walked whole too
+        self.assertFalse(git_host(Everywhere(Reply(200, made))).create_tag("app", "v1", SHA, "the release", "fake-release-token-x").ok)
 
 
 class GitHostPageTest(vp.PullsCase):
@@ -214,14 +208,14 @@ class GitHostPageTest(vp.PullsCase):
                 self.assertIn(vp.DIFF % 7, text)
                 self.assertNotIn(vp.DIFF % 8, text)          # its branch cannot be used: the row is dropped, its link missing
 
-    def test_a_deep_answer_draws_the_waiting_page(self):
-        self.served(body_with([merge_request(7, "ACM-1-first")], deep()))
-        self.page()
-        self.assertNotIn(vp.DIFF % 7, self.page())
-
-    def test_dot_names_and_outer_whitespace_in_a_branch_are_dropped(self):
-        self.served(merge_request(7, "ACM-1-first"), merge_request(8, " ACM-1-x"), merge_request(9, "."), merge_request(10, ".."))
-        self.assertEqual([one[0] for one in self.links(self.page())], [vp.DIFF % 7])
+    def test_a_list_kept_before_the_cleaning_with_a_lone_half_is_not_shown_and_is_read_again(self):
+        self.served(merge_request(7, "ACM-1-first"))
+        for half in (HIGH, LOW):
+            kept = json.dumps([dataclasses.asdict(vp.pr(7, "ACM-1-first", title="Make " + half))])     # as a version before W-H14 kept it: the half escaped
+            self.registry_project().store.keep_pulls("app", self.clock.now, kept, "")
+            self.assertNotIn(vp.DIFF % 7, self.page())           # drawn (page() checks the 200), without the list that cannot be drawn
+            self.fake.run_behind()                               # the open asked for the read a fresh list would not get
+            self.assertIn(vp.DIFF % 7, self.page())
 
 
 # --- an app's status, asked and posted ---
@@ -236,12 +230,6 @@ class StatusParseTest(unittest.TestCase):
             got = appsite.parse_status(json.dumps(dev(app="ap" + half)), "app", "dev", secrets=())
             self.assertTrue(encodable(got.problem))
         self.assertEqual(appsite.parse_status(body_with(dev(), deep()), "app", "dev", secrets=()).problem, "its answer was not JSON")
-
-    def test_the_asked_status_is_read_cleaned(self):
-        transport = FakeTransport()
-        transport.replies[REPOS[0].prod_status_url] = bm.ok(live(version="v1" + HIGH))
-        site = HttpAppSite(REPOS, helpers.SECRET_VALUES["app_token"], transport, Deadline(10, helpers.Clock()), 5, [])
-        self.assertEqual(site.status("app", "production").value.version, "v1" + FFFD)
 
 
 class StatusPageTest(helpers.Workspace):
@@ -277,12 +265,132 @@ class StatusPageTest(helpers.Workspace):
             self.assertIn("v1" + FFFD, self.client.get("/status", ALPHA_HOST).text)
             self.assertIn("f" + FFFD, self.client.get("/", ALPHA_HOST).text)
 
+    def test_a_posted_status_with_bytes_that_are_not_utf8_is_refused_in_words_and_not_kept(self):
+        good = json.dumps(live(app="plugin", version="Größe " + SMILE), ensure_ascii=False).encode("utf-8")
+        for body, where in ((good.replace("Größe".encode("utf-8"), b"Gr\xf6\xdfe"), "the text at version is not UTF-8"),
+                            (json.dumps(live(app="plugin")).encode("utf-16"), "the body is not UTF-8")):
+            response = self.client.request("POST", "/api/status", ALPHA_HOST, headers={"Authorization": "Bearer " + TOKEN_A}, origin=None, raw=body)
+            self.assertEqual(response.status, 400)
+            self.assertEqual(json.loads(response.body)["error"], "The status was refused: %s." % where)
+            self.assertEqual(self.client.app.registry.by_host(ALPHA_HOST).store.load_statuses(), {})
+        response = self.client.request("POST", "/api/status", ALPHA_HOST, headers={"Authorization": "Bearer " + TOKEN_A}, origin=None, raw=good)
+        self.assertEqual(response.status, 200)
+        self.assertIn("Größe " + SMILE, self.client.get("/status", ALPHA_HOST).text)
+
     def test_a_status_kept_before_the_cleaning_with_a_lone_half_draws_every_page(self):
         flags = [{"name": "f" + HIGH, "ticket": "ACM-1", "added": "2026-11-20"}]
         kept = json.dumps(dev(app="plugin", flags=flags))            # as a version before W-H14 kept a post: the half escaped
         self.client.app.registry.by_host(ALPHA_HOST).store.keep_posted("plugin", "dev", self.clock.now, kept)
         for path in self.PAGES:
             self.assertLess(self.client.get(path, ALPHA_HOST).status, 500, path)
+
+
+# --- a body kept in the store before the cleaning: not kept, not shown, read again ---
+
+# What each page says while a kept body is not used: the sentences the product already has for "not read yet".
+SAYS = {"list": "The board cannot be reached, so the tickets waiting for you cannot be shown.",
+        "archive": "The Archive is being read from the board. It is shown here when that read is done.",
+        "accepted": "Not read yet: the board is asked for these tickets",
+        "release": "Whether it is on main is not known yet."}
+
+ESCAPED = "\\ud800"          # a lone half as json.dumps wrote it into a kept body
+
+
+class KeptBodyTest(ta.Case):
+    """Each kept body, with a lone half put into it as a version before the cleaning could have kept it: the page that draws it says
+    what it says when nothing is kept yet (SAYS), the source is read again, and no page answers 500 meanwhile or after."""
+    PAGES = ("/", "/?tab=p-p1&sub=archive", "/status", "/view/board", "/archive/items?tab=p-p1", "/harness/", "/release")
+
+    def setUp(self):
+        super().setUp()
+        self.kept = self.registry_store()
+        self.kept.set_switch(fresh.SWITCH, True)
+        self.opened()
+        self.get("/status")
+        self.fake.run_behind()
+
+    def get(self, path):
+        response = self.client.get(path, n.HOST)
+        self.assertEqual(response.status, 200, path)
+        return response.text
+
+    def every_page(self):
+        """Every page opened, the reads behind each run: each is drawn. The texts by path."""
+        texts = {}
+        for path in self.PAGES:
+            texts[path] = self.get(path)
+            self.fake.run_behind()
+        return texts
+
+    def halved(self, body, words):
+        self.assertIn(words, body)
+        return body.replace(words, words + ESCAPED)
+
+    def test_a_kept_list_of_the_board_is_read_again_in_the_open_and_while_the_board_fails_the_page_says_so(self):
+        kept = self.kept.load_list()
+        self.kept.save_list(kept.read_at, self.halved(kept.body, "Ticket 1"))
+        self.board.problems = {name: "the board is down" for name in ("issues_with_label", "labels", "who_am_i")}
+        failing = self.every_page()
+        self.assertNotIn("Ticket 1", failing["/"])
+        self.assertIn(SAYS["list"], failing["/"])
+        self.board.problems = {}
+        self.clock.forward(120)
+        self.assertIn("Ticket 1", self.get("/"))                 # read in the open, as with no list kept
+        self.assertNotIn(ESCAPED, self.kept.load_list().body)
+
+    def test_kept_comments_are_read_again_at_the_next_refresh(self):
+        self.board.comments_move_updated = False
+        with closing(sqlite3.connect(os.path.join(self.data, "alpha.sqlite3"))) as conn, conn:
+            body = conn.execute("select body from ticket_comments where ticket = 'id-1'").fetchone()[0]
+            conn.execute("update ticket_comments set body = ? where ticket = 'id-1'", (self.halved(body, "try one"),))
+        self.clock.forward(120)
+        self.every_page()
+        self.assertIn("try one", self.every_page()["/"])
+        self.assertNotIn(ESCAPED, self.kept.load_list().body)
+
+    def test_a_kept_archive_says_it_is_being_read_and_is_read_again(self):
+        kept = self.kept.load_archive()
+        self.kept.save_archive(kept.read_at, self.halved(kept.body, "Closed ticket 125"))
+        first = self.get("/?tab=p-p1&sub=archive")
+        self.assertNotIn("Closed ticket 125", first)
+        self.assertIn(SAYS["archive"], first)
+        self.assertIn(SAYS["archive"], self.get("/archive/items?tab=p-p1"))
+        self.fake.run_behind()
+        self.assertIn("Closed ticket 125", self.every_page()["/?tab=p-p1&sub=archive"])
+        self.assertNotIn(ESCAPED, self.kept.load_archive().body)
+
+    def test_a_kept_accepted_list_is_not_shown_on_the_status_page_and_is_read_again(self):
+        kept = self.kept.load_accepted()
+        self.kept.save_accepted(kept.read_at, self.halved(kept.body, "Closed ticket 125"))
+        first = self.get("/status")
+        self.assertNotIn("Closed ticket 125", first)
+        self.assertIn(SAYS["accepted"], first)
+        self.fake.run_behind()
+        self.assertIn("Closed ticket 125", self.every_page()["/status"])
+
+    def test_kept_runs_of_the_board_are_not_used(self):
+        # A run's fields are compared and never drawn, so no page fails on one; the reader still takes no body the cleaning would change.
+        self.kept.save_board_runs(self.clock.now, json.dumps({"runs": [{"id": "r" + HIGH, "agentId": "a", "issueId": "id-1", "status": "s" + HIGH}],
+                                                              "closed": [], "window": {}}))
+        self.every_page()
+        self.assertIsNone(pressed.RunsRead.from_json(self.kept.load_board_runs().body))
+
+
+class KeptReleaseFactsTest(ReleaseCase):
+    def test_kept_release_facts_are_not_shown_and_are_read_again(self):
+        self.client.get(PAGE, RELEASE)
+        self.fake.run_behind()
+        [(tab, kept)] = self.store().load_release_facts().items()
+        facts = json.loads(kept.body)
+        facts["problems"] = ["reading the tags of app: " + HIGH]
+        self.store().keep_release_facts(tab, self.clock.now, json.dumps(facts))
+        first = self.client.get(PAGE, RELEASE)
+        self.assertEqual(first.status, 200)
+        self.assertIn(SAYS["release"], first.text)
+        self.fake.run_behind()
+        self.assertNotIn(ESCAPED, self.store().load_release_facts()[tab].body)
+
+
 
 
 # --- a harness post ---
@@ -310,6 +418,19 @@ class HarnessTest(HarnessCase):
         self.assertEqual(self.post(run()).status, 200)
         self.assertEqual(len(self.kept()), 1)
 
+    def test_bytes_that_are_not_utf8_are_refused_in_words_and_nothing_is_kept(self):
+        # What is kept must be what was sent: a body that only decodes with a replacement character is not.
+        body = json.dumps(run(), ensure_ascii=False).encode("utf-8")
+        title = run()["suites"][0]["cases"][1]["title"].encode("utf-8")
+        self.refused(body.replace(title, title + b"\xff"), "the text at suites[0].cases[1].title is not UTF-8")
+        self.refused(body[:-1] + b', "no\xffte": 1}', "the text at no" + FFFD + "te is not UTF-8")
+        self.refused(json.dumps(run()).encode("utf-16"), "the body is not UTF-8")
+        self.refused(b"\xff\xfe not json", "the body is not UTF-8")
+        data = run()
+        data["suites"][0]["cases"][1]["title"] = "Größe " + SMILE + " " + FFFD          # sent so, as UTF-8: kept so
+        self.assertEqual(self.post(json.dumps(data, ensure_ascii=False).encode("utf-8")).status, 200)
+        self.assertEqual(len(self.kept()), 1)
+
     def test_the_sentence_never_repeats_the_bad_text(self):
         data = run()
         data["suites"][0]["title"] = "SECRET-WORDS " + HIGH
@@ -321,11 +442,6 @@ class HarnessTest(HarnessCase):
         response = self.post(body_with(run(), deep()).encode())
         self.assertEqual((response.status, json.loads(response.body)["error"]), (400, "The run was refused: the body was not JSON."))
         self.assertEqual(self.kept(), [])
-
-    def test_the_parser_refuses_and_names_the_field(self):
-        data = run()
-        data["suites"][0]["cases"][0]["title"] = HIGH
-        self.assertIn("suites[0].cases[0].title", harness.parse_run(json.dumps(data), ["app"], helpers.Clock().now).problem)
 
 
 # --- the webhook's answer: never read ---
@@ -360,15 +476,21 @@ class ChatTest(ChatCase):
         self.assertEqual(text, "a" + SMILE + "b")
         self.assertEqual(last["t"], "done")
         self.assertIn("a" + SMILE + "b", last["html"])
+        self.assertEqual(self.streamed("\ud83d", "\ude00", "!")[0], SMILE + "!")        # a piece that is only the first half waits too
 
     def test_a_lone_high_half_at_the_end_and_a_lone_low_half_at_the_start_become_the_replacement_character(self):
         text, last = self.streamed(LOW + "start", "middle " + HIGH + " x", "end" + HIGH)
         self.assertEqual(text, FFFD + "startmiddle " + FFFD + " xend")
         self.assertIn(FFFD + "startmiddle " + FFFD + " xend" + FFFD, last["html"])
 
-    def test_a_piece_that_is_only_a_high_half_waits_for_the_next(self):
-        text, last = self.streamed("\ud83d", "\ude00", "!")
-        self.assertEqual(text, SMILE + "!")
+    def test_a_lone_half_in_the_persons_own_message_reaches_the_model_cleaned(self):
+        # The page sends the conversation as JSON, whose escapes can carry a half (a pasted text cut inside an emoji).
+        for half in (HIGH, LOW):
+            self.model.chunks = ["fine"]
+            status, lines, _, _ = self.ask("what is " + half + " this", "an earlier answer " + half, "and this?")
+            self.assertEqual((status, lines[-1]["t"]), (200, "done"))
+            self.assertEqual([one["content"] for one in self.model.requests[-1].messages],
+                             ["what is " + FFFD + " this", "an earlier answer " + FFFD, "and this?"])
 
 
 if __name__ == "__main__":

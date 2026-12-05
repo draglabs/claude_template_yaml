@@ -410,7 +410,7 @@ the same token. The answer is the status shape below.
   from the browser's Origin and form-token check; that exemption is the named set `API_ROUTES`
   in `wsgi.py`, and each path in it is refused without the token (401, `WWW-Authenticate: Bearer`).
   The project is the host's, so another project's token is refused. An app that is not registered
-  is refused (404); a body that is not the shape is refused (400); a body over 64 kB is refused
+  is refused (404); a body that is not the shape, or whose bytes are not UTF-8, is refused (400); a body over 64 kB is refused
   (413). Every answer is JSON, `{"error": "..."}` on a refusal, and the token is never in one.
   The latest status per app and environment is kept. Fields beyond the fixed shape are ignored. A
   body nested too deeply to read is "not JSON", like any other, in every JSON read the service makes.
@@ -427,7 +427,7 @@ The project's job posts to `https://qa.<domain>/api/harness` with `Authorization
   Bearer <the project's harness_token>` is checked in constant time before the body is read (401 with
   `WWW-Authenticate: Bearer`; another project's token is refused), and every answer is JSON,
   `{"error": "..."}` on a refusal, with no token in it. A body over 1 MiB is 413; a body that is not JSON, is
-  nested too deeply to read, holds half of a character (see "Text from outside") or is the wrong shape is 400 with the reason in
+  nested too deeply to read, holds half of a character or bytes that are not UTF-8 (see "Text from outside") or is the wrong shape is 400 with the reason in
   `error`; a GET is 405.
 - **The format** is the specification's, with one addition, an optional `app`:
 
@@ -494,18 +494,40 @@ and protected release tags that only the service's release token may create. Wha
   - **the board** (`board_http`): every answer, and the words of a refused write;
   - **the git host** (`githost_http`): every read (the compare, the project, branches, refs, tags, pipelines, pull requests) and the
     tag write's answer and refusal;
-  - **an app's status**, asked or posted (`appsite.parse_status`), so the view, the status page and every other page draw it; a
-    status kept before this rule, which may hold a half, is cleaned as it is read back (`Status.from_json`);
+  - **an app's status**, asked or posted (`appsite.parse_status`), so the view, the status page and every other page draw it;
   - **the chat model's answer** (`chat_flow`): each streamed piece. A piece that ends with the first half of a pair holds it back for
     the next, so a character split between two pieces comes through whole, in the stream and in the drawn answer; a half left at the
     end becomes U+FFFD;
   - **a harness post** is refused, not cleaned: one the cleaning would change anywhere, a key or a field the format ignores
     included, is 400 "The run was refused: the text at suites[0].cases[2].title is not well-formed: it holds half of a character (a
     lone surrogate)." (`wellformed.changed_at`; indexes count from 0; the sentence never repeats the text, beyond a key's name cut to
-    40 characters), and nothing of it is kept. Bytes that are not UTF-8 never arrive as a half: the body is decoded with U+FFFD for
-    them, and a post holding them is kept so;
-  - **the harness webhook's answer** is never read, only its status, so there is nothing of it to clean.
-  Form fields, query strings and a chat message from the person are decoded by the service with U+FFFD for bad bytes and hold no half.
+    40 characters), and nothing of it is kept;
+  - **the harness webhook's answer** is never read, only its status, so there is nothing of it to clean;
+  - **the conversation the chat page sends** (`chat.read_conversation`): it is JSON in a form field, so a message pasted with a text
+    cut inside an emoji arrives as an escaped half. It is cleaned like an answer; uncleaned, the model's side could not send it.
+  Form fields and query strings are decoded by the service with U+FFFD for bad bytes and hold no half.
+- **A post is kept only as it was sent.** A harness post or a posted status whose bytes are not UTF-8 is never decoded with a
+  replacement character: it is 400, "The run was refused: the text at suites[0].cases[2].title is not UTF-8." (or "The status was
+  refused: ..."; "the body is not UTF-8" when the body is not JSON either, as one sent in UTF-16 is), and nothing of it is kept
+  (`wellformed.undecodable_at`). Text that is UTF-8 is kept as sent, a U+FFFD the sender wrote included.
+- **A body kept in the store before this rule is not kept.** The store holds JSON bodies written by `json.dumps`, in which a half
+  an earlier version kept is an escape. Every reader of a kept body decodes it with `wellformed.as_kept`, which refuses one the
+  cleaning would change, as it refuses one that is not JSON: it is not shown, its source is read again, and no page fails on it.
+  What the page says meanwhile is what it says when nothing was read yet:
+  - the board's list (`waiting.snapshot_of`): read again in the open that finds it, so the tickets are shown; with the board not
+    answering, "The board cannot be reached, so the tickets waiting for you cannot be shown.";
+  - a ticket's kept comments (`comment_reads.must_read`): read again at the next read of the board; the page is drawn from the list;
+  - the Archive's list (`archive.Kept.from_json`): "The Archive is being read from the board. It is shown here when that read is
+    done.", and it counts as never read, so the read behind that open is made (a failed try still waits its time);
+  - the accepted tickets of the status page (`statuspage._kept_accepted`): "Not read yet: the board is asked for these tickets
+    behind this page.";
+  - the board's runs (`pressed.RunsRead.from_json`): a pressed ticket's section says where it is as with no run read; they are
+    read at every read while a ticket is pressed;
+  - a repo's pull requests (`pulls.from_json`): no link is drawn until the read behind the next open;
+  - a release tab's facts (`release_read.Facts.from_json`): "Whether it is on main is not known yet." until the read behind the
+    open.
+  An app's kept status is the one kept body that is cleaned instead (`Status.from_json`): a posted status is not asked for again,
+  so there is no source to read. A rundown and every other kept text is a text column, which cannot hold a half at all.
 - **An identifier an address is built from is used only as it was sent** (`wellformed.usable_id`): non-empty text the cleaning
   would not change, with no outer whitespace and no control character, and not `.` or `..`. A row whose identifier fails is
   dropped and the rest are kept. That is a board ticket row (its id, and its identifier when it is text: said as in "How the view
@@ -517,7 +539,9 @@ and protected release tags that only the service's release token may create. Wha
   Anything else is refused in words, each form its own way: a note's id (`note_id`, 1 to SQLite's largest row id) answers in the
   note's place, "That is not the number of a draft. Nothing was changed."; a harness run (`?run=`) says "There is no run with that
   number." on the harness page; the chat's daily ceiling keeps its 400 and sentence; the Archive's `shown` and `count` are 400 with a
-  sentence; a settings row number in a field name that is not one names no row. A `stay` is compared as text and never read as a number.
+  sentence; a settings row number in a field name that is not one names no row; the time in the sign-in form's cookie, which the
+  browser sends back before anyone has signed in, makes the form one that is out of date (403). A `stay` is compared as text and
+  never read as a number.
 - **What it costs**, measured on the largest answer each reader takes (one core of the build machine; `json.loads` alone beside it):
 
   | Source and cap | Worst body | `json.loads` | the cleaning |
@@ -1864,8 +1888,10 @@ their own start scripts, proxy or test data. It is test support: not in the imag
 - **Each outside source, in memory or through its real reader.** `--board`, `--githost`, `--apps` and `--webhook` each take `fake`
   (the fakes of the tests, in memory: the default) or `http`: the source's real reader (`board_http.py`, `githost_http.py`,
   `appsite_http.py`, `webhook_http.py`) over a stand-in transport that answers only made-up addresses, from the same data, so what a
-  host might send (malformed JSON, `\ud800`, a status) goes through the real reading. The chat's model is always the fake one; its next
-  answer is set as pieces (`model`).
+  host might send (malformed JSON, `\ud800`, a status) goes through the real reading. The chat's model is always a stand-in: the fake one,
+  which also fails as the Anthropic SDK does on text it cannot encode (a conversation holding a lone half ends as "The chat could not
+  get an answer" before anything is sent; `model {"sdk_encoding": false}` turns that off). Its next answer is set as pieces
+  (`model`). Nothing calls Anthropic and no key is used.
 - **The standard data** (`tools/try/trydata.py`, `standard`), read once at start so the first page shows all of it. Two projects,
   `north` (ticket prefix `NTH`, board projects App, Website and Planning, apps `app` and `site`, a harness webhook) and `south` (`STH`,
   App and Planning, apps `app` and `worker`; `worker` has no status address, so its status arrives only by `POST /api/status`).
@@ -1907,7 +1933,8 @@ import sys; sys.path.insert(0, "qa_service/tools/try")
 from trybrowser import TryBrowser
 with TryBrowser("<scratch>/run1") as browser:                 # PLAYWRIGHT_BROWSERS_PATH, or browsers="<dir>"
     opened = browser.open("north", user="presser")            # script=False, user="viewer", framed=True, path="/?tab=p-p1&sub=archive"
-    opened.tickets()                                          # the identifiers a person sees now (hidden panes left out)
+    opened.tickets(); opened.count_tickets()                  # the identifiers a person sees now (hidden panes left out)
+    opened.chat("What is waiting?")                           # opens the chat panel, asks, returns the answer as drawn
     opened.press("NTH-1", "QA complete")                      # the ticket's text afterwards
     opened.note("NTH-3", "a note"); opened.press("NTH-3", "Save note"); opened.notify("NTH-3")
     opened.show_tab("Planning"); opened.show_archive(); opened.send_to_team("NTH-125")
@@ -1917,7 +1944,12 @@ with TryBrowser("<scratch>/run1") as browser:                 # PLAYWRIGHT_BROWS
 
 Every `open` has a fresh profile (`<dir>/browser/<project>-<user>-...-<n>`), so it signs in afresh however many scripts ran before;
 `profile=opened.profile` opens one again, already signed in. The tickets and buttons are found by role and name (an article holding
-the identifier; the button's name), so the helper is about what a person sees, not the markup. Wait with `opened.wait(ms)` (the page's
+the identifier; the button's name), so the helper is about what a person sees, not the markup. `tickets()` and `count_tickets()`
+count tickets (articles carrying an identifier); `count_visible(locator)` counts whatever the locator matches that is visible, so
+`count_visible(view.get_by_role("article"))` also counts the New Ticket box, an article with no identifier (on the Planning tab, one
+more than `count_tickets()`). `chat(text)` uses the panel's dialog ("Ask about the board"), its text box (`#qa-chat-text`) and its
+Ask button, and returns the conversation's last entry once it has stopped growing for 1.5 seconds, as drawn: its speaker's label
+and the answer ("Chat An answer, in two pieces."). Wait with `opened.wait(ms)` (the page's
 own timer): `time.sleep` in a helper script holds Playwright's callbacks and the page's timers with it. The browser is started with
 `--host-resolver-rules="MAP *.example.test 127.0.0.1:<front port>"` and certificate errors ignored, so the page is on
 `https://qa.north.example.test/`: an https origin with no port, as the session cookie and the Origin check need.
@@ -1936,9 +1968,11 @@ the run's clock is ahead. The actions, named in `tools/try/trycontrol.py`:
 | `switch` | `{"project", "name", "on"}` | a feature switch of one project, as the settings page sets it |
 | `counts` | (GET), `{"reset": true}` | the board's calls by name, per project |
 | `raw` | `{"source": "board"\|"git"\|"app"\|"webhook", "project", "status", "body", ...}`, `{"source", "project", "clear": true}` | with that source on `http`, it answers exactly that status and body: the board a `"path"` (after `/api/`) for `"method"` GET, POST or PATCH; the git host a `"path"` after its API root without the query (`projects/north%2Fapp/merge_requests`); an app its `"app"` and `"environment"`; the webhook its POST |
-| `model` | `{"project", "pieces": ["A split ", "\ud83d", "\ude00", " pair."], "delay_s": 0.5}` | the chat model's next answers, streamed one piece at a time (a pause before each) |
+| `model` | `{"project", "pieces": ["A split ", "\ud83d", "\ude00", " pair."], "delay_s": 0.5, "sdk_encoding": true}` | the chat model's next answers, streamed one piece at a time (a pause before each); with `sdk_encoding` (the default) a conversation holding a lone half fails before it is sent, as the SDK does |
 | `pull` | `{"project", "repo", "number", "identifier", "state": "open"\|"merged"\|"closed"}` | a pull request on the stand-in git host, on the ticket by the prefix rule |
 | `scenario` | `{"name": "planning", "project", "identifier", "blocked": true}`, `{"name": "held-closed" \| "held-landed", "project", "identifier", "note"}` | a planning ticket (the Strategist's, `fdr_question`, the Planning project), with or without a blocked time; a held Accept whose ticket the board closed, with nothing of it landed or with its comment landed (below) |
+| `forget` | `{"project", "tables": [...]}` (all by default) | deletes what the store keeps of what the service read (the waiting, accepted and Archive lists, pull requests, counts, branches, asked statuses, release facts): the next open finds no list kept, as on a first start. Posted statuses, presses, drafts, notes and sessions stay |
+| `kept` | `{"project", "table": "board_list"\|"accepted_list"\|"archive_list"\|"repo_pulls"\|"release_facts", "key", "body"}` | **test only**: writes `body` (text, JSON or not) exactly as that kept list, read now (`key`: the repo or tab of the two kept per key), as an earlier version might have left it |
 | `restart` | `{}` | the service built again from its files and store, as after a restart; the board, the clock and the options are kept, and a timer the old app had asked for does nothing |
 
 There is no action that runs code: what a pass needs and the control lacks is said in its return, and added here.
@@ -1953,36 +1987,69 @@ says it ("updating the ticket could not be done: the board answered HTTP 422: ti
 a lost answer, not a refusal); nothing is written. `slow` is the fake's own model of a board that applies a press's update late
 (W-H4): it shows only on a press, moves the run's clock instead of waiting (by at most the press's 30 seconds; `clock_offset` says
 by how much), and a press whose update lands after its budget is held. `answer_lost` (done, answer lost), `write_lost` (not done, no
-answer) and `issue_fails` (reading that one ticket fails) are the parts of a held press: a press stays held while neither its label
-going nor its own comment can be seen, i.e. while the update is not applied (`write_lost`, or `answer_lost` with `comments_land`
+answer) and `issue_fails` (reading that one ticket fails) are the parts of a held press: a press stays held while its own comment cannot be seen
+(the label on or gone, until 2 minutes after the service stopped waiting), i.e. while the update is not applied (`write_lost`, or `answer_lost` with `comments_land`
 off) or the ticket cannot be read. `reopens_on_comment` is per project, in the same action.
 
-**Recipes** (paste into a QA brief; `C="$PY $T ctl --dir <scratch>/run1"`):
+**Recipes** (paste into a QA brief; first `c() { "$PY" "$T" ctl --dir <scratch>/run1 "$@"; }`, a function, as zsh does not split a
+variable into words):
 
-- *Refuse a write:* `$C board '{"project":"north","refuse":{"update_issue":{"status":422,"body":{"message":"ticket is locked"}}}}'`,
-  press, and `$C board '{"project":"north","refuse":{}}'` after. The same for `add_comment` (Notify, Send to team) and `create_issue`.
-- *A raw body per source* (start with that source on `http`): board `$C raw '{"source":"board","project":"north","path":"companies/co-north/issues?labelId=label-1","status":200,"body":"[{"}'`;
-  git `$C raw '{"source":"git","project":"north","path":"projects/north%2Fapp/merge_requests","status":200,"body":"[{\"iid\":9,\"state\":\"merged\",\"source_branch\":\"NTH-3-x\",\"title\":\"T\\ud800\",\"web_url\":\"https://git.example.test/north/app/-/merge_requests/9\"}]"}'`;
-  app `$C raw '{"source":"app","project":"north","app":"app","environment":"dev","status":200,"body":"<a status JSON>"}'`;
-  webhook `$C raw '{"source":"webhook","project":"north","status":503,"body":""}'`; then `$C read '{"project":"north","kinds":["pulls","apps"]}'`
+- *Refuse a write:* `c board '{"project":"north","refuse":{"update_issue":{"status":422,"body":{"message":"ticket is locked"}}}}'`,
+  press, and `c board '{"project":"north","refuse":{}}'` after. The same for `add_comment` (Notify, Send to team) and `create_issue`.
+- *A raw body per source* (start with that source on `http`): board `c raw '{"source":"board","project":"north","path":"companies/co-north/issues?labelId=label-1","status":200,"body":"[{"}'`;
+  git `c raw '{"source":"git","project":"north","path":"projects/north%2Fapp/merge_requests","status":200,"body":"[{\"iid\":9,\"state\":\"merged\",\"source_branch\":\"NTH-3-x\",\"title\":\"T\\ud800\",\"web_url\":\"https://git.example.test/north/app/-/merge_requests/9\"}]"}'`;
+  app `c raw '{"source":"app","project":"north","app":"app","environment":"dev","status":200,"body":"{\"app\":\"app\",\"environment\":\"dev\",\"commit\":\"0123456789abcdef0123456789abcdef01234567\",\"committed_at\":\"2026-12-02T21:14:00Z\",\"deployed_at\":\"2026-12-03T06:40:00Z\",\"version\":null,\"flags\":[{\"name\":\"fl\\ud800ag\",\"ticket\":\"NTH-1\",\"added\":\"2026-12-01\"}]}"}'`
+  (dev: `version` null and `flags` a list of `{"name", "ticket", "added"}`; production: `version` text and `flags` null; the commit 40
+  hex digits; the flag is drawn under "Still behind a flag" on the view);
+  webhook `c raw '{"source":"webhook","project":"north","status":503,"body":""}'`; then `c read '{"project":"north","kinds":["pulls","apps"]}'`
   (the webhook is asked by Run it again on the harness page).
 - *A posted status:* `POST https://qa.south.example.test/api/status` with `Authorization: Bearer <tokens.south.harness_token>` and the status
   JSON for `worker`.
-- *A held press with the ticket closed:* `$C scenario '{"name":"held-closed","project":"north","identifier":"NTH-95","note":"rode with the accept"}'`.
+- *A held press with the ticket closed:* `c scenario '{"name":"held-closed","project":"north","identifier":"NTH-95","note":"rode with the accept"}'`.
   The Accept is held with the note riding, the board closed the ticket by another hand (in the closed list, in no label's list, nothing of
   the press on it), reading it fails, and the Archive (switched on, read) shows it with "These notes of yours were written in the Final
-  accept ...". `$C clock '{"forward":130}'` then `$C read '{"project":"north"}'`: the press is found not sent (W-H15), the Archive block says
-  "Accept on NTH-95 was not sent: the ticket left the round before the press landed, ..." and offers the note again with Notify the team;
-  nothing was posted. Notify answers "could not confirm" while the ticket cannot be read: `$C board '{"project":"north","issue_fails":{}}'`
-  first, and it sends the note as one QA notes comment. Its twin, `"name":"held-landed"` (another identifier, e.g. NTH-96), is the same with the press's comment landed: the
-  scenario's own read settles it done, and the note is on the ticket once (`$C ticket` shows it).
-- *A planning ticket:* `$C scenario '{"name":"planning","project":"north","identifier":"NTH-90","blocked":true}'`.
-- *A split emoji from the model:* `$C model '{"project":"north","pieces":["A split ","\ud83d","\ude00"," pair."],"delay_s":0.5}'`, then
+  accept ...". `c clock '{"forward":130}'` then `c read '{"project":"north"}'`: the press is found not sent (W-H15: the label gone
+  without the press's own comment is another hand's), the Archive block says "Accept on NTH-95 was not sent: the ticket left the round
+  before the press landed, ..." and offers the note again with Notify the team; nothing was posted, and the note is not recorded as sent.
+  Notify answers "Nothing was sent: this page could not confirm ..." while the ticket cannot be read: `c board '{"project":"north","issue_fails":{}}'`
+  first, and it sends the note as one QA notes comment. Its twin, `"name":"held-landed"` (another identifier, e.g. NTH-96), is the same
+  with the press's comment landed: the scenario's own read settles it done, and the note is on the ticket once (`c ticket` shows it).
+- *A planning ticket:* `c scenario '{"name":"planning","project":"north","identifier":"NTH-90","blocked":true}'`.
+- *A chat send with a half fails as with a real key:* post the chat a conversation holding `\ud800` (as `JSON.stringify` writes a lone
+  half); the answer is the stop line "The chat could not get an answer. Send it again to ask again." and the log says "the model's call
+  ended as failed (UnicodeEncodeError)". `c model '{"project":"north","sdk_encoding":false}'` lets the half through.
+- *A split emoji from the model:* `c model '{"project":"north","pieces":["A split ","\ud83d","\ude00"," pair."],"delay_s":0.5}'`, then
   ask the chat ("Ask about the board").
-- *A board that is down, then up:* `$C board '{"project":"south","dead":true}'`, `$C read '{"project":"south"}'`; then `"dead":false`
-  and `$C read '{"project":"south"}'` again.
+- *No list kept* (a first start, or a store from before): `c forget '{"project":"south"}'`, then open the page (it reads the board in
+  its request); with `c board '{"project":"south","dead":true}'` first, the page says "The board cannot be reached".
+- *A kept body from before:* `c kept '{"project":"south","table":"board_list","body":"{\"tickets\": []}"}'`, then open the page.
+- *A store written by an earlier commit, reopened by the current code:* `$PY $T old --dir <scratch>/up --commit <commit> --no-front`
+  (its harness, from `git archive <commit> qa_service` into `<scratch>/up/code`, runs on `<scratch>/up/run`; drive it with
+  `$PY $T ctl --dir <scratch>/up/run ...`: the standard data, its kept lists and pull requests, its seeded pressed and held tickets are
+  there), then `$PY $T upgrade --dir <scratch>/up --draft north:NTH-3:2:a note [start options]`: the draft is saved through the old
+  run's own routes, the old run is stopped, and the current code starts on the same data directory (`run.json` says `"reused": true`;
+  same users and passwords; registrations and secrets written again as this version has them; nothing pressed at start). What it
+  cannot do: the old run's board, git host and model are in memory, so the current run builds the standard data again (a ticket the old
+  run added is gone, what it kept of it stays in the store); and a commit from before the harness has none (`old` says so): drive that
+  commit's code through its own `qa.cli.main` with the fakes (`services_factory`, `serve_fn`), writing a data directory of your own.
+- *A board that is down, then up:* `c board '{"project":"south","dead":true}'`, `c read '{"project":"south"}'`; then `"dead":false`
+  and `c read '{"project":"south"}'` again.
 - *Data of your own:* a file outside the checkout, `import trydata` and `def layer(world): trydata.waiting(world.boards["north"],
   world.now, "NTH-300", "1", title="mine")`, given as `start --with <scratch>/mine.py`.
+
+**Things that are easy to miss.**
+- An Archive already open updates by itself only with `self-refresh` on for the project; without it, reload (or reopen the sub-tab)
+  after `c read '{"project":"north","kinds":["archive"]}'`.
+- The seeded held presses (`NTH-7`, `STH-7`) stay held while their ticket keeps its round-2 label and none of the press shows on the
+  board. Your own actions can end them: a `read` once the run's clock has moved 2 minutes past the press gives the button back ("The
+  earlier press (Accept) showed no sign on the board two minutes after the service stopped waiting for it, so it can be pressed
+  again"); moving the ticket out of round 2 (`ticket` with another `round`) lets a read begun 2 minutes after the press find it not sent (its
+  comment is not on the ticket; W-H15), its note back as a draft. To keep one held, keep
+  clock moves under 2 minutes in all and leave its ticket where it is; for a held press of your own, use `scenario held-closed` or
+  `board {"write_lost": ["update_issue"]}` before pressing.
+- `ticket` always takes the identifier (`NTH-5`); the board's id is `id-` and the identifier (`id-NTH-5`, as `issue_fails` wants it).
+  An identifier the board does not hold is added (it needs a `round`); `"round": "closed"` puts it in the closed list (status done,
+  closed at its `updatedAt`, which `set` can give), read with `read` kind `archive`.
 
 **A builder adds data for a new item** in `tools/try/trydata.py`: one function `def w_xx(world)` that puts what the item needs on the
 boards with the builders there (`waiting`, `planning`, `closed`, `put_ticket`, `pull_request`; `world.seeds` for a press made at start),

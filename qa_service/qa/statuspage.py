@@ -14,6 +14,7 @@ from .appsite import DEV, PRODUCTION
 from .board import issue_url
 from .view import BOARD_DOWN, NO_RESULT, not_current_words
 from .waiting import Accepted, how_long, parse_time, snapshot_of
+from .wellformed import as_kept
 
 if TYPE_CHECKING:
     from .registry import Registration, Repo
@@ -95,7 +96,7 @@ def _kept_accepted(kept: Optional["KeptList"]) -> Optional[List[Accepted]]:
     if kept is None or kept.body is None:
         return None
     try:
-        return [Accepted(**one) for one in json.loads(kept.body)]
+        return [Accepted(**one) for one in as_kept(kept.body)]
     except (ValueError, RecursionError, TypeError):
         return None
 

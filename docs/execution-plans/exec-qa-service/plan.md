@@ -67,10 +67,20 @@ Items started before 2026-12-04 (through W-H4 and W-H6) ran the earlier cycle: a
 | W-H11 | [Accepted tickets in an Archive sub-tab, reopened by a note](w-h11.md) | M | — | merged | Orchestrator (template orchestrator) | — |
 | W-H12 | [How long a ticket has waited is not understated; a malformed board answer is refused in words](w-h12.md) | XS | — | done | Orchestrator (template orchestrator) | — |
 | W-H13 | [A try harness in the repo, so a QA pass does not build its own](w-h13.md) | S | — | merged | Orchestrator (template orchestrator) | — |
-| W-H14 | [Text from every outside source is made well-formed where it enters](w-h14.md) | XS | — | merged | Orchestrator (template orchestrator) | — |
+| W-H14 | [Text from every outside source is made well-formed where it enters](w-h14.md) | XS | — | done | Orchestrator (template orchestrator) | — |
 | W-H15 | [A note that rode a press which never landed is given back, not recorded as sent](w-h15.md) | S | ⚠️ | merged | Orchestrator (template orchestrator) | — |
 
 ## Notes
+
+### W-H14 — 2026-12-05
+The rule W-H12 made for the board, at every door, `flag: none`. Built by opus (PR 38, `f1faa83`): one `wellformed.well_formed` for every outside reader, `usable_id`, and `whole_number` for every number from a form or an address (a criterion added while it was building, after the `isdigit()` then `int()` fault had turned up in three handlers). The builder found one fault the earlier review had not reached: a flag name with a lone surrogate in an app's status broke `/`. QA passed (every source, no findings). Refactor pass (the security review; 46 then 57 mutations, 40,000 fuzzed requests, stores written by the previous commit's code reopened): 13 found, 5 acted on, 8 declined, plus two additions ruled by the item's owner:
+1. Fixed (security): a pull request list kept before the item still answered 500 while the git host failed.
+2. Fixed (security): the sign-in form cookie's number had no length cap (5,000 digits gave 500 before any sign-in).
+3. Fixed (security): a chat conversation holding a lone half failed every later send.
+4. Ruled and added: every kept body read back from the store goes through `wellformed.as_kept`; one the cleaning would change is treated as not kept and read again. A posted app status is cleaned, not dropped (nothing to ask again).
+5. Ruled and added: a harness post or a status post whose bytes are not UTF-8 is refused 400 naming the field.
+Two W-H3 tests were removed: they drew a project id holding a lone half through the stand-in board, which can no longer be kept. QA passed the branch with the try harness in 24 minutes.
+Left: a dropped pull request says nothing (no markup before the redesign); `release_facts` could not be tried meaningfully with the harness (its git stand-in answers 404 for the release reads).
 
 ### W-H11 — 2026-12-04
 `merged`, behind the `archive` switch (off as shipped); the switch stays until the installer has seen it on the real board, then it is removed and the item is done. Built by opus (PR 31, `3bceb98`), which also removed W-H9. Real-browser QA failed once (a held note's block not redrawn after Send again; two minor), one fix-forward (PR 34, `bd00cff`), second browser QA passed. Refactor pass (the security review; 35 mutations, 406 forged GETs, hostile lists and rundowns): 16 found, 7 acted on, 9 declined; QA passed its branch in a real browser.

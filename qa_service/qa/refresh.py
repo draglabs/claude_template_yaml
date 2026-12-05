@@ -492,7 +492,10 @@ class Refresher:
         store, now = project.store, self._clock()
         kept = store.load_archive()
         board = None
-        if kept is None or archive.list_due(kept.read_at, kept.tried_at, kept.problem, kept.asked_at, now):
+        # A kept list that cannot be used (archive.Kept.from_json: one kept before the cleaning of outside text may hold half of a
+        # character) was never read, as far as when to read goes: a failed try still waits its time.
+        usable = kept is not None and (kept.body is None or archive.Kept.from_json(kept.body) is not None)
+        if kept is None or archive.list_due(kept.read_at if usable else None, kept.tried_at, kept.problem, kept.asked_at, now):
             board = self._services.board_for(project, deadline)
             began = self._clock()
             answer = _one_ask(lambda: board.closed_tickets(archive.LIST_BOUND), "reading the closed tickets")

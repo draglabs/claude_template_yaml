@@ -19,7 +19,10 @@ GET  /counts  POST /counts       the board's calls by name per project; POST {"r
 POST /raw                        {"source": board | git | app | webhook, "project", "status", "body", and for the board "path" and
                                   "method", for the git host "path", for an app "app" and "environment"}: with that source on http, it
                                   answers exactly that; {"source", "project", "clear": true} takes them away
-POST /model                      {"project", "pieces": [text, ...], "delay_s"}: the chat model's next answers, piece by piece
+POST /model                      {"project", "pieces": [text, ...], "delay_s", "sdk_encoding"}: the chat model's next answers, piece
+                                  by piece; with sdk_encoding (the default) a conversation holding a lone half fails before it is sent
+POST /kept                       {"project", "table", "key", "body"}: TEST ONLY, writes body exactly as a kept list of the store
+POST /forget                     {"project", "tables"}: deletes what the store keeps of what the service read (no list kept)
 POST /pull                       {"project", "repo", "number", "identifier", "state"}: a pull request on the stand-in git host
 POST /scenario                   {"name": planning | held-closed | held-landed, "project", "identifier", "blocked" | "note"}: a named state
 POST /restart                    {}: the service is built again from its files and store, as after a restart; the board, the clock
@@ -32,6 +35,7 @@ import hmac
 import http.server
 import json
 import socketserver
+import sqlite3
 import threading
 import time
 import traceback
@@ -228,13 +232,58 @@ class Control:
     def model(self, body):
         name = self._project(body)
         pieces = body.get("pieces")
-        if not isinstance(pieces, list) or not pieces or not all(isinstance(one, str) for one in pieces):
+        if pieces is None and "sdk_encoding" not in body:
+            raise Refused("model takes pieces, sdk_encoding, or both")
+        if pieces is not None and (not isinstance(pieces, list) or not pieces or not all(isinstance(one, str) for one in pieces)):
             raise Refused("pieces is a list of texts, each streamed as one piece of the model's answer")
         model = self.run.fake.model(name)
-        model.chunks = list(pieces)
+        if pieces is not None:
+            model.chunks = list(pieces)
         delay = _number(body.get("delay_s", 0), "delay_s")
         model.before_each = (lambda index: time.sleep(delay)) if delay else None
-        return {"project": name, "pieces": model.chunks, "delay_s": delay}
+        if "sdk_encoding" in body:
+            model.sdk_encoding = _flag(body["sdk_encoding"], "sdk_encoding")
+        return {"project": name, "pieces": model.chunks, "delay_s": delay, "sdk_encoding": model.sdk_encoding}
+
+    # --- the store itself: test only, for "a list kept by an earlier version" and "no list kept" ---
+
+    KEPT = {"board_list": None, "accepted_list": None, "archive_list": None, "repo_pulls": "repo", "release_facts": "tab"}
+    FORGETTABLE = ("board_list", "accepted_list", "archive_list", "repo_pulls", "release_facts", "git_ahead", "ticket_branches",
+                   "app_status")
+
+    def kept(self, body):
+        """Writes `body`, exactly as given (any text: JSON or not), as a kept list of the store, read now and with no problem. Test only:
+        it bypasses every rule of the service, so the service then reads what an earlier version might have left."""
+        name = self._project(body)
+        table, text, key = body.get("table"), body.get("body"), body.get("key")
+        if table not in self.KEPT:
+            raise Refused("table is one of %s" % ", ".join(self.KEPT))
+        if not isinstance(text, str):
+            raise Refused("body is the text to keep, as a string (a JSON value written out, or anything)")
+        column = self.KEPT[table]
+        if column is not None and not (isinstance(key, str) and key):
+            raise Refused("%s is kept per %s: give it as key" % (table, column))
+        now = self.run.clock.now
+        with sqlite3.connect(self.run.project(name).store.path, timeout=10) as conn:
+            if column is None:
+                conn.execute("insert or replace into %s (id, read_at, body, problem, tried_at) values (1, ?, ?, '', ?)" % table,
+                             (now, text, now))
+            else:
+                conn.execute("insert or replace into %s (%s, read_at, body, problem, tried_at) values (?, ?, ?, '', ?)" % (table, column),
+                             (key, now, text, now))
+        return {"project": name, "table": table, "key": key}
+
+    def forget(self, body):
+        """Deletes what the store keeps of what the service read (the lists, the counts, the branches, the asked statuses): the next
+        open finds no list kept, as on a first start. Posted statuses, presses, drafts, notes and sessions stay."""
+        name = self._project(body)
+        tables = body.get("tables", list(self.FORGETTABLE))
+        if not isinstance(tables, list) or not tables or not set(tables) <= set(self.FORGETTABLE):
+            raise Refused("tables is a list of %s" % ", ".join(self.FORGETTABLE))
+        with sqlite3.connect(self.run.project(name).store.path, timeout=10) as conn:
+            for table in tables:
+                conn.execute("delete from app_status where source = 'asked'" if table == "app_status" else "delete from %s" % table)
+        return {"project": name, "forgotten": tables}
 
     def scenario(self, body):
         name = self._project(body)
@@ -268,7 +317,7 @@ class Control:
         return self.run.state()
 
     GETS = ("state", "clock", "board", "ticket", "counts")
-    POSTS = ("clock", "board", "ticket", "read", "switch", "counts", "raw", "pull", "model", "scenario", "restart")
+    POSTS = ("clock", "board", "ticket", "read", "switch", "counts", "raw", "pull", "model", "scenario", "kept", "forget", "restart")
 
     def handle(self, method: str, path: str, body: Any) -> Tuple[int, Dict[str, Any]]:
         split = urlsplit(path)

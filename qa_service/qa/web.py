@@ -139,15 +139,16 @@ class Request:
                 self._form = {key: values[0] for key, values in parse_qs(raw, keep_blank_values=True).items()}
         return self._form
 
-    def body_text(self, limit: int = MAX_BODY_BYTES) -> str:
-        """The request body as text, whatever its type, up to `limit` bytes; BodyTooLarge past it."""
+    def body_bytes(self, limit: int = MAX_BODY_BYTES) -> bytes:
+        """The request body as it was sent, whatever its type, up to `limit` bytes; BodyTooLarge past it. A caller that keeps any of
+        it decodes it strictly (wellformed.undecodable_at), never with a replacement character."""
         try:
             length = int(self.environ.get("CONTENT_LENGTH") or 0)
         except ValueError:
             raise BodyTooLarge() from None
         if length < 0 or length > limit:
             raise BodyTooLarge()
-        return self.environ["wsgi.input"].read(length).decode("utf-8", "replace")
+        return self.environ["wsgi.input"].read(length)
 
     def bearer(self) -> str:
         """The token of an `Authorization: Bearer <token>` header; "" when there is none."""
