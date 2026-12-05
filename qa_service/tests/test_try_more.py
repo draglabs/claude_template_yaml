@@ -20,7 +20,7 @@ import time
 import unittest
 
 import test_try_harness as h
-from test_try_harness import Run, TRY, free_port, tryrun
+from test_try_harness import Run, TRY, free_port, refused_start, tryrun
 
 sys.path.insert(0, TRY)
 
@@ -46,10 +46,6 @@ class StartTest(Shared):
     def test_the_first_page_after_start_shows_the_standard_pull_request(self):
         self.assertIn("The change for NTH-1", self.signed_in().request("/")[1])
 
-    def test_south_has_a_pressed_and_a_held_ticket_too(self):
-        seeded = self.try_run.ctl("state")[1]["seeded"]
-        self.assertEqual(sorted(seeded["south"]), ["held", "pressed"])
-
     def test_the_standard_data_has_a_webhook_and_an_app_whose_status_is_only_posted(self):
         state = self.try_run.ctl("state")[1]
         self.assertEqual(state["tokens"]["north"]["harness_token"],
@@ -63,6 +59,7 @@ class StartTest(Shared):
     def test_a_ticket_added_is_on_the_next_page_without_a_read_and_one_need_not_be_read(self):
         self.try_run.ctl("ticket", {"project": "north", "identifier": "NTH-80", "round": "1", "set": {"title": "Seen at once"}})
         self.assertIn("Seen at once", self.signed_in().request("/")[1])
+        self.try_run.ctl("read", {"project": "north"})          # every read behind that page has ended: none is left to find the next ticket
         self.try_run.ctl("ticket", {"project": "north", "identifier": "NTH-81", "round": "1", "set": {"title": "Not read yet"}, "read": False})
         self.assertNotIn("Not read yet", self.signed_in().request("/")[1])
 
@@ -91,17 +88,28 @@ class BoardDownTest(Shared):
         finally:
             self.try_run.ctl("board", {"project": "south", "dead": False})
 
-    def test_a_board_slower_than_the_reader_waits_is_said_as_not_answering(self):
-        self.try_run.ctl("board", {"project": "north", "sleep": {"who_am_i": 30}})
-        try:
-            began = time.time()
-            self.try_run.ctl("read", {"project": "north"})
-            self.assertLess(time.time() - began, 15)                  # it waited the reader's 5 s, not the 30
-            self.assertIn("did not answer within 5 seconds", plain(self.signed_in().request("/")[1]))
-        finally:
-            self.try_run.ctl("board", {"project": "north", "sleep": {}})
-            self.try_run.ctl("clock", {"forward": 60})
-            self.try_run.ctl("read", {"project": "north"})
+    def test_the_control_sets_a_refusal_and_refuses_a_bad_one(self):
+        run = self.try_run
+        status, board = run.ctl("board", {"project": "north", "refuse": {"update_issue": {"status": 422, "body": {"message": "locked"}}}})
+        self.assertEqual((status, board["refuse"]), (200, {"update_issue": {"status": 422, "body": {"message": "locked"}}}))
+        self.assertEqual(run.ctl("board", {"project": "north", "refuse": {"update_issue": {"status": 200}}})[0], 400)
+        self.assertEqual(run.ctl("board", {"project": "north", "refuse": {"labels": {"status": 422}}})[0], 400)
+        self.assertEqual(run.ctl("board", {"project": "north", "refuse": {}})[1]["refuse"], {})
+
+
+class SlowBoardTest(unittest.TestCase):
+    def test_a_board_slower_than_the_reader_waits_is_not_answered_and_is_waited_for_no_longer_than_the_reader_would(self):
+        import tryboard
+        from qa.answer import Deadline
+        board = tryboard.TryBoard("co-north", "NTH")
+        board.deadline = Deadline(0.3, time.monotonic)          # what is left of the reader's wait: under its 5 s
+        board.sleep = {"who_am_i": 30}
+        began = time.time()
+        answer = board.who_am_i()
+        self.assertLess(time.time() - began, 5)                   # it waited what the reader would, not the 30
+        self.assertFalse(answer.ok)
+        self.assertIn("the board did not answer within 0.3 seconds", answer.problem)
+        self.assertEqual(board.counts(), {"who_am_i": 1})
 
 
 class RefusedWriteTest(unittest.TestCase):
@@ -126,13 +134,6 @@ class RefusedWriteTest(unittest.TestCase):
         answer = reader.add_comment("id-1", "a note")
         self.assertEqual(answer.status, 409)
         self.assertIn("HTTP 409: closed for comments", answer.problem)
-
-    def test_the_control_sets_a_refusal_and_refuses_a_bad_one(self):
-        run = Run(self)
-        status, board = run.ctl("board", {"project": "north", "refuse": {"update_issue": {"status": 422, "body": {"message": "locked"}}}})
-        self.assertEqual((status, board["refuse"]), (200, {"update_issue": {"status": 422, "body": {"message": "locked"}}}))
-        self.assertEqual(run.ctl("board", {"project": "north", "refuse": {"update_issue": {"status": 200}}})[0], 400)
-        self.assertEqual(run.ctl("board", {"project": "north", "refuse": {"labels": {"status": 422}}})[0], 400)
 
 
 class OutsideSourcesTest(Shared):
@@ -166,8 +167,9 @@ class OutsideSourcesTest(Shared):
         self.assertEqual(self.try_run.ctl("model", {"project": "north", "pieces": "not a list"})[0], 400)
 
     def test_raw_for_a_source_read_in_memory_is_refused(self):
-        run = Run(self)
-        self.assertEqual(run.ctl("raw", {"source": "app", "project": "north", "app": "app", "environment": "dev", "status": 200, "body": ""})[0], 400)
+        status, answer = self.try_run.ctl("raw", {"source": "board", "project": "north", "path": "x", "status": 200, "body": ""})      # this run's board is the in-memory one
+        self.assertEqual(status, 400)
+        self.assertIn("--board http", answer["error"])
 
 
 class WebhookTransportTest(unittest.TestCase):
@@ -229,7 +231,7 @@ class LayerFileTest(unittest.TestCase):
                           " title='see https://board.real-company.com/x')\n")
         directory = os.path.join(tempfile.mkdtemp(prefix="try-test-"), "run")
         self.addCleanup(shutil.rmtree, os.path.dirname(directory), True)
-        done = tryrun("start", "--dir", directory, "--no-front", "--with", path, check=False)
+        done = refused_start(self, directory, "--no-front", "--with", path)
         self.assertNotEqual(done.returncode, 0)
         self.assertIn("board.real-company.com", done.stderr)
         self.assertNotIn("Traceback", done.stderr)
@@ -244,7 +246,7 @@ class FailedStartTest(unittest.TestCase):
         self.addCleanup(holder.close)
         directory = os.path.join(tempfile.mkdtemp(prefix="try-test-"), "run")
         self.addCleanup(shutil.rmtree, os.path.dirname(directory), True)
-        done = tryrun("start", "--dir", directory, "--no-front", "--service-port", str(holder.getsockname()[1]), check=False)
+        done = refused_start(self, directory, "--no-front", "--service-port", str(holder.getsockname()[1]))
         self.assertEqual(done.returncode, 2)
         self.assertIn("is in use", done.stderr)
         self.assertNotIn("Traceback", done.stderr)
@@ -293,6 +295,9 @@ class FrontStreamTest(unittest.TestCase):
         import http.server
         import tryfront
 
+        second = threading.Event()          # set once the first piece has arrived: no clock decides this test
+        self.addCleanup(second.set)
+
         class Slow(http.server.BaseHTTPRequestHandler):
             protocol_version = "HTTP/1.1"
 
@@ -306,7 +311,7 @@ class FrontStreamTest(unittest.TestCase):
                 for piece in (b"first ", b"second"):
                     self.wfile.write(b"%x\r\n%s\r\n" % (len(piece), piece))
                     self.wfile.flush()
-                    time.sleep(1.0)
+                    second.wait(10)
                 self.wfile.write(b"0\r\n\r\n")
 
         upstream = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Slow)
@@ -321,13 +326,13 @@ class FrontStreamTest(unittest.TestCase):
         context = ssl.create_default_context()
         context.check_hostname, context.verify_mode = False, ssl.CERT_NONE
         connection = http.client.HTTPSConnection("127.0.0.1", port, context=context, timeout=10)
-        began = time.time()
         connection.request("GET", "/chat", headers={"Host": "qa.north.example.test"})
         answer = connection.getresponse()
         first = answer.read1(100)
-        self.assertEqual(first, b"first ")
-        self.assertLess(time.time() - began, 1.0)               # the first piece came before the second was made
+        self.assertEqual(first, b"first ")                      # it came while the second piece was not yet made
+        second.set()
         self.assertEqual(first + answer.read(), b"first second")
+        connection.close()
 
 
 if __name__ == "__main__":

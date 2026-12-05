@@ -34,6 +34,7 @@ from __future__ import annotations
 import hmac
 import http.server
 import json
+import math
 import socketserver
 import sqlite3
 import threading
@@ -52,8 +53,8 @@ class Refused(Exception):
 
 
 def _number(value: Any, what: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
-        raise Refused("%s is a number of seconds, 0 or more" % what)
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
+        raise Refused("%s is a number of seconds, 0 or more (not NaN, not Infinity)" % what)
     return float(value)
 
 
@@ -356,7 +357,9 @@ def serve(control: Control, port: int, token: str) -> http.server.HTTPServer:
             self.wfile.write(data)
 
         def go(self, method: str) -> None:
-            if self.client_address[0] != "127.0.0.1" or not hmac.compare_digest(self.headers.get("X-Try-Token", ""), token):
+            # Compared as bytes: a header holding a character outside ASCII is refused like any other wrong token.
+            sent = self.headers.get("X-Try-Token", "").encode("utf-8", "replace")
+            if self.client_address[0] != "127.0.0.1" or not hmac.compare_digest(sent, token.encode()):
                 return self.reply(403, {"error": "the control answers only this run's token (X-Try-Token), from this machine"})
             body = None
             if method == "POST":

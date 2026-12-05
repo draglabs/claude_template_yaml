@@ -46,7 +46,8 @@ class WithTheHarnessTest(n.Case):
         self.assertEqual(config_on(page, "data-qa-refresh"), {"ceiling_ms": 8000, "poll_ms": 2000, "said_ms": 10000})
         self.assertEqual(config_on(page, "data-qa-archive-config"), {"retry_ms": [300, 600, 1200]})
 
-    def test_a_period_that_is_not_a_positive_whole_number_of_milliseconds_is_refused(self):
-        for bad in (dict(poll_ms=0), dict(ceiling_ms=-1), dict(said_ms=1.5), dict(archive_retry_ms=()), dict(archive_retry_ms=(100, 0))):
+    def test_a_period_that_is_not_a_whole_number_of_milliseconds_or_would_hammer_the_service_is_refused(self):
+        for bad in (dict(poll_ms=0), dict(ceiling_ms=-1), dict(said_ms=1.5), dict(archive_retry_ms=()), dict(archive_retry_ms=(100, 0)),
+                    dict(poll_ms=1), dict(archive_retry_ms=(99,)), dict(pending_ms=(5,)), dict(held_ms=()), dict(poll_ms=True)):
             with self.assertRaises(ValueError, msg=bad):
                 dataclasses.replace(SHORT, **bad)

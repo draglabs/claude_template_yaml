@@ -12,9 +12,29 @@ import tempfile
 import unittest
 
 import test_try_harness as h
-from test_try_harness import REPO_ROOT, Run, TRY, tryrun
+from test_try_harness import REPO_ROOT, Run, TRY, refused_start, tryrun
 
 sys.path.insert(0, TRY)
+
+
+def harness_history():
+    """The commit that added the harness, when the tests run in a git checkout that holds it and its parent; else None (an export of
+    the tree, a clone without history): `old` reads commits of the checkout it runs from."""
+    try:
+        top = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=REPO_ROOT, capture_output=True, text=True)
+        if top.returncode != 0 or os.path.realpath(top.stdout.strip()) != os.path.realpath(REPO_ROOT):
+            return None
+        added = subprocess.run(["git", "log", "--diff-filter=A", "--format=%H", "--", "qa_service/tools/try/tryrun.py"], cwd=REPO_ROOT,
+                               capture_output=True, text=True).stdout.split()
+        if not added or subprocess.run(["git", "rev-parse", "--verify", "--quiet", added[-1] + "^^{commit}"], cwd=REPO_ROOT,
+                                       capture_output=True).returncode != 0:
+            return None
+        return added[-1]
+    except OSError:
+        return None
+
+
+ADDED = harness_history()
 
 
 def kept(run, project, sql, *args):
@@ -70,6 +90,8 @@ class StoreActionsTest(unittest.TestCase):
         self.assertEqual(self.try_run.ctl("forget", {"project": "north", "tables": ["sessions"]})[0], 400)
 
 
+@unittest.skipUnless(ADDED, "`old` starts a commit of the checkout it runs from: these tests are not run in a git checkout holding "
+                            "the commit that added the harness and the one before it")
 class OldStoreTest(unittest.TestCase):
     def commit(self, which):
         return subprocess.run(["git", "rev-parse", which], cwd=REPO_ROOT, capture_output=True, text=True, check=True).stdout.strip()
@@ -99,11 +121,9 @@ class OldStoreTest(unittest.TestCase):
         self.assertIn("NTH-1", text)
 
     def test_a_commit_from_before_the_harness_is_refused_in_words(self):
-        added = subprocess.run(["git", "log", "--diff-filter=A", "--format=%H", "--", "qa_service/tools/try/tryrun.py"], cwd=REPO_ROOT,
-                               capture_output=True, text=True, check=True).stdout.split()[-1]
         directory = os.path.join(tempfile.mkdtemp(prefix="try-test-"), "old")
         self.addCleanup(shutil.rmtree, os.path.dirname(directory), True)
-        done = tryrun("old", "--dir", directory, "--commit", added + "^", "--no-front", check=False)
+        done = refused_start(self, directory, "--commit", ADDED + "^", "--no-front", command="old", run=os.path.join(directory, "run"))
         self.assertEqual(done.returncode, 2)
         self.assertIn("has no try harness", done.stderr)
         self.assertIn("cli.main", done.stderr)

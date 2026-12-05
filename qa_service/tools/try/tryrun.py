@@ -295,10 +295,10 @@ def upgrade(args) -> dict:
 
 
 def _ours(pid: int, directory: str) -> bool:
-    """Whether the process is this run's: a tryserve.py started with this directory (a pid can be reused by another process)."""
-    found = subprocess.run(["ps", "-p", str(pid), "-o", "command="], capture_output=True, text=True)
-    command = found.stdout.strip()
-    return found.returncode == 0 and "tryserve.py" in command and directory in command
+    """Whether the process is this run's: a tryserve.py started with exactly this directory, the last word of its command line (a pid
+    can be reused by another process, and another run's directory can begin with this one's)."""
+    found = subprocess.run(["ps", "-ww", "-p", str(pid), "-o", "command="], capture_output=True, text=True)
+    return found.returncode == 0 and found.stdout.strip().endswith("tryserve.py --dir " + directory)
 
 
 def stop_pid(directory: str) -> str:
@@ -306,7 +306,10 @@ def stop_pid(directory: str) -> str:
     if not os.path.exists(pid_file):
         return "nothing to stop: %s has no running try run" % directory
     with open(pid_file) as handle:
-        pid = int(handle.read().strip())
+        written = handle.read().strip()
+    if not (written.isascii() and written.isdigit()) or int(written) < 1:
+        raise Refused("%s does not hold a process id (%r): nothing was stopped" % (pid_file, written[:40]))
+    pid = int(written)
     if not _ours(pid, directory):
         os.remove(pid_file)
         return "process %d is no longer this run's (it had ended): nothing was stopped" % pid
