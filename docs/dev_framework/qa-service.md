@@ -197,7 +197,8 @@ board writes the update first and the comment after). In both the notes did not 
 the board: after two minutes they are the person's unsent drafts again, nothing is
 posted for them, and the page says only what is known, naming the press as landed when
 the ticket stands as that press sets it. A note counts as sent only when its words are
-in the press's comment. The button comes back only after a read made
+in the press's comment. One limit: a returned note can be on the ticket twice, when a new press carries it and the
+earlier press's comment arrives only after. The button comes back only after a read made
 two minutes or more after the service stopped waiting finds neither. The update is
 given the whole of the press's time to answer (30 seconds); a board was seen taking 13. When the board's recent runs do not reach back to the press, where
 the ticket is reads "not known", never "nobody is working on it".
