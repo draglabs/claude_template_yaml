@@ -26,6 +26,7 @@ import trydata  # noqa: E402
 import trysources  # noqa: E402
 from trymodel import TryModel  # noqa: E402
 from tryboard import StandInTransport, TryBoard  # noqa: E402
+from qa.fakes.board import UPDATE_ONLY  # noqa: E402
 
 # The page's periods in a run started with --short-periods: the poll every 2 s, its backoff at most 8 s, a said sentence kept 10 s, and
 # the Archive's retries from 0.3 s. The service's own are in qa/fresh.py and qa/archive.py.
@@ -323,13 +324,18 @@ class Run:
                         what, identifier, name, expected, row.state if row else "no press"))
                 self.seeded[name][what] = identifier
 
-    def held_closed(self, name: str, identifier: str, note: str, landed: bool = False):
+    def held_closed(self, name: str, identifier: str, note: str, reached: str = ""):
         """A round-2 Accept, with a note saved first, whose answer was lost while the re-read failed (so the press is held, the note
-        riding with it), and then the board closed the ticket by another hand: it is in the closed list and in no label's list, and reading
-        that one ticket fails. The Archive is switched on and its list read. `landed` False (held-closed): nothing of the update reached the board (`write_lost`), so
-        the press stays held until a read begun two minutes after the service stopped waiting (`clock {"forward": 130}`, then `read`) finds
-        it not sent, and the note comes back as an unsent draft (W-H15). True (held-landed): the press's comment landed (the label change
-        did not), so the scenario's own read settles it done, the note with it."""
+        riding with it); reading that one ticket goes on failing. The Archive is switched on and its list read. `reached` names what of
+        the update reached the board (W-H15; the board writes the update first and its comment after):
+        - "" (held-closed): nothing (`write_lost`), and then another hand closed the ticket: it is in the closed list and in no label's
+          list. A read begun two minutes after the service stopped waiting (`clock {"forward": 130}`, then `read` or an open) finds no
+          comment of the press, and the note comes back as an unsent draft;
+        - "comment and label" (held-landed): all of it, and then another hand closed the ticket: the scenario's own read settles it done,
+          the note with it;
+        - "update without its comment" (held-no-comment): the label change and the hand-over, and never the comment; nobody else touches
+          the ticket. Two minutes on, an open of the view (which reads the ticket itself) says the press itself landed and gives the
+          note back."""
         board, store = self.boards[name], self.project(name).store
         tid, now = trydata.ticket_id(identifier), self.clock.now
         trydata.waiting(board, now, identifier, "2")
@@ -340,10 +346,10 @@ class Run:
             token = re.search(r'name="csrf_token" value="([^"]+)"', client.call("GET", "/")[1]).group(1)
             client.call("POST", "/note", {"ticket": tid, "round": "2", "note": note, "do": "save", "csrf_token": token})
         reread = "reading the ticket could not be done: the board answered HTTP 502"
-        # The update's answer is lost, and what reached the board is named (W-H15): nothing (held-closed: `write_lost`) or its comment only
-        # (held-landed). Reading the ticket fails from the write on: so the press is held.
-        if landed:
-            board.answer_lost["update_issue"] = "comment"
+        # The update's answer is lost, and what reached the board is named (W-H15). Reading the ticket fails from the write on: so the
+        # press is held.
+        if reached:
+            board.answer_lost["update_issue"] = reached
         else:
             board.write_lost.add("update_issue")
         board.on_write = lambda call: board.issue_fails.__setitem__(tid, reread)
@@ -354,11 +360,14 @@ class Run:
             board.write_lost.discard("update_issue")
             board.on_write = None
         when = trydata.at(self.clock.now)
-        closed = dict(board.issues[tid], status="done", completedAt=when, updatedAt=when, labels=[], labelIds=[])
-        board.issues[tid] = closed
-        board.rows_by_status.setdefault("done", []).insert(0, dict(closed))
-        for label_id in list(board.rows_by_label):            # closed without the label, it is in no label's list (W-H15)
-            board.rows_by_label[label_id] = [one for one in board.rows_by_label[label_id] if one.get("id") != tid]
+        if reached == UPDATE_ONLY:                              # the press's own update stands; nobody closed the ticket
+            closed = board.issues[tid]
+        else:
+            closed = dict(board.issues[tid], status="done", completedAt=when, updatedAt=when, labels=[], labelIds=[])
+            board.issues[tid] = closed
+            board.rows_by_status.setdefault("done", []).insert(0, dict(closed))
+            for label_id in list(board.rows_by_label):            # closed without the label, it is in no label's list (W-H15)
+                board.rows_by_label[label_id] = [one for one in board.rows_by_label[label_id] if one.get("id") != tid]
         board.issue_fails[tid] = reread
         self.read_now(name, ("view", "archive"))
         row = store.latest_press(tid, "2")

@@ -210,14 +210,14 @@ class ScenarioTest(Shared):
         self.assertEqual(self.try_run.ctl("scenario", {"name": "no-such", "project": "north"})[0], 400)
 
     def test_a_lost_answer_names_what_reached_the_board(self):
-        # W-H15: no lost answer without what landed; the label without its comment is no state of the real board.
-        for wrong in (["update_issue"], {"update_issue": "label"}, {"update_issue": ""}, {"add_comment": "comment and label"}):
+        # W-H15: no lost answer without what landed; an update's comment without the update is no state one press leaves on the real board.
+        for wrong in (["update_issue"], {"update_issue": "comment"}, {"update_issue": ""}, {"add_comment": "comment and label"}):
             status, answer = self.try_run.ctl("board", {"project": "south", "answer_lost": wrong})
             self.assertEqual(status, 400, wrong)
             self.assertIn("comment and label", answer["error"])
-        status, answer = self.try_run.ctl("board", {"project": "south", "answer_lost": {"update_issue": "comment"}})
+        status, answer = self.try_run.ctl("board", {"project": "south", "answer_lost": {"update_issue": "update without its comment"}})
         self.assertEqual(status, 200, answer)
-        self.assertEqual(self.try_run.ctl("board?project=south")[1]["answer_lost"], {"update_issue": "comment"})
+        self.assertEqual(self.try_run.ctl("board?project=south")[1]["answer_lost"], {"update_issue": "update without its comment"})
         self.try_run.ctl("board", {"project": "south", "answer_lost": {}})
 
     def held(self, name, identifier):
@@ -233,14 +233,26 @@ class ScenarioTest(Shared):
     def test_held_closed_once_readable_is_not_sent_and_its_note_comes_back(self):
         # W-H15: the label went by another hand and the press's comment is not on the ticket.
         text, comments = self.held("held-closed", "NTH-96")
-        self.assertIn("Accept on NTH-96 was not sent: the ticket left the round before the press landed", text)
+        self.assertIn("The comment of Accept did not reach NTH-96, which has left the round (by this press or by another hand", text)
         self.assertIn("Notify the team (1)", text)
         self.assertFalse([one for one in comments if "rode with the accept" in one])
 
     def test_held_landed_once_readable_is_done_with_its_note_on_the_ticket(self):
         text, comments = self.held("held-landed", "NTH-97")
-        self.assertNotIn("NTH-97 was not sent", text)
+        self.assertNotIn("did not reach NTH-97", text)
         self.assertEqual(len([one for one in comments if one.startswith("Accept") and "rode with the accept" in one]), 1)
+
+    def test_held_no_comment_is_the_press_applied_without_its_comment_and_the_open_says_the_press_itself_landed(self):
+        status, answer = self.try_run.ctl("scenario", {"name": "held-no-comment", "project": "north", "identifier": "NTH-98", "note": "rode with the accept"})
+        self.assertEqual((status, answer["press"]), (200, "unconfirmed"), answer)
+        self.assertEqual((answer["ticket"]["status"], [one["name"] for one in answer["ticket"]["labels"]]), ("in_progress", ["lead_review"]))
+        self.assertEqual(self.try_run.ctl("board", {"project": "north", "issue_fails": {}})[0], 200)
+        self.try_run.ctl("clock", {"forward": 130})
+        text = plain(self.signed_in().request("/")[1])                 # the open reads the ticket itself: it stands as the press sets it
+        self.assertIn("Accept itself landed on NTH-98", text)
+        self.assertIn("Notify the team (1)", text)
+        comments = self.try_run.ctl("ticket?project=north&identifier=NTH-98")[1]["comments"]
+        self.assertFalse([one for one in comments if one["body"].startswith("Accept")])
 
 
 class LayerFileTest(unittest.TestCase):

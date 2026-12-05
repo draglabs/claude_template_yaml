@@ -6,8 +6,8 @@ GET  /clock   POST /clock        {"forward": seconds}: moves the run's clock (th
 GET  /board?project=P            what the stand-in board is set to
 POST /board                      {"project", and any of: "fail": {call: sentence}, "refuse": {write call: {"status", "body"}},
                                   "dead": bool, "sleep": {call: seconds}, "issue_fails": {ticket id: sentence}, "answer_lost": {write
-                                  call: what reached the board: "comment" | "comment and label" (an update), "comment" (a comment
-                                  post), "ticket" (a new ticket)}, "write_lost": [write call] (nothing reached it), "slow": [comment s,
+                                  call: what reached the board: "update without its comment" | "comment and label" (an update: the
+                                  board writes it first and its comment after), "comment" (a comment post), "ticket" (a new ticket)}, "write_lost": [write call] (nothing reached it), "slow": [comment s,
                                   rest s] | null, "comments_land": bool,
                                   "reopens_on_comment": bool, "blocked_at": time | null}
 GET  /ticket?project=P&identifier=I   a ticket as the board holds it, with its comments
@@ -28,7 +28,7 @@ POST /kept                       {"project", "table", "key", "body"}: TEST ONLY,
 GET  /kept?project=P&table=T&key=K   the body kept now, as text (null: none), and `read_as_kept`: change it and write it back
 POST /forget                     {"project", "tables"}: deletes what the store keeps of what the service read (no list kept)
 POST /pull                       {"project", "repo", "number", "identifier", "state"}: a pull request on the stand-in git host
-POST /scenario                   {"name": planning | held-closed | held-landed, "project", "identifier", "blocked" | "note"}: a named state
+POST /scenario                   {"name": planning | held-closed | held-landed | held-no-comment, "project", "identifier", "blocked" | "note"}: a named state
 POST /restart                    {}: the service is built again from its files and store, as after a restart; the board, the clock
                                   and the options are kept
 
@@ -48,7 +48,10 @@ from typing import Any, Callable, Dict, Mapping, Tuple
 from urllib.parse import parse_qs, urlsplit
 
 import trydata
-from qa.fakes.board import LANDED_WORDS, LostAnswers
+from qa.fakes.board import BOTH, LANDED_WORDS, UPDATE_ONLY, LostAnswers
+
+# The held scenarios, by what of the press's update reached the board (qa/fakes/board.py LANDED; "": nothing).
+HELD = {"held-closed": "", "held-landed": BOTH, "held-no-comment": UPDATE_ONLY}
 
 WRITE_CALLS = ("add_comment", "update_issue", "create_issue")
 
@@ -320,8 +323,8 @@ class Control:
     def scenario(self, body):
         name = self._project(body)
         kind, identifier = body.get("name"), body.get("identifier")
-        if kind not in ("planning", "held-closed", "held-landed"):
-            raise Refused("name is planning, held-closed or held-landed")
+        if kind not in ("planning",) + tuple(HELD):
+            raise Refused("name is planning, held-closed, held-landed or held-no-comment")
         if not isinstance(identifier, str) or not identifier:
             raise Refused("identifier is the ticket's identifier, e.g. %s-90" % trydata.PROJECTS[name]["prefix"])
         if kind == "planning":
@@ -331,7 +334,7 @@ class Control:
         note = body.get("note", "A note that rode with the Accept.")
         if not isinstance(note, str):
             raise Refused("note is text (empty: no note)")
-        return dict(self.run.held_closed(name, identifier, note, landed=kind == "held-landed"), project=name)
+        return dict(self.run.held_closed(name, identifier, note, reached=HELD[kind]), project=name)
 
     def pull(self, body):
         name = self._project(body)

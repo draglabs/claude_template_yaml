@@ -126,8 +126,8 @@ create table if not exists presses (
     finishes  text not null default '[]', -- JSON list of the finishes of this press: {at, by, answer}
     rest_at   real,                       -- when the rest of it (the label change, the hand-over) was known applied: a finish the
                                           -- board answered, or a read that found the label gone; null until then
-    unsent_at real                        -- W-H15: when a held press was found not sent (the ticket left the round by another hand before
-                                          -- it landed: the label gone and its own comment not on the ticket); null otherwise
+    unsent_at real                        -- W-H15: when a held press's comment was found not to have reached the ticket (the label gone
+                                          -- and its own comment not on it: the notes it carried were given back); null otherwise
 );
 -- One press per ticket and round that is in flight or stands; a superseded one is history.
 create unique index if not exists presses_live on presses (ticket, round) where state != 'superseded';
@@ -1145,7 +1145,7 @@ class Store:
                                 (at, press_id)).rowcount > 0
 
     def unsent_press(self, press_id: int, at: float, answer: str) -> bool:
-        """A held press whose ticket left the round before it landed (W-H15): not sent. The row is kept as history the way a given-back
+        """A held press whose ticket lost the round's label without the press's comment (W-H15). The row is kept as history the way a given-back
         one is (`given_back_at`, so a comment that turns up late still settles it as done), marked `unsent_at`; the drafts it carried are
         the user's again. False when it was no longer held."""
         with closing(self._connect()) as conn:
@@ -1154,10 +1154,11 @@ class Store:
 
     def restore_done(self, press_id: int, answer: str) -> bool:
         """A press that was given back landed after all: it stands again. False when it was not a given-back row, or when
-        another press now stands for its round."""
+        another press now stands for its round. `unsent_at` is kept: a done row with it is one whose comment was said not to have
+        reached the ticket, which is then taken back in words (view.unsent_for)."""
         with closing(self._connect()) as conn:
             try:
-                return conn.execute("update presses set state = 'done', answer = ?, unsent_at = null where id = ? and state = 'superseded' "
+                return conn.execute("update presses set state = 'done', answer = ? where id = ? and state = 'superseded' "
                                     "and given_back_at is not null",
                                     (answer, press_id)).rowcount > 0
             except sqlite3.IntegrityError:

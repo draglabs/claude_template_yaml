@@ -69,7 +69,13 @@ def one_section(request: Request) -> Response:
         return Response.html(pages.render_for(request, "error.html", project="QA", heading="Not Found", detail="There is no such section."), 404)
     held = _settle_held(request, sections[key]) if kept is not None else None
     if held is not None:
+        was = sections[key]
         sections = view.all_acts(section.snapshot(request), section.viewer_for(request, {key: held}), project.registration)
+        if key not in sections:
+            # The settle, or a read of the board made meanwhile, left the ticket no section: what it came to is still said, in its place.
+            if not held:
+                return Response.html(pages.render_for(request, "error.html", project="QA", heading="Not Found", detail="There is no such section."), 404)
+            sections = {key: {"key": was["key"], "kind": view.TOP_KEY, "tab": was.get("tab", ""), "said": held, "place": None}}
     shown = sections[key]
     if kept is not None and not (shown.get("press") or {}).get("unconfirmed"):
         request.app.refresher.read_behind(project, ("runs",))        # a held section has no place to look for: nothing is queued for it
@@ -102,7 +108,7 @@ def settle_press(request: Request, press, board=None) -> bool:
     store = request.store
     if not store.touch_read(press.id, request.now, settle.READ_EVERY_S):
         return False
-    signs, _ = settle.read(board or section.board_for_press(request), press)
+    signs, _ = settle.read(board or section.board_for_press(request), press, agents=getattr(section.snapshot(request), "agents", None))
     if signs is None:
         store.note_read(press.id, request.app.clock())
         return False
@@ -126,7 +132,7 @@ def _settle_held(request: Request, acts) -> Optional[str]:
         back = settle.given_back_press(store, ticket_id, round_, request.now)
         if back is not None and store.touch_read(back.id, request.now, settle.READ_EVERY_S):
             late = settle.settle_late(store, section.board_for_press(request), ticket_id, round_, request.now)
-            if late == settle.LATE_WORDS and request.query.get("held") == "1" and back.username == request.user:
+            if late in (settle.LATE_WORDS, settle.LATE_KEPT) and request.query.get("held") == "1" and back.username == request.user:
                 return late
         elif back is None and request.query.get("held") != "1":
             return None

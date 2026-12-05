@@ -401,8 +401,8 @@ class Refresher:
     def _settle_presses(self, project: Project, snapshot: Snapshot, began: float, signs: Mapping[int, settle.Signs]) -> None:
         """A press the board did not answer, or one a crash left in flight, is settled by this read, by the rule settle.apply
         holds: the press's own comment on the ticket means it landed (the record stands, its drafts go); no comment, and the read begun
-        two minutes or more after the service stopped waiting, means it did not: the button comes back (the label on), or it is
-        recorded not sent and its drafts are his again (the label gone, W-H15). The list is as of when the read began, so a press is settled only by a read that began after it. A round this
+        two minutes or more after the service stopped waiting, means it did not: the button comes back (the label on), or its
+        comment is recorded as not having reached the ticket and its drafts are his again (the label gone, W-H15). The list is as of when the read began, so a press is settled only by a read that began after it. A round this
         read cannot speak for is left, and so is a press whose ticket or comments could not be read."""
         now, store = self._clock(), project.store
         for one, _ in self._held_presses(project, snapshot, began):

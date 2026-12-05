@@ -374,9 +374,9 @@ class ControlTest(unittest.TestCase):
         self.assertNotIn("the stand-in board is down", page.request("/")[1])
 
     def test_the_board_is_made_slow_and_lose_answers_and_says_so(self):
-        status, board = self.try_run.ctl("board", {"project": "south", "slow": [1, 50], "answer_lost": {"update_issue": "comment"}, "sleep": {"labels": 0.2}})
+        status, board = self.try_run.ctl("board", {"project": "south", "slow": [1, 50], "answer_lost": {"update_issue": "comment and label"}, "sleep": {"labels": 0.2}})
         self.assertEqual(status, 200)
-        self.assertEqual((board["slow"], board["answer_lost"], board["sleep"]), ([1, 50], {"update_issue": "comment"}, {"labels": 0.2}))
+        self.assertEqual((board["slow"], board["answer_lost"], board["sleep"]), ([1, 50], {"update_issue": "comment and label"}, {"labels": 0.2}))
         status, board = self.try_run.ctl("board", {"project": "south", "slow": None, "answer_lost": {}, "sleep": {}, "dead": False})
         self.assertEqual((board["slow"], board["answer_lost"], board["sleep"], board["dead"]), (None, {}, {}, False))
         self.assertEqual(self.try_run.ctl("board", {"project": "south", "slow": "fast"})[0], 400)
