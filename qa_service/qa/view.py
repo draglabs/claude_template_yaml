@@ -304,7 +304,7 @@ def unsent_for(ticket_id: str, viewer: Viewer, waiting: Optional[Tuple[str, Opti
     mine = [one for one in viewer.drafts if one.id in set(press.draft_ids)] if viewer.may_press and viewer.user == press.username else []
     earlier = waiting is not None and (press.round, press.since) != waiting
     if _comment_there(press):                      # W-H16's press is said as W-H15's, below
-        if mine and press.state == "done" and press.answer.endswith(press_rules.NOTE_KEPT):
+        if mine and press.answer.endswith(press_rules.NOTE_KEPT):
             return note_kept_words(press)          # that sentence says the press is on the ticket: the other is not said beside it
         taken_back = press.unsent_at is not None and viewer.user == press.username and viewer.now - press.unsent_at < pressed_rules.PRESSED_KEPT_S
         return reached_words(press, earlier or press.state == "superseded") if taken_back else ""
