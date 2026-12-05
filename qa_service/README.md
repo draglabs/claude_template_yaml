@@ -763,7 +763,9 @@ and protected release tags that only the service's release token may create. Wha
   state, the drafts it carried) has a unique index on (ticket, round) over every record that is not `superseded`, so the rule does not
   depend on the stay at all. States:
   - `inflight`: written before the update is sent;
-  - `done`: the board answered, or a read found the press's own comment on the ticket (W-H15: the label gone alone is not enough);
+  - `done`: the board answered, or a read found the press's own comment on the ticket (W-H15: the label gone alone is not enough), or a
+    read with the ticket in hand found it standing as the press sets it without that comment (W-H16: `unsent_at` kept, its notes his
+    unsent drafts again, and its section does not say they did not go with a press);
   - `unconfirmed`: the board did not answer and it is not known whether the press landed. The row keeps when the service stopped waiting
     (`gave_up_at`), what is known (`answer`: the call, and the board's status or "no answer after N s"), and the lines its comment ends with
     (`closing`: the "By" line and the commit line(s), no note text);

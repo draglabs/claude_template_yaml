@@ -352,6 +352,9 @@ def acts(key: str, kind: str, ticket_id: str, identifier: str, round_: str, sinc
         "finish": finish,
         "riding": [{"id": one.id, "body": one.body} for one in riding],
         "drafts": [{"id": one.id, "body": one.body} for one in mine if not one.held],
+        # A draft the section's press carried and that is still his (its comment did not reach the ticket, or holds other words) went
+        # with that press: the line saying the notes above did not go with a press is then not said beside the sentence about them.
+        **({"rode": True} if pressed is not None and set(pressed.draft_ids) & {one.id for one in mine if not one.held} else {}),
         "held": [{"id": one.id, "body": one.body} for one in mine if one.held],
         "press": {"first_line": comments.FIRST_LINES.get(pressed.kind, pressed.kind), "by": pressed.username,
                   "when": when_words(pressed.pressed_at), "unconfirmed": pressed.state == "unconfirmed",

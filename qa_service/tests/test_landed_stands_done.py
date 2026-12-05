@@ -151,6 +151,54 @@ class StandsAsDoneTest(Applied):
         self.assertNotIn("itself landed", text)
 
 
+DID_NOT_GO = "so the notes above did not go with a press"
+
+
+class OneThingSaidOfHisNotesTest(Applied):
+    """The pressed section never says both that his notes went with the press and that they did not go with a press."""
+
+    def test_the_notes_that_went_with_a_press_standing_with_the_remark_are_not_said_not_to_have_gone(self):
+        block = n.section(self.settled_by_the_open(), KEY2)
+        self.assertIn(LANDED_ITSELF + ", so " + NOTES_BACK, block)
+        self.assertIn("Notify the team (1)", block)                                   # still his to send
+        self.assertNotIn(DID_NOT_GO, block)
+
+    def test_a_note_written_after_the_press_is_still_said_not_to_have_gone_with_it(self):
+        self.settled_by_the_open(note="")
+        self.post("/note", ticket="id-2", round="2", do="save", note="written after the press", inplace=True)
+        block = n.section(self.page(), KEY2)
+        self.assertIn(DID_NOT_GO, block)
+        self.assertIn("Notify the team (1)", block)
+
+    def test_nor_for_a_note_kept_by_a_press_whose_comment_reached_the_ticket_without_its_words(self):
+        self.settled_by_the_open()
+        mine = self.drafts()[0]
+        self.post("/note", ticket="id-2", round="2", do="update", note_id=str(mine.id), note="changed since", inplace=True)
+        self.board.lands_late("id-2", "comment and label")
+        self.clock.forward(60)
+        self.page()
+        self.fake.run_behind()
+        block = n.section(self.page(), KEY2)
+        self.assertIn("a note that went with it is not in its comment", block)
+        self.assertNotIn(DID_NOT_GO, block)
+
+    def test_the_archive_block_and_the_notes_on_tickets_no_longer_waiting_never_say_it(self):
+        self.settled_by_the_open()
+        self.fake.run_behind()
+        closed = dict(self.board.issues["id-2"], status="done", completedAt="2026-12-02T10:00:00Z", updatedAt="2026-12-02T10:00:00Z")
+        self.board.issues["id-2"] = closed
+        self.board.rows_by_status = {"done": [closed]}
+        self.clock.forward(60)
+        for archive in (False, True):
+            self.registry_store().set_switch("archive", archive)
+            path = "/?tab=p-p1&sub=archive" if archive else "/"
+            self.page(path=path)
+            self.fake.run_behind()
+            block = n.section(self.page(path=path), "a-ACM-2" if archive else "orphans")
+            self.assertIn(LANDED_ITSELF + ", so " + NOTES_BACK, block)
+            self.assertNotIn(DID_NOT_GO, block)
+
+
 class TheGenericCaseTest(Applied):
     def test_the_board_step_has_no_ticket_in_hand_and_keeps_the_w_h15_record(self):
         held = self.applied()
