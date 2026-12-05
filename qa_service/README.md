@@ -923,12 +923,18 @@ and protected release tags that only the service's release token may create. Wha
     is not in its comment: it is still here as your draft."). The ticket being in a later stay since (a stay that began after that
     press's, or the fresh row blocked anew) is no landing, and a press then goes on, but a note the old comment holds still goes as
     sent first, so the new press does not carry it again. **"Did not reach" is taken back in words.** A press recorded as not having
-    reached the ticket and then found on it (by a read, the late watch or a send) keeps `unsent_at` on its `done` row, and to the
-    person who pressed, wherever the ticket is shown (its section, its Archive block, a group under "Notes on tickets that are no
-    longer waiting", or the top of that block when the ticket is shown nowhere else), the page says "The comment of <press> reached
+    reached the ticket and then found on it (by a read, the late watch or a send) keeps `unsent_at` on its `done` row; one of an
+    earlier stay of a ticket that has come back into the round is not made the round's press again, and its row is left as it was
+    with `comment_seen_at` set (`presses.reached_after_all`), and a press that had landed without its comment is no longer that. To the
+    person who pressed, wherever the ticket is shown (its section, the section of the ticket waiting again, its Archive block, a
+    group under "Notes on tickets that are no longer waiting", or the top of that block when the ticket is shown nowhere else), the
+    page says "The comment of <press> reached
     <ticket> after all, with the notes that went with it as they were then." for a day from when "did not reach" was recorded,
-    whatever became of the notes since (kept, changed, deleted, or deleted and typed again in the Archive); the "did not reach"
-    sentence is gone from the same redraw. Where he still keeps a note that went with the press and is not in its comment, the page
+    whatever became of the notes since (kept, changed, deleted, or deleted and typed again in the Archive), in whichever form "did
+    not reach" had been said (as the present state, or of "an earlier press"), and still after a newer press of the round; the
+    "did not reach" sentence is gone from the same redraw. In a section that is not that press's (the ticket waits again, in a
+    new stay or its other round, or a newer press stands for the round) it is said of an earlier press: "The comment of an earlier
+    press of <ticket> (<press>) reached the ticket after all, with the notes that went with it as they were then." Where he still keeps a note that went with the press and is not in its comment, the page
     says instead "<press> is on <ticket>, but a note that went with it is not in its comment: it is still here as your draft. Look at
     the ticket before sending it again.", never both. In the Archive block a returned note can be sent (Notify the team) or deleted;
     it has no box to change it there, so it is changed by deleting it and typing a new one in the block's note box, which is a note of
@@ -2029,7 +2035,7 @@ the run's clock is ahead. The actions, named in `tools/try/trycontrol.py`:
 |---|---|---|
 | `state` | (GET) | the run: sources, options, ports, hosts, the seeded pressed and held tickets, each project's tokens |
 | `clock` | `{"forward": 120}` | moves the clock of the service and the board forward |
-| `board` | `{"project", ...}` with any of `"fail": {"who_am_i": "words"}`, `"refuse": {"update_issue": {"status": 422, "body": {"message": "ticket is locked"}}}`, `"dead": true`, `"sleep": {"issue": 3}`, `"issue_fails": {"id-NTH-7": "words"}`, `"answer_lost": {"update_issue": "update without its comment"}`, `"write_lost": [...]`, `"slow": [2, 50]`, `"comments_land"`, `"reopens_on_comment"`, `"blocked_at"`, `"lands_late": "NTH-97"` (the last update sent for that ticket lands now, its comment with it) | how the stand-in board answers; GET `board?project=north` says how it is set (see below) |
+| `board` | `{"project", ...}` with any of `"fail": {"who_am_i": "words"}`, `"refuse": {"update_issue": {"status": 422, "body": {"message": "ticket is locked"}}}`, `"dead": true`, `"sleep": {"issue": 3}`, `"issue_fails": {"id-NTH-7": "words"}`, `"answer_lost": {"update_issue": "update without its comment"}`, `"write_lost": [...]`, `"slow": [2, 50]`, `"comments_land"`, `"reopens_on_comment"`, `"blocked_at"`, `"lands_late": "NTH-97"` (the last update sent for that ticket lands now, its comment with it; an update the board already applied is not applied again, as the comment is the real board's second write and changes nothing else) | how the stand-in board answers; GET `board?project=north` says how it is set (see below) |
 | `ticket` | `{"project", "identifier", "round": "1"\|"2"\|"planning"\|"closed"\|"none", "set": {"title", "status", "updatedAt", "blockedTransitionAt", ...}, "comment": {"body", "authorType"}, "read": false}` | adds or changes a ticket (labels follow its round), then the service reads it (`"read": false`: not yet); GET `ticket?project=north&identifier=NTH-1` reads it with its comments |
 | `read` | `{"project", "kinds": ["view"]}` | the service reads now, in the control's own thread, and answers when every read has ended: `view` (what an open reads), or any of `board`, `runs`, `apps`, `pulls` and `archive` (these two whatever their age), `accepted`, `git` |
 | `switch` | `{"project", "name", "on"}` | a feature switch of one project, as the settings page sets it |
@@ -2106,7 +2112,13 @@ variable into words):
   then `c board '{"project":"north","issue_fails":{}}'` and `c read '{"project":"north","kinds":["accepted"]}'` (lead_review's list has
   the ticket in hand): the next open shows it standing as done. Back in the round: `c ticket '{"project":"north","identifier":"NTH-97",
   "round":"2"}'`, reload: the section offers Accept again and says of the earlier press only, to the presser who still keeps its note,
-  "An earlier press of NTH-97 (Accept) itself landed (it was ... when it was read ...) ..." (nothing with `"note": ""`).
+  "An earlier press of NTH-97 (Accept) itself landed (it was ... when it was read ...) ..." (nothing with `"note": ""`). The earlier
+  press's comment landing late there: `c board '{"project":"north","lands_late":"NTH-97"}'` (the comment alone: the ticket stays in
+  the round), `c read '{"project":"north","kinds":["board"]}'`, reload: the draft goes (its words are in the comment, once) and the
+  section says, to the presser only and for a day, "The comment of an earlier press of NTH-97 (Accept) reached the ticket after all
+  ..." in place of the "did not reach" sentence, also after a new Accept from that section (which carries no note: the note is on
+  the ticket once). Closed by another hand after that (`c ticket '{..., "round":"closed"}'`) it is said in the ticket's Archive
+  block (the scenario switched the Archive on), or at the top of "Notes on tickets that are no longer waiting" with the Archive off.
 - *A planning ticket:* `c scenario '{"name":"planning","project":"north","identifier":"NTH-90","blocked":true}'`.
 - *A chat send with a half fails as with a real key:* post the chat a conversation holding `\ud800` (as `JSON.stringify` writes a lone
   half); the answer is the stop line "The chat could not get an answer. Send it again to ask again." and the log says "the model's call

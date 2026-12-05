@@ -255,6 +255,8 @@ def settle_late(store: Store, board: Board, ticket_id: str, round_: str, now: fl
         end_stay(store, latest, now)
     if of_another_stay(store, latest, got.value):
         take_sent_drafts(store, latest, body)          # the press is not restored, but a note its comment holds is on the board: it rides no other press
+        if latest.unsent_at is not None:
+            store.mark_comment_seen(latest.id, now)    # it was said not to have reached the ticket: that is taken back (presses.reached_after_all)
         return ""
     kept = take_sent_drafts(store, latest, body)
     if not store.restore_done(latest.id, LATE_ANSWER + "; " + NOTE_KEPT if kept else LATE_ANSWER):

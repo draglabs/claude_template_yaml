@@ -343,6 +343,48 @@ class AfterwardsTest(Applied):
         self.assertNotIn("Accept itself landed on ACM-2", block)
         self.assertNotIn("earlier press", n.section(self.page(self.sign_in("carol")), KEY2))
 
+    def test_back_in_the_round_the_earlier_press_s_comment_turning_up_is_said_and_no_longer_that_it_did_not_reach(self):
+        self.settled_by_the_open()
+        self.fake.run_behind()
+        self.back_in_the_round()
+        self.assertIn(EARLIER_LANDED, n.section(self.page(), KEY2))
+        self.board.lands_late("id-2", "comment and label")                 # the board's second write: the comment alone
+        self.clock.forward(60)
+        self.page()
+        self.fake.run_behind()
+        text = self.page()
+        block = n.section(text, KEY2)
+        self.assertIn(u.REACHED_EARLIER, block)                            # the section is the new stay's: of an earlier press
+        self.assertNotIn("did not reach", text)
+        self.assertIn('name="kind" value="accept"', block)
+        self.assertEqual(self.drafts(), [])
+        self.assertNotIn("after all", self.page(self.sign_in("carol")))
+        u.take_the_label_off(self.board)                                   # another hand closes it: no section of a ticket that waits
+        self.clock.forward(60)
+        self.page()
+        self.fake.run_behind()
+        text = self.page()
+        self.assertEqual((text.count("after all"), text.count(REACHED)), (1, 1))       # the press stands for its round still: said as any press's
+        self.assertNotIn("did not reach", text)
+
+    def test_a_presser_who_was_away_throughout_is_not_told_on_his_return_that_the_comment_did_not_reach(self):
+        held = self.applied()
+        carol = self.sign_in("carol")
+        self.clock.now = held.gave_up_at + 130
+        self.page(carol)                                                    # another person's open settles it: landed, without its comment
+        self.stands()
+        self.board.issues["id-2"] = n.fresh(2, n.L2, n.OTHER)             # back in the round, and then the earlier press's comment lands
+        self.board.rows_by_label["label-2"] = [n.tv.row(2, (n.L2,))]
+        for _ in range(2):
+            self.clock.forward(60)
+            self.page(carol)
+            self.fake.run_behind()
+            self.board.lands_late("id-2", "comment and label")
+        text = self.page()                                                  # his first page since the press
+        self.assertNotIn("did not reach", text)
+        self.assertNotIn("unsent drafts again", text)
+        self.assertEqual(self.drafts(), [])
+
     def test_a_new_stay_s_press_does_not_carry_a_note_the_old_comment_holds(self):
         self.settled_by_the_open()
         self.board.lands_late("id-2", "comment and label")                 # landed late, and no read has seen it

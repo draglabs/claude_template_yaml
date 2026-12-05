@@ -227,7 +227,7 @@ def orphans(snapshot: Snapshot, viewer: Viewer, registration: "Registration", sh
                "rounds": _round_groups(mine), **_unsent_part(ticket_id, viewer)} for ticket_id, mine in by_ticket.items()]
     # A "did not reach" that is taken back for a ticket shown nowhere now (closed, and no note of his left on it) is said here.
     elsewhere = " ".join(said for said in (unsent_for(one.ticket, viewer) for one in viewer.unsent.values()
-                                           if one.state == "done" and not press_rules.landed_unsent(one) and one.ticket not in shown and one.ticket not in viewer.archived
+                                           if _comment_there(one) and one.ticket not in shown and one.ticket not in viewer.archived
                                            and one.ticket not in by_ticket) if said)
     return {"key": ORPHANS_KEY, "kind": ORPHANS_KEY, "tab": tab_rules.PLANNING_TAB, "said": viewer.said.get(ORPHANS_KEY, ""), "place": None, "groups": groups,
             "may_press": viewer.may_press, **({"unsent": elsewhere} if elsewhere else {})}
@@ -270,14 +270,25 @@ NOTE_KEPT_SAID = ("%s is on %s, but a note that went with it is not in its comme
 # A press whose comment was said not to have reached the ticket, and was then found on it: taken back in words, to the person who
 # pressed, wherever the ticket is shown, for as long as a pressed ticket keeps its section, whatever became of the notes since.
 REACHED_SAID = "The comment of %s reached %s after all, with the notes that went with it as they were then."
+# The same of an earlier press: said in a section that is not that press's (the ticket waits again, or a newer press stands), so that it
+# is not read as being about the press that can be made, or was made, there.
+REACHED_EARLIER = "The comment of an earlier press of %s (%s) reached the ticket after all, with the notes that went with it as they were then."
 
 
-def reached_words(press: "PressRow") -> str:
-    return REACHED_SAID % (comments.FIRST_LINES.get(press.kind, press.kind), press.identifier or "the ticket")
+def reached_words(press: "PressRow", earlier: bool = False) -> str:
+    first, ticket = comments.FIRST_LINES.get(press.kind, press.kind), press.identifier or "the ticket"
+    return REACHED_EARLIER % (ticket, first) if earlier else REACHED_SAID % (first, ticket)
 
 
 def note_kept_words(press: "PressRow") -> str:
     return NOTE_KEPT_SAID % (comments.FIRST_LINES.get(press.kind, press.kind), press.identifier or "the ticket")
+
+
+def _comment_there(press: "PressRow") -> bool:
+    """The press's comment is on the ticket: it stands as done and is not one that landed without it; or, a press of an earlier stay whose
+    record was left as it was, its comment was seen after it was said not to have reached the ticket (a ticket that waits again does
+    not leave "did not reach" standing)."""
+    return (press.state == "done" and not press_rules.landed_unsent(press)) or press_rules.reached_after_all(press)
 
 
 def unsent_for(ticket_id: str, viewer: Viewer, waiting: Optional[Tuple[str, Optional[float]]] = None) -> str:
@@ -285,17 +296,18 @@ def unsent_for(ticket_id: str, viewer: Viewer, waiting: Optional[Tuple[str, Opti
     note that went with it, or whose comment reached the ticket after it was said not to have; or "". `waiting`: the section is of a
     ticket in a waiting list, in this round and stay (qa/stays.py). A press of another round or stay is then an earlier press, whether it
     itself landed or not: the ticket has moved since and can be pressed here, so it is said only to the person who still keeps a note that
-    went with it, and as past (W-H15 fix-1)."""
+    went with it, and as past (W-H15 fix-1). Its comment found after that is said to the person who pressed whether he keeps a note or
+    not, of "an earlier press" there and wherever the press no longer stands for its round."""
     press = viewer.unsent.get(ticket_id) if ticket_id else None
     if press is None:
         return ""
     mine = [one for one in viewer.drafts if one.id in set(press.draft_ids)] if viewer.may_press and viewer.user == press.username else []
-    if press.state == "done" and not press_rules.landed_unsent(press):          # W-H16's press is said as W-H15's, below
+    earlier = waiting is not None and (press.round, press.since) != waiting
+    if _comment_there(press):                      # W-H16's press is said as W-H15's, below
         if mine and press.answer.endswith(press_rules.NOTE_KEPT):
             return note_kept_words(press)          # that sentence says the press is on the ticket: the other is not said beside it
         taken_back = press.unsent_at is not None and viewer.user == press.username and viewer.now - press.unsent_at < pressed_rules.PRESSED_KEPT_S
-        return reached_words(press) if taken_back else ""
-    earlier = waiting is not None and (press.round, press.since) != waiting
+        return reached_words(press, earlier or press.state == "superseded") if taken_back else ""
     if not mine and (earlier or viewer.now - (press.unsent_at or 0.0) >= pressed_rules.PRESSED_KEPT_S):
         return ""
     return unsent_words(press, bool(mine), earlier)

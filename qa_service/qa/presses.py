@@ -142,8 +142,15 @@ def decide(kind_name: str, row: Mapping[str, Any], board_labels: Mapping[str, st
 def landed_unsent(press: Any) -> bool:
     """W-H16: a press the service knows landed (the ticket stood as it sets it) whose comment did not reach the ticket: done, its remark
     kept, its notes given back (their words are on no comment). A done row with `unsent_at` and any other answer is one whose comment
-    was found after all (W-H15's "reached after all")."""
-    return press.state == "done" and press.unsent_at is not None and press.answer.endswith(APPLIED)
+    was found after all (W-H15's "reached after all"), and so is one whose comment was seen since (reached_after_all)."""
+    return press.state == "done" and press.unsent_at is not None and press.answer.endswith(APPLIED) and press.comment_seen_at is None
+
+
+def reached_after_all(press: Any) -> bool:
+    """A press whose comment was said not to have reached the ticket (`unsent_at`) and was then seen on it (`comment_seen_at`). Such a
+    press of an earlier stay of a ticket that came back into the round is not made the round's press again (settle.settle_late): its
+    record is left as it was, and this is what says the comment was found. What was said is taken back in words (view.unsent_for)."""
+    return press.unsent_at is not None and press.comment_seen_at is not None
 
 
 def gave_up_of(pressed_at: float, gave_up_at: Optional[float]) -> float:
