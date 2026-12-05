@@ -39,5 +39,7 @@ def render_for(request, name: str, nav: bool = False, **values) -> str:
              "origins": " ".join(request.project.registration.dev_origins),
              "links": request.project.registration.links,
              # what a note is drawn with, as a comment is: the board's address, for a board link, and the ticket prefix, for an identifier
-             "board_base": api_base(request.project.registration.board.base_url), "ticket_prefix": request.project.registration.board.ticket_prefix}
+             "board_base": api_base(request.project.registration.board.base_url), "ticket_prefix": request.project.registration.board.ticket_prefix,
+             # a try run's section watches (services.PagePeriods, set only by the try harness); "" draws nothing
+             "watch": request.app.services.page_periods.watch() if request.app.services.page_periods is not None else ""}
     return render(name, qa=shell, **values)

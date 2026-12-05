@@ -1,0 +1,334 @@
+"""W-H13 fix 1: what the first QA passes found the try harness lacked. The other outside sources (git host, app sites, webhook) with
+their real readers over stand-in transports and raw answers; a write the board refuses with a chosen status and body; a board that is
+down or too slow, as the page says it; reads that make new data visible at once; named scenarios (a planning ticket, a held Accept
+whose ticket the board closed); a layer from a file; a failed start that leaves nothing; the browser helper's profiles; the page's
+section watches shortened; a streamed answer passed through the front piece by piece.
+
+Like test_try_harness.py, these start real local processes on free loopback ports and stop them; no browser, no network."""
+import http.client
+import json
+import os
+import re
+import shutil
+import socket
+import ssl
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+
+import test_try_harness as h
+from test_try_harness import Run, TRY, free_port, tryrun
+
+sys.path.insert(0, TRY)
+
+
+def plain(html):
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html))
+
+
+class Shared(unittest.TestCase):
+    options = ()
+
+    @classmethod
+    def setUpClass(cls):
+        cls.try_run = Run(cls, *cls.options)
+
+    def signed_in(self, project="north", user="presser"):
+        page = self.try_run.browser(project)
+        self.assertEqual(page.sign_in(user, self.try_run.users[project][user]), 303)
+        return page
+
+
+class StartTest(Shared):
+    def test_the_first_page_after_start_shows_the_standard_pull_request(self):
+        self.assertIn("The change for NTH-1", self.signed_in().request("/")[1])
+
+    def test_south_has_a_pressed_and_a_held_ticket_too(self):
+        seeded = self.try_run.ctl("state")[1]["seeded"]
+        self.assertEqual(sorted(seeded["south"]), ["held", "pressed"])
+
+    def test_the_standard_data_has_a_webhook_and_an_app_whose_status_is_only_posted(self):
+        state = self.try_run.ctl("state")[1]
+        self.assertEqual(state["tokens"]["north"]["harness_token"],
+                         json.load(open(os.path.join(self.try_run.dir, "secrets", "north.json")))["harness_token"])
+        registration = json.load(open(os.path.join(self.try_run.dir, "projects", "north.json")))
+        self.assertTrue(registration["harness_webhook"].startswith("https://hook.north.example.test/"))
+        south = json.load(open(os.path.join(self.try_run.dir, "projects", "south.json")))
+        posted = [repo for repo in south["repos"] if "dev_status_url" not in repo]
+        self.assertEqual([repo["name"] for repo in posted], ["worker"])
+
+    def test_a_ticket_added_is_on_the_next_page_without_a_read_and_one_need_not_be_read(self):
+        self.try_run.ctl("ticket", {"project": "north", "identifier": "NTH-80", "round": "1", "set": {"title": "Seen at once"}})
+        self.assertIn("Seen at once", self.signed_in().request("/")[1])
+        self.try_run.ctl("ticket", {"project": "north", "identifier": "NTH-81", "round": "1", "set": {"title": "Not read yet"}, "read": False})
+        self.assertNotIn("Not read yet", self.signed_in().request("/")[1])
+
+    def test_read_of_the_archive_shows_a_ticket_closed_after_the_list_was_read(self):
+        self.try_run.ctl("switch", {"project": "south", "name": "archive", "on": True})
+        page = self.signed_in("south")
+        page.request("/?tab=p-p1&sub=archive")
+        self.try_run.ctl("read", {"project": "south", "kinds": ["archive"]})
+        self.try_run.ctl("ticket", {"project": "south", "identifier": "STH-140", "round": "closed", "set": {"title": "Closed just now"},
+                                    "read": False})
+        self.assertEqual(self.try_run.ctl("read", {"project": "south", "kinds": ["archive"]})[0], 200)
+        self.assertIn("Closed just now", page.request("/?tab=p-p1&sub=archive")[1])
+        self.assertEqual(self.try_run.ctl("read", {"project": "south", "kinds": ["nonsense"]})[0], 400)
+
+
+class BoardDownTest(Shared):
+    def test_a_dead_board_is_said_on_the_page_and_the_clock_does_not_move(self):
+        before = self.try_run.ctl("clock")[1]["clock_offset"]
+        self.try_run.ctl("board", {"project": "south", "dead": True})
+        try:
+            self.try_run.ctl("read", {"project": "south"})
+            text = plain(self.signed_in("south").request("/")[1])
+            self.assertIn("The board could not be read", text)                 # with a list kept: the last list, and why
+            self.assertIn("did not answer within 5 seconds", text)
+            self.assertEqual(self.try_run.ctl("clock")[1]["clock_offset"], before)
+        finally:
+            self.try_run.ctl("board", {"project": "south", "dead": False})
+
+    def test_a_board_slower_than_the_reader_waits_is_said_as_not_answering(self):
+        self.try_run.ctl("board", {"project": "north", "sleep": {"who_am_i": 30}})
+        try:
+            began = time.time()
+            self.try_run.ctl("read", {"project": "north"})
+            self.assertLess(time.time() - began, 15)                  # it waited the reader's 5 s, not the 30
+            self.assertIn("did not answer within 5 seconds", plain(self.signed_in().request("/")[1]))
+        finally:
+            self.try_run.ctl("board", {"project": "north", "sleep": {}})
+            self.try_run.ctl("clock", {"forward": 60})
+            self.try_run.ctl("read", {"project": "north"})
+
+
+class RefusedWriteTest(unittest.TestCase):
+    def test_the_in_memory_board_refuses_a_write_with_the_status_and_words_the_real_reader_would_say(self):
+        import tryboard
+        board = tryboard.TryBoard("co-north", "NTH")
+        board.refuse = {"update_issue": {"status": 422, "body": {"message": "ticket is locked"}}}
+        answer = board.update_issue("id-1", comment="x", label_ids=[], assignee_agent_id="a-ref", status="in_progress")
+        self.assertEqual(answer.status, 422)
+        self.assertIn("the board answered HTTP 422: ticket is locked", answer.problem)
+        self.assertFalse(answer.unknown)
+        self.assertEqual(board.writes, [])
+
+    def test_the_http_board_is_answered_the_same_status_and_body(self):
+        import tryboard
+        from qa.answer import Deadline
+        from qa.board_http import HttpBoard
+        board = tryboard.TryBoard("co-north", "NTH")
+        board.refuse = {"add_comment": {"status": 409, "body": {"error": "closed for comments"}}}
+        transport = tryboard.StandInTransport(board, "co-north")
+        reader = HttpBoard("https://board.example.test", "co-north", "k" * 20, transport, Deadline(30, time.monotonic), 5, [])
+        answer = reader.add_comment("id-1", "a note")
+        self.assertEqual(answer.status, 409)
+        self.assertIn("HTTP 409: closed for comments", answer.problem)
+
+    def test_the_control_sets_a_refusal_and_refuses_a_bad_one(self):
+        run = Run(self)
+        status, board = run.ctl("board", {"project": "north", "refuse": {"update_issue": {"status": 422, "body": {"message": "locked"}}}})
+        self.assertEqual((status, board["refuse"]), (200, {"update_issue": {"status": 422, "body": {"message": "locked"}}}))
+        self.assertEqual(run.ctl("board", {"project": "north", "refuse": {"update_issue": {"status": 200}}})[0], 400)
+        self.assertEqual(run.ctl("board", {"project": "north", "refuse": {"labels": {"status": 422}}})[0], 400)
+
+
+class OutsideSourcesTest(Shared):
+    options = ("--githost", "http", "--apps", "http", "--webhook", "http")
+
+    def test_an_app_s_raw_status_answer_goes_through_the_real_reader(self):
+        body = json.dumps({"app": "app", "environment": "dev", "commit": "0123456789abcdef0123456789abcdef01234567",
+                           "committed_at": "2026-12-02T21:14:00Z", "deployed_at": "2026-12-03T06:40:00Z", "version": None,
+                           "flags": [{"name": "fl\ud800ag", "ticket": "NTH-1", "added": "2026-12-01"}]})
+        status, _ = self.try_run.ctl("raw", {"source": "app", "project": "north", "app": "app", "environment": "dev", "status": 200, "body": body})
+        self.assertEqual(status, 200)
+        self.try_run.ctl("read", {"project": "north", "kinds": ["apps"]})
+        self.assertIn("fl�ag", self.signed_in().request("/")[1])          # the view's "Still behind a flag"
+
+    def test_a_git_host_raw_answer_goes_through_the_real_reader(self):
+        body = json.dumps([{"iid": 4, "state": "opened", "source_branch": "STH-1-raw", "title": "Raw \ud800 title",
+                            "web_url": "https://git.example.test/south/app/-/merge_requests/4"}])
+        status, _ = self.try_run.ctl("raw", {"source": "git", "project": "south", "path": "projects/south%2Fapp/merge_requests", "status": 200,
+                                             "body": body})
+        self.assertEqual(status, 200)
+        self.try_run.ctl("read", {"project": "south", "kinds": ["pulls"]})
+        self.assertIn("Raw \ufffd title", self.signed_in("south").request("/")[1])
+
+    def test_the_webhook_raw_answer_is_set(self):
+        self.assertEqual(self.try_run.ctl("raw", {"source": "webhook", "project": "north", "status": 503, "body": ""})[0], 200)
+        self.assertEqual(self.try_run.ctl("raw", {"source": "webhook", "project": "south", "status": 503, "body": ""})[0], 400)  # it has none
+
+    def test_the_model_s_next_answer_is_set_as_pieces(self):
+        status, answer = self.try_run.ctl("model", {"project": "north", "pieces": ["A split ", "\ud83d", "\ude00", " pair."]})
+        self.assertEqual((status, answer["pieces"]), (200, ["A split ", "\ud83d", "\ude00", " pair."]))
+        self.assertEqual(self.try_run.ctl("model", {"project": "north", "pieces": "not a list"})[0], 400)
+
+    def test_raw_for_a_source_read_in_memory_is_refused(self):
+        run = Run(self)
+        self.assertEqual(run.ctl("raw", {"source": "app", "project": "north", "app": "app", "environment": "dev", "status": 200, "body": ""})[0], 400)
+
+
+class WebhookTransportTest(unittest.TestCase):
+    def test_the_real_webhook_client_is_answered_what_raw_says(self):
+        import trysources
+        from qa.webhook import Ask
+        from qa.webhook_http import HttpWebhook
+        transport = trysources.WebhookTransport("https://hook.north.example.test/run")
+        client = HttpWebhook("https://hook.north.example.test/run", "s" * 24, transport, 5, [])
+        ask = Ask("north", "app", None, "presser", "2026-12-04T10:00:00Z")
+        self.assertTrue(client.ask(ask, 1_800_000_000).ok)
+        transport.raw = (503, "")
+        self.assertEqual(client.ask(ask, 1_800_000_000).problem, "The harness webhook answered HTTP 503.")
+        with self.assertRaises(Exception):
+            transport.post("https://hooks.real-company.com/run", {}, "", 5)
+
+
+class ScenarioTest(Shared):
+    def test_a_planning_ticket_with_and_without_a_blocked_time(self):
+        for identifier, blocked in (("NTH-90", False), ("NTH-91", True)):
+            status, answer = self.try_run.ctl("scenario", {"name": "planning", "project": "north", "identifier": identifier, "blocked": blocked})
+            self.assertEqual(status, 200)
+            self.assertEqual(answer["ticket"]["labels"], [{"id": "label-4", "name": "fdr_question"}])
+            self.assertEqual(answer["ticket"]["assigneeAgentId"], "a-strat")
+            self.assertEqual("blockedTransitionAt" in answer["ticket"], blocked)
+        text = self.signed_in().request("/")[1]
+        self.assertIn("NTH-90", text)
+        self.assertIn("NTH-91", text)
+
+    def test_a_held_accept_whose_ticket_the_board_closed(self):
+        status, answer = self.try_run.ctl("scenario", {"name": "held-closed", "project": "north", "identifier": "NTH-95",
+                                                       "note": "rode with the accept"})
+        self.assertEqual(status, 200, answer)
+        self.assertEqual(answer["press"], "unconfirmed")
+        self.assertEqual(answer["ticket"]["status"], "done")
+        text = plain(self.signed_in().request("/?tab=p-p1&sub=archive")[1])
+        self.assertIn("NTH-95", text)
+        self.assertEqual(self.try_run.ctl("scenario", {"name": "no-such", "project": "north"})[0], 400)
+
+
+class LayerFileTest(unittest.TestCase):
+    def layer(self, text):
+        directory = tempfile.mkdtemp(prefix="try-test-layer-")
+        self.addCleanup(shutil.rmtree, directory, True)
+        path = os.path.join(directory, "mine.py")
+        with open(path, "w") as handle:
+            handle.write(text)
+        return path
+
+    def test_a_layer_from_a_file_outside_the_checkout_is_used(self):
+        path = self.layer("import trydata\ndef layer(world):\n    trydata.waiting(world.boards['north'], world.now, 'NTH-300', '1', title='From my layer')\n")
+        run = Run(self, "--with", path)
+        page = run.browser("north")
+        page.sign_in("presser", run.users["north"]["presser"])
+        self.assertIn("From my layer", page.request("/")[1])
+
+    def test_a_layer_naming_a_real_address_is_refused_and_leaves_nothing(self):
+        path = self.layer("import trydata\ndef layer(world):\n    trydata.waiting(world.boards['north'], world.now, 'NTH-301', '1',"
+                          " title='see https://board.real-company.com/x')\n")
+        directory = os.path.join(tempfile.mkdtemp(prefix="try-test-"), "run")
+        self.addCleanup(shutil.rmtree, os.path.dirname(directory), True)
+        done = tryrun("start", "--dir", directory, "--no-front", "--with", path, check=False)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("board.real-company.com", done.stderr)
+        self.assertNotIn("Traceback", done.stderr)
+        self.assertFalse(os.path.exists(directory))
+
+
+class FailedStartTest(unittest.TestCase):
+    def test_a_port_in_use_is_said_in_a_sentence_and_the_directory_is_left_unmade(self):
+        holder = socket.socket()
+        holder.bind(("127.0.0.1", 0))
+        holder.listen(1)
+        self.addCleanup(holder.close)
+        directory = os.path.join(tempfile.mkdtemp(prefix="try-test-"), "run")
+        self.addCleanup(shutil.rmtree, os.path.dirname(directory), True)
+        done = tryrun("start", "--dir", directory, "--no-front", "--service-port", str(holder.getsockname()[1]), check=False)
+        self.assertEqual(done.returncode, 2)
+        self.assertIn("is in use", done.stderr)
+        self.assertNotIn("Traceback", done.stderr)
+        self.assertFalse(os.path.exists(directory))
+
+    def test_ctl_against_a_stopped_run_says_so_in_a_sentence(self):
+        run = Run(self)
+        tryrun("stop", "--dir", run.dir)
+        done = tryrun("ctl", "--dir", run.dir, "state", check=False)
+        self.assertEqual(done.returncode, 2)
+        self.assertIn("does not answer", done.stderr)
+        self.assertNotIn("Traceback", done.stderr)
+
+
+class BrowserProfileTest(unittest.TestCase):
+    def test_every_open_gets_a_profile_directory_no_earlier_open_of_the_run_used(self):
+        import trybrowser
+        directory = tempfile.mkdtemp(prefix="try-test-")
+        self.addCleanup(shutil.rmtree, directory, True)
+        first = trybrowser.fresh_profile(directory, "north-presser-script")
+        os.makedirs(first)
+        second = trybrowser.fresh_profile(directory, "north-presser-script")
+        self.assertNotEqual(first, second)
+        self.assertFalse(os.path.exists(second))
+
+
+class WatchPeriodsTest(unittest.TestCase):
+    def test_the_section_watches_are_on_the_page_only_with_the_harness_s_periods(self):
+        import test_notes_presses as n
+        from qa.services import PagePeriods
+        import dataclasses
+        case = n.Case("setUp")
+        case.setUp()
+        self.addCleanup(case.doCleanups)
+        self.assertNotIn("data-qa-watch", case.page())
+        short = PagePeriods(poll_ms=2000, ceiling_ms=8000, said_ms=10000, archive_retry_ms=(300,), pending_ms=(500, 1000), held_ms=(500, 1000))
+        case.app = n.App(case.load_registry(), case.clock, dataclasses.replace(case.fake.services, page_periods=short))
+        case.client = case.sign_in("alice")
+        found = re.search(r'data-qa-watch="([^"]+)"', case.page())
+        self.assertEqual(json.loads(found.group(1).replace("&#34;", '"')), {"held_ms": [500, 1000], "pending_ms": [500, 1000]})
+
+
+@unittest.skipUnless(shutil.which("openssl"), "the TLS front makes its certificate with `openssl`, which is not on PATH here")
+class FrontStreamTest(unittest.TestCase):
+    def test_an_answer_with_no_length_is_passed_on_piece_by_piece(self):
+        import http.server
+        import tryfront
+
+        class Slow(http.server.BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                self.send_response(200)
+                self.send_header("Transfer-Encoding", "chunked")
+                self.end_headers()
+                for piece in (b"first ", b"second"):
+                    self.wfile.write(b"%x\r\n%s\r\n" % (len(piece), piece))
+                    self.wfile.flush()
+                    time.sleep(1.0)
+                self.wfile.write(b"0\r\n\r\n")
+
+        upstream = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Slow)
+        threading.Thread(target=upstream.serve_forever, daemon=True).start()
+        self.addCleanup(upstream.shutdown)
+        directory = tempfile.mkdtemp(prefix="try-test-")
+        self.addCleanup(shutil.rmtree, directory, True)
+        certificate, key = tryfront.make_certificate(directory)
+        port = free_port()
+        server = tryfront.front(port, upstream.server_address[1], certificate, key)
+        self.addCleanup(server.shutdown)
+        context = ssl.create_default_context()
+        context.check_hostname, context.verify_mode = False, ssl.CERT_NONE
+        connection = http.client.HTTPSConnection("127.0.0.1", port, context=context, timeout=10)
+        began = time.time()
+        connection.request("GET", "/chat", headers={"Host": "qa.north.example.test"})
+        answer = connection.getresponse()
+        first = answer.read1(100)
+        self.assertEqual(first, b"first ")
+        self.assertLess(time.time() - began, 1.0)               # the first piece came before the second was made
+        self.assertEqual(first + answer.read(), b"first second")
+
+
+if __name__ == "__main__":
+    unittest.main()

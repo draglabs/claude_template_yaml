@@ -1835,7 +1835,7 @@ Run the tests from the root of the checkout:
 ```
 
 Everything under `qa_service/tests/` is Tier 1: no network, no server and no database server
-(SQLite on a temporary file only). `tests/test_try_harness.py` starts the try harness's own process on free loopback ports and stops it;
+(SQLite on a temporary file only). `tests/test_try_harness.py` and `tests/test_try_more.py` start the try harness's own process on free loopback ports and stop it;
 it needs no browser, and its one test of the TLS front is skipped, with the reason, where `openssl` is missing.
 They include the file checks on the install files (`tests/test_examples.py`): the examples load through the real loader and hold
 placeholders only, and the `Dockerfile`, the run script and the Caddy block say what this file says. The script tests need
@@ -1852,79 +1852,134 @@ The first sign-in needs the same: `GET /signin` sets the form's own cookie, `__H
 their own start scripts, proxy or test data. It is test support: not in the image, and no part of the service imports it.
 
 - **What runs.** One process per run (`tryserve.py`), started through `qa.cli.main` as the real service is: the service on a loopback
-  port; a stand-in board per project (the fake board of the tests, `qa/fakes/board.py`, in memory; or, with `--board http`, the real
-  board reader `qa/board_http.py` reading the same board through a stand-in transport, so a malformed answer goes through the real
-  reader), the fake model, git host and app sites; a control address; and a TLS front with a self-signed certificate made at start
-  (with `openssl`: without it on PATH the run refuses to start and says so; `--no-front` leaves the front out). The front answers
-  `qa.<project>.example.test` with the service and `dev.<project>.example.test` with a made-up dev page that includes the bubble.
-- **The standard data** (`tools/try/trydata.py`, `standard`): two projects, `north` (ticket prefix `NTH`, board projects App, Website
-  and Planning) and `south` (`STH`, App and Planning). Tickets waiting in round 1, round 2 and planning, each kind with and without a
-  blocked time; one pressed (QA complete) and one held (Accept, the board's answer lost), pressed through the service's own route at
-  start; 25 closed tickets with rundowns on `north`, 12 on `south`; an open pull request on `NTH-1`; every app answering its dev
-  and live status, dev 3 commits ahead (so the status page says nothing failed); on each project a presser (`presser`)
-  and a user who may only look (`viewer`), their passwords made at start in `<dir>/users.json`. `north`'s board reopens a closed ticket
-  on a comment, `south`'s does not; both add a comment they take to the ticket's comments, as the real board does.
+  port; a stand-in for each outside source; a control address; and a TLS front with a self-signed certificate made at start (with
+  `openssl`: without it on PATH the run refuses to start and says so; `--no-front` leaves the front out). The front answers
+  `qa.<project>.example.test` with the service (an answer sent as it is made, the board chat's, passed on piece by piece) and
+  `dev.<project>.example.test` with a made-up dev page that includes the bubble.
+- **Each outside source, in memory or through its real reader.** `--board`, `--githost`, `--apps` and `--webhook` each take `fake`
+  (the fakes of the tests, in memory: the default) or `http`: the source's real reader (`board_http.py`, `githost_http.py`,
+  `appsite_http.py`, `webhook_http.py`) over a stand-in transport that answers only made-up addresses, from the same data, so what a
+  host might send (malformed JSON, `\ud800`, a status) goes through the real reading. The chat's model is always the fake one; its next
+  answer is set as pieces (`model`).
+- **The standard data** (`tools/try/trydata.py`, `standard`), read once at start so the first page shows all of it. Two projects,
+  `north` (ticket prefix `NTH`, board projects App, Website and Planning, apps `app` and `site`, a harness webhook) and `south` (`STH`,
+  App and Planning, apps `app` and `worker`; `worker` has no status address, so its status arrives only by `POST /api/status`).
+  Tickets waiting in round 1, round 2 and planning, each kind with and without a blocked time; on each project one ticket pressed (QA
+  complete: `NTH-6`, `STH-6`) and one held (Accept, the board's answer lost: `NTH-7`, `STH-7`), pressed through the service's own route
+  at start; 25 closed tickets with rundowns on `north`, 12 on `south`; an open pull request on `NTH-1`; every app with an address
+  answering its dev and live status, dev 3 commits ahead; on each project a presser (`presser`) and a user who may only look
+  (`viewer`). `north`'s board reopens a closed ticket on a comment, `south`'s does not; both add a comment they take to the ticket.
 - **Its own directory.** Everything is written under the directory given (registrations, secrets, stores, log, pid, certificate,
-  browser profiles, screenshots), which must be new or empty and outside the checkout: every run starts with fresh data. `stop` ends
-  the one process whose id is in `<dir>/pids/run.pid`, after checking it is still that run's; two runs side by side share nothing.
-- **What it refuses.** An address or host that is not under `example.test` (there is no option to name one: the data names them, and
-  start checks every one); a bind other than 127.0.0.1; a working directory in the checkout or one already used. The tokens in its
-  secrets files are made at random at each start; nothing in it is a real secret, address or project.
-- **The page's own periods.** `--short-periods` has the page poll every 2 seconds, back off to at most 8, keep a said sentence 10 and
-  retry the Archive from 0.3 seconds (`tryserve.SHORT_PERIODS`). They reach the app through the services the harness builds
-  (`Services.page_periods`, which the real services never set): no setting, registration key or environment variable can change them,
-  and without the harness the page carries `fresh.config()` and `archive.config()` unchanged. The held and pending section watches
-  (`view.js`, 4 to 30 seconds) are not shortened. The service's own clock-driven waits (the minute between board reads on a poll, the
-  two minutes before a press's button comes back, ten minutes before Finish this press) follow the run's clock: move it.
+  browser profiles, screenshots), which must be new or empty and outside the checkout: every run starts with fresh data. The users'
+  passwords are in `<dir>/users.json`; each project's harness token (the bearer of `POST /api/harness` and `POST /api/status`) and
+  app token (what the service sends an app's status address) in `ctl state` under `tokens`, and in `<dir>/secrets/<project>.json`. `stop` ends the one process whose id is in `<dir>/pids/run.pid`,
+  after checking it is still that run's; two runs side by side share nothing. A start that fails (a port in use, a layer refused)
+  says why in one sentence and leaves nothing in the directory.
+- **What it refuses.** An address or host not under `example.test`, in a registration or in a layer's data (there is no option to name
+  one); a bind other than 127.0.0.1; a working directory in the checkout or one already used. The tokens in its secrets files are made
+  at random at each start; nothing in it is a real secret, address or project.
+- **The page's own periods.** `--short-periods` has the page poll every 2 seconds, back off to at most 8, keep a said sentence 10,
+  retry the Archive from 0.3 seconds, and watch a pressed section after 0.5, 1.5 and 4 seconds and a held one every 2
+  (`tryserve.SHORT_PERIODS`). They reach the app through the services the harness builds (`Services.page_periods`, which the real
+  services never set; the watches as the body's `data-qa-watch`): no setting, registration key or environment variable can change
+  them, and without the harness the page is byte for byte as before. The service's own clock-driven waits (the minute between board
+  reads on a poll, the two minutes before a press's button comes back, ten minutes before Finish this press, ten minutes before pull
+  requests are read again) follow the run's clock: move it, or `read` what you need now.
 
-**A QA pass** runs it with the service's Python (the virtual environment of "Without Docker", above) and, for a browser, a Python of its own with Playwright
-(`pip install playwright`) and an installed Chromium it only reads (`PLAYWRIGHT_BROWSERS_PATH`):
+**A QA pass** runs it with the service's Python (the virtual environment of "Without Docker", above) and, for a browser, a Python of
+its own with Playwright (`pip install playwright`) and an installed Chromium it only reads (`PLAYWRIGHT_BROWSERS_PATH`):
 
 ```
-python qa_service/tools/try/tryrun.py start --dir <scratch>/run1 [--short-periods] [--board http]   # prints ports, hosts, users
-python qa_service/tools/try/tryrun.py ctl --dir <scratch>/run1 switch '{"project":"north","name":"self-refresh","on":true}'
-python qa_service/tools/try/tryrun.py ctl --dir <scratch>/run1 ticket '{"project":"north","identifier":"NTH-60","round":"2"}'
-python qa_service/tools/try/tryrun.py ctl --dir <scratch>/run1 read '{"project":"north"}'      # the service reads the board now
-python qa_service/tools/try/tryrun.py stop --dir <scratch>/run1
+PY=<the service's venv>/bin/python; T=qa_service/tools/try/tryrun.py
+$PY $T start --dir <scratch>/run1 --short-periods [--board http --githost http --apps http --webhook http] [--with <scratch>/mine.py]
+$PY $T ctl --dir <scratch>/run1 switch '{"project":"north","name":"self-refresh","on":true}'
+$PY $T ctl --dir <scratch>/run1 ticket '{"project":"north","identifier":"NTH-60","round":"2"}'      # read at once: on the next page
+$PY $T stop --dir <scratch>/run1
 ```
 
 ```python
 import sys; sys.path.insert(0, "qa_service/tools/try")
 from trybrowser import TryBrowser
 with TryBrowser("<scratch>/run1") as browser:                 # PLAYWRIGHT_BROWSERS_PATH, or browsers="<dir>"
-    opened = browser.open("north", user="presser")            # script=False, user="viewer", framed=True
-    opened.page.get_by_role("button", name="QA complete").first.click()
+    opened = browser.open("north", user="presser")            # script=False, user="viewer", framed=True, path="/?tab=p-p1&sub=archive"
+    opened.tickets()                                          # the identifiers a person sees now (hidden panes left out)
+    opened.press("NTH-1", "QA complete")                      # the ticket's text afterwards
+    opened.note("NTH-3", "a note"); opened.press("NTH-3", "Save note"); opened.notify("NTH-3")
+    opened.show_tab("Planning"); opened.show_archive(); opened.send_to_team("NTH-125")
     opened.hide(); opened.show()                              # a hidden tab, emulated (headless Chromium never hides one)
     opened.shot("after")                                      # <dir>/shots/after.png
 ```
 
-The browser is started with `--host-resolver-rules="MAP *.example.test 127.0.0.1:<front port>"` and certificate errors ignored, so the
-page is on `https://qa.north.example.test/`: an https origin with no port, as the session cookie and the Origin check need. Every wait
-of the page is real time (shorten it with `--short-periods`); every wait of the service follows the run's clock.
+Every `open` has a fresh profile (`<dir>/browser/<project>-<user>-...-<n>`), so it signs in afresh however many scripts ran before;
+`profile=opened.profile` opens one again, already signed in. The tickets and buttons are found by role and name (an article holding
+the identifier; the button's name), so the helper is about what a person sees, not the markup. Wait with `opened.wait(ms)` (the page's
+own timer): `time.sleep` in a helper script holds Playwright's callbacks and the page's timers with it. The browser is started with
+`--host-resolver-rules="MAP *.example.test 127.0.0.1:<front port>"` and certificate errors ignored, so the page is on
+`https://qa.north.example.test/`: an https origin with no port, as the session cookie and the Origin check need.
 
 **The control** (`tryrun.py ctl --dir D ACTION [JSON]`; a JSON body makes it a POST) answers on 127.0.0.1 only and only with the run's
-token, which `ctl` reads from `<dir>/run.json`. Every answer says `clock_offset`, how far the run's clock is ahead (the fake board's
-`slow` and `dead` move it too). The actions, named in `tools/try/trycontrol.py`:
+token, which `ctl` reads from `<dir>/run.json`; against a run that is stopped it says so. Every answer says `clock_offset`, how far
+the run's clock is ahead. The actions, named in `tools/try/trycontrol.py`:
 
 | Action | Body | Does |
 |---|---|---|
-| `state` | (GET) | the run: board kind, options, ports, hosts, the seeded pressed and held tickets |
+| `state` | (GET) | the run: sources, options, ports, hosts, the seeded pressed and held tickets, each project's tokens |
 | `clock` | `{"forward": 120}` | moves the clock of the service and the board forward |
-| `board` | `{"project", "fail": {"who_am_i": "words"}}`, `"slow": [2, 50]`, `"dead": true`, `"answer_lost": ["update_issue"]`, `"write_lost": [...]`, `"sleep": {"issue": 3}`, `"comments_land"`, `"reopens_on_comment"`, `"blocked_at"` | how the stand-in board answers: failing by call, slow (the fake's, on the clock), dead, a write's answer lost, a real wait per call; GET `board?project=north` says how it is set |
-| `ticket` | `{"project", "identifier", "round": "1"\|"2"\|"planning"\|"closed"\|"none", "set": {"title", "status", "updatedAt", "blockedTransitionAt", ...}, "comment": {"body", "authorType"}}` | adds a ticket or changes one (labels follow its round); GET `ticket?project=north&identifier=NTH-1` reads it with its comments |
-| `read` | `{"project"}` | the service reads the board now, as an open does, and answers when the read has ended |
+| `board` | `{"project", ...}` with any of `"fail": {"who_am_i": "words"}`, `"refuse": {"update_issue": {"status": 422, "body": {"message": "ticket is locked"}}}`, `"dead": true`, `"sleep": {"issue": 3}`, `"issue_fails": {"id-NTH-7": "words"}`, `"answer_lost": ["update_issue"]`, `"write_lost": [...]`, `"slow": [2, 50]`, `"comments_land"`, `"reopens_on_comment"`, `"blocked_at"` | how the stand-in board answers; GET `board?project=north` says how it is set (see below) |
+| `ticket` | `{"project", "identifier", "round": "1"\|"2"\|"planning"\|"closed"\|"none", "set": {"title", "status", "updatedAt", "blockedTransitionAt", ...}, "comment": {"body", "authorType"}, "read": false}` | adds or changes a ticket (labels follow its round), then the service reads it (`"read": false`: not yet); GET `ticket?project=north&identifier=NTH-1` reads it with its comments |
+| `read` | `{"project", "kinds": ["view"]}` | the service reads now, in the control's own thread, and answers when every read has ended: `view` (what an open reads), or any of `board`, `runs`, `apps`, `pulls` and `archive` (these two whatever their age), `accepted`, `git` |
 | `switch` | `{"project", "name", "on"}` | a feature switch of one project, as the settings page sets it |
 | `counts` | (GET), `{"reset": true}` | the board's calls by name, per project |
-| `raw` | `{"project", "path", "status", "body"}`, `{"project", "clear": true}` | with `--board http`, the board answers that path (after `/api/`) with exactly that body: malformed JSON, `\ud800` |
-| `pull` | `{"project", "repo", "number", "identifier", "state"}` | a pull request on the stand-in git host, on the ticket by the prefix rule |
+| `raw` | `{"source": "board"\|"git"\|"app"\|"webhook", "project", "status", "body", ...}`, `{"source", "project", "clear": true}` | with that source on `http`, it answers exactly that status and body: the board a `"path"` (after `/api/`) for `"method"` GET, POST or PATCH; the git host a `"path"` after its API root without the query (`projects/north%2Fapp/merge_requests`); an app its `"app"` and `"environment"`; the webhook its POST |
+| `model` | `{"project", "pieces": ["A split ", "\ud83d", "\ude00", " pair."], "delay_s": 0.5}` | the chat model's next answers, streamed one piece at a time (a pause before each) |
+| `pull` | `{"project", "repo", "number", "identifier", "state": "open"\|"merged"\|"closed"}` | a pull request on the stand-in git host, on the ticket by the prefix rule |
+| `scenario` | `{"name": "planning", "project", "identifier", "blocked": true}`, `{"name": "held-closed", "project", "identifier", "note"}` | a planning ticket (the Strategist's, `fdr_question`, the Planning project), with or without a blocked time; a held Accept whose ticket the board closed (below) |
 | `restart` | `{}` | the service built again from its files and store, as after a restart; the board, the clock and the options are kept, and a timer the old app had asked for does nothing |
 
 There is no action that runs code: what a pass needs and the control lacks is said in its return, and added here.
 
+**What each board setting shows.** `fail` (a read or write answers that sentence) and `dead` (every call fails at once as one the
+board did not answer, "did not answer within 5 seconds"; no clock is moved) show on the next read: with a list kept, the page keeps it
+and says "The board could not be read ... so this is the last list it gave: <why>"; with none, "The board cannot be reached". `read`
+reads a board that is up again at once; a page opened with no list kept waits 10 seconds of the run's clock after a failure. `sleep` really
+waits before a call; a wait as long as the reader's (5 seconds for a read, what is left of a press's 30 for its update) is not
+answered at all, as `dead` says it. `refuse` answers a write with that HTTP status and JSON body in both board modes, as the real reader
+says it ("updating the ticket could not be done: the board answered HTTP 422: ticket is locked"; 502, 503, 504 and the CDN's 52x are
+a lost answer, not a refusal); nothing is written. `slow` is the fake's own model of a board that applies a press's update late
+(W-H4): it shows only on a press, moves the run's clock instead of waiting (by at most the press's 30 seconds; `clock_offset` says
+by how much), and a press whose update lands after its budget is held. `answer_lost` (done, answer lost), `write_lost` (not done, no
+answer) and `issue_fails` (reading that one ticket fails) are the parts of a held press: a press stays held while neither its label
+going nor its own comment can be seen, i.e. while the update is not applied (`write_lost`, or `answer_lost` with `comments_land`
+off) or the ticket cannot be read. `reopens_on_comment` is per project, in the same action.
+
+**Recipes** (paste into a QA brief; `C="$PY $T ctl --dir <scratch>/run1"`):
+
+- *Refuse a write:* `$C board '{"project":"north","refuse":{"update_issue":{"status":422,"body":{"message":"ticket is locked"}}}}'`,
+  press, and `$C board '{"project":"north","refuse":{}}'` after. The same for `add_comment` (Notify, Send to team) and `create_issue`.
+- *A raw body per source* (start with that source on `http`): board `$C raw '{"source":"board","project":"north","path":"companies/co-north/issues?labelId=label-1","status":200,"body":"[{"}'`;
+  git `$C raw '{"source":"git","project":"north","path":"projects/north%2Fapp/merge_requests","status":200,"body":"[{\"iid\":9,\"state\":\"merged\",\"source_branch\":\"NTH-3-x\",\"title\":\"T\\ud800\",\"web_url\":\"https://git.example.test/north/app/-/merge_requests/9\"}]"}'`;
+  app `$C raw '{"source":"app","project":"north","app":"app","environment":"dev","status":200,"body":"<a status JSON>"}'`;
+  webhook `$C raw '{"source":"webhook","project":"north","status":503,"body":""}'`; then `$C read '{"project":"north","kinds":["pulls","apps"]}'`
+  (the webhook is asked by Run it again on the harness page).
+- *A posted status:* `POST https://qa.south.example.test/api/status` with `Authorization: Bearer <tokens.south.harness_token>` and the status
+  JSON for `worker`.
+- *A held press with the ticket closed:* `$C scenario '{"name":"held-closed","project":"north","identifier":"NTH-95","note":"rode with the accept"}'`.
+  The Accept is held with the note riding, the board closed the ticket (closed list; its round-2 row kept), reading it fails, and the
+  Archive (switched on, read) shows it with "These notes of yours were written in the Final accept ..." and Notify the team, which
+  answers "Nothing was sent: this page could not confirm that that ticket is one of this project's tickets". `board {"issue_fails": {}}`
+  lets it be read again: the press then settles at the next read and the note goes with it.
+- *A planning ticket:* `$C scenario '{"name":"planning","project":"north","identifier":"NTH-90","blocked":true}'`.
+- *A split emoji from the model:* `$C model '{"project":"north","pieces":["A split ","\ud83d","\ude00"," pair."],"delay_s":0.5}'`, then
+  ask the chat ("Ask about the board").
+- *A board that is down, then up:* `$C board '{"project":"south","dead":true}'`, `$C read '{"project":"south"}'`; then `"dead":false`
+  and `$C read '{"project":"south"}'` again.
+- *Data of your own:* a file outside the checkout, `import trydata` and `def layer(world): trydata.waiting(world.boards["north"],
+  world.now, "NTH-300", "1", title="mine")`, given as `start --with <scratch>/mine.py`.
+
 **A builder adds data for a new item** in `tools/try/trydata.py`: one function `def w_xx(world)` that puts what the item needs on the
 boards with the builders there (`waiting`, `planning`, `closed`, `put_ticket`, `pull_request`; `world.seeds` for a press made at start),
 added to `LAYERS`, with identifiers no other layer uses. QA starts the run with `--with w_xx`. A control action the item needs goes in
-`trycontrol.py`, with its test in `tests/test_try_harness.py`; the item's "What to try" names both.
+`trycontrol.py`, with its test in `tests/test_try_harness.py` or `tests/test_try_more.py`; the item's "What to try" names both.
 
 ### Dependencies
 
@@ -2102,7 +2157,8 @@ qa_service/
     static/chat.js          the board chat's panel: posts a question, reads the answer as it streams
   tools/try/                the try harness (How to try it): tryrun.py (start, ctl, restart, stop), tryserve.py (the run's
                             process), trydata.py (the projects and the data builders), tryboard.py (the stand-in board and its
-                            transport), trycontrol.py (the control's actions), tryfront.py (the TLS front), trybrowser.py (Playwright)
+                            transport), trysources.py (the other sources' transports), trycontrol.py (the control's actions),
+                            tryfront.py (the TLS front), trybrowser.py (Playwright)
   tests/
 ```
 

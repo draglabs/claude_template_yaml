@@ -1,8 +1,8 @@
 """The try harness: start the QA service with stand-ins and test data, drive it, stop it. Run it with the service's own Python (the one
 its pinned packages are installed in). Every file it writes is under the directory it is given; it writes nothing in the checkout.
 
-  tryrun.py start   --dir D [--port P] [--service-port S] [--control-port C] [--board fake|http] [--short-periods] [--no-front]
-                    [--with LAYER ...]
+  tryrun.py start   --dir D [--port P] [--service-port S] [--control-port C] [--board fake|http] [--githost fake|http]
+                    [--apps fake|http] [--webhook fake|http] [--short-periods] [--no-front] [--with LAYER-or-FILE ...]
   tryrun.py ctl     --dir D ACTION [JSON]       one control action (trycontrol.py lists them); with JSON it is a POST
   tryrun.py restart --dir D                     the service built again from its files and store; board, clock and options kept
   tryrun.py stop    --dir D                     ends this run's process, and nothing else
@@ -104,9 +104,18 @@ def start(args) -> dict:
     if front and not shutil.which("openssl"):
         raise Refused("the TLS front needs `openssl` on PATH to make its self-signed certificate, and none was found: install it, "
                       "or start with --no-front and call the service port with a Host header")
+    layers = []
     for name in args.with_:
-        if name not in trydata.LAYERS:
-            raise Refused("no data layer %r: the layers are %s" % (name, ", ".join(sorted(trydata.LAYERS)) or "none yet"))
+        if trydata.is_layer_file(name):
+            path = os.path.realpath(name)
+            if not os.path.isfile(path):
+                raise Refused("the layer file %s is not there" % path)
+            layers.append(path)
+        elif name in trydata.LAYERS:
+            layers.append(name)
+        else:
+            raise Refused("no data layer %r: the layers are %s, or a file of your own (--with /path/to/mine.py)"
+                          % (name, ", ".join(sorted(trydata.LAYERS)) or "none yet"))
     ports = {"service": args.service_port or free_port(), "control": args.control_port or free_port()}
     if front:
         ports["front"] = args.port or free_port()
@@ -114,6 +123,31 @@ def start(args) -> dict:
         raise Refused("--port is the TLS front's, and --no-front leaves it out")
     if len(set(ports.values())) != len(ports):
         raise Refused("the run's ports must differ: %s" % ports)
+    for kind, port in sorted(ports.items()):
+        with socket.socket() as probe:
+            try:
+                probe.bind(("127.0.0.1", port))
+            except OSError:
+                raise Refused("the %s port %d is in use on 127.0.0.1: name another one, or leave it out for a free one" % (kind, port)) from None
+    made = not os.path.exists(directory)
+    try:
+        return _start(args, directory, ports, front, layers)
+    except BaseException:
+        _unmake(directory, made)
+        raise
+
+
+def _unmake(directory: str, made: bool) -> None:
+    """A start that failed leaves nothing: the directory it made is removed, one that was given empty is emptied again."""
+    if made:
+        shutil.rmtree(directory, ignore_errors=True)
+        return
+    for name in os.listdir(directory):
+        path = os.path.join(directory, name)
+        shutil.rmtree(path, ignore_errors=True) if os.path.isdir(path) and not os.path.islink(path) else os.remove(path)
+
+
+def _start(args, directory: str, ports: dict, front: bool, layers: list) -> dict:
     for dirname in ("", "logs", "pids"):
         os.makedirs(os.path.join(directory, dirname), mode=0o700, exist_ok=True)
     os.chmod(directory, 0o700)
@@ -122,7 +156,7 @@ def start(args) -> dict:
     projects = {name: {"qa_host": trydata.registration(name)["qa_host"], "dev_host": "dev.%s.%s" % (name, trydata.STAND_IN_DOMAIN),
                        "prefix": trydata.PROJECTS[name]["prefix"]} for name in sorted(trydata.PROJECTS)}
     info = {"dir": directory, "ports": ports, "token": secrets.token_urlsafe(24), "board": args.board, "short_periods": args.short_periods,
-            "front": front, "with": list(args.with_), "projects": projects, "users": os.path.join(directory, "users.json"),
+            "front": front, "with": layers, "githost": args.githost, "apps": args.apps, "webhook": args.webhook, "projects": projects, "users": os.path.join(directory, "users.json"),
             "presser": trydata.PRESSER, "viewer": trydata.VIEWER, "pid": None}
     _write_json(os.path.join(directory, "run.json"), info, 0o600)
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
@@ -136,13 +170,15 @@ def start(args) -> dict:
     deadline = time.time() + START_WITHIN_S
     while time.time() < deadline:
         if process.poll() is not None:
-            os.remove(os.path.join(directory, "pids", "run.pid"))
-            raise Refused("the try run stopped as it started (exit %s). Its log:\n%s" % (process.returncode, _tail(directory)))
+            said = [line for line in _tail(directory).splitlines() if line.startswith("tryserve: ")]
+            raise Refused(said[-1][len("tryserve: "):] if said else
+                          "the try run stopped as it started (exit %s). Its log:\n%s" % (process.returncode, _tail(directory)))
         if _healthy(info):
             return info
         time.sleep(0.2)
+    tail = _tail(directory)
     stop_pid(directory)
-    raise Refused("the try run did not answer within %d s, and was stopped. Its log:\n%s" % (START_WITHIN_S, _tail(directory)))
+    raise Refused("the try run did not answer within %d s, and was stopped. Its log:\n%s" % (START_WITHIN_S, tail))
 
 
 def _ours(pid: int, directory: str) -> bool:
@@ -183,6 +219,9 @@ def ctl(directory: str, action: str, body=None):
     except urllib.error.HTTPError as error:
         with error:
             return error.code, json.loads(error.read().decode() or "{}")
+    except (urllib.error.URLError, ConnectionError, TimeoutError):
+        raise Refused("the try run in %s does not answer on its control port %d: it is stopped, or not started yet"
+                      % (directory, info["ports"]["control"])) from None
 
 
 def main(argv=None) -> int:
@@ -195,9 +234,12 @@ def main(argv=None) -> int:
     begin.add_argument("--control-port", type=int, help="the control address's port; a free one if not given")
     begin.add_argument("--board", choices=("fake", "http"), default="fake",
                        help="fake: the board in memory; http: the real board reader over a stand-in transport, on the same data")
+    for name, what in (("--githost", "git host"), ("--apps", "app sites"), ("--webhook", "harness webhook")):
+        begin.add_argument(name, choices=("fake", "http"), default="fake",
+                           help="fake: the %s in memory; http: its real reader over a stand-in transport, on the same data" % what)
     begin.add_argument("--short-periods", action="store_true", help="the page polls every 2 s and retries sooner (tryserve.SHORT_PERIODS)")
     begin.add_argument("--no-front", action="store_true", help="no TLS front (and no openssl needed): call the service port with a Host header")
-    begin.add_argument("--with", dest="with_", action="append", default=[], help="a data layer of trydata.LAYERS, besides the standard data")
+    begin.add_argument("--with", dest="with_", action="append", default=[], help="a data layer of trydata.LAYERS, or a file of your own with layer(world), besides the standard data")
     for name, text in (("stop", "end this run's process"), ("restart", "build the service again; keep the board, clock and options")):
         one = sub.add_parser(name, help=text)
         one.add_argument("--dir", required=True)
