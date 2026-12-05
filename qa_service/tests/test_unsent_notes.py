@@ -76,6 +76,23 @@ class ReproducedTest(Held):
         self.assertNotIn("Sent, with your note", text)
         self.assertNotIn("showed no sign", text)                     # not the given-back words: it was not given back for another press
 
+    def test_the_poll_still_says_so_when_the_board_step_takes_the_ticket_out_of_the_list_while_it_settles(self):
+        held = self.hold_an_accept()
+        take_the_label_off(self.board)
+        self.clock.now = held.gave_up_at + 130
+        read, once = self.board.comments, []
+
+        def comments(*args):
+            if not once:
+                once.append(1)
+                self.fake.run_behind()                               # the board step, between this request's two looks at the sections
+            return read(*args)
+        self.board.comments = comments
+        text = self.section_now(key=KEY2)                            # no section is left for the ticket: the answer is still the sentence
+        self.not_sent()
+        self.assertIn(NOT_SENT + ", so " + NOTES_BACK, text)
+        self.assertIn('id="acts-%s"' % KEY2, text)
+
 
 class EveryPathTest(Held):
     """Every path that settles a held press on the label being gone asks whether the press's own comment is on the ticket."""
