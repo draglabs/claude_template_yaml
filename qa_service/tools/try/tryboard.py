@@ -157,6 +157,16 @@ class TryBoard(FakeBoard):
             self._land(issue_id, comment)
         return answer
 
+    def _apply_rest(self, ticket: str, labels, assignee: str, status: str) -> None:
+        """As the fake applies an update, and the ticket joins the list of each known label it gains, as the board's lists are by label
+        (W-H16: an Accept's ticket is in lead_review's list, which the accepted tickets read reads)."""
+        super()._apply_rest(ticket, labels, assignee, status)
+        row = self.issues[ticket]
+        for label_id in labels:
+            if label_id in self.label_ids.values():
+                listed = self.rows_by_label.setdefault(label_id, [])
+                listed[:] = [one for one in listed if one.get("id") != ticket] + [dict(row)]
+
     def knobs(self) -> Dict[str, Any]:
         """What the control can set, as it is now."""
         return {"slow": list(self.slow) if self.slow is not None else None, "dead": self.down, "refuse": dict(self.refuse), "fail": dict(self.problems),

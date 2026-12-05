@@ -128,7 +128,7 @@ def _settle_held(request: Request, acts) -> Optional[str]:
     applying = False
     if press is not None and settle.held_by(press, request.now):
         applying = settle_press(request, press)
-    elif press is None:
+    elif press is None or presses_rules.landed_unsent(press):          # W-H16: one landed without its comment is watched for it too
         back = settle.given_back_press(store, ticket_id, round_, request.now)
         if back is not None and store.touch_read(back.id, request.now, settle.READ_EVERY_S):
             late = settle.settle_late(store, section.board_for_press(request), ticket_id, round_, request.now)

@@ -33,8 +33,13 @@ LANDED, NOT_LANDED, WAIT = "landed", "not landed", "wait"
 # board applied the press's update and never wrote its comment (it does them as two writes): the comment alone cannot say which. Either
 # way the notes that rode in it did not reach the board, and are the person's unsent drafts again.
 LEFT = "left the round"
-# Kept at the end of such a press's answer when the read that settled it had the ticket in hand and it stood as the press sets it.
+# Kept at the end of such a press's answer when the read that settled it had the ticket in hand and it stood as the press sets it. W-H16:
+# such a press landed, and is recorded `done` with this remark kept (landed_unsent); its notes are given back all the same.
 APPLIED = "the ticket stood as the press sets it"
+# W-H16: kept at the end of a LEFT press's answer when the read that settled it had only the lists (the board step), so how the ticket
+# stood was not seen. Only such a record is upgraded by a later read that has the ticket in hand (settle.upgrade); one recorded before
+# W-H16 carries no such end, and is not judged again.
+NOT_IN_HAND = "the ticket itself was not in hand to see how it stood"
 # Kept at the end of a landed press's answer when a note that went with it is not in its comment (settle.take_sent_drafts): it did not go
 # with the press, and stays his draft.
 NOTE_KEPT = "a note that went with it is not in its comment, and is kept as a draft"
@@ -130,6 +135,13 @@ def decide(kind_name: str, row: Mapping[str, Any], board_labels: Mapping[str, st
         kind=kind.name, round=kind.round, first_line=kind.first_line,
         comment=comments.press_comment(kind.first_line, drafts, by, commits),
         label_ids=tuple(ids), assignee=agent_id, status=IN_PROGRESS))
+
+
+def landed_unsent(press: Any) -> bool:
+    """W-H16: a press the service knows landed (the ticket stood as it sets it) whose comment did not reach the ticket: done, its remark
+    kept, its notes given back (their words are on no comment). A done row with `unsent_at` and any other answer is one whose comment
+    was found after all (W-H15's "reached after all")."""
+    return press.state == "done" and press.unsent_at is not None and press.answer.endswith(APPLIED)
 
 
 def gave_up_of(pressed_at: float, gave_up_at: Optional[float]) -> float:
