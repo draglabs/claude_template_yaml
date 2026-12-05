@@ -87,6 +87,8 @@ tests the item added or changed. Ask:
      session or token;
    - each protection's test with the protection taken out: a test that
      still passes proves nothing and is a finding.
+     Take the protection out in a copy of the tree (a snapshot at one
+     commit), never in the worktree you or others are editing.
    A security finding is never declined for being small; decline it
    only with the reason it cannot be reached. When the item is itself
    a security ticket, its builder and QA have done this as the
