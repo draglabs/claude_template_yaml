@@ -54,6 +54,18 @@ class NoteIdTest(n.Case):
         self.assertEqual(self.drafts(), [])
 
 
+class SignInFormTest(n.Case):
+    def test_a_sign_in_form_cookie_whose_number_is_not_one_is_a_form_out_of_date(self):
+        # The cookie carries when the form ends, as a number the browser sends back; it is read before anyone has signed in.
+        for raw in ("²", "٠", "9" * 5000, "-1", "007", ""):
+            cookie = {"Cookie": "__Host-qa_signin=%s.abc" % raw}
+            self.assertEqual(self.client.request("GET", "/signin", n.HOST, headers=cookie, cookies=False).status, 200, raw[:10])
+            with self.assertLogs("qa", "WARNING"):          # the gate's refusal, said in the log
+                posted = self.client.request("POST", "/signin", n.HOST, form={"username": "alice", "password": "x", "csrf_token": "x"},
+                                             headers=cookie, cookies=False)
+            self.assertEqual(posted.status, 403, raw[:10])
+
+
 class ArchiveTest(ta.Case):
     def test_a_count_or_a_shown_that_is_not_a_number_in_range_is_refused_in_words(self):
         self.opened()

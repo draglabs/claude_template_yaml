@@ -15,6 +15,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 from .githost import CLOSED, MERGED, OPEN, PullRequest
 from .hostlink import diff_link
 from .waiting import how_long
+from .wellformed import changed_at
 
 STATES = (OPEN, MERGED, CLOSED)
 
@@ -46,15 +47,16 @@ def _one_from(data: Any) -> Optional[PullRequest]:
 
 
 def from_json(body: Optional[str]) -> Optional[Tuple[PullRequest, ...]]:
-    """What was kept; None when there is none or any of it is not what this code writes (every field's type is checked). It is then
-    read again at the next open and never shown."""
+    """What was kept; None when there is none or any of it is not what this code writes (every field's type is checked, and a text
+    holding half of a character, which a version before W-H14 could keep, is not what it writes). It is then read again at the next
+    open and never shown."""
     if not body:
         return None
     try:
         data = json.loads(body)
+        if not isinstance(data, list) or changed_at(data) is not None:
+            return None
     except (ValueError, RecursionError):
-        return None
-    if not isinstance(data, list):
         return None
     found = tuple(_one_from(one) for one in data)
     return None if any(one is None for one in found) else found  # type: ignore[return-value]

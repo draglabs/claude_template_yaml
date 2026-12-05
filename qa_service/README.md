@@ -493,7 +493,8 @@ and protected release tags that only the service's release token may create. Wha
   deeper than the walk goes (`json.loads` reads several thousand levels, the walk about a thousand) is refused as not JSON. The sources:
   - **the board** (`board_http`): every answer, and the words of a refused write;
   - **the git host** (`githost_http`): every read (the compare, the project, branches, refs, tags, pipelines, pull requests) and the
-    tag write's answer and refusal;
+    tag write's answer and refusal; a pull request list kept before this rule, which may hold a half, is not shown and is read again
+    at the next open (`pulls.from_json`);
   - **an app's status**, asked or posted (`appsite.parse_status`), so the view, the status page and every other page draw it; a
     status kept before this rule, which may hold a half, is cleaned as it is read back (`Status.from_json`);
   - **the chat model's answer** (`chat_flow`): each streamed piece. A piece that ends with the first half of a pair holds it back for
@@ -504,8 +505,10 @@ and protected release tags that only the service's release token may create. Wha
     lone surrogate)." (`wellformed.changed_at`; indexes count from 0; the sentence never repeats the text, beyond a key's name cut to
     40 characters), and nothing of it is kept. Bytes that are not UTF-8 never arrive as a half: the body is decoded with U+FFFD for
     them, and a post holding them is kept so;
-  - **the harness webhook's answer** is never read, only its status, so there is nothing of it to clean.
-  Form fields, query strings and a chat message from the person are decoded by the service with U+FFFD for bad bytes and hold no half.
+  - **the harness webhook's answer** is never read, only its status, so there is nothing of it to clean;
+  - **the conversation the chat page sends** (`chat.read_conversation`): it is JSON in a form field, so a message pasted with a text
+    cut inside an emoji arrives as an escaped half. It is cleaned like an answer; uncleaned, the model's side could not send it.
+  Form fields and query strings are decoded by the service with U+FFFD for bad bytes and hold no half.
 - **An identifier an address is built from is used only as it was sent** (`wellformed.usable_id`): non-empty text the cleaning
   would not change, with no outer whitespace and no control character, and not `.` or `..`. A row whose identifier fails is
   dropped and the rest are kept. That is a board ticket row (its id, and its identifier when it is text: said as in "How the view
@@ -517,7 +520,9 @@ and protected release tags that only the service's release token may create. Wha
   Anything else is refused in words, each form its own way: a note's id (`note_id`, 1 to SQLite's largest row id) answers in the
   note's place, "That is not the number of a draft. Nothing was changed."; a harness run (`?run=`) says "There is no run with that
   number." on the harness page; the chat's daily ceiling keeps its 400 and sentence; the Archive's `shown` and `count` are 400 with a
-  sentence; a settings row number in a field name that is not one names no row. A `stay` is compared as text and never read as a number.
+  sentence; a settings row number in a field name that is not one names no row; the time in the sign-in form's cookie, which the
+  browser sends back before anyone has signed in, makes the form one that is out of date (403). A `stay` is compared as text and
+  never read as a number.
 - **What it costs**, measured on the largest answer each reader takes (one core of the build machine; `json.loads` alone beside it):
 
   | Source and cap | Worst body | `json.loads` | the cleaning |

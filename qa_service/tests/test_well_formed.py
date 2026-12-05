@@ -214,6 +214,15 @@ class GitHostPageTest(vp.PullsCase):
                 self.assertIn(vp.DIFF % 7, text)
                 self.assertNotIn(vp.DIFF % 8, text)          # its branch cannot be used: the row is dropped, its link missing
 
+    def test_a_list_kept_before_the_cleaning_with_a_lone_half_is_not_shown_and_is_read_again(self):
+        self.served(merge_request(7, "ACM-1-first"))
+        for half in (HIGH, LOW):
+            kept = json.dumps([dataclasses.asdict(vp.pr(7, "ACM-1-first", title="Make " + half))])     # as a version before W-H14 kept it: the half escaped
+            self.registry_project().store.keep_pulls("app", self.clock.now, kept, "")
+            self.assertNotIn(vp.DIFF % 7, self.page())           # drawn (page() checks the 200), without the list that cannot be drawn
+            self.fake.run_behind()                               # the open asked for the read a fresh list would not get
+            self.assertIn(vp.DIFF % 7, self.page())
+
     def test_a_deep_answer_draws_the_waiting_page(self):
         self.served(body_with([merge_request(7, "ACM-1-first")], deep()))
         self.page()
@@ -365,6 +374,15 @@ class ChatTest(ChatCase):
         text, last = self.streamed(LOW + "start", "middle " + HIGH + " x", "end" + HIGH)
         self.assertEqual(text, FFFD + "startmiddle " + FFFD + " xend")
         self.assertIn(FFFD + "startmiddle " + FFFD + " xend" + FFFD, last["html"])
+
+    def test_a_lone_half_in_the_persons_own_message_reaches_the_model_cleaned(self):
+        # The page sends the conversation as JSON, whose escapes can carry a half (a pasted text cut inside an emoji).
+        for half in (HIGH, LOW):
+            self.model.chunks = ["fine"]
+            status, lines, _, _ = self.ask("what is " + half + " this", "an earlier answer " + half, "and this?")
+            self.assertEqual((status, lines[-1]["t"]), (200, "done"))
+            self.assertEqual([one["content"] for one in self.model.requests[-1].messages],
+                             ["what is " + FFFD + " this", "an earlier answer " + FFFD, "and this?"])
 
     def test_a_piece_that_is_only_a_high_half_waits_for_the_next(self):
         text, last = self.streamed("\ud83d", "\ude00", "!")

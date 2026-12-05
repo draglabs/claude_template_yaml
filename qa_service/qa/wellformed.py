@@ -3,8 +3,10 @@
 JSON's escapes can carry half of a character (a lone surrogate, "\\ud800"), which no UTF-8 page, store or log line can hold. Every
 reader of an outside source passes the whole decoded answer or body through `well_formed` before anything else sees it: the board
 (board_http), the git host (githost_http), an app's status, asked or posted (appsite.parse_status), and the chat model's answer
-(chat_flow, piece by piece). A harness post is refused instead when the cleaning would change it (harness.parse_run, by
-`changed_at`). The harness webhook's answer is never read. And every number a form or an address sends is read by `whole_number`.
+(chat_flow, piece by piece), and the conversation the chat page sends, which is JSON too (chat.read_conversation). A harness post is
+refused instead when the cleaning would change it (harness.parse_run, by `changed_at`); a pull request list kept before this rule is
+not used when it would (pulls.from_json). The harness webhook's answer is never read. And every number a form, an address or a
+cookie sends is read by `whole_number`.
 Decides only: no request, no file, no clock.
 
 A value nested deeper than the walk goes raises RecursionError, and each reader refuses that answer as "not JSON".
