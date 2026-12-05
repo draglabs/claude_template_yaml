@@ -2,7 +2,12 @@
 stand-in transport that lets the real board reader (qa/board_http.py) read the same board over its own HTTP code.
 
 TryBoard adds, each one switchable from the control address:
-- `sleep`: call name -> seconds the board really waits before it answers that call (the fake's own `slow` moves the clock instead);
+- `sleep`: call name -> seconds the board really waits before it answers that call (the fake's own `slow` moves the clock instead).
+  A wait as long as the reader would wait (5 s for a read, what is left of a press's 30 s for its update) is not answered at all: the
+  call fails as the real reader says a board that did not answer;
+- `down`: every call fails at once as one the board did not answer (no clock is moved; the fake's own `dead` is never used here);
+- `refuse`: write call -> {"status", "body"}: the board refuses that write with that HTTP status and JSON body, as the real reader
+  would say it (in both board modes); nothing is written;
 - `comments_land`: a comment the board took (a comment post, or an update carrying one) is added to the ticket's comments, as the real
   board does; off, it is only recorded as a write, as the fake does;
 - `reopens_on_comment`: a comment on a closed ticket reopens it (status `todo`, out of the closed list), as the board's rule says.
@@ -22,12 +27,17 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 from qa.answer import Answer
 from qa.board import Identity
+from qa.board_http import GATEWAY_ERRORS, _board_words
+from qa.services import BOARD_TIMEOUT_S
 from qa.fakes.board import FakeBoard
 from qa.transport import Reply, Transport, TransportError
 
 from trydata import BOARD_URL
 
 API = BOARD_URL + "/api/"
+# The three writes and what the real reader calls each in its sentences (qa/board_http.py).
+WRITES = {"add_comment": "posting the comment", "update_issue": "updating the ticket", "create_issue": "creating the ticket"}
+NO_ANSWER = "no answer after"
 
 
 class TryBoard(FakeBoard):
@@ -36,17 +46,65 @@ class TryBoard(FakeBoard):
         self.sleep: Dict[str, float] = {}
         self.comments_land = True
         self.reopens_on_comment = False
+        self.down = False
+        self.refuse: Dict[str, Dict[str, Any]] = {}
         self._land_lock = threading.Lock()
 
     def counts(self) -> Dict[str, int]:
         with self._lock:
             return dict(Counter(name for name, _ in self.calls))
 
+    def _no_answer(self, method: str, waited: float) -> Answer:
+        what = WRITES.get(method, "reading the board")
+        return Answer(problem="%s could not be done: the board did not answer within %g seconds" % (what, round(waited, 1)),
+                      unknown=method in WRITES, cause="%s %g s" % (NO_ANSWER, round(waited, 1)))
+
+    def _limit(self, method: str) -> float:
+        """How long the real reader would wait for this call: a read 5 s at most, a press's update all that is left of its budget."""
+        left = self.deadline.remaining() if self.deadline is not None else float(BOARD_TIMEOUT_S)
+        return max(0.0, left if method == "update_issue" else min(float(BOARD_TIMEOUT_S), left))
+
     def _note(self, method: str, *args) -> Optional[Answer]:
+        if self.down:
+            with self._lock:
+                self.calls.append((method, args))
+            return self._no_answer(method, self._limit(method))
         wait = self.sleep.get(method, 0)
         if wait > 0:
+            limit = self._limit(method)
+            if wait >= limit:
+                time.sleep(limit)
+                with self._lock:
+                    self.calls.append((method, args))
+                return self._no_answer(method, limit)
             time.sleep(wait)
         return super()._note(method, *args)
+
+    def refused(self, method: str) -> Optional[Answer]:
+        """The refusal set for this write, as the real reader says it; None when it is not refused."""
+        refusal = self.refuse.get(method)
+        if refusal is None:
+            return None
+        with self._lock:
+            self.calls.append((method, ("refused",)))
+        status, body = refusal["status"], json.dumps(refusal.get("body", ""))
+        words = _board_words(body, ())
+        return Answer(problem="%s could not be done: the board answered HTTP %d%s" % (WRITES[method], status, ": " + words if words else ""),
+                      status=status, unknown=status in GATEWAY_ERRORS)
+
+    def comments(self, issue_id, newest=None):
+        if self.down:
+            return self._note("comments", issue_id, newest)
+        return super().comments(issue_id, newest)
+
+    def issue(self, issue_id):
+        if self.down:
+            return self._note("issue", issue_id)
+        return super().issue(issue_id)
+
+    def create_issue(self, *, title, description, assignee_agent_id, project_id):
+        return self.refused("create_issue") or super().create_issue(title=title, description=description,
+                                                                     assignee_agent_id=assignee_agent_id, project_id=project_id)
 
     def _taken(self, call: str, answer: Answer) -> bool:
         """Whether the board did the write: it answered, or it did it and the answer was lost."""
@@ -68,12 +126,20 @@ class TryBoard(FakeBoard):
                         self.issues[issue_id] = dict(self.issues[issue_id], status="todo")
 
     def add_comment(self, issue_id, body):
+        refused = self.refused("add_comment")
+        if refused:
+            return refused
         answer = super().add_comment(issue_id, body)
         if self._taken("add_comment", answer):
             self._land(issue_id, body)
         return answer
 
     def update_issue(self, issue_id, *, comment="", label_ids=None, assignee_agent_id="", status=""):
+        refused = self.refused("update_issue")
+        if refused:
+            return refused
+        if self.down or self.sleep.get("update_issue", 0) >= self._limit("update_issue") > 0:
+            return self._note("update_issue", issue_id)
         slow = self.slow is not None and self.clock is not None and "update_issue" not in self.problems
         answer = super().update_issue(issue_id, comment=comment, label_ids=label_ids, assignee_agent_id=assignee_agent_id, status=status)
         if not slow and comment and self._taken("update_issue", answer) and answer.status != 422:     # a slow board lands its own comment
@@ -82,7 +148,7 @@ class TryBoard(FakeBoard):
 
     def knobs(self) -> Dict[str, Any]:
         """What the control can set, as it is now."""
-        return {"slow": list(self.slow) if self.slow is not None else None, "dead": self.dead, "fail": dict(self.problems),
+        return {"slow": list(self.slow) if self.slow is not None else None, "dead": self.down, "refuse": dict(self.refuse), "fail": dict(self.problems),
                 "answer_lost": sorted(self.answer_lost), "write_lost": sorted(self.write_lost), "sleep": dict(self.sleep),
                 "comments_land": self.comments_land, "reopens_on_comment": self.reopens_on_comment, "blocked_at": self.blocked_at,
                 "applies_updates": self.applies_updates}
@@ -104,7 +170,8 @@ class StandInTransport(Transport):
 
     def __init__(self, board: TryBoard, company: str):
         self.board, self.company = board, company
-        self.raw: Dict[str, Tuple[int, str]] = {}
+        self.raw: Dict[str, Tuple[int, str]] = {}           # path (after /api/) -> its GET's answer
+        self.raw_writes: Dict[Tuple[str, str], Tuple[int, str]] = {}      # (POST or PATCH, path) -> its answer
 
     def _path(self, url: str) -> str:
         if not url.startswith(API):
@@ -114,7 +181,7 @@ class StandInTransport(Transport):
     def _reply(self, method: str, answer: Answer) -> Reply:
         if answer.ok:
             return Reply(200, json.dumps(_as_board_json(method, answer.value)))
-        if answer.unknown:
+        if answer.unknown or (answer.cause or "").startswith(NO_ANSWER):
             raise TransportError(True, "timeout")
         return Reply(answer.status or 500, json.dumps({"error": answer.problem}))
 
@@ -150,9 +217,19 @@ class StandInTransport(Transport):
 
     def _write(self, method: str, url: str, body: str) -> Reply:
         path = self._path(url)
+        if (method, path) in self.raw_writes:
+            self.board._note("raw", method, path)
+            status, text = self.raw_writes[(method, path)]
+            return Reply(status, text)
         sent = json.loads(body or "{}")
         parts = [unquote(one) for one in urlsplit(path).path.split("/")]
         board = self.board
+        call = ("add_comment" if method == "POST" and parts[:1] == ["issues"] else "update_issue" if method == "PATCH"
+                else "create_issue")
+        if call in board.refuse:
+            board.refused(call)                       # counted, as on the in-memory board
+            refusal = board.refuse[call]
+            return Reply(refusal["status"], json.dumps(refusal.get("body", "")))
         if method == "POST" and len(parts) == 3 and parts[0] == "issues" and parts[2] == "comments":
             return self._reply("add_comment", board.add_comment(parts[1], sent.get("body", "")))
         if method == "PATCH" and len(parts) == 2 and parts[0] == "issues":

@@ -133,6 +133,14 @@
   // soon as the section is no longer held (settled, or the button is back); after the last ask it is left for the next page load.
   var HELD_DELAYS_MS = [5000].concat(new Array(29).fill(10000));
 
+  // A try run of the harness may draw shorter watches on the page's body (data-qa-watch, JSON of pending_ms and held_ms); a page
+  // without it, which is every page a project serves, keeps the two schedules above.
+  function watchDelays(body) {
+    var raw = body && body.getAttribute ? body.getAttribute("data-qa-watch") : null;
+    var given = raw ? JSON.parse(raw) : {};
+    return { pending: given.pending_ms || PENDING_DELAYS_MS, held: given.held_ms || HELD_DELAYS_MS };
+  }
+
   function isHeld(section) {
     return Boolean(section.getAttribute) && section.getAttribute("data-qa-pending") === "held";
   }
@@ -1163,6 +1171,7 @@
   function inPlace(win, doc) {
     doc.addEventListener("click", function (event) { tabClick(event, doc, win.history); });
     var latest = 0;
+    var delays = watchDelays(doc.body);
     // A press, or the load, starts a watch from the first delay; one begun earlier stops.
     var watch = function () {
       if (!win.fetch) return;
@@ -1171,7 +1180,7 @@
       var frame = /(^|[?&])frame=1(&|$)/.test(win.location.search) ? "&frame=1" : "";
       var deps = { doc: doc, sectionUrl: function (key, held) { return "/section?key=" + encodeURIComponent(key) + (held ? "&held=1" : "") + frame; },
                    DOMParser: win.DOMParser, fetch: win.fetch.bind(win) };
-      watchPressed(deps, PENDING_DELAYS_MS, function (task, ms) { win.setTimeout(task, ms); }, null, function () { return mine === latest; }, HELD_DELAYS_MS);
+      watchPressed(deps, delays.pending, function (task, ms) { win.setTimeout(task, ms); }, null, function () { return mine === latest; }, delays.held);
     };
     watch();
     var archive = win.fetch ? startArchive(win, doc, {}) : null;
@@ -1218,7 +1227,7 @@
   }
   if (typeof module === "object" && module.exports) {
     module.exports = { parseOrigins: parseOrigins, isClose: isClose, post: post, targetOrigins: targetOrigins, sectionId: sectionId, submitInPlace: submitInPlace,
-                       refreshPressed: refreshPressed, watchPressed: watchPressed, hasTypedText: hasTypedText, HELD_DELAYS_MS: HELD_DELAYS_MS,
+                       refreshPressed: refreshPressed, watchPressed: watchPressed, hasTypedText: hasTypedText, HELD_DELAYS_MS: HELD_DELAYS_MS, watchDelays: watchDelays,
                        busy: busy, markInFlight: markInFlight, watchLine: watchLine, WATCHING: WATCHING, STOPPED: STOPPED,
                        showTab: showTab, tabClick: tabClick, start: start, startRefresh: startRefresh, drawBoard: drawBoard,
                        nextDelay: nextDelay, SHOW_NEWER: SHOW_NEWER, startArchive: startArchive };

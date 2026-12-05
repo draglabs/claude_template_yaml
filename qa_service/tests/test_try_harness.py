@@ -299,13 +299,13 @@ class ControlTest(unittest.TestCase):
         self.try_run.ctl("switch", {"project": "south", "name": "self-refresh", "on": False})
 
     def test_the_board_s_calls_are_counted_and_the_count_is_reset(self):
-        self.assertEqual(self.try_run.ctl("counts", {"reset": True})[0], 200)
-        self.assertEqual(self.try_run.ctl("counts")[1]["counts"]["north"], {})
+        status, reset = self.try_run.ctl("counts", {"reset": True})
+        self.assertEqual((status, reset["counts"]["north"]), (200, {}))         # counted under the control's lock, right after the reset
         self.signed_in().request("/")
         self.try_run.ctl("read", {"project": "north"})
         counts = self.try_run.ctl("counts")[1]["counts"]
         self.assertGreater(counts["north"].get("who_am_i", 0), 0)
-        self.assertEqual(counts["south"], {})
+        self.assertNotIn("who_am_i", counts["south"])          # no read of south's board (its held press may read its own ticket)
 
     def test_the_board_is_made_failing_then_answering(self):
         self.assertEqual(self.try_run.ctl("board", {"project": "south", "fail": {"who_am_i": "the stand-in board is down"}})[0], 200)

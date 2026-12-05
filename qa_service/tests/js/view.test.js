@@ -632,3 +632,10 @@ test("an opener open anywhere in the section's ticket makes it busy, not only on
   closed.closest = (selector) => (selector === "article" ? { querySelectorAll: () => [] } : null);
   assert.equal(api.busy(closed), false);
 });
+
+test("the section watches are the script's own unless a try run's page body gives shorter ones (W-H13 fix 1)", () => {
+  const body = (value) => ({ getAttribute: (name) => (name === "data-qa-watch" ? value : null) });
+  assert.deepEqual(api.watchDelays(body(null)), { pending: [4000, 12000, 30000], held: api.HELD_DELAYS_MS });
+  assert.equal(api.HELD_DELAYS_MS.length, 30);
+  assert.deepEqual(api.watchDelays(body('{"held_ms": [1000, 2000], "pending_ms": [500]}')), { pending: [500], held: [1000, 2000] });
+});

@@ -11,6 +11,8 @@ own under the run's directory (<dir>/browser/).
         opened.page.get_by_role("button", name="QA complete").first.click()
         opened.hide(); opened.show()                             # a hidden tab, emulated
         opened.shot("after-press")                               # <dir>/shots/after-press.png
+        opened.press("NTH-1", "QA complete"); opened.note("NTH-3", "a note"); opened.notify("NTH-3")
+        opened.tickets(); opened.count_visible(opened.view.get_by_role("article"))      # what a person sees, hidden panes left out
 
 `open(project, user="presser" | "viewer", script=True, framed=False, path="/")`: `framed` opens the project's made-up dev page
 (dev.<project>.example.test, served by the front), opens the bubble and signs in inside its frame; `opened.view` is then that frame and
@@ -22,6 +24,7 @@ from __future__ import annotations
 import itertools
 import json
 import os
+import re
 from typing import Any, Optional
 
 # Installed before any script of the page runs: `window.__tryVisibility("hidden" | "visible")` sets what the document says and fires
@@ -84,6 +87,64 @@ class Opened:
             self.closed = True
             self.context.close()
 
+    # --- what a person sees and presses, by role and name; hidden panes and closed folds stay in the DOM and are left out ---
+
+    @staticmethod
+    def visible(locator) -> list:
+        """The elements of `locator` a person can see now (a tab's hidden panel, the other sub-tab, a closed overlay are left out)."""
+        return [one for one in locator.all() if one.is_visible()]
+
+    def count_visible(self, locator) -> int:
+        return len(self.visible(locator))
+
+    def tickets(self) -> list:
+        """The identifiers of the tickets shown now, in order: each visible article's first link."""
+        return [one.get_by_role("link").first.inner_text().strip() for one in self.visible(self.view.get_by_role("article"))]
+
+    def ticket(self, identifier: str):
+        """The visible article of one ticket (waiting, planning or archived)."""
+        found = self.visible(self.view.get_by_role("article").filter(has_text=identifier))
+        if not found:
+            raise NoBrowser("no ticket %s is shown now (is its tab or sub-tab the one on view?)" % identifier)
+        return found[0]
+
+    def show_tab(self, name: str) -> None:
+        """Shows a tab of the view by its name as drawn (e.g. "App", "Planning"), as a person clicks it."""
+        self.view.get_by_role("link", name=name).first.click()
+
+    def show_archive(self) -> None:
+        self.view.get_by_role("link", name="Archive").first.click()
+
+    def note(self, identifier: str, text: str) -> None:
+        """Types a note in the ticket's note box."""
+        self.ticket(identifier).get_by_role("textbox").first.fill(text)
+
+    def press(self, identifier: str, button: str, wait_ms: int = 2000) -> str:
+        """Clicks the ticket's button of that name (QA complete, Accept, Save note, Notify the team, Send to team, ...); the ticket's
+        text afterwards. Waits with the page's own timer: `time.sleep` would hold Playwright's callbacks."""
+        exact = {"exact": True} if isinstance(button, str) else {}      # a compiled pattern matches as it says
+        self.ticket(identifier).get_by_role("button", name=button, **exact).click()
+        self.view.wait_for_timeout(wait_ms)
+        return " ".join(self.ticket(identifier).inner_text().split())
+
+    def notify(self, identifier: str, wait_ms: int = 2000) -> str:
+        return self.press(identifier, re.compile(r"^Notify the team"), wait_ms)      # its name carries the count of notes
+
+    def send_to_team(self, identifier: str, wait_ms: int = 2000) -> str:
+        return self.press(identifier, "Send to team", wait_ms)
+
+    def wait(self, ms: int) -> None:
+        """Waits on the page's timer (never `time.sleep`, which holds Playwright's callbacks and the page's own timers)."""
+        self.view.wait_for_timeout(ms)
+
+
+def fresh_profile(run_dir: str, label: str) -> str:
+    """A profile directory no earlier open of this run used (<run>/browser/<label>-<n>), so a new page is never signed in already."""
+    for number in itertools.count(1):
+        path = os.path.join(run_dir, "browser", "%s-%d" % (label, number))
+        if not os.path.exists(path):
+            return path
+
 
 class TryBrowser:
     def __init__(self, run_dir: str, browsers: Optional[str] = None, headless: bool = True):
@@ -104,7 +165,6 @@ class TryBrowser:
             _driver["playwright"] = _playwright()().start()
         _driver["users"] += 1
         self._driver = _driver["playwright"]
-        self._count = itertools.count(1)
         self._opened = []
 
     def __enter__(self) -> "TryBrowser":
@@ -117,12 +177,14 @@ class TryBrowser:
         return "https://%s%s" % (self.info["projects"][project]["qa_host"], path)
 
     def open(self, project: str = "north", user: str = "presser", script: bool = True, framed: bool = False, path: str = "/",
-             viewport: Any = None) -> Opened:
+             viewport: Any = None, profile: Optional[str] = None) -> Opened:
+        """`profile`: a profile directory to use again (an earlier `opened.profile`), signed in or not; by default a fresh one."""
         if framed and not script:
             raise NoBrowser("a framed view is opened from the bubble, which is a script: open it with script on")
-        label = "%s-%s-%s%s-%d" % (project, user, "script" if script else "noscript", "-framed" if framed else "", next(self._count))
+        label = "%s-%s-%s%s" % (project, user, "script" if script else "noscript", "-framed" if framed else "")
+        profile = profile or fresh_profile(self.dir, label)
         context = self._driver.chromium.launch_persistent_context(
-            os.path.join(self.dir, "browser", label), headless=self.headless, ignore_https_errors=True, java_script_enabled=script,
+            profile, headless=self.headless, ignore_https_errors=True, java_script_enabled=script,
             viewport=viewport or {"width": 1200, "height": 1000},
             args=["--host-resolver-rules=MAP *.example.test 127.0.0.1:%d" % self.info["ports"]["front"]])
         context.add_init_script(VISIBILITY)
@@ -150,11 +212,18 @@ class TryBrowser:
                 page.goto(self.url(project, path))
             view = page
         opened = Opened(self, context, page, view)
+        opened.profile = profile
         self._opened.append(opened)
         return opened
 
     @staticmethod
     def _sign_in(where, user: str, password: str) -> None:
+        """Signs in on the form shown; a page already signed in (a reused profile) shows none, and is left as it is."""
+        where.wait_for_load_state()
+        if where.get_by_label("Username").count() == 0:
+            if where.get_by_role("button", name="Sign out").count() == 0:
+                raise NoBrowser("signing %s in: the page shows neither the sign-in form nor Sign out" % user)
+            return
         where.get_by_label("Username").fill(user)
         where.get_by_label("Password").fill(password)
         where.get_by_role("button", name="Sign in").click()

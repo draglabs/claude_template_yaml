@@ -6,7 +6,8 @@ A request for `dev.<project>.example.test` is not the service's: the front answe
 as a project's dev page does, so the view can be tried framed from a second made-up origin of the same site.
 
 The certificate is made with `openssl` (the standard library cannot make one); without it on PATH the run does not start, and says so.
-Answers are read whole before they are passed on: a streamed answer (the board chat) arrives at once, not piece by piece."""
+An answer with a length is read whole and passed on; one sent as it is made (the board chat's, with no length) is passed on piece by
+piece as it arrives."""
 from __future__ import annotations
 
 import http.client
@@ -77,16 +78,28 @@ def front(port: int, service_port: int, certificate: str, key: str) -> http.serv
             try:
                 connection.request(self.command, self.path, body=body, headers=headers)
                 answer = connection.getresponse()
+                streamed = answer.getheader("Content-Length") is None
+                self.send_response(answer.status)
+                for name, value in answer.getheaders():
+                    if name.lower() not in HOP:
+                        self.send_header(name, value)
+                if streamed:
+                    # An answer sent as it is made (the board chat's): each piece is passed on as it arrives, and the end of the
+                    # connection ends it (this side speaks HTTP/1.0).
+                    self.end_headers()
+                    while True:
+                        piece = answer.read1(65536)
+                        if not piece:
+                            break
+                        self.wfile.write(piece)
+                        self.wfile.flush()
+                    return
                 data = answer.read()
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
             finally:
                 connection.close()
-            self.send_response(answer.status)
-            for name, value in answer.getheaders():
-                if name.lower() not in HOP:
-                    self.send_header(name, value)
-            self.send_header("Content-Length", str(len(data)))
-            self.end_headers()
-            self.wfile.write(data)
 
         do_GET = do_POST = do_HEAD = handle_one
 

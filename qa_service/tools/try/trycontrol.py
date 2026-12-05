@@ -28,6 +28,7 @@ import http.server
 import json
 import socketserver
 import threading
+import time
 import traceback
 from typing import Any, Callable, Dict, Mapping, Tuple
 from urllib.parse import parse_qs, urlsplit
@@ -88,7 +89,15 @@ class Control:
                 raise Refused("slow is [seconds until the comment lands, seconds until the rest is applied], or null")
             board.slow = None if slow is None else (_number(slow[0], "slow"), _number(slow[1], "slow"))
         if "dead" in body:
-            board.dead = _flag(body["dead"], "dead")
+            board.down = _flag(body["dead"], "dead")
+        if "refuse" in body:
+            refuse = body["refuse"]
+            if not isinstance(refuse, dict) or not set(refuse) <= set(WRITE_CALLS) or not all(
+                    isinstance(one, dict) and set(one) <= {"status", "body"} and isinstance(one.get("status"), int)
+                    and not isinstance(one.get("status"), bool) and 400 <= one["status"] <= 599 for one in refuse.values()):
+                raise Refused("refuse is {write call (%s): {\"status\": 400 to 599, \"body\": the JSON the board answers}}"
+                              % ", ".join(WRITE_CALLS))
+            board.refuse = {call: dict(one) for call, one in refuse.items()}
         if "fail" in body:
             fail = body["fail"]
             if not isinstance(fail, dict) or not all(isinstance(one, str) and one for one in fail.values()):
@@ -120,8 +129,8 @@ class Control:
         if not isinstance(identifier, str) or not identifier:
             raise Refused("identifier is the ticket's identifier, e.g. %s-12" % trydata.PROJECTS[name]["prefix"])
         board = self.run.boards[name]
-        if set(body) - {"project", "identifier", "round", "set", "comment"}:
-            raise Refused("a ticket takes project, identifier, round, set and comment")
+        if set(body) - {"project", "identifier", "round", "set", "comment", "read"}:
+            raise Refused("a ticket takes project, identifier, round, set, comment and read")
         if "round" in body or "set" in body or "comment" in body:
             round_ = body.get("round")
             try:
@@ -129,6 +138,8 @@ class Control:
                                    body.get("comment"))
             except (KeyError, ValueError) as error:
                 raise Refused(str(error.args[0]))
+            if body.get("read", True) is not False and not self.run.read_now(name):
+                raise Refused("the ticket was changed, and the read after it had not ended within 30 s")
         tid = trydata.ticket_id(identifier)
         if tid not in board.issues:
             raise LookupError("%s is not on the board of %s" % (identifier, name))
@@ -136,7 +147,10 @@ class Control:
 
     def read(self, body):
         name = self._project(body)
-        if not self.run.read_now(name):
+        kinds = body.get("kinds", ["view"])
+        if not isinstance(kinds, list) or not kinds or not set(kinds) <= set(self.run.READ_KINDS):
+            raise Refused("kinds is a list of %s" % ", ".join(self.run.READ_KINDS))
+        if not self.run.read_now(name, tuple(kinds)):
             raise Refused("the reads behind the pages had not ended within 30 s (a slow or dead board?)")
         return {"project": name, "kept": self.run.project(name).store.load_list().read_at}
 
@@ -158,17 +172,75 @@ class Control:
 
     def raw(self, body):
         name = self._project(body)
-        transport = self.run.transports.get(name)
+        source = body.get("source", "board")
+        holders = {"board": self.run.transports, "git": self.run.git_transports, "app": self.run.app_transports,
+                   "webhook": self.run.webhook_transports}
+        if source not in holders:
+            raise Refused("source is board, git, app or webhook")
+        transport = holders[source].get(name)
         if transport is None:
-            raise Refused("raw answers are for a run started with --board http: this one reads the board in memory")
+            option = {"board": "--board", "git": "--githost", "app": "--apps", "webhook": "--webhook"}[source]
+            raise Refused("raw answers of the %s are for a run started with %s http (and, for the webhook, a project that has one): "
+                          "this one reads it in memory" % (source, option))
         if body.get("clear"):
-            transport.raw.clear()
+            for table in ("raw", "raw_writes"):
+                if isinstance(getattr(transport, table, None), dict):
+                    getattr(transport, table).clear()
+            if source == "webhook":
+                transport.raw = None
+            return {"project": name, "source": source, "cleared": True}
+        status, text = body.get("status", 200), body.get("body")
+        if not isinstance(status, int) or isinstance(status, bool) or not 100 <= status <= 599 or not isinstance(text, str):
+            raise Refused("raw takes a status (100 to 599) and a body, as text")
+        if source == "board":
+            path, method = body.get("path"), body.get("method", "GET")
+            if not isinstance(path, str) or not path or method not in ("GET", "POST", "PATCH"):
+                raise Refused("a board raw answer takes path (after /api/) and method GET, POST or PATCH")
+            if method == "GET":
+                transport.raw[path] = (status, text)
+            else:
+                transport.raw_writes[(method, path)] = (status, text)
+        elif source == "git":
+            path = body.get("path")
+            if not isinstance(path, str) or not path.startswith("projects/"):
+                raise Refused("a git raw answer takes path, after the API root and without its query: projects/<group%2Frepo>/...")
+            transport.raw[path.split("?")[0]] = (status, text)
+        elif source == "app":
+            key = (body.get("app"), body.get("environment"))
+            if key not in transport.addresses.values():
+                raise Refused("an app raw answer takes app and environment (dev or production) of an app with a status address: %s"
+                              % sorted(set(transport.addresses.values())))
+            transport.raw[key] = (status, text)
         else:
-            path, status, text = body.get("path"), body.get("status", 200), body.get("body")
-            if not isinstance(path, str) or not path or not isinstance(status, int) or not isinstance(text, str):
-                raise Refused("raw is {project, path (after /api/), status, body}")
-            transport.raw[path] = (status, text)
-        return {"project": name, "raw": sorted(transport.raw)}
+            transport.raw = (status, text)
+        return {"project": name, "source": source, "status": status}
+
+    def model(self, body):
+        name = self._project(body)
+        pieces = body.get("pieces")
+        if not isinstance(pieces, list) or not pieces or not all(isinstance(one, str) for one in pieces):
+            raise Refused("pieces is a list of texts, each streamed as one piece of the model's answer")
+        model = self.run.fake.model(name)
+        model.chunks = list(pieces)
+        delay = _number(body.get("delay_s", 0), "delay_s")
+        model.before_each = (lambda index: time.sleep(delay)) if delay else None
+        return {"project": name, "pieces": model.chunks, "delay_s": delay}
+
+    def scenario(self, body):
+        name = self._project(body)
+        kind, identifier = body.get("name"), body.get("identifier")
+        if kind not in ("planning", "held-closed"):
+            raise Refused("name is planning or held-closed")
+        if not isinstance(identifier, str) or not identifier:
+            raise Refused("identifier is the ticket's identifier, e.g. %s-90" % trydata.PROJECTS[name]["prefix"])
+        if kind == "planning":
+            ticket = trydata.planning(self.run.boards[name], self.run.clock.now, identifier, blocked=_flag(body.get("blocked", False), "blocked"))
+            self.run.read_now(name)
+            return {"project": name, "ticket": ticket}
+        note = body.get("note", "A note that rode with the Accept.")
+        if not isinstance(note, str):
+            raise Refused("note is text (empty: no note)")
+        return dict(self.run.held_closed(name, identifier, note), project=name)
 
     def pull(self, body):
         name = self._project(body)
@@ -186,7 +258,7 @@ class Control:
         return self.run.state()
 
     GETS = ("state", "clock", "board", "ticket", "counts")
-    POSTS = ("clock", "board", "ticket", "read", "switch", "counts", "raw", "pull", "restart")
+    POSTS = ("clock", "board", "ticket", "read", "switch", "counts", "raw", "pull", "model", "scenario", "restart")
 
     def handle(self, method: str, path: str, body: Any) -> Tuple[int, Dict[str, Any]]:
         split = urlsplit(path)
