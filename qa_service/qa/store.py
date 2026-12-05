@@ -1154,10 +1154,11 @@ class Store:
 
     def restore_done(self, press_id: int, answer: str) -> bool:
         """A press that was given back landed after all: it stands again. False when it was not a given-back row, or when
-        another press now stands for its round."""
+        another press now stands for its round. `unsent_at` is kept: a done row with it is one whose comment was said not to have
+        reached the ticket, which is then taken back in words (view.unsent_for)."""
         with closing(self._connect()) as conn:
             try:
-                return conn.execute("update presses set state = 'done', answer = ?, unsent_at = null where id = ? and state = 'superseded' "
+                return conn.execute("update presses set state = 'done', answer = ? where id = ? and state = 'superseded' "
                                     "and given_back_at is not null",
                                     (answer, press_id)).rowcount > 0
             except sqlite3.IntegrityError:

@@ -264,7 +264,7 @@ class TheRuleTest(Held):
         self.page()
         self.fake.run_behind()
         row = self.row("id-2", "2")
-        self.assertEqual((row.state, row.unsent_at), ("done", None))
+        self.assertEqual(row.state, "done")
         self.assertEqual(self.drafts(), [])
         self.assertNotIn("did not reach", self.page())
 
@@ -395,7 +395,9 @@ class WhereItIsShownTest(Held):
 
     KEPT = "Accept is on ACM-2, but a note that went with it is not in its comment: it is still here as your draft."
 
-    def lands_late_unseen(self, change=None, archive=True):
+    REACHED = "The comment of Accept reached ACM-2 after all, with the notes that went with it as they were then."
+
+    def lands_late_unseen(self, change=None, archive=True, retype=None, delete=False):
         """The ticket closed by another hand and the note given back; then (the draft changed, if asked) the press's comment reaches the
         ticket, and no read of the board is made after it."""
         self.hold(sent=True)
@@ -411,13 +413,18 @@ class WhereItIsShownTest(Held):
         self.page(path=path)
         if change:
             self.registry_store().update_draft("alice", self.drafts()[0].id, change)
+        if delete or retype:                 # the Archive block has no box to change a note: it is deleted, and a new one typed there
+            self.post("/note", ticket="id-2", round="2", do="delete", note_id=str(self.drafts()[0].id), inplace=True)
+        if retype:
+            self.post("/note", ticket="id-2", round="archive", do="save", note=retype, tab="p-p1", sub="archive", inplace=True)
+            self.assertEqual([(d.round, d.body) for d in self.drafts()], [("archive", retype)])
         self.board.lands_late("id-2", "comment and label")
         self.board.issues["id-2"] = dict(self.board.issues["id-2"], status="done")           # still closed, as the other hand left it
         self.clock.forward(30)
 
-    def notify(self, archive=True):
+    def notify(self, archive=True, draft_round="2"):
         if archive:
-            return self.post("/notify", ticket="id-2", round="archive", draft_round="2", tab="p-p1", sub="archive", inplace=True)
+            return self.post("/notify", ticket="id-2", round="archive", draft_round=draft_round, tab="p-p1", sub="archive", inplace=True)
         return self.post("/notify", ticket="id-2", round="2", draft_round="2", inplace=True)
 
     def test_notify_from_a_page_drawn_before_the_comment_landed_sends_nothing_for_a_note_the_press_carried(self):
@@ -439,7 +446,41 @@ class WhereItIsShownTest(Held):
         self.assertIn("> changed since", posted[0])
         self.assertNotIn("rode with the accept", posted[0])
         self.assertIn("Sent to the team: 1 note on ACM-2", answer.text)
-        self.assertIn("The comment of Accept reached ACM-2 after all, with the notes that went with it as they were then.", answer.text)
+        self.assertEqual(answer.text.count(self.REACHED), 1)
+        self.assertNotIn("did not reach", answer.text)
+        self.assertEqual(self.drafts(), [])
+
+    def test_did_not_reach_is_taken_back_wherever_the_ticket_is_shown_whatever_became_of_the_note(self):
+        for retype, archive in (("typed again in the Archive", True), (None, True), (None, False)):
+            with self.subTest(retype=retype, archive=archive):
+                self.setUp()
+                self.lands_late_unseen(archive=archive, retype=retype, delete=True)
+                self.fake.run_behind()                                           # a read finds the press's comment
+                self.assertEqual(self.row("id-2", "2").state, "done")
+                text = self.page(path="/?tab=p-p1&sub=archive" if archive else "/")
+                self.assertEqual(text.count(self.REACHED), 1)
+                self.assertNotIn("did not reach", text)
+                if retype:
+                    self.assertIn(self.REACHED, n.section(text, "a-ACM-2"))
+                    self.assertIn(retype, n.section(text, "a-ACM-2"))
+                self.assertNotIn(self.REACHED, self.page(self.sign_in("carol"), path="/?tab=p-p1&sub=archive" if archive else "/"))
+
+    def test_send_to_team_with_a_note_typed_in_the_archive_looks_for_the_press_s_comment_first(self):
+        self.lands_late_unseen(retype="typed again in the Archive")
+        answer = self.notify(draft_round="archive")                              # the block's button for such a note: Send to team
+        posted = [one["body"] for one in self.writes() if one["call"] == "add_comment"]
+        self.assertEqual(len(posted), 1)
+        self.assertIn("> typed again in the Archive", posted[0])
+        self.assertEqual(self.row("id-2", "2").state, "done")
+        self.assertIn("Sent to the team: 1 note on ACM-2", answer.text)
+        self.assertEqual(answer.text.count(self.REACHED), 1)
+        self.assertNotIn("did not reach", answer.text)
+
+    def test_a_note_typed_in_the_archive_with_the_words_the_press_s_comment_holds_is_not_posted(self):
+        self.lands_late_unseen(retype="rode with the accept")
+        answer = self.notify(draft_round="archive")
+        self.assertEqual(self.board.count("add_comment"), 0)
+        self.assertIn("your notes are on the ticket already", answer.text)
         self.assertEqual(self.drafts(), [])
 
     def test_when_the_comments_cannot_be_read_notify_sends_nothing(self):

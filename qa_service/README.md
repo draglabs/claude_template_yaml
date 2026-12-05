@@ -890,22 +890,30 @@ and protected release tags that only the service's release token may create. Wha
   - **A late landing after that.** A given-back press, or one whose comment had not reached the ticket, whose comment turns up afterwards, with the label on or gone, is settled as `done`
     (the drafts whose words are in it go) by: any Notify or press of that ticket, the board step, which reads each such press's ticket
     for an hour (`GIVEN_BACK_WATCH_S`) after it was given back, and the section's poll. **A returned note is never sent a second time
-    from a page drawn before the comment landed.** Notify (a section's, the Archive block's Send to team, and the notes on tickets no
-    longer waiting) looks for the press's comment first, with the one comments read the late watch makes (and one read of the ticket
-    when the comment is there; no call is added): a note that comment holds goes as sent and nothing is posted for it ("That press did
-    land after all: your notes are on the ticket already. Nothing was sent."); a note it does not hold (changed since, or written
-    since) is still his to send, is sent, and the answer adds "The comment of <press> reached <ticket> after all, with the notes that
-    went with it as they were then."; when the comments cannot be read nothing is sent ("Nothing was sent: the earlier press of this
-    ticket was given back, and its comments could not be read ..."). A press looks first in the same way and, if the comment is there,
-    sends nothing and says so (when a draft stayed: "That press did land after all, but a note that went with it is not in its comment:
-    it is still here as your draft."). The ticket being in a later stay since (a stay that began after that press's, or the fresh row
-    blocked anew) is no landing, and a press then goes on, but a note the old comment holds still goes as sent first, so the new press
-    does not carry it again. A landed press that kept a note says so wherever the ticket is next shown, to the person who pressed, for as
-    long as he keeps that note: its section, its Archive block, or "Notes on tickets that are no longer waiting" ("<press> is on
-    <ticket>, but a note that went with it is not in its comment: it is still here as your draft. Look at the ticket before sending it
-    again."). In the Archive block a returned note can be sent or deleted; it has no box to change it there, so it is changed by
-    deleting it and typing a new one ("Notes on tickets that are no longer waiting" is on the Planning tab; a closed planning ticket's
-    block is at `?tab=planning&sub=archive`). Nothing is inferred from an agent's comment.
+    from a page drawn before the comment landed.** Every way of sending from the ticket looks for the press's comment first, whichever
+    notes are being sent and whichever round they were written in (Notify the team in a section and under the notes on tickets no
+    longer waiting; Send to team in the Archive block, which is the button for a note typed there; a new press), with the one comments
+    read the late watch makes (and one read of the ticket when the comment is there; only a round with a press given back inside its
+    hour costs a read): a note of his on that ticket whose words that comment holds goes as sent and nothing is posted for it ("That
+    press did land after all: your notes are on the ticket already. Nothing was sent."), a note typed again with the same words
+    included; any other note is still his to send, is sent, and the answer adds "The comment of <press> reached <ticket> after all,
+    with the notes that went with it as they were then."; when the comments cannot be read nothing is sent ("Nothing was sent: the
+    earlier press of this ticket was given back, and its comments could not be read ..."). A press looks first in the same way and, if
+    the comment is there, sends nothing and says so (when a draft stayed: "That press did land after all, but a note that went with it
+    is not in its comment: it is still here as your draft."). The ticket being in a later stay since (a stay that began after that
+    press's, or the fresh row blocked anew) is no landing, and a press then goes on, but a note the old comment holds still goes as
+    sent first, so the new press does not carry it again. **"Did not reach" is taken back in words.** A press recorded as not having
+    reached the ticket and then found on it (by a read, the late watch or a send) keeps `unsent_at` on its `done` row, and to the
+    person who pressed, wherever the ticket is shown (its section, its Archive block, a group under "Notes on tickets that are no
+    longer waiting", or the top of that block when the ticket is shown nowhere else), the page says "The comment of <press> reached
+    <ticket> after all, with the notes that went with it as they were then." for a day from when "did not reach" was recorded,
+    whatever became of the notes since (kept, changed, deleted, or deleted and typed again in the Archive); the "did not reach"
+    sentence is gone from the same redraw. Where he still keeps a note that went with the press and is not in its comment, the page
+    says instead "<press> is on <ticket>, but a note that went with it is not in its comment: it is still here as your draft. Look at
+    the ticket before sending it again.", never both. In the Archive block a returned note can be sent (Notify the team) or deleted;
+    it has no box to change it there, so it is changed by deleting it and typing a new one in the block's note box, which is a note of
+    the Archive and is sent with Send to team. "Notes on tickets that are no longer waiting" is on the Planning tab and has no note
+    box (delete, and Notify the team); a closed planning ticket's block is at `?tab=planning&sub=archive`. Nothing is inferred from an agent's comment.
   - **Finish this press.** The press's own comment is on the ticket and, ten minutes after it was first seen (`FINISH_AFTER_S`; noted once, never moved, by whichever read first finds it with the label on: the press's own re-read, the poll, the board step, a late landing found by any of them or by Notify or a press), the
     round's label is still there (by the list as last read): the section says "The board recorded the comment of this press but did not
     finish the rest of it (the label change and the hand-over) N after writing it. Finish this press sends the same update again, without

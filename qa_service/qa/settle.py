@@ -115,13 +115,13 @@ def own_comment(board: Board, press: PressRow) -> Tuple[Optional[str], str]:
 
 
 def take_sent_drafts(store: Store, press: PressRow, body: str) -> int:
-    """The press's comment is on the ticket: of the drafts it carried, those whose words are in that comment are on the board and go.
-    One whose words are not there stays his draft, as it is. How many stayed."""
-    mine = {one.id: one for one in store.drafts_of(press.username)}
-    rode = [mine[one] for one in press.draft_ids if one in mine]
-    there = [one.id for one in rode if comments.carries_note(body, one.body)]
+    """The press's comment is on the ticket: the presser's drafts for that ticket whose words are in that comment are on the board
+    and go (the ones it carried, and one typed since with the same words, in whatever round: it is never posted a second time). One
+    the press carried whose words are not there stays his draft, as it is. How many of those stayed."""
+    mine = [one for one in store.drafts_of(press.username) if one.ticket == press.ticket]
+    there = [one.id for one in mine if comments.carries_note(body, one.body)]
     store.delete_drafts(press.username, there)
-    return len(rode) - len(there)
+    return len([one for one in mine if one.id in set(press.draft_ids) and one.id not in there])
 
 
 def read(board: Board, press: PressRow, carries: Optional[bool] = None, row: Optional[Mapping[str, Any]] = None,

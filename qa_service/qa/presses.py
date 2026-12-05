@@ -39,6 +39,7 @@ APPLIED = "the ticket stood as the press sets it"
 # with the press, and stays his draft.
 NOTE_KEPT = "a note that went with it is not in its comment, and is kept as a draft"
 PLANNING_ROUND = "planning"
+ROUNDS = ("1", "2", PLANNING_ROUND)          # the rounds a press is made in (KINDS)
 
 
 @dataclass(frozen=True)

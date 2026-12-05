@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import secrets
 
-from .. import comments, planning, presses, settle
+from .. import comments, planning, presses, settle, view
 from ..web import Request, Response
 from ..wellformed import MAX_ID, whole_number
 from . import archive as archive_handlers, section
@@ -78,7 +78,6 @@ SENT_TO_TEAM = "Sent to the team: %d note%s on %s as one comment. Nothing else o
 ALREADY_SAVED = "That note is already saved as a draft, so nothing new was saved. Nothing has gone to the team."
 
 
-LANDED_TOO = " The comment of %s reached %s after all, with the notes that went with it as they were then."
 HELD_PRESS = ("Nothing was sent: the press of this ticket is held, and the notes you wrote before it went with the press: they "
               "will be on the ticket, in its comment, if it lands. Sending them a second way could put them on the ticket twice.")
 HELD_NEW = ("Nothing was sent. Your new note is saved as a draft, and it will be there to send once the press settles; "
@@ -136,11 +135,12 @@ def notify(request: Request) -> Response:
         # A press given back may have landed after all (its comment is looked for: one read): a note that comment holds is on the ticket
         # and is never sent twice; one it does not hold (changed since, or written since) is still his to send, and the answer says the
         # press's comment is there too. When the comments cannot be read, nothing is sent.
-        for each in dict.fromkeys([round_, draft_round]):
+        # Every round of the ticket is asked, whichever round the notes being sent were written in (a note typed in the Archive is the
+        # Archive's): only a round with a press given back inside its watch costs a read.
+        for each in dict.fromkeys([round_, draft_round, *presses.ROUNDS]):
             late = settle.settle_late(store, section.board_for_press(request), ticket_id, each, request.now)
             if late in (settle.LATE_WORDS, settle.LATE_KEPT):
-                pressed = store.latest_press(ticket_id, each)
-                landed_too = LANDED_TOO % (comments.FIRST_LINES.get(pressed.kind, pressed.kind), pressed.identifier or "the ticket")
+                landed_too = " " + view.reached_words(store.latest_press(ticket_id, each))
             elif late:
                 return section.answer(request, key, late)
         if landed_too and not [one for one in store.drafts_for(user, ticket_id, draft_round) if not one.held]:

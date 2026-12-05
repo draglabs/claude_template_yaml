@@ -67,6 +67,8 @@ def result(press, kind: presses.Kind, still_applying: bool = False) -> str:
     its comment is on the ticket it says only that, and not that the rest is done: the section's "where it is" line says the rest."""
     if press.answer.endswith(settle.NOTE_KEPT):       # its comment is there without the words of a note that went with it
         return view.note_kept_words(press)
+    if press.unsent_at is not None:                   # its comment was said not to have reached the ticket: that is taken back
+        return view.reached_words(press)
     if still_applying:
         return "%s is on %s.%s" % (kind.first_line, press.identifier, _with_notes(len(press.draft_ids)))
     if press.answer.endswith(settle.BLIND):          # the label went, and whether its comment is there could not be told (W-H15)
