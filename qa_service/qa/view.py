@@ -136,6 +136,9 @@ class Viewer:
     # W-H11, with the `archive` switch on: the tickets the kept Archive holds. His drafts on them are in the Archive, not with the notes on
     # tickets that are no longer waiting.
     archived: frozenset = frozenset()
+    # W-H15: ticket id -> the newest press record of it found not sent (the ticket left the round before it landed), when it is the newest
+    # record of its round: wherever the ticket is shown, one sentence says so.
+    unsent: Mapping[str, "PressRow"] = field(default_factory=dict)
 
 
 def key_of(identifier: str) -> str:
@@ -214,16 +217,44 @@ def orphans(snapshot: Snapshot, viewer: Viewer, registration: "Registration", sh
     # service's own press record of it (the press read it from the board). A form's identifier is not shown, and nor is the board's
     # internal id: with neither, the ticket is "a ticket this page could not confirm".
     pressed_as = {one.ticket: one.identifier for _, one in viewer.presses.values() if one is not None and one.identifier}
-    pressed_as.update({one.ticket: one.identifier for one in viewer.given_back.values() if one.identifier})
+    pressed_as.update({one.ticket: one.identifier for one in list(viewer.given_back.values()) + list(viewer.unsent.values()) if one.identifier})
 
     def confirmed(ticket_id: str, mine: Sequence["Draft"]) -> str:
         return next((one.identifier for one in mine if one.verified and one.identifier), "") or pressed_as.get(ticket_id, "")
 
     groups = [{"ticket_id": ticket_id, "verified": bool(confirmed(ticket_id, mine)), "identifier": confirmed(ticket_id, mine),
                "url": issue_url(board.base_url, board.ticket_prefix, confirmed(ticket_id, mine)) if confirmed(ticket_id, mine) else "",
-               "rounds": _round_groups(mine)} for ticket_id, mine in by_ticket.items()]
+               "rounds": _round_groups(mine), **_unsent_part(ticket_id, viewer)} for ticket_id, mine in by_ticket.items()]
     return {"key": ORPHANS_KEY, "kind": ORPHANS_KEY, "tab": tab_rules.PLANNING_TAB, "said": viewer.said.get(ORPHANS_KEY, ""), "place": None, "groups": groups,
             "may_press": viewer.may_press}
+
+
+# W-H15: a held press whose ticket left the round before it landed. Said wherever the ticket is next shown, for as long as a pressed ticket
+# keeps its section, or for as long as the person keeps a note that went with it.
+UNSENT_SAID = "%s on %s was not sent: the ticket left the round before the press landed%s"
+UNSENT_NOTES = ", so the notes that went with it are your unsent drafts again; nothing was posted for them."
+
+
+def unsent_words(press: "PressRow", notes: bool) -> str:
+    """The one sentence for a press found not sent; `notes`: it speaks of the notes that went with it, which the reader still keeps."""
+    return UNSENT_SAID % (comments.FIRST_LINES.get(press.kind, press.kind), press.identifier or "the ticket", UNSENT_NOTES if notes else ".")
+
+
+def unsent_for(ticket_id: str, viewer: Viewer) -> str:
+    """The sentence a section of this ticket shows for a press of it found not sent, or ""."""
+    press = viewer.unsent.get(ticket_id) if ticket_id else None
+    if press is None:
+        return ""
+    mine = [one for one in viewer.drafts if one.id in set(press.draft_ids)] if viewer.may_press and viewer.user == press.username else []
+    if not mine and viewer.now - (press.unsent_at or 0.0) >= pressed_rules.PRESSED_KEPT_S:
+        return ""
+    return unsent_words(press, bool(mine))
+
+
+def _unsent_part(ticket_id: str, viewer: Viewer) -> Dict[str, str]:
+    """The block's `unsent` sentence, only when there is one: a block without it is the block it was before W-H15 (its print unchanged)."""
+    said = unsent_for(ticket_id, viewer)
+    return {"unsent": said} if said else {}
 
 
 # Said once to the page that was showing the hold when the button came back; the section's own line is then not said beside it.
@@ -298,6 +329,7 @@ def acts(key: str, kind: str, ticket_id: str, identifier: str, round_: str, sinc
                        "can be pressed again." % comments.FIRST_LINES.get(back.kind, back.kind))
                       if (back := viewer.given_back.get((ticket_id, round_))) and pressed is None
                       and (said or viewer.said.get(key, "")) != GIVEN_BACK_SAID % comments.FIRST_LINES.get(back.kind, back.kind) else "",
+        **_unsent_part(ticket_id, viewer),
         "button": button, "keep_flag": bool(button and button["kind"] == "accept"),
         "carried": carried,
         "place": ({"state": "applying", "sentence": comment_only, "age": "", "pending": False, "problem": ""} if comment_only

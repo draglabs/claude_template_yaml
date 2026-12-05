@@ -5,8 +5,10 @@ GET  /state                      the run: sources, options, ports, projects, the
 GET  /clock   POST /clock        {"forward": seconds}: moves the run's clock (the service's and the board's) forward
 GET  /board?project=P            what the stand-in board is set to
 POST /board                      {"project", and any of: "fail": {call: sentence}, "refuse": {write call: {"status", "body"}},
-                                  "dead": bool, "sleep": {call: seconds}, "issue_fails": {ticket id: sentence}, "answer_lost": [write
-                                  call], "write_lost": [write call], "slow": [comment s, rest s] | null, "comments_land": bool,
+                                  "dead": bool, "sleep": {call: seconds}, "issue_fails": {ticket id: sentence}, "answer_lost": {write
+                                  call: what reached the board: "comment" | "comment and label" (an update), "comment" (a comment
+                                  post), "ticket" (a new ticket)}, "write_lost": [write call] (nothing reached it), "slow": [comment s,
+                                  rest s] | null, "comments_land": bool,
                                   "reopens_on_comment": bool, "blocked_at": time | null}
 GET  /ticket?project=P&identifier=I   a ticket as the board holds it, with its comments
 POST /ticket                     {"project", "identifier", "round": 1|2|planning|closed|none (to add or move it), "set": {field: value},
@@ -24,7 +26,7 @@ POST /model                      {"project", "pieces": [text, ...], "delay_s", "
 POST /kept                       {"project", "table", "key", "body"}: TEST ONLY, writes body exactly as a kept list of the store
 POST /forget                     {"project", "tables"}: deletes what the store keeps of what the service read (no list kept)
 POST /pull                       {"project", "repo", "number", "identifier", "state"}: a pull request on the stand-in git host
-POST /scenario                   {"name": planning | held-closed, "project", "identifier", "blocked" | "note"}: a named state
+POST /scenario                   {"name": planning | held-closed | held-landed, "project", "identifier", "blocked" | "note"}: a named state
 POST /restart                    {}: the service is built again from its files and store, as after a restart; the board, the clock
                                   and the options are kept
 
@@ -43,6 +45,7 @@ from typing import Any, Callable, Dict, Mapping, Tuple
 from urllib.parse import parse_qs, urlsplit
 
 import trydata
+from qa.fakes.board import LANDED_WORDS, LostAnswers
 
 WRITE_CALLS = ("add_comment", "update_issue", "create_issue")
 
@@ -112,12 +115,17 @@ class Control:
             if not isinstance(fail, dict) or not all(isinstance(one, str) and one for one in fail.values()):
                 raise Refused("fail is {call name: the sentence the failing call answers}")
             board.problems = dict(fail)
-        for key in ("answer_lost", "write_lost"):
-            if key in body:
-                calls = body[key]
-                if not isinstance(calls, list) or not set(calls) <= set(WRITE_CALLS):
-                    raise Refused("%s is a list of write calls: %s" % (key, ", ".join(WRITE_CALLS)))
-                setattr(board, key, set(calls))
+        if "answer_lost" in body:
+            # W-H15: a lost answer says what reached the board (qa/fakes/board.py LANDED); there is no list form.
+            try:
+                board.answer_lost = LostAnswers(body["answer_lost"])
+            except (TypeError, ValueError):
+                raise Refused(LANDED_WORDS)
+        if "write_lost" in body:
+            calls = body["write_lost"]
+            if not isinstance(calls, list) or not set(calls) <= set(WRITE_CALLS):
+                raise Refused("write_lost is a list of write calls: %s" % ", ".join(WRITE_CALLS))
+            board.write_lost = set(calls)
         if "sleep" in body:
             sleep = body["sleep"]
             if not isinstance(sleep, dict):
@@ -288,8 +296,8 @@ class Control:
     def scenario(self, body):
         name = self._project(body)
         kind, identifier = body.get("name"), body.get("identifier")
-        if kind not in ("planning", "held-closed"):
-            raise Refused("name is planning or held-closed")
+        if kind not in ("planning", "held-closed", "held-landed"):
+            raise Refused("name is planning, held-closed or held-landed")
         if not isinstance(identifier, str) or not identifier:
             raise Refused("identifier is the ticket's identifier, e.g. %s-90" % trydata.PROJECTS[name]["prefix"])
         if kind == "planning":
@@ -299,7 +307,7 @@ class Control:
         note = body.get("note", "A note that rode with the Accept.")
         if not isinstance(note, str):
             raise Refused("note is text (empty: no note)")
-        return dict(self.run.held_closed(name, identifier, note), project=name)
+        return dict(self.run.held_closed(name, identifier, note, landed=kind == "held-landed"), project=name)
 
     def pull(self, body):
         name = self._project(body)

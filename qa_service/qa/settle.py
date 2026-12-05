@@ -1,6 +1,6 @@
 """Settling a press the board did not say it landed.
 
-Reads ONE ticket (the ticket, and its comments only when it still carries the round's label) and acts on the press record. It
+Reads ONE ticket (the ticket, and its comments) and acts on the press record. It
 never sends the update: the only writes here are to the press record and to the drafts the press carried. The same rule serves the
 page's poll of one section, the read of the board behind a page, and the next press.
 """
@@ -26,6 +26,9 @@ READ_EVERY_S = 5
 GIVEN_BACK_WATCH_S = 3600
 LABEL_GONE = "the ticket no longer carried the label"
 COMMENT_THERE = "the press's own comment was on the ticket"
+# W-H15: what a press found not sent is recorded as, and what a press whose comment cannot be looked for keeps its notes as.
+NOT_SENT = "not sent: the ticket left the round before the press landed"
+BLIND = "the ticket no longer carried the label, and the press's comment could not be looked for, so its notes are kept as may have been sent"
 LATE_WORDS = "That press did land after all: your notes are on the ticket already. Nothing was sent."
 LATE_UNREAD = ("Nothing was sent: the earlier press of this ticket was given back, and its comments could not be read to see that it "
                "did not land after all (%s). Try again in a moment.")
@@ -36,6 +39,13 @@ LATE_ANSWER = "settled by a read: the press's own comment was on the ticket afte
 class Signs:
     carries: bool          # the ticket still carries the round's label
     commented: bool        # the press's own comment is on the ticket
+    blind: bool = False    # the press's comment cannot be looked for (no closing lines, or no note of what was there when it began)
+
+
+def blind(press: PressRow) -> bool:
+    """Whether a press's own comment cannot be looked for: a row with no closing lines kept, or no note of the comments that were on the
+    ticket when it began (that read failed, or the row is older than the columns)."""
+    return not press.closing or not press.seen_ids
 
 
 def carries_label(row: Mapping[str, Any], label: str) -> bool:
@@ -76,15 +86,17 @@ def sign_in(listed, press: PressRow) -> bool:
 def comment_sign(board: Board, press: PressRow) -> Tuple[Optional[bool], str]:
     """Whether the press's comment is on the ticket: (True or False, ""), or (None, what is known) when the comments could not be
     read. A row with no comment sign possible has False, and nothing is read."""
-    if not press.closing or not press.seen_ids:
+    if blind(press):
         return False, ""
     listed, said = read_comments(board, press)
     return (None, said) if listed is None else (sign_in(listed, press), "")
 
 
 def read(board: Board, press: PressRow, carries: Optional[bool] = None) -> Tuple[Optional[Signs], str]:
-    """The two signs for a press, from the board, for this ticket alone. `carries` is given by a caller that has just read the
-    ticket (the label is not asked again). (None, what is known) when a read failed: that settles nothing, and gives nothing back."""
+    """The two signs for a press, from the board, for this ticket alone: the label (one read of the ticket), and the press's own comment
+    (one read of its comments), whether the label is on or gone: the label gone is landed only with the comment there (W-H15). `carries`
+    is given by a caller that has just read the ticket or the list (the label is not asked again). (None, what is known) when a read
+    failed: that settles nothing, and gives nothing back."""
     kind = presses.KINDS.get(press.kind)
     if kind is None:
         return None, "a press this page does not know"
@@ -93,27 +105,35 @@ def read(board: Board, press: PressRow, carries: Optional[bool] = None) -> Tuple
         if not got.ok:
             return None, "the re-read: " + got.what_is_known
         carries = carries_label(got.value, kind.remove)
-    if not carries:
-        return Signs(False, False), ""
     commented, said = comment_sign(board, press)
     if commented is None:
         return None, said
-    return Signs(True, commented), ""
+    return Signs(carries, commented, blind(press)), ""
 
 
 def apply(store: Store, press: PressRow, signs: Signs, began: float, now: float) -> str:
     """Acts on the record from what a read that began at `began` found. LANDED: the press stands and exactly the drafts it carried
-    go. NOT_LANDED: the record is given back (the button returns, and the drafts stay for the next press). WAIT: nothing changes."""
+    go (a press whose comment could not be looked for keeps them, as may have been sent). NOT_LANDED: the record is given back (the
+    button returns, and the drafts stay for the next press). LEFT: the record is kept as not sent, and the drafts it carried are the
+    person's unsent drafts again; nothing is posted for them. WAIT: nothing changes."""
     gave_up = presses.gave_up_of(press.pressed_at, press.gave_up_at)
-    outcome = presses.settle(gave_up, began, signs.carries, signs.commented)
+    outcome = presses.settle(gave_up, began, signs.carries, signs.commented, not signs.blind)
     if not signs.carries:
         end_stay(store, press, began)
     if outcome == presses.LANDED:
-        how = COMMENT_THERE if signs.commented and signs.carries else LABEL_GONE
+        how = COMMENT_THERE if signs.commented else BLIND if signs.blind and press.draft_ids else LABEL_GONE
         store.finish_held(press.id, "%s; settled by a read: %s" % (press.answer, how) if press.answer else "settled by a read: " + how)
         if signs.carries and signs.commented:
             store.mark_comment_seen(press.id, now)
-        store.delete_drafts(press.username, press.draft_ids)
+        if signs.commented:
+            store.delete_drafts(press.username, press.draft_ids)
+        else:
+            store.hold_drafts(press.username, press.draft_ids)          # never said sent, never lost: he decides (Send again, Discard)
+    elif outcome == presses.LEFT:
+        said = "%s; settled by a read: %s" % (press.answer, NOT_SENT) if press.answer else "settled by a read: " + NOT_SENT
+        if store.unsent_press(press.id, now, said):
+            log.warning("press not sent: kind=%s ticket=%s the ticket left the round before the press landed", press.kind,
+                        ascii(press.identifier)[1:-1])
     elif outcome == presses.NOT_LANDED:
         if store.give_back_press(press.id, now):
             log.warning("press given back: kind=%s ticket=%s no sign after %d s", press.kind, ascii(press.identifier)[1:-1], int(began - gave_up))

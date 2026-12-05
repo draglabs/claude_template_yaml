@@ -140,6 +140,8 @@ def _settle_held(request: Request, acts) -> Optional[str]:
         return ""
     if latest.state == "done" and store.tell_once(latest.id):
         return press_handlers.result(latest, kind, applying)
+    if latest.state == "superseded" and latest.unsent_at is not None and store.tell_once(latest.id):
+        return view.unsent_words(latest, bool(latest.draft_ids))
     if latest.state == "superseded" and latest.given_back_at is not None and store.tell_once(latest.id):
         return press_handlers.given_back_words(kind.first_line)
     return ""

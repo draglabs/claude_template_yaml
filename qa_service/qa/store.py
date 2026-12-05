@@ -124,8 +124,10 @@ create table if not exists presses (
     told      integer not null default 0, -- 1: the page that was showing the hold has been told how it ended
     read_at   real,                       -- when a read of the ticket for this held press was last made (bounds the asking)
     finishes  text not null default '[]', -- JSON list of the finishes of this press: {at, by, answer}
-    rest_at   real                        -- when the rest of it (the label change, the hand-over) was known applied: a finish the
+    rest_at   real,                       -- when the rest of it (the label change, the hand-over) was known applied: a finish the
                                           -- board answered, or a read that found the label gone; null until then
+    unsent_at real                        -- W-H15: when a held press was found not sent (the ticket left the round by another hand before
+                                          -- it landed: the label gone and its own comment not on the ticket); null otherwise
 );
 -- One press per ticket and round that is in flight or stands; a superseded one is history.
 create unique index if not exists presses_live on presses (ticket, round) where state != 'superseded';
@@ -391,6 +393,7 @@ class PressRow(NamedTuple):
     read_at: Optional[float] = None
     finishes: str = "[]"
     rest_at: Optional[float] = None
+    unsent_at: Optional[float] = None        # see the presses table
 
 
 class ReleaseRow(NamedTuple):
@@ -438,12 +441,12 @@ class Posted(NamedTuple):
 # What Notify the team posted is shown from here until the board has been read again, and kept no longer than this.
 POSTED_KEPT_S = 86400
 PRESS_COLUMNS = ("id, ticket, round, since, kind, username, pressed_at, commit_sha, answer, state, draft_ids, "
-                 "identifier, title, project, summary, project_id, gave_up_at, given_back_at, closing, seen_ids, comment_seen_at, told, read_at, finishes, rest_at")
+                 "identifier, title, project, summary, project_id, gave_up_at, given_back_at, closing, seen_ids, comment_seen_at, told, read_at, finishes, rest_at, unsent_at")
 # Columns the presses table gained after it was first made; a file made before has to get them.
 PRESS_HEAD_COLUMNS = ("identifier", "title", "project", "summary", "project_id")
 PRESS_SETTLE_COLUMNS = (("gave_up_at", "real"), ("given_back_at", "real"), ("closing", "text not null default ''"),
                          ("seen_ids", "text not null default ''"), ("comment_seen_at", "real"), ("told", "integer not null default 0"),
-                         ("read_at", "real"), ("finishes", "text not null default '[]'"), ("rest_at", "real"))
+                         ("read_at", "real"), ("finishes", "text not null default '[]'"), ("rest_at", "real"), ("unsent_at", "real"))
 
 
 def _press(row) -> PressRow:
@@ -1062,6 +1065,11 @@ class Store:
         with closing(self._connect()) as conn:
             return conn.execute("delete from drafts where claim = ?", (token,)).rowcount
 
+    def hold_drafts(self, username: str, ids: Sequence[int]) -> None:
+        """Exactly these drafts of the user's may have been sent, and it cannot be told: they stay, held back from a blind resend."""
+        with closing(self._connect()) as conn:
+            conn.executemany("update drafts set held = 1 where id = ? and username = ? and claim = ''", [(one, username) for one in ids])
+
     def hold_claim(self, token: str) -> None:
         """No answer came, so they may have been sent: they stay, held back from a blind resend."""
         with closing(self._connect()) as conn:
@@ -1136,12 +1144,21 @@ class Store:
             return conn.execute("update presses set state = 'superseded', given_back_at = ? where id = ? and state in ('inflight', 'unconfirmed')",
                                 (at, press_id)).rowcount > 0
 
+    def unsent_press(self, press_id: int, at: float, answer: str) -> bool:
+        """A held press whose ticket left the round before it landed (W-H15): not sent. The row is kept as history the way a given-back
+        one is (`given_back_at`, so a comment that turns up late still settles it as done), marked `unsent_at`; the drafts it carried are
+        the user's again. False when it was no longer held."""
+        with closing(self._connect()) as conn:
+            return conn.execute("update presses set state = 'superseded', given_back_at = ?, unsent_at = ?, answer = ? where id = ? "
+                                "and state in ('inflight', 'unconfirmed')", (at, at, answer, press_id)).rowcount > 0
+
     def restore_done(self, press_id: int, answer: str) -> bool:
         """A press that was given back landed after all: it stands again. False when it was not a given-back row, or when
         another press now stands for its round."""
         with closing(self._connect()) as conn:
             try:
-                return conn.execute("update presses set state = 'done', answer = ? where id = ? and state = 'superseded' and given_back_at is not null",
+                return conn.execute("update presses set state = 'done', answer = ?, unsent_at = null where id = ? and state = 'superseded' "
+                                    "and given_back_at is not null",
                                     (answer, press_id)).rowcount > 0
             except sqlite3.IntegrityError:
                 return False

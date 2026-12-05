@@ -484,7 +484,7 @@ class FormsKeepTheirTabTest(TabsCase):
         self.waiting(project(1, "p1"))
         self.page()
         self.save(ticket="id-1", note="maybe sent")
-        self.board.answer_lost.add("add_comment")
+        self.board.answer_lost["add_comment"] = "comment"
         self.post("/notify", ticket="id-1", round="1", inplace=True)
         markup = section(self.page(), "t-ACM-1")
         self.assertIn("Send again", markup)
