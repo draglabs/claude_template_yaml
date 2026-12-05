@@ -12,6 +12,7 @@ from typing import Any, Optional, Tuple
 from . import releases
 from .githost import GitHost, Tag
 from .releases import MAIN, Release
+from .wellformed import as_kept
 
 
 @dataclass(frozen=True)
@@ -43,7 +44,7 @@ class Facts:
     @classmethod
     def from_json(cls, text: Any) -> Optional["Facts"]:
         try:
-            data = json.loads(text)
+            data = as_kept(text)
             tags = None if data["tags"] is None else tuple(Tag(n, c, p) for n, c, p in data["tags"])
             made = cls(dev=data["dev"], head=data["head"], on_main=data["on_main"], tags=tags, behind=data["behind"],
                        since=data["since"], problems=tuple(data["problems"]), capped=data["capped"])

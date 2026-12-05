@@ -5,6 +5,7 @@ may assume the caller is the project's own job. Every answer is JSON and none ca
 """
 from .. import appsite, harness, view
 from ..web import Request, Response
+from ..wellformed import undecodable_at
 
 
 def _refused(status: int, detail: str) -> Response:
@@ -13,7 +14,11 @@ def _refused(status: int, detail: str) -> Response:
 
 def post_status(request: Request) -> Response:
     """What an app's build says is running, for an app that cannot be asked. The latest per app and environment is kept."""
-    parsed = appsite.parse_status(request.body_text(), None, None, subject="the posted status", secrets=request.project.secrets.all_values())
+    raw = request.body_bytes()
+    where = undecodable_at(raw)
+    if where:                   # kept only as it was sent: never decoded with a replacement character
+        return _refused(400, "The status was refused: %s is not UTF-8." % where)
+    parsed = appsite.parse_status(raw.decode("utf-8"), None, None, subject="the posted status", secrets=request.project.secrets.all_values())
     if not parsed.ok:
         return _refused(400, "The status was refused: %s." % parsed.problem)
     status = parsed.value
@@ -32,7 +37,11 @@ def post_harness(request: Request) -> Response:
     """A harness run, kept whole. Every post is a run of its own: none replaces another. The newest runs of an app
     are kept, up to the store's bound."""
     names = [repo.name for repo in request.project.registration.repos]
-    parsed = harness.parse_run(request.body_text(harness.BODY_MAX_BYTES), names, request.now)
+    raw = request.body_bytes(harness.BODY_MAX_BYTES)
+    where = undecodable_at(raw)
+    if where:                   # kept only as it was sent: never decoded with a replacement character
+        return _refused(400, "The run was refused: %s is not UTF-8." % where)
+    parsed = harness.parse_run(raw.decode("utf-8"), names, request.now)
     if not parsed.ok:
         return _refused(parsed.status or 400, "The run was refused: %s." % parsed.problem)
     run = parsed.value

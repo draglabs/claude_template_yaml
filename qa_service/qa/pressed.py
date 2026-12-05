@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, Dict, Iterable, List, Mapping, Optional, 
 from . import presses as press_rules
 from .times import parse_time
 from .waiting import Snapshot, how_long
+from .wellformed import as_kept
 
 if TYPE_CHECKING:
     from .store import PressRow
@@ -78,7 +79,7 @@ class RunsRead:
     @classmethod
     def from_json(cls, body: Optional[str]) -> Optional["RunsRead"]:
         try:
-            data = json.loads(body or "")
+            data = as_kept(body or "")
             kept = data.get("window") or {}          # a body kept before the window was: it says nothing of how far back it reached
             count, oldest = kept.get("count"), kept.get("oldest")
             window = Window(count if isinstance(count, int) and not isinstance(count, bool) else None,

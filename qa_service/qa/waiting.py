@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from .answer import Answer
 from . import comments as comments_module
+from .wellformed import as_kept
 from .times import parse_time  # noqa: F401  (kept here: callers read it as waiting.parse_time)
 
 FIRST, SECOND = "1", "2"
@@ -254,7 +255,7 @@ class Snapshot:
 
     @classmethod
     def from_json(cls, text: str) -> "Snapshot":
-        data = json.loads(text)
+        data = as_kept(text)                      # a list kept before the cleaning (wellformed.py) may hold half of a character: it is no list
         data.pop("lead_asked_at", None)           # a field an older version kept and this one does not
         if any("stay_began" not in one for one in list(data["tickets"]) + list(data.get("planning") or ())):
             raise KeyError("stay_began")          # a list kept before W-H10: no ticket in it says which stay it is, so it is no list

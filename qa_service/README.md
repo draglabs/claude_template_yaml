@@ -410,7 +410,7 @@ the same token. The answer is the status shape below.
   from the browser's Origin and form-token check; that exemption is the named set `API_ROUTES`
   in `wsgi.py`, and each path in it is refused without the token (401, `WWW-Authenticate: Bearer`).
   The project is the host's, so another project's token is refused. An app that is not registered
-  is refused (404); a body that is not the shape is refused (400); a body over 64 kB is refused
+  is refused (404); a body that is not the shape, or whose bytes are not UTF-8, is refused (400); a body over 64 kB is refused
   (413). Every answer is JSON, `{"error": "..."}` on a refusal, and the token is never in one.
   The latest status per app and environment is kept. Fields beyond the fixed shape are ignored. A
   body nested too deeply to read is "not JSON", like any other, in every JSON read the service makes.
@@ -427,7 +427,7 @@ The project's job posts to `https://qa.<domain>/api/harness` with `Authorization
   Bearer <the project's harness_token>` is checked in constant time before the body is read (401 with
   `WWW-Authenticate: Bearer`; another project's token is refused), and every answer is JSON,
   `{"error": "..."}` on a refusal, with no token in it. A body over 1 MiB is 413; a body that is not JSON, is
-  nested too deeply to read, holds half of a character (see "Text from outside") or is the wrong shape is 400 with the reason in
+  nested too deeply to read, holds half of a character or bytes that are not UTF-8 (see "Text from outside") or is the wrong shape is 400 with the reason in
   `error`; a GET is 405.
 - **The format** is the specification's, with one addition, an optional `app`:
 
@@ -494,18 +494,40 @@ and protected release tags that only the service's release token may create. Wha
   - **the board** (`board_http`): every answer, and the words of a refused write;
   - **the git host** (`githost_http`): every read (the compare, the project, branches, refs, tags, pipelines, pull requests) and the
     tag write's answer and refusal;
-  - **an app's status**, asked or posted (`appsite.parse_status`), so the view, the status page and every other page draw it; a
-    status kept before this rule, which may hold a half, is cleaned as it is read back (`Status.from_json`);
+  - **an app's status**, asked or posted (`appsite.parse_status`), so the view, the status page and every other page draw it;
   - **the chat model's answer** (`chat_flow`): each streamed piece. A piece that ends with the first half of a pair holds it back for
     the next, so a character split between two pieces comes through whole, in the stream and in the drawn answer; a half left at the
     end becomes U+FFFD;
   - **a harness post** is refused, not cleaned: one the cleaning would change anywhere, a key or a field the format ignores
     included, is 400 "The run was refused: the text at suites[0].cases[2].title is not well-formed: it holds half of a character (a
     lone surrogate)." (`wellformed.changed_at`; indexes count from 0; the sentence never repeats the text, beyond a key's name cut to
-    40 characters), and nothing of it is kept. Bytes that are not UTF-8 never arrive as a half: the body is decoded with U+FFFD for
-    them, and a post holding them is kept so;
-  - **the harness webhook's answer** is never read, only its status, so there is nothing of it to clean.
-  Form fields, query strings and a chat message from the person are decoded by the service with U+FFFD for bad bytes and hold no half.
+    40 characters), and nothing of it is kept;
+  - **the harness webhook's answer** is never read, only its status, so there is nothing of it to clean;
+  - **the conversation the chat page sends** (`chat.read_conversation`): it is JSON in a form field, so a message pasted with a text
+    cut inside an emoji arrives as an escaped half. It is cleaned like an answer; uncleaned, the model's side could not send it.
+  Form fields and query strings are decoded by the service with U+FFFD for bad bytes and hold no half.
+- **A post is kept only as it was sent.** A harness post or a posted status whose bytes are not UTF-8 is never decoded with a
+  replacement character: it is 400, "The run was refused: the text at suites[0].cases[2].title is not UTF-8." (or "The status was
+  refused: ..."; "the body is not UTF-8" when the body is not JSON either, as one sent in UTF-16 is), and nothing of it is kept
+  (`wellformed.undecodable_at`). Text that is UTF-8 is kept as sent, a U+FFFD the sender wrote included.
+- **A body kept in the store before this rule is not kept.** The store holds JSON bodies written by `json.dumps`, in which a half
+  an earlier version kept is an escape. Every reader of a kept body decodes it with `wellformed.as_kept`, which refuses one the
+  cleaning would change, as it refuses one that is not JSON: it is not shown, its source is read again, and no page fails on it.
+  What the page says meanwhile is what it says when nothing was read yet:
+  - the board's list (`waiting.snapshot_of`): read again in the open that finds it, so the tickets are shown; with the board not
+    answering, "The board cannot be reached, so the tickets waiting for you cannot be shown.";
+  - a ticket's kept comments (`comment_reads.must_read`): read again at the next read of the board; the page is drawn from the list;
+  - the Archive's list (`archive.Kept.from_json`): "The Archive is being read from the board. It is shown here when that read is
+    done.", and it counts as never read, so the read behind that open is made (a failed try still waits its time);
+  - the accepted tickets of the status page (`statuspage._kept_accepted`): "Not read yet: the board is asked for these tickets
+    behind this page.";
+  - the board's runs (`pressed.RunsRead.from_json`): a pressed ticket's section says where it is as with no run read; they are
+    read at every read while a ticket is pressed;
+  - a repo's pull requests (`pulls.from_json`): no link is drawn until the read behind the next open;
+  - a release tab's facts (`release_read.Facts.from_json`): "Whether it is on main is not known yet." until the read behind the
+    open.
+  An app's kept status is the one kept body that is cleaned instead (`Status.from_json`): a posted status is not asked for again,
+  so there is no source to read. A rundown and every other kept text is a text column, which cannot hold a half at all.
 - **An identifier an address is built from is used only as it was sent** (`wellformed.usable_id`): non-empty text the cleaning
   would not change, with no outer whitespace and no control character, and not `.` or `..`. A row whose identifier fails is
   dropped and the rest are kept. That is a board ticket row (its id, and its identifier when it is text: said as in "How the view
@@ -517,7 +539,9 @@ and protected release tags that only the service's release token may create. Wha
   Anything else is refused in words, each form its own way: a note's id (`note_id`, 1 to SQLite's largest row id) answers in the
   note's place, "That is not the number of a draft. Nothing was changed."; a harness run (`?run=`) says "There is no run with that
   number." on the harness page; the chat's daily ceiling keeps its 400 and sentence; the Archive's `shown` and `count` are 400 with a
-  sentence; a settings row number in a field name that is not one names no row. A `stay` is compared as text and never read as a number.
+  sentence; a settings row number in a field name that is not one names no row; the time in the sign-in form's cookie, which the
+  browser sends back before anyone has signed in, makes the form one that is out of date (403). A `stay` is compared as text and
+  never read as a number.
 - **What it costs**, measured on the largest answer each reader takes (one core of the build machine; `json.loads` alone beside it):
 
   | Source and cap | Worst body | `json.loads` | the cleaning |
