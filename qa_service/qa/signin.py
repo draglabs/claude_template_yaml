@@ -15,6 +15,8 @@ import re
 import secrets
 from typing import NamedTuple, Optional, Tuple
 
+from .wellformed import MAX_ID, whole_number
+
 # The specification's rule: five wrong passwords for a username lock it for fifteen minutes.
 LOCK_AFTER_FAILURES = 5
 LOCK_SECONDS = 15 * 60
@@ -163,9 +165,9 @@ def issue_form_token(key: bytes, host: str, now: float, nonce: str) -> Tuple[str
 def form_token_for(key: bytes, host: str, cookie: Optional[str], now: float) -> Optional[str]:
     """The token a sign-in form must carry, for this cookie; None when there is no good cookie."""
     expires_text, sep, nonce = (cookie or "").partition(".")
-    if not sep or not nonce or not expires_text.isascii() or not expires_text.isdigit():
+    expires = whole_number(expires_text, 0, MAX_ID)       # the browser sends it back: read as any number from outside is
+    if not sep or not nonce or expires is None:
         return None
-    expires = int(expires_text)
     if now >= expires or expires - now > SIGNIN_FORM_SECONDS:
         return None
     return _form_mac(key, host, expires, nonce)

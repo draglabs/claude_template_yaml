@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from typing import Any, List, Mapping, Optional, Sequence, Tuple
 
 from . import model as m
-from .wellformed import whole_number
+from .wellformed import well_formed, whole_number
 
 # --- limits; over any of them: one sentence, and no call ---
 MAX_MESSAGE_CHARS = 2000           # one message a person types
@@ -93,11 +93,12 @@ class Refusal:
 def read_conversation(text: Any) -> Tuple[Tuple[dict, ...], Optional[Refusal]]:
     """The conversation the page sent, checked strictly: a JSON list of {"role", "content"}, roles user and assistant only,
     alternating, starting and ending with the person's, every content a string, within the limits. A refusal says why in one
-    sentence, with its HTTP status."""
+    sentence, with its HTTP status. It is JSON, so an escape in it can carry half of a character (a pasted text cut inside an emoji):
+    it is made well-formed like any text from outside (wellformed.py), or the model's side could not send it."""
     if not isinstance(text, str) or not text.strip():
         return (), Refusal(NOT_A_CONVERSATION, 400)
     try:
-        found = json.loads(text)
+        found = well_formed(json.loads(text))
     except (ValueError, RecursionError):
         return (), Refusal(NOT_A_CONVERSATION, 400)
     if not isinstance(found, list) or not found:

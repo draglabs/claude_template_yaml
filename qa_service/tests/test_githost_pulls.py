@@ -95,9 +95,7 @@ class PullRequestsTest(unittest.TestCase):
         for bad in ([mr(1, state="weird")], [mr(1, web_url=5)], ["x"]):
             self.page(1, bad)
             self.assertIn("not whole", self.host.pull_requests("app").problem, bad)
-        for dropped in ([mr(1, iid="1")], [mr(1, iid=True)], [mr(1, source_branch=None)]):      # a number or branch that cannot be used (W-H14)
-            self.page(1, dropped + [mr(2)])
-            self.assertEqual([one.number for one in self.host.pull_requests("app").value], [2], dropped)
+        # A row whose number or branch cannot be used is left out, not a failed read: test_well_formed (W-H14).
 
     def test_a_later_page_failing_makes_the_whole_read_a_problem_not_a_short_list(self):
         self.page(1, [mr(n) for n in range(PER_PAGE)])
