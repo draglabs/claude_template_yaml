@@ -128,30 +128,9 @@ class TabRowTest(TabsCase):
         self.assertIn("ACM-1", panels(text)["unknown"][1])
         self.assertIn("ACM-2", panels(text)["unknown"][1])
 
-    def test_a_project_id_that_cannot_be_written_in_an_address_puts_its_ticket_in_the_unknown_tab_never_a_500(self):
-        bad = "p\ud800x"
-        self.board.project_names[bad] = "Broken id"
-        self.waiting(project(1, bad))
-        text = self.page()
-        self.assertEqual([(one[0], one[1]) for one in links(text)], [("unknown", "Project not known 1 waiting"), (PLAN, "Planning 1 waiting")])
-        self.assertIn("ACM-1", panels(text)["unknown"][1])
-
-    def test_a_ticket_whose_project_id_cannot_be_written_can_be_pressed_and_its_section_stays_under_project_not_known(self):
-        bad = "a\ud800b"
-        self.board.project_names[bad] = "Broken id"
-        self.waiting(project(1, bad), project(3, "p2"))
-        self.page()
-        response = self.post("/press", ticket="id-1", kind="complete", inplace=True)
-        self.assertEqual(response.status, 200)
-        self.assertEqual(len(self.board.writes), 1)                                  # it landed: the board was written
-        self.assertEqual(self.registry_store().live_press("id-1", "1").project_id, "")
-        self.board.rows_by_label["label-1"] = [r for r in self.board.rows_by_label["label-1"] if r["id"] != "id-1"]
-        self.clock.forward(30)
-        self.page()
-        self.fake.run_behind()
-        text = self.page()
-        self.assertIn('id="acts-t-ACM-1"', panels(text)["unknown"][1])
-        self.assertEqual(links(text)[-2][:2], ("unknown", "Project not known 0 waiting"))
+    # A project id holding half of a character (the one id that cannot be written in an address) no longer reaches a list: the board's
+    # reader replaces the half as it reads (W-H12), and a kept list that still holds one is not kept (W-H14: test_well_formed,
+    # KeptBodyTest). The two tests that sent one through the fake board, which cleans nothing, described a list that cannot be.
 
     def test_the_count_is_the_tickets_waiting_in_the_tab_a_pressed_one_keeps_its_section_and_tab_and_is_not_counted(self):
         self.waiting(project(1, "p1"), project(3, "p2"))
