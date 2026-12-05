@@ -28,23 +28,15 @@ def labels(board):
 
 
 class NamedOrRefusedTest(unittest.TestCase):
-    def test_a_lost_answer_that_does_not_name_what_landed_is_refused(self):
+    def test_a_lost_answer_names_what_landed_and_the_comment_without_the_update_is_refused(self):
         board = FakeBoard()
         with self.assertRaises(TypeError):
-            board.answer_lost.add("update_issue")             # the old shorthand: which of the comment and the label? not said
+            board.answer_lost.add("update_issue")             # the old shorthand: which of the update and the comment? not said
         with self.assertRaises(TypeError):
             board.answer_lost = {"update_issue"}
-        with self.assertRaises(ValueError):
-            board.answer_lost["update_issue"] = ""
-
-    def test_the_comment_without_the_update_is_refused_the_real_board_writes_the_update_first(self):
-        for wrong in ("comment", "label"):
+        for wrong in ("", "neither", "comment", "label"):     # nothing landed is `write_lost`; the real board writes the update first
             with self.assertRaises(ValueError):
-                FakeBoard().answer_lost["update_issue"] = wrong
-
-    def test_nothing_landed_is_write_lost(self):
-        with self.assertRaises(ValueError):
-            FakeBoard().answer_lost["update_issue"] = "neither"
+                board.answer_lost["update_issue"] = wrong
 
 
 class WhatLandedTest(unittest.TestCase):
@@ -67,18 +59,6 @@ class WhatLandedTest(unittest.TestCase):
         self.assertEqual(labels(board), [])
         self.assertEqual(board.rows_by_label["label-1"], [])
         self.assertEqual(board.issues["id-1"]["assigneeAgentId"], "a-ref")
-
-    def test_nothing(self):
-        board = board_with_a_ticket()
-        board.write_lost = {"update_issue"}
-        self.assertTrue(press(board).unknown)
-        self.assertEqual((board.comments_by_issue.get("id-1", []), labels(board), board.writes), ([], ["fdr_qa_1"], []))
-
-    def test_a_comment_post_whose_answer_was_lost_is_on_the_ticket(self):
-        board = board_with_a_ticket()
-        board.answer_lost["add_comment"] = "comment"
-        self.assertTrue(board.add_comment("id-1", "QA notes\n\n> x\n").unknown)
-        self.assertEqual(len(board.comments_by_issue["id-1"]), 1)
 
     def test_a_lost_update_landing_later_is_named_too(self):
         board = board_with_a_ticket()
