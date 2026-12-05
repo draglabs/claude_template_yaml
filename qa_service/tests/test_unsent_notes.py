@@ -73,6 +73,12 @@ class ReproducedTest(Held):
         self.assertIn(NOT_SENT + ", so " + NOTES_BACK, text)
         self.assertNotIn("Sent, with your note", text)
         self.assertNotIn("showed no sign", text)                     # not the given-back words: it was not given back for another press
+        # The kept list still holds the ticket, in the press's own stay: there the press is this section's, never "an earlier press".
+        self.assertNotIn("earlier press", text)
+        mine, others = n.section(self.page(), KEY2), n.section(self.page(self.sign_in("carol")), KEY2)
+        self.assertIn(NOT_SENT + ", so " + NOTES_BACK, mine)
+        self.assertIn(NOT_SENT + ".", others)                        # and is said to the others too, without the notes
+        self.assertNotIn("rode with the accept", others)
 
     def test_the_poll_still_says_so_when_the_board_step_takes_the_ticket_out_of_the_list_while_it_settles(self):
         held = self.hold_an_accept()
@@ -409,13 +415,6 @@ class WhereItIsShownTest(Held):
         self.assertNotIn("did not reach", block)
         self.assertNotIn("has left the round", block)
 
-    def test_where_the_ticket_has_not_come_back_the_present_sentence_stays(self):
-        self.closed_by_another_hand()
-        self.page()
-        self.fake.run_behind()
-        orphans = n.section(self.page(), "orphans")
-        self.assertIn(NOT_SENT + ", so " + NOTES_BACK, orphans)
-
     def note_on_board(self):
         return sum(one["body"].count("rode with the accept") for one in self.board.comments_by_issue.get("id-2", []))
 
@@ -579,8 +578,9 @@ class WhereItIsShownTest(Held):
         sent = [one["body"] for one in self.writes() if one["call"] == "update_issue"]
         self.assertEqual(len([one for one in sent if "rode with the accept" in one]), 1)     # only the first press ever carried it
         self.assertEqual(self.drafts(), [])
-        text = self.page()                              # he was told it did not reach, and the draft went: he is told why
-        self.assertEqual(text.count(REACHED_EARLIER), 1)
+        text = self.page()                              # he was told it did not reach, and the draft went: he is told why,
+        self.assertEqual(text.count(REACHED_EARLIER), 1)                              # still after the new press, and not as of that press
+        self.assertNotIn("The comment of Accept reached", text)
         self.assertNotIn("did not reach", text)
         self.assertNotIn("after all", self.page(self.sign_in("carol")))
 
@@ -655,17 +655,6 @@ class TakenBackOfAnEarlierPressTest(Held):
         self.assertEqual((self.drafts(), self.note_on_board()), ([], 1))
         self.assertNotIn("after all", self.page(self.sign_in("carol")))
 
-    def test_it_is_still_said_after_a_new_press_of_the_new_stay(self):
-        self.said_of_an_earlier_press(applied=True)
-        self.board.lands_late("id-2", "comment and label")
-        self.read_again()
-        answer = self.press(ticket="id-2", kind="accept")
-        self.assertIn("posted on ACM-2", answer.text)
-        self.assertNotIn("with your note", answer.text)               # the note went with the earlier press, and is not called sent by this one
-        self.assertEqual(self.note_on_board(), 1)
-        text = self.page()
-        self.assertEqual(text.count(self.REACHED), 1)                 # still said, and of an earlier press: not of the one that stands now
-        self.assertNotIn("The comment of Accept reached", text)
 
 
 class CarriedOverTest(Held):

@@ -925,7 +925,7 @@ and protected release tags that only the service's release token may create. Wha
     sent first, so the new press does not carry it again. **"Did not reach" is taken back in words.** A press recorded as not having
     reached the ticket and then found on it (by a read, the late watch or a send) keeps `unsent_at` on its `done` row; one of an
     earlier stay of a ticket that has come back into the round is not made the round's press again, and its row is left as it was
-    with `comment_seen_at` set (`presses.reached_after_all` is the one rule for both). To the
+    with `comment_seen_at` set (`presses.reached_after_all`), and a press that had landed without its comment is no longer that. To the
     person who pressed, wherever the ticket is shown (its section, the section of the ticket waiting again, its Archive block, a
     group under "Notes on tickets that are no longer waiting", or the top of that block when the ticket is shown nowhere else), the
     page says "The comment of <press> reached

@@ -147,11 +147,10 @@ def landed_unsent(press: Any) -> bool:
 
 
 def reached_after_all(press: Any) -> bool:
-    """A press whose comment was said not to have reached the ticket (`unsent_at`) and was then found on it: it stands again as done
-    (settle.settle_late), or, a press of an earlier stay of a ticket that came back into the round, its record is left as it was with
-    the comment noted as seen (`comment_seen_at`). What was said is taken back in words either way (view.unsent_for)."""
-    return press.unsent_at is not None and (press.comment_seen_at is not None
-                                            or (press.state == "done" and not press.answer.endswith(APPLIED)))
+    """A press whose comment was said not to have reached the ticket (`unsent_at`) and was then seen on it (`comment_seen_at`). Such a
+    press of an earlier stay of a ticket that came back into the round is not made the round's press again (settle.settle_late): its
+    record is left as it was, and this is what says the comment was found. What was said is taken back in words (view.unsent_for)."""
+    return press.unsent_at is not None and press.comment_seen_at is not None
 
 
 def gave_up_of(pressed_at: float, gave_up_at: Optional[float]) -> float:

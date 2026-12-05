@@ -285,9 +285,9 @@ def note_kept_words(press: "PressRow") -> str:
 
 
 def _comment_there(press: "PressRow") -> bool:
-    """The press's comment is on the ticket: it stands as done and is not one that landed without it; or it was found after it was said
-    not to have reached the ticket, whichever stay the press is of and whatever its record came to (a ticket that waits again does not
-    leave "did not reach" standing)."""
+    """The press's comment is on the ticket: it stands as done and is not one that landed without it; or, a press of an earlier stay whose
+    record was left as it was, its comment was seen after it was said not to have reached the ticket (a ticket that waits again does
+    not leave "did not reach" standing)."""
     return (press.state == "done" and not press_rules.landed_unsent(press)) or press_rules.reached_after_all(press)
 
 
