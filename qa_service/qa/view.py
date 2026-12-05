@@ -246,15 +246,18 @@ UNSENT_APPLIED = ("%s itself landed on %s (it was handed on and in progress when
 # is said there as W-H15 made it.
 UNSENT_APPLIED_EARLIER = ("An earlier press of %s (%s) itself landed (it was handed on and in progress when it was read, as the press sets "
                           "it), but its comment did not reach the ticket%s")
+# W-H15 fix-1: the first, where the ticket waits again: an earlier press, said in the past, and only to the person who still keeps a note
+# that went with it ("has left the round" is not so there any more).
+UNSENT_EARLIER = "The comment of an earlier press of %s (%s) did not reach the ticket, which had left the round then%s"
 UNSENT_NOTES = ", so the notes that went with it are your unsent drafts again; nothing was posted for them."
 
 
 def unsent_words(press: "PressRow", notes: bool, earlier: bool = False) -> str:
     """The one sentence for a press whose comment did not reach the ticket; `notes`: it speaks of the notes that went with it, which the
-    reader still keeps; `earlier`: a press that itself landed is said where the ticket waits again, in a section that is not its own."""
+    reader still keeps; `earlier`: said where the ticket waits again, in a section that is not its own, as an earlier press."""
     first, ticket, end = comments.FIRST_LINES.get(press.kind, press.kind), press.identifier or "the ticket", UNSENT_NOTES if notes else "."
     if not press.answer.endswith(press_rules.APPLIED):
-        return UNSENT_SAID % (first, ticket, end)
+        return UNSENT_EARLIER % (ticket, first, end) if earlier else UNSENT_SAID % (first, ticket, end)
     return UNSENT_APPLIED_EARLIER % (ticket, first, end) if earlier else UNSENT_APPLIED % (first, ticket, end)
 
 
@@ -280,9 +283,9 @@ def note_kept_words(press: "PressRow") -> str:
 def unsent_for(ticket_id: str, viewer: Viewer, waiting: Optional[Tuple[str, Optional[float]]] = None) -> str:
     """The sentence a section of this ticket shows for a press of it whose comment did not reach the ticket, or which landed without a
     note that went with it, or whose comment reached the ticket after it was said not to have; or "". `waiting`: the section is of a
-    ticket in a waiting list, in this round and stay (qa/stays.py). A press of another round or stay that itself landed is then an earlier
-    press: the ticket has moved since and can be pressed here, so it is said only to the person who still keeps a note that went with it,
-    and as past. One the service cannot say landed is said there as W-H15 made it."""
+    ticket in a waiting list, in this round and stay (qa/stays.py). A press of another round or stay is then an earlier press, whether it
+    itself landed or not: the ticket has moved since and can be pressed here, so it is said only to the person who still keeps a note that
+    went with it, and as past (W-H15 fix-1)."""
     press = viewer.unsent.get(ticket_id) if ticket_id else None
     if press is None:
         return ""
@@ -292,7 +295,7 @@ def unsent_for(ticket_id: str, viewer: Viewer, waiting: Optional[Tuple[str, Opti
             return note_kept_words(press)          # that sentence says the press is on the ticket: the other is not said beside it
         taken_back = press.unsent_at is not None and viewer.user == press.username and viewer.now - press.unsent_at < pressed_rules.PRESSED_KEPT_S
         return reached_words(press) if taken_back else ""
-    earlier = waiting is not None and press.answer.endswith(press_rules.APPLIED) and (press.round, press.since) != waiting
+    earlier = waiting is not None and (press.round, press.since) != waiting
     if not mine and (earlier or viewer.now - (press.unsent_at or 0.0) >= pressed_rules.PRESSED_KEPT_S):
         return ""
     return unsent_words(press, bool(mine), earlier)
