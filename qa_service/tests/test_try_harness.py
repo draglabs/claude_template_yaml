@@ -22,6 +22,7 @@ import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SERVICE = os.path.dirname(HERE)
+REPO_ROOT = os.path.dirname(SERVICE)
 TRY = os.path.join(SERVICE, "tools", "try")
 TRYRUN = os.path.join(TRY, "tryrun.py")
 sys.path.insert(0, TRY)

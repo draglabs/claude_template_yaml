@@ -1854,8 +1854,10 @@ their own start scripts, proxy or test data. It is test support: not in the imag
 - **Each outside source, in memory or through its real reader.** `--board`, `--githost`, `--apps` and `--webhook` each take `fake`
   (the fakes of the tests, in memory: the default) or `http`: the source's real reader (`board_http.py`, `githost_http.py`,
   `appsite_http.py`, `webhook_http.py`) over a stand-in transport that answers only made-up addresses, from the same data, so what a
-  host might send (malformed JSON, `\ud800`, a status) goes through the real reading. The chat's model is always the fake one; its next
-  answer is set as pieces (`model`).
+  host might send (malformed JSON, `\ud800`, a status) goes through the real reading. The chat's model is always a stand-in: the fake one,
+  which also fails as the Anthropic SDK does on text it cannot encode (a conversation holding a lone half ends as "The chat could not
+  get an answer" before anything is sent; `model {"sdk_encoding": false}` turns that off). Its next answer is set as pieces
+  (`model`). Nothing calls Anthropic and no key is used.
 - **The standard data** (`tools/try/trydata.py`, `standard`), read once at start so the first page shows all of it. Two projects,
   `north` (ticket prefix `NTH`, board projects App, Website and Planning, apps `app` and `site`, a harness webhook) and `south` (`STH`,
   App and Planning, apps `app` and `worker`; `worker` has no status address, so its status arrives only by `POST /api/status`).
@@ -1897,7 +1899,8 @@ import sys; sys.path.insert(0, "qa_service/tools/try")
 from trybrowser import TryBrowser
 with TryBrowser("<scratch>/run1") as browser:                 # PLAYWRIGHT_BROWSERS_PATH, or browsers="<dir>"
     opened = browser.open("north", user="presser")            # script=False, user="viewer", framed=True, path="/?tab=p-p1&sub=archive"
-    opened.tickets()                                          # the identifiers a person sees now (hidden panes left out)
+    opened.tickets(); opened.count_tickets()                  # the identifiers a person sees now (hidden panes left out)
+    opened.chat("What is waiting?")                           # opens the chat panel, asks, returns the answer as drawn
     opened.press("NTH-1", "QA complete")                      # the ticket's text afterwards
     opened.note("NTH-3", "a note"); opened.press("NTH-3", "Save note"); opened.notify("NTH-3")
     opened.show_tab("Planning"); opened.show_archive(); opened.send_to_team("NTH-125")
@@ -1907,7 +1910,11 @@ with TryBrowser("<scratch>/run1") as browser:                 # PLAYWRIGHT_BROWS
 
 Every `open` has a fresh profile (`<dir>/browser/<project>-<user>-...-<n>`), so it signs in afresh however many scripts ran before;
 `profile=opened.profile` opens one again, already signed in. The tickets and buttons are found by role and name (an article holding
-the identifier; the button's name), so the helper is about what a person sees, not the markup. Wait with `opened.wait(ms)` (the page's
+the identifier; the button's name), so the helper is about what a person sees, not the markup. `tickets()` and `count_tickets()`
+count tickets (articles carrying an identifier); `count_visible(locator)` counts whatever the locator matches that is visible, so
+`count_visible(view.get_by_role("article"))` also counts the New Ticket box, an article with no identifier (on the Planning tab, one
+more than `count_tickets()`). `chat(text)` uses the panel's dialog ("Ask about the board"), its text box (`#qa-chat-text`) and its
+Ask button, and returns the conversation's last entry once it has stopped growing for 1.5 seconds. Wait with `opened.wait(ms)` (the page's
 own timer): `time.sleep` in a helper script holds Playwright's callbacks and the page's timers with it. The browser is started with
 `--host-resolver-rules="MAP *.example.test 127.0.0.1:<front port>"` and certificate errors ignored, so the page is on
 `https://qa.north.example.test/`: an https origin with no port, as the session cookie and the Origin check need.
@@ -1926,9 +1933,11 @@ the run's clock is ahead. The actions, named in `tools/try/trycontrol.py`:
 | `switch` | `{"project", "name", "on"}` | a feature switch of one project, as the settings page sets it |
 | `counts` | (GET), `{"reset": true}` | the board's calls by name, per project |
 | `raw` | `{"source": "board"\|"git"\|"app"\|"webhook", "project", "status", "body", ...}`, `{"source", "project", "clear": true}` | with that source on `http`, it answers exactly that status and body: the board a `"path"` (after `/api/`) for `"method"` GET, POST or PATCH; the git host a `"path"` after its API root without the query (`projects/north%2Fapp/merge_requests`); an app its `"app"` and `"environment"`; the webhook its POST |
-| `model` | `{"project", "pieces": ["A split ", "\ud83d", "\ude00", " pair."], "delay_s": 0.5}` | the chat model's next answers, streamed one piece at a time (a pause before each) |
+| `model` | `{"project", "pieces": ["A split ", "\ud83d", "\ude00", " pair."], "delay_s": 0.5, "sdk_encoding": true}` | the chat model's next answers, streamed one piece at a time (a pause before each); with `sdk_encoding` (the default) a conversation holding a lone half fails before it is sent, as the SDK does |
 | `pull` | `{"project", "repo", "number", "identifier", "state": "open"\|"merged"\|"closed"}` | a pull request on the stand-in git host, on the ticket by the prefix rule |
 | `scenario` | `{"name": "planning", "project", "identifier", "blocked": true}`, `{"name": "held-closed", "project", "identifier", "note"}` | a planning ticket (the Strategist's, `fdr_question`, the Planning project), with or without a blocked time; a held Accept whose ticket the board closed (below) |
+| `forget` | `{"project", "tables": [...]}` (all by default) | deletes what the store keeps of what the service read (the waiting, accepted and Archive lists, pull requests, counts, branches, asked statuses, release facts): the next open finds no list kept, as on a first start. Posted statuses, presses, drafts, notes and sessions stay |
+| `kept` | `{"project", "table": "board_list"\|"accepted_list"\|"archive_list"\|"repo_pulls"\|"release_facts", "key", "body"}` | **test only**: writes `body` (text, JSON or not) exactly as that kept list, read now (`key`: the repo or tab of the two kept per key), as an earlier version might have left it |
 | `restart` | `{}` | the service built again from its files and store, as after a restart; the board, the clock and the options are kept, and a timer the old app had asked for does nothing |
 
 There is no action that runs code: what a pass needs and the control lacks is said in its return, and added here.
@@ -1947,29 +1956,64 @@ answer) and `issue_fails` (reading that one ticket fails) are the parts of a hel
 going nor its own comment can be seen, i.e. while the update is not applied (`write_lost`, or `answer_lost` with `comments_land`
 off) or the ticket cannot be read. `reopens_on_comment` is per project, in the same action.
 
-**Recipes** (paste into a QA brief; `C="$PY $T ctl --dir <scratch>/run1"`):
+**Recipes** (paste into a QA brief; first `c() { "$PY" "$T" ctl --dir <scratch>/run1 "$@"; }`, a function, as zsh does not split a
+variable into words):
 
-- *Refuse a write:* `$C board '{"project":"north","refuse":{"update_issue":{"status":422,"body":{"message":"ticket is locked"}}}}'`,
-  press, and `$C board '{"project":"north","refuse":{}}'` after. The same for `add_comment` (Notify, Send to team) and `create_issue`.
-- *A raw body per source* (start with that source on `http`): board `$C raw '{"source":"board","project":"north","path":"companies/co-north/issues?labelId=label-1","status":200,"body":"[{"}'`;
-  git `$C raw '{"source":"git","project":"north","path":"projects/north%2Fapp/merge_requests","status":200,"body":"[{\"iid\":9,\"state\":\"merged\",\"source_branch\":\"NTH-3-x\",\"title\":\"T\\ud800\",\"web_url\":\"https://git.example.test/north/app/-/merge_requests/9\"}]"}'`;
-  app `$C raw '{"source":"app","project":"north","app":"app","environment":"dev","status":200,"body":"<a status JSON>"}'`;
-  webhook `$C raw '{"source":"webhook","project":"north","status":503,"body":""}'`; then `$C read '{"project":"north","kinds":["pulls","apps"]}'`
+- *Refuse a write:* `c board '{"project":"north","refuse":{"update_issue":{"status":422,"body":{"message":"ticket is locked"}}}}'`,
+  press, and `c board '{"project":"north","refuse":{}}'` after. The same for `add_comment` (Notify, Send to team) and `create_issue`.
+- *A raw body per source* (start with that source on `http`): board `c raw '{"source":"board","project":"north","path":"companies/co-north/issues?labelId=label-1","status":200,"body":"[{"}'`;
+  git `c raw '{"source":"git","project":"north","path":"projects/north%2Fapp/merge_requests","status":200,"body":"[{\"iid\":9,\"state\":\"merged\",\"source_branch\":\"NTH-3-x\",\"title\":\"T\\ud800\",\"web_url\":\"https://git.example.test/north/app/-/merge_requests/9\"}]"}'`;
+  app `c raw '{"source":"app","project":"north","app":"app","environment":"dev","status":200,"body":"{\"app\":\"app\",\"environment\":\"dev\",\"commit\":\"0123456789abcdef0123456789abcdef01234567\",\"committed_at\":\"2026-12-02T21:14:00Z\",\"deployed_at\":\"2026-12-03T06:40:00Z\",\"version\":null,\"flags\":[{\"name\":\"fl\\ud800ag\",\"ticket\":\"NTH-1\",\"added\":\"2026-12-01\"}]}"}'`
+  (dev: `version` null and `flags` a list of `{"name", "ticket", "added"}`; production: `version` text and `flags` null; the commit 40
+  hex digits; the flag is drawn under "Still behind a flag" on the view);
+  webhook `c raw '{"source":"webhook","project":"north","status":503,"body":""}'`; then `c read '{"project":"north","kinds":["pulls","apps"]}'`
   (the webhook is asked by Run it again on the harness page).
 - *A posted status:* `POST https://qa.south.example.test/api/status` with `Authorization: Bearer <tokens.south.harness_token>` and the status
   JSON for `worker`.
-- *A held press with the ticket closed:* `$C scenario '{"name":"held-closed","project":"north","identifier":"NTH-95","note":"rode with the accept"}'`.
+- *A held press with the ticket closed:* `c scenario '{"name":"held-closed","project":"north","identifier":"NTH-95","note":"rode with the accept"}'`.
   The Accept is held with the note riding, the board closed the ticket (closed list; its round-2 row kept), reading it fails, and the
   Archive (switched on, read) shows it with "These notes of yours were written in the Final accept ..." and Notify the team, which
   answers "Nothing was sent: this page could not confirm that that ticket is one of this project's tickets". `board {"issue_fails": {}}`
-  lets it be read again: the press then settles at the next read and the note goes with it.
-- *A planning ticket:* `$C scenario '{"name":"planning","project":"north","identifier":"NTH-90","blocked":true}'`.
-- *A split emoji from the model:* `$C model '{"project":"north","pieces":["A split ","\ud83d","\ude00"," pair."],"delay_s":0.5}'`, then
+  lets it be read again. What happens then, exactly: at the next read the held Accept is settled as landed ("settled by a read: the
+  ticket no longer carried the label"), and the note that rode with it is recorded as sent with that press, so it is no longer
+  offered; but in this scenario the board never took the update (its answer was "lost" and nothing was applied), so no comment
+  carrying the note was written on the board. Whether the service should say so is a question for the item's owner; do not count it
+  as sent to the board.
+- *A planning ticket:* `c scenario '{"name":"planning","project":"north","identifier":"NTH-90","blocked":true}'`.
+- *A chat send with a half fails as with a real key:* post the chat a conversation holding `\ud800` (as `JSON.stringify` writes a lone
+  half); the answer is the stop line "The chat could not get an answer. Send it again to ask again." and the log says "the model's call
+  ended as failed (UnicodeEncodeError)". `c model '{"project":"north","sdk_encoding":false}'` lets the half through.
+- *A split emoji from the model:* `c model '{"project":"north","pieces":["A split ","\ud83d","\ude00"," pair."],"delay_s":0.5}'`, then
   ask the chat ("Ask about the board").
-- *A board that is down, then up:* `$C board '{"project":"south","dead":true}'`, `$C read '{"project":"south"}'`; then `"dead":false`
-  and `$C read '{"project":"south"}'` again.
+- *No list kept* (a first start, or a store from before): `c forget '{"project":"south"}'`, then open the page (it reads the board in
+  its request); with `c board '{"project":"south","dead":true}'` first, the page says "The board cannot be reached".
+- *A kept body from before:* `c kept '{"project":"south","table":"board_list","body":"{\"tickets\": []}"}'`, then open the page.
+- *A store written by an earlier commit, reopened by the current code:* `$PY $T old --dir <scratch>/up --commit <commit> --no-front`
+  (its harness, from `git archive <commit> qa_service` into `<scratch>/up/code`, runs on `<scratch>/up/run`; drive it with
+  `$PY $T ctl --dir <scratch>/up/run ...`: the standard data, its kept lists and pull requests, its seeded pressed and held tickets are
+  there), then `$PY $T upgrade --dir <scratch>/up --draft north:NTH-3:2:a note [start options]`: the draft is saved through the old
+  run's own routes, the old run is stopped, and the current code starts on the same data directory (`run.json` says `"reused": true`;
+  same users and passwords; registrations and secrets written again as this version has them; nothing pressed at start). What it
+  cannot do: the old run's board, git host and model are in memory, so the current run builds the standard data again (a ticket the old
+  run added is gone, what it kept of it stays in the store); and a commit from before the harness has none (`old` says so): drive that
+  commit's code through its own `qa.cli.main` with the fakes (`services_factory`, `serve_fn`), writing a data directory of your own.
+- *A board that is down, then up:* `c board '{"project":"south","dead":true}'`, `c read '{"project":"south"}'`; then `"dead":false`
+  and `c read '{"project":"south"}'` again.
 - *Data of your own:* a file outside the checkout, `import trydata` and `def layer(world): trydata.waiting(world.boards["north"],
   world.now, "NTH-300", "1", title="mine")`, given as `start --with <scratch>/mine.py`.
+
+**Things that are easy to miss.**
+- An Archive already open updates by itself only with `self-refresh` on for the project; without it, reload (or reopen the sub-tab)
+  after `c read '{"project":"north","kinds":["archive"]}'`.
+- The seeded held presses (`NTH-7`, `STH-7`) stay held while their ticket keeps its round-2 label and none of the press shows on the
+  board. Your own actions can end them: a `read` once the run's clock has moved 2 minutes past the press gives the button back ("The
+  earlier press (Accept) showed no sign on the board two minutes after the service stopped waiting for it, so it can be pressed
+  again"); moving the ticket out of round 2 (`ticket` with another `round`) lets a read settle it as landed. To keep one held, keep
+  clock moves under 2 minutes in all and leave its ticket where it is; for a held press of your own, use `scenario held-closed` or
+  `board {"write_lost": ["update_issue"]}` before pressing.
+- `ticket` always takes the identifier (`NTH-5`); the board's id is `id-` and the identifier (`id-NTH-5`, as `issue_fails` wants it).
+  An identifier the board does not hold is added (it needs a `round`); `"round": "closed"` puts it in the closed list (status done,
+  closed at its `updatedAt`, which `set` can give), read with `read` kind `archive`.
 
 **A builder adds data for a new item** in `tools/try/trydata.py`: one function `def w_xx(world)` that puts what the item needs on the
 boards with the builders there (`waiting`, `planning`, `closed`, `put_ticket`, `pull_request`; `world.seeds` for a press made at start),

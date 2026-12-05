@@ -12,7 +12,8 @@ own under the run's directory (<dir>/browser/).
         opened.hide(); opened.show()                             # a hidden tab, emulated
         opened.shot("after-press")                               # <dir>/shots/after-press.png
         opened.press("NTH-1", "QA complete"); opened.note("NTH-3", "a note"); opened.notify("NTH-3")
-        opened.tickets(); opened.count_visible(opened.view.get_by_role("article"))      # what a person sees, hidden panes left out
+        opened.tickets(); opened.count_tickets()                 # what a person sees, hidden panes left out
+        opened.chat("What is waiting?")                          # the board chat's answer as drawn
 
 `open(project, user="presser" | "viewer", script=True, framed=False, path="/")`: `framed` opens the project's made-up dev page
 (dev.<project>.example.test, served by the front), opens the bubble and signs in inside its frame; `opened.view` is then that frame and
@@ -95,7 +96,34 @@ class Opened:
         return [one for one in locator.all() if one.is_visible()]
 
     def count_visible(self, locator) -> int:
+        """How many elements of `locator` a person can see: whatever the locator matches (all visible articles include the New
+        Ticket box, which is an article with no identifier); for tickets, count_tickets()."""
         return len(self.visible(locator))
+
+    def count_tickets(self) -> int:
+        """How many tickets are shown now: len(tickets())."""
+        return len(self.tickets())
+
+    def chat(self, text: str, within_ms: int = 30000) -> str:
+        """Opens the board chat's panel (if closed), asks `text`, and waits until the answer has stopped growing for 1.5 s (or
+        `within_ms`); the answer as drawn (the conversation's last entry, as text)."""
+        page = self.view
+        panel = page.get_by_role("dialog", name="Ask about the board")
+        if not panel.is_visible():
+            page.get_by_role("button", name="Ask about the board").click()
+        panel.get_by_role("textbox").fill(text)
+        log = panel.get_by_role("log")
+        before = log.inner_text()
+        panel.get_by_role("button", name="Ask", exact=True).click()
+        last, steady, waited = None, 0, 0
+        while waited < within_ms and steady < 1500:
+            page.wait_for_timeout(250)
+            waited += 250
+            now = log.inner_text()
+            steady = steady + 250 if now == last and now != before else 0
+            last = now
+        entries = log.locator(":scope > *")
+        return " ".join(entries.nth(entries.count() - 1).inner_text().split()) if entries.count() else ""
 
     def tickets(self) -> list:
         """The identifiers of the tickets shown now, in order: the first identifier in each visible article (one with none, such as
