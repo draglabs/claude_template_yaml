@@ -28,6 +28,7 @@ Items started before 2026-12-04 (through W-H4 and W-H6) ran the earlier cycle: a
 - **Build behind a soft switch, self-test, merge.** This repo has no dev instance, so a feature ships behind a per-project switch on the settings page (W-H8), off by default; an item marked `flag: none` builds without one. The Executor answers the two self-test questions with evidence; on that and the gate green the Orchestrator merges the item's PR itself. The PR is the record; nobody is asked to read it first.
 - **The gate is `python3 -m unittest discover -s qa_service/tests`** (with the three pinned packages) and the Node tests under `qa_service/tests/js/`. There is no CI yet (W-E2 is on hold), so the Executor runs the gate and the Orchestrator runs it again before the merge.
 - **Practical QA after the merge.** A fresh QA subagent runs `main` at the merge commit in a worktree, over HTTP on localhost, switches the feature on and works it; it reads no code. The Orchestrator decides pass or fail from its evidence. A fail is fixed forward by a new PR (`w-<id>/fix-<n>`).
+- **QA uses the try harness** (`qa_service/tools/try/`, README "how to try it", W-H13): one command starts the service with stand-in board, git host, apps, webhook and model on made-up hosts behind a TLS front, a token-guarded control changes the board and the clock, and a browser helper opens a signed-in page. A builder adds what QA needs for its item to the harness. The bullets below are what the harness now does for a pass.
 - **A page is tried in a real browser** (Playwright's Chromium, installed in the pass's own venv with its own `PLAYWRIGHT_BROWSERS_PATH`, so two passes side by side never share one). What the passes so far needed:
   - The service runs with the stand-in board behind made-up hosts (`qa.<project>.example.test`) and a self-signed TLS reverse proxy; Chromium is started with `--host-resolver-rules="MAP *.example.test 127.0.0.1:<port>"` and `ignore_https_errors`, so the page has an https origin with no port (the session cookie and the Origin check need one).
   - Headless Chromium does not change `visibilityState` when a tab is hidden; a hidden tab has to be emulated.
@@ -66,11 +67,21 @@ Items started before 2026-12-04 (through W-H4 and W-H6) ran the earlier cycle: a
 | W-H10 | [A ticket's stay in a round is not moved by a comment](w-h10.md) | S | ⚠️ | done | Orchestrator (template orchestrator) | — |
 | W-H11 | [Accepted tickets in an Archive sub-tab, reopened by a note](w-h11.md) | M | — | merged | Orchestrator (template orchestrator) | — |
 | W-H12 | [How long a ticket has waited is not understated; a malformed board answer is refused in words](w-h12.md) | XS | — | done | Orchestrator (template orchestrator) | — |
-| W-H13 | [A try harness in the repo, so a QA pass does not build its own](w-h13.md) | S | — | merged | Orchestrator (template orchestrator) | — |
+| W-H13 | [A try harness in the repo, so a QA pass does not build its own](w-h13.md) | S | — | done | Orchestrator (template orchestrator) | — |
 | W-H14 | [Text from every outside source is made well-formed where it enters](w-h14.md) | XS | — | done | Orchestrator (template orchestrator) | — |
 | W-H15 | [A note that rode a press which never landed is given back, not recorded as sent](w-h15.md) | S | ⚠️ | merged | Orchestrator (template orchestrator) | — |
 
 ## Notes
+
+### W-H13 — 2026-12-05
+The try harness, `flag: none`, tooling. Why: five QA passes on 2026-12-04 took 25 minutes to 3 hours, most of it writing their own start scripts, proxy and data. Built by opus (PR 37, `db01672`); the first passes to use it spent 45 of 65 minutes on what it lacked and its own QA failed narrowly, so fix-1 (PR 40, `b8721c8`) added every outside source through its real reader, refused writes, named scenarios and a fresh browser profile per open; a ten-item QA pass then took 9 minutes, about 60% of it checking. Fix-2 (PR 41, `1343adf`) added what the item's owner approved: an earlier commit's store reopened by the current code, a stand-in model that fails as the SDK does. Refactor pass (the security review): 21 found, 10 acted on, 11 declined; QA on its branch found the `kept` recipe wrong, fixed there.
+1. Fixed (security): `stop` could end another run whose directory began with the same text; it now wants a process started with exactly this directory.
+2. Fixed (security): the control's clock took NaN and infinity; a non-ASCII token header dropped the connection; a pid file holding no process id gave a traceback.
+3. Fixed (security): `PagePeriods` accepted 1 ms; the floor is 100 ms, from the harness too.
+4. Fixed: tests that left processes when a refusal failed; two assertions that raced a read behind a page; the harness tests take about 20 s.
+Checked and clean: the product is untouched without the harness (`page_periods` is set only by the harness's services; nothing in `qa/` imports `tools/`; the image copies only `qa/` and `bin/`).
+The one product touch: `Services.page_periods` and `data-qa-watch`, harness-only.
+Still lacking, for whoever next needs it: a release in the standard data and a git stand-in that answers the release reads; a documented way to make a press's comment land late; `old`/`upgrade` rebuild the standard data, so a settled press cannot be compared across an upgrade.
 
 ### W-H14 — 2026-12-05
 The rule W-H12 made for the board, at every door, `flag: none`. Built by opus (PR 38, `f1faa83`): one `wellformed.well_formed` for every outside reader, `usable_id`, and `whole_number` for every number from a form or an address (a criterion added while it was building, after the `isdigit()` then `int()` fault had turned up in three handlers). The builder found one fault the earlier review had not reached: a flag name with a lone surrogate in an app's status broke `/`. QA passed (every source, no findings). Refactor pass (the security review; 46 then 57 mutations, 40,000 fuzzed requests, stores written by the previous commit's code reopened): 13 found, 5 acted on, 8 declined, plus two additions ruled by the item's owner:

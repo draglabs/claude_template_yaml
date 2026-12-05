@@ -1864,8 +1864,9 @@ Run the tests from the root of the checkout:
 ```
 
 Everything under `qa_service/tests/` is Tier 1: no network, no server and no database server
-(SQLite on a temporary file only). `tests/test_try_harness.py` and `tests/test_try_more.py` start the try harness's own process on free loopback ports and stop it;
-it needs no browser, and its one test of the TLS front is skipped, with the reason, where `openssl` is missing.
+(SQLite on a temporary file only). The `tests/test_try_*.py` files start the try harness's own process on free loopback ports and stop it;
+they need no browser, and skip, with the reason, the tests of the TLS front where `openssl` is missing and the tests of `old` and
+`upgrade` where the tests are not run in a git checkout that has the harness's history.
 They include the file checks on the install files (`tests/test_examples.py`): the examples load through the real loader and hold
 placeholders only, and the `Dockerfile`, the run script and the Caddy block say what this file says. The script tests need
 Node (`QA_NODE`, or `node` on the path); without it they are skipped with a reason.
@@ -1904,7 +1905,7 @@ their own start scripts, proxy or test data. It is test support: not in the imag
   browser profiles, screenshots), which must be new or empty and outside the checkout: every run starts with fresh data. The users'
   passwords are in `<dir>/users.json`; each project's harness token (the bearer of `POST /api/harness` and `POST /api/status`) and
   app token (what the service sends an app's status address) in `ctl state` under `tokens`, and in `<dir>/secrets/<project>.json`. `stop` ends the one process whose id is in `<dir>/pids/run.pid`,
-  after checking it is still that run's; two runs side by side share nothing. A start that fails (a port in use, a layer refused)
+  after checking it is still that run's (a `tryserve.py` started with exactly this directory); two runs side by side share nothing. A start that fails (a port in use, a layer refused)
   says why in one sentence and leaves nothing in the directory.
 - **What it refuses.** An address or host not under `example.test`, in a registration or in a layer's data (there is no option to name
   one); a bind other than 127.0.0.1; a working directory in the checkout or one already used. The tokens in its secrets files are made
@@ -1913,7 +1914,8 @@ their own start scripts, proxy or test data. It is test support: not in the imag
   retry the Archive from 0.3 seconds, and watch a pressed section after 0.5, 1.5 and 4 seconds and a held one every 2
   (`tryserve.SHORT_PERIODS`). They reach the app through the services the harness builds (`Services.page_periods`, which the real
   services never set; the watches as the body's `data-qa-watch`): no setting, registration key or environment variable can change
-  them, and without the harness the page is byte for byte as before. The service's own clock-driven waits (the minute between board
+  them, and without the harness the page is byte for byte as before. No period is under 100 milliseconds: a shorter one is
+  refused, from the harness too, as a page with it would ask the service many times a second. The service's own clock-driven waits (the minute between board
   reads on a poll, the two minutes before a press's button comes back, ten minutes before Finish this press, ten minutes before pull
   requests are read again) follow the run's clock: move it, or `read` what you need now.
 
@@ -1924,9 +1926,11 @@ its own with Playwright (`pip install playwright`) and an installed Chromium it 
 PY=<the service's venv>/bin/python; T=qa_service/tools/try/tryrun.py
 $PY $T start --dir <scratch>/run1 --short-periods [--board http --githost http --apps http --webhook http] [--with <scratch>/mine.py]
 $PY $T ctl --dir <scratch>/run1 switch '{"project":"north","name":"self-refresh","on":true}'
-$PY $T ctl --dir <scratch>/run1 ticket '{"project":"north","identifier":"NTH-60","round":"2"}'      # read at once: on the next page
+$PY $T ctl --dir <scratch>/run1 ticket '{"project":"north","identifier":"NTH-60","round":"2"}'
 $PY $T stop --dir <scratch>/run1
 ```
+
+A ticket added or changed is read at once: it is on the next page.
 
 ```python
 import sys; sys.path.insert(0, "qa_service/tools/try")
@@ -1947,7 +1951,7 @@ Every `open` has a fresh profile (`<dir>/browser/<project>-<user>-...-<n>`), so 
 the identifier; the button's name), so the helper is about what a person sees, not the markup. `tickets()` and `count_tickets()`
 count tickets (articles carrying an identifier); `count_visible(locator)` counts whatever the locator matches that is visible, so
 `count_visible(view.get_by_role("article"))` also counts the New Ticket box, an article with no identifier (on the Planning tab, one
-more than `count_tickets()`). `chat(text)` uses the panel's dialog ("Ask about the board"), its text box (`#qa-chat-text`) and its
+more than `count_tickets()`). `chat(text)` uses the panel's dialog ("Ask about the board"), its text box and its
 Ask button, and returns the conversation's last entry once it has stopped growing for 1.5 seconds, as drawn: its speaker's label
 and the answer ("Chat An answer, in two pieces."). Wait with `opened.wait(ms)` (the page's
 own timer): `time.sleep` in a helper script holds Playwright's callbacks and the page's timers with it. The browser is started with
@@ -1955,7 +1959,9 @@ own timer): `time.sleep` in a helper script holds Playwright's callbacks and the
 `https://qa.north.example.test/`: an https origin with no port, as the session cookie and the Origin check need.
 
 **The control** (`tryrun.py ctl --dir D ACTION [JSON]`; a JSON body makes it a POST) answers on 127.0.0.1 only and only with the run's
-token, which `ctl` reads from `<dir>/run.json`; against a run that is stopped it says so. Every answer says `clock_offset`, how far
+token, which `ctl` reads from `<dir>/run.json`; against a run that is stopped it says so. Without `ctl`: the token goes in the
+`X-Try-Token` header and nowhere else (`curl -H "X-Try-Token: <token of run.json>" http://127.0.0.1:<ports.control of run.json>/state`;
+a POST adds `-d '<JSON>'`). Every answer says `clock_offset`, how far
 the run's clock is ahead. The actions, named in `tools/try/trycontrol.py`:
 
 | Action | Body | Does |
@@ -1972,7 +1978,7 @@ the run's clock is ahead. The actions, named in `tools/try/trycontrol.py`:
 | `pull` | `{"project", "repo", "number", "identifier", "state": "open"\|"merged"\|"closed"}` | a pull request on the stand-in git host, on the ticket by the prefix rule |
 | `scenario` | `{"name": "planning", "project", "identifier", "blocked": true}`, `{"name": "held-closed" \| "held-landed", "project", "identifier", "note"}` | a planning ticket (the Strategist's, `fdr_question`, the Planning project), with or without a blocked time; a held Accept whose ticket the board closed, with nothing of it landed or with its comment landed (below) |
 | `forget` | `{"project", "tables": [...]}` (all by default) | deletes what the store keeps of what the service read (the waiting, accepted and Archive lists, pull requests, counts, branches, asked statuses, release facts): the next open finds no list kept, as on a first start. Posted statuses, presses, drafts, notes and sessions stay |
-| `kept` | `{"project", "table": "board_list"\|"accepted_list"\|"archive_list"\|"repo_pulls"\|"release_facts", "key", "body"}` | **test only**: writes `body` (text, JSON or not) exactly as that kept list, read now (`key`: the repo or tab of the two kept per key), as an earlier version might have left it |
+| `kept` | `{"project", "table": "board_list"\|"accepted_list"\|"archive_list"\|"repo_pulls"\|"release_facts", "key", "body"}` | **test only**: writes `body` (text, JSON or not) exactly as that kept list, read now (`key`: the repo, or the release's name, of the two kept per key), as an earlier version might have left it. Its answer says `read_as_kept`: whether the service reads that body as what is kept; `false` means the service treats it as nothing kept (not the shape it writes, or text the cleaning would change) and reads its source again. GET `kept?project=south&table=board_list` (`&key=app` for the two kept per key) answers the body kept now, as text, to change and write back |
 | `restart` | `{}` | the service built again from its files and store, as after a restart; the board, the clock and the options are kept, and a timer the old app had asked for does nothing |
 
 There is no action that runs code: what a pass needs and the control lacks is said in its return, and added here.
@@ -2026,7 +2032,16 @@ variable into words):
   ask the chat ("Ask about the board").
 - *No list kept* (a first start, or a store from before): `c forget '{"project":"south"}'`, then open the page (it reads the board in
   its request); with `c board '{"project":"south","dead":true}'` first, the page says "The board cannot be reached".
-- *A kept body from before:* `c kept '{"project":"south","table":"board_list","body":"{\"tickets\": []}"}'`, then open the page.
+- *A kept body from before.* The smallest body of each table that the service reads as kept (the answer says `"read_as_kept": true`):
+  the waiting list `c kept '{"project":"south","table":"board_list","body":"{\"labels\": {}, \"projects\": {}, \"tickets\": []}"}'`;
+  the accepted tickets of the status page `c kept '{"project":"south","table":"accepted_list","body":"[{\"identifier\": \"STH-50\", \"title\": \"Accepted before\", \"project\": \"App\", \"updated_at\": null}]"}'`;
+  the Archive `c kept '{"project":"south","table":"archive_list","body":"{\"entries\": [{\"id\": \"id-STH-51\", \"identifier\": \"STH-51\", \"title\": \"Closed before\"}], \"projects\": [], \"cut\": false, \"unreadable\": 0}"}'`;
+  a repo's pull requests `c kept '{"project":"south","table":"repo_pulls","key":"app","body":"[{\"repo\": \"app\", \"number\": 3, \"state\": \"open\", \"branch\": \"STH-1-before\", \"title\": \"Kept before\", \"diff_url\": \"https://git.example.test/south/app/-/merge_requests/3/diffs\"}]"}'`;
+  a release's facts (a project with `releases` registered; the standard data has none) `c kept '{"project":"south","table":"release_facts","key":"app","body":"{\"dev\": \"0123456789abcdef0123456789abcdef01234567\", \"head\": null, \"on_main\": null, \"tags\": null, \"behind\": null, \"since\": null, \"problems\": [], \"capped\": false}"}'`.
+  For a real one to change, read what the service itself kept: `c 'kept?project=south&table=board_list'`. A body the service does not
+  read (`{"tickets": []}`, `[]`, a text holding half of a character) answers `"read_as_kept": false`: the page is then as with nothing
+  kept. To see the kept list on the page while the board is down: `c kept ...`, `c board '{"project":"south","dead":true}'`,
+  `c clock '{"forward":600}'`, `c read '{"project":"south"}'`, open the page: "... so this is the last list it gave".
 - *A store written by an earlier commit, reopened by the current code:* `$PY $T old --dir <scratch>/up --commit <commit> --no-front`
   (its harness, from `git archive <commit> qa_service` into `<scratch>/up/code`, runs on `<scratch>/up/run`; drive it with
   `$PY $T ctl --dir <scratch>/up/run ...`: the standard data, its kept lists and pull requests, its seeded pressed and held tickets are
@@ -2058,7 +2073,7 @@ variable into words):
 **A builder adds data for a new item** in `tools/try/trydata.py`: one function `def w_xx(world)` that puts what the item needs on the
 boards with the builders there (`waiting`, `planning`, `closed`, `put_ticket`, `pull_request`; `world.seeds` for a press made at start),
 added to `LAYERS`, with identifiers no other layer uses. QA starts the run with `--with w_xx`. A control action the item needs goes in
-`trycontrol.py`, with its test in `tests/test_try_harness.py` or `tests/test_try_more.py`; the item's "What to try" names both.
+`trycontrol.py`, with its test in one of `tests/test_try_*.py`; the item's "What to try" names both.
 
 ### Dependencies
 

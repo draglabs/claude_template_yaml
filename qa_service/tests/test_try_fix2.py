@@ -12,9 +12,29 @@ import tempfile
 import unittest
 
 import test_try_harness as h
-from test_try_harness import REPO_ROOT, Run, TRY, tryrun
+from test_try_harness import REPO_ROOT, Run, TRY, refused_start, tryrun
 
 sys.path.insert(0, TRY)
+
+
+def harness_history():
+    """The commit that added the harness, when the tests run in a git checkout that holds it and its parent; else None (an export of
+    the tree, a clone without history): `old` reads commits of the checkout it runs from."""
+    try:
+        top = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=REPO_ROOT, capture_output=True, text=True)
+        if top.returncode != 0 or os.path.realpath(top.stdout.strip()) != os.path.realpath(REPO_ROOT):
+            return None
+        added = subprocess.run(["git", "log", "--diff-filter=A", "--format=%H", "--", "qa_service/tools/try/tryrun.py"], cwd=REPO_ROOT,
+                               capture_output=True, text=True).stdout.split()
+        if not added or subprocess.run(["git", "rev-parse", "--verify", "--quiet", added[-1] + "^^{commit}"], cwd=REPO_ROOT,
+                                       capture_output=True).returncode != 0:
+            return None
+        return added[-1]
+    except OSError:
+        return None
+
+
+ADDED = harness_history()
 
 
 def kept(run, project, sql, *args):
@@ -61,6 +81,41 @@ class StoreActionsTest(unittest.TestCase):
         self.assertEqual(self.try_run.ctl("kept", {"project": "south", "table": "sessions", "body": "x"})[0], 400)
         self.assertEqual(self.try_run.ctl("kept", {"project": "south", "table": "repo_pulls", "body": "[]"})[0], 400)      # no key
 
+    def test_the_readme_s_kept_examples_are_read_back_as_kept_and_a_body_the_service_does_not_read_is_said(self):
+        import re
+        with open(os.path.join(h.SERVICE, "README.md"), encoding="utf-8") as handle:
+            recipes = [json.loads(one) for one in re.findall(r"`c kept '([^`]+)'`", handle.read())]
+        self.assertEqual(sorted(one["table"] for one in recipes), sorted(["board_list", "accepted_list", "archive_list", "repo_pulls",
+                                                                          "release_facts"]))
+        for recipe in recipes:
+            status, answer = self.try_run.ctl("kept", dict(recipe, project="north"))
+            self.assertEqual((status, answer.get("read_as_kept")), (200, True), recipe["table"])
+            query = "kept?project=north&table=%s%s" % (recipe["table"], "&key=" + recipe["key"] if "key" in recipe else "")
+            status, back = self.try_run.ctl(query)          # what is kept, as text, to change and write again
+            self.assertEqual((status, back["body"], back["read_as_kept"]), (200, recipe["body"], True), recipe["table"])
+        for table, body in (("board_list", "{\"tickets\": []}"), ("board_list", "[]"), ("accepted_list", "[{}]"), ("archive_list", "[]"),
+                            ("board_list", "{\"labels\": {}, \"projects\": {}, \"tickets\": [], \"refusal\": \"half \\ud800\"}")):
+            self.assertEqual(self.try_run.ctl("kept", {"project": "north", "table": table, "body": body})[1]["read_as_kept"], False, body)
+        self.assertEqual(self.try_run.ctl("kept?project=north&table=sessions")[0], 400)
+
+    def test_a_kept_list_of_the_readme_is_what_the_page_shows_when_the_board_cannot_be_read(self):
+        import re
+        with open(os.path.join(h.SERVICE, "README.md"), encoding="utf-8") as handle:
+            recipe = next(one for one in map(json.loads, re.findall(r"`c kept '([^`]+)'`", handle.read())) if one["table"] == "board_list")
+        run = Run(self)
+        run.ctl("forget", {"project": "south"})
+        run.ctl("board", {"project": "south", "dead": True})
+        page = run.browser("south")
+        page.sign_in("presser", run.users["south"]["presser"])
+        self.assertIn("The board cannot be reached", page.request("/")[1])          # nothing kept
+        run.ctl("clock", {"forward": 60})
+        self.assertEqual(run.ctl("kept", dict(recipe, project="south"))[1]["read_as_kept"], True)
+        run.ctl("clock", {"forward": 600})          # the kept list is old: the page asks the board, which does not answer
+        run.ctl("read", {"project": "south"})
+        text = " ".join(re.sub(r"<[^>]+>", " ", page.request("/")[1]).split())
+        self.assertNotIn("The board cannot be reached", text)
+        self.assertIn("so this is the last list it gave", text)
+
     def test_forget_leaves_no_list_kept(self):
         self.assertTrue(kept(self.try_run, "north", "select body from board_list where body is not null"))
         status, answer = self.try_run.ctl("forget", {"project": "north"})
@@ -70,6 +125,8 @@ class StoreActionsTest(unittest.TestCase):
         self.assertEqual(self.try_run.ctl("forget", {"project": "north", "tables": ["sessions"]})[0], 400)
 
 
+@unittest.skipUnless(ADDED, "`old` starts a commit of the checkout it runs from: these tests are not run in a git checkout holding "
+                            "the commit that added the harness and the one before it")
 class OldStoreTest(unittest.TestCase):
     def commit(self, which):
         return subprocess.run(["git", "rev-parse", which], cwd=REPO_ROOT, capture_output=True, text=True, check=True).stdout.strip()
@@ -99,11 +156,9 @@ class OldStoreTest(unittest.TestCase):
         self.assertIn("NTH-1", text)
 
     def test_a_commit_from_before_the_harness_is_refused_in_words(self):
-        added = subprocess.run(["git", "log", "--diff-filter=A", "--format=%H", "--", "qa_service/tools/try/tryrun.py"], cwd=REPO_ROOT,
-                               capture_output=True, text=True, check=True).stdout.split()[-1]
         directory = os.path.join(tempfile.mkdtemp(prefix="try-test-"), "old")
         self.addCleanup(shutil.rmtree, os.path.dirname(directory), True)
-        done = tryrun("old", "--dir", directory, "--commit", added + "^", "--no-front", check=False)
+        done = refused_start(self, directory, "--commit", ADDED + "^", "--no-front", command="old", run=os.path.join(directory, "run"))
         self.assertEqual(done.returncode, 2)
         self.assertIn("has no try harness", done.stderr)
         self.assertIn("cli.main", done.stderr)
