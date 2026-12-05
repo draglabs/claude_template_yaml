@@ -227,7 +227,7 @@ def orphans(snapshot: Snapshot, viewer: Viewer, registration: "Registration", sh
                "rounds": _round_groups(mine), **_unsent_part(ticket_id, viewer)} for ticket_id, mine in by_ticket.items()]
     # A "did not reach" that is taken back for a ticket shown nowhere now (closed, and no note of his left on it) is said here.
     elsewhere = " ".join(said for said in (unsent_for(one.ticket, viewer) for one in viewer.unsent.values()
-                                           if one.state == "done" and one.ticket not in shown and one.ticket not in viewer.archived
+                                           if one.state == "done" and not press_rules.landed_unsent(one) and one.ticket not in shown and one.ticket not in viewer.archived
                                            and one.ticket not in by_ticket) if said)
     return {"key": ORPHANS_KEY, "kind": ORPHANS_KEY, "tab": tab_rules.PLANNING_TAB, "said": viewer.said.get(ORPHANS_KEY, ""), "place": None, "groups": groups,
             "may_press": viewer.may_press, **({"unsent": elsewhere} if elsewhere else {})}
@@ -274,7 +274,7 @@ def unsent_for(ticket_id: str, viewer: Viewer) -> str:
     if press is None:
         return ""
     mine = [one for one in viewer.drafts if one.id in set(press.draft_ids)] if viewer.may_press and viewer.user == press.username else []
-    if press.state == "done":
+    if press.state == "done" and not press_rules.landed_unsent(press):          # W-H16's press is said as W-H15's, below
         if mine and press.answer.endswith(press_rules.NOTE_KEPT):
             return note_kept_words(press)          # that sentence says the press is on the ticket: the other is not said beside it
         taken_back = press.unsent_at is not None and viewer.user == press.username and viewer.now - press.unsent_at < pressed_rules.PRESSED_KEPT_S

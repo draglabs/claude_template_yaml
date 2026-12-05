@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import logging
 from dataclasses import dataclass
-from typing import Any, List, Mapping, Optional, Tuple
+from typing import Any, List, Mapping, Optional, Sequence, Tuple
 
 from . import comments, presses, stays
 from .board import Board
@@ -48,6 +48,7 @@ class Signs:
     blind: bool = False    # the press's comment cannot be looked for (no closing lines, or no note of what was there when it began)
     body: str = ""         # the press's own comment, as it is on the ticket
     applied: bool = False  # the read had the ticket in hand, and it stood as the press sets it (applied_by)
+    in_hand: bool = True   # the read had the ticket itself in hand (False: the board step, from its lists alone)
 
 
 def blind(press: PressRow) -> bool:
@@ -142,7 +143,7 @@ def read(board: Board, press: PressRow, carries: Optional[bool] = None, row: Opt
     body, said = own_comment(board, press)
     if body is None:
         return None, said
-    return Signs(carries, bool(body), blind(press), body, not carries and applied_by(row, press, agents)), ""
+    return Signs(carries, bool(body), blind(press), body, not carries and applied_by(row, press, agents), row is not None), ""
 
 
 def apply(store: Store, press: PressRow, signs: Signs, began: float, now: float) -> str:
@@ -165,9 +166,11 @@ def apply(store: Store, press: PressRow, signs: Signs, began: float, now: float)
         if not signs.commented:
             store.hold_drafts(press.username, press.draft_ids)          # never said sent, never lost: he decides (Send again, Discard)
     elif outcome == presses.LEFT:
-        found = NO_COMMENT + ("; " + presses.APPLIED if signs.applied else "")
+        found = NO_COMMENT + ("; " + presses.APPLIED if signs.applied else "" if signs.in_hand else "; " + presses.NOT_IN_HAND)
         said = "%s; settled by a read: %s" % (press.answer, found) if press.answer else "settled by a read: " + found
-        if store.unsent_press(press.id, now, said):
+        # W-H16: the ticket stands as the press sets it, so the press landed: it stands as done, the remark kept. Its notes are given
+        # back all the same (their words are on no comment). Otherwise the record is W-H15's: its comment did not reach the ticket.
+        if (store.landed_unsent if signs.applied else store.unsent_press)(press.id, now, said):
             log.warning("press comment not on the ticket: kind=%s ticket=%s the label is gone%s", press.kind,
                         ascii(press.identifier)[1:-1], ", and " + presses.APPLIED if signs.applied else "")
     elif outcome == presses.NOT_LANDED:
@@ -198,12 +201,35 @@ def of_another_stay(store: Store, press: PressRow, row: Mapping[str, Any]) -> bo
 
 
 def given_back_press(store: Store, ticket_id: str, round_: str, now: float) -> Optional[PressRow]:
-    """The newest record of the round, when it is a press that was given back, lately enough to be looked at, with a comment sign."""
+    """The newest record of the round, when it is a press that was given back (or one that landed without its comment, W-H16), lately
+    enough to be looked at, with a comment sign: its comment may still turn up."""
     latest = store.latest_press(ticket_id, round_)
-    if (latest is None or latest.state != "superseded" or latest.given_back_at is None or not latest.closing or not latest.seen_ids
-            or now - latest.given_back_at > GIVEN_BACK_WATCH_S):
+    if (latest is None or not (latest.state == "superseded" or presses.landed_unsent(latest)) or latest.given_back_at is None
+            or not latest.closing or not latest.seen_ids or now - latest.given_back_at > GIVEN_BACK_WATCH_S):
         return None
     return latest
+
+
+def upgrade(store: Store, rows: Sequence[Mapping[str, Any]], agents: Optional[Mapping[str, str]]) -> int:
+    """W-H16: a read the service makes anyway had these tickets in hand. A press recorded by the board step as one whose comment did not
+    reach the ticket (it had only its lists: NOT_IN_HAND), still the newest of its round and of the ticket's latest stay, whose ticket now
+    stands as it sets it, landed: it stands as done, the remark kept. No board call is made, and nothing is ever put back the other way.
+    How many were upgraded."""
+    by_id = {row.get("id"): row for row in rows if isinstance(row, Mapping) and isinstance(row.get("id"), str)}
+    upgraded = 0
+    for press in store.all_presses() if by_id else ():
+        row, kind = by_id.get(press.ticket), presses.KINDS.get(press.kind)
+        if (row is None or kind is None or press.state != "superseded" or press.unsent_at is None
+                or not press.answer.endswith(presses.NOT_IN_HAND) or carries_label(row, kind.remove) or not applied_by(row, press, agents)):
+            continue
+        latest = store.latest_press(press.ticket, press.round)
+        if latest is None or latest.id != press.id or of_another_stay(store, press, row):
+            continue
+        if store.upgrade_landed(press.id, "%s; a later read: %s" % (press.answer, presses.APPLIED)):
+            upgraded += 1
+            log.warning("press comment not on the ticket: kind=%s ticket=%s a later read found it landed, and %s", press.kind,
+                        ascii(press.identifier)[1:-1], presses.APPLIED)
+    return upgraded
 
 
 def settle_late(store: Store, board: Board, ticket_id: str, round_: str, now: float) -> str:

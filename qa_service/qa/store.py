@@ -1152,13 +1152,33 @@ class Store:
             return conn.execute("update presses set state = 'superseded', given_back_at = ?, unsent_at = ?, answer = ? where id = ? "
                                 "and state in ('inflight', 'unconfirmed')", (at, at, answer, press_id)).rowcount > 0
 
+    def landed_unsent(self, press_id: int, at: float, answer: str) -> bool:
+        """W-H16: a held press whose update the board applied (a read with the ticket in hand found it standing as the press sets it) and
+        whose comment did not reach the ticket. It landed: `done`, marked `unsent_at` (and `given_back_at`, so the watch for its comment
+        runs from there as for any W-H15 record); the drafts it carried are the user's again. False when it was no longer held."""
+        with closing(self._connect()) as conn:
+            return conn.execute("update presses set state = 'done', given_back_at = ?, unsent_at = ?, answer = ? where id = ? "
+                                "and state in ('inflight', 'unconfirmed')", (at, at, answer, press_id)).rowcount > 0
+
+    def upgrade_landed(self, press_id: int, answer: str) -> bool:
+        """W-H16: a press recorded as one whose comment did not reach the ticket, found by a later read standing as it sets it: it landed,
+        and stands as done with the remark kept. Never the other way. False when it is no longer such a record, or another press now
+        stands for its round."""
+        with closing(self._connect()) as conn:
+            try:
+                return conn.execute("update presses set state = 'done', answer = ? where id = ? and state = 'superseded' "
+                                    "and unsent_at is not null", (answer, press_id)).rowcount > 0
+            except sqlite3.IntegrityError:
+                return False
+
     def restore_done(self, press_id: int, answer: str) -> bool:
-        """A press that was given back landed after all: it stands again. False when it was not a given-back row, or when
+        """A press that was given back landed after all: it stands again (or, landed already with its comment missing, W-H16, now with
+        its comment). False when it was not a given-back row, or when
         another press now stands for its round. `unsent_at` is kept: a done row with it is one whose comment was said not to have
         reached the ticket, which is then taken back in words (view.unsent_for)."""
         with closing(self._connect()) as conn:
             try:
-                return conn.execute("update presses set state = 'done', answer = ? where id = ? and state = 'superseded' "
+                return conn.execute("update presses set state = 'done', answer = ? where id = ? and state in ('superseded', 'done') "
                                     "and given_back_at is not null",
                                     (answer, press_id)).rowcount > 0
             except sqlite3.IntegrityError:

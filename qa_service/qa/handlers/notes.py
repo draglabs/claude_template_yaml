@@ -116,6 +116,8 @@ def notify(request: Request) -> Response:
         if confirmed is None:
             return section.answer(request, key, said)
         ticket = section.PressedHead(ticket.id, confirmed)
+        # W-H16: that read has the ticket in hand: a press of it recorded from the lists alone, which it shows landed, stands as done.
+        settle.upgrade(store, [row], getattr(section.snapshot(request), "agents", None))
         if kind == "orphan":
             store.confirm_ticket(user, ticket.id, confirmed)
         elif row.get("status") != archive_handlers.archive.CLOSED:

@@ -67,6 +67,8 @@ def result(press, kind: presses.Kind, still_applying: bool = False) -> str:
     its comment is on the ticket it says only that, and not that the rest is done: the section's "where it is" line says the rest."""
     if press.answer.endswith(settle.NOTE_KEPT):       # its comment is there without the words of a note that went with it
         return view.note_kept_words(press)
+    if presses.landed_unsent(press):                  # W-H16: it landed, its comment did not reach the ticket, and its notes are back
+        return view.unsent_words(press, bool(press.draft_ids))
     if press.unsent_at is not None:                   # its comment was said not to have reached the ticket: that is taken back
         return view.reached_words(press)
     if still_applying:
@@ -162,11 +164,16 @@ def _press_locked(request: Request, kind: presses.Kind, where: str, ticket) -> s
             if outcome == presses.WAIT:
                 return HOLD % kind.remove if carried else HOLD_LEFT
             if outcome == presses.LEFT:
-                return view.unsent_words(live, live.username == request.user and bool(live.draft_ids)) + " Nothing was sent now either."
+                now = store.latest_press(ticket.id, kind.round) or live          # as it was recorded: W-H15's, or landed (W-H16)
+                return view.unsent_words(now, live.username == request.user and bool(live.draft_ids)) + " Nothing was sent now either."
         elif not carried or live.since == kept_since:
             return ALREADY % (ticket.identifier, _first(live.kind), live.username)
         else:
             store.supersede_press(live.id)           # a press of an earlier stay: the list shows the ticket in another one
+            # One that landed without its comment (W-H16) is watched for it as W-H15's are: a note that comment holds rides no new press.
+            late = settle.settle_late(store, board, ticket.id, kind.round, request.now)
+            if late:
+                return late
     else:
         late = settle.settle_late(store, board, ticket.id, kind.round, request.now)     # a press given back may have landed after all
         if late:

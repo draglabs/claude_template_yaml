@@ -189,11 +189,12 @@ class TheRuleTest(Held):
         self.assertIn("has not landed yet", answer.text)
         self.clock.now = row.gave_up_at + 130
         text = self.section_now(key=KEY2)
-        row = self.not_sent()
+        row = self.row("id-2", "2")
+        self.assertEqual((row.state, row.unsent_at is not None), ("done", True))          # W-H16: it landed, and stands as done
         self.assertTrue(row.answer.endswith("the ticket stood as the press sets it"))
         self.assertIn(LANDED_ITSELF + ", so " + NOTES_BACK, text)
         self.assertNotIn("another hand", text)
-        self.assertNotIn("pressed again", text)                                     # nothing suggests pressing a press that landed
+        self.assertNotIn("can be pressed again", text)                              # nothing suggests pressing a press that landed
         self.assertEqual([(d.body, d.held) for d in self.drafts()], [("rode with the accept", False)])
         self.assertEqual(self.board.count("update_issue"), 1)
 

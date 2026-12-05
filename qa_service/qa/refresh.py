@@ -14,7 +14,7 @@ from contextlib import contextmanager, nullcontext
 from concurrent.futures import ThreadPoolExecutor
 import json
 from dataclasses import asdict
-from typing import Callable, Collection, ContextManager, Dict, Iterator, List, Mapping, Optional, Set, Tuple
+from typing import Any, Callable, Collection, ContextManager, Dict, Iterator, List, Mapping, Optional, Set, Tuple
 
 from . import accepted, archive, comment_reads, fresh, planning, presses, pressed, pulls, redact, release_follow, release_read, releases, settle, stays, waiting
 from .appsite import DEV, PRODUCTION
@@ -241,10 +241,12 @@ def _rows(board: Board, labels: Dict[str, str]) -> Answer:
     return Answer(value={name: list(one.value) for name, one in zip(names, answers)}, dropped=tuple(d for one in answers for d in one.dropped))
 
 
-def read_accepted(board: Board, prefix: str, snapshot: Snapshot, board_projects: Collection[str]) -> Answer[Tuple[Accepted, ...]]:
+def read_accepted(board: Board, prefix: str, snapshot: Snapshot, board_projects: Collection[str],
+                  rows: Optional[List[Mapping[str, Any]]] = None) -> Answer[Tuple[Accepted, ...]]:
     """The tickets that are done or carry lead_review, for the status page: the two reads side by side, then the
     names of any board project not yet known. Only tickets of the registered board projects are kept. A board that
-    has no lead_review label (as far as the kept list knows) has only the done tickets to read."""
+    has no lead_review label (as far as the kept list knows) has only the done tickets to read. `rows`, when given, gets the rows of
+    lead_review's list as read (W-H16: tickets in hand, which can show a press landed)."""
     lead = snapshot.labels.get(accepted.LABEL)
     with ThreadPoolExecutor(max_workers=2) as pool:
         label_job = pool.submit(board.issues_with_label, lead) if lead else None
@@ -254,6 +256,8 @@ def read_accepted(board: Board, prefix: str, snapshot: Snapshot, board_projects:
         if answer is not None and not answer.ok:
             return Answer(problem="the tickets accepted for a release could not be read: %s" % answer.problem, status=answer.status)
     label_rows = list(label_answer.value) if label_answer else []
+    if rows is not None:
+        rows.extend(one for one in label_rows if isinstance(one, Mapping))
     names = dict(snapshot.projects)
     if accepted.project_ids(label_rows, done_answer.value, prefix) - set(names):
         projects = board.projects()
@@ -415,7 +419,8 @@ class Refresher:
         such press, for an hour after it was given back."""
         now = self._clock()
         for one in project.store.all_presses():
-            if settle.given_back_press(project.store, one.ticket, one.round, now) is not None and one.state == "superseded":
+            back = settle.given_back_press(project.store, one.ticket, one.round, now)
+            if back is not None and back.id == one.id:
                 _one_ask(lambda: Answer(value=settle.settle_late(project.store, board, one.ticket, one.round, now)), "reading a given-back press's ticket")
 
     def _keep_runs(self, project: Project, deadline: Deadline) -> None:
@@ -474,12 +479,14 @@ class Refresher:
         if snapshot is None or snapshot.refusal:
             return
         board = self._services.board_for(project, deadline)
+        rows: List[Mapping[str, Any]] = []
         answer = read_accepted(board, project.registration.board.ticket_prefix, snapshot,
-                               {repo.board_project for repo in project.registration.repos})
+                               {repo.board_project for repo in project.registration.repos}, rows)
         with self._held(project) as current:
             if not current:
                 return
             if answer.ok:
+                settle.upgrade(project.store, rows, snapshot.agents)      # W-H16: a press these rows show landed stands as done
                 project.store.save_accepted(self._clock(), json.dumps([asdict(one) for one in answer.value]))
             else:
                 project.store.save_accepted_problem(self._clock(), answer.problem)
