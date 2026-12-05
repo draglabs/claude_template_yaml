@@ -101,7 +101,19 @@ def stakeholder_said(listed: Sequence[Mapping[str, Any]], first: str) -> bool:
 
 
 def press_comment_found(listed: Sequence[Mapping[str, Any]], first: str, closing: Sequence[str], seen: Optional[Collection[str]]) -> bool:
-    """Whether the ticket's comments hold the comment of a press: a live one by a board user (not an agent; a row that does
+    return press_comment_body(listed, first, closing, seen) is not None
+
+
+def carries_note(body: str, note: str) -> bool:
+    """Whether a comment's body holds a note as the service quotes it: every line of it, in order and together (the ends of lines are
+    not compared: a board may trim them)."""
+    lines = [line.rstrip() for line in body.replace("\r\n", "\n").split("\n")]
+    wanted = [line.rstrip() for line in quoted(note).split("\n")]
+    return any(lines[at:at + len(wanted)] == wanted for at in range(len(lines) - len(wanted) + 1))
+
+
+def press_comment_body(listed: Sequence[Mapping[str, Any]], first: str, closing: Sequence[str], seen: Optional[Collection[str]]) -> Optional[str]:
+    """The body of the comment of a press among the ticket's comments, or None when it is not there: a live one by a board user (not an agent; a row that does
     not say who wrote it counts, as for `stakeholder_said`), whose first line is `first`, whose LAST lines are `closing` (the
     "By" line and the commit line(s) the press wrote, which his quoted words cannot forge: they all start with "> "), and
     which was NOT there when the press began, and which has an id (a row with none, or one that is not a string, could be any
@@ -109,7 +121,7 @@ def press_comment_found(listed: Sequence[Mapping[str, Any]], first: str, closing
     those is never the press's, however alike. One rule, no times (the board's clock and ours are never compared). None:
     what was there is not known (the read failed), so there is no comment sign."""
     if seen is None or not closing:
-        return False
+        return None
     wanted = list(closing)
     for one in _live(listed):
         found_id = one.get("id")
@@ -119,8 +131,8 @@ def press_comment_found(listed: Sequence[Mapping[str, Any]], first: str, closing
             continue
         lines = one["body"].replace("\r\n", "\n").rstrip().split("\n")
         if len(lines) > len(wanted) and [line.rstrip() for line in lines[-len(wanted):]] == wanted:
-            return True
-    return False
+            return one["body"]
+    return None
 
 
 def newest(rows: Sequence[Mapping[str, Any]]) -> Optional[Mapping[str, Any]]:

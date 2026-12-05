@@ -256,6 +256,52 @@ class TheRuleTest(Held):
         self.assertNotIn("was not sent", self.page())
 
 
+class OnlyTheWordsOnTheBoardGoTest(Held):
+    """A draft goes as sent only when its words are in the press's comment: never by its id alone."""
+
+    def signed_as_the_press(self, row, notes=()):
+        """A comment by another board user with the press's first line and closing lines, and none of its notes unless given."""
+        quoted = "".join("> %s\n\n" % one for one in notes)
+        self.board.comments_by_issue.setdefault(row.ticket, []).append(
+            {"id": "by-another-1", "authorType": "user", "authorUserId": "u-other", "createdAt": "2026-12-02T10:00:00Z",
+             "body": "Accept\n\n" + quoted + row.closing + "\n"})
+
+    def test_a_returned_draft_changed_before_the_press_s_comment_lands_late_is_kept(self):
+        held = self.hold(sent=True)
+        take_the_label_off(self.board)
+        self.clock.now = held.gave_up_at + 130
+        self.section_now(key=KEY2)
+        self.not_sent()
+        self.page()
+        self.fake.run_behind()
+        mine = self.drafts()[0]
+        self.assertIn("Draft changed", self.post("/note", ticket="id-2", round="2", do="update", note_id=str(mine.id), note="changed since", inplace=True).text)
+        self.board.lands_late("id-2", "comment and label")                # the old words are on the board now
+        self.clock.forward(60)
+        self.page()
+        self.fake.run_behind()
+        self.assertEqual(self.row("id-2", "2").state, "done")
+        self.assertEqual([(d.body, d.held) for d in self.drafts()], [("changed since", False)])     # his later words are not that note
+
+    def test_a_comment_signed_as_the_press_that_does_not_carry_its_note_takes_no_note(self):
+        held = self.hold_an_accept()                                       # nothing of it reached the board
+        self.signed_as_the_press(held)
+        self.clock.now = held.gave_up_at + 10
+        text = self.section_now(key=KEY2)
+        self.assertEqual(self.row("id-2", "2").state, "done")              # the id rule stands: the press counts as landed
+        self.assertEqual([(d.body, d.held) for d in self.drafts()], [("rode with the accept", False)])
+        self.assertNotIn("Sent, with your note", text)
+        self.assertIn("a note that went with it is not in its comment", text)
+        self.assertIn("rode with the accept", n.section(self.page(), KEY2))
+
+    def test_the_same_comment_carrying_the_note_s_words_is_the_note_on_the_board(self):
+        held = self.hold_an_accept()
+        self.signed_as_the_press(held, notes=["rode with the accept"])
+        self.clock.now = held.gave_up_at + 10
+        self.assertIn("Sent, with your note.", self.section_now(key=KEY2))
+        self.assertEqual(self.drafts(), [])
+
+
 class WhereItIsShownTest(Held):
     def closed_by_another_hand(self):
         held = self.hold_an_accept()

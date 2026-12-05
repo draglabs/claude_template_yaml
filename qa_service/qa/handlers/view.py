@@ -132,7 +132,7 @@ def _settle_held(request: Request, acts) -> Optional[str]:
         back = settle.given_back_press(store, ticket_id, round_, request.now)
         if back is not None and store.touch_read(back.id, request.now, settle.READ_EVERY_S):
             late = settle.settle_late(store, section.board_for_press(request), ticket_id, round_, request.now)
-            if late == settle.LATE_WORDS and request.query.get("held") == "1" and back.username == request.user:
+            if late in (settle.LATE_WORDS, settle.LATE_KEPT) and request.query.get("held") == "1" and back.username == request.user:
                 return late
         elif back is None and request.query.get("held") != "1":
             return None

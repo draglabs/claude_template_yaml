@@ -29,7 +29,12 @@ COMMENT_THERE = "the press's own comment was on the ticket"
 # W-H15: what a press found not sent is recorded as, and what a press whose comment cannot be looked for keeps its notes as.
 NOT_SENT = "not sent: the ticket left the round before the press landed"
 BLIND = "the ticket no longer carried the label, and the press's comment could not be looked for, so its notes are kept as may have been sent"
+# A note whose words are not in the press's comment did not go with it, whatever the press came to: it stays his draft (a draft he changed
+# after it was given back; a comment that is the press's by the id rule and carries none of it).
+NOTE_KEPT = "a note that went with it is not in its comment, and is kept as a draft"
 LATE_WORDS = "That press did land after all: your notes are on the ticket already. Nothing was sent."
+LATE_KEPT = ("That press did land after all, but a note that went with it is not in its comment: it is still here as your draft. "
+             "Nothing was sent.")
 LATE_UNREAD = ("Nothing was sent: the earlier press of this ticket was given back, and its comments could not be read to see that it "
                "did not land after all (%s). Try again in a moment.")
 LATE_ANSWER = "settled by a read: the press's own comment was on the ticket after the button had come back, so it landed late"
@@ -40,6 +45,7 @@ class Signs:
     carries: bool          # the ticket still carries the round's label
     commented: bool        # the press's own comment is on the ticket
     blind: bool = False    # the press's comment cannot be looked for (no closing lines, or no note of what was there when it began)
+    body: str = ""         # the press's own comment, as it is on the ticket
 
 
 def blind(press: PressRow) -> bool:
@@ -72,24 +78,36 @@ def read_comments(board: Board, press: PressRow):
     return (listed.value, "") if listed.ok else (None, "the comments read: " + listed.what_is_known)
 
 
-def sign_in(listed, press: PressRow) -> bool:
-    """Whether those comments hold the press's own. A row with no stored closing lines, or with no note of what was there
+def own_comment_in(listed, press: PressRow) -> str:
+    """The press's own comment among those comments, or "". A row with no stored closing lines, or with no note of what was there
     when it began, has no comment sign."""
     kind = presses.KINDS.get(press.kind)
     try:
         seen = json.loads(press.seen_ids) if press.seen_ids else None
     except ValueError:
         seen = None
-    return bool(press.closing) and comments.press_comment_found(listed, kind.first_line if kind else "", press.closing.split("\n"), seen)
+    if not press.closing:
+        return ""
+    return comments.press_comment_body(listed, kind.first_line if kind else "", press.closing.split("\n"), seen) or ""
 
 
-def comment_sign(board: Board, press: PressRow) -> Tuple[Optional[bool], str]:
-    """Whether the press's comment is on the ticket: (True or False, ""), or (None, what is known) when the comments could not be
-    read. A row with no comment sign possible has False, and nothing is read."""
+def own_comment(board: Board, press: PressRow) -> Tuple[Optional[str], str]:
+    """The press's own comment on the ticket: (its body, ""), ("", "") when it is not there, or (None, what is known) when the comments
+    could not be read. A row with no comment sign possible has "", and nothing is read."""
     if blind(press):
-        return False, ""
+        return "", ""
     listed, said = read_comments(board, press)
-    return (None, said) if listed is None else (sign_in(listed, press), "")
+    return (None, said) if listed is None else (own_comment_in(listed, press), "")
+
+
+def take_sent_drafts(store: Store, press: PressRow, body: str) -> int:
+    """The press's comment is on the ticket: of the drafts it carried, those whose words are in that comment are on the board and go.
+    One whose words are not there stays his draft, as it is. How many stayed."""
+    mine = {one.id: one for one in store.drafts_of(press.username)}
+    rode = [mine[one] for one in press.draft_ids if one in mine]
+    there = [one.id for one in rode if comments.carries_note(body, one.body)]
+    store.delete_drafts(press.username, there)
+    return len(rode) - len(there)
 
 
 def read(board: Board, press: PressRow, carries: Optional[bool] = None) -> Tuple[Optional[Signs], str]:
@@ -105,10 +123,10 @@ def read(board: Board, press: PressRow, carries: Optional[bool] = None) -> Tuple
         if not got.ok:
             return None, "the re-read: " + got.what_is_known
         carries = carries_label(got.value, kind.remove)
-    commented, said = comment_sign(board, press)
-    if commented is None:
+    body, said = own_comment(board, press)
+    if body is None:
         return None, said
-    return Signs(carries, commented, blind(press)), ""
+    return Signs(carries, bool(body), blind(press), body), ""
 
 
 def apply(store: Store, press: PressRow, signs: Signs, began: float, now: float) -> str:
@@ -122,12 +140,12 @@ def apply(store: Store, press: PressRow, signs: Signs, began: float, now: float)
         end_stay(store, press, began)
     if outcome == presses.LANDED:
         how = COMMENT_THERE if signs.commented else BLIND if signs.blind and press.draft_ids else LABEL_GONE
+        if signs.commented and take_sent_drafts(store, press, signs.body):
+            how += "; " + NOTE_KEPT
         store.finish_held(press.id, "%s; settled by a read: %s" % (press.answer, how) if press.answer else "settled by a read: " + how)
         if signs.carries and signs.commented:
             store.mark_comment_seen(press.id, now)
-        if signs.commented:
-            store.delete_drafts(press.username, press.draft_ids)
-        else:
+        if not signs.commented:
             store.hold_drafts(press.username, press.draft_ids)          # never said sent, never lost: he decides (Send again, Discard)
     elif outcome == presses.LEFT:
         said = "%s; settled by a read: %s" % (press.answer, NOT_SENT) if press.answer else "settled by a read: " + NOT_SENT
@@ -172,8 +190,8 @@ def given_back_press(store: Store, ticket_id: str, round_: str, now: float) -> O
 
 def settle_late(store: Store, board: Board, ticket_id: str, round_: str, now: float) -> str:
     """A press that was given back may have landed after all. When the newest record of the round is such a press and its comment
-    is on the ticket (the label on or gone), it stands again as done, its drafts go, and "" is not returned: LATE_WORDS is, so a
-    caller that was about to send says so and sends nothing. LATE_UNREAD when the comments could not be read; "" when there is
+    is on the ticket (the label on or gone), it stands again as done, the drafts whose words are in that comment go, and "" is not
+    returned: LATE_WORDS is (LATE_KEPT when a draft stayed), so a caller that was about to send says so and sends nothing. LATE_UNREAD when the comments could not be read; "" when there is
     nothing of the kind. The ticket having come back into the round since (a later stay, qa/stays.py) is no landing."""
     latest = given_back_press(store, ticket_id, round_, now)
     if latest is None:
@@ -181,7 +199,8 @@ def settle_late(store: Store, board: Board, ticket_id: str, round_: str, now: fl
     listed, said = read_comments(board, latest)
     if listed is None:
         return LATE_UNREAD % said
-    if not sign_in(listed, latest):
+    body = own_comment_in(listed, latest)
+    if not body:
         return ""
     got = board.issue(ticket_id)
     if not got.ok:
@@ -190,9 +209,11 @@ def settle_late(store: Store, board: Board, ticket_id: str, round_: str, now: fl
     carries = kind is not None and carries_label(got.value, kind.remove)
     if not carries:
         end_stay(store, latest, now)
-    if of_another_stay(store, latest, got.value) or not store.restore_done(latest.id, LATE_ANSWER):
+    if of_another_stay(store, latest, got.value):
+        return ""
+    kept = take_sent_drafts(store, latest, body)
+    if not store.restore_done(latest.id, LATE_ANSWER + "; " + NOTE_KEPT if kept else LATE_ANSWER):
         return ""
     if carries:
         store.mark_comment_seen(latest.id, now)          # the comment with the label still on: Finish is offered ten minutes from here
-    store.delete_drafts(latest.username, latest.draft_ids)
-    return LATE_WORDS
+    return LATE_KEPT if kept else LATE_WORDS
