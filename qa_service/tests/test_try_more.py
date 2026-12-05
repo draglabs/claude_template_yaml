@@ -253,6 +253,36 @@ class ScenarioTest(Shared):
         self.assertIn("Notify the team (1)", text)
         comments = self.try_run.ctl("ticket?project=north&identifier=NTH-98")[1]["comments"]
         self.assertFalse([one for one in comments if one["body"].startswith("Accept")])
+        # W-H16: it landed, so it stands as done: its pressed section, with the remark, and the note given back all the same.
+        self.assertIn("pressed by presser on", text)
+        self.assertIn("This round cannot be pressed again.", text)
+        # Its comment turns up late (`lands_late`): the note's words are in it, so the note goes, and "did not reach" is taken back.
+        status, answer = self.try_run.ctl("board", {"project": "north", "lands_late": "NTH-98"})
+        self.assertEqual(status, 200, answer)
+        self.try_run.ctl("clock", {"forward": 30})
+        self.try_run.ctl("read", {"project": "north", "kinds": ["board"]})
+        text = plain(self.signed_in().request("/")[1])
+        self.assertIn("The comment of Accept reached NTH-98 after all", text)
+        self.assertNotIn("Accept itself landed on NTH-98", text)
+        comments = self.try_run.ctl("ticket?project=north&identifier=NTH-98")[1]["comments"]
+        self.assertEqual(len([one for one in comments if one["body"].startswith("Accept") and "rode with the accept" in one["body"]]), 1)
+
+    def test_held_no_comment_settled_by_the_board_step_first_is_upgraded_by_the_accepted_tickets_read(self):
+        status, answer = self.try_run.ctl("scenario", {"name": "held-no-comment", "project": "north", "identifier": "NTH-99", "note": ""})
+        self.assertEqual((status, answer["press"]), (200, "unconfirmed"), answer)
+        self.try_run.ctl("clock", {"forward": 130})
+        self.try_run.ctl("read", {"project": "north", "kinds": ["board"]})          # the board step: its lists alone, the W-H15 form
+        text = plain(self.signed_in().request("/")[1])                             # reading the ticket still fails: the open cannot help
+        self.assertNotIn("NTH-99", text)                                           # no pressed section, and no note to show it by
+        self.try_run.ctl("board", {"project": "north", "issue_fails": {}})
+        self.try_run.ctl("read", {"project": "north", "kinds": ["accepted"]})       # lead_review's list holds it, as the press set it
+        text = plain(self.signed_in().request("/")[1])
+        self.assertIn("Accept itself landed on NTH-99", text)
+        self.assertNotIn("The comment of Accept did not reach NTH-99", text)
+
+    def test_lands_late_is_refused_for_a_ticket_no_update_reached(self):
+        status, answer = self.try_run.ctl("board", {"project": "north", "lands_late": "NTH-2"})
+        self.assertEqual(status, 400, answer)
 
 
 class LayerFileTest(unittest.TestCase):

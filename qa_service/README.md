@@ -820,8 +820,15 @@ and protected release tags that only the service's release token may create. Wha
     makes no call for this) and the ticket stood as the press sets it (in progress, handed to the press's agent by the id kept from the
     board, carrying the label the press adds), the record ends "the ticket stood as the press sets it" and the sentence is "<press>
     itself landed on <ticket> (it is handed on and in progress, as the press sets it), but its comment did not reach the ticket, so the
-    notes ...". A planning press names no agent of its own, so that is never said of it. The row is the same either way: nothing stands
-    for the round, no "press again" is said, and a ticket that comes back into the round is in a new stay and can be pressed. Before the
+    notes ...". A planning press names no agent of its own, so that is never said of it. **That second press landed, so it stands as done (W-H16):**
+    its row is `done` with the remark kept (`unsent_at`, its answer ending as above), so it has its pressed section and "where it is"
+    line like any landed press, says that sentence there (to others without the part about the notes) for as long as the section stands,
+    never offers Finish this press (no comment of it was seen), and is watched for its comment as the first is; the first stays
+    `superseded` with nothing standing for the round, and one the board step recorded from its lists alone (its answer ending "the
+    ticket itself was not in hand to see how it stood") becomes the second when a read the service makes anyway with the ticket in hand
+    (Notify's read of a ticket no list holds, or lead_review's list in the accepted tickets read) finds it standing so, never the other
+    way and never for a row kept by an earlier version; in both no "press again" is said, and a ticket that comes back into the round
+    is in a new stay and can be pressed. Before the
     two minutes it is held, as with the label on, for two reasons: a slow board may still apply an update the service stopped waiting
     for, and one that has applied it may still be between its two writes, the comment not yet written. A ticket with more than 100
     newer comments than the press's could hide it, and is then judged the same; its notes come back and nothing is lost. Landed settles
@@ -2009,7 +2016,7 @@ the run's clock is ahead. The actions, named in `tools/try/trycontrol.py`:
 |---|---|---|
 | `state` | (GET) | the run: sources, options, ports, hosts, the seeded pressed and held tickets, each project's tokens |
 | `clock` | `{"forward": 120}` | moves the clock of the service and the board forward |
-| `board` | `{"project", ...}` with any of `"fail": {"who_am_i": "words"}`, `"refuse": {"update_issue": {"status": 422, "body": {"message": "ticket is locked"}}}`, `"dead": true`, `"sleep": {"issue": 3}`, `"issue_fails": {"id-NTH-7": "words"}`, `"answer_lost": {"update_issue": "update without its comment"}`, `"write_lost": [...]`, `"slow": [2, 50]`, `"comments_land"`, `"reopens_on_comment"`, `"blocked_at"` | how the stand-in board answers; GET `board?project=north` says how it is set (see below) |
+| `board` | `{"project", ...}` with any of `"fail": {"who_am_i": "words"}`, `"refuse": {"update_issue": {"status": 422, "body": {"message": "ticket is locked"}}}`, `"dead": true`, `"sleep": {"issue": 3}`, `"issue_fails": {"id-NTH-7": "words"}`, `"answer_lost": {"update_issue": "update without its comment"}`, `"write_lost": [...]`, `"slow": [2, 50]`, `"comments_land"`, `"reopens_on_comment"`, `"blocked_at"`, `"lands_late": "NTH-97"` (the last update sent for that ticket lands now, its comment with it) | how the stand-in board answers; GET `board?project=north` says how it is set (see below) |
 | `ticket` | `{"project", "identifier", "round": "1"\|"2"\|"planning"\|"closed"\|"none", "set": {"title", "status", "updatedAt", "blockedTransitionAt", ...}, "comment": {"body", "authorType"}, "read": false}` | adds or changes a ticket (labels follow its round), then the service reads it (`"read": false`: not yet); GET `ticket?project=north&identifier=NTH-1` reads it with its comments |
 | `read` | `{"project", "kinds": ["view"]}` | the service reads now, in the control's own thread, and answers when every read has ended: `view` (what an open reads), or any of `board`, `runs`, `apps`, `pulls` and `archive` (these two whatever their age), `accepted`, `git` |
 | `switch` | `{"project", "name", "on"}` | a feature switch of one project, as the settings page sets it |
@@ -2071,10 +2078,17 @@ variable into words):
   with all of the press on the board (its comment and the label change, the answer lost): the scenario's own read settles it done, and
   the note is on the ticket once (`c ticket` shows it). The third, `"name":"held-no-comment"` (e.g. NTH-97), is the real board's partial
   state: the press's update applied (in progress, handed on, `lead_review`) and its comment never written, nobody else touching the
-  ticket. `c board '{"project":"north","issue_fails":{}}'`, `c clock '{"forward":130}'`, then open the view (not `read`: the board step
-  has no ticket in hand and says only that the comment did not reach it): "Notes on tickets that are no longer waiting" says "Accept
-  itself landed on NTH-97 (it is handed on and in progress, as the press sets it), but its comment did not reach the ticket, so the
-  notes ..." and offers the note with Notify the team.
+  ticket. `c board '{"project":"north","issue_fails":{}}'`, `c clock '{"forward":130}'`, then **open the view** (it settles the press by
+  reading the ticket itself; `c read` is the board step, which has only its lists and records the generic form): the press stands as done
+  (W-H16), and its pressed section shows "Accept — pressed by presser ... This round cannot be pressed again.", the "where it is" line,
+  and "Accept itself landed on NTH-97 (it is handed on and in progress, as the press sets it), but its comment did not reach the ticket,
+  so the notes ..." above the note, offered with Notify the team (with `"note": ""` the sentence ends at "the ticket." and there is
+  nothing to send); it says so on every draw, to `viewer` without the part about the notes, until the section ends. Its comment landing
+  late: `c board '{"project":"north","lands_late":"NTH-97"}'`, `c read '{"project":"north","kinds":["board"]}'`: the note goes (it is
+  in the comment, once) and the page says "The comment of Accept reached NTH-97 after all ...". The upgrade: leave `issue_fails` on,
+  `c clock '{"forward":130}'`, `c read '{"project":"north","kinds":["board"]}'` (the generic "did not reach" form, no pressed section),
+  then `c board '{"project":"north","issue_fails":{}}'` and `c read '{"project":"north","kinds":["accepted"]}'` (lead_review's list has
+  the ticket in hand): the next open shows it standing as done.
 - *A planning ticket:* `c scenario '{"name":"planning","project":"north","identifier":"NTH-90","blocked":true}'`.
 - *A chat send with a half fails as with a real key:* post the chat a conversation holding `\ud800` (as `JSON.stringify` writes a lone
   half); the answer is the stop line "The chat could not get an answer. Send it again to ask again." and the log says "the model's call

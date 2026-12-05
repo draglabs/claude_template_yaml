@@ -9,7 +9,8 @@ POST /board                      {"project", and any of: "fail": {call: sentence
                                   call: what reached the board: "update without its comment" | "comment and label" (an update: the
                                   board writes it first and its comment after), "comment" (a comment post), "ticket" (a new ticket)}, "write_lost": [write call] (nothing reached it), "slow": [comment s,
                                   rest s] | null, "comments_land": bool,
-                                  "reopens_on_comment": bool, "blocked_at": time | null}
+                                  "reopens_on_comment": bool, "blocked_at": time | null, "lands_late": identifier (the last
+                                  update sent for that ticket lands now, with its comment)}
 GET  /ticket?project=P&identifier=I   a ticket as the board holds it, with its comments
 POST /ticket                     {"project", "identifier", "round": 1|2|planning|closed|none (to add or move it), "set": {field: value},
                                   "comment": {"body", "authorType", ...}, "read": false}: adds or changes a ticket (trydata.put_ticket),
@@ -149,6 +150,15 @@ class Control:
             if body["blocked_at"] is not None and not isinstance(body["blocked_at"], str):
                 raise Refused("blocked_at is a board time, or null")
             board.blocked_at = body["blocked_at"]
+        if "lands_late" in body:
+            # W-H16: the last update the board was sent for that ticket lands now, its comment with it (never written twice).
+            identifier = body["lands_late"]
+            if not isinstance(identifier, str) or not identifier:
+                raise Refused("lands_late is a ticket's identifier, e.g. %s-97" % trydata.PROJECTS[name]["prefix"])
+            try:
+                board.lands_late(trydata.ticket_id(identifier), BOTH)
+            except ValueError as why:
+                raise Refused(str(why))
         return dict(board.knobs(), project=name)
 
     def ticket(self, body):
