@@ -28,6 +28,10 @@ GIT_TIMEOUT_S = 10
 WEBHOOK_TIMEOUT_S = 5
 
 
+# The shortest period a try run may give the page: below it an open page would ask the service many times a second.
+MIN_PAGE_PERIOD_MS = 100
+
+
 @dataclass(frozen=True)
 class PagePeriods:
     """Shorter timer periods for the page, in milliseconds: the poll, its longest backoff, how long a said sentence stays, and the
@@ -46,8 +50,9 @@ class PagePeriods:
         numbers = [self.poll_ms, self.ceiling_ms, self.said_ms]
         for one in lists:
             numbers += list(one) if isinstance(one, tuple) and one else ["not a tuple of at least one"]
-        if not all(type(one) is int and one > 0 for one in numbers):
-            raise ValueError("a page period is a positive whole number of milliseconds, and each list of them has at least one")
+        if not all(type(one) is int and one >= MIN_PAGE_PERIOD_MS for one in numbers):
+            raise ValueError("a page period is a whole number of milliseconds, %d or more, and each list of them has at least one"
+                             % MIN_PAGE_PERIOD_MS)
 
     def watch(self) -> str:
         """The section watches as the page's body carries them (`data-qa-watch`), or "" when this try run keeps the script's own."""
