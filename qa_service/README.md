@@ -1866,8 +1866,8 @@ their own start scripts, proxy or test data. It is test support: not in the imag
   (`viewer`). `north`'s board reopens a closed ticket on a comment, `south`'s does not; both add a comment they take to the ticket.
 - **Its own directory.** Everything is written under the directory given (registrations, secrets, stores, log, pid, certificate,
   browser profiles, screenshots), which must be new or empty and outside the checkout: every run starts with fresh data. The users'
-  passwords are in `<dir>/users.json`; each project's harness token and app token (for `POST /api/harness` and `POST /api/status`) in
-  `ctl state` under `tokens`, and in `<dir>/secrets/<project>.json`. `stop` ends the one process whose id is in `<dir>/pids/run.pid`,
+  passwords are in `<dir>/users.json`; each project's harness token (the bearer of `POST /api/harness` and `POST /api/status`) and
+  app token (what the service sends an app's status address) in `ctl state` under `tokens`, and in `<dir>/secrets/<project>.json`. `stop` ends the one process whose id is in `<dir>/pids/run.pid`,
   after checking it is still that run's; two runs side by side share nothing. A start that fails (a port in use, a layer refused)
   says why in one sentence and leaves nothing in the directory.
 - **What it refuses.** An address or host not under `example.test`, in a registration or in a layer's data (there is no option to name
@@ -1956,7 +1956,7 @@ off) or the ticket cannot be read. `reopens_on_comment` is per project, in the s
   app `$C raw '{"source":"app","project":"north","app":"app","environment":"dev","status":200,"body":"<a status JSON>"}'`;
   webhook `$C raw '{"source":"webhook","project":"north","status":503,"body":""}'`; then `$C read '{"project":"north","kinds":["pulls","apps"]}'`
   (the webhook is asked by Run it again on the harness page).
-- *A posted status:* `POST https://qa.south.example.test/api/status` with `Authorization: Bearer <tokens.south.app_token>` and the status
+- *A posted status:* `POST https://qa.south.example.test/api/status` with `Authorization: Bearer <tokens.south.harness_token>` and the status
   JSON for `worker`.
 - *A held press with the ticket closed:* `$C scenario '{"name":"held-closed","project":"north","identifier":"NTH-95","note":"rode with the accept"}'`.
   The Accept is held with the note riding, the board closed the ticket (closed list; its round-2 row kept), reading it fails, and the
