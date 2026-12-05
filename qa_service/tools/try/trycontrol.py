@@ -21,7 +21,9 @@ POST /raw                        {"source": board | git | app | webhook, "projec
                                   answers exactly that; {"source", "project", "clear": true} takes them away
 POST /model                      {"project", "pieces": [text, ...], "delay_s", "sdk_encoding"}: the chat model's next answers, piece
                                   by piece; with sdk_encoding (the default) a conversation holding a lone half fails before it is sent
-POST /kept                       {"project", "table", "key", "body"}: TEST ONLY, writes body exactly as a kept list of the store
+POST /kept                       {"project", "table", "key", "body"}: TEST ONLY, writes body exactly as a kept list of the store, and
+                                  answers `read_as_kept`: whether the service reads that body as kept (false: as if nothing were kept)
+GET  /kept?project=P&table=T&key=K   the body kept now, as text (null: none), and `read_as_kept`: change it and write it back
 POST /forget                     {"project", "tables"}: deletes what the store keeps of what the service read (no list kept)
 POST /pull                       {"project", "repo", "number", "identifier", "state"}: a pull request on the stand-in git host
 POST /scenario                   {"name": planning | held-closed, "project", "identifier", "blocked" | "note"}: a named state
@@ -259,12 +261,14 @@ class Control:
         table, text, key = body.get("table"), body.get("body"), body.get("key")
         if table not in self.KEPT:
             raise Refused("table is one of %s" % ", ".join(self.KEPT))
-        if not isinstance(text, str):
+        if "body" in body and not isinstance(text, str):
             raise Refused("body is the text to keep, as a string (a JSON value written out, or anything)")
         column = self.KEPT[table]
         if column is not None and not (isinstance(key, str) and key):
             raise Refused("%s is kept per %s: give it as key" % (table, column))
         now = self.run.clock.now
+        if "body" not in body:
+            return self._kept_now(name, table, column, key)
         with sqlite3.connect(self.run.project(name).store.path, timeout=10) as conn:
             if column is None:
                 conn.execute("insert or replace into %s (id, read_at, body, problem, tried_at) values (1, ?, ?, '', ?)" % table,
@@ -272,7 +276,26 @@ class Control:
             else:
                 conn.execute("insert or replace into %s (%s, read_at, body, problem, tried_at) values (?, ?, ?, '', ?)" % (table, column),
                              (key, now, text, now))
-        return {"project": name, "table": table, "key": key}
+        return {"project": name, "table": table, "key": key, "read_as_kept": self._read_as_kept(table, text)}
+
+    def _kept_now(self, name, table, column, key):
+        """The body kept now, as the store holds it."""
+        with sqlite3.connect(self.run.project(name).store.path, timeout=10) as conn:
+            row = conn.execute("select body from %s where id = 1" % table if column is None
+                               else "select body from %s where %s = ?" % (table, column), () if column is None else (key,)).fetchone()
+        text = row[0] if row else None
+        return {"project": name, "table": table, "key": key, "body": text, "read_as_kept": text is not None and self._read_as_kept(table, text)}
+
+    @staticmethod
+    def _read_as_kept(table: str, text: str) -> bool:
+        """Whether the service's own reader of that table takes `text` as what is kept. A body it does not read (not its shape, or one
+        the cleaning would change) is to the service as if nothing were kept: the page says so and the source is read again."""
+        from qa import archive, pulls, release_read, statuspage, waiting
+        from qa.store import KeptList
+        readers = {"board_list": waiting.snapshot_of, "archive_list": archive.Kept.from_json, "repo_pulls": pulls.from_json,
+                   "release_facts": release_read.Facts.from_json,
+                   "accepted_list": lambda body: statuspage._kept_accepted(KeptList(0.0, body, "", 0.0))}
+        return readers[table](text) is not None
 
     def forget(self, body):
         """Deletes what the store keeps of what the service read (the lists, the counts, the branches, the asked statuses): the next
@@ -317,7 +340,7 @@ class Control:
         self.run.restart()
         return self.run.state()
 
-    GETS = ("state", "clock", "board", "ticket", "counts")
+    GETS = ("state", "clock", "board", "ticket", "counts", "kept")
     POSTS = ("clock", "board", "ticket", "read", "switch", "counts", "raw", "pull", "model", "scenario", "kept", "forget", "restart")
 
     def handle(self, method: str, path: str, body: Any) -> Tuple[int, Dict[str, Any]]:
@@ -327,7 +350,9 @@ class Control:
             if action not in self.GETS:
                 return 404, {"error": "no such action: GET %s answers %s" % (action, ", ".join(self.GETS))}
             query = {key: values[0] for key, values in parse_qs(split.query).items()}
-            body = query if action in ("board", "ticket") else None
+            body = query if action in ("board", "ticket", "kept") else None
+            if action == "kept":
+                body.pop("body", None)          # a GET reads what is kept: only a POST writes
         elif action not in self.POSTS:
             return 404, {"error": "no such action: POST answers %s" % ", ".join(self.POSTS)}
         elif not isinstance(body, dict):

@@ -166,8 +166,18 @@ class StartAndStopTest(unittest.TestCase):
         pid_file = os.path.join(one.dir, "pids", "run.pid")
         with open(pid_file, "w") as handle:
             handle.write("%d\n" % other.info["pid"])
-        self.assertIn("nothing was stopped", tryrun("stop", "--dir", one.dir).stdout)
+        said = tryrun("stop", "--dir", one.dir).stdout
+        self.assertIn("nothing was stopped", said)
+        self.assertIn("is running, but it is not this run's", said)          # what is true: it had not ended
+        self.assertNotIn("ended", said)
         self.assertTrue(alive(other.info["pid"]))
+        gone = subprocess.Popen([sys.executable, "-c", "pass"])
+        gone.wait()
+        with open(pid_file, "w") as handle:
+            handle.write("%d\n" % gone.pid)
+        said = tryrun("stop", "--dir", one.dir).stdout
+        self.assertIn("has ended", said)
+        self.assertIn("nothing was stopped", said)
         self.assertEqual(other.ctl("state")[0], 200)
         for written in ("not a number", "-1", "0"):
             with open(pid_file, "w") as handle:

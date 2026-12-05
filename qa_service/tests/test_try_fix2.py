@@ -81,6 +81,41 @@ class StoreActionsTest(unittest.TestCase):
         self.assertEqual(self.try_run.ctl("kept", {"project": "south", "table": "sessions", "body": "x"})[0], 400)
         self.assertEqual(self.try_run.ctl("kept", {"project": "south", "table": "repo_pulls", "body": "[]"})[0], 400)      # no key
 
+    def test_the_readme_s_kept_examples_are_read_back_as_kept_and_a_body_the_service_does_not_read_is_said(self):
+        import re
+        with open(os.path.join(h.SERVICE, "README.md"), encoding="utf-8") as handle:
+            recipes = [json.loads(one) for one in re.findall(r"`c kept '([^`]+)'`", handle.read())]
+        self.assertEqual(sorted(one["table"] for one in recipes), sorted(["board_list", "accepted_list", "archive_list", "repo_pulls",
+                                                                          "release_facts"]))
+        for recipe in recipes:
+            status, answer = self.try_run.ctl("kept", dict(recipe, project="north"))
+            self.assertEqual((status, answer.get("read_as_kept")), (200, True), recipe["table"])
+            query = "kept?project=north&table=%s%s" % (recipe["table"], "&key=" + recipe["key"] if "key" in recipe else "")
+            status, back = self.try_run.ctl(query)          # what is kept, as text, to change and write again
+            self.assertEqual((status, back["body"], back["read_as_kept"]), (200, recipe["body"], True), recipe["table"])
+        for table, body in (("board_list", "{\"tickets\": []}"), ("board_list", "[]"), ("accepted_list", "[{}]"), ("archive_list", "[]"),
+                            ("board_list", "{\"labels\": {}, \"projects\": {}, \"tickets\": [], \"refusal\": \"half \\ud800\"}")):
+            self.assertEqual(self.try_run.ctl("kept", {"project": "north", "table": table, "body": body})[1]["read_as_kept"], False, body)
+        self.assertEqual(self.try_run.ctl("kept?project=north&table=sessions")[0], 400)
+
+    def test_a_kept_list_of_the_readme_is_what_the_page_shows_when_the_board_cannot_be_read(self):
+        import re
+        with open(os.path.join(h.SERVICE, "README.md"), encoding="utf-8") as handle:
+            recipe = next(one for one in map(json.loads, re.findall(r"`c kept '([^`]+)'`", handle.read())) if one["table"] == "board_list")
+        run = Run(self)
+        run.ctl("forget", {"project": "south"})
+        run.ctl("board", {"project": "south", "dead": True})
+        page = run.browser("south")
+        page.sign_in("presser", run.users["south"]["presser"])
+        self.assertIn("The board cannot be reached", page.request("/")[1])          # nothing kept
+        run.ctl("clock", {"forward": 60})
+        self.assertEqual(run.ctl("kept", dict(recipe, project="south"))[1]["read_as_kept"], True)
+        run.ctl("clock", {"forward": 600})          # the kept list is old: the page asks the board, which does not answer
+        run.ctl("read", {"project": "south"})
+        text = " ".join(re.sub(r"<[^>]+>", " ", page.request("/")[1]).split())
+        self.assertNotIn("The board cannot be reached", text)
+        self.assertIn("so this is the last list it gave", text)
+
     def test_forget_leaves_no_list_kept(self):
         self.assertTrue(kept(self.try_run, "north", "select body from board_list where body is not null"))
         status, answer = self.try_run.ctl("forget", {"project": "north"})

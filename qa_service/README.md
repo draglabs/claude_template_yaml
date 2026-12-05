@@ -1949,7 +1949,9 @@ own timer): `time.sleep` in a helper script holds Playwright's callbacks and the
 `https://qa.north.example.test/`: an https origin with no port, as the session cookie and the Origin check need.
 
 **The control** (`tryrun.py ctl --dir D ACTION [JSON]`; a JSON body makes it a POST) answers on 127.0.0.1 only and only with the run's
-token, which `ctl` reads from `<dir>/run.json`; against a run that is stopped it says so. Every answer says `clock_offset`, how far
+token, which `ctl` reads from `<dir>/run.json`; against a run that is stopped it says so. Without `ctl`: the token goes in the
+`X-Try-Token` header and nowhere else (`curl -H "X-Try-Token: <token of run.json>" http://127.0.0.1:<ports.control of run.json>/state`;
+a POST adds `-d '<JSON>'`). Every answer says `clock_offset`, how far
 the run's clock is ahead. The actions, named in `tools/try/trycontrol.py`:
 
 | Action | Body | Does |
@@ -1966,7 +1968,7 @@ the run's clock is ahead. The actions, named in `tools/try/trycontrol.py`:
 | `pull` | `{"project", "repo", "number", "identifier", "state": "open"\|"merged"\|"closed"}` | a pull request on the stand-in git host, on the ticket by the prefix rule |
 | `scenario` | `{"name": "planning", "project", "identifier", "blocked": true}`, `{"name": "held-closed", "project", "identifier", "note"}` | a planning ticket (the Strategist's, `fdr_question`, the Planning project), with or without a blocked time; a held Accept whose ticket the board closed (below) |
 | `forget` | `{"project", "tables": [...]}` (all by default) | deletes what the store keeps of what the service read (the waiting, accepted and Archive lists, pull requests, counts, branches, asked statuses, release facts): the next open finds no list kept, as on a first start. Posted statuses, presses, drafts, notes and sessions stay |
-| `kept` | `{"project", "table": "board_list"\|"accepted_list"\|"archive_list"\|"repo_pulls"\|"release_facts", "key", "body"}` | **test only**: writes `body` (text, JSON or not) exactly as that kept list, read now (`key`: the repo or tab of the two kept per key), as an earlier version might have left it |
+| `kept` | `{"project", "table": "board_list"\|"accepted_list"\|"archive_list"\|"repo_pulls"\|"release_facts", "key", "body"}` | **test only**: writes `body` (text, JSON or not) exactly as that kept list, read now (`key`: the repo, or the release's name, of the two kept per key), as an earlier version might have left it. Its answer says `read_as_kept`: whether the service reads that body as what is kept; `false` means the service treats it as nothing kept (not the shape it writes, or text the cleaning would change) and reads its source again. GET `kept?project=south&table=board_list` (`&key=app` for the two kept per key) answers the body kept now, as text, to change and write back |
 | `restart` | `{}` | the service built again from its files and store, as after a restart; the board, the clock and the options are kept, and a timer the old app had asked for does nothing |
 
 There is no action that runs code: what a pass needs and the control lacks is said in its return, and added here.
@@ -2016,7 +2018,16 @@ variable into words):
   ask the chat ("Ask about the board").
 - *No list kept* (a first start, or a store from before): `c forget '{"project":"south"}'`, then open the page (it reads the board in
   its request); with `c board '{"project":"south","dead":true}'` first, the page says "The board cannot be reached".
-- *A kept body from before:* `c kept '{"project":"south","table":"board_list","body":"{\"tickets\": []}"}'`, then open the page.
+- *A kept body from before.* The smallest body of each table that the service reads as kept (the answer says `"read_as_kept": true`):
+  the waiting list `c kept '{"project":"south","table":"board_list","body":"{\"labels\": {}, \"projects\": {}, \"tickets\": []}"}'`;
+  the accepted tickets of the status page `c kept '{"project":"south","table":"accepted_list","body":"[{\"identifier\": \"STH-50\", \"title\": \"Accepted before\", \"project\": \"App\", \"updated_at\": null}]"}'`;
+  the Archive `c kept '{"project":"south","table":"archive_list","body":"{\"entries\": [{\"id\": \"id-STH-51\", \"identifier\": \"STH-51\", \"title\": \"Closed before\"}], \"projects\": [], \"cut\": false, \"unreadable\": 0}"}'`;
+  a repo's pull requests `c kept '{"project":"south","table":"repo_pulls","key":"app","body":"[{\"repo\": \"app\", \"number\": 3, \"state\": \"open\", \"branch\": \"STH-1-before\", \"title\": \"Kept before\", \"diff_url\": \"https://git.example.test/south/app/-/merge_requests/3/diffs\"}]"}'`;
+  a release's facts (a project with `releases` registered; the standard data has none) `c kept '{"project":"south","table":"release_facts","key":"app","body":"{\"dev\": \"0123456789abcdef0123456789abcdef01234567\", \"head\": null, \"on_main\": null, \"tags\": null, \"behind\": null, \"since\": null, \"problems\": [], \"capped\": false}"}'`.
+  For a real one to change, read what the service itself kept: `c 'kept?project=south&table=board_list'`. A body the service does not
+  read (`{"tickets": []}`, `[]`, a text holding half of a character) answers `"read_as_kept": false`: the page is then as with nothing
+  kept. To see the kept list on the page while the board is down: `c kept ...`, `c board '{"project":"south","dead":true}'`,
+  `c clock '{"forward":600}'`, `c read '{"project":"south"}'`, open the page: "... so this is the last list it gave".
 - *A store written by an earlier commit, reopened by the current code:* `$PY $T old --dir <scratch>/up --commit <commit> --no-front`
   (its harness, from `git archive <commit> qa_service` into `<scratch>/up/code`, runs on `<scratch>/up/run`; drive it with
   `$PY $T ctl --dir <scratch>/up/run ...`: the standard data, its kept lists and pull requests, its seeded pressed and held tickets are
