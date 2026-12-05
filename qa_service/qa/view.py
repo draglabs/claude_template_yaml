@@ -236,16 +236,26 @@ def orphans(snapshot: Snapshot, viewer: Viewer, registration: "Registration", sh
 # W-H15: a held press whose ticket no longer carries the round's label and does not show the press's comment. Only what is known is said:
 # the comment did not reach the ticket; whether the press's own update took the label or another hand did is said only when the read
 # that settled it found the ticket standing as the press sets it. Said wherever the ticket is next shown, for as long as a pressed ticket
-# keeps its section, or for as long as the person keeps a note that went with it.
+# keeps its section, or for as long as the person keeps a note that went with it. How the ticket stood is said as of that read ("was ...
+# when it was read"), never as the present: the sentence is shown for a day, and another hand may move the ticket in it.
 UNSENT_SAID = "The comment of %s did not reach %s, which has left the round (by this press or by another hand: the board shows where it stands)%s"
-UNSENT_APPLIED = "%s itself landed on %s (it is handed on and in progress, as the press sets it), but its comment did not reach the ticket%s"
+UNSENT_APPLIED = ("%s itself landed on %s (it was handed on and in progress when it was read, as the press sets it), but its comment did not "
+                  "reach the ticket%s")
+# The second, where the ticket waits again (another stay of it, or its other round) and the press is not that section's: it is said as an
+# earlier press, never as how the ticket stands, and only to the person who still keeps a note that went with it (unsent_for). The first
+# is said there as W-H15 made it.
+UNSENT_APPLIED_EARLIER = ("An earlier press of %s (%s) itself landed (it was handed on and in progress when it was read, as the press sets "
+                          "it), but its comment did not reach the ticket%s")
 UNSENT_NOTES = ", so the notes that went with it are your unsent drafts again; nothing was posted for them."
 
 
-def unsent_words(press: "PressRow", notes: bool) -> str:
+def unsent_words(press: "PressRow", notes: bool, earlier: bool = False) -> str:
     """The one sentence for a press whose comment did not reach the ticket; `notes`: it speaks of the notes that went with it, which the
-    reader still keeps."""
-    return (UNSENT_APPLIED if press.answer.endswith(press_rules.APPLIED) else UNSENT_SAID) % (comments.FIRST_LINES.get(press.kind, press.kind), press.identifier or "the ticket", UNSENT_NOTES if notes else ".")
+    reader still keeps; `earlier`: a press that itself landed is said where the ticket waits again, in a section that is not its own."""
+    first, ticket, end = comments.FIRST_LINES.get(press.kind, press.kind), press.identifier or "the ticket", UNSENT_NOTES if notes else "."
+    if not press.answer.endswith(press_rules.APPLIED):
+        return UNSENT_SAID % (first, ticket, end)
+    return UNSENT_APPLIED_EARLIER % (ticket, first, end) if earlier else UNSENT_APPLIED % (first, ticket, end)
 
 
 # A press that landed without the words of a note that went with it (press_rules.NOTE_KEPT): said to the person who pressed, wherever the
@@ -267,9 +277,12 @@ def note_kept_words(press: "PressRow") -> str:
     return NOTE_KEPT_SAID % (comments.FIRST_LINES.get(press.kind, press.kind), press.identifier or "the ticket")
 
 
-def unsent_for(ticket_id: str, viewer: Viewer) -> str:
+def unsent_for(ticket_id: str, viewer: Viewer, waiting: Optional[Tuple[str, Optional[float]]] = None) -> str:
     """The sentence a section of this ticket shows for a press of it whose comment did not reach the ticket, or which landed without a
-    note that went with it, or whose comment reached the ticket after it was said not to have; or ""."""
+    note that went with it, or whose comment reached the ticket after it was said not to have; or "". `waiting`: the section is of a
+    ticket in a waiting list, in this round and stay (qa/stays.py). A press of another round or stay that itself landed is then an earlier
+    press: the ticket has moved since and can be pressed here, so it is said only to the person who still keeps a note that went with it,
+    and as past. One the service cannot say landed is said there as W-H15 made it."""
     press = viewer.unsent.get(ticket_id) if ticket_id else None
     if press is None:
         return ""
@@ -279,14 +292,15 @@ def unsent_for(ticket_id: str, viewer: Viewer) -> str:
             return note_kept_words(press)          # that sentence says the press is on the ticket: the other is not said beside it
         taken_back = press.unsent_at is not None and viewer.user == press.username and viewer.now - press.unsent_at < pressed_rules.PRESSED_KEPT_S
         return reached_words(press) if taken_back else ""
-    if not mine and viewer.now - (press.unsent_at or 0.0) >= pressed_rules.PRESSED_KEPT_S:
+    earlier = waiting is not None and press.answer.endswith(press_rules.APPLIED) and (press.round, press.since) != waiting
+    if not mine and (earlier or viewer.now - (press.unsent_at or 0.0) >= pressed_rules.PRESSED_KEPT_S):
         return ""
-    return unsent_words(press, bool(mine))
+    return unsent_words(press, bool(mine), earlier)
 
 
-def _unsent_part(ticket_id: str, viewer: Viewer) -> Dict[str, str]:
+def _unsent_part(ticket_id: str, viewer: Viewer, waiting: Optional[Tuple[str, Optional[float]]] = None) -> Dict[str, str]:
     """The block's `unsent` sentence, only when there is one: a block without it is the block it was before W-H15 (its print unchanged)."""
-    said = unsent_for(ticket_id, viewer)
+    said = unsent_for(ticket_id, viewer, waiting)
     return {"unsent": said} if said else {}
 
 
@@ -365,7 +379,7 @@ def acts(key: str, kind: str, ticket_id: str, identifier: str, round_: str, sinc
                        "can be pressed again." % comments.FIRST_LINES.get(back.kind, back.kind))
                       if (back := viewer.given_back.get((ticket_id, round_))) and pressed is None
                       and (said or viewer.said.get(key, "")) != GIVEN_BACK_SAID % comments.FIRST_LINES.get(back.kind, back.kind) else "",
-        **_unsent_part(ticket_id, viewer),
+        **_unsent_part(ticket_id, viewer, (round_, since) if listed else None),
         "button": button, "keep_flag": bool(button and button["kind"] == "accept"),
         "carried": carried,
         "place": ({"state": "applying", "sentence": comment_only, "age": "", "pending": False, "problem": ""} if comment_only
