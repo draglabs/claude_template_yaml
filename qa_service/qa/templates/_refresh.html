@@ -1,4 +1,12 @@
-<!-- refresh --><div id="qa-refresh" hidden data-qa-refresh="{{ refresh.config }}" data-qa-version="{{ refresh.version }}" data-qa-ages="{{ refresh.ages }}"></div>
+<!-- refresh --><style>
+/* The held and said lines come and go: in a bar fixed to the foot of the window they take no height above the content, so nothing on
+   the page moves when they do, at any scroll position (W-H7 fix 5). Empty, the bar has no height; the live region is always rendered. */
+[data-qa-lines] { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; }
+[data-qa-lines] > p { margin: 0; opacity: 1; }
+[data-qa-lines] > p:not(:empty) { background: Canvas; color: CanvasText; border-top: 1px solid rgba(128,128,128,.5); padding: .45rem max(1rem, calc((100% - 40rem) / 2)); }
+html { scroll-padding-bottom: 7rem; }
+main.qa { padding-bottom: 10rem; }
+</style><div id="qa-refresh" hidden data-qa-refresh="{{ refresh.config }}" data-qa-version="{{ refresh.version }}" data-qa-ages="{{ refresh.ages }}"></div>
   <p class="qa-sub" data-qa-heard>{{ refresh.heard }}</p>
-  <p class="qa-sub" data-qa-held></p>
-  <p class="qa-sub" data-qa-said role="status" aria-live="polite"></p><!-- /refresh -->
+  <div data-qa-lines><p class="qa-sub" data-qa-held></p>
+  <p class="qa-sub" data-qa-said role="status" aria-live="polite"></p></div><!-- /refresh -->

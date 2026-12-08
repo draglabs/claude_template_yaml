@@ -1385,6 +1385,9 @@ on for the project on the settings page. The numbers are in one place, `qa/fresh
   the switch turned off, the overlay closed), and a draw whose fragment has the press settled asks for that block as the held watch does
   (`/section?key=...&held=1`), so it is drawn with the same words, landed or not; a block he is in is tried again at the next ask.
   The fragment says nothing once-only (no `tell_once`, no kept result sentence). A block drawn with `data-qa-pending` starts that watch.
+  While the page asks by itself it shows only its own held line: the block's own "Reload this page to ask the board again." is hidden
+  (put in a `[data-qa-reload]` span by the script; the template and the page without script are unchanged), and shown again when the
+  page stops asking (W-H7 fix 5). Not in front, the held watch asks nothing either (below).
 - **Two status lines, each true whenever it is shown** (W-H7 fix 1). The live line (one polite live region) says an event once: what a
   draw changed, in one sentence ("1 ticket arrived and 1 left.", "1 ticket is held back while you are in it."), and a state beginning or
   ending ("The board has stopped answering…", "The board is answering again.", the same for this service, signed out, the switch turned
@@ -1393,7 +1396,10 @@ on for the project on the settings page. The numbers are in one place, `qa/fresh
   and switched off stay, as they stay true. The held line, not live, says what is held back now ("2 tickets are held back while you are
   in them…"), counted from the page each time a section is drawn, marked or released, and is empty when none is; correcting it is not
   announced. Focus resting on a result sentence (where a press or a note puts it) holds nothing back: the section is drawn and the focus
-  stays on the same sentence.
+  stays on the same sentence. The two lines sit in a bar fixed to the foot of the window (`[data-qa-lines]`, styled in `_refresh.html`;
+  W-H7 fix 5): they take no height above the content, so what he is in or reading does not move on screen when they appear or go, even
+  at the top of the page, where scrolling could not make up for it. Empty, the bar has no height (the live region stays rendered); the
+  heard line stays under the heading.
 - **No age is claimed while the page does not ask** (W-H7 fix 3). While the page asks, the heard line and the head's "Read N ago." are
   the service's words of the last answer (every 20 seconds), and the sections' ages are drawn again at least every 5 minutes. When it
   stops or cannot ask (signed out, the switch turned off, this service not answering, the page not in front), every line that says an
@@ -1403,9 +1409,13 @@ on for the project on the settings page. The numbers are in one place, `qa/fresh
   draw after it gives them afresh.
 - **Hidden, closed, failing, signed out.** A hidden tab cancels the next ask and asks again at once when it is shown. Hidden, the heard
   line says "This page has stopped looking for changes while it is not in front, so what it shows may be old."; only from its coming
-  back until the first answer does it say it "is asking again" (W-H7 fix 4). In the bubble's
-  overlay the frame's visibility follows the tab; closing the overlay posts `qa:close` (already), on which the page stops asking, and the
-  frame is removed; opening it again loads the view afresh. When this service does not answer, the page waits twice as long each time
+  back until the first answer does it say it "is asking again" (W-H7 fix 4). Hidden, the page makes no request at all (W-H7 fix 5): the
+  held and pending watches keep their next ask instead of making it, and make it at once when the tab is shown again, so time hidden
+  uses none of their asks; the held line says "This page has stopped asking the board about this press while it is not in front, and will
+  ask again when it is." (after the held watch has run out: "This page has stopped looking for changes while it is not in front; when it
+  is, it looks again and will show here how the press ended."). In the bubble's
+  overlay the frame's visibility follows the tab; closing the overlay posts `qa:close` (already), on which the page stops asking, the
+  held watch included, and the frame is removed; opening it again loads the view afresh. When this service does not answer, the page waits twice as long each time
   (40, 80, then every 120 seconds, `fresh.BACKOFF_CEILING_S`), says it could not reach the service, draws nothing and keeps everything;
   the first good answer brings it back to 20 seconds. Signed out, both addresses answer 401 with `{"signed_in": false}` (never the
   redirect a `fetch` would follow): the page says so once, with a sign-in link in a new tab, stops asking, and keeps everything typed.

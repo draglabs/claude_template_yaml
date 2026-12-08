@@ -965,6 +965,7 @@ test("fix 5/2, switch on: time hidden does not use up the held watch's asks; it 
   await h.wait(3600000);
   assert.equal(heldAsks(h), 3);
   show(h);
+  await settle();                                                           // the two asks of coming back are answered
   await h.wait(WATCH_RUN_OUT_MS + 60000);
   assert.equal(heldAsks(h), api.HELD_DELAYS_MS.length);                     // the ask on coming back is the one that was due: no more, no fewer
   assert.match(watchLineOf(h.doc, "t-ACM-1"), /keeps looking for changes/);
