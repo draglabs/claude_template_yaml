@@ -46,7 +46,8 @@ function harness(options = {}) {
       fetched.push(url);
       asked.push([url, clock.now]);
       const which = url.startsWith("/view/version") ? "version" : url.startsWith("/view/board") ? "board" : init && init.method === "POST" ? "post" : "other";
-      if (which === "other") return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve("") });
+      // A held watch's /section asks: an empty answer unless the test sets answers.other.
+      if (which === "other" && !answers.other) return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve("") });
       let answer;
       try { answer = answers[which](url, init); } catch (e) { return Promise.reject(e); }
       if (answer === "throw") return Promise.reject(new Error("network"));
@@ -756,4 +757,179 @@ test("7b, a save the service refused keeps the text in the box and the section a
   assert.ok(h.doc.getElementById("note-t-ACM-1") === box, "the same box");
   assert.equal(box.value, "must not be lost");
   assert.ok(unit(h.doc, "t-ACM-1").querySelector(".qa-newer"));
+});
+
+// --- W-H7 fix 4 (QA on cb55adf) ---
+
+// 1. A held press that settles after the page's held watch has run out.
+const HELD_PAGE = () => FIX("page.html").replace('<div class="qa-acts" id="acts-t-ACM-1" tabindex="-1"', '<div class="qa-acts" id="acts-t-ACM-1" tabindex="-1" data-qa-pending="held"');
+const WATCH_RUN_OUT_MS = api.HELD_DELAYS_MS.reduce((sum, one) => sum + one, 0) + 1000;
+function watchLineOf(doc, key) { const line = doc.getElementById("acts-" + key).querySelector(".qa-watch"); return line ? line.textContent : ""; }
+
+test("fix 4/1, switch on: after the held watch has run out the line does not tell him to reload, as the page keeps looking", async () => {
+  const h = start(harness({ html: HELD_PAGE() }));
+  assert.match(watchLineOf(h.doc, "t-ACM-1"), /asking the board again by itself/);
+  await h.wait(WATCH_RUN_OUT_MS);
+  assert.doesNotMatch(watchLineOf(h.doc, "t-ACM-1"), /reload/);
+  assert.match(watchLineOf(h.doc, "t-ACM-1"), /looking for changes/);
+  assert.match(watchLineOf(h.doc, "t-ACM-1"), /how .*ended/);
+});
+
+test("fix 4/1, switch off: after the held watch has run out the line still says W-H4's sentence", async () => {
+  const html = HELD_PAGE().replace(/<!-- refresh -->[\s\S]*?<!-- \/refresh -->/, "");
+  const h = start(harness({ html }));
+  await h.wait(WATCH_RUN_OUT_MS);
+  assert.equal(watchLineOf(h.doc, "t-ACM-1"), api.STOPPED);
+  assert.equal(api.STOPPED, "This page has stopped asking the board; reload it to ask again.");
+});
+
+for (const [outcome, sentence] of [["landed", "Sent, with your note."],
+                                   ["did not reach", "The press did not reach the board. Nothing was changed; press it again."]]) {
+  test("fix 4/1, switch on: a held press that settles (" + outcome + ") after the held watch ran out is drawn by the poll, with its words", async () => {
+    const h = start(harness({ html: HELD_PAGE() }));
+    await h.wait(WATCH_RUN_OUT_MS);
+    const asked = h.fetched.length;
+    h.answers.other = (url) => ({ status: 200, body: /\/section\?key=t-ACM-1&held=1/.test(url) ? actsAnswer("fragment_back.html", "t-ACM-1", sentence) : "" });
+    changeTo(h, "fragment_back.html");                         // the store settled it: the version moved, the fragment has it unheld
+    await h.wait(20000);
+    assert.ok(h.fetched.slice(asked).some((url) => /^\/section\?key=t-ACM-1&held=1/.test(url)), JSON.stringify(h.fetched.slice(asked)));
+    const acts = h.doc.getElementById("acts-t-ACM-1");
+    assert.match(acts.textContent, new RegExp(sentence.replace(/[.]/g, "\\.")));
+    assert.equal(acts.hasAttribute("data-qa-pending"), false);
+    assert.equal(acts.querySelector(".qa-watch"), null);
+  });
+}
+
+test("fix 4/1, switch on: a settled held press that cannot be drawn now (he is in it) is tried again at the next ask", async () => {
+  const h = start(harness({ html: HELD_PAGE() }));
+  await h.wait(WATCH_RUN_OUT_MS);
+  h.doc.getElementById("note-t-ACM-1").value = "busy here";
+  h.answers.other = () => ({ status: 200, body: actsAnswer("fragment_back.html", "t-ACM-1", "Sent, with your note.") });
+  changeTo(h, "fragment_back.html");
+  await h.wait(20000);
+  assert.equal(h.doc.getElementById("acts-t-ACM-1").getAttribute("data-qa-pending"), "held");
+  h.doc.getElementById("note-t-ACM-1").value = "";
+  await h.wait(20000);
+  assert.match(h.doc.getElementById("acts-t-ACM-1").textContent, /Sent, with your note\./);
+});
+
+test("fix 4/1, switch on: while the held watch still runs, the poll leaves a held block to it, as before", async () => {
+  const h = start(harness({ html: HELD_PAGE() }));
+  const acts = h.doc.getElementById("acts-t-ACM-1");
+  h.answers.other = () => ({ status: 200, body: "" });
+  changeTo(h, "fragment_back.html");
+  await h.wait(20000);
+  assert.equal(h.doc.getElementById("acts-t-ACM-1"), acts);
+});
+
+test("fix 4/1, switch on: when the page itself stops asking (signed out) the held line says W-H4's sentence again", async () => {
+  const h = start(harness({ html: HELD_PAGE() }));
+  await h.wait(WATCH_RUN_OUT_MS);
+  assert.doesNotMatch(watchLineOf(h.doc, "t-ACM-1"), /reload/);
+  h.answers.version = () => ({ status: 401, body: JSON.stringify({ signed_in: false }) });
+  await h.wait(20000);
+  assert.equal(watchLineOf(h.doc, "t-ACM-1"), api.STOPPED);
+});
+
+// 2. Closing an opener releases its section, focus resting on the closed summary.
+function holdByOpener(h) {
+  const opener = unit(h.doc, "t-ACM-2").querySelector("details");
+  opener.open = true;
+  const summary = opener.querySelector("summary");
+  summary.focus();
+  return { opener, summary };
+}
+async function closeOpener(h, opener) {
+  opener.open = false;
+  opener.dispatchEvent({ type: "toggle", target: opener });
+  await h.wait(0);
+}
+
+test("fix 4/2, QA's steps: an opener closed with focus left on its summary releases the section, focus on the same summary drawn again", async () => {
+  const h = start(harness());
+  const { opener } = holdByOpener(h);
+  changeTo(h, "fragment_changed.html");
+  await h.tick();
+  assert.ok(unit(h.doc, "t-ACM-2").querySelector(".qa-newer"), "held while the opener is open");
+  assert.match(said(h.doc), /held back while you are in it/);           // the change, said once
+  const writes = watchSaid(h.doc);
+  await closeOpener(h, opener);
+  const now = unit(h.doc, "t-ACM-2");
+  assert.equal(Boolean(now.querySelector(".qa-newer")), false);
+  assert.match(now.textContent, /try two, again/);
+  assert.equal(h.doc.activeElement, now.querySelector("summary"), "focus on the same opener's summary: " + h.doc.activeElement.tagName);
+  assert.equal(heldLine(h.doc), "");
+  await h.wait(20000);
+  assert.ok(writes.every((one) => one === ""), "nothing said again: " + JSON.stringify(writes));
+});
+
+test("fix 4/2: focus on a closed opener's summary does not hold a section back from a draw; the focus goes to the drawn summary", async () => {
+  const h = start(harness());
+  unit(h.doc, "t-ACM-2").querySelector("summary").focus();
+  changeTo(h, "fragment_changed.html");
+  await h.tick();
+  const now = unit(h.doc, "t-ACM-2");
+  assert.equal(Boolean(now.querySelector(".qa-newer")), false);
+  assert.match(now.textContent, /try two, again/);
+  assert.equal(h.doc.activeElement, now.querySelector("summary"));
+});
+
+test("fix 4/2: the same summary is found again when it is not the first: the inner opener's", async () => {
+  const h = start(harness());
+  const inner = unit(h.doc, "t-ACM-2").querySelectorAll("summary")[1];
+  inner.focus();
+  changeTo(h, "fragment_changed.html");
+  await h.tick();
+  const now = unit(h.doc, "t-ACM-2");
+  assert.match(now.textContent, /try two, again/);
+  assert.equal(h.doc.activeElement, now.querySelectorAll("summary")[1]);
+});
+
+test("fix 4/2: focus in an open opener, on its summary or on an inner one, still holds the section", async () => {
+  for (const which of [0, 1]) {
+    const h = start(harness());
+    const outer = unit(h.doc, "t-ACM-2").querySelector("details");
+    outer.open = true;
+    unit(h.doc, "t-ACM-2").querySelectorAll("summary")[which].focus();
+    changeTo(h, "fragment_changed.html");
+    await h.tick();
+    outer.dispatchEvent({ type: "toggle", target: outer });
+    await h.wait(0);
+    assert.ok(unit(h.doc, "t-ACM-2").querySelector(".qa-newer"), "summary " + which);
+    assert.doesNotMatch(unit(h.doc, "t-ACM-2").textContent, /try two, again/);
+  }
+});
+
+test("fix 4/2: a closed opener with text in the notes box, or with the notes box focused, still holds the section", async () => {
+  for (const how of ["text", "focus"]) {
+    const h = start(harness());
+    const { opener } = holdByOpener(h);
+    const box = h.doc.getElementById("note-t-ACM-2");
+    if (how === "text") box.value = "half a thought";
+    changeTo(h, "fragment_changed.html");
+    await h.tick();
+    if (how === "focus") box.focus();
+    await closeOpener(h, opener);
+    assert.ok(unit(h.doc, "t-ACM-2").querySelector(".qa-newer"), how);
+    assert.doesNotMatch(unit(h.doc, "t-ACM-2").textContent, /try two, again/, how);
+  }
+});
+
+// 3. While the tab is hidden it says nothing about asking again.
+test("fix 4/3: while hidden the page says it has stopped looking while it is not in front, and nothing about asking again", async () => {
+  const h = start(harness());
+  h.doc.visibilityState = "hidden";
+  h.doc.dispatchEvent({ type: "visibilitychange" });
+  const heard = h.doc.querySelector("[data-qa-heard]").textContent;
+  assert.match(heard, /stopped looking for changes while it is not in front/);
+  assert.doesNotMatch(heard, /asking again/);
+  await h.wait(600000);
+  assert.doesNotMatch(h.doc.querySelector("[data-qa-heard]").textContent, /asking again/);
+  assert.deepEqual(h.fetched, []);
+  h.answers.version = () => ({ status: 200, body: JSON.stringify({ version: current(h.doc).version, ages: 6000000, heard: "Heard from the board 2 minutes ago.", board_ok: true, signed_in: true }) });
+  h.doc.visibilityState = "visible";
+  h.doc.dispatchEvent({ type: "visibilitychange" });
+  assert.match(h.doc.querySelector("[data-qa-heard]").textContent, /asking again/);      // between coming back and the first answer
+  await settle();
+  assert.equal(h.doc.querySelector("[data-qa-heard]").textContent, "Heard from the board 2 minutes ago.");
 });
