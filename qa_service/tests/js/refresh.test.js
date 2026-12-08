@@ -933,3 +933,205 @@ test("fix 4/3: while hidden the page says it has stopped looking while it is not
   await settle();
   assert.equal(h.doc.querySelector("[data-qa-heard]").textContent, "Heard from the board 2 minutes ago.");
 });
+
+// --- W-H7 fix 5 (QA on 5a1c60c) ---
+
+// 2. A hidden tab asks nothing, the held watch included; no sentence says it is asking while hidden.
+function hide(h) { h.doc.visibilityState = "hidden"; h.doc.dispatchEvent({ type: "visibilitychange" }); }
+function show(h) { h.doc.visibilityState = "visible"; h.doc.dispatchEvent({ type: "visibilitychange" }); }
+const heldAsks = (h) => h.fetched.filter((url) => /^\/section\?key=t-ACM-1&held=1/.test(url)).length;
+const ASKING_CLAIM = /asking the board again by itself|keeps looking|is asking again|keeps asking/;
+
+test("fix 5/2, switch on: while hidden the page asks nothing, the held watch included; coming back asks the poll and the held block at once", async () => {
+  const h = start(harness({ html: HELD_PAGE() }));
+  await h.wait(api.HELD_DELAYS_MS[0] + 1000);
+  assert.equal(heldAsks(h), 1);
+  const before = h.fetched.length;
+  hide(h);
+  await h.wait(600000);
+  assert.deepEqual(h.fetched.slice(before), []);
+  show(h);
+  await settle();
+  const back = h.fetched.slice(before);
+  assert.ok(back.some((url) => url.startsWith("/view/version")), JSON.stringify(back));
+  assert.ok(back.some((url) => /^\/section\?key=t-ACM-1&held=1/.test(url)), JSON.stringify(back));
+});
+
+test("fix 5/2, switch on: time hidden does not use up the held watch's asks; it goes on from where it was", async () => {
+  const h = start(harness({ html: HELD_PAGE() }));
+  await h.wait(26000);                                                       // asks at 5, 15 and 25 seconds
+  assert.equal(heldAsks(h), 3);
+  hide(h);
+  await h.wait(3600000);
+  assert.equal(heldAsks(h), 3);
+  show(h);
+  await h.wait(WATCH_RUN_OUT_MS + 60000);
+  assert.equal(heldAsks(h), api.HELD_DELAYS_MS.length);                     // the ask on coming back is the one that was due: no more, no fewer
+  assert.match(watchLineOf(h.doc, "t-ACM-1"), /keeps looking for changes/);
+});
+
+test("fix 5/2, switch on: hidden, the held line says the page has stopped while it is not in front and will ask again; back, it says it is asking", async () => {
+  const h = start(harness({ html: HELD_PAGE() }));
+  await h.wait(6000);
+  assert.equal(watchLineOf(h.doc, "t-ACM-1"), api.WATCHING);
+  hide(h);
+  assert.match(watchLineOf(h.doc, "t-ACM-1"), /has stopped asking the board about this press while it is not in front/);
+  assert.match(watchLineOf(h.doc, "t-ACM-1"), /will ask again when it is/);
+  assert.doesNotMatch(h.doc.body.textContent, ASKING_CLAIM);
+  await h.wait(600000);
+  assert.doesNotMatch(h.doc.body.textContent, ASKING_CLAIM);
+  show(h);
+  assert.equal(watchLineOf(h.doc, "t-ACM-1"), api.WATCHING);
+});
+
+test("fix 5/2, switch on: after the held watch has run out, hidden, the held line does not say it keeps looking; back, it does", async () => {
+  const h = start(harness({ html: HELD_PAGE() }));
+  await h.wait(WATCH_RUN_OUT_MS);
+  const polled = watchLineOf(h.doc, "t-ACM-1");
+  assert.match(polled, /keeps looking for changes/);
+  hide(h);
+  assert.match(watchLineOf(h.doc, "t-ACM-1"), /has stopped looking for changes while it is not in front/);
+  assert.match(watchLineOf(h.doc, "t-ACM-1"), /how the press ended/);
+  assert.doesNotMatch(h.doc.body.textContent, ASKING_CLAIM);
+  show(h);
+  assert.equal(watchLineOf(h.doc, "t-ACM-1"), polled);
+});
+
+test("fix 5/2, switch on: an answer that comes back after the tab was hidden says nothing of asking and sets no ask", async () => {
+  const h = start(harness({ html: HELD_PAGE() }));
+  h.answers.other = () => { delete h.answers.other; hide(h); return { status: 200, body: "" }; };     // hidden while the ask is out
+  await h.wait(api.HELD_DELAYS_MS[0]);
+  assert.equal(heldAsks(h), 1);
+  assert.doesNotMatch(watchLineOf(h.doc, "t-ACM-1"), ASKING_CLAIM);
+  await h.wait(600000);
+  assert.equal(heldAsks(h), 1);
+  show(h);
+  await settle();
+  assert.equal(heldAsks(h), 2);
+  assert.equal(watchLineOf(h.doc, "t-ACM-1"), api.WATCHING);
+});
+
+test("fix 5/2, switch on: a press that settled while hidden is drawn on coming back, with its words", async () => {
+  const h = start(harness({ html: HELD_PAGE() }));
+  await h.wait(6000);
+  hide(h);
+  h.answers.other = (url) => ({ status: 200, body: /\/section\?key=t-ACM-1&held=1/.test(url) ? actsAnswer("fragment_back.html", "t-ACM-1", "Sent, with your note.") : "" });
+  changeTo(h, "fragment_back.html");
+  await h.wait(600000);
+  assert.equal(h.doc.getElementById("acts-t-ACM-1").getAttribute("data-qa-pending"), "held");
+  show(h);
+  await settle();
+  const acts = h.doc.getElementById("acts-t-ACM-1");
+  assert.match(acts.textContent, /Sent, with your note\./);
+  assert.equal(acts.hasAttribute("data-qa-pending"), false);
+});
+
+test("fix 5/2, switch off: the held watch asks while hidden exactly as today, and says it is asking", async () => {
+  const html = HELD_PAGE().replace(/<!-- refresh -->[\s\S]*?<!-- \/refresh -->/, "");
+  const h = start(harness({ html }));
+  hide(h);
+  await h.wait(api.HELD_DELAYS_MS[0] + 1000);
+  assert.equal(heldAsks(h), 1);
+  assert.equal(watchLineOf(h.doc, "t-ACM-1"), api.WATCHING);
+  await h.wait(WATCH_RUN_OUT_MS);
+  assert.equal(heldAsks(h), api.HELD_DELAYS_MS.length);
+  assert.equal(watchLineOf(h.doc, "t-ACM-1"), api.STOPPED);
+});
+
+const FRAMED_HELD = () => HELD_PAGE().replace("<body data-qa-origins", '<body class="qa-framed" data-qa-framed="1" data-qa-origins');
+function closeOverlay(h) { h.listeners.message.forEach((fn) => fn({ data: "qa:close", source: h.win.parent, origin: "https://dev.alpha.example.test" })); }
+
+test("fix 5/2, switch on: the bubble's close stops the held watch too", async () => {
+  const h = harness({ html: FRAMED_HELD(), search: "?frame=1" });
+  h.win.parent = { postMessage: () => {} };
+  start(h);
+  await h.wait(api.HELD_DELAYS_MS[0] + 1000);
+  assert.equal(h.fetched.filter((url) => /^\/section\?key=t-ACM-1&held=1&frame=1$/.test(url)).length, 1);
+  closeOverlay(h);
+  const before = h.fetched.length;
+  await h.wait(600000);
+  assert.deepEqual(h.fetched.slice(before), []);
+});
+
+test("fix 5/2, switch off: the bubble's close leaves the held watch as today (the bubble removes the frame)", async () => {
+  const h = harness({ html: FRAMED_HELD().replace(/<!-- refresh -->[\s\S]*?<!-- \/refresh -->/, ""), search: "?frame=1" });
+  h.win.parent = { postMessage: () => {} };
+  start(h);
+  await h.wait(api.HELD_DELAYS_MS[0] + 1000);
+  closeOverlay(h);
+  const before = h.fetched.length;
+  await h.wait(30000);
+  assert.ok(h.fetched.slice(before).some((url) => /held=1/.test(url)));
+});
+
+// 2, the spec owner's ruling: with the page asking, a held press shows only the page's own line, not the template's "Reload this page" sentence.
+const ACTS_TEMPLATE = fs.readFileSync(path.join(__dirname, "..", "..", "qa", "templates", "_acts.html"), "utf8");
+const HELD_WORDS = '<p class="qa-problem" role="status"><strong>Accept</strong> - pressed by presser on 1 Dec. The board has not said whether it landed.\n'
+  + "    <strong>Do not press again:</strong> it was sent once and the board may still be applying it.\n"
+  + "    Reload this page to ask the board again. If the board shows no sign of it two minutes after the service stopped waiting for it, the press button comes back here.\n"
+  + '    You can look at <a href="https://board.example.test/ACM-1">ACM-1</a>.</p>';
+const HELD_PRESS_PAGE = () => HELD_PAGE().replace(/(<div class="qa-acts" id="acts-t-ACM-1"[^>]*>)/, "$1" + HELD_WORDS);
+const reloadOf = (doc) => doc.getElementById("acts-t-ACM-1").querySelector("[data-qa-reload]");
+
+test("fix 5/2 ruling: the script's reload sentence is the template's, word for word", () => {
+  assert.equal(api.RELOAD, "Reload this page to ask the board again.");
+  assert.ok(ACTS_TEMPLATE.includes(api.RELOAD));
+  assert.ok(HELD_WORDS.includes(api.RELOAD));
+});
+
+test("fix 5/2 ruling, switch on and asking: the held press's 'Reload this page' sentence is hidden; the rest of its words stay", async () => {
+  const h = start(harness({ html: HELD_PRESS_PAGE() }));
+  const reload = reloadOf(h.doc);
+  assert.ok(reload, "the sentence is marked");
+  assert.equal(reload.textContent, api.RELOAD);
+  assert.equal(reload.hidden, true);
+  const words = h.doc.getElementById("acts-t-ACM-1").querySelector(".qa-problem").textContent;
+  assert.match(words, /Do not press again:/);
+  assert.match(words, /two minutes after the service stopped waiting/);
+  hide(h);
+  assert.equal(reloadOf(h.doc).hidden, true);
+  show(h);
+  await h.wait(WATCH_RUN_OUT_MS);
+  assert.equal(reloadOf(h.doc).hidden, true);
+});
+
+test("fix 5/2 ruling: when the page stops asking (signed out) the reload sentence shows again", async () => {
+  const h = start(harness({ html: HELD_PRESS_PAGE() }));
+  h.answers.version = () => ({ status: 401, body: JSON.stringify({ signed_in: false }) });
+  await h.wait(20000);
+  assert.equal(reloadOf(h.doc).hidden, false);
+});
+
+test("fix 5/2 ruling: a held block the watch draws again, still held, has its reload sentence hidden too", async () => {
+  const h = start(harness({ html: HELD_PRESS_PAGE() }));
+  const again = new RegExp('<div class="qa-acts" id="acts-t-ACM-1"[\\s\\S]*?\\n</div>').exec(HELD_PRESS_PAGE())[0];
+  h.answers.other = () => ({ status: 200, body: again });
+  const old = h.doc.getElementById("acts-t-ACM-1");
+  await h.wait(api.HELD_DELAYS_MS[0] + 1000);
+  assert.notEqual(h.doc.getElementById("acts-t-ACM-1"), old, "drawn again");
+  assert.equal(reloadOf(h.doc).hidden, true);
+});
+
+test("fix 5/2 ruling, switch off: the held press's words are untouched", async () => {
+  const html = HELD_PRESS_PAGE().replace(/<!-- refresh -->[\s\S]*?<!-- \/refresh -->/, "");
+  const h = start(harness({ html }));
+  await h.wait(WATCH_RUN_OUT_MS);
+  assert.equal(reloadOf(h.doc), null);
+  assert.match(h.doc.getElementById("acts-t-ACM-1").querySelector(".qa-problem").textContent, /applying it\.\s+Reload this page to ask the board again\. If the board/);
+});
+
+// 1. The head's held and said lines take no layout height above the content: they sit in a bar fixed to the foot of the window, so
+// nothing he is in or reading moves when they appear or go, even at the top of the page where scrolling cannot make up for it. Only
+// the rule's presence can be pinned here (the stand-in document lays nothing out); a real browser proves the layout (README, W-H7 fix 5).
+test("fix 5/1: the held and said lines are in the page's bar, which the page's own rule fixes to the foot of the window, out of the flow", () => {
+  const html = FIX("page.html");
+  const block = /<!-- refresh -->[\s\S]*?<!-- \/refresh -->/.exec(html)[0];
+  const doc = dom.page(html);
+  const bar = doc.querySelector("[data-qa-lines]");
+  assert.ok(bar, "the bar");
+  assert.ok(bar.querySelector("[data-qa-held]") && bar.querySelector("[data-qa-said]"));
+  assert.equal(bar.querySelector("[data-qa-heard]"), null);                // the heard line stays under the heading
+  assert.match(block, /\[data-qa-lines\]\s*\{[^}]*position:\s*fixed[^}]*bottom:\s*0/);
+  assert.match(block, /\[data-qa-lines\] > p:not\(:empty\)\s*\{[^}]*background/);   // readable over what it covers
+  assert.doesNotMatch(block, /display:\s*none/);                          // the live region is always rendered, so what it says is heard
+});
