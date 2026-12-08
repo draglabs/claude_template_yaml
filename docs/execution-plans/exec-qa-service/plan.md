@@ -74,6 +74,14 @@ Items started before 2026-12-04 (through W-H4 and W-H6) ran the earlier cycle: a
 
 ## Notes
 
+### W-H7 re-try and fix-forward 4 — 2026-12-08
+
+A real-browser QA re-try on main at `cb55adf` (try harness, switch off then on) found every acceptance criterion passing except three: a held press that settles after the page's held watch has run out (about 295 s) was never drawn though the page kept polling; closing an opener did not release a held-back section while focus stayed on its summary; a hidden tab said it "is asking again" while asking nothing. The finding as first recorded (a held press never shown settled) was gone. Rulings by the Template Developer: with the switch on the poll's own fetch draws a settled held press; closing an opener releases its section; hidden, the page says it has stopped looking. Fixed forward on `w-h7/fix-4`, behind `self-refresh`; this round does not count against the earlier cap. The switch stays until the user has seen it on the real page.
+
+Known after the fix, for the refactor pass: the line "keeps looking for changes" also shows on a held press while the tab is hidden; a section that left or moved tabs, and an Archive item, are still held by focus on a closed summary.
+
+Later item, small (try harness gaps QA named): the press POST cannot be delayed past 30 s; `ticket … "round":"none"` leaves the labels on (`"closed"` makes a ticket leave); no real hidden tab or screen reader. The shared test venv under `/tmp` can be emptied by a cleanup: rebuild it from `qa_service/requirements.txt`.
+
 ### W-H16 — 2026-12-05
 Follow-on of W-H15, the press path, `flag: none`. Built by opus (PR 46, `9608369`): a press found by a read with the ticket in hand standing as the press sets it, without its comment, is recorded done with that remark kept; it has its pressed section and "where it is" line; its notes are still unsent drafts and nothing calls them sent; a generic record is upgraded by reads already made, never the other way (the owner's ruling); no new board call, no schema change. QA passed on main in a real browser. Refactor pass (the security review; 57 mutants, thread races, forged posts: no draft lost, duplicated or called sent in any ordering): 12 found, 4 acted on, 8 declined; QA passed its branch.
 1. Fixed: the remark says how the ticket stood when it was read ("it was handed on and in progress when it was read"), so it stays true after the ticket moves on.
