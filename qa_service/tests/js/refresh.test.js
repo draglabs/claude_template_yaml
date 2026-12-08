@@ -825,6 +825,7 @@ test("fix 4/1, switch on: while the held watch still runs, the poll leaves a hel
 test("fix 4/1, switch on: when the page itself stops asking (signed out) the held line says W-H4's sentence again", async () => {
   const h = start(harness({ html: HELD_PAGE() }));
   await h.wait(WATCH_RUN_OUT_MS);
+  assert.doesNotMatch(watchLineOf(h.doc, "t-ACM-1"), /reload/);
   h.answers.version = () => ({ status: 401, body: JSON.stringify({ signed_in: false }) });
   await h.wait(20000);
   assert.equal(watchLineOf(h.doc, "t-ACM-1"), api.STOPPED);

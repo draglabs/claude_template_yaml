@@ -1364,7 +1364,7 @@ on for the project on the settings page. The numbers are in one place, `qa/fresh
 - **Never under him.** A unit is not drawn while he is in it: text in its notes box (or any box he changed), focus in its notes box
   (`busy(section, {focus: true})`), a press or note of it in flight, an opener of it open, or the focus anywhere in it except on the
   summary of a closed opener (W-H7 fix 4): closing an opener releases its unit even while the focus stays on that summary, and the unit
-  is drawn with the focus on the same opener's summary, the page not scrolled. (A unit that left or moved tabs is kept while any focus is
+  is drawn with the focus on the same opener's summary, which stays where it was on screen. (A unit that left or moved tabs is kept while any focus is
   in it, as it would go rather than be drawn.) It is marked
   "This ticket has changed since you began here..." with a button, **Show the newer state**, which draws it at once and puts what he
   typed back in the box of the same name, with the focus (with no such box any more, it is shown above, to copy). Otherwise it is drawn
