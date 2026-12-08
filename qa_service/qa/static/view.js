@@ -175,6 +175,8 @@
   // A line in a held section that says what the page is doing about it, replacing the one it said before.
   var WATCHING = "This page is asking the board again by itself.";
   var STOPPED = "This page has stopped asking the board; reload it to ask again.";
+  // With the view keeping itself current (W-H7 fix 4), the page does not stop: its poll draws how the press ended.
+  var HELD_POLLED = "This page no longer asks the board about this press by itself; it keeps looking for changes, and will show here how the press ended.";
   function watchLine(section, doc, text) {
     if (!doc.createElement || !section.appendChild) return;
     var old = section.querySelector ? section.querySelector(".qa-watch") : null;
@@ -188,7 +190,7 @@
   // Asks for each pending section and swaps in its new HTML; the number still pending afterwards.
   function refreshPressed(deps) {
     var doc = deps.doc;
-    var waiting = pendingSections(doc);
+    var waiting = pendingSections(doc).filter(deps.only || function () { return true; });     // `only`: one section (W-H7 fix 4)
     if (!waiting.length) return Promise.resolve(0);
     return Promise.all(waiting.map(function (old) {
       var key = String(old.id).replace(/^acts-/, "");
@@ -225,7 +227,7 @@
       var list = held ? heldDelays : delays;
       var at = held ? heldIndex : index;
       if (at >= list.length || !waiting.length) {
-        if (held) waiting.filter(isHeld).forEach(function (one) { watchLine(one, deps.doc, STOPPED); });
+        if (held) waiting.filter(isHeld).forEach(function (one) { watchLine(one, deps.doc, deps.stopped ? deps.stopped() : STOPPED); });
         if (done) done();
         return;
       }
@@ -293,7 +295,9 @@
   // While the page does not ask (signed out, the switch off, the service not answering, the page not in front), no line says how long
   // ago the board was heard from or read: each such line says, without a clock, that what is shown may be old (W-H7 fix 3).
   var STOPPED_SIGNED_OUT = "This page stopped looking for changes when you were signed out, so what it shows may be old.";
-  var STOPPED_HIDDEN = "This page stopped looking for changes while it was not in front and is asking again, so what it shows may be old until it hears back.";
+  // Hidden it does not ask, and says only that; "asking again" is said from coming back until the first answer (W-H7 fix 4).
+  var STOPPED_HIDDEN = "This page has stopped looking for changes while it is not in front, so what it shows may be old.";
+  var ASKING_AGAIN = "This page stopped looking for changes while it was not in front and is asking again, so what it shows may be old until it hears back.";
   var READ_STOPPED = "Read when this page last heard from this service; it may be old.";
   var AS_OF_STOPPED = ", as of when this page last heard from this service.";
   var SHOW_ORPHANS = "Show Notes on tickets that are no longer waiting";
@@ -327,16 +331,29 @@
   function heldPress(acts) { return Boolean(acts) && acts.getAttribute("data-qa-pending") === "held"; }
 
   // Whether he is in this unit: busy in its block (text, a focused notes box, something in flight, an opener open), or the focus is
-  // anywhere in it (a link, a button, the opener's summary): drawing it again would drop that focus. Focus resting on a result
+  // anywhere in it (a link, a button, an open opener's summary): drawing it again would drop that focus. Focus resting on a result
   // sentence, or on the block itself, where a press or a note puts it, is not doing something (W-H4's rule): the unit is drawn, and the
-  // focus is put on the same sentence in the block drawn (drawUnit).
-  function holdsHim(unit, doc) {
+  // focus is put on the same sentence in the block drawn (drawUnit). Nor is focus on the summary of a closed opener (W-H7 fix 4): closing
+  // it releases the unit, and the focus is put on the same summary in the unit drawn (drawUnit). `strict`, where a unit would go rather
+  // than be drawn again (one that left or moved tabs, the Archive's): it still holds, so the focus is not dropped.
+  function holdsHim(unit, doc, strict) {
     var acts = actsOf(unit);
     var active = doc.activeElement;
     // A section of a ticket that left, now saying where its note was kept: kept while he is anywhere in it, sentence included.
     if (unit.hasAttribute("data-qa-saved")) return Boolean(active && active !== doc.body && unit.contains(active));
-    var resting = Boolean(active && (active === acts || (active.matches && active.matches(".qa-result"))));
+    var resting = Boolean(active && (active === acts || (active.matches && active.matches(".qa-result")) || (!strict && closedSummary(active))));
     return Boolean(acts && busy(acts, { focus: true })) || Boolean(active && active !== doc.body && !resting && unit.contains(active));
+  }
+
+  function closedSummary(el) {
+    var opener = el.tagName === "SUMMARY" ? el.parentNode : null;
+    return Boolean(opener && opener.tagName === "DETAILS" && !opener.open);
+  }
+
+  // Where the focus is among a unit's summaries (-1: on none), so that the same one gets it back in the unit drawn.
+  function summaryAt(unit, doc) {
+    var active = doc.activeElement;
+    return active && active.tagName === "SUMMARY" ? list(unit.querySelectorAll("summary")).indexOf(active) : -1;
   }
 
   // How many units are held back now (marked with a newer state, not a ticket that left).
@@ -385,6 +402,18 @@
     if (sentence) { sentence.setAttribute("tabindex", "-1"); sentence.focus({ preventScroll: true }); }
   }
 
+  // A held press the fresh copy has settled, after the held watch has run out (W-H7 fix 4): the section is asked for as the held watch
+  // asks (/section?held=1), which settles it and gives the words of how it ended once. Not drawn then (he is in it, or no answer): the
+  // next ask draws afresh and tries again.
+  function settleIfOver(oldActs, freshActs, keepBlock, ctx) {
+    if (keepBlock || !heldPress(oldActs) || !freshActs || heldPress(freshActs) || !ctx.held || !ctx.held.over()) return;
+    if (printOf(oldActs).whole === printOf(freshActs).whole) return;
+    var id = oldActs.getAttribute("id");
+    if (ctx.settling[id]) return;
+    ctx.settling[id] = true;
+    ctx.held.settle(id).then(function (left) { delete ctx.settling[id]; if (left) ctx.stale = true; });
+  }
+
   function placed(el, ctx) {
     if (el.hasAttribute("data-qa-pending") || el.querySelector("[data-qa-pending]")) ctx.pending = true;
   }
@@ -393,7 +422,18 @@
   // focus in it is kept), and its block when the block changed, unless that holds a held press. The unit in the page afterwards.
   // `keepBlock`: the block was drawn afresh by a press or a note since the newer copy was taken, so the block stays as it is.
   function drawUnit(old, fresh, doc, ctx, keepBlock) {
+    var at = summaryAt(old, doc);
+    var was = at >= 0 ? doc.activeElement : null;
+    var now = drawUnitAgain(old, fresh, doc, ctx, keepBlock);
+    if (!was || doc.contains(was)) return now;
+    var summary = list(now.querySelectorAll("summary"))[at] || null;
+    if (summary) { summary.focus({ preventScroll: true }); ctx.moved = { from: was, to: summary }; }
+    return now;
+  }
+
+  function drawUnitAgain(old, fresh, doc, ctx, keepBlock) {
     var oldActs = actsOf(old), freshActs = actsOf(fresh);
+    settleIfOver(oldActs, freshActs, keepBlock, ctx);
     var blockChanged = !keepBlock && Boolean(oldActs && freshActs) && printOf(oldActs).whole !== printOf(freshActs).whole;
     if (old === oldActs) {
       if (!blockChanged || heldPress(oldActs)) return old;
@@ -468,7 +508,7 @@
       if (key !== null && mine[key]) {
         seen[key] = true;
         at = updateUnit(mine[key], one, doc, ctx, result);
-      } else if (key !== null && ctx.page[key] && holdsHim(ctx.page[key], doc)) {
+      } else if (key !== null && ctx.page[key] && holdsHim(ctx.page[key], doc, true)) {
         return;                       // the ticket moved tabs while he is in it: it stays where he is until he leaves it
       } else {
         at = doc.importNode(one, true);
@@ -484,7 +524,7 @@
       if (seen[key]) return;
       var one = mine[key];
       var moved = Boolean(everywhere[key]);
-      if (!holdsHim(one, doc)) { one.remove(); delete ctx.newer[key]; if (!moved && !one.hasAttribute("data-qa-gone")) result.left += 1; return; }
+      if (!holdsHim(one, doc, true)) { one.remove(); delete ctx.newer[key]; if (!moved && !one.hasAttribute("data-qa-gone")) result.left += 1; return; }
       kept += 1;
       if (moved) { ctx.newer[key] = everywhere[key]; mark(one, doc, NEWER, true); return; }
       if (!one.hasAttribute("data-qa-gone")) { result.left += 1; markGone(one, doc); }
@@ -589,8 +629,10 @@
         result.landed = wasNamed + " has no ticket waiting now, so this is " + tabLabel(doc, landing.getAttribute("data-qa-tab")) + ".";
       }
     }
-    if (anchor && doc.contains(anchor.el) && win.scrollBy) {
-      var moved = anchor.el.getBoundingClientRect().top - anchor.top;
+    var anchored = anchor && (doc.contains(anchor.el) ? anchor.el : ctx.moved && ctx.moved.from === anchor.el ? ctx.moved.to : null);
+    ctx.moved = null;
+    if (anchored && win.scrollBy) {
+      var moved = anchored.getBoundingClientRect().top - anchor.top;
       if (moved) win.scrollBy(0, moved);
     }
     return result;
@@ -599,9 +641,11 @@
   // A unit he has left is drawn now from the newer copy kept for it; a ticket that had left, and that he has left, goes. A tab kept only
   // for him goes when its last unit has (and the page shows the tab the service would open, if that one was on view).
   function release(doc, ctx, win) {
+    var anchor = anchorOf(doc);
+    ctx.moved = null;
     list(doc.querySelectorAll("[data-qa-unit]")).forEach(function (one) {
       var key = keyOf(one);
-      if (holdsHim(one, doc)) return;
+      if (holdsHim(one, doc, one.hasAttribute("data-qa-gone"))) return;     // a unit that goes is not drawn again: any focus in it holds it
       if (one.hasAttribute("data-qa-gone")) {
         if (one.hasAttribute("data-qa-saved") && ctx.lines) ctx.lines.say(NOTE_IS_KEPT.replace("%s", tabLabel(doc, "planning") || "Planning"));
         one.remove();
@@ -618,6 +662,13 @@
       drawUnit(one, fresh, doc, ctx, keepBlock);
       if (keepBlock) ctx.stale = true;            // the newer copy is older than that block: the next ask draws afresh
     });
+    // The page does not jump when a unit is drawn here (W-H7 fix 4): what had the focus, or the summary that has it again, stays put.
+    var anchored = anchor && (doc.contains(anchor.el) ? anchor.el : ctx.moved && ctx.moved.from === anchor.el ? ctx.moved.to : null);
+    ctx.moved = null;
+    if (anchored && win.scrollBy) {
+      var shift = anchored.getBoundingClientRect().top - anchor.top;
+      if (shift) win.scrollBy(0, shift);
+    }
     panelsOf(doc).forEach(function (panel) {
       if (panel.hasAttribute("id") || unitsIn(panel).length) return;     // a kept panel has lost its id: it is one of these
       var id = panel.getAttribute("data-qa-panel");
@@ -765,13 +816,13 @@
 
   // Starts the asking, when the page carries #qa-refresh (the switch is on). `watch` starts the held and pending watch again, for a
   // block drawn with data-qa-pending. Returns { stop, release }, or null with the switch off.
-  function startRefresh(win, doc, watch, archive) {
+  function startRefresh(win, doc, watch, archive, held) {
     var el = doc.querySelectorAll("#qa-refresh")[0];
     if (!el) return null;
     var config = JSON.parse(el.getAttribute("data-qa-refresh"));
     var frame = /(^|[?&])frame=1(&|$)/.test(win.location.search);
     var lines = makeLines(win, doc, config);
-    var ctx = { newer: {}, markedActs: {}, page: {}, watch: watch, pending: false, stale: false, lines: lines };
+    var ctx = { newer: {}, markedActs: {}, page: {}, watch: watch, pending: false, stale: false, lines: lines, held: held || null, settling: {}, moved: null };
     var state = { version: el.getAttribute("data-qa-version"), ages: el.getAttribute("data-qa-ages"), delay: config.poll_ms, timer: null,
                   stopped: false, asking: false, serviceOk: true, boardOk: true, notes: [], notesHeld: false };
     var heard = function (text) { var line = doc.querySelector("[data-qa-heard]"); if (line) line.textContent = text; };
@@ -799,7 +850,12 @@
     };
     var cancel = function () { if (state.timer) win.clearTimeout(state.timer); state.timer = null; };
     var schedule = function () { cancel(); if (!state.stopped && doc.visibilityState !== "hidden") state.timer = win.setTimeout(ask, state.delay); };
-    var stop = function () { state.stopped = true; cancel(); };
+    var stop = function () {
+      state.stopped = true;
+      cancel();
+      // It no longer looks for changes, so a held press is no longer drawn by it: W-H4's sentence is true again.
+      list(doc.querySelectorAll(".qa-watch")).forEach(function (one) { if (one.textContent === HELD_POLLED) one.textContent = STOPPED; });
+    };
     var failed = function () {
       state.delay = nextDelay(state.delay, config, false);
       cover(NO_SERVICE.replace("%s", String(Math.round(state.delay / 1000))));
@@ -881,11 +937,13 @@
     doc.addEventListener("visibilitychange", function () {
       if (state.stopped) return;
       cancel();
-      if (doc.visibilityState === "hidden") cover(STOPPED_HIDDEN);
-      else ask();                                            // back in front: ask at once
+      if (doc.visibilityState === "hidden") { cover(STOPPED_HIDDEN); return; }
+      heard(ASKING_AGAIN);
+      ask();                                                 // back in front: ask at once
     });
     schedule();
-    return { stop: stop, release: function () { release(doc, ctx, win); },
+    return { stop: stop, release: function () { release(doc, ctx, win); }, asking: function () { return !state.stopped; },
+             heldOver: function () { ctx.stale = true; },       // the held watch ran out: the next ask draws afresh, so a settle it missed is seen
              elsewhere: function (form, fresh) { return savedElsewhere(doc, ctx, form, fresh); } };
   }
 
@@ -1107,7 +1165,7 @@
       list(listed.children).forEach(function (one) {
         var key = one.getAttribute("data-qa-archived");
         if (keys[key]) return;
-        if (!holdsHim(one, doc)) { one.remove(); return; }
+        if (!holdsHim(one, doc, true)) { one.remove(); return; }
         kept = true;
         if (!one.hasAttribute("data-qa-archive-gone")) {
           one.setAttribute("data-qa-archive-gone", "");
@@ -1132,7 +1190,7 @@
         }
         var oldActs = actsOf(old), freshActs = actsOf(one);
         var changed = printOf(old).stable !== printOf(one).stable || (oldActs && freshActs && printOf(oldActs).stable !== printOf(freshActs).stable);
-        if (changed && holdsHim(old, doc)) kept = true;
+        if (changed && holdsHim(old, doc, true)) kept = true;
         else if (changed) { var drawn = doc.importNode(one, true); old.replaceWith(drawn); old = drawn; }
         cursor = old;
       });
@@ -1172,19 +1230,32 @@
     doc.addEventListener("click", function (event) { tabClick(event, doc, win.history); });
     var latest = 0;
     var delays = watchDelays(doc.body);
+    var refresher = null;
+    var over = false;                 // the latest held watch has run its course (W-H7 fix 4)
+    var sectionDeps = function () {
+      var frame = /(^|[?&])frame=1(&|$)/.test(win.location.search) ? "&frame=1" : "";
+      return { doc: doc, sectionUrl: function (key, held) { return "/section?key=" + encodeURIComponent(key) + (held ? "&held=1" : "") + frame; },
+               DOMParser: win.DOMParser, fetch: win.fetch.bind(win),
+               stopped: function () { return refresher && refresher.asking() ? HELD_POLLED : STOPPED; } };
+    };
     // A press, or the load, starts a watch from the first delay; one begun earlier stops.
     var watch = function () {
       if (!win.fetch) return;
       latest += 1;
       var mine = latest;
-      var frame = /(^|[?&])frame=1(&|$)/.test(win.location.search) ? "&frame=1" : "";
-      var deps = { doc: doc, sectionUrl: function (key, held) { return "/section?key=" + encodeURIComponent(key) + (held ? "&held=1" : "") + frame; },
-                   DOMParser: win.DOMParser, fetch: win.fetch.bind(win) };
-      watchPressed(deps, delays.pending, function (task, ms) { win.setTimeout(task, ms); }, null, function () { return mine === latest; }, delays.held);
+      over = false;
+      var ended = function () { if (mine !== latest) return; over = true; if (refresher) refresher.heldOver(); };
+      watchPressed(sectionDeps(), delays.pending, function (task, ms) { win.setTimeout(task, ms); }, ended, function () { return mine === latest; }, delays.held);
+    };
+    // The one held section of this id, asked for as the held watch asks; how many sections are still pending after it.
+    var settleHeld = function (id) {
+      var deps = sectionDeps();
+      deps.only = function (one) { return one.id === id; };
+      return refreshPressed(deps);
     };
     watch();
     var archive = win.fetch ? startArchive(win, doc, {}) : null;
-    var refresher = win.fetch ? startRefresh(win, doc, watch, archive) : null;
+    refresher = win.fetch ? startRefresh(win, doc, watch, archive, { over: function () { return over; }, settle: settleHeld }) : null;
     doc.addEventListener("submit", function (event) {
       var form = event.target;
       if (!form.matches || !form.matches("form[data-qa-inplace]") || !win.fetch) return;

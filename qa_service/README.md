@@ -882,7 +882,8 @@ and protected release tags that only the service's release token may create. Wha
     ask the board again. If the board shows no sign of it two minutes after the service stopped waiting for it, the press button comes
     back here"; and a link. The page without script says only that. The script, once it starts asking, adds its own line ("This page is
     asking the board again by itself."), and when it has asked for 5 minutes it says "This page has stopped asking the board; reload it to
-    ask again."
+    ask again." (With the view keeping itself current, W-H7, it says instead that it keeps looking for changes and will show how the
+    press ended; see "Held presses" there.)
   - **How it is asked.** The section is marked `data-qa-pending="held"`, and `view.js` asks for it again (`GET /section?key=...&held=1`):
     the first ask 5 seconds after the page was drawn, then every 10, thirty asks (5 minutes) at most, stopping at once when the section is no
     longer held. A section is replaced unless the person is busy in it (`busy()` in `view.js`: text in its notes box, a press or note of that
@@ -1361,7 +1362,10 @@ on for the project on the settings page. The numbers are in one place, `qa/fresh
   back with stays when its block is drawn again. The scroll position is kept: the focused element, or the first unit in view, is where it
   was.
 - **Never under him.** A unit is not drawn while he is in it: text in its notes box (or any box he changed), focus in its notes box
-  (`busy(section, {focus: true})`), a press or note of it in flight, an opener of it open, or the focus anywhere in it. It is marked
+  (`busy(section, {focus: true})`), a press or note of it in flight, an opener of it open, or the focus anywhere in it except on the
+  summary of a closed opener (W-H7 fix 4): closing an opener releases its unit even while the focus stays on that summary, and the unit
+  is drawn with the focus on the same opener's summary, the page not scrolled. (A unit that left or moved tabs is kept while any focus is
+  in it, as it would go rather than be drawn.) It is marked
   "This ticket has changed since you began here..." with a button, **Show the newer state**, which draws it at once and puts what he
   typed back in the box of the same name, with the focus (with no such box any more, it is shown above, to copy). Otherwise it is drawn
   when he leaves it: focus leaving with the box empty, the send completing, the opener closing. An age alone never marks a unit. A ticket
@@ -1374,8 +1378,12 @@ on for the project on the settings page. The numbers are in one place, `qa/fresh
   are no longer waiting", that shows the Planning tab and moves the focus to that block. The section goes when he leaves it, and the
   live line then says where the note is kept. A save the service did not keep (a refusal) leaves the box, its words and the section
   as they were. Without script the post comes back to the top of the tab it was made on, where the sentence is.
-- **Held presses** keep their own, faster watch (5 seconds, then every 10): the refresh never replaces a block marked
+- **Held presses** keep their own, faster watch (5 seconds, then every 10): while it runs the refresh never replaces a block marked
   `data-qa-pending="held"`, so its once-only sentence ("Sent, with your note.") is said by that watch and then kept through later draws.
+  After that watch has run out (W-H7 fix 4) the held line says "This page no longer asks the board about this press by itself; it keeps
+  looking for changes, and will show here how the press ended." (W-H4's "reload" sentence again once the page stops asking: signed out,
+  the switch turned off, the overlay closed), and a draw whose fragment has the press settled asks for that block as the held watch does
+  (`/section?key=...&held=1`), so it is drawn with the same words, landed or not; a block he is in is tried again at the next ask.
   The fragment says nothing once-only (no `tell_once`, no kept result sentence). A block drawn with `data-qa-pending` starts that watch.
 - **Two status lines, each true whenever it is shown** (W-H7 fix 1). The live line (one polite live region) says an event once: what a
   draw changed, in one sentence ("1 ticket arrived and 1 left.", "1 ticket is held back while you are in it."), and a state beginning or
@@ -1393,7 +1401,9 @@ on for the project on the settings page. The numbers are in one place, `qa/fresh
   clock ("This page stopped looking for changes when you were signed out, so what it shows may be old.", "Read when this page last
   heard from this service; it may be old.", "…, as of when this page last heard from this service."). An answer puts them back and the
   draw after it gives them afresh.
-- **Hidden, closed, failing, signed out.** A hidden tab cancels the next ask and asks again at once when it is shown. In the bubble's
+- **Hidden, closed, failing, signed out.** A hidden tab cancels the next ask and asks again at once when it is shown. Hidden, the heard
+  line says "This page has stopped looking for changes while it is not in front, so what it shows may be old."; only from its coming
+  back until the first answer does it say it "is asking again" (W-H7 fix 4). In the bubble's
   overlay the frame's visibility follows the tab; closing the overlay posts `qa:close` (already), on which the page stops asking, and the
   frame is removed; opening it again loads the view afresh. When this service does not answer, the page waits twice as long each time
   (40, 80, then every 120 seconds, `fresh.BACKOFF_CEILING_S`), says it could not reach the service, draws nothing and keeps everything;
@@ -2035,7 +2045,7 @@ the run's clock is ahead. The actions, named in `tools/try/trycontrol.py`:
 |---|---|---|
 | `state` | (GET) | the run: sources, options, ports, hosts, the seeded pressed and held tickets, each project's tokens |
 | `clock` | `{"forward": 120}` | moves the clock of the service and the board forward |
-| `board` | `{"project", ...}` with any of `"fail": {"who_am_i": "words"}`, `"refuse": {"update_issue": {"status": 422, "body": {"message": "ticket is locked"}}}`, `"dead": true`, `"sleep": {"issue": 3}`, `"issue_fails": {"id-NTH-7": "words"}`, `"answer_lost": {"update_issue": "update without its comment"}`, `"write_lost": [...]`, `"slow": [2, 50]`, `"comments_land"`, `"reopens_on_comment"`, `"blocked_at"`, `"lands_late": "NTH-97"` (the last update sent for that ticket lands now, its comment with it; an update the board already applied is not applied again, as the comment is the real board's second write and changes nothing else) | how the stand-in board answers; GET `board?project=north` says how it is set (see below) |
+| `board` | `{"project", ...}` with any of `"fail": {"who_am_i": "words"}`, `"refuse": {"update_issue": {"status": 422, "body": {"message": "ticket is locked"}}}`, `"dead": true`, `"sleep": {"issue": 3}`, `"issue_fails": {"id-NTH-7": "words"}`, `"answer_lost": {"update_issue": "update without its comment"}`, `"write_lost": [...]`, `"slow": [2, 50]`, `"comments_land"`, `"reopens_on_comment"`, `"blocked_at"`, `"lands_late": "NTH-97"` (needs an update that reached the board: hold the press with `slow`, not `write_lost`, before it; the last update sent for that ticket lands now, its comment with it; an update the board already applied is not applied again, as the comment is the real board's second write and changes nothing else) | how the stand-in board answers; GET `board?project=north` says how it is set (see below) |
 | `ticket` | `{"project", "identifier", "round": "1"\|"2"\|"planning"\|"closed"\|"none", "set": {"title", "status", "updatedAt", "blockedTransitionAt", ...}, "comment": {"body", "authorType"}, "read": false}` | adds or changes a ticket (labels follow its round), then the service reads it (`"read": false`: not yet); GET `ticket?project=north&identifier=NTH-1` reads it with its comments |
 | `read` | `{"project", "kinds": ["view"]}` | the service reads now, in the control's own thread, and answers when every read has ended: `view` (what an open reads), or any of `board`, `runs`, `apps`, `pulls` and `archive` (these two whatever their age), `accepted`, `git` |
 | `switch` | `{"project", "name", "on"}` | a feature switch of one project, as the settings page sets it |
