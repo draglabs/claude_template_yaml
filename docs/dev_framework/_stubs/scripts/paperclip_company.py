@@ -71,7 +71,19 @@ API = E("PAPERCLIP_API_URL", "").rstrip("/")
 API = API + ("" if API.endswith("/api") else "/api")
 KEY = E("PAPERCLIP_API_KEY", "")
 COMPANY = E("PAPERCLIP_COMPANY") or E("PROJECT_NAME", "")
-PLANNING_REPO = E("PAPERCLIP_PLANNING_REPO", "")
+
+
+def _origin_repo() -> str:
+    """The planning repo's path on the git host, read from this checkout's origin (an agent's run has no operator .env)."""
+    try:
+        url = subprocess.run(["git", "remote", "get-url", "origin"], capture_output=True, text=True, timeout=10).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    m = re.match(r"^(?:[a-z+]+://[^/]+/|[^@/]+@[^:/]+:)(.+?)(?:\.git)?/?$", url)
+    return m.group(1) if m else ""
+
+
+PLANNING_REPO = E("PAPERCLIP_PLANNING_REPO", "") or _origin_repo()
 FW_REPO = E("PAPERCLIP_FRAMEWORK_REPO", "draglabs/claude_template_yaml")
 FW_REF = E("PAPERCLIP_FRAMEWORK_REF", "main")
 TEMPLATE_AGENT = E("PAPERCLIP_TEMPLATE_AGENT", "Lead")

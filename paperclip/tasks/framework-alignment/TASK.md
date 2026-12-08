@@ -12,7 +12,10 @@ metadata:
 
 **Issue class: ops (routine).** The daily backstop for the Paperclip Lead's four-hour sync:
 this company's `FW_*` agents carry the framework package as it is on the template's `main`.
-Runs in the planning-repo workspace.
+Runs in the planning-repo workspace, from that repo's current `main`: the workspace
+checkout is shared and nothing brings it up to date, so first
+`git fetch -q origin main && git worktree add --detach /tmp/worktrees/<project>/<ticket> origin/main`
+and run the steps there.
 
 1. `./scripts/paperclip_company.py status`. `aligned` → comment `aligned: <commit>`, done.
    Read nothing else.
