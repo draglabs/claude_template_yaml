@@ -177,6 +177,11 @@
   var STOPPED = "This page has stopped asking the board; reload it to ask again.";
   // With the view keeping itself current (W-H7 fix 4), the page does not stop: its poll draws how the press ended.
   var HELD_POLLED = "This page no longer asks the board about this press by itself; it keeps looking for changes, and will show here how the press ended.";
+  // Not in front, the page asks nothing (W-H7 fix 5), and the held line says so in the head's voice.
+  var HELD_HIDDEN = "This page has stopped asking the board about this press while it is not in front, and will ask again when it is.";
+  var HELD_POLLED_HIDDEN = "This page has stopped looking for changes while it is not in front; when it is, it looks again and will show here how the press ended.";
+  // The held press's own sentence (_acts.html), hidden while the page asks by itself: one voice per state (W-H7 fix 5).
+  var RELOAD = "Reload this page to ask the board again.";
   function watchLine(section, doc, text) {
     if (!doc.createElement || !section.appendChild) return;
     var old = section.querySelector ? section.querySelector(".qa-watch") : null;
@@ -185,6 +190,38 @@
     line.className = "qa-watch";
     line.textContent = text;
     section.appendChild(line);
+  }
+
+  // The held presses' "Reload this page..." sentence: hidden while the page asks by itself (`quiet`), shown again when it stops. It is
+  // put in a span of its own once per block, the words around it left as they are.
+  function quietReload(doc, quiet) {
+    if (quiet) Array.prototype.slice.call(doc.querySelectorAll('[data-qa-pending="held"]')).forEach(function (section) { markReload(section, doc); });
+    Array.prototype.slice.call(doc.querySelectorAll("[data-qa-reload]")).forEach(function (one) { if (one.hidden !== quiet) one.hidden = quiet; });
+  }
+
+  function markReload(section, doc) {
+    if (section.querySelector("[data-qa-reload]")) return;
+    var found = textHolding(section, RELOAD);
+    if (!found) return;
+    var at = found.data.indexOf(RELOAD);
+    var span = doc.createElement("span");
+    span.setAttribute("data-qa-reload", "");
+    span.hidden = true;
+    span.appendChild(doc.createTextNode(RELOAD));
+    found.parentNode.insertBefore(doc.createTextNode(found.data.slice(0, at)), found);
+    found.parentNode.insertBefore(span, found);
+    found.data = found.data.slice(at + RELOAD.length);
+  }
+
+  function textHolding(node, words) {
+    var children = Array.prototype.slice.call(node.childNodes);
+    for (var i = 0; i < children.length; i += 1) {
+      var one = children[i];
+      if (one.nodeType === 3 && one.data.indexOf(words) !== -1) return one;
+      var inner = one.nodeType === 1 ? textHolding(one, words) : null;
+      if (inner) return inner;
+    }
+    return null;
   }
 
   // Asks for each pending section and swaps in its new HTML; the number still pending afterwards.
@@ -227,11 +264,11 @@
       var list = held ? heldDelays : delays;
       var at = held ? heldIndex : index;
       if (at >= list.length || !waiting.length) {
-        if (held) waiting.filter(isHeld).forEach(function (one) { watchLine(one, deps.doc, deps.stopped ? deps.stopped() : STOPPED); });
+        if (held) waiting.filter(isHeld).forEach(function (one) { watchLine(one, deps.doc, deps.words ? deps.words(false) : STOPPED); });
         if (done) done();
         return;
       }
-      if (held) waiting.filter(isHeld).forEach(function (one) { watchLine(one, deps.doc, WATCHING); });
+      if (held) waiting.filter(isHeld).forEach(function (one) { watchLine(one, deps.doc, deps.words ? deps.words(true) : WATCHING); });
       later(function () {
         if (alive && !alive()) return;
         refreshPressed(deps).then(function (left) {
@@ -853,8 +890,9 @@
     var stop = function () {
       state.stopped = true;
       cancel();
-      // It no longer looks for changes, so a held press is no longer drawn by it: W-H4's sentence is true again.
-      list(doc.querySelectorAll(".qa-watch")).forEach(function (one) { if (one.textContent === HELD_POLLED) one.textContent = STOPPED; });
+      // It no longer looks for changes, so a held press is no longer drawn by it: W-H4's sentences are true again.
+      if (held && held.stopped) held.stopped();
+      else list(doc.querySelectorAll(".qa-watch")).forEach(function (one) { if (one.textContent === HELD_POLLED) one.textContent = STOPPED; });
     };
     var failed = function () {
       state.delay = nextDelay(state.delay, config, false);
@@ -1232,30 +1270,89 @@
     var delays = watchDelays(doc.body);
     var refresher = null;
     var over = false;                 // the latest held watch has run its course (W-H7 fix 4)
+    // Whether the page asks by itself (the self-refresh switch on, and not stopped). The load's watch starts before the refresh does:
+    // until then, the switch's element says it.
+    var polling = function () { return refresher ? refresher.asking() : Boolean(doc.querySelectorAll("#qa-refresh")[0]); };
+    // While the page asks by itself and is not in front, the watches ask nothing either (W-H7 fix 5); with the switch off, as before.
+    var paused = function () { return polling() && doc.visibilityState === "hidden"; };
+    // The held line: `running`, the held watch still asks; else it has run out (and the poll, if the page asks, draws how it ended).
+    var words = function (running) {
+      if (!polling()) return running ? WATCHING : STOPPED;
+      if (doc.visibilityState === "hidden") return running ? HELD_HIDDEN : HELD_POLLED_HIDDEN;
+      return running ? WATCHING : HELD_POLLED;
+    };
+    var retell = function () {
+      list(doc.querySelectorAll(".qa-watch")).forEach(function (one) {
+        var text = one.textContent;
+        var running = text === WATCHING || text === HELD_HIDDEN;
+        if (running || text === HELD_POLLED || text === HELD_POLLED_HIDDEN || text === STOPPED) {
+          var now = words(running);
+          if (now !== text) one.textContent = now;
+        }
+      });
+    };
+    var hush = function () { quietReload(doc, polling()); };
     var sectionDeps = function () {
       var frame = /(^|[?&])frame=1(&|$)/.test(win.location.search) ? "&frame=1" : "";
       return { doc: doc, sectionUrl: function (key, held) { return "/section?key=" + encodeURIComponent(key) + (held ? "&held=1" : "") + frame; },
-               DOMParser: win.DOMParser, fetch: win.fetch.bind(win),
-               stopped: function () { return refresher && refresher.asking() ? HELD_POLLED : STOPPED; } };
+               DOMParser: win.DOMParser, fetch: win.fetch.bind(win), words: words };
     };
+    // The watch's next ask. Not in front (while the page asks by itself), it is kept, not made, and made at once when the page is in
+    // front again: time hidden uses up none of the watch's asks.
+    var waits = { timer: null, task: null };
+    var later = function (task, ms) {
+      hush();
+      waits.task = task;
+      waits.timer = null;
+      if (paused()) return;
+      var timer = win.setTimeout(function () {
+        if (waits.task !== task) { task(); return; }        // an earlier watch's: it sees it is not the latest and ends
+        waits.timer = null;
+        if (paused()) return;
+        waits.task = null;
+        task();
+      }, ms);
+      waits.timer = timer;
+    };
+    doc.addEventListener("visibilitychange", function () {
+      if (!polling()) return;
+      if (doc.visibilityState === "hidden") {
+        if (waits.timer) win.clearTimeout(waits.timer);
+        waits.timer = null;
+        retell();
+        return;
+      }
+      retell();
+      var task = waits.timer ? null : waits.task;
+      if (task) { waits.task = null; task(); }               // back in front: the ask that was due is made at once
+    });
     // A press, or the load, starts a watch from the first delay; one begun earlier stops.
     var watch = function () {
       if (!win.fetch) return;
       latest += 1;
       var mine = latest;
       over = false;
-      var ended = function () { if (mine !== latest) return; over = true; if (refresher) refresher.heldOver(); };
-      watchPressed(sectionDeps(), delays.pending, function (task, ms) { win.setTimeout(task, ms); }, ended, function () { return mine === latest; }, delays.held);
+      var ended = function () { hush(); if (mine !== latest) return; over = true; if (refresher) refresher.heldOver(); };
+      watchPressed(sectionDeps(), delays.pending, later, ended, function () { return mine === latest; }, delays.held);
     };
     // The one held section of this id, asked for as the held watch asks; how many sections are still pending after it.
     var settleHeld = function (id) {
       var deps = sectionDeps();
       deps.only = function (one) { return one.id === id; };
-      return refreshPressed(deps);
+      return refreshPressed(deps).then(function (left) { hush(); return left; });
     };
     watch();
     var archive = win.fetch ? startArchive(win, doc, {}) : null;
-    refresher = win.fetch ? startRefresh(win, doc, watch, archive, { over: function () { return over; }, settle: settleHeld }) : null;
+    refresher = win.fetch ? startRefresh(win, doc, watch, archive, { over: function () { return over; }, settle: settleHeld,
+                                                                     stopped: function () { retell(); hush(); } }) : null;
+    // The bubble's overlay closing: the page stops asking, the held watch included (the frame is removed a moment later).
+    if (refresher) refresher.close = function () {
+      latest += 1;
+      if (waits.timer) win.clearTimeout(waits.timer);
+      waits.timer = null;
+      waits.task = null;
+      refresher.stop();
+    };
     doc.addEventListener("submit", function (event) {
       var form = event.target;
       if (!form.matches || !form.matches("form[data-qa-inplace]") || !win.fetch) return;
@@ -1283,7 +1380,7 @@
       // The page is closing the panel: no field keeps focus in a frame that is going away, and the page stops asking for changes (the
       // frame is removed a moment later; opening the panel again loads the view afresh, which asks at once).
       if (!isClose(event, origins, win.parent)) return;
-      if (refresher) refresher.stop();
+      if (refresher) refresher.close();
       if (doc.activeElement) doc.activeElement.blur();
     });
     post(win.parent, READY, targets);
@@ -1299,7 +1396,7 @@
   if (typeof module === "object" && module.exports) {
     module.exports = { parseOrigins: parseOrigins, isClose: isClose, post: post, targetOrigins: targetOrigins, sectionId: sectionId, submitInPlace: submitInPlace,
                        refreshPressed: refreshPressed, watchPressed: watchPressed, hasTypedText: hasTypedText, HELD_DELAYS_MS: HELD_DELAYS_MS, watchDelays: watchDelays,
-                       busy: busy, markInFlight: markInFlight, watchLine: watchLine, WATCHING: WATCHING, STOPPED: STOPPED,
+                       busy: busy, markInFlight: markInFlight, watchLine: watchLine, WATCHING: WATCHING, STOPPED: STOPPED, RELOAD: RELOAD,
                        showTab: showTab, tabClick: tabClick, start: start, startRefresh: startRefresh, drawBoard: drawBoard,
                        nextDelay: nextDelay, SHOW_NEWER: SHOW_NEWER, startArchive: startArchive };
   }

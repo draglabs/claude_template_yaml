@@ -143,10 +143,19 @@ body { max-width: none; margin: 0; padding: 0; }
   <div class="qa-acts" id="acts-top" tabindex="-1" data-qa-fp="d52067a5ded55371.d52067a5ded55371">
 
 
-</div><!-- refresh --><div id="qa-refresh" hidden data-qa-refresh="{&#34;ceiling_ms&#34;: 120000, &#34;poll_ms&#34;: 20000, &#34;said_ms&#34;: 60000}" data-qa-version="89b3f760132c777c" data-qa-ages="6000000"></div>
+</div><!-- refresh --><style>
+/* The held and said lines come and go: in a bar fixed to the foot of the window they take no height above the content, so nothing on
+   the page moves when they do, at any scroll position (W-H7 fix 5). Empty, the bar has no height; the live region is always rendered. */
+[data-qa-lines] { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; }
+[data-qa-lines] > p { margin: 0; opacity: 1; }
+[data-qa-lines] > p:not(:empty) { background: Canvas; color: CanvasText; border-top: 1px solid rgba(128,128,128,.5); padding: .45rem max(1rem, calc((100% - 40rem) / 2)); }
+body:has(.qa-chat) [data-qa-lines] > p:not(:empty) { padding-right: max(13rem, calc((100% - 40rem) / 2)); }
+html { scroll-padding-bottom: 9rem; }
+main.qa { padding-bottom: 10rem; }
+</style><div id="qa-refresh" hidden data-qa-refresh="{&#34;ceiling_ms&#34;: 120000, &#34;poll_ms&#34;: 20000, &#34;said_ms&#34;: 60000}" data-qa-version="89b3f760132c777c" data-qa-ages="6000000"></div>
   <p class="qa-sub" data-qa-heard>Heard from the board less than a minute ago.</p>
-  <p class="qa-sub" data-qa-held></p>
-  <p class="qa-sub" data-qa-said role="status" aria-live="polite"></p><!-- /refresh -->
+  <div data-qa-lines><p class="qa-sub" data-qa-held></p>
+  <p class="qa-sub" data-qa-said role="status" aria-live="polite"></p></div><!-- /refresh -->
 
   
   <h2>Waiting for you</h2><div data-qa-board-head>
