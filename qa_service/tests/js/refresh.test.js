@@ -1135,4 +1135,6 @@ test("fix 5/1: the held and said lines are in the page's bar, which the page's o
   assert.match(block, /\[data-qa-lines\]\s*\{[^}]*position:\s*fixed[^}]*bottom:\s*0/);
   assert.match(block, /\[data-qa-lines\] > p:not\(:empty\)\s*\{[^}]*background/);   // readable over what it covers
   assert.doesNotMatch(block, /display:\s*none/);                          // the live region is always rendered, so what it says is heard
+  // The board chat's button is fixed to the same corner, above the bar: the bar's words keep clear of it.
+  assert.match(block, /body:has\(\.qa-chat\) \[data-qa-lines\] > p:not\(:empty\)\s*\{[^}]*padding-right:/);
 });

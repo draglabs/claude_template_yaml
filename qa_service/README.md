@@ -1398,8 +1398,8 @@ on for the project on the settings page. The numbers are in one place, `qa/fresh
   announced. Focus resting on a result sentence (where a press or a note puts it) holds nothing back: the section is drawn and the focus
   stays on the same sentence. The two lines sit in a bar fixed to the foot of the window (`[data-qa-lines]`, styled in `_refresh.html`;
   W-H7 fix 5): they take no height above the content, so what he is in or reading does not move on screen when they appear or go, even
-  at the top of the page, where scrolling could not make up for it. Empty, the bar has no height (the live region stays rendered); the
-  heard line stays under the heading.
+  at the top of the page, where scrolling could not make up for it. Empty, the bar has no height (the live region stays rendered); its
+  words keep clear of the board chat's button in the same corner; the heard line stays under the heading.
 - **No age is claimed while the page does not ask** (W-H7 fix 3). While the page asks, the heard line and the head's "Read N ago." are
   the service's words of the last answer (every 20 seconds), and the sections' ages are drawn again at least every 5 minutes. When it
   stops or cannot ask (signed out, the switch turned off, this service not answering, the page not in front), every line that says an
