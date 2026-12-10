@@ -51,6 +51,9 @@ class TryBoard(FakeBoard):
         self.down = False
         self.refuse: Dict[str, Dict[str, Any]] = {}
         self.issue_fails: Dict[str, str] = {}       # ticket id -> the sentence a read of that one ticket fails with
+        # W-J1: ticket id -> the ids of the tickets it waits on. A ticket named here carries its blockers as the live board says them,
+        # worked out from where they stand when it is read: `blockerAttention` on its list row, `blockedBy` on its single read.
+        self.blocked_by: Dict[str, list] = {}
         self._land_lock = threading.Lock()
 
     def counts(self) -> Dict[str, int]:
@@ -95,6 +98,20 @@ class TryBoard(FakeBoard):
         return Answer(problem="%s could not be done: the board answered HTTP %d%s" % (WRITES[method], status, ": " + words if words else ""),
                       status=status, unknown=status in GATEWAY_ERRORS)
 
+    def _blockers(self, issue_id: str) -> list:
+        return [dict(id=one, identifier=(self.issues.get(one) or {}).get("identifier", one), status=(self.issues.get(one) or {}).get("status"))
+                for one in self.blocked_by.get(issue_id, [])]
+
+    def _moved(self, row):
+        row = super()._moved(row)
+        issue = row.get("id") if isinstance(row, dict) else None
+        if issue not in self.blocked_by:
+            return row
+        open_ = [one for one in self._blockers(issue) if one["status"] not in ("done", "cancelled")]
+        return dict(row, blockerAttention={"unresolvedBlockerCount": len(open_),
+                                           "sampleBlockerIdentifier": open_[0]["identifier"] if open_ else None,
+                                           "directBlockerIssueId": open_[0]["id"] if open_ else None})
+
     def comments(self, issue_id, newest=None):
         if self.down:
             return self._note("comments", issue_id, newest)
@@ -107,7 +124,10 @@ class TryBoard(FakeBoard):
             with self._lock:
                 self.calls.append(("issue", (issue_id,)))
             return Answer(problem=self.issue_fails[issue_id], status=502)
-        return super().issue(issue_id)
+        answer = super().issue(issue_id)
+        if answer.ok and issue_id in self.blocked_by:
+            answer = Answer(value=dict(answer.value, blockedBy=self._blockers(issue_id)))
+        return answer
 
     def create_issue(self, *, title, description, assignee_agent_id, project_id):
         return self.refused("create_issue") or super().create_issue(title=title, description=description,
@@ -172,7 +192,7 @@ class TryBoard(FakeBoard):
         return {"slow": list(self.slow) if self.slow is not None else None, "dead": self.down, "refuse": dict(self.refuse), "fail": dict(self.problems),
                 "answer_lost": dict(self.answer_lost), "write_lost": sorted(self.write_lost), "sleep": dict(self.sleep),
                 "comments_land": self.comments_land, "issue_fails": dict(self.issue_fails), "reopens_on_comment": self.reopens_on_comment, "blocked_at": self.blocked_at,
-                "applies_updates": self.applies_updates}
+                "applies_updates": self.applies_updates, "blocked_by": {key: list(one) for key, one in self.blocked_by.items()}}
 
 
 def _as_board_json(method: str, value: Any) -> Any:

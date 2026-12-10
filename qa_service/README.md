@@ -1541,6 +1541,34 @@ project (two board projects among them) and 12 on the other, a pull request on a
 on a comment on one project and one that does not on the other. Switch `archive` on for the project (`ctl switch`), and `self-refresh`
 to see it kept current.
 
+### The Start press
+
+Behind the `start-press` feature switch (W-J1). It ships off; off, the page, the service's reads of the board and what it keeps are as
+they were: `fdr_start` is not asked for or read, and a post naming Start is "not a press this page makes".
+
+- **Not started.** A new ticket is not built until a presser presses Start. With the switch on, `fdr_start` is one more wanted label: its
+  id is asked for with the others (asked again within the hour when the board has none, as a missing waiting label is; asked at once on
+  the first read after the switch goes on), and its list is read beside the waiting labels' lists, one more call a read. A board with no
+  such label has no such tickets: nothing is drawn and nothing is said. Each ticket carrying it (in the registered ticket prefix, and
+  not already waiting in a QA round) is drawn in its board project's tab in a stage "Not started", before the QA stage, and counted in
+  the tab's number. Its comments are not read: the section shows the title, the `**What:**` summary, how long it has waited (its stay
+  under `fdr_start`, as the waiting labels' stays), and, when the list row's `blockerAttention.unresolvedBlockerCount` is above 0, "It
+  waits on <`sampleBlockerIdentifier`>, which is still open. Once started, it begins by itself when that one closes."
+- **The press.** One form, as every press: the optional notes box, Save note, Notify the team, and **Start**. The post passes the same
+  gate and presser check as every press (a viewer sees the stage and no button). Like the others it is recorded, pre-checked, locked per
+  ticket, held by its stay token (`view.stay_token`, one press from two tabs), and settled by W-H4's and W-H15's rules. It reads the
+  ticket fresh (`GET issues/<id>`) and decides by that read alone (`presses.open_blockers`, used by `presses.decide`): an entry of
+  `blockedBy` is open unless its `status` is `done` or `cancelled` (one whose status the read does not say counts as open; a read with
+  no `blockedBy` list refuses the press in one sentence and sends nothing). The update carries the comment (first line `Start`, his notes
+  quoted, the closing lines) and the labels without `fdr_start`; with no open blocker it also sets `in_progress` and names the present
+  holder again (a ticket with none is refused, as a planning ticket is); with one open it sends no status and no assignee, so the board
+  keeps the ticket as it is and starts it by itself when the blocker closes. The status the ticket had decides nothing. The answer says
+  which: "fdr_start is cleared and the ticket is in progress with its builder." or "fdr_start is cleared. <blocker> is still open, so the
+  ticket stays as it is and begins by itself when that one closes." A section drawn later from the record alone says both ways.
+- **After it.** The ticket keeps its section, "Started.", with the press and where it is, as a pressed ticket does. With no run on it,
+  a Start's "where it is" says that this is as it should be while a ticket it waits on is open, and that something has gone wrong if it
+  waits on none, never only the second.
+
 ### The board chat
 
 A chat bubble sits at the lower right of the view. A signed-in person uses it to ask simple questions about what is on the board.
@@ -2056,7 +2084,7 @@ the run's clock is ahead. The actions, named in `tools/try/trycontrol.py`:
 | `state` | (GET) | the run: sources, options, ports, hosts, the seeded pressed and held tickets, each project's tokens |
 | `clock` | `{"forward": 120}` | moves the clock of the service and the board forward |
 | `board` | `{"project", ...}` with any of `"fail": {"who_am_i": "words"}`, `"refuse": {"update_issue": {"status": 422, "body": {"message": "ticket is locked"}}}`, `"dead": true`, `"sleep": {"issue": 3}`, `"issue_fails": {"id-NTH-7": "words"}`, `"answer_lost": {"update_issue": "update without its comment"}`, `"write_lost": [...]`, `"slow": [2, 50]`, `"comments_land"`, `"reopens_on_comment"`, `"blocked_at"`, `"lands_late": "NTH-97"` (needs an update that reached the board: hold the press with `slow`, not `write_lost`, before it; the last update sent for that ticket lands now, its comment with it; an update the board already applied is not applied again, as the comment is the real board's second write and changes nothing else) | how the stand-in board answers; GET `board?project=north` says how it is set (see below) |
-| `ticket` | `{"project", "identifier", "round": "1"\|"2"\|"planning"\|"closed"\|"none", "set": {"title", "status", "updatedAt", "blockedTransitionAt", ...}, "comment": {"body", "authorType"}, "read": false}` | adds or changes a ticket (labels follow its round), then the service reads it (`"read": false`: not yet); GET `ticket?project=north&identifier=NTH-1` reads it with its comments |
+| `ticket` | `{"project", "identifier", "round": "1"\|"2"\|"planning"\|"start"\|"closed"\|"none", "set": {"title", "status", "updatedAt", "blockedTransitionAt", ...}, "comment": {"body", "authorType"}, "blocked_by": ["NTH-62"], "read": false}` | adds or changes a ticket (labels follow its round; `start` is `fdr_start`, which only the `w_j1` layer puts on north's board), then the service reads it (`"read": false`: not yet); `blocked_by` (W-J1) names the tickets it waits on, `[]` for none: its list row's `blockerAttention` and its single read's `blockedBy` follow where they stand; GET `ticket?project=north&identifier=NTH-1` reads it with its comments |
 | `read` | `{"project", "kinds": ["view"]}` | the service reads now, in the control's own thread, and answers when every read has ended: `view` (what an open reads), or any of `board`, `runs`, `apps`, `pulls` and `archive` (these two whatever their age), `accepted`, `git` |
 | `switch` | `{"project", "name", "on"}` | a feature switch of one project, as the settings page sets it |
 | `counts` | (GET), `{"reset": true}` | the board's calls by name, per project |
@@ -2140,6 +2168,13 @@ variable into words):
   the ticket once). Closed by another hand after that (`c ticket '{..., "round":"closed"}'`) it is said in the ticket's Archive
   block (the scenario switched the Archive on), or at the top of "Notes on tickets that are no longer waiting" with the Archive off.
 - *A planning ticket:* `c scenario '{"name":"planning","project":"north","identifier":"NTH-90","blocked":true}'`.
+- *The Start press* (W-J1): start with `--with w_j1`, then `c switch '{"project":"north","name":"start-press","on":true}'` and
+  `c read '{"project":"north"}'`. North's App tab shows NTH-60 (no blocker) and NTH-61 (waits on NTH-62, open) as Not started, before
+  the QA tickets; the Website tab NTH-63. South's board has no `fdr_start` label: nothing of it is drawn there. Close the blocker:
+  `c ticket '{"project":"north","identifier":"NTH-62","set":{"status":"done"}}'`; give a ticket one:
+  `c ticket '{"project":"north","identifier":"NTH-60","blocked_by":["NTH-62"]}'` (the page drawn before it still says none, and the
+  press decides by its own read). The stand-in answers the press as the board does: the update (labels; status and assignee only when
+  sent), then its comment. It does not start a ticket by itself when its blocker closes, as the real board does.
 - *A chat send with a half fails as with a real key:* post the chat a conversation holding `\ud800` (as `JSON.stringify` writes a lone
   half); the answer is the stop line "The chat could not get an answer. Send it again to ask again." and the log says "the model's call
   ended as failed (UnicodeEncodeError)". `c model '{"project":"north","sdk_encoding":false}'` lets the half through.

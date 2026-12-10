@@ -46,7 +46,12 @@ NOT_IN_HAND = "the ticket itself was not in hand to see how it stood"
 # with the press, and stays his draft.
 NOTE_KEPT = "a note that went with it is not in its comment, and is kept as a draft"
 PLANNING_ROUND = "planning"
-ROUNDS = ("1", "2", PLANNING_ROUND)          # the rounds a press is made in (KINDS)
+START_ROUND = "start"                        # W-J1: a ticket carrying fdr_start, before it is built (behind the start-press switch)
+START_SWITCH = "start-press"
+ROUNDS = ("1", "2", PLANNING_ROUND, START_ROUND)          # the rounds a press is made in (KINDS)
+# A blocker the board has resolved. One in any other status, or whose status the single read does not say, is open: a wrong "open" only
+# leaves the ticket to begin by itself when the board resolves it, a wrong "resolved" would start work under a live blocker.
+RESOLVED = ("done", "cancelled")
 
 
 @dataclass(frozen=True)
@@ -65,6 +70,7 @@ KINDS: Dict[str, Kind] = {
     "accept_keep": Kind("accept_keep", "2", comments.ACCEPT_KEEP, "fdr_qa_2", "lead_review", "FW_Paperclip_Lead"),
     "write": Kind("write", PLANNING_ROUND, comments.WRITE, "fdr_question", None, None),
     "cut": Kind("cut", PLANNING_ROUND, comments.CUT, "fdr_question", None, None),
+    "start": Kind("start", START_ROUND, comments.START, "fdr_start", None, None),
 }
 
 
@@ -76,7 +82,8 @@ class Planned:
     comment: str
     label_ids: Tuple[str, ...]        # the whole set the ticket carries after the press
     assignee: str
-    status: str
+    status: str                       # in_progress, or "" for none written (Start while a blocker is open)
+    waits_on: Tuple[str, ...] = ()    # Start: the open blockers the fresh read named, which keep the status unwritten
 
 
 def behind(what: Sequence[str]) -> str:
@@ -97,6 +104,26 @@ def _ids(row: Mapping[str, Any], by_name: Mapping[str, str]) -> List[str]:
     if isinstance(listed, list):
         return [one for one in listed if isinstance(one, str) and one]
     return list(by_name.values())
+
+
+NO_BLOCKERS_SAID = ("The board's read of %s did not say which tickets it waits on, so whether it may begin now cannot be told. Nothing "
+                    "was sent.")
+
+
+def open_blockers(row: Mapping[str, Any]) -> Optional[Tuple[str, ...]]:
+    """The open blockers of a ticket as its single read gives them (`blockedBy`: the list rows do not carry it), each by its identifier
+    (its id when it has none); None when the read does not carry the list. Open: any status but the resolved ones, a status not said
+    included. The one place Start's outcome is decided from (decide)."""
+    listed = row.get("blockedBy")
+    if not isinstance(listed, list):
+        return None
+    found = []
+    for one in listed:
+        if not isinstance(one, Mapping) or (isinstance(one.get("status"), str) and one["status"].strip() in RESOLVED):
+            continue
+        name = one.get("identifier") if isinstance(one.get("identifier"), str) and one["identifier"].strip() else one.get("id")
+        found.append(name.strip() if isinstance(name, str) and name.strip() else "a ticket")
+    return tuple(found)
 
 
 def decide(kind_name: str, row: Mapping[str, Any], board_labels: Mapping[str, str], board_agents: Mapping[str, str],
@@ -122,7 +149,15 @@ def decide(kind_name: str, row: Mapping[str, Any], board_labels: Mapping[str, st
             missing.append("agent named %s" % kind.agent)
     if missing:
         return Answer(problem=behind(missing))
-    if not kind.agent:
+    waits_on: Tuple[str, ...] = ()
+    if kind.name == "start":
+        found = open_blockers(row)
+        if found is None:
+            return Answer(problem=NO_BLOCKERS_SAID % ticket)
+        waits_on = found
+    if waits_on:
+        agent_id = ""          # Start with a blocker open: no status is written, so no holder need be named; the board keeps its own
+    elif not kind.agent:
         # The board refuses in_progress with no assignee in the same update, so the holder it has is named again.
         holder = row.get("assigneeAgentId")
         if not isinstance(holder, str) or not holder.strip():
@@ -136,7 +171,7 @@ def decide(kind_name: str, row: Mapping[str, Any], board_labels: Mapping[str, st
     return Answer(value=Planned(
         kind=kind.name, round=kind.round, first_line=kind.first_line,
         comment=comments.press_comment(kind.first_line, drafts, by, commits),
-        label_ids=tuple(ids), assignee=agent_id, status=IN_PROGRESS))
+        label_ids=tuple(ids), assignee=agent_id, status="" if waits_on else IN_PROGRESS, waits_on=waits_on))
 
 
 def landed_unsent(press: Any) -> bool:

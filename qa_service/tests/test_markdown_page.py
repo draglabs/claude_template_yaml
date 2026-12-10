@@ -215,7 +215,7 @@ class EveryTextSurfaceTest(unittest.TestCase):
         view = view_templates()
         for name in ("t.what_to_try", "t.review", "t.strategist_last"):
             self.assertRegex(view, r"\{\{ %s\|markdown\(3, (waiting|planning)\.board_base, (waiting|planning)\.ticket_prefix, shown=tab\.current\)" % re.escape(name))
-        self.assertEqual(view.count("{{ t.summary }}"), 2)       # the one-line summary is plain text: no link in a section's header
+        self.assertEqual(view.count("{{ t.summary }}"), 3)       # the one-line summary is plain text: no link in a section's header (W-J1: Start's too)
         for old in ("comment_links", "|addresses"):
             self.assertNotIn(old, view)
         with open(pages.TEMPLATES + "/_acts.html", encoding="utf-8") as handle:
