@@ -110,6 +110,48 @@ class LostCommentTest(Case):
         self.assertEqual([d.body for d in self.drafts()], ["riding zzq"])
 
 
+NOT_CONFIRMED = "Start on ACM-31 could not be confirmed: its label is off the ticket but its comment did not reach it."
+
+
+class NotConfirmedTest(Case):
+    """Ruling 6: a Start with a blocker open and no note, its label gone and its comment not on the ticket (W-H15's case), is said once at
+    the top of the notes on tickets no longer waiting, for a day, as W-H15's taken-back sentence is."""
+
+    def settle_unsent(self, n, note=""):
+        self.lose_the_comment(n, note=note)
+        self.page()
+        self.fake.run_behind()
+        self.assertEqual(self.press_record(n).state, "superseded")
+
+    def test_it_is_said_to_the_presser_at_the_top_of_the_notes_block_for_a_day(self):
+        self.settle_unsent(31)
+        self.assertEqual(self.drafts(), [])
+        planning = plain(self.page(path="/?tab=planning"))
+        self.assertEqual(planning.count(NOT_CONFIRMED), 1)
+        self.assertNotIn(NOT_CONFIRMED, plain(self.page(self.sign_in("carol"), path="/?tab=planning")))   # as W-H15's: to the presser
+        self.clock.forward(86400)
+        self.assertNotIn(NOT_CONFIRMED, plain(self.page(path="/?tab=planning")))
+
+    def test_with_a_note_it_is_w_h15s_sentence_with_the_note_and_not_this_one(self):
+        self.settle_unsent(31, note="a note zzq")
+        planning = plain(self.page(path="/?tab=planning"))
+        self.assertIn("The comment of Start did not reach ACM-31", planning)
+        self.assertNotIn("could not be confirmed", planning)
+
+    def test_another_press_in_the_same_case_says_nothing_new(self):
+        self.page()
+        self.board.write_lost.add("update_issue")
+        self.post("/press", ticket="id-2", kind="accept", inplace=True)              # Accept on ACM-2, nothing of it reached the board
+        self.board.write_lost.clear()
+        self.board.rows_by_label["label-2"] = []
+        self.board.issues["id-2"] = dict(self.board.issues["id-2"], labels=[], labelIds=[])   # another hand took the label
+        self.clock.forward(131)
+        self.page()
+        self.fake.run_behind()
+        self.assertEqual(self.registry_store().latest_press("id-2", "2").state, "superseded")
+        self.assertNotIn("could not be confirmed", plain(self.page(path="/?tab=planning")))
+
+
 class OutcomeTest(Case):
     """Finding 2: the pressed section says the outcome on its first draw, on a redraw and on a reload, from the record."""
 
