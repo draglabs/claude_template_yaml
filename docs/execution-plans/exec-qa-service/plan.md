@@ -78,6 +78,7 @@ Items started before 2026-12-04 (through W-H4 and W-H6) ran the earlier cycle: a
 | W-J5 | [Each tab is a board of six lanes](w-j5.md) | L | ⚠️ | pending | — | W-J1, W-J4 |
 | W-J6 | [A card names its phase; the board narrows to one](w-j6.md) | S | — | pending | — | W-J5 |
 | W-J7 | [A planning ticket and what it became link both ways; a board identifier is a link](w-j7.md) | S | ⚠️ | pending | — | W-J4 |
+| W-J8 | [A floor under the board reads a request can cause](w-j8.md) | S | ⚠️ | pending | — | W-J1 |
 
 ## Notes
 
