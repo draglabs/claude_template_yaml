@@ -191,7 +191,9 @@ def put_ticket(board, now: float, identifier: str, round_: Optional[str] = None,
         elif round_ == "closed":
             ticket.update(labels=[], labelIds=[], status="done")
             ticket.setdefault("completedAt", ticket["updatedAt"])
-        elif round_ != "none":
+        elif round_ == "none":
+            ticket.update(labels=[], labelIds=[])          # in no list: it carries none of the labels the lists are read by
+        else:
             raise ValueError("%r is not a place for a ticket: say 1, 2, planning, closed or none" % round_)
     for key, value in (fields or {}).items():
         if value is None:

@@ -1552,8 +1552,11 @@ they were: `fdr_start` is not asked for or read, and a post naming Start is "not
   such label has no such tickets: nothing is drawn and nothing is said. Each ticket carrying it (in the registered ticket prefix, and
   not already waiting in a QA round) is drawn in its board project's tab in a stage "Not started", before the QA stage, and counted in
   the tab's number. Its comments are not read: the section shows the title, the `**What:**` summary, how long it has waited (its stay
-  under `fdr_start`, as the waiting labels' stays), and, when the list row's `blockerAttention.unresolvedBlockerCount` is above 0, "It
-  waits on <`sampleBlockerIdentifier`>, which is still open. Once started, it begins by itself when that one closes."
+  under `fdr_start`, as the waiting labels' stays), and, when the list row's `blockerAttention.unresolvedBlockerCount` is above 0 and its
+  `reason` is `active_dependency` (a blocked-by link; a row with no `reason` at all counts as one), "It waits on
+  <`sampleBlockerIdentifier`>, which is still open. Once started, it begins by itself when that one closes." A ticket waiting on an open
+  child (`reason` `active_child`) is counted there too, but the child is not in the single read's `blockedBy`, so the press starts it:
+  nothing is said of waiting for it.
 - **The press.** One form, as every press: the optional notes box, Save note, Notify the team, and **Start**. The post passes the same
   gate and presser check as every press (a viewer sees the stage and no button). Like the others it is recorded, pre-checked, locked per
   ticket, held by its stay token (`view.stay_token`, one press from two tabs), and settled by W-H4's and W-H15's rules. It reads the
@@ -1562,12 +1565,37 @@ they were: `fdr_start` is not asked for or read, and a post naming Start is "not
   no `blockedBy` list refuses the press in one sentence and sends nothing). The update carries the comment (first line `Start`, his notes
   quoted, the closing lines) and the labels without `fdr_start`; with no open blocker it also sets `in_progress` and names the present
   holder again (a ticket with none is refused, as a planning ticket is); with one open it sends no status and no assignee, so the board
-  keeps the ticket as it is and starts it by itself when the blocker closes. The status the ticket had decides nothing. The answer says
-  which: "fdr_start is cleared and the ticket is in progress with its builder." or "fdr_start is cleared. <blocker> is still open, so the
-  ticket stays as it is and begins by itself when that one closes." A section drawn later from the record alone says both ways.
-- **After it.** The ticket keeps its section, "Started.", with the press and where it is, as a pressed ticket does. With no run on it,
-  a Start's "where it is" says that this is as it should be while a ticket it waits on is open, and that something has gone wrong if it
-  waits on none, never only the second.
+  keeps the ticket as it is and starts it by itself when the blocker closes. The status the ticket had decides nothing. A fresh read
+  that finds `fdr_start` gone sends nothing: "<ticket> no longer carries fdr_start: it has already been started or moved by another hand.
+  Nothing was sent; a note typed here is kept as your draft." (and, when a read since has taken the ticket off the list, "That ticket
+  no longer waits for Start: it has already been started or moved by another hand. Nothing was sent.", with the draft sentence when a
+  note was typed); no press is recorded. The answer says which outcome: "fdr_start is cleared and the ticket is in progress with its
+  builder." or "fdr_start is cleared. <blocker> is still open, so the ticket stays as it is and begins by itself when that one closes."
+- **What it did is kept on the record** (W-J1 fix-1): the press row's `waits_on` column, a JSON list of the open blockers the fresh read
+  named, `[]` when it wrote `in_progress`, null for every other press and for a Start recorded before the column (`presses.start_waits`).
+  Everything that says the outcome later reads it, never a stored sentence.
+- **After it.** The ticket keeps its section with the press and where it is, as a pressed ticket does, listed still or not. Where a
+  Start ticket stands is said at the top of its block of notes and buttons (`view.start_stage`), which the press's own answer draws
+  again: "Not started." (with the open blocker) before, and "Started." or "Start pressed, to begin when <blocker> closes." once the press
+  stands, never "Not started." then; how long it waited is no longer said. The press line adds, on every draw: "Started: fdr_start was cleared and the ticket set in progress with its builder." or "fdr_start was cleared and the
+  ticket left as it was: when Start was pressed it waited on <blocker>, which was still open, and it begins by itself when that one
+  closes." Both are said as of the press. When the blocker closes and the board starts the ticket, the "where it is" line, from the
+  board's runs, says so ("Waiting for <agent>, next in line.", "Being worked on by <agent> for ..."). With no run on it: for a Start that
+  left it waiting, "No run is working on this ticket or waiting for it, as it should be: when Start was pressed it waited on <blocker>,
+  which was still open, and it begins by itself when that one closes." (also in the first five minutes, in place of "Handed on");
+  for one that wrote `in_progress`, the ordinary "Nobody is working on this ticket ... something has gone wrong."; for a Start recorded
+  before `waits_on`, both ways.
+- **Held, and the comment that never came.** Held like any press. When the update landed and its comment did not (the board's two
+  writes), W-H16 holds for a Start that wrote `in_progress`: a read with the ticket in hand that finds `fdr_start` gone and the ticket in
+  progress records it done with its remark, its section and "where it is" kept, saying "Start itself landed on <ticket> (fdr_start was off
+  it and it was in progress when it was read, as the press sets it), but its comment did not reach the ticket, so the notes that went
+  with it are your unsent drafts again; nothing was posted for them.", the notes shown there as his drafts. The board step reads such a
+  ticket itself for this (one more call, only while a Start that wrote `in_progress` is held and its label is gone from the list). A
+  Start that wrote no status (a blocker open) set only the label, and the label gone alone is W-H15's own case, which the service cannot
+  tell from another hand's: it is recorded as not having reached the ticket, the notes come back as unsent drafts and are shown with
+  that sentence under "Notes on tickets that are no longer waiting" (the Planning tab). Never posted by themselves.
+- **Switched off.** A Start posted from a page drawn while the switch was on says in the ticket's section "Start is switched off for this
+  project, so this press is not made here now. Nothing was sent, and nothing typed here was kept. Reload to see the page without it."
 
 ### The board chat
 
@@ -2084,7 +2112,7 @@ the run's clock is ahead. The actions, named in `tools/try/trycontrol.py`:
 | `state` | (GET) | the run: sources, options, ports, hosts, the seeded pressed and held tickets, each project's tokens |
 | `clock` | `{"forward": 120}` | moves the clock of the service and the board forward |
 | `board` | `{"project", ...}` with any of `"fail": {"who_am_i": "words"}`, `"refuse": {"update_issue": {"status": 422, "body": {"message": "ticket is locked"}}}`, `"dead": true`, `"sleep": {"issue": 3}`, `"issue_fails": {"id-NTH-7": "words"}`, `"answer_lost": {"update_issue": "update without its comment"}`, `"write_lost": [...]`, `"slow": [2, 50]`, `"comments_land"`, `"reopens_on_comment"`, `"blocked_at"`, `"lands_late": "NTH-97"` (needs an update that reached the board: hold the press with `slow`, not `write_lost`, before it; the last update sent for that ticket lands now, its comment with it; an update the board already applied is not applied again, as the comment is the real board's second write and changes nothing else) | how the stand-in board answers; GET `board?project=north` says how it is set (see below) |
-| `ticket` | `{"project", "identifier", "round": "1"\|"2"\|"planning"\|"start"\|"closed"\|"none", "set": {"title", "status", "updatedAt", "blockedTransitionAt", ...}, "comment": {"body", "authorType"}, "blocked_by": ["NTH-62"], "read": false}` | adds or changes a ticket (labels follow its round; `start` is `fdr_start`, which only the `w_j1` layer puts on north's board), then the service reads it (`"read": false`: not yet); `blocked_by` (W-J1) names the tickets it waits on, `[]` for none: its list row's `blockerAttention` and its single read's `blockedBy` follow where they stand; GET `ticket?project=north&identifier=NTH-1` reads it with its comments |
+| `ticket` | `{"project", "identifier", "round": "1"\|"2"\|"planning"\|"start"\|"closed"\|"none", "set": {"title", "status", "updatedAt", "blockedTransitionAt", ...}, "comment": {"body", "authorType"}, "blocked_by": ["NTH-62"], "read": false}` | adds or changes a ticket (labels follow its round; `start` is `fdr_start`, which only the `w_j1` layer puts on north's board; `none` takes every label off, as another hand would), then the service reads it (`"read": false`: not yet); `blocked_by` (W-J1) names the tickets it waits on, `[]` for none: its list row's `blockerAttention` and its single read's `blockedBy` follow where they stand; GET `ticket?project=north&identifier=NTH-1` reads it with its comments |
 | `read` | `{"project", "kinds": ["view"]}` | the service reads now, in the control's own thread, and answers when every read has ended: `view` (what an open reads), or any of `board`, `runs`, `apps`, `pulls` and `archive` (these two whatever their age), `accepted`, `git` |
 | `switch` | `{"project", "name", "on"}` | a feature switch of one project, as the settings page sets it |
 | `counts` | (GET), `{"reset": true}` | the board's calls by name, per project |

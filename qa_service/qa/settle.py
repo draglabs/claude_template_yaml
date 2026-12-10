@@ -62,6 +62,8 @@ def applied_by(row: Optional[Mapping[str, Any]], press: PressRow, agents: Option
     agent, and carrying the label the press adds. False when it does not, and when it cannot be told (no row in hand, a press that
     names no agent of its own, or the agent's id is not kept): nothing is claimed then."""
     kind = presses.KINDS.get(press.kind)
+    if kind is not None and kind.name == "start":
+        return presses.start_applied(row, press)          # W-J1: the label gone and in progress, where the press wrote it
     wanted = (agents or {}).get(kind.agent) if kind is not None and kind.agent else None
     if row is None or not wanted:
         return False

@@ -106,6 +106,9 @@ def _ids(row: Mapping[str, Any], by_name: Mapping[str, str]) -> List[str]:
     return list(by_name.values())
 
 
+# W-J1: a Start whose fresh read finds fdr_start gone sends nothing: another hand started the ticket or moved it on. His notes stay drafts.
+START_GONE = ("%s no longer carries fdr_start: it has already been started or moved by another hand. Nothing was sent; a note "
+              "typed here is kept as your draft.")
 NO_BLOCKERS_SAID = ("The board's read of %s did not say which tickets it waits on, so whether it may begin now cannot be told. Nothing "
                     "was sent.")
 
@@ -133,6 +136,8 @@ def decide(kind_name: str, row: Mapping[str, Any], board_labels: Mapping[str, st
     if kind is None:
         return Answer(problem="That is not a press this page makes. Nothing was sent.")
     on_it = _labels(row)
+    if kind.name == "start" and kind.remove not in on_it:
+        return Answer(problem=START_GONE % ticket)
     if kind.remove not in on_it or (kind.name == "complete" and "fdr_qa_2" in on_it):
         return Answer(problem="%s does not carry %s any more, so this press is not for it now. Nothing was sent. "
                               "Reload to see where it got to." % (ticket, kind.remove))
@@ -172,6 +177,59 @@ def decide(kind_name: str, row: Mapping[str, Any], board_labels: Mapping[str, st
         kind=kind.name, round=kind.round, first_line=kind.first_line,
         comment=comments.press_comment(kind.first_line, drafts, by, commits),
         label_ids=tuple(ids), assignee=agent_id, status="" if waits_on else IN_PROGRESS, waits_on=waits_on))
+
+
+def start_waits(press: Any) -> Optional[Tuple[str, ...]]:
+    """W-J1: what a Start press did, as its record keeps it (`waits_on`): () when it wrote in_progress (no open blocker), the open blockers
+    its fresh read named when it wrote no status; None for any other press, and for a Start recorded before this was kept (then which of
+    the two it was is not known, and nothing is claimed)."""
+    kept = getattr(press, "waits_on", None)
+    if getattr(press, "kind", "") != "start" or not isinstance(kept, str):
+        return None
+    try:
+        found = json.loads(kept)
+    except ValueError:
+        return None
+    if not isinstance(found, list) or not all(isinstance(one, str) for one in found):
+        return None
+    return tuple(found)
+
+
+def joined(names: Sequence[str]) -> str:
+    """Identifiers in a sentence: "ACM-40", "ACM-40 and ACM-41", "ACM-40, ACM-41 and ACM-42"."""
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+
+
+def start_outcome(waits: Optional[Sequence[str]]) -> str:
+    """What a Start press did, said in its pressed section for as long as the section is shown: as of the press, never as the present (the
+    blocker may close and the board start the ticket meanwhile; the "where it is" line says that)."""
+    if waits is None:
+        return "fdr_start was cleared."
+    if not waits:
+        return "Started: fdr_start was cleared and the ticket set in progress with its builder."
+    return ("fdr_start was cleared and the ticket left as it was: when Start was pressed it waited on %s, which %s still open, and it "
+            "begins by itself when %s closes." % (joined(waits), "was" if len(waits) == 1 else "were",
+                                                   "that one" if len(waits) == 1 else "the last of them"))
+
+
+def start_head(waits: Optional[Sequence[str]]) -> str:
+    """The sub-line of a Start's pressed ticket, under its title."""
+    if waits is None:
+        return "Start pressed."
+    if not waits:
+        return "Started."
+    return "Start pressed, to begin when %s closes." % (waits[0] if len(waits) == 1 else "the last of " + joined(waits))
+
+
+def start_applied(row: Optional[Mapping[str, Any]], press: Any) -> bool:
+    """W-H16 for Start: a read with the ticket in hand found it standing as the press sets it. A Start that wrote in_progress (no open
+    blocker): fdr_start gone and the ticket in progress. A Start that wrote no status (a blocker open) sets only the label, and the label gone
+    alone is W-H15's own case, which the service cannot tell from another hand's (settle.NO_COMMENT): never claimed. Nor for a Start
+    recorded before what it wrote was kept."""
+    if row is None or start_waits(press) != ():
+        return False
+    labels = [one.get("name") for one in row.get("labels") or [] if isinstance(one, Mapping)]
+    return KINDS["start"].remove not in labels and row.get("status") == IN_PROGRESS
 
 
 def landed_unsent(press: Any) -> bool:

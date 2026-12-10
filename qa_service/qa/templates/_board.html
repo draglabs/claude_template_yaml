@@ -29,14 +29,10 @@
           <span class="qa-tag qa-project">{{ t.project_words }}</span>
           {{ t.title }}
         </h3>
-        {% if t.is_start %}{# W-J1: the stage before the QA stage, behind the start-press switch #}
-        {% if entry.pressed_only %}
-        <p class="qa-sub">Started.</p>
-        {% else %}
-        <p class="qa-sub">{{ t.round_words }}.{% if entry.waited %} Waiting {{ entry.waited }}.{% endif %}</p>
-        {% if t.blockers == 1 %}<p class="qa-sub">It waits on {{ t.blocker or "another ticket" }}, which is still open. Once started, it begins by itself when that one closes.</p>
-        {% elif t.blockers %}<p class="qa-sub">It waits on {{ t.blockers }} tickets that are still open{% if t.blocker %}, {{ t.blocker }} among them{% endif %}. Once started, it begins by itself when the last of them closes.</p>{% endif %}
-        {% endif %}
+        {% if t.is_start %}{# W-J1: the stage before the QA stage, behind the start-press switch. Where it stands (Not started, or what its
+           press did) is said at the top of its block (view.start_stage), which a press's answer draws again: never "Not started." of a ticket
+           whose Start stands (W-J1 fix-1). #}
+        {% if entry.waited and not entry.get("start_pressed") %}<p class="qa-sub">Waiting {{ entry.waited }}.</p>{% endif %}
         {% if t.summary %}<p class="qa-summary">{{ t.summary }}</p>{% endif %}
         {% elif entry.pressed_only %}
         <p class="qa-sub">{{ t.round_words }}, pressed. Its next check is not ready yet.</p>

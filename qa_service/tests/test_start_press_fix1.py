@@ -125,21 +125,21 @@ class OutcomeTest(Case):
             with self.subTest(name):
                 self.assertIn(STARTED_SAID, plain(text))
                 self.assertNotIn(WAITS_SAID, plain(text))
-                if name.startswith("reload"):
-                    head = plain(article(text, "ACM-30"))
-                    self.assertNotIn("Not started.", head)
-                    self.assertIn("Started.", head)
+                head = plain(article(text, "ACM-30") if name.startswith("reload") else text)    # the answer and a redraw: the block alone
+                self.assertNotIn("Not started.", head)
+                self.assertIn("Started.", head)
+                self.assertNotIn("Waiting", head)
 
     def test_open_blocker_it_says_it_waits_on_the_blocker_on_every_draw(self):
         for name, text in self.draws(31):
             with self.subTest(name):
                 self.assertIn(WAITS_SAID, plain(text))
                 self.assertNotIn(STARTED_SAID, plain(text))
-                if name.startswith("reload"):
-                    head = plain(article(text, "ACM-31"))
-                    self.assertNotIn("Not started.", head)
-                    self.assertNotIn("Started.", head)
-                    self.assertIn("Start pressed, to begin when ACM-40 closes.", head)
+                head = plain(article(text, "ACM-31") if name.startswith("reload") else text)
+                self.assertNotIn("Not started.", head)
+                self.assertNotIn("Started.", head)
+                self.assertNotIn("which is still open. Once started", head)
+                self.assertIn("Start pressed, to begin when ACM-40 closes.", head)
 
     def test_the_outcome_is_kept_on_the_record_as_data(self):
         self.page()

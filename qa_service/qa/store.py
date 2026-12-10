@@ -126,8 +126,10 @@ create table if not exists presses (
     finishes  text not null default '[]', -- JSON list of the finishes of this press: {at, by, answer}
     rest_at   real,                       -- when the rest of it (the label change, the hand-over) was known applied: a finish the
                                           -- board answered, or a read that found the label gone; null until then
-    unsent_at real                        -- W-H15: when a held press's comment was found not to have reached the ticket (the label gone
+    unsent_at real,                       -- W-H15: when a held press's comment was found not to have reached the ticket (the label gone
                                           -- and its own comment not on it: the notes it carried were given back); null otherwise
+    waits_on  text                        -- W-J1, a Start only: JSON list of the open blockers its fresh read named ([]: it wrote in_progress,
+                                          -- else it wrote no status); null for every other press (presses.start_waits)
 );
 -- One press per ticket and round that is in flight or stands; a superseded one is history.
 create unique index if not exists presses_live on presses (ticket, round) where state != 'superseded';
@@ -394,6 +396,7 @@ class PressRow(NamedTuple):
     finishes: str = "[]"
     rest_at: Optional[float] = None
     unsent_at: Optional[float] = None        # see the presses table
+    waits_on: Optional[str] = None           # W-J1: see the presses table
 
 
 class ReleaseRow(NamedTuple):
@@ -441,12 +444,13 @@ class Posted(NamedTuple):
 # What Notify the team posted is shown from here until the board has been read again, and kept no longer than this.
 POSTED_KEPT_S = 86400
 PRESS_COLUMNS = ("id, ticket, round, since, kind, username, pressed_at, commit_sha, answer, state, draft_ids, "
-                 "identifier, title, project, summary, project_id, gave_up_at, given_back_at, closing, seen_ids, comment_seen_at, told, read_at, finishes, rest_at, unsent_at")
+                 "identifier, title, project, summary, project_id, gave_up_at, given_back_at, closing, seen_ids, comment_seen_at, told, read_at, finishes, rest_at, unsent_at, waits_on")
 # Columns the presses table gained after it was first made; a file made before has to get them.
 PRESS_HEAD_COLUMNS = ("identifier", "title", "project", "summary", "project_id")
 PRESS_SETTLE_COLUMNS = (("gave_up_at", "real"), ("given_back_at", "real"), ("closing", "text not null default ''"),
                          ("seen_ids", "text not null default ''"), ("comment_seen_at", "real"), ("told", "integer not null default 0"),
-                         ("read_at", "real"), ("finishes", "text not null default '[]'"), ("rest_at", "real"), ("unsent_at", "real"))
+                         ("read_at", "real"), ("finishes", "text not null default '[]'"), ("rest_at", "real"), ("unsent_at", "real"),
+                         ("waits_on", "text"))
 
 
 def _press(row) -> PressRow:
@@ -1101,15 +1105,18 @@ class Store:
 
     def record_press(self, *, ticket: str, round: str, since: float, kind: str, username: str, now: float, commit: str,
                      draft_ids: Sequence[int] = (), identifier: str = "", title: str = "", project: str = "",
-                     summary: str = "", project_id: str = "", comment_end: str = "", seen_ids: str = "") -> Optional[int]:
+                     summary: str = "", project_id: str = "", comment_end: str = "", seen_ids: str = "",
+                     waits_on: Optional[Sequence[str]] = None) -> Optional[int]:
         """Records a press before it is sent, in flight, which is what stops a second one. None when this ticket's round
         has a press in flight or standing: the unique index decides, whatever `since` says."""
         with closing(self._connect()) as conn:
             try:
                 return conn.execute("insert into presses (ticket, round, since, kind, username, pressed_at, commit_sha, draft_ids, "
-                                    "identifier, title, project, summary, project_id, closing, seen_ids) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                                    "identifier, title, project, summary, project_id, closing, seen_ids, waits_on) "
+                                    "values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                                     (ticket, round, since, kind, username, now, commit, json.dumps(list(draft_ids)),
-                                     identifier, title, project, summary, project_id, comment_end, seen_ids)).lastrowid
+                                     identifier, title, project, summary, project_id, comment_end, seen_ids,
+                                     None if waits_on is None else json.dumps(list(waits_on)))).lastrowid
             except sqlite3.IntegrityError:
                 return None
 
