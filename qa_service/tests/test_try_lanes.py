@@ -28,6 +28,13 @@ import trydata  # noqa: E402
 from tryboard import StandInTransport, TryBoard  # noqa: E402
 
 OPEN = "todo,in_progress,blocked,backlog,in_review"
+# The keys the live board's list row carries in blockerAttention, and a blocked-by entry on the single read (read on the real board).
+ATTENTION_KEYS = {"attentionBlockerCount", "blockingTreeLive", "coveredBlockerCount", "directBlockerIssueId", "pendingFinalizeBlockerIssueIds",
+                  "reason", "sampleBlockerIdentifier", "sampleStalledBlockerIdentifier", "stalledBlockerCount", "state", "terminalBlocker",
+                  "terminalBlockerIssueId", "unresolvedBlockerCount"}
+LINK_KEYS = {"id", "identifier", "title", "status", "displayStatus", "priority", "assigneeAgentId", "assigneeUserId", "scheduledRetry",
+             "activeRecoveryAction"}
+GOAL_KEYS = {"id", "companyId", "title", "description", "level", "status", "parentId", "ownerAgentId", "createdAt", "updatedAt"}
 NOW = 1_800_000_000.0
 
 
@@ -94,7 +101,20 @@ class OpenListTest(unittest.TestCase):
             for key in ("id", "identifier", "title", "status", "assigneeAgentId", "goalId", "labels", "labelIds", "projectId",
                         "blockerAttention", "activeRun", "description", "descriptionTruncated", "updatedAt"):
                 self.assertIn(key, row, "%s has no %s" % (identifier, key))
-            self.assertEqual(set(row["blockerAttention"]), {"unresolvedBlockerCount", "sampleBlockerIdentifier", "directBlockerIssueId"})
+            self.assertEqual(set(row["blockerAttention"]), ATTENTION_KEYS, identifier)
+
+    def test_a_label_row_has_exactly_the_open_rows_keys(self):
+        rows = open_rows(self.north)
+        for label_id in self.north.label_ids.values():
+            for row in self.north.issues_with_label(label_id).value:
+                self.assertEqual(set(row), set(rows[row["identifier"]]), row["identifier"])
+                self.assertEqual(set(row["blockerAttention"]), ATTENTION_KEYS)
+
+    def test_the_single_read_carries_blocked_by_on_every_ticket_and_no_active_run(self):
+        for tid in ("id-NTH-1", "id-NTH-401", "id-NTH-402"):
+            ticket = get(self.north, "north", "issues/" + tid)[1]
+            self.assertIsInstance(ticket["blockedBy"], list)
+            self.assertNotIn("activeRun", ticket)
 
     def test_a_labelled_tickets_row_reads_as_its_row_in_the_labels_list(self):
         rows = open_rows(self.north)
@@ -107,6 +127,7 @@ class OpenListTest(unittest.TestCase):
     def test_a_long_description_is_cut_in_the_list_and_whole_on_the_ticket(self):
         row = open_rows(self.north)["NTH-405"]
         self.assertTrue(row["descriptionTruncated"])
+        self.assertEqual(len(row["description"]), 1200)
         whole = get(self.north, "north", "issues/id-NTH-405")[1]["description"]
         self.assertTrue(whole.startswith(row["description"]) and len(whole) > len(row["description"]))
         self.assertFalse(open_rows(self.north)["NTH-401"]["descriptionTruncated"])
@@ -129,7 +150,7 @@ class OpenListTest(unittest.TestCase):
 class OwnFieldsTest(unittest.TestCase):
     def test_a_tickets_own_blocked_by_and_blocker_attention_are_kept_when_it_has_no_link_here(self):
         north = world().boards["north"]
-        own = {"unresolvedBlockerCount": 1, "sampleBlockerIdentifier": "NTH-2", "directBlockerIssueId": "id-NTH-2"}
+        own = dict(trydata.NO_ATTENTION, unresolvedBlockerCount=1, sampleBlockerIdentifier="NTH-2", directBlockerIssueId="id-NTH-2")
         trydata.put_ticket(north, NOW, "NTH-1", fields={"blockedBy": [{"id": "id-NTH-2", "identifier": "NTH-2", "status": "blocked"}],
                                                         "blockerAttention": own})
         self.assertEqual(get(north, "north", "issues/id-NTH-1")[1]["blockedBy"][0]["identifier"], "NTH-2")
@@ -159,18 +180,39 @@ class LayerDataTest(unittest.TestCase):
         stopped, waits, freed = rows["NTH-408"], rows["NTH-409"], rows["NTH-410"]
         for row in (stopped, waits, freed):
             self.assertEqual((row["status"], row["labels"]), ("blocked", []))
-        self.assertEqual(stopped["blockerAttention"]["unresolvedBlockerCount"], 0)
-        self.assertEqual(waits["blockerAttention"], {"unresolvedBlockerCount": 1, "sampleBlockerIdentifier": "NTH-401",
-                                                     "directBlockerIssueId": "id-NTH-401"})
+        self.assertEqual(stopped["blockerAttention"], trydata.NO_ATTENTION)
+        attention = waits["blockerAttention"]
+        self.assertEqual((attention["unresolvedBlockerCount"], attention["sampleBlockerIdentifier"], attention["directBlockerIssueId"],
+                          attention["reason"]), (1, "NTH-401", "id-NTH-401", "active_dependency"))
+        self.assertEqual(attention["terminalBlocker"], {"id": "id-NTH-401", "identifier": "NTH-401", "title": "Not picked up yet"})
         self.assertEqual(freed["blockerAttention"]["unresolvedBlockerCount"], 0)
 
     def test_the_single_read_carries_the_whole_blocked_by_and_blocks_lists(self):
         north = self.world.boards["north"]
         blocked = get(north, "north", "issues/id-NTH-410")[1]
         self.assertEqual([(one["identifier"], one["status"]) for one in blocked["blockedBy"]], [("NTH-411", "done")])
+        self.assertEqual(set(blocked["blockedBy"][0]), LINK_KEYS)
         blocker = get(north, "north", "issues/id-NTH-401")[1]
         self.assertIn("NTH-409", [one["identifier"] for one in blocker["blocks"]])
         self.assertEqual(get(north, "north", "issues/id-NTH-408")[1]["blockedBy"], [])
+
+    def test_a_ticket_waiting_on_a_child_counts_it_and_the_child_is_not_a_blocked_by_link(self):
+        north = self.world.boards["north"]
+        attention = open_rows(north)["NTH-416"]["blockerAttention"]
+        self.assertEqual((attention["state"], attention["reason"], attention["unresolvedBlockerCount"], attention["sampleBlockerIdentifier"]),
+                         ("covered", "active_child", 1, "NTH-417"))
+        self.assertEqual(get(north, "north", "issues/id-NTH-416")[1]["blockedBy"], [])
+        trydata.put_ticket(north, NOW, "NTH-417", "closed")
+        self.assertEqual(open_rows(north)["NTH-416"]["blockerAttention"]["unresolvedBlockerCount"], 0)
+
+    def test_a_labelled_blocked_ticket_carries_the_needs_attention_form_with_no_link(self):
+        north = self.world.boards["north"]
+        row = [one for one in north.issues_with_label(north.label_ids["fdr_qa_1"]).value if one["identifier"] == "NTH-2"][0]
+        attention = row["blockerAttention"]
+        self.assertEqual((attention["state"], attention["reason"], attention["unresolvedBlockerCount"]),
+                         ("needs_attention", "attention_required", 0))
+        self.assertTrue(attention["terminalBlockerIssueId"])
+        self.assertEqual(open_rows(north)["NTH-2"]["blockerAttention"], attention)
 
     def test_closing_a_blocker_frees_the_ticket_it_blocked(self):
         north = self.world.boards["north"]
@@ -205,7 +247,8 @@ class LayerDataTest(unittest.TestCase):
             status, goals = get(board, name, "companies/%s/goals" % trydata.PROJECTS[name]["company"])
             self.assertEqual(status, 200)
             self.assertEqual(len(goals), 2)
-            self.assertTrue(all(set(one) == {"id", "title"} for one in goals))
+            self.assertTrue(all(set(one) == GOAL_KEYS for one in goals))
+            self.assertTrue(all(one["companyId"] == trydata.PROJECTS[name]["company"] for one in goals))
             rows = open_rows(board, name)
             used = {row["goalId"] for row in rows.values()}
             self.assertIn(None, used)
@@ -293,10 +336,18 @@ class LanesBuilderTest(unittest.TestCase):
         trydata.lanes(self.north, NOW, "NTH-401", run="none")
         self.assertFalse([one for one in self.north.run_rows if one["issueId"] == "id-NTH-401"])
 
+    def test_a_child_made_and_taken_away(self):
+        trydata.lanes(self.north, NOW, "NTH-404", children=["NTH-401"])
+        attention = open_rows(self.north)["NTH-404"]["blockerAttention"]
+        self.assertEqual((attention["reason"], attention["sampleBlockerIdentifier"]), ("active_child", "NTH-401"))
+        trydata.lanes(self.north, NOW, "NTH-404", children=[])
+        self.assertEqual(open_rows(self.north)["NTH-404"]["blockerAttention"], trydata.NO_ATTENTION)
+
     def test_it_refuses_in_words(self):
         for given, words in (({"assignee": "FW_Nobody"}, "FW_Parallel_Developer"), ({"status": "done"}, "closed"),
                              ({"goal": "no-such-goal"}, "goal"), ({"blocked_by": ["NTH-9999"]}, "NTH-9999"),
-                             ({"blocked_by": ["NTH-401"]}, "itself"), ({"run": "maybe"}, "active")):
+                             ({"blocked_by": ["NTH-401"]}, "itself"), ({"run": "maybe"}, "active"),
+                             ({"children": ["NTH-9999"]}, "NTH-9999"), ({"children": ["NTH-401"]}, "itself")):
             with self.assertRaisesRegex(ValueError, words):
                 trydata.lanes(self.north, NOW, "NTH-401", **given)
 
@@ -446,12 +497,19 @@ class LayerRunTest(unittest.TestCase):
         self.assertIsNone(closed["row"])                                  # a closed ticket is in no open list
         self.assertEqual(self.ticket(assignee="FW_Nobody")[0], 400)
         self.assertEqual(self.ticket(status="done")[0], 400)
+        status, answer = self.ticket(children=["NTH-402"])
+        self.assertEqual(answer["row"]["blockerAttention"]["reason"], "active_child")
+        self.assertEqual(answer["links"]["blockedBy"], [])
+        self.ticket(children=[])
 
     def test_the_board_action_sets_the_goals_and_the_filler(self):
         status, answer = self.try_run.ctl("board", {"project": "south", "goals": [{"id": "g-x", "title": "exec-x"}], "filler": 3})
         self.assertEqual(status, 200, answer)
-        self.assertEqual((answer["goals"], answer["filler"]), ([{"id": "g-x", "title": "exec-x"}], 3))
+        self.assertEqual(([(one["id"], one["title"], one["companyId"]) for one in answer["goals"]], answer["filler"]),
+                         ([("g-x", "exec-x", "co-south")], 3))
+        self.assertEqual(set(answer["goals"][0]), GOAL_KEYS)
         self.assertEqual(self.try_run.ctl("board", {"project": "south", "goals": [{"id": "g-x"}]})[0], 400)
+        self.assertEqual(self.try_run.ctl("board", {"project": "south", "goals": [{"id": "g-x", "title": "t", "colour": "red"}]})[0], 400)
         self.assertEqual(self.try_run.ctl("board", {"project": "south", "filler": -1})[0], 400)
         self.assertEqual(self.try_run.ctl("board", {"project": "south", "filler": 0})[1]["filler"], 0)
 
