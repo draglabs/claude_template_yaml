@@ -384,7 +384,7 @@ def main(argv=None) -> int:
         one.add_argument("--dir", required=True)
     drive = sub.add_parser("ctl", help="one control action")
     drive.add_argument("--dir", required=True)
-    drive.add_argument("action", help="state, clock, board, ticket, switch, counts, raw, pull (with a query for GET, e.g. 'board?project=north')")
+    drive.add_argument("action", help="state, clock, board, ticket, get, front, switch, counts, raw, pull (with a query for GET, e.g. 'board?project=north')")
     drive.add_argument("body", nargs="?", help="a JSON object: the action is then a POST")
     args = parser.parse_args(argv)
     try:
