@@ -1623,7 +1623,10 @@ they were: `fdr_start` is not asked for or read, and a post naming Start is "not
   ticket itself for this (one more call, only while a Start that wrote `in_progress` is held and its label is gone from the list). A
   Start that wrote no status (a blocker open) set only the label, and the label gone alone is W-H15's own case, which the service cannot
   tell from another hand's: it is recorded as not having reached the ticket, the notes come back as unsent drafts and are shown with
-  that sentence under "Notes on tickets that are no longer waiting" (the Planning tab). Never posted by themselves.
+  that sentence under "Notes on tickets that are no longer waiting" (the Planning tab). Never posted by themselves. Such a Start that
+  carried no note has no note to say it by: the top of that block says "Start on <ticket> could not be confirmed: its label is off the
+  ticket but its comment did not reach it." to the person who pressed, for a day from when it was recorded, while the ticket is shown
+  nowhere else, as W-H15's taken-back sentence is (Start only; the other presses are as they were).
 - **Switched off.** With the switch off, a list kept while it was on is drawn without its Start tickets (`view.shown_to`): the page, its
   tab counts and the self-refresh page are as before W-J1 at once, not only after the next read. A Start posted from a page drawn
   while the switch was on says at the top of the page "Start is switched off for this project, so this press is not made here now.

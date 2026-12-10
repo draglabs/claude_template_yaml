@@ -223,6 +223,9 @@ def _round_groups(drafts: Sequence["Draft"]) -> List[Dict[str, Any]]:
     return list(groups.values())
 
 
+START_NOT_CONFIRMED = "Start on %s could not be confirmed: its label is off the ticket but its comment did not reach it."
+
+
 def orphans(snapshot: Snapshot, viewer: Viewer, registration: "Registration", shown: set) -> Dict[str, Any]:
     """His unsent drafts on tickets that are shown nowhere (closed, cancelled, gone): never left with no place."""
     board = registration.board
@@ -246,6 +249,14 @@ def orphans(snapshot: Snapshot, viewer: Viewer, registration: "Registration", sh
     elsewhere = " ".join(said for said in (unsent_for(one.ticket, viewer) for one in viewer.unsent.values()
                                            if _comment_there(one) and one.ticket not in shown and one.ticket not in viewer.archived
                                            and one.ticket not in by_ticket) if said)
+    # W-J1 fix-1, ruling 6: a Start with a blocker open and no note, recorded as not having reached the ticket (W-H15), has no note to carry
+    # the sentence: it is said here, as the taken-back one is (to the presser, for a day, while the ticket is shown nowhere else).
+    elsewhere = " ".join(said for said in [elsewhere] + [
+        START_NOT_CONFIRMED % (one.identifier or "the ticket") for one in viewer.unsent.values()
+        if one.kind == "start" and one.state == "superseded" and one.unsent_at is not None and not one.draft_ids
+        and press_rules.start_waits(one) and not _comment_there(one) and viewer.user == one.username
+        and viewer.now - one.unsent_at < pressed_rules.PRESSED_KEPT_S
+        and one.ticket not in shown and one.ticket not in viewer.archived and one.ticket not in by_ticket] if said)
     return {"key": ORPHANS_KEY, "kind": ORPHANS_KEY, "tab": tab_rules.PLANNING_TAB, "said": viewer.said.get(ORPHANS_KEY, ""), "place": None, "groups": groups,
             "may_press": viewer.may_press, **({"unsent": elsewhere} if elsewhere else {})}
 
