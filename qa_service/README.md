@@ -1364,14 +1364,20 @@ on for the project on the settings page. The numbers are in one place, `qa/fresh
 - **Never under him.** A unit is not drawn while he is in it: text in its notes box (or any box he changed), focus in its notes box
   (`busy(section, {focus: true})`), a press or note of it in flight, an opener of it open, or the focus anywhere in it except on the
   summary of a closed opener (W-H7 fix 4): closing an opener releases its unit even while the focus stays on that summary, and the unit
-  is drawn with the focus on the same opener's summary, which stays where it was on screen. (A unit that left or moved tabs is kept while any focus is
-  in it, as it would go rather than be drawn.) It is marked
-  "This ticket has changed since you began here..." with a button, **Show the newer state**, which draws it at once and puts what he
-  typed back in the box of the same name, with the focus (with no such box any more, it is shown above, to copy). Otherwise it is drawn
-  when he leaves it: focus leaving with the box empty, the send completing, the opener closing. An age alone never marks a unit. A ticket
-  that left while he was typing in it keeps its section: "<the ticket> is no longer waiting for you. What you typed is still in the box: Save
+  is drawn with the focus on the same opener's summary, which stays where it was on screen. The same holds for a unit that goes rather
+  than being drawn again (a ticket that left, an archived ticket that left the Archive): focus on a closed opener's summary, or resting
+  on a result sentence, does not keep it, and as it goes the focus is handed on, never dropped to the page: to the title link of the
+  ticket after it (which takes its place), else of the one before it, else to the link of the tab (in the Archive, the sub-tab) on
+  view. A unit held back is marked on itself (`data-qa-newer`, drawn as a dashed outline): no line is put in it, so marking and
+  releasing move nothing in it, its summary included, at any scroll position. The foot bar (below) says how many are held back and
+  carries the one button, **Show the newer state**, which draws every unit held back at once and puts what he typed back in the box
+  of the same name, with the focus in the unit he was in last (with no such box any more, what he typed is shown at the top of the
+  unit, to copy). Otherwise a unit is drawn when he leaves it: focus leaving with the box empty, the send completing, the opener
+  closing. An age alone never marks a unit. A ticket that left while he was typing in it keeps its section, which says after its
+  block of notes and buttons (never above its summary): "<the ticket> is no longer waiting for you. What you typed is still in the box: Save
   note keeps it as a draft, shown under "Notes on tickets that are no longer waiting" beside the New Ticket box, from where Notify the
-  team can still send it to the ticket." A tab whose last ticket left while he typed stays until he is done. The chat panel is outside
+  team can still send it to the ticket." A ticket that moved to another tab while he was in it stays where he is, held back; the ask
+  after he leaves it puts it in its own tab. A tab whose last ticket left while he typed stays until he is done. The chat panel is outside
   every unit and is never touched. **Save note there** (W-H7 fix 3): the service keeps the draft and answers at the top of the page as
   before, its sentence marked `data-qa-draft-saved`; the page then says it in the section he was in, with the focus on it, the box
   gone (its words are the draft now, so nothing is left to lose and nothing to save twice), and a button, "Show Notes on tickets that
@@ -1394,24 +1400,37 @@ on for the project on the settings page. The numbers are in one place, `qa/fresh
   off). It says nothing for a poll that brought nothing or a draw of ages only. It is cleared, silently, a minute after it was said
   (`fresh.SAID_KEPT_S`), and at once when a section it said was held back is released, so it never stays as a present claim; signed out
   and switched off stay, as they stay true. The held line, not live, says what is held back now ("2 tickets are held back while you are
-  in them…"), counted from the page each time a section is drawn, marked or released, and is empty when none is; correcting it is not
-  announced. Focus resting on a result sentence (where a press or a note puts it) holds nothing back: the section is drawn and the focus
-  stays on the same sentence. The two lines sit in a bar fixed to the foot of the window (`[data-qa-lines]`, styled in `_refresh.html`;
-  W-H7 fix 5): they take no height above the content, so what he is in or reading does not move on screen when they appear or go, even
-  at the top of the page, where scrolling could not make up for it. Empty, the bar has no height (the live region stays rendered); its
-  words keep clear of the board chat's button in the same corner; the heard line stays under the heading.
+  in them."), counted from the page each time a section is drawn, marked or released, and is empty when none is; correcting it is not
+  announced. While the live line is saying that same thing the held line leaves it to it, so the bar says it once; when the live line
+  is cleared the held line carries it, silently. Focus resting on a result sentence (where a press or a note puts it) holds nothing
+  back: the section is drawn and the focus stays on the same sentence. The two lines sit in a bar fixed to the foot of the window
+  (`[data-qa-lines]`, styled in `_refresh.html`; W-H7 fix 5), one short line with the Show the newer state button after it while
+  something is held back (the button wraps under the sentence on a narrow window): they take no height above the content, so what he
+  is in or reading does not move on screen when they appear or go, even at the top of the page, where scrolling could not make up for
+  it. Empty, the bar has no height (the live region stays rendered); the heard line stays under the heading. `view.js` measures the
+  bar's real height whenever its words change and on a resize, and gives it to the page's rules as `--qa-bar` on the root element
+  (set through the style object, which the policy's `style-src-attr 'none'` allows; no style attribute is written in markup): the
+  scroll padding is that height and a little more, so whatever the keyboard moves to is scrolled clear of the bar at every width, in
+  the overlay too; the board chat's button and panel sit that much higher, above the bar; and the room kept under the content is the
+  tallest the bar has been (`--qa-bar-room`), which never shrinks, so nothing moves when the bar goes. A bar that grows over the
+  element that has the focus, or the focus moving to an element under the bar (a browser brings a text box's caret into view, not the
+  box), scrolls the page until that element's foot is 8 pixels above the bar. The button's place in the keyboard's order is where
+  the bar is in the page, after the heard line under the heading; pressing it puts the focus back in the unit he was in.
 - **No age is claimed while the page does not ask** (W-H7 fix 3). While the page asks, the heard line and the head's "Read N ago." are
   the service's words of the last answer (every 20 seconds), and the sections' ages are drawn again at least every 5 minutes. When it
   stops or cannot ask (signed out, the switch turned off, this service not answering, the page not in front), every line that says an
   age (the heard line, the head's "Read N ago.", a pull request list's age, a place's "as of N ago") is replaced by words true without a
-  clock ("This page stopped looking for changes when you were signed out, so what it shows may be old.", "Read when this page last
-  heard from this service; it may be old.", "…, as of when this page last heard from this service."). An answer puts them back and the
-  draw after it gives them afresh.
+  clock ("This page stopped looking for changes when you were signed out, so what it shows may be old.", "Read earlier; may be old.",
+  "…, as of some time ago."). The last two, and the heard line's words for a hidden tab, are no longer than what they cover, so a tab
+  hidden and shown again wraps no line and moves nothing. An answer puts them back and the draw after it gives them afresh.
 - **Hidden, closed, failing, signed out.** A hidden tab cancels the next ask and asks again at once when it is shown. Hidden, the heard
-  line says "This page has stopped looking for changes while it is not in front, so what it shows may be old."; only from its coming
-  back until the first answer does it say it "is asking again" (W-H7 fix 4). Hidden, the page makes no request at all (W-H7 fix 5): the
-  held and pending watches keep their next ask instead of making it, and make it at once when the tab is shown again, so time hidden
-  uses none of their asks; the held line says "This page has stopped asking the board about this press while it is not in front, and will
+  line says "Not asking while hidden: this may be old."; only from its coming back until the first answer does it say "Asking again:
+  this may be old for a moment." (W-H7 fix 4; both one line wherever the service's own heard sentence is). Hidden, the page makes no
+  request at all, with no exception (W-H7 fix 5 and the security pass): the held and pending watches keep their next ask instead of
+  making it, and make it at once when the tab is shown again, so time hidden uses none of their asks; an answer that arrives after
+  the tab was hidden starts nothing further (no board part is fetched or drawn, no held press asked about), and the ask on coming
+  back draws afresh; and the Archive's short retries (a list or a rundown still being read) and its next ten wait the same way. The
+  Archive's waiting is only with this switch on: with it off the Archive asks as it did. The held line says "This page has stopped asking the board about this press while it is not in front, and will
   ask again when it is." (after the held watch has run out: "This page has stopped looking for changes while it is not in front; when it
   is, it looks again and will show here how the press ended."). In the bubble's
   overlay the frame's visibility follows the tab; closing the overlay posts `qa:close` (already), on which the page stops asking, the
@@ -1422,6 +1441,11 @@ on for the project on the settings page. The numbers are in one place, `qa/fresh
   The switch turned off while a page is open: the poll answers 404, and the page stops and says to reload.
 - **Two projects.** The version, the claim and the reads are per project (the Host header); one project's pages never cause or see the
   other's reads.
+- **Who can make the service read the board.** Only a signed-in poll: signed out, with another project's session or with a made-up
+  one, both addresses answer 401 before anything is looked up or queued, however due a read is. Signed in, any number of polls in a
+  period queue one read: the claim holds even when a read broke before it kept anything, and a read still running is not followed by
+  a second. The fragment queues nothing. Both answers are `no-store`, carry the page's policy, and are built for the person asking
+  (a user who may only look gets no form and no token). The `tab` asked for is only looked up, never echoed.
 - **Not proven without a real browser:** the scroll anchoring against the browser's own (CSS scroll anchoring may already have moved the
   page; the script then measures nothing to move), `toggle` heard on the capture phase, the frame's visibility following the top tab,
   and a screen reader saying the region's sentence once. `tests/js/refresh.test.js` runs the real `view.js` against the service's own
