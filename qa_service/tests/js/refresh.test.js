@@ -1210,6 +1210,13 @@ test("ruling 1: the page's rules get the bar's real height, the room under the c
   assert.deepEqual(h.scrolled, [690 - (700 - 37.4) + 8]);                   // the box's foot, 8 above the bar
   await h.wait(config(h.doc).said_ms);                                      // the words change, the height does not: nothing is scrolled again
   assert.equal(h.scrolled.length, 1);
+  // The focus moving to something under the bar (a browser brings a text box's caret into view, not the box): scrolled clear too.
+  const other = unit(h.doc, "t-ACM-2").querySelector("button");
+  other.rect = { top: 640, bottom: 730, height: 90 };
+  other.focus();
+  assert.deepEqual(h.scrolled.slice(1), [730 - (700 - 37.4) + 8]);
+  box.focus();
+  h.scrolled.length = 1;
   await leave(h, "note-t-ACM-2");
   assert.equal(root.style.getPropertyValue("--qa-bar"), "0px");
   assert.equal(root.style.getPropertyValue("--qa-bar-room"), "38px");

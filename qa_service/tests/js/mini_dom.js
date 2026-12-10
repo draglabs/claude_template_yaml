@@ -21,7 +21,16 @@ function escapeText(text) { return String(text).replace(/&/g, "&amp;").replace(/
 function escapeAttr(text) { return escapeText(text).replace(/"/g, "&quot;"); }
 
 class Node {
-  constructor(doc) { this.ownerDocument = doc; this.parentNode = null; this.childNodes = []; this.listeners = {}; }
+  // The links upward (the parent, the document) are not enumerable: a failed assertion about a node prints it with everything it can
+  // reach (node's assert inspects to any depth, and marks a cycle only along one path), and with them in reach that is every path
+  // through the whole document: a failing test then never ends and takes all the memory there is. Without them a node prints as its
+  // own subtree, once.
+  constructor(doc) {
+    Object.defineProperty(this, "ownerDocument", { value: doc, writable: true, enumerable: false });
+    Object.defineProperty(this, "parentNode", { value: null, writable: true, enumerable: false });
+    this.childNodes = [];
+    this.listeners = {};
+  }
   get children() { return this.childNodes.filter((one) => one.nodeType === 1); }
   get firstElementChild() { return this.children[0] || null; }
   get firstChild() { return this.childNodes[0] || null; }

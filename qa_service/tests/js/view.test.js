@@ -639,3 +639,22 @@ test("the section watches are the script's own unless a try run's page body give
   assert.equal(api.HELD_DELAYS_MS.length, 30);
   assert.deepEqual(api.watchDelays(body('{"held_ms": [1000, 2000], "pending_ms": [500]}')), { pending: [500], held: [1000, 2000] });
 });
+
+// The stand-in document itself: a failed assertion about one of its nodes must end. Node's assert prints both values to any depth; with
+// a node's links upward in reach that walk is every path through the page, which ran one failing test to hundreds of gigabytes.
+test("the stand-in document: a node prints as its own subtree, so a failing assertion about an element is bounded", () => {
+  const dom = require("./mini_dom.js");
+  const util = require("node:util");
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const html = fs.readFileSync(path.join(__dirname, "fixtures", "page.html"), "utf8");
+  const doc = dom.page(html);
+  const deep = doc.querySelector("textarea");
+  assert.deepEqual(Object.keys(deep).filter((key) => key === "parentNode" || key === "ownerDocument"), []);
+  assert.equal(deep.parentNode.contains(deep), true);                       // the links are still there
+  assert.equal(deep.ownerDocument, doc);
+  // As assert's own message is built (lib/internal/assert/assertion_error.js), for the element and for the whole page.
+  const printed = (value) => util.inspect(value, { compact: false, customInspect: false, depth: 1000, maxArrayLength: Infinity, showHidden: false, showProxy: false, sorted: true, getters: true });
+  assert.ok(printed(deep).length < 5000);
+  assert.ok(printed(doc.body).length < 40 * html.length);
+});

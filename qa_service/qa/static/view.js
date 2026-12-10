@@ -830,20 +830,24 @@
     var heldEl = doc.querySelector("[data-qa-held]");
     var bar = doc.querySelector("[data-qa-lines]");
     var lines = { timer: null, heldAt: 0, height: 0, room: 0, button: null };
+    // What has the focus is not left under the bar: the page is scrolled until its foot is clear (never so far that its top leaves the
+    // window). Asked when the bar grew, and when the focus moves: a browser brings a text box's caret into view, not the box.
+    var uncover = function () {
+      var active = doc.activeElement;
+      if (!lines.height || !active || active === doc.body || !active.closest || active.closest("[data-qa-lines], [data-qa-chat]")) return;
+      var at = active.getBoundingClientRect();
+      var under = at.bottom - bar.getBoundingClientRect().top;
+      if (under > 0 && win.scrollBy) win.scrollBy(0, Math.min(under + BAR_GAP_PX, Math.max(at.top, 0)));
+    };
     var fit = function () {
       var root = doc.documentElement;
       if (!bar || !root || !root.style) return;
-      var box = bar.getBoundingClientRect();
-      var height = Math.ceil(box.height);
+      var height = Math.ceil(bar.getBoundingClientRect().height);
       var grew = height > lines.height;
       lines.height = height;
       root.style.setProperty("--qa-bar", height + "px");
       if (height > lines.room) { lines.room = height; root.style.setProperty("--qa-bar-room", height + "px"); }
-      var active = doc.activeElement;
-      if (!grew || !active || active === doc.body || bar.contains(active) || (active.closest && active.closest("[data-qa-chat]"))) return;
-      var at = active.getBoundingClientRect();
-      var under = at.bottom - bar.getBoundingClientRect().top;
-      if (under > 0 && win.scrollBy) win.scrollBy(0, Math.min(under + BAR_GAP_PX, Math.max(at.top, 0)));
+      if (grew) uncover();
     };
     var show = function () {
       var n = heldUnits(doc).length;
@@ -891,6 +895,7 @@
       else show();
     };
     if (win.addEventListener) win.addEventListener("resize", fit);
+    doc.addEventListener("focusin", uncover);
     return lines;
   }
 
