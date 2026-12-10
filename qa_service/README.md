@@ -1438,6 +1438,13 @@ on for the project on the settings page. The numbers are in one place, `qa/fresh
   (40, 80, then every 120 seconds, `fresh.BACKOFF_CEILING_S`), says it could not reach the service, draws nothing and keeps everything;
   the first good answer brings it back to 20 seconds. Signed out, both addresses answer 401 with `{"signed_in": false}` (never the
   redirect a `fetch` would follow): the page says so once, with a sign-in link in a new tab, stops asking, and keeps everything typed.
+  Whichever of the page's own asks hears it first counts: the poll's 401, a held or pending watch's answer (a 401, or the sign-in
+  page its `/section` ask was redirected to, which `fetch` follows: `response.redirected` with a `/signin` address), or an Archive
+  retry's 401. Every one of them then stops at once (the poll, both watches, the Archive's retries: no further request of any kind),
+  and a held press says W-H4's "This page has stopped asking the board; reload it to ask again." with the block's own "Reload this
+  page..." shown again, so nothing on the page claims to be asking beside the signed-out sentence. With the switch off the same
+  answer ends the watches the same way (they would only be sent to the sign-in page again, twice a request, until their schedule
+  ran out); nothing else of W-H4's watch differs with the switch off.
   The switch turned off while a page is open: the poll answers 404, and the page stops and says to reload.
 - **Two projects.** The version, the claim and the reads are per project (the Host header); one project's pages never cause or see the
   other's reads.

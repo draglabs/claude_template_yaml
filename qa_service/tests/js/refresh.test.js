@@ -1445,10 +1445,34 @@ test("signed out, a 401 to a watch's ask stops everything the same way", async (
   assert.equal(watchLineOf(h.doc, "t-ACM-1"), api.STOPPED);
 });
 
-test("switch off: a watch whose answers are the sign-in page asks on as before (W-H4's, by ruling)", async () => {
-  const h = start(harness({ html: HELD_PRESS_PAGE().replace(/<!-- refresh -->[\s\S]*?<!-- \/refresh -->/, "") }));
-  h.answers.other = () => SIGN_IN_PAGE;
-  await h.wait(api.HELD_DELAYS_MS[0] + 3 * api.HELD_DELAYS_MS[1]);
-  assert.equal(sectionAsks(h), 4);
-  assert.equal(watchLineOf(h.doc, "t-ACM-1"), api.WATCHING);
+// The switch off (the live page): a watch whose own answer is the sign-in page stops at once too; nothing else of W-H4's watch changes.
+const OFF = (html) => html.replace(/<!-- refresh -->[\s\S]*?<!-- \/refresh -->/, "");
+
+for (const [kind, page, first] of [["held", HELD_PRESS_PAGE, api.HELD_DELAYS_MS[0]], ["pending", PENDING_PAGE, 4000]]) {
+  test("switch off, signed out: the " + kind + " watch stops at its first answer that is the sign-in page, and a held press says to reload", async () => {
+    const h = start(harness({ html: OFF(page()) }));
+    h.answers.other = () => SIGN_IN_PAGE;
+    await h.wait(first);
+    assert.equal(sectionAsks(h), 1);
+    if (kind === "held") {
+      assert.equal(watchLineOf(h.doc, "t-ACM-1"), api.STOPPED);
+      assert.equal(reloadOf(h.doc), null);                                  // the template's own sentence, never hidden with the switch off
+      assert.match(h.doc.getElementById("acts-t-ACM-1").textContent, /Reload this page to ask the board again\./);
+    }
+    assert.doesNotMatch(h.doc.body.textContent, ASKING_CLAIM);
+    await h.wait(600000);
+    assert.equal(sectionAsks(h), 1);
+    assert.equal(h.fetched.length, 1);                                      // and with the switch off nothing else of the page asks
+    assert.equal(h.live().length, 0);
+  });
+}
+
+test("switch off: answers that are not the sign-in page (nothing new yet, an error) leave the held watch on its schedule, as before", async () => {
+  for (const answer of [{ status: 200, body: "" }, { status: 502, body: "" }]) {
+    const h = start(harness({ html: OFF(HELD_PRESS_PAGE()) }));
+    h.answers.other = () => answer;
+    await h.wait(api.HELD_DELAYS_MS[0] + 3 * api.HELD_DELAYS_MS[1]);
+    assert.equal(sectionAsks(h), 4);
+    assert.equal(watchLineOf(h.doc, "t-ACM-1"), api.WATCHING);
+  }
 });

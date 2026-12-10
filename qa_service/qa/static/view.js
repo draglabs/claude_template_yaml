@@ -1418,11 +1418,20 @@
       });
     };
     var hush = function () { quietReload(doc, polling()); };
+    // Every watch of the page ends now, and a held press says what W-H4 says of a watch that ended: reload to ask again.
+    var halt = function () {
+      latest += 1;
+      if (waits.timer) win.clearTimeout(waits.timer);
+      waits.timer = null;
+      waits.task = null;
+      pendingSections(doc).filter(isHeld).forEach(function (one) { watchLine(one, doc, STOPPED); });
+    };
     // An answer to one of the page's own asks that says he is signed out. With the switch on the whole page stops asking, whoever
-    // heard it first; with it off there is no refresher, and W-H4's watch goes on as it always has.
+    // heard it first, and says so. With it off there is no refresher: the watches end (they would only be sent to the sign-in page
+    // again), and a held press says to reload; nothing else of W-H4's watch is changed.
     var signedOut = function (response) {
-      if (!refresher || !saysSignedOut(response)) return false;
-      refresher.signedOut();
+      if (!saysSignedOut(response)) return false;
+      if (refresher) refresher.signedOut(); else halt();
       return true;
     };
     var sectionDeps = function () {
@@ -1473,14 +1482,6 @@
       return refreshPressed(deps).then(function (left) { hush(); return left; });
     };
     watch();
-    // Every watch of the page ends now, and a held press says what W-H4 says of a watch that ended: reload to ask again.
-    var halt = function () {
-      latest += 1;
-      if (waits.timer) win.clearTimeout(waits.timer);
-      waits.timer = null;
-      waits.task = null;
-      pendingSections(doc).filter(isHeld).forEach(function (one) { watchLine(one, doc, STOPPED); });
-    };
     var archive = win.fetch ? startArchive(win, doc, { signedOut: signedOut }) : null;
     refresher = win.fetch ? startRefresh(win, doc, watch, archive, { over: function () { return over; }, settle: settleHeld, halt: halt,
                                                                      stopped: function () { retell(); hush(); } }) : null;
