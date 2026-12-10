@@ -447,7 +447,8 @@ def w_j3(world: "World") -> None:
     P-405 backlog, FW_Strategist's, a description longer than the list's cut; P-406 in review, FW_Refactor_Developer's, a run ended an
     hour ago, goal 2, its description naming the other project's P-401 and P-9999 (no ticket); P-407 in review, FW_Paperclip_Lead's;
     P-408 blocked with no link (stopped); P-416 blocked, waiting on its child P-417 (todo); P-2 (the standard round-1 blocked
-    ticket) carries the needs_attention no-link form; P-409 blocked by P-401 (open), goal 2; P-410 blocked by P-411, which is closed; P-415 carries
+    ticket) carries the needs_attention no-link form; on north only, NTH-418 carries fdr_start and waits on its open child NTH-419
+    (counted 1, blockedBy []: Start sets it in progress); P-409 blocked by P-401 (open), goal 2; P-410 blocked by P-411, which is closed; P-415 carries
     fdr_blocked and is blocked by P-402 (open); P-440 a closed planning ticket whose closing comment names P-401, P-409, P-402, the
     other board's 401 and P-9999."""
     now = world.now
@@ -490,6 +491,13 @@ def w_j3(world: "World") -> None:
         lane_ticket(board, now, "%s-416" % p, "blocked", "FW_Orchestrator", 3, "Waiting on its child ticket")
         lanes(board, now, "%s-416" % p, children=["%s-417" % p])
         board.attention_set[ticket_id("%s-2" % p)] = needs_attention(ticket_id("%s-2" % p))
+        if name == "north":
+            # An fdr_start ticket waiting on an open child: its row counts 1 (active_child), its single read's blockedBy is [], so Start
+            # sets it in progress. On north only: south is the board with no fdr_start (W-J1).
+            board.label_ids[START_LABEL] = START_LABEL_ID
+            lane_ticket(board, now, "NTH-419", "todo", "FW_Parallel_Developer", 1, "The open child of NTH-418")
+            start_ticket(board, now, "NTH-418", hours=2)
+            lanes(board, now, "NTH-418", children=["NTH-419"])
         put_ticket(board, now, "%s-440" % p, "closed",
                    {"title": "Planning: the try phase", "projectId": "pp", "assigneeAgentId": "a-strat", "completedAt": at(now, 3),
                     "updatedAt": at(now, 3)},

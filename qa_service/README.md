@@ -2057,11 +2057,14 @@ layer: the same tickets, the same counts on `north` and `south`. The layer adds,
   | P-411 | `done` | FW_Parallel_Developer | none | the closed blocker |
   | P-416 | `blocked` | FW_Orchestrator | none | waiting on its child P-417 (count 1, `active_child`; `blockedBy` empty) |
   | P-417 | `todo` | FW_Parallel_Developer | none | the open child of P-416 |
+  | NTH-418 (north only) | `blocked`, `fdr_start` | FW_Developer | none | waits for Start; its row counts 1 because of its open child NTH-419 (`active_child`), its `blockedBy` is `[]`, so Start sets it `in_progress` |
+  | NTH-419 (north only) | `todo` | FW_Parallel_Developer | none | the open child of NTH-418 |
   | P-2 (standard) | `blocked`, `fdr_qa_1` | FW_Developer | none | carries the `needs_attention` no-link form (count 0) |
   | P-415 | `blocked`, `fdr_blocked` | FW_Parallel_Developer | none | waiting on the founder by label, and blocked by P-402 (open): the label wins |
   | P-440 | `done`, Planning | FW_Strategist | none | a closed planning ticket; its closing comment: "Cut as P-401 and P-409; added to P-402. Not ours: <other>-401 is the other board's, and P-9999 was never made." |
 
-  The standard tickets are in the open list too, with no goal, no run and no link. `fdr_start` tickets are W-J1's.
+  The standard tickets are in the open list too, with no goal, no run and no link. `fdr_start` tickets are W-J1's (`--with w_j1`); the two layers go together (`--with w_j1 --with w_j3`), and W-J1's
+  tickets then carry the same shapes. With `w_j3` alone, north's board has `fdr_start` too, for NTH-418.
 - **Its own directory.** Everything is written under the directory given (registrations, secrets, stores, log, pid, certificate,
   browser profiles, screenshots), which must be new or empty and outside the checkout: every run starts with fresh data. The users'
   passwords are in `<dir>/users.json`; each project's harness token (the bearer of `POST /api/harness` and `POST /api/status`) and
