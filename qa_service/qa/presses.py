@@ -196,7 +196,7 @@ def start_waits(press: Any) -> Optional[Tuple[str, ...]]:
 
 
 def joined(names: Sequence[str]) -> str:
-    """Identifiers in a sentence: "ACM-40", "ACM-40 and ACM-41", "ACM-40, ACM-41 and ACM-42"."""
+    """Identifiers in a sentence: "A", "A and B", "A, B and C"."""
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
 
