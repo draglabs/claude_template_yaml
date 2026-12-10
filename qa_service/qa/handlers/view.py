@@ -78,7 +78,7 @@ def one_section(request: Request) -> Response:
             sections = {key: {"key": was["key"], "kind": view.TOP_KEY, "tab": was.get("tab", ""), "said": held, "place": None}}
     shown = sections[key]
     if kept is not None and not (shown.get("press") or {}).get("unconfirmed"):
-        request.app.refresher.read_behind(project, ("runs",))        # a held section has no place to look for: nothing is queued for it
+        request.app.refresher.read_asked(project, ("runs",))         # a held section has no place to look for: nothing is queued for it
     return Response.html(pages.render_for(request, "_acts.html", acts=shown, csrf=request.session.csrf, refresh=fresh_handlers.on(project)))
 
 
@@ -103,17 +103,18 @@ def _settle_on_open(request: Request) -> None:
 
 
 def settle_press(request: Request, press, board=None) -> bool:
-    """Reads the press's ticket (alone) and acts on the record, when no read for it was begun in the last READ_EVERY_S seconds and
+    """Reads the press's ticket (alone) and acts on the record, when no read for it was begun within one ticket's floor and
     none ended in them, whoever asked; otherwise the kept state stands. A read that failed counts as the attempt: it is noted when
     it ended, so a board that does not answer is asked no more often. True when the read found the comment with the label still on."""
     store = request.store
-    if not store.touch_read(press.id, request.now, settle.READ_EVERY_S):
+    if not store.touch_read(press.id, request.now, section.ticket_floor_s(request)):
         return False
     signs, _ = settle.read(board or section.board_for_press(request), press, agents=getattr(section.snapshot(request), "agents", None))
     if signs is None:
         store.note_read(press.id, request.app.clock())
         return False
-    settle.apply(request.store, press, signs, request.now, request.app.clock())
+    if settle.apply(request.store, press, signs, request.now, request.app.clock()) != presses_rules.WAIT:
+        request.app.refresher.changed(request.project)          # W-J8: a settle is waited on: the next read of the lists is not floored
     return signs.carries and signs.commented
 
 
@@ -131,8 +132,10 @@ def _settle_held(request: Request, acts) -> Optional[str]:
         applying = settle_press(request, press)
     elif press is None or presses_rules.landed_unsent(press):          # W-H16: one landed without its comment is watched for it too
         back = settle.given_back_press(store, ticket_id, round_, request.now)
-        if back is not None and store.touch_read(back.id, request.now, settle.READ_EVERY_S):
+        if back is not None and store.touch_read(back.id, request.now, section.ticket_floor_s(request)):
             late = settle.settle_late(store, section.board_for_press(request), ticket_id, round_, request.now)
+            if late in (settle.LATE_WORDS, settle.LATE_KEPT):
+                request.app.refresher.changed(request.project)      # W-J8: it stands again as done
             if late in (settle.LATE_WORDS, settle.LATE_KEPT) and request.query.get("held") == "1" and back.username == request.user:
                 return late
         elif back is None and request.query.get("held") != "1":
