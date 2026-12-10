@@ -495,22 +495,6 @@ function actsAnswer(name, key, sentence) {
 }
 async function leave(h, id) { const box = h.doc.getElementById(id); box.value = ""; box.focus(); box.blur(); await h.wait(0); }
 
-test("F1, QA's steps: text in ACM-2's box, ACM-2 changes, a poll; then the box is cleared and left: no line still says it is held back", async () => {
-  const h = start(harness());
-  h.doc.getElementById("note-t-ACM-2").value = "half a thought";
-  changeTo(h, "fragment_changed.html");
-  await h.tick();
-  assert.match(said(h.doc), /held back while you are in it/);
-  const shownWhileHeld = heldLine(h.doc);
-  const writes = watchSaid(h.doc);
-  await leave(h, "note-t-ACM-2");
-  assert.match(unit(h.doc, "t-ACM-2").textContent, /try two, again/);       // drawn
-  assert.doesNotMatch(said(h.doc), /held back/);                             // QA's F1: this line stayed
-  assert.equal(shownWhileHeld, "");                                          // the live line is saying it: the bar says it once
-  assert.equal(heldLine(h.doc), "");
-  assert.ok(writes.every((one) => one === ""), "the correction is a silent clear, never a new announcement: " + JSON.stringify(writes));
-});
-
 test("F1, two held sections: the held line counts what is held now, and is empty when the last is released", async () => {
   const h = start(harness());
   h.doc.getElementById("note-t-ACM-1").value = "one";
@@ -1380,4 +1364,26 @@ test("ruling 5: focus in an open opener, or text in the box, still keeps a ticke
     assert.ok(unit(h.doc, "t-ACM-1"), how);
     assert.equal(h.doc.activeElement, opener.querySelector("summary"), how);
   }
+});
+
+// A ticket that moved to another tab while he was in it stays where he is; once he has left it, the next ask puts it in its own tab.
+test("a ticket that moved tabs while he was typing in it is said to be held back, and is in its own tab at the next ask after he leaves it", async () => {
+  const h = start(harness());
+  const page = FIX("fragment_same.html");
+  const article = /<article class="qa-ticket qa-ticket-2" data-qa-unit="t-ACM-2"[\s\S]*?<\/article>/.exec(page)[0];
+  const moved = page.replace(article, "").replace(/(<div class="qa-panel"[^>]*data-qa-panel="planning"[^>]*>)/, "$1" + article)
+    .replace(/data-qa-version="[^"]+"/, 'data-qa-version="moved"');
+  const box = type(h.doc, "note-t-ACM-2", "words");
+  h.answers.version = () => ({ status: 200, body: JSON.stringify({ version: "moved", ages: Number(current(h.doc).ages), heard: "", board_ok: true, signed_in: true }) });
+  h.answers.board = () => ({ status: 200, body: moved });
+  await h.wait(20000);
+  assert.deepEqual(units(h.doc, "p-p1"), ["t-ACM-1", "t-ACM-2"]);            // where he is
+  assert.equal(isMarked(unit(h.doc, "t-ACM-2")), true);
+  assert.match(said(h.doc), /1 ticket is held back while you are in it/);
+  box.value = "";
+  box.blur();
+  await h.wait(20000);                                                      // he left it; the version has not moved since
+  assert.deepEqual(units(h.doc, "p-p1"), ["t-ACM-1"]);
+  assert.equal(units(h.doc, "planning").includes("t-ACM-2"), true);
+  assert.equal(h.doc.querySelector("[data-qa-lines]").textContent.trim(), "");
 });

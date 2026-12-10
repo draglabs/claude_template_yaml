@@ -61,6 +61,19 @@
       + TYPED + " or sign in again, then look at where things stand."
   };
 
+  // The way back in, in a new tab: this page, and what is typed in it, stays.
+  function signInLink(doc) {
+    var link = doc.createElement("a");
+    link.setAttribute("href", "/signin");
+    link.setAttribute("target", "_blank");
+    link.setAttribute("rel", "noopener");
+    link.textContent = " Sign in again (opens in a new tab).";
+    return link;
+  }
+
+  // Whether the page is shown in the bubble's panel: its own requests keep the marker.
+  function framed(win) { return /(^|[?&])frame=1(&|$)/.test(win.location.search); }
+
   // A form with a request in flight: a second submit is ignored, so nothing is sent twice.
   var inFlight = new WeakSet();
   function markInFlight(form) { inFlight.add(form); }
@@ -79,14 +92,7 @@
       note.className = "qa-result";
       note.setAttribute("role", "alert");
       note.textContent = NOTES[kind];
-      if (kind === "refused") {
-        var link = doc.createElement("a");
-        link.setAttribute("href", "/signin");
-        link.setAttribute("target", "_blank");
-        link.setAttribute("rel", "noopener");
-        link.textContent = " Sign in again (opens in a new tab).";
-        note.appendChild(link);
-      }
+      if (kind === "refused") note.appendChild(signInLink(doc));
       section.prepend(note);
     };
     var request = requestFor(form, submitter, deps);
@@ -458,7 +464,7 @@
   // asks (/section?held=1), which settles it and gives the words of how it ended once. Not drawn then (he is in it, or no answer): the
   // next ask draws afresh and tries again.
   function settleIfOver(oldActs, freshActs, keepBlock, ctx) {
-    if (keepBlock || !heldPress(oldActs) || !freshActs || heldPress(freshActs) || !ctx.held || !ctx.held.over()) return;
+    if (keepBlock || !heldPress(oldActs) || !freshActs || heldPress(freshActs) || !ctx.held.over()) return;
     if (printOf(oldActs).whole === printOf(freshActs).whole) return;
     var id = oldActs.getAttribute("id");
     if (ctx.settling[id]) return;
@@ -578,7 +584,13 @@
       var moved = Boolean(everywhere[key]);
       if (!holdsHim(one, doc)) { handOn(one, doc, tabOnView(doc)); one.remove(); delete ctx.newer[key]; if (!moved && !one.hasAttribute("data-qa-gone")) result.left += 1; return; }
       kept += 1;
-      if (moved) { ctx.newer[key] = everywhere[key]; mark(one); return; }
+      if (moved) {
+        if (!ctx.newer[key]) result.held += 1;
+        ctx.newer[key] = everywhere[key];
+        ctx.elsewhere[key] = true;             // drawn where he is when he leaves it; the ask after that puts it in its own tab
+        mark(one);
+        return;
+      }
       if (!one.hasAttribute("data-qa-gone")) { result.left += 1; markGone(one, doc); }
     });
     return kept;
@@ -634,6 +646,15 @@
     return null;
   }
 
+  // After a draw, what was measured (anchorOf) is put back where it was: itself, or the summary that has the focus in its place.
+  function keepPlace(anchor, doc, ctx, win) {
+    var anchored = anchor && (doc.contains(anchor.el) ? anchor.el : ctx.moved && ctx.moved.from === anchor.el ? ctx.moved.to : null);
+    ctx.moved = null;
+    if (!anchored || !win.scrollBy) return;
+    var moved = anchored.getBoundingClientRect().top - anchor.top;
+    if (moved) win.scrollBy(0, moved);
+  }
+
   // Draws the fresh board part (`fragment`, the parsed [data-qa-fragment]) into the page. What changed, for the one announcement.
   function drawBoard(doc, fragment, ctx, win) {
     var result = { arrived: 0, left: 0, changed: 0, held: 0, landed: "" };
@@ -681,12 +702,7 @@
         result.landed = wasNamed + " has no ticket waiting now, so this is " + tabLabel(doc, landing.getAttribute("data-qa-tab")) + ".";
       }
     }
-    var anchored = anchor && (doc.contains(anchor.el) ? anchor.el : ctx.moved && ctx.moved.from === anchor.el ? ctx.moved.to : null);
-    ctx.moved = null;
-    if (anchored && win.scrollBy) {
-      var moved = anchored.getBoundingClientRect().top - anchor.top;
-      if (moved) win.scrollBy(0, moved);
-    }
+    keepPlace(anchor, doc, ctx, win);
     return result;
   }
 
@@ -699,7 +715,7 @@
       var key = keyOf(one);
       if (holdsHim(one, doc)) return;
       if (one.hasAttribute("data-qa-gone")) {
-        if (one.hasAttribute("data-qa-saved") && ctx.lines) ctx.lines.say(NOTE_IS_KEPT.replace("%s", tabLabel(doc, "planning") || "Planning"));
+        if (one.hasAttribute("data-qa-saved")) ctx.lines.say(NOTE_IS_KEPT.replace("%s", tabLabel(doc, "planning") || "Planning"));
         handOn(one, doc, tabOnView(doc));
         one.remove();
         delete ctx.newer[key];
@@ -712,16 +728,11 @@
       delete ctx.newer[key];
       delete ctx.markedActs[key];
       removeMark(one);
+      if (ctx.elsewhere[key]) { delete ctx.elsewhere[key]; ctx.stale = true; }
       drawUnit(one, fresh, doc, ctx, keepBlock);
       if (keepBlock) ctx.stale = true;            // the newer copy is older than that block: the next ask draws afresh
     });
-    // The page does not jump when a unit is drawn here (W-H7 fix 4): what had the focus, or the summary that has it again, stays put.
-    var anchored = anchor && (doc.contains(anchor.el) ? anchor.el : ctx.moved && ctx.moved.from === anchor.el ? ctx.moved.to : null);
-    ctx.moved = null;
-    if (anchored && win.scrollBy) {
-      var shift = anchored.getBoundingClientRect().top - anchor.top;
-      if (shift) win.scrollBy(0, shift);
-    }
+    keepPlace(anchor, doc, ctx, win);          // the page does not jump when a unit is drawn here either (W-H7 fix 4)
     panelsOf(doc).forEach(function (panel) {
       if (panel.hasAttribute("id") || unitsIn(panel).length) return;     // a kept panel has lost its id: it is one of these
       var id = panel.getAttribute("data-qa-panel");
@@ -739,7 +750,7 @@
       }
       if (had && first) first.focus();
     });
-    if (ctx.lines) ctx.lines.count();
+    ctx.lines.count();
     if (ctx.pending && ctx.watch) { ctx.pending = false; ctx.watch(); }
   }
 
@@ -754,6 +765,7 @@
     delete ctx.newer[key];
     delete ctx.markedActs[key];
     removeMark(unit);
+    if (ctx.elsewhere[key]) { delete ctx.elsewhere[key]; ctx.stale = true; }
     var now = drawUnit(unit, fresh, doc, ctx);
     var lost = [], focus = null;
     typed.forEach(function (one) {
@@ -781,7 +793,7 @@
     }
     var target = focus || actsOf(now);
     if (target && target.focus) target.focus({ preventScroll: true });
-    if (ctx.lines) ctx.lines.count();
+    ctx.lines.count();
     if (ctx.pending && ctx.watch) { ctx.pending = false; ctx.watch(); }
   }
 
@@ -812,7 +824,7 @@
     sentence.setAttribute("tabindex", "-1");
     sentence.focus({ preventScroll: true });
     ctx.stale = true;              // the notes block on the other tab is drawn again at the next ask, with the draft in it
-    if (ctx.lines) ctx.lines.count();
+    ctx.lines.count();
     return true;
   }
 
@@ -879,14 +891,7 @@
       if (lines.timer) win.clearTimeout(lines.timer);
       lines.timer = null;
       region.textContent = words;
-      if (options.signIn) {
-        var link = doc.createElement("a");
-        link.setAttribute("href", "/signin");
-        link.setAttribute("target", "_blank");
-        link.setAttribute("rel", "noopener");
-        link.textContent = " Sign in again (opens in a new tab).";
-        region.appendChild(link);
-      }
+      if (options.signIn) region.appendChild(signInLink(doc));
       lines.heldAt = options.held ? heldUnits(doc).length : 0;
       if (!options.keep) lines.timer = win.setTimeout(lines.clear, config.said_ms);
       show();
@@ -930,9 +935,9 @@
     var el = doc.querySelectorAll("#qa-refresh")[0];
     if (!el) return null;
     var config = JSON.parse(el.getAttribute("data-qa-refresh"));
-    var frame = /(^|[?&])frame=1(&|$)/.test(win.location.search);
+    var frame = framed(win);
     var lines = makeLines(win, doc, config);
-    var ctx = { newer: {}, markedActs: {}, page: {}, watch: watch, pending: false, stale: false, lines: lines, held: held || null, settling: {}, moved: null, last: null };
+    var ctx = { newer: {}, markedActs: {}, page: {}, watch: watch, pending: false, stale: false, lines: lines, held: held, settling: {}, moved: null, last: null, elsewhere: {} };
     var state = { version: el.getAttribute("data-qa-version"), ages: el.getAttribute("data-qa-ages"), delay: config.poll_ms, timer: null,
                   stopped: false, asking: false, serviceOk: true, boardOk: true, notes: [], notesHeld: false };
     var heard = function (text) { var line = doc.querySelector("[data-qa-heard]"); if (line) line.textContent = text; };
@@ -964,8 +969,7 @@
       state.stopped = true;
       cancel();
       // It no longer looks for changes, so a held press is no longer drawn by it: W-H4's sentences are true again.
-      if (held && held.stopped) held.stopped();
-      else list(doc.querySelectorAll(".qa-watch")).forEach(function (one) { if (one.textContent === HELD_POLLED) one.textContent = STOPPED; });
+      held.stopped();
     };
     var failed = function () {
       state.delay = nextDelay(state.delay, config, false);
@@ -1089,7 +1093,7 @@
     // The page size and the waits are the service's (archive.config), read from the page so the two cannot drift.
     var config = JSON.parse(holder.getAttribute("data-qa-archive-config"));
     var ARCHIVE_RETRY_MS = config.retry_ms;
-    var frame = /(^|[?&])frame=1(&|$)/.test(win.location.search) ? "&frame=1" : "";
+    var frame = framed(win) ? "&frame=1" : "";
     // While the page asks by itself (the self-refresh switch) a hidden tab asks nothing: a retry that falls due then is kept, and made
     // when the page is in front again. With that switch off, as before.
     var away = function () { return Boolean(doc.querySelectorAll("#qa-refresh")[0]) && doc.visibilityState === "hidden"; };
@@ -1391,7 +1395,7 @@
     };
     var hush = function () { quietReload(doc, polling()); };
     var sectionDeps = function () {
-      var frame = /(^|[?&])frame=1(&|$)/.test(win.location.search) ? "&frame=1" : "";
+      var frame = framed(win) ? "&frame=1" : "";
       return { doc: doc, sectionUrl: function (key, held) { return "/section?key=" + encodeURIComponent(key) + (held ? "&held=1" : "") + frame; },
                DOMParser: win.DOMParser, fetch: win.fetch.bind(win), words: words };
     };
@@ -1491,9 +1495,8 @@
   }
   if (typeof module === "object" && module.exports) {
     module.exports = { parseOrigins: parseOrigins, isClose: isClose, post: post, targetOrigins: targetOrigins, sectionId: sectionId, submitInPlace: submitInPlace,
-                       refreshPressed: refreshPressed, watchPressed: watchPressed, hasTypedText: hasTypedText, HELD_DELAYS_MS: HELD_DELAYS_MS, watchDelays: watchDelays,
+                       refreshPressed: refreshPressed, watchPressed: watchPressed, HELD_DELAYS_MS: HELD_DELAYS_MS, watchDelays: watchDelays,
                        busy: busy, markInFlight: markInFlight, watchLine: watchLine, WATCHING: WATCHING, STOPPED: STOPPED, RELOAD: RELOAD,
-                       showTab: showTab, tabClick: tabClick, start: start, startRefresh: startRefresh, drawBoard: drawBoard,
-                       nextDelay: nextDelay, SHOW_NEWER: SHOW_NEWER, startArchive: startArchive };
+                       showTab: showTab, tabClick: tabClick, start: start, startArchive: startArchive };
   }
 })(this);
