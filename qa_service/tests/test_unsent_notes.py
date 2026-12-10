@@ -513,6 +513,7 @@ class WhereItIsShownTest(Held):
             with self.subTest(retype=retype, archive=archive):
                 self.setUp()
                 self.lands_late_unseen(archive=archive, retype=retype, delete=True)
+                self.page()                                                      # past the floor (W-J8): a read is queued behind it
                 self.fake.run_behind()                                           # a read finds the press's comment
                 self.assertEqual(self.row("id-2", "2").state, "done")
                 text = self.page(path="/?tab=p-p1&sub=archive" if archive else "/")
@@ -554,6 +555,7 @@ class WhereItIsShownTest(Held):
             with self.subTest(archive=archive):
                 self.setUp()
                 self.lands_late_unseen(change="changed since", archive=archive)
+                self.page()                                                          # past the floor (W-J8): a read is queued behind it
                 self.fake.run_behind()                                               # the board step settles the press: it landed
                 self.assertEqual(self.row("id-2", "2").state, "done")
                 text = self.page(path="/?tab=p-p1&sub=archive" if archive else "/")

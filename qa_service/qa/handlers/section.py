@@ -139,7 +139,7 @@ def viewer_for(request: Request, said: Optional[Dict[str, str]] = None) -> view.
         archived = frozenset(one.id for one in listed.entries) if listed else frozenset()
     return view.Viewer(
         archived=archived,
-        user=request.user or "", may_press=mine,
+        user=request.user or "", may_press=mine, start=started,
         # His notes of the Not started stage are kept, and shown again, with the switch on (W-J1).
         drafts=[one for one in request.store.drafts_of(request.user) if started or one.round != presses.START_ROUND] if mine and request.user else (),
         presses=pressed, posted=request.store.posted_all(), said=said or {}, now=request.now, runs=request.store.load_board_runs(),
@@ -249,6 +249,11 @@ def ticket_url(request: Request, identifier: str) -> str:
 
 def commits(request: Request) -> List[Tuple[str, Optional[str]]]:
     return view.commits_of(request.project.registration, request.store.load_statuses())
+
+
+def ticket_floor_s(request: Request) -> float:
+    """One ticket's floor (W-J8): a held or given-back press's ticket is read for at most once in this long, whoever asks."""
+    return fresh.ticket_floor_s(request.app.services.page_periods)
 
 
 def board_for_press(request: Request) -> Board:

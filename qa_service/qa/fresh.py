@@ -39,6 +39,14 @@ BOARD_BACKOFF_CEILING_S = 300
 AGES_EVERY_S = 300
 # How long the page's live line keeps a sentence it said before clearing it, silently: an event, said once, is not left as a present claim.
 SAID_KEPT_S = 60
+# W-J8: the floors under the reads a signed-in request can cause, per project and per kind. A request inside a floor is answered from what
+# is kept, with its age. The lists (the refresher's steps in FLOORED_STEPS): no more than the shortest wait between two asks of view.js's
+# section watches (10 s, the held watch's), so the watch, one reader, reads at every ask. One ticket (a held or given-back press's ticket,
+# per press, kept on its row): the held watch's first wait (5 s). A press, a note sent, a switch changed or a settle lifts the lists' floor once.
+LISTS_FLOOR_S = 10
+TICKET_FLOOR_S = 5
+# The apps' status addresses are not the board, and a release followed from an open needs them as they are: they are not floored.
+FLOORED_STEPS = ("board", "runs", "accepted")
 
 # The words waiting.how_long writes: an age, taken out of the first half of a print, with the "as of ... ago" a kept read is drawn with.
 _AS_OF = re.compile(r" as of (?:less than a minute|\d+ (?:minute|hour|day)s?) ago")
@@ -122,6 +130,16 @@ def board_due(read_at: Optional[float], problem: str, tried_at: Optional[float],
     if not ok and read_at is not None and tried_at is not None:
         wait = min(max(BOARD_EVERY_S, tried_at - read_at), BOARD_BACKOFF_CEILING_S)
     return now - latest >= wait
+
+
+def lists_floor_s(shorter=None) -> float:
+    """The lists' floor in seconds: LISTS_FLOOR_S, or a try run's shorter one (services.PagePeriods, set only by the try harness)."""
+    return shorter.lists_floor_ms / 1000 if shorter is not None and shorter.lists_floor_ms is not None else LISTS_FLOOR_S
+
+
+def ticket_floor_s(shorter=None) -> float:
+    """One ticket's floor in seconds: TICKET_FLOOR_S, or a try run's shorter one."""
+    return shorter.ticket_floor_ms / 1000 if shorter is not None and shorter.ticket_floor_ms is not None else TICKET_FLOOR_S
 
 
 def config(shorter=None) -> Dict[str, int]:

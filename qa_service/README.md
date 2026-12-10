@@ -585,6 +585,35 @@ and protected release tags that only the service's release token may create. Wha
   sentence: the board cannot be reached, and a comment on the ticket itself still
   works. A read that fails behind a page leaves the list as it was and says, under
   the age, when it failed and what the board answered.
+- **A floor under what a request can cost** (W-J8). A signed-in request that would have the board read (an open of the view, the
+  status page, the harness page or the Release Manager; a section's ask, `GET /section`) is answered from what is kept, with its age
+  in the words above, while a read of the same kind for the same project began within its floor. The floors are in `qa/fresh.py`
+  with the other periods. **The lists** (`fresh.LISTS_FLOOR_S`, 10 seconds): each of the refresher's board steps `board`, `runs` and
+  `accepted` (`fresh.FLOORED_STEPS`) is read for requests at most once in 10 seconds per project (the apps' status addresses are
+  not the board, and a release followed from an open needs them as they are: they are asked at every open, as before). **One ticket**
+  (`fresh.TICKET_FLOOR_S`, 5 seconds): a held or given-back press's ticket is read at most once in 5 seconds (kept on the press's
+  row, below, so per ticket: two held presses of one project are each read at every ask of the held watch). Neither is longer
+  than the shortest wait of `view.js`'s section watches (10 seconds between two asks of the held watch, 12 of the pending one;
+  the held watch's first ask, 5 seconds), so the watch, one reader, still has a read at every ask and settles a held press when it
+  did. Without them, W-H7's security review measured 100 asks for one section causing 194 board calls; with them, 2.
+  - **Per project, not per person:** every user, tab and session of a project shares its floors; two projects never do. A
+    signed-out request, or one for another project's host, reads nothing, as before.
+  - **Claimed under the refresher's lock:** requests at the same instant, on any of the threads, claim one read; the others are
+    answered from what is kept. A read that fails keeps its claim, so a board that is down is not asked more often.
+  - **Exempt:** a press (and Finish this press) reads the ticket and writes at once, inside a floor or not, and its own read of the
+    ticket counts for that ticket's floor. The service's own reads are not slowed: the open view's poll (one read a minute, W-H7),
+    a release followed, the Archive's step (its own period) and the try harness's `read`. Their reads count for the floor.
+  - **Nothing a person waits for is lost:** a press or a finish that reached the board, a note sent (or that may have been), a
+    switch changed, and a settle of a held or given-back press each mark the project changed, and a step last read before the
+    latest change is read at the next request that asks for it, inside its floor or not; the floor holds again after that read.
+    So the first open after his press, and the section watch's first ask after it, each have a read begun after the press.
+  - **What a user can cost the board, at most, an hour, per project:** 360 reads of the lists (each a warm refresh, 5 + k calls,
+    above) and 360 of the runs (1 + one per pressed ticket that has left the lists), besides the poll's 60 and one more of each
+    per change marked; 360 of the accepted tickets (2 calls, the status page and the Release Manager); and for each held or
+    given-back press (only a board that did not answer makes one; no request can), 720 reads of its ticket (2 calls each), and with
+    each read of the lists one more read of its comments (the board step's settle: up to 360 an hour per such press, plus the
+    ticket itself when a given-back press's comment turns up). The pull requests' branch reads and the Archive are bounded by their
+    own periods (10 minutes; 5 minutes and the rundowns a person opened), as before.
 - **As few calls as the board allows.** One refresh is: who the key is; the labels' ids
   (`fdr_qa_1`, `fdr_qa_2`, `lead_review`, `fdr_question`; not asked for when the store has them,
   and asked again only after an hour when one of the three lists came back empty with the kept ids or one is
@@ -891,7 +920,7 @@ and protected release tags that only the service's release token may create. Wha
     is busy is tried again at the next ask. After a swap the focus goes to the new result sentence.
   - **The poll settles by reading one ticket.** That request reads the ticket (one call) and its newest 100 comments (one more; before W-H15
     only while the label was on). The board step, which has the label from its lists, reads the comments of each held press's ticket (one
-    call each, the ticket left the list or not). A held press is read for at most once in 5 seconds (`READ_EVERY_S`, kept on the row) whoever asks, so 50 asks in a
+    call each, the ticket left the list or not). A held press is read for at most once in 5 seconds (one ticket's floor, `fresh.TICKET_FLOOR_S`, as `settle.READ_EVERY_S`, kept on the row; the press's own read counts, W-J8) whoever asks, so 50 asks in a
     second make one read; the others get the kept state. A read that failed counts as the attempt: it is noted when it ended, so a board
     that does not answer is asked no more often than one that does. It queues no board refresh and never sends the update; the update is sent once in the
     life of a press, whatever opens the page or presses by hand. Opening the view settles held presses first, inside the request, so one reload tells
@@ -1034,9 +1063,9 @@ and protected release tags that only the service's release token may create. Wha
   the read began. A page is drawn at once from what is kept and says how old that is ("as of 5 minutes ago"), or, before a
   read made after the press has arrived, that it is being read; a read that failed is one sentence in the section and the rest of
   the page is unaffected. A first open never makes the read in the request: it queues it behind the page. With script,
-  `view.js` asks again 4, 12 and 30 seconds after load, restarting from the first delay at each press, while a section is
+  `view.js` asks again 4 seconds after load, then 12 seconds after that answer and 30 after the next, restarting from the first delay at each press, while a section is
   marked `data-qa-pending`. It asks for that section alone, `GET /section?key=<key>` (keeping `?frame=1`), which answers one
-  section's HTML from what is kept and starts no board refresh; the runs step is queued behind it. It swaps in the section,
+  section's HTML from what is kept and starts no board refresh; the runs step is queued behind it, under the lists' floor (W-J8, above). It swaps in the section,
   never one he has the focus in or whose boxes hold text that differs from what they started with; without script the next
   load shows it. A section marked `data-qa-pending="held"` is a press the board did not answer (see "Not known and how it ends"):
   it is asked for as `&held=1`, on its own longer schedule, and settles by reading that one ticket; no runs read is queued for it.
@@ -1346,7 +1375,8 @@ on for the project on the settings page. The numbers are in one place, `qa/fresh
   a section, one read of the runs and one read of each pressed ticket that left the lists, a refresh (about 60 + 60 an hour each);
   a held press's ticket has its comments read at every refresh (60 an hour) until it settles, besides W-H4's own reads of that one ticket
   (at most one in 5 seconds while the page shows the hold). The apps' status addresses are asked in the same refresh (two GETs per app,
-  not the board). With an Archive shown (W-H11), its list at most once in 5 minutes (see "The Archive"). Any number of pages of the project in front: the same, one read a minute. A hidden
+  not the board). With an Archive shown (W-H11), its list at most once in 5 minutes (see "The Archive"). Any number of pages of the project in front: the same, one read a minute.
+  An open, a reload or a section's ask adds a read only past the floor (W-J8, "A floor under what a request can cost"). A hidden
   page, a closed overlay or no page: nothing. A board that is down: at most 12 tries an hour, about one call each (who the key is).
   The pull-request step rides the same reads, so while a page asks it runs as it did on an open, at most every 10 minutes: when a
   registered repo has a pull request, one board read of each waiting and planning ticket's branch (`GET issues/<id>`), about 6 an hour
@@ -1583,8 +1613,11 @@ they were: `fdr_start` is not asked for or read, and a post naming Start is "not
   such label has no such tickets: nothing is drawn and nothing is said. Each ticket carrying it (in the registered ticket prefix, and
   not already waiting in a QA round) is drawn in its board project's tab in a stage "Not started", before the QA stage, and counted in
   the tab's number. Its comments are not read: the section shows the title, the `**What:**` summary, how long it has waited (its stay
-  under `fdr_start`, as the waiting labels' stays), and, when the list row's `blockerAttention.unresolvedBlockerCount` is above 0, "It
-  waits on <`sampleBlockerIdentifier`>, which is still open. Once started, it begins by itself when that one closes."
+  under `fdr_start`, as the waiting labels' stays), and, when the list row's `blockerAttention.unresolvedBlockerCount` is above 0 and its
+  `reason` is `active_dependency` (a blocked-by link; a row with no `reason` at all counts as one), "It waits on
+  <`sampleBlockerIdentifier`>, which is still open. Once started, it begins by itself when that one closes." A ticket waiting on an open
+  child (`reason` `active_child`) is counted there too, but the child is not in the single read's `blockedBy`, so the press starts it:
+  nothing is said of waiting for it.
 - **The press.** One form, as every press: the optional notes box, Save note, Notify the team, and **Start**. The post passes the same
   gate and presser check as every press (a viewer sees the stage and no button). Like the others it is recorded, pre-checked, locked per
   ticket, held by its stay token (`view.stay_token`, one press from two tabs), and settled by W-H4's and W-H15's rules. It reads the
@@ -1593,12 +1626,42 @@ they were: `fdr_start` is not asked for or read, and a post naming Start is "not
   no `blockedBy` list refuses the press in one sentence and sends nothing). The update carries the comment (first line `Start`, his notes
   quoted, the closing lines) and the labels without `fdr_start`; with no open blocker it also sets `in_progress` and names the present
   holder again (a ticket with none is refused, as a planning ticket is); with one open it sends no status and no assignee, so the board
-  keeps the ticket as it is and starts it by itself when the blocker closes. The status the ticket had decides nothing. The answer says
-  which: "fdr_start is cleared and the ticket is in progress with its builder." or "fdr_start is cleared. <blocker> is still open, so the
-  ticket stays as it is and begins by itself when that one closes." A section drawn later from the record alone says both ways.
-- **After it.** The ticket keeps its section, "Started.", with the press and where it is, as a pressed ticket does. With no run on it,
-  a Start's "where it is" says that this is as it should be while a ticket it waits on is open, and that something has gone wrong if it
-  waits on none, never only the second.
+  keeps the ticket as it is and starts it by itself when the blocker closes. The status the ticket had decides nothing. A fresh read
+  that finds `fdr_start` gone sends nothing: "<ticket> no longer carries fdr_start: it has already been started or moved by another hand.
+  Nothing was sent; a note typed here is kept as your draft." (and, when a read since has taken the ticket off the list, "That ticket
+  no longer waits for Start: it has already been started or moved by another hand. Nothing was sent.", with the draft sentence when a
+  note was typed); no press is recorded. The answer says which outcome: "fdr_start is cleared and the ticket is in progress with its
+  builder." or "fdr_start is cleared. <blocker> is still open, so the ticket stays as it is and begins by itself when that one closes."
+- **What it did is kept on the record** (W-J1 fix-1): the press row's `waits_on` column, a JSON list of the open blockers the fresh read
+  named, `[]` when it wrote `in_progress`, null for every other press and for a Start recorded before the column (`presses.start_waits`).
+  Everything that says the outcome later reads it, never a stored sentence.
+- **After it.** The ticket keeps its section with the press and where it is, as a pressed ticket does, listed still or not. Where a
+  Start ticket stands is said at the top of its block of notes and buttons (`view.start_stage`), which the press's own answer draws
+  again: "Not started." (with the open blocker) before, and "Started." or "Start pressed, to begin when <blocker> closes." once the press
+  stands, never "Not started." then; how long it waited is no longer said. The press line adds, on every draw: "Started: fdr_start was cleared and the ticket set in progress with its builder." or "fdr_start was cleared and the
+  ticket left as it was: when Start was pressed it waited on <blocker>, which was still open, and it begins by itself when that one
+  closes." Both are said as of the press. When the blocker closes and the board starts the ticket, the "where it is" line, from the
+  board's runs, says so ("Waiting for <agent>, next in line.", "Being worked on by <agent> for ..."). With no run on it: for a Start that
+  left it waiting, "No run is working on this ticket or waiting for it, as it should be: when Start was pressed it waited on <blocker>,
+  which was still open, and it begins by itself when that one closes." (also in the first five minutes, in place of "Handed on");
+  for one that wrote `in_progress`, the ordinary "Nobody is working on this ticket ... something has gone wrong."; for a Start recorded
+  before `waits_on`, both ways.
+- **Held, and the comment that never came.** Held like any press. When the update landed and its comment did not (the board's two
+  writes), W-H16 holds for a Start that wrote `in_progress`: a read with the ticket in hand that finds `fdr_start` gone and the ticket in
+  progress records it done with its remark, its section and "where it is" kept, saying "Start itself landed on <ticket> (fdr_start was off
+  it and it was in progress when it was read, as the press sets it), but its comment did not reach the ticket, so the notes that went
+  with it are your unsent drafts again; nothing was posted for them.", the notes shown there as his drafts. The board step reads such a
+  ticket itself for this (one more call, only while a Start that wrote `in_progress` is held and its label is gone from the list). A
+  Start that wrote no status (a blocker open) set only the label, and the label gone alone is W-H15's own case, which the service cannot
+  tell from another hand's: it is recorded as not having reached the ticket, the notes come back as unsent drafts and are shown with
+  that sentence under "Notes on tickets that are no longer waiting" (the Planning tab). Never posted by themselves. Such a Start that
+  carried no note has no note to say it by: the top of that block says "Start on <ticket> could not be confirmed: its label is off the
+  ticket but its comment did not reach it." to the person who pressed, for a day from when it was recorded, while the ticket is shown
+  nowhere else, as W-H15's taken-back sentence is (Start only; the other presses are as they were).
+- **Switched off.** With the switch off, a list kept while it was on is drawn without its Start tickets (`view.shown_to`): the page, its
+  tab counts and the self-refresh page are as before W-J1 at once, not only after the next read. A Start posted from a page drawn
+  while the switch was on says at the top of the page "Start is switched off for this project, so this press is not made here now.
+  Nothing was sent, and nothing typed here was kept. Reload to see the page without it."
 
 ### The board chat
 
@@ -2066,7 +2129,9 @@ their own start scripts, proxy or test data. It is test support: not in the imag
   seen: only that it is not null may be relied on. The single ticket read carries `blockedBy` on every ticket (`[]` with no link;
   a child is not in it) and `blocks`, each entry `id`, `identifier`, `title`, `status`, `displayStatus`, `priority`,
   `assigneeAgentId`, `assigneeUserId`, `scheduledRetry`, `activeRecoveryAction`, resolved or not. A ticket with no link made here
-  keeps a `blockedBy`, `blocks` or `blockerAttention` of its own (put there with `set` or by a layer). Today's page, which ignores
+  keeps a `blockedBy`, `blocks` or `blockerAttention` of its own (put there with `set` or by a layer). The layer's `blocked` tickets
+  carry `blockedTransitionAt`, the time they were blocked (here their `updatedAt`), as the standard data's blocked waiting and planning
+  rows do; `ticket` with `"status": "blocked"` sets none (give it with `set`), and a ticket moved out of `blocked` keeps the one it had. Today's page, which ignores
   the new fields, is as without the
 layer: the same tickets, the same counts on `north` and `south`. The layer adds, on both projects (P is `NTH` or `STH`; the other
   board's prefix is the other one), the agents `FW_Parallel_Developer` and `FW_Orchestrator`, the label `fdr_blocked`, two goals
@@ -2106,8 +2171,8 @@ layer: the same tickets, the same counts on `north` and `south`. The layer adds,
   one); a bind other than 127.0.0.1; a working directory in the checkout or one already used. The tokens in its secrets files are made
   at random at each start; nothing in it is a real secret, address or project.
 - **The page's own periods.** `--short-periods` has the page poll every 2 seconds, back off to at most 8, keep a said sentence 10,
-  retry the Archive from 0.3 seconds, and watch a pressed section after 0.5, 1.5 and 4 seconds and a held one every 2
-  (`tryserve.SHORT_PERIODS`). They reach the app through the services the harness builds (`Services.page_periods`, which the real
+  retry the Archive from 0.3 seconds, and watch a pressed section after 0.5, 1.5 and 4 seconds and a held one every 2, and
+  shortens the floors under what a request can cost (W-J8) to 1 second each, in step with those watches (`tryserve.SHORT_PERIODS`). They reach the app through the services the harness builds (`Services.page_periods`, which the real
   services never set; the watches as the body's `data-qa-watch`): no setting, registration key or environment variable can change
   them, and without the harness the page is byte for byte as before. No period is under 100 milliseconds: a shorter one is
   refused, from the harness too, as a page with it would ask the service many times a second. The service's own clock-driven waits (the minute between board
@@ -2167,7 +2232,7 @@ the run's clock is ahead. The actions, named in `tools/try/trycontrol.py`:
 | `state` | (GET) | the run: sources, options, ports, hosts, the seeded pressed and held tickets, each project's tokens |
 | `clock` | `{"forward": 120}` | moves the clock of the service and the board forward |
 | `board` | `{"project", ...}` with any of `"fail": {"who_am_i": "words"}`, `"refuse": {"update_issue": {"status": 422, "body": {"message": "ticket is locked"}}}`, `"dead": true`, `"sleep": {"issue": 3}`, `"issue_fails": {"id-NTH-7": "words"}`, `"answer_lost": {"update_issue": "update without its comment"}`, `"write_lost": [...]`, `"slow": [2, 50]`, `"comments_land"`, `"reopens_on_comment"`, `"blocked_at"`, `"goals": [{"id": "g-1", "title": "exec-one"}]` (W-J3: the company's goals, each with `id` and `title` and any other of a goal's fields, the rest made up; `[]`: none), `"filler": 30` (W-J3: that many open filler tickets, `<prefix>-7001` up, so the open list comes back full at a limit up to what it holds; `0` takes them away), `"lands_late": "NTH-97"` (needs an update that reached the board: hold the press with `slow`, not `write_lost`, before it; the last update sent for that ticket lands now, its comment with it; an update the board already applied is not applied again, as the comment is the real board's second write and changes nothing else) | how the stand-in board answers; GET `board?project=north` says how it is set (see below) |
-| `ticket` | `{"project", "identifier", "round": "1"\|"2"\|"planning"\|"start"\|"closed"\|"none", "set": {"title", "status", "updatedAt", "blockedTransitionAt", ...}, "comment": {"body", "authorType"}, "read": false}`; and (W-J3) any of `"assignee": "FW_Orchestrator"` (an agent's name; `null`: nobody), `"status": "in_progress"` (an open status), `"blocked_by": ["NTH-401"]` (W-J1, W-J3: the tickets it waits on, `[]` for none; its list row's `blockerAttention` and its single read's `blockedBy`, which the Start press reads again, follow where they stand), `"children": ["NTH-417"]` (the child tickets it waits on; `[]`: none), `"goal": "goal-north-1"` (`null`: none), `"run": "active"\|"finished"\|"none"` with `"run_hours"` | adds or changes a ticket (labels follow its round; `start` is `fdr_start`, which only the `w_j1` and `w_j3` layers put on north's board; `"none"` takes them off and leaves it open), then the service reads it (`"read": false`: not yet); the answer has the ticket as kept, its `row` in the open list (null when closed) and its `links` (`blockedBy`, `blocks`); GET `ticket?project=north&identifier=NTH-1` reads it with its comments |
+| `ticket` | `{"project", "identifier", "round": "1"\|"2"\|"planning"\|"start"\|"closed"\|"none", "set": {"title", "status", "updatedAt", "blockedTransitionAt", ...}, "comment": {"body", "authorType"}, "read": false}`; and (W-J3) any of `"assignee": "FW_Orchestrator"` (an agent's name; `null`: nobody), `"status": "in_progress"` (an open status), `"blocked_by": ["NTH-401"]` (W-J1, W-J3: the tickets it waits on, `[]` for none; its list row's `blockerAttention` and its single read's `blockedBy`, which the Start press reads again, follow where they stand), `"children": ["NTH-417"]` (the child tickets it waits on; `[]`: none), `"goal": "goal-north-1"` (`null`: none), `"run": "active"\|"finished"\|"none"` with `"run_hours"` | adds or changes a ticket (labels follow its round; `start` is `fdr_start`, which only the `w_j1` and `w_j3` layers put on north's board; `"none"` takes them off and leaves it open), then the service reads it (`"read": false`: not yet); the answer has the ticket as kept, its `row` in the open list (null when closed) and its `links` (`blockedBy`, `blocks`): those two are only under `links`, never in `ticket` or `row`, and are the links made here with `blocked_by` (a list a ticket was given with `set` or by a layer is in `ticket`; `get issues/<id>` is the single read as the service gets it, with both); GET `ticket?project=north&identifier=NTH-1` reads it with its comments |
 | `read` | `{"project", "kinds": ["view"]}` | the service reads now, in the control's own thread, and answers when every read has ended: `view` (what an open reads), or any of `board`, `runs`, `apps`, `pulls` and `archive` (these two whatever their age), `accepted`, `git` |
 | `switch` | `{"project", "name", "on"}` | a feature switch of one project, as the settings page sets it |
 | `counts` | (GET), `{"reset": true}` | the board's calls by name, per project |
@@ -2177,7 +2242,8 @@ the run's clock is ahead. The actions, named in `tools/try/trycontrol.py`:
 | `scenario` | `{"name": "planning", "project", "identifier", "blocked": true}`, `{"name": "held-closed" \| "held-landed" \| "held-no-comment", "project", "identifier", "note"}` | a planning ticket (the Strategist's, `fdr_question`, the Planning project), with or without a blocked time; a held Accept: nothing of it reached the board and another hand closed the ticket, all of it reached the board and another hand closed the ticket, or its update was applied and its comment never written (below) |
 | `forget` | `{"project", "tables": [...]}` (all by default) | deletes what the store keeps of what the service read (the waiting, accepted and Archive lists, pull requests, counts, branches, asked statuses, release facts): the next open finds no list kept, as on a first start. Posted statuses, presses, drafts, notes and sessions stay |
 | `kept` | `{"project", "table": "board_list"\|"accepted_list"\|"archive_list"\|"repo_pulls"\|"release_facts", "key", "body"}` | **test only**: writes `body` (text, JSON or not) exactly as that kept list, read now (`key`: the repo, or the release's name, of the two kept per key), as an earlier version might have left it. Its answer says `read_as_kept`: whether the service reads that body as what is kept; `false` means the service treats it as nothing kept (not the shape it writes, or text the cleaning would change) and reads its source again. GET `kept?project=south&table=board_list` (`&key=app` for the two kept per key) answers the body kept now, as text, to change and write back |
-| `front` | `{"hold": {"path": "/press", "seconds": 40, "method": "POST", "when": "before"}}`, `{"hold": null}` | W-J3: the TLS front holds that request (the path without its query) for that many seconds (at most 110), really waiting: `before` sends it on to the service late, `after` gives the browser the service's answer late; a press's POST held past its own 30 s. The answer says `held`, how many it has held. A run started with `--no-front` refuses it |
+| `get` | `{"project", "path"}` (W-J3 fix-1) | the stand-in board's answer to a GET of `path` (after `/api/`, with its query), through the same transport and reader path the service's `--board http` reader uses: `status` and `body` (the JSON as the board gives it; `text` instead when it is not JSON; `status` null and `no_answer` when the board did not answer, `dead` or a `sleep` as long as a read's 5 s). Read-only: a `method` other than GET is refused in a sentence. Not counted in `counts`, and it moves nothing the service reads, so a pass can look without changing what it measures; `fail`, `dead`, `sleep` and `issue_fails` apply as to the service. `--board fake` and `--board http` answer alike, except that a `raw` answer (which needs `http`) is what `get` shows there. The open list `c get '{"project":"north","path":"companies/co-north/issues?status=todo,in_progress,blocked,backlog,in_review&limit=500"}'`; a label's list `c get '{"project":"north","path":"companies/co-north/issues?labelId=label-1"}'`; one ticket (the single read, with `blockedBy` and `blocks`) `c get '{"project":"north","path":"issues/id-NTH-409"}'`; the goals `c get '{"project":"north","path":"companies/co-north/goals"}'`; its comments `c get '{"project":"north","path":"issues/id-NTH-415/comments"}'` (south: `co-south`, `STH`) |
+| `front` | `{"hold": {"path": "/press", "seconds": 40, "method": "POST", "when": "before"}}`, `{"hold": null}`, `{}` (or GET) | W-J3: the TLS front holds that request (the path without its query) for that many seconds (at most 110), really waiting: `before` sends it on to the service late, `after` gives the browser the service's answer late; a press's POST held past its own 30 s. Every answer says `hold` and `held`: how many requests it has held since that hold was set. A call with no `hold` key only reads and changes nothing; `{"hold": null}` clears it, and `held` then still says what the cleared hold held, until the next hold is set (from 0). A hold while one is in force is refused in a sentence: clear it first. A run started with `--no-front` refuses it |
 | `restart` | `{}` | the service built again from its files and store, as after a restart; the board, the clock and the options are kept, and a timer the old app had asked for does nothing |
 
 There is no action that runs code: what a pass needs and the control lacks is said in its return, and added here.
@@ -2264,13 +2330,18 @@ variable into words):
   `c ticket '{"project":"north","identifier":"NTH-404","run":"finished","run_hours":7}'`, none `"run":"none"`; a board with other
   goals `c board '{"project":"south","goals":[{"id":"g-9","title":"exec-other"}]}'`, or none `"goals":[]`; the open list full at the
   service's limit: `c board '{"project":"north","filler":600}'`, a number at least the limit the service asks (back with
-  `"filler":0`). A malformed list: start with `--board http` and `c raw` it at the path exactly as the service's reader asks it
+  `"filler":0`); the filler is for the open list, which the service on main does not read until W-J4 (today it shows nowhere but in
+  `get`). To see a row as the service would be given it, read it with `get` (the control table above: the open list, a label's list,
+  `issues/<id>`, the goals, the comments), in either board mode and without counting. A malformed list: start with `--board http` and `c raw` it at the path exactly as the service's reader asks it
   (after `/api/`, its query as that reader writes it, commas quoted or not, and its limit), which `raw` matches letter for letter.
 - *Take a ticket's labels off:* `c ticket '{"project":"north","identifier":"NTH-1","round":"none"}'`: open, in no label's list (off
   today's page), in the open list; a closed ticket comes back `todo`. To have a ticket leave the board's open tickets, `"round":"closed"`.
 - *A press held past its 30 s* (a run with the front): `c front '{"hold":{"path":"/press","seconds":40}}'`, press in the browser: the
   front holds the POST 40 s before the service gets it (`"when":"after"`: the service presses at once, and the browser gets its answer
-  40 s late); `c front '{"hold":null}'` after. Playwright's own timeouts may need raising for the press's click.
+  40 s late); `c front '{}'` during or after says `held` (1 once the POST came), `c front '{"hold":null}'` after. While the press is
+  held, the page shows the ticket's text unchanged and its buttons, disabled while the request is in flight, with no pending words:
+  that is the service's page as it is (`view.js`), the harness only delays the request. Playwright's own timeouts may need raising for
+  the press's click (or click with `no_wait_after=True`).
 - *A planning ticket:* `c scenario '{"name":"planning","project":"north","identifier":"NTH-90","blocked":true}'`.
 - *The Start press* (W-J1): start with `--with w_j1`, then `c switch '{"project":"north","name":"start-press","on":true}'` and
   `c read '{"project":"north"}'`. North's App tab shows NTH-60 (no blocker) and NTH-61 (waits on NTH-62, open) as Not started, before

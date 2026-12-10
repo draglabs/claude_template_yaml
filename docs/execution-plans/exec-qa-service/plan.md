@@ -78,9 +78,14 @@ Items started before 2026-12-04 (through W-H4 and W-H6) ran the earlier cycle: a
 | W-J5 | [Each tab is a board of six lanes](w-j5.md) | L | ⚠️ | pending | — | W-J1, W-J4 |
 | W-J6 | [A card names its phase; the board narrows to one](w-j6.md) | S | — | pending | — | W-J5 |
 | W-J7 | [A planning ticket and what it became link both ways; a board identifier is a link](w-j7.md) | S | ⚠️ | pending | — | W-J4 |
-| W-J8 | [A floor under the board reads a request can cause](w-j8.md) | S | ⚠️ | pending | — | W-J1 |
+| W-J8 | [A floor under the board reads a request can cause](w-j8.md) | S | ⚠️ | merged | Orchestrator (template orchestrator) | W-J1 |
+| W-J9 | [A press on its way says so](w-j9.md) | XS | — | pending | — | W-J1, W-J2 |
 
 ## Notes
+
+### W-J8 — 2026-12-10
+
+A floor under the board reads a signed-in request can cause, `flag: none`. Measured on a live run: 100 section requests fell from 200 board calls to 0, 30 opens from 200 to 2. The lists floor is 10 s, not the 15 proposed: the pending watch waits 12 s between two of its asks and the held watch 10 s, and a floor longer than a wait would answer the watch from an old read. One ticket: 5 s, per press row. A press is never floored; his own press, note sent or switch changed lifts the floor once (`refresher.changed`). A new GET that wants a read calls `refresher.read_asked`, never `read_behind`. Not floored, and not the board: the apps' status addresses at each open (the Release Manager follows a release from a fresh read) and the git host's `release` and `follow` steps at each presser open of `/release`. It changed one rule of W-H7's poll: the poll skips only while a read that includes the board step is in hand. Rulings (Template Developer, 2026-12-10): the 10 s floor and the poll rule are accepted. Claim for a later item, not built: a floor on the apps' status addresses and on the git host's `release` and `follow` steps that applies only while no release is being followed.
 
 ### W-J3 — 2026-12-10
 
@@ -89,6 +94,8 @@ The try harness for the rebuild, `flag: none`. `--with w_j3` adds the tickets th
 ### W-J1 — 2026-12-10
 
 The Start press, behind `start-press` (ships off). A ticket carrying `fdr_start` is a stage "Not started", first in its project's tab and counted; Start posts `Start` and his notes, clears the label, and sets `in_progress` only when the single read's `blockedBy` holds no open blocker (open: not `done` or `cancelled`; confirmed on the live board by the Template Developer). A row's `blockerAttention.unresolvedBlockerCount` says on the page that it waits on another ticket; that count is also 1 for a ticket waiting on a child, which is not in `blockedBy`, so the press starts such a ticket. Accepted choices: a ticket with `fdr_start` and a QA label shows in its QA round only; Start tickets' comments are not read; they are off the release page; a pressed Start with an open blocker and no run says that is as it should be. For the refactor pass: the redrawn section says both outcomes ("started, or waiting on its blocker"); it is to say which.
+
+Fix-forward 1 (QA failed the merge on two faults): a Start whose update landed but whose comment was lost vanished with its note, because the landed check refused a press with no agent; with no blocker it now stands as done with the remark and the note back as a draft (W-H16), at the cost of one read of that ticket while such a Start is held. With an open blocker the press wrote only the label, which cannot be told from another hand, so it stays W-H15's case; with no note it is said once at the top of the notes block for a day. The outcome is kept on the press record as data (`waits_on`: null not a Start, empty wrote `in_progress`, a list the open blockers at the press) and the pressed section says which, as of the press; the stage line moved from the ticket's head to the top of its block. Start refuses when `fdr_start` is off the ticket at its fresh read. "Waits on" is said only for `blockerAttention.reason` `active_dependency`. Claim, not built (Template Developer: may ride with W-J9 or W-J2): Accept and QA complete on a ticket moved by another hand, with no note, also leave the page silently.
 
 ### The board rebuild (W-J1 to W-J7), planned — 2026-12-10
 

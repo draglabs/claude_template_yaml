@@ -577,6 +577,13 @@ class LayerRunTest(unittest.TestCase):
         self.assertEqual(self.try_run.ctl("board", {"project": "south", "filler": -1})[0], 400)
         self.assertEqual(self.try_run.ctl("board", {"project": "south", "filler": 0})[1]["filler"], 0)
 
+    def test_get_reads_the_stand_in_board_as_the_service_would_and_is_not_counted(self):
+        before = self.try_run.ctl("counts")[1]["counts"]["north"]
+        status, answer = self.try_run.ctl("get", {"project": "north", "path": "issues/id-NTH-409"})
+        self.assertEqual((status, answer["status"]), (200, 200), answer)
+        self.assertEqual([one["identifier"] for one in answer["body"]["blockedBy"]], ["NTH-401"])
+        self.assertEqual(self.try_run.ctl("counts")[1]["counts"]["north"], before)
+
     def test_the_front_action_says_the_run_has_no_front(self):
         status, answer = self.try_run.ctl("front", {"hold": {"path": "/press", "seconds": 40}})
         self.assertEqual(status, 400)

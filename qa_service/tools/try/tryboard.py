@@ -21,11 +21,16 @@ links, decided at each read so a blocker closing frees the ticket; `attention_se
 `goalId`, and the description cut at LIST_DESCRIPTION_CHARS with `descriptionTruncated`. The single ticket read carries the whole
 `blockedBy` and `blocks` lists (`links`; a child is in neither). The per-label lists' rows carry the same keys as the open list's.
 
+`looking()`: the control's `get` reads through the transport inside it, so the board answers as it would the service (a read with a
+whole budget of its own: `fail`, `dead`, `sleep` apply) while nothing of the look is counted (`calls`) or remembered (the comments seen,
+which move a row's `updatedAt`).
+
 StandInTransport answers the addresses HttpBoard asks, under https://board.example.test/api/ and nothing else, by asking the TryBoard
 and writing its answer as the board's JSON; `raw` (path -> (status, body)) answers a path with exactly that body instead, to serve what
 the board might send (malformed JSON, a lone surrogate as `\\ud800`)."""
 from __future__ import annotations
 
+import contextlib
 import datetime
 import json
 import threading
@@ -56,9 +61,40 @@ ACTIVE_RUN = ("queued", "running")
 LIST_DESCRIPTION_CHARS = 1200
 
 
+class _Looking(threading.local):
+    on = False
+
+
+class _Calls(list):
+    """The board's calls: a call made while the control looks (`TryBoard.looking`) is not one, so `counts` stays what the service did."""
+
+    def __init__(self, looking: _Looking):
+        super().__init__()
+        self._looking = looking
+
+    def append(self, call) -> None:
+        if not self._looking.on:
+            super().append(call)
+
+
+class _Seen(dict):
+    """What the board has seen of each ticket's comments (FakeBoard._moved): a look does not record it, so it moves no `updatedAt`."""
+
+    def __init__(self, looking: _Looking):
+        super().__init__()
+        self._looking = looking
+
+    def __setitem__(self, key, value) -> None:
+        if not self._looking.on:
+            super().__setitem__(key, value)
+
+
 class TryBoard(FakeBoard):
     def __init__(self, company: str, prefix: str):
         super().__init__(company, prefix)
+        self._looking = _Looking()
+        self.calls = _Calls(self._looking)
+        self._comments_seen = _Seen(self._looking)
         self.sleep: Dict[str, float] = {}
         self.comments_land = True
         self.reopens_on_comment = False
@@ -81,9 +117,20 @@ class TryBoard(FakeBoard):
         return Answer(problem="%s could not be done: the board did not answer within %g seconds" % (what, round(waited, 1)),
                       unknown=method in WRITES, cause="%s %g s" % (NO_ANSWER, round(waited, 1)))
 
+    @contextlib.contextmanager
+    def looking(self):
+        """The control's look (its `get`), in this thread: the board answers as to the service, a read with a whole budget of its own,
+        and nothing of it is counted or remembered."""
+        self._looking.on = True
+        try:
+            yield
+        finally:
+            self._looking.on = False
+
     def _limit(self, method: str) -> float:
         """How long the real reader would wait for this call: a read 5 s at most, a press's update all that is left of its budget."""
-        left = self.deadline.remaining() if self.deadline is not None else float(BOARD_TIMEOUT_S)
+        fresh = self.deadline is None or self._looking.on
+        left = float(BOARD_TIMEOUT_S) if fresh else self.deadline.remaining()
         return max(0.0, left if method == "update_issue" else min(float(BOARD_TIMEOUT_S), left))
 
     def _note(self, method: str, *args) -> Optional[Answer]:

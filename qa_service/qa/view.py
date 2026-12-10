@@ -7,7 +7,7 @@ from __future__ import annotations
 import json
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
@@ -140,6 +140,8 @@ class Viewer:
     # W-H15: ticket id -> the newest press record of it whose comment did not reach the ticket (the label gone without it), or which landed
     # without a note that went with it, when it is the newest record of its round: wherever the ticket is shown, one sentence says so.
     unsent: Mapping[str, "PressRow"] = field(default_factory=dict)
+    # W-J1 fix-1: the start-press switch. Off, a list kept while it was on is drawn without its Start tickets, as before W-J1.
+    start: bool = True
 
 
 def key_of(identifier: str) -> str:
@@ -162,8 +164,12 @@ def commits_of(registration: "Registration", rows: Mapping[Tuple[str, str, str],
 
 
 BEING_READ = "Where it is now is being read."
+# A Start recorded before what it wrote was kept (presses.start_waits None): which case it is cannot be told, so both are said.
 START_NOBODY = ("No run is working on this ticket or waiting for it. While a ticket it waits on is open that is as it should be, and it "
                 "begins by itself when that one closes; if it waits on none, something has gone wrong.")
+# A Start that wrote no status (a blocker open when it was pressed): no run on it is as it should be. Said as of the press (W-J1 fix-1).
+START_WAITING = ("No run is working on this ticket or waiting for it, as it should be: when Start was pressed it waited on %s, which %s still "
+                 "open, and it begins by itself when %s closes.")
 READ_FAILED = "Where it is could not be read just now: %s"
 
 
@@ -191,9 +197,14 @@ def place_of(press: "PressRow", viewer: Viewer, agents: Mapping[str, str]) -> Di
         return {"state": "pending", "sentence": failed or BEING_READ, "age": "", "pending": not failed, "problem": ""}
     stale = viewer.now - kept.read_at > pressed_rules.RUNS_STALE_S
     place = pressed_rules.where_is(read.runs, press.ticket, began, agents, kept.read_at, read.window, stale)
-    if place.state == pressed_rules.NOBODY and press.kind == "start":
-        # A Start whose ticket waits on an open blocker leaves no run on it, and that is not a fault (W-J1): said as what may be so.
-        place = pressed_rules.Place(place.state, START_NOBODY if not stale else "Last known: " + START_NOBODY[0].lower() + START_NOBODY[1:])
+    waits = press_rules.start_waits(press) if press.kind == "start" else ()
+    if press.kind == "start" and (waits is None and place.state == pressed_rules.NOBODY
+                                  or waits and place.state in (pressed_rules.NOBODY, pressed_rules.HANDED_ON)):
+        # A Start that left its ticket waiting on an open blocker leaves no run on it, and that is not a fault (W-J1): said from what the
+        # press did; one whose record does not keep that says both ways.
+        words = (START_WAITING % (press_rules.joined(waits), "was" if len(waits) == 1 else "were",
+                                  "that one" if len(waits) == 1 else "the last of them") if waits else START_NOBODY)
+        place = pressed_rules.Place(place.state, words if not stale else "Last known: " + words[0].lower() + words[1:])
     return {"state": place.state, "sentence": place.sentence.rstrip(".") + ", as of %s ago." % how_long(viewer.now - kept.read_at), "age": "",
             "pending": False, "problem": failed if kept.problem and (kept.tried_at or 0) > kept.read_at else ""}
 
@@ -210,6 +221,9 @@ def _round_groups(drafts: Sequence["Draft"]) -> List[Dict[str, Any]]:
                                               "drafts": [], "held": []})
         group["held" if one.held else "drafts"].append({"id": one.id, "body": one.body})
     return list(groups.values())
+
+
+START_NOT_CONFIRMED = "Start on %s could not be confirmed: its label is off the ticket but its comment did not reach it."
 
 
 def orphans(snapshot: Snapshot, viewer: Viewer, registration: "Registration", shown: set) -> Dict[str, Any]:
@@ -235,6 +249,14 @@ def orphans(snapshot: Snapshot, viewer: Viewer, registration: "Registration", sh
     elsewhere = " ".join(said for said in (unsent_for(one.ticket, viewer) for one in viewer.unsent.values()
                                            if _comment_there(one) and one.ticket not in shown and one.ticket not in viewer.archived
                                            and one.ticket not in by_ticket) if said)
+    # W-J1 fix-1, ruling 6: a Start with a blocker open and no note, recorded as not having reached the ticket (W-H15), has no note to carry
+    # the sentence: it is said here, as the taken-back one is (to the presser, for a day, while the ticket is shown nowhere else).
+    elsewhere = " ".join(said for said in [elsewhere] + [
+        START_NOT_CONFIRMED % (one.identifier or "the ticket") for one in viewer.unsent.values()
+        if one.kind == "start" and one.state == "superseded" and one.unsent_at is not None and not one.draft_ids
+        and press_rules.start_waits(one) and not _comment_there(one) and viewer.user == one.username
+        and viewer.now - one.unsent_at < pressed_rules.PRESSED_KEPT_S
+        and one.ticket not in shown and one.ticket not in viewer.archived and one.ticket not in by_ticket] if said)
     return {"key": ORPHANS_KEY, "kind": ORPHANS_KEY, "tab": tab_rules.PLANNING_TAB, "said": viewer.said.get(ORPHANS_KEY, ""), "place": None, "groups": groups,
             "may_press": viewer.may_press, **({"unsent": elsewhere} if elsewhere else {})}
 
@@ -245,13 +267,14 @@ def orphans(snapshot: Snapshot, viewer: Viewer, registration: "Registration", sh
 # keeps its section, or for as long as the person keeps a note that went with it. How the ticket stood is said as of that read ("was ...
 # when it was read"), never as the present: the sentence is shown for a day, and another hand may move the ticket in it.
 UNSENT_SAID = "The comment of %s did not reach %s, which has left the round (by this press or by another hand: the board shows where it stands)%s"
-UNSENT_APPLIED = ("%s itself landed on %s (it was handed on and in progress when it was read, as the press sets it), but its comment did not "
-                  "reach the ticket%s")
+UNSENT_APPLIED = ("%s itself landed on %s (%s when it was read, as the press sets it), but its comment did not reach the ticket%s")
 # The second, where the ticket waits again (another stay of it, or its other round) and the press is not that section's: it is said as an
 # earlier press, never as how the ticket stands, and only to the person who still keeps a note that went with it (unsent_for). The first
 # is said there as W-H15 made it.
-UNSENT_APPLIED_EARLIER = ("An earlier press of %s (%s) itself landed (it was handed on and in progress when it was read, as the press sets "
-                          "it), but its comment did not reach the ticket%s")
+UNSENT_APPLIED_EARLIER = ("An earlier press of %s (%s) itself landed (%s when it was read, as the press sets it), but its comment did not "
+                          "reach the ticket%s")
+# How the ticket stood when the read found it standing as the press sets it: a hand-over, or a Start (W-J1 fix-1), which hands nothing on.
+HOW_HANDED_ON, HOW_STARTED = "it was handed on and in progress", "fdr_start was off it and it was in progress"
 # W-H15 fix-1: the first, where the ticket waits again: an earlier press, said in the past, and only to the person who still keeps a note
 # that went with it ("has left the round" is not so there any more).
 UNSENT_EARLIER = "The comment of an earlier press of %s (%s) did not reach the ticket, which had left the round then%s"
@@ -264,7 +287,8 @@ def unsent_words(press: "PressRow", notes: bool, earlier: bool = False) -> str:
     first, ticket, end = comments.FIRST_LINES.get(press.kind, press.kind), press.identifier or "the ticket", UNSENT_NOTES if notes else "."
     if not press.answer.endswith(press_rules.APPLIED):
         return UNSENT_EARLIER % (ticket, first, end) if earlier else UNSENT_SAID % (first, ticket, end)
-    return UNSENT_APPLIED_EARLIER % (ticket, first, end) if earlier else UNSENT_APPLIED % (first, ticket, end)
+    how = HOW_STARTED if press.kind == "start" else HOW_HANDED_ON
+    return UNSENT_APPLIED_EARLIER % (ticket, first, how, end) if earlier else UNSENT_APPLIED % (first, ticket, how, end)
 
 
 # A press that landed without the words of a note that went with it (press_rules.NOTE_KEPT): said to the person who pressed, wherever the
@@ -395,7 +419,10 @@ def acts(key: str, kind: str, ticket_id: str, identifier: str, round_: str, sinc
                   "when": when_words(pressed.pressed_at), "unconfirmed": pressed.state == "unconfirmed",
                   # What is known of the board's answer to a held press, in this service's own words (a status, or no answer after N s).
                   "known": press_rules.person_words(pressed.answer) if pressed.state == "unconfirmed" else "",
-                  "mine": viewer.user == pressed.username, "notes": len(pressed.draft_ids)} if pressed else None,
+                  "mine": viewer.user == pressed.username, "notes": len(pressed.draft_ids),
+                  # W-J1 fix-1: what a Start did, from its record, on every draw; only on a Start's, so other blocks print as before.
+                  **({"outcome": press_rules.start_outcome(press_rules.start_waits(pressed))}
+                     if pressed.kind == "start" and pressed.state == "done" else {})} if pressed else None,
         "given_back": ("The earlier press (%s) showed no sign on the board two minutes after the service stopped waiting for it, so it "
                        "can be pressed again." % comments.FIRST_LINES.get(back.kind, back.kind))
                       if (back := viewer.given_back.get((ticket_id, round_))) and pressed is None
@@ -422,8 +449,39 @@ def standing_presses(snapshot: Optional[Snapshot], viewer: Viewer) -> List["Pres
                   key=lambda p: (p.since == 0.0, p.since, p.identifier))
 
 
+START_ROUND = press_rules.START_ROUND
+
+
+def shown_to(snapshot: Optional[Snapshot], viewer: Viewer) -> Optional[Snapshot]:
+    """The kept list as this page draws it: with the start-press switch off, without the Start tickets a list read while it was on kept."""
+    if snapshot is None or viewer.start or not any(one.is_start for one in snapshot.tickets):
+        return snapshot
+    return replace(snapshot, tickets=tuple(one for one in snapshot.tickets if not one.is_start))
+
+
+def start_stage(block: Mapping[str, Any], ticket: Any, viewer: Viewer) -> Dict[str, Any]:
+    """W-J1 fix-1: where a Start ticket stands, said at the top of its block, so a press's answer (the block alone) says it at once: "Not
+    started." with the open blocker its list row names, or, once a Start of it stands, what that press did (presses.start_head, from the
+    record). A held press is not known to have landed: the ticket is said not started until it settles."""
+    press = block.get("press")
+    if press and not press["unconfirmed"]:
+        ticket_id = getattr(ticket, "ticket", None) or ticket.id
+        live = viewer.presses.get((ticket_id, START_ROUND), (0, None))[1]
+        return {"line": press_rules.start_head(press_rules.start_waits(live) if live is not None else None), "blocker": "", "pressed": True}
+    blockers, named = getattr(ticket, "blockers", 0), getattr(ticket, "blocker", "")
+    if blockers == 1:
+        said = "It waits on %s, which is still open. Once started, it begins by itself when that one closes." % (named or "another ticket")
+    elif blockers:
+        said = ("It waits on %d tickets that are still open%s. Once started, it begins by itself when the last of them closes."
+                % (blockers, ", %s among them" % named if named else ""))
+    else:
+        said = ""
+    return {"line": "Not started.", "blocker": said, "pressed": False}
+
+
 def all_acts(snapshot: Optional[Snapshot], viewer: Viewer, registration: "Registration") -> Dict[str, Dict[str, Any]]:
     """Every section's block, by key, for a list that was read; {} when none was. The top of the page is always there."""
+    snapshot = shown_to(snapshot, viewer)
     found: Dict[str, Dict[str, Any]] = {TOP_KEY: {"key": TOP_KEY, "kind": TOP_KEY, "tab": "", "said": viewer.said.get(TOP_KEY, ""), "place": None, "carried": []}}
     if snapshot is None or snapshot.refusal:
         return found
@@ -446,6 +504,9 @@ def all_acts(snapshot: Optional[Snapshot], viewer: Viewer, registration: "Regist
             key_of(one.identifier), "planning" if one.round == PLANNING_ROUND else "waiting", one.ticket, one.identifier, one.round,
             one.since, viewer, issue_url(board.base_url, board.ticket_prefix, one.identifier), (), None, agents=agents,
             tab=press_tab(one, snapshot))
+    for one in list(snapshot.tickets) + [one for one in standing_presses(snapshot, viewer) if one.round == START_ROUND]:
+        if getattr(one, "is_start", False) or getattr(one, "kind", "") == "start":
+            found[key_of(one.identifier)]["stage"] = start_stage(found[key_of(one.identifier)], one, viewer)
     found[NEW_KEY] = acts(NEW_KEY, "new", "", "", NEW_ROUND, 0.0, viewer, tab=tab_rules.PLANNING_TAB)
     shown = {t.id for t in snapshot.tickets} | {p.id for p in snapshot.planning} | {p.ticket for p in standing_presses(snapshot, viewer)}
     found[ORPHANS_KEY] = orphans(snapshot, viewer, registration, shown)
@@ -525,13 +586,15 @@ def build(registration: "Registration", kept: Optional["KeptList"], rows: Mappin
     one the status page reads. `tested` is each app's harness words by name (harness.tested), `rerun` whether
     "Run it again" is drawn, `harness_said` the sentence a press of it came back with, by app."""
     today = datetime.fromtimestamp(now, timezone.utc).date()
-    snapshot = snapshot_of(kept.body if kept else None)
     viewer = viewer or Viewer()
+    snapshot = shown_to(snapshot_of(kept.body if kept else None), viewer)
     sections = all_acts(snapshot, viewer, registration)
     left = standing_presses(snapshot, viewer)
     waiting = _waiting(registration, kept, snapshot, now, left)
     for entry in waiting.get("tickets", ()):
         entry["acts"] = sections[key_of(entry["ticket"].identifier)]
+        if entry["ticket"].is_start and entry["acts"].get("stage", {}).get("pressed"):
+            entry["start_pressed"] = True        # W-J1 fix-1: how long it waited is not said once its Start stands (in the head's print)
     planning = _planning(registration, snapshot, sections, now, left, kept)
     if waiting["state"] == "list" and any(not entry["pressed_only"] for entry in planning.get("tickets", ())):
         waiting["empty"] = NO_QA_TICKETS       # a planning ticket waits, so "nothing is waiting for you" would not be true

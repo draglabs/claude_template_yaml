@@ -20,7 +20,10 @@ POST /ticket                     {"project", "identifier", "round": 1|2|planning
                                   agent's name | null (nobody), "status": todo | in_progress | blocked | backlog | in_review,
                                   "blocked_by": [identifier] ([]: none), "children": [identifier] (child tickets it waits on), "goal": a goal id | null, "run": active | finished | none,
                                   "run_hours" (trydata.lanes). The answer adds "row" (its row in the open list; null when closed)
-                                  and "links" (its blockedBy and blocks, as the single read has them)
+                                  and "links" (the blockedBy and blocks of the links made here; `get issues/<id>` is the single read)
+POST /get   GET /get?project=P&path=…   {"project", "path" (after /api/, with its query)}: the stand-in board's answer to that GET,
+                                  through the transport the service's reader uses: "status" and "body" (its JSON; "text" when it is
+                                  not JSON; "no_answer" when the board did not answer). Only GET; not counted in /counts
 POST /read                       {"project", "kinds": [view | board | runs | apps | pulls | archive | accepted | git]}: the service
                                   reads now, in this thread (pulls and the Archive whatever their age), and answers when every read ended
 POST /switch                     {"project", "name", "on"}: a feature switch of one project, as the settings page sets it
@@ -36,8 +39,10 @@ GET  /kept?project=P&table=T&key=K   the body kept now, as text (null: none), an
 POST /forget                     {"project", "tables"}: deletes what the store keeps of what the service read (no list kept)
 POST /pull                       {"project", "repo", "number", "identifier", "state"}: a pull request on the stand-in git host
 POST /scenario                   {"name": planning | held-closed | held-landed | held-no-comment, "project", "identifier", "blocked" | "note"}: a named state
-POST /front                      {"hold": {"path", "seconds", "method": POST | GET, "when": before | after} | null}: the TLS
-                                  front holds that request (a press's POST past its 30 s), really waiting; a run with no front refuses
+POST /front   GET /front         {"hold": {"path", "seconds", "method": POST | GET, "when": before | after} | null}: the TLS
+                                  front holds that request (a press's POST past its 30 s), really waiting; a run with no front refuses.
+                                  No "hold" key (or a GET): only reads. "held": requests held since the hold was set (kept after
+                                  null, until the next hold); a hold while one is in force is refused
 POST /restart                    {}: the service is built again from its files and store, as after a restart; the board, the clock
                                   and the options are kept
 
@@ -58,6 +63,9 @@ from urllib.parse import parse_qs, urlsplit
 
 import trydata
 from qa.fakes.board import BOTH, LANDED_WORDS, UPDATE_ONLY, LostAnswers
+from qa.services import BOARD_TIMEOUT_S
+from qa.transport import TransportError
+from tryboard import StandInTransport
 
 # The held scenarios, by what of the press's update reached the board (qa/fakes/board.py LANDED; "": nothing).
 HELD = {"held-closed": "", "held-landed": BOTH, "held-no-comment": UPDATE_ONLY}
@@ -215,13 +223,45 @@ class Control:
 
     LANES = ("assignee", "status", "blocked_by", "children", "goal", "run", "run_hours")
 
+    def get(self, body):
+        """A GET of the stand-in board at `path` (after /api/), through the transport the service's reader uses (with --board fake, one
+        made on the same board): its status and its JSON body (`text` when the body is not JSON), as the board gives them. Not counted."""
+        name = self._project(body)
+        if set(body) - {"project", "path", "method"}:
+            raise Refused("get takes project, path and method (GET: it only reads)")
+        if body.get("method", "GET") != "GET":
+            raise Refused("get only reads: its method is GET; the board's writes are made by the service's presses")
+        path = body.get("path")
+        if not isinstance(path, str) or not path or path.startswith("/") or "://" in path:
+            raise Refused("path is the board's address after /api/, with its query, e.g. issues/id-%s-1 or companies/%s/goals"
+                          % (trydata.PROJECTS[name]["prefix"], trydata.PROJECTS[name]["company"]))
+        board = self.run.boards[name]
+        transport = self.run.transports.get(name) or StandInTransport(board, trydata.PROJECTS[name]["company"])
+        answer = {"project": name, "path": path}
+        with board.looking():
+            try:
+                reply = transport.get(trydata.BOARD_URL + "/api/" + path, {}, BOARD_TIMEOUT_S)
+            except TransportError:
+                return dict(answer, status=None, body=None, no_answer="the board did not answer (as the service's reader says it, "
+                                                                      "\"the board did not answer within %g seconds\")" % BOARD_TIMEOUT_S)
+        try:
+            return dict(answer, status=reply.status, body=json.loads(reply.text) if reply.text else None)
+        except ValueError:
+            return dict(answer, status=reply.status, body=None, text=reply.text)
+
     def front(self, body):
+        """With "hold": sets it ({...}) or clears it (null); without, only reads. `held` counts the requests held since the hold was set
+        (kept after a clear, until the next hold). A hold while one is in force is refused."""
         if not self.run.info.get("front"):
             raise Refused("this run was started with --no-front: there is no front to hold a request")
-        try:
-            self.run.hold.set(body.get("hold"))
-        except ValueError as why:
-            raise Refused(str(why))
+        if body is not None:
+            if set(body) - {"hold"}:
+                raise Refused("front takes only hold: {...} to set it, null to clear it; with no hold it only reads")
+            if "hold" in body:
+                try:
+                    self.run.hold.set(body["hold"])
+                except ValueError as why:
+                    raise Refused(str(why))
         return {"hold": self.run.hold.value, "held": self.run.hold.held}
 
     def read(self, body):
@@ -239,7 +279,8 @@ class Control:
         switch, on = body.get("name"), body.get("on")
         if switches.find(switch) is None:
             raise Refused("%r is not a declared switch: the switches are %s" % (switch, ", ".join(switches.names())))
-        self.run.project(name).store.set_switch(switch, _flag(on, "on"))
+        if self.run.project(name).store.set_switch(switch, _flag(on, "on")):
+            self.run.wsgi.app.refresher.changed(self.run.project(name))      # as the settings page does (W-J8)
         return {"project": name, "switches": self.run.project(name).store.switch_states()}
 
     def counts(self, body):
@@ -402,9 +443,9 @@ class Control:
         self.run.restart()
         return self.run.state()
 
-    GETS = ("state", "clock", "board", "ticket", "counts", "kept")
+    GETS = ("state", "clock", "board", "ticket", "counts", "kept", "get", "front")
     POSTS = ("clock", "board", "ticket", "read", "switch", "counts", "raw", "pull", "model", "scenario", "kept", "forget", "restart",
-             "front")
+             "front", "get")
 
     def handle(self, method: str, path: str, body: Any) -> Tuple[int, Dict[str, Any]]:
         split = urlsplit(path)
@@ -413,7 +454,7 @@ class Control:
             if action not in self.GETS:
                 return 404, {"error": "no such action: GET %s answers %s" % (action, ", ".join(self.GETS))}
             query = {key: values[0] for key, values in parse_qs(split.query).items()}
-            body = query if action in ("board", "ticket", "kept") else None
+            body = query if action in ("board", "ticket", "kept", "get") else None
             if action == "kept":
                 body.pop("body", None)          # a GET reads what is kept: only a POST writes
         elif action not in self.POSTS:

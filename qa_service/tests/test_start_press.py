@@ -311,7 +311,7 @@ class HeldTest(Case):
         self.page()
         self.fake.run_behind()
         text = self.page()
-        self.assertIn("The comment of Start did not reach ACM-30", text)
+        self.assertIn("Start itself landed on ACM-30", text)        # it stood as the press sets it (W-H16; W-J1 fix-1)
         self.assertEqual([(d.body, d.held) for d in self.drafts()], [("riding", False)])
         self.assertNotIn("posting the comment", str(self.board.writes))
 

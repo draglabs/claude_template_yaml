@@ -2,6 +2,7 @@ import re
 
 import test_view_page as tv
 from qa import waiting
+from qa.fresh import LISTS_FLOOR_S
 
 DESC = "Intro for the agent.\n\n**What:** Adds the **footer** and `fixes` the *count*.\nSecond line.\n\n**Why:** hidden"
 
@@ -29,6 +30,7 @@ class HeadTest(tv.PageCase):
         self.text = self.page()
 
     def again(self):
+        self.clock.forward(LISTS_FLOOR_S)          # past the floor under an open's read (W-J8)
         self.page()
         self.fake.run_behind()
         return self.page()
