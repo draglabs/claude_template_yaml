@@ -1988,6 +1988,38 @@ their own start scripts, proxy or test data. It is test support: not in the imag
   at start; 25 closed tickets with rundowns on `north`, 12 on `south`; an open pull request on `NTH-1`; every app with an address
   answering its dev and live status, dev 3 commits ahead; on each project a presser (`presser`) and a user who may only look
   (`viewer`). `north`'s board reopens a closed ticket on a comment, `south`'s does not; both add a comment they take to the ticket.
+- **The lanes' data** (`--with w_j3`, W-J3; not there without it). The stand-in board also answers what the board rebuild reads:
+  the company's list of open tickets (`GET companies/<id>/issues?status=todo,in_progress,blocked,backlog,in_review&limit=<n>`: every
+  open ticket, labelled or not, in the order they were put on the board, cut at the limit; the statuses in any order) and its goals
+  (`GET companies/<id>/goals`: id and title, nothing else). Each list row carries what the live board's does besides the ticket's
+  own fields: `assigneeAgentId` (null: nobody), `status`, `goalId` (null: none), `labels` / `labelIds`, `projectId`,
+  `blockerAttention` (`unresolvedBlockerCount`, `sampleBlockerIdentifier`, `directBlockerIssueId`, decided at each read from the
+  blocked-by links: a blocker that closes frees the ticket), `activeRun` (the ticket's newest queued or running run of the
+  heartbeat-runs read, its fields as that read has them; null: none), the description cut at 1,000 characters and
+  `descriptionTruncated`. The single ticket read carries the whole `blockedBy` and `blocks` lists (`id`, `identifier`, `title`,
+  `status` each, resolved or not); without the layer they are empty. The per-label lists, and so today's page, are as without the
+  layer: the same tickets, the same counts on `north` and `south`. The layer adds, on both projects (P is `NTH` or `STH`; the other
+  board's prefix is the other one), the agents `FW_Parallel_Developer` and `FW_Orchestrator`, the label `fdr_blocked`, two goals
+  (`goal-<project>-1` "exec-try-first", `goal-<project>-2` "exec-try-second") and these tickets; with it on, the Archive and the
+  accepted list also hold its two closed ones (P-411, P-440):
+
+  | Ticket | Status, label | Held by | Goal | What it is for |
+  |---|---|---|---|---|
+  | P-401 | `todo` | FW_Parallel_Developer | 1 | not picked up (no run); its description ends `Cut from P-440`; it blocks P-409 |
+  | P-402 | `in_progress` | FW_Parallel_Developer | 1 | a run active now; it blocks P-415 |
+  | P-403 | `in_progress`, 8 h | FW_Orchestrator | 1 | slow: in progress more than six hours, its last run ended 8 h ago, none active |
+  | P-404 | `in_progress` | nobody | none | held by nobody, no run |
+  | P-405 | `backlog` | FW_Strategist (another agent) | none | a description longer than the list's cut (`descriptionTruncated`) |
+  | P-406 | `in_review` | FW_Refactor_Developer | 2 | In review; a run ended an hour ago; its description names the other board's 401 and P-9999 (no ticket) |
+  | P-407 | `in_review` | FW_Paperclip_Lead | none | the Lead's, no label |
+  | P-408 | `blocked` | FW_Parallel_Developer | none | blocked with no label and no link: stopped |
+  | P-409 | `blocked` | FW_Orchestrator | 2 | blocked by P-401, which is open |
+  | P-410 | `blocked` | FW_Parallel_Developer | none | blocked by P-411, which is closed |
+  | P-411 | `done` | FW_Parallel_Developer | none | the closed blocker |
+  | P-415 | `blocked`, `fdr_blocked` | FW_Parallel_Developer | none | waiting on the founder by label, and blocked by P-402 (open): the label wins |
+  | P-440 | `done`, Planning | FW_Strategist | none | a closed planning ticket; its closing comment: "Cut as P-401 and P-409; added to P-402. Not ours: <other>-401 is the other board's, and P-9999 was never made." |
+
+  The standard tickets are in the open list too, with no goal, no run and no link. `fdr_start` tickets are W-J1's.
 - **Its own directory.** Everything is written under the directory given (registrations, secrets, stores, log, pid, certificate,
   browser profiles, screenshots), which must be new or empty and outside the checkout: every run starts with fresh data. The users'
   passwords are in `<dir>/users.json`; each project's harness token (the bearer of `POST /api/harness` and `POST /api/status`) and
@@ -2055,8 +2087,8 @@ the run's clock is ahead. The actions, named in `tools/try/trycontrol.py`:
 |---|---|---|
 | `state` | (GET) | the run: sources, options, ports, hosts, the seeded pressed and held tickets, each project's tokens |
 | `clock` | `{"forward": 120}` | moves the clock of the service and the board forward |
-| `board` | `{"project", ...}` with any of `"fail": {"who_am_i": "words"}`, `"refuse": {"update_issue": {"status": 422, "body": {"message": "ticket is locked"}}}`, `"dead": true`, `"sleep": {"issue": 3}`, `"issue_fails": {"id-NTH-7": "words"}`, `"answer_lost": {"update_issue": "update without its comment"}`, `"write_lost": [...]`, `"slow": [2, 50]`, `"comments_land"`, `"reopens_on_comment"`, `"blocked_at"`, `"lands_late": "NTH-97"` (needs an update that reached the board: hold the press with `slow`, not `write_lost`, before it; the last update sent for that ticket lands now, its comment with it; an update the board already applied is not applied again, as the comment is the real board's second write and changes nothing else) | how the stand-in board answers; GET `board?project=north` says how it is set (see below) |
-| `ticket` | `{"project", "identifier", "round": "1"\|"2"\|"planning"\|"closed"\|"none", "set": {"title", "status", "updatedAt", "blockedTransitionAt", ...}, "comment": {"body", "authorType"}, "read": false}` | adds or changes a ticket (labels follow its round), then the service reads it (`"read": false`: not yet); GET `ticket?project=north&identifier=NTH-1` reads it with its comments |
+| `board` | `{"project", ...}` with any of `"fail": {"who_am_i": "words"}`, `"refuse": {"update_issue": {"status": 422, "body": {"message": "ticket is locked"}}}`, `"dead": true`, `"sleep": {"issue": 3}`, `"issue_fails": {"id-NTH-7": "words"}`, `"answer_lost": {"update_issue": "update without its comment"}`, `"write_lost": [...]`, `"slow": [2, 50]`, `"comments_land"`, `"reopens_on_comment"`, `"blocked_at"`, `"goals": [{"id": "g-1", "title": "exec-one"}]` (W-J3: the company's goals; `[]`: none), `"filler": 30` (W-J3: that many open filler tickets, `<prefix>-7001` up, so the open list comes back full at a limit up to what it holds; `0` takes them away), `"lands_late": "NTH-97"` (needs an update that reached the board: hold the press with `slow`, not `write_lost`, before it; the last update sent for that ticket lands now, its comment with it; an update the board already applied is not applied again, as the comment is the real board's second write and changes nothing else) | how the stand-in board answers; GET `board?project=north` says how it is set (see below) |
+| `ticket` | `{"project", "identifier", "round": "1"\|"2"\|"planning"\|"closed"\|"none", "set": {"title", "status", "updatedAt", "blockedTransitionAt", ...}, "comment": {"body", "authorType"}, "read": false}`; and (W-J3) any of `"assignee": "FW_Orchestrator"` (an agent's name; `null`: nobody), `"status": "in_progress"` (an open status), `"blocked_by": ["NTH-401"]` (`[]`: no link), `"goal": "goal-north-1"` (`null`: none), `"run": "active"\|"finished"\|"none"` with `"run_hours"` | adds or changes a ticket (labels follow its round; `"none"` takes them off and leaves it open), then the service reads it (`"read": false`: not yet); the answer has the ticket as kept, its `row` in the open list (null when closed) and its `links` (`blockedBy`, `blocks`); GET `ticket?project=north&identifier=NTH-1` reads it with its comments |
 | `read` | `{"project", "kinds": ["view"]}` | the service reads now, in the control's own thread, and answers when every read has ended: `view` (what an open reads), or any of `board`, `runs`, `apps`, `pulls` and `archive` (these two whatever their age), `accepted`, `git` |
 | `switch` | `{"project", "name", "on"}` | a feature switch of one project, as the settings page sets it |
 | `counts` | (GET), `{"reset": true}` | the board's calls by name, per project |
@@ -2066,6 +2098,7 @@ the run's clock is ahead. The actions, named in `tools/try/trycontrol.py`:
 | `scenario` | `{"name": "planning", "project", "identifier", "blocked": true}`, `{"name": "held-closed" \| "held-landed" \| "held-no-comment", "project", "identifier", "note"}` | a planning ticket (the Strategist's, `fdr_question`, the Planning project), with or without a blocked time; a held Accept: nothing of it reached the board and another hand closed the ticket, all of it reached the board and another hand closed the ticket, or its update was applied and its comment never written (below) |
 | `forget` | `{"project", "tables": [...]}` (all by default) | deletes what the store keeps of what the service read (the waiting, accepted and Archive lists, pull requests, counts, branches, asked statuses, release facts): the next open finds no list kept, as on a first start. Posted statuses, presses, drafts, notes and sessions stay |
 | `kept` | `{"project", "table": "board_list"\|"accepted_list"\|"archive_list"\|"repo_pulls"\|"release_facts", "key", "body"}` | **test only**: writes `body` (text, JSON or not) exactly as that kept list, read now (`key`: the repo, or the release's name, of the two kept per key), as an earlier version might have left it. Its answer says `read_as_kept`: whether the service reads that body as what is kept; `false` means the service treats it as nothing kept (not the shape it writes, or text the cleaning would change) and reads its source again. GET `kept?project=south&table=board_list` (`&key=app` for the two kept per key) answers the body kept now, as text, to change and write back |
+| `front` | `{"hold": {"path": "/press", "seconds": 40, "method": "POST", "when": "before"}}`, `{"hold": null}` | W-J3: the TLS front holds that request (the path without its query) for that many seconds (at most 110), really waiting: `before` sends it on to the service late, `after` gives the browser the service's answer late; a press's POST held past its own 30 s. The answer says `held`, how many it has held. A run started with `--no-front` refuses it |
 | `restart` | `{}` | the service built again from its files and store, as after a restart; the board, the clock and the options are kept, and a timer the old app had asked for does nothing |
 
 There is no action that runs code: what a pass needs and the control lacks is said in its return, and added here.
@@ -2089,7 +2122,9 @@ stays held while its own comment cannot be seen (the label on or gone, until a r
 waiting): `write_lost`, `slow`, `issue_fails` (reading that one ticket fails), or `answer_lost` with "update without its comment" (two
 minutes on, a read that has the ticket in hand says the press itself landed and gives the note back); with "comment and label" it
 settles at the press's own re-read. `slow` still takes its two times in either order: with the comment first it shows a state one
-press does not leave on the real board (W-H4's "its comment is on the ticket, the label not yet changed", and Finish this press). `reopens_on_comment` is per project, in the same action.
+press does not leave on the real board (W-H4's "its comment is on the ticket, the label not yet changed", and Finish this press). `reopens_on_comment` is per project, in the same action. The open list and the goals (W-J3) are reads like the others, by the names
+`open_tickets` and `goals`: `fail`, `dead`, `sleep` and `counts` apply to them (`"fail": {"open_tickets": "words"}` fails that read
+alone, the label lists reading as before).
 
 **Recipes** (paste into a QA brief; first `c() { "$PY" "$T" ctl --dir <scratch>/run1 "$@"; }`, a function, as zsh does not split a
 variable into words):
@@ -2139,6 +2174,23 @@ variable into words):
   ..." in place of the "did not reach" sentence, also after a new Accept from that section (which carries no note: the note is on
   the ticket once). Closed by another hand after that (`c ticket '{..., "round":"closed"}'`) it is said in the ticket's Archive
   block (the scenario switched the Archive on), or at the top of "Notes on tickets that are no longer waiting" with the Archive off.
+- *The lanes' tickets* (start with `--with w_j3`; with `--board http` the service's reader goes through the stand-in's HTTP):
+  hand a ticket to someone else `c ticket '{"project":"north","identifier":"NTH-401","assignee":"FW_Orchestrator"}'`, to nobody
+  `c ticket '{"project":"north","identifier":"NTH-401","assignee":null}'`; move it `c ticket '{"project":"north","identifier":"NTH-401","status":"in_review"}'`;
+  block it `c ticket '{"project":"north","identifier":"NTH-404","blocked_by":["NTH-402"]}'` (`[]` unblocks); close its blocker
+  `c ticket '{"project":"north","identifier":"NTH-402","round":"closed"}'` (its `blockerAttention` count is 0 at the next read; the
+  closed ticket is in the Archive's list); give it a phase `c ticket '{"project":"north","identifier":"NTH-404","goal":"goal-north-2"}'`
+  (`null` takes it off); a run `c ticket '{"project":"north","identifier":"NTH-404","run":"active"}'`, one that ended 7 hours ago
+  `c ticket '{"project":"north","identifier":"NTH-404","run":"finished","run_hours":7}'`, none `"run":"none"`; a board with other
+  goals `c board '{"project":"south","goals":[{"id":"g-9","title":"exec-other"}]}'`, or none `"goals":[]`; the open list full at the
+  service's limit `c board '{"project":"north","filler":600}'` (back with `"filler":0`). The list itself, as the board answers it:
+  start with `--board http`, then `c raw '{"source":"board","project":"north","path":"companies/co-north/issues?status=todo,in_progress,blocked,backlog,in_review&limit=5","status":200,"body":"[{"}'`
+  serves a malformed one at that exact address.
+- *Take a ticket's labels off:* `c ticket '{"project":"north","identifier":"NTH-1","round":"none"}'`: open, in no label's list (off
+  today's page), in the open list; a closed ticket comes back `todo`. To have a ticket leave the board's open tickets, `"round":"closed"`.
+- *A press held past its 30 s* (a run with the front): `c front '{"hold":{"path":"/press","seconds":40}}'`, press in the browser: the
+  front holds the POST 40 s before the service gets it (`"when":"after"`: the service presses at once, and the browser gets its answer
+  40 s late); `c front '{"hold":null}'` after. Playwright's own timeouts may need raising for the press's click.
 - *A planning ticket:* `c scenario '{"name":"planning","project":"north","identifier":"NTH-90","blocked":true}'`.
 - *A chat send with a half fails as with a real key:* post the chat a conversation holding `\ud800` (as `JSON.stringify` writes a lone
   half); the answer is the stop line "The chat could not get an answer. Send it again to ask again." and the log says "the model's call
@@ -2181,6 +2233,13 @@ variable into words):
   comment did not reach the ticket (W-H15), its note back as a draft. To keep one held, keep
   clock moves under 2 minutes in all and leave its ticket where it is; for a held press of your own, use `scenario held-closed` or
   `board {"write_lost": ["update_issue"]}` before pressing.
+- **A hidden tab and a screen reader, in the harness.** There is no real hidden tab: headless Chromium never hides one, so
+  `opened.hide()` and `opened.show()` emulate it, setting what the document says (`visibilityState`, `hidden`) and firing
+  `visibilitychange`, and say so in the page's console. The browser does not stop or slow the page's timers as a real hidden tab
+  does: what is tried is what the page itself does when told it is hidden. There is no screen reader either: what one would say is
+  tried from the accessibility tree Chromium builds (Playwright's `get_by_role` and names, `locator.aria_snapshot()`), and live
+  regions by their `aria-live` attribute and the text put in them. A pass that must hear the page uses a real browser and a real screen
+  reader, outside the harness.
 - `ticket` always takes the identifier (`NTH-5`); the board's id is `id-` and the identifier (`id-NTH-5`, as `issue_fails` wants it).
   An identifier the board does not hold is added (it needs a `round`); `"round": "closed"` puts it in the closed list (status done,
   closed at its `updatedAt`, which `set` can give), read with `read` kind `archive`.
