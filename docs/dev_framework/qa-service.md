@@ -280,7 +280,9 @@ Whose a ticket is, is its assignee's name on the board: `FW_Refactor_Developer`,
 `FW_Paperclip_Lead`, and a builder is `FW_Parallel_Developer` or `FW_Orchestrator`. An
 In progress card held by anyone else, or by nobody, names its holder; one that no run
 has touched says it has not been picked up. An open blocker is the list row's own count
-(`blockerAttention.unresolvedBlockerCount`), which also names the blocker. The status
+(`blockerAttention.unresolvedBlockerCount`) when its reason is a blocked-by link
+(`active_dependency`); the row also names the blocker. An open child ticket is not a
+blocker: Start starts such a ticket, and the page promises no wait. The status
 decides nothing but that: the board sets `in_review` and `in_progress` by itself. A
 ticket is slow when it has been In progress six hours with no run; Ask the team opens
 its notes box, and the note goes as Notify the team does. The open tickets are read in

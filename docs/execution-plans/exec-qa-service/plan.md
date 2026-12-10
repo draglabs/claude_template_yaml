@@ -73,7 +73,7 @@ Items started before 2026-12-04 (through W-H4 and W-H6) ran the earlier cycle: a
 | W-H16 | [A press known to have landed stands as done even when its comment was lost](w-h16.md) | XS | — | done | Orchestrator (template orchestrator) | — |
 | W-J1 | [The Start press, on today's page](w-j1.md) | S | ⚠️ | merged | Orchestrator (template orchestrator) | — |
 | W-J2 | [A code column on the press record, in place of stored sentence endings](w-j2.md) | S | — | pending | — | W-J1 |
-| W-J3 | [The try harness for the rebuild: tickets with no label, blocked-by links, goals, and the three gaps](w-j3.md) | S | — | pending | — | — |
+| W-J3 | [The try harness for the rebuild: tickets with no label, blocked-by links, goals, and the three gaps](w-j3.md) | S | — | merged | Orchestrator (template orchestrator) | — |
 | W-J4 | [The service reads a project's open tickets with no label, and its goals](w-j4.md) | M | ⚠️ | pending | — | W-J3 |
 | W-J5 | [Each tab is a board of six lanes](w-j5.md) | L | ⚠️ | pending | — | W-J1, W-J4 |
 | W-J6 | [A card names its phase; the board narrows to one](w-j6.md) | S | — | pending | — | W-J5 |
@@ -81,6 +81,10 @@ Items started before 2026-12-04 (through W-H4 and W-H6) ran the earlier cycle: a
 | W-J8 | [A floor under the board reads a request can cause](w-j8.md) | S | ⚠️ | pending | — | W-J1 |
 
 ## Notes
+
+### W-J3 — 2026-12-10
+
+The try harness for the rebuild, `flag: none`. `--with w_j3` adds the tickets the lanes need (no label, held by each fixed agent name, another agent and nobody, in every open status; blocked by an open and by a closed ticket; waiting on a child; goals; a closed planning ticket and its `Cut from` ticket), the company's open list and the goals on the stand-in, shaped to the rows the Template Developer read on the live board on 2026-12-10 (label rows carry the same keys as open-list rows; `blockerAttention` in full; `blockedBy` only on the single read, `[]` with no link; the list's description cut at 1200). One blocked-by table feeds the row, the single read and the Start press's re-read. The three gaps are closed: `front {"hold":…}` holds a request up to 110 s, `round: "none"` takes the labels off, the README says what a hidden tab and a screen reader are in the harness. The browser helper launches full Chromium (`channel="chromium"`): the headless-shell build drew no animation frames on this machine, so every click waited for ever. Shapes the stand-in had to choose beyond the read are listed in the README for checking against a live row when one exists (`activeRun`'s fields, a goal).
 
 ### W-J1 — 2026-12-10
 

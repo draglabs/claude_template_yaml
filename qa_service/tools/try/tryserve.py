@@ -120,6 +120,8 @@ class Run:
             self.boards[name] = board
         for name in names:
             self.fake.models[name] = TryModel()
+        import tryfront
+        self.hold = tryfront.Hold()          # what the TLS front holds (the control's `front`)
         self.githosts = {name: self.fake.githost(name) for name in names}
         self.appsites = {name: self.fake.appsite(name) for name in names}
         self.transports = {name: StandInTransport(self.boards[name], trydata.PROJECTS[name]["company"]) for name in names} \
@@ -275,7 +277,7 @@ class Run:
             if self.info["front"]:
                 import tryfront
                 certificate, key = tryfront.make_certificate(os.path.join(self.dir, "tls"))
-                tryfront.front(self.info["ports"]["front"], port, certificate, key)
+                tryfront.front(self.info["ports"]["front"], port, certificate, key, hold=self.hold)
             from waitress import serve as waitress_serve
             print("try run serving: service 127.0.0.1:%d, control 127.0.0.1:%d%s" % (
                 port, self.info["ports"]["control"], ", front 127.0.0.1:%d" % self.info["ports"]["front"] if self.info["front"] else ""),
