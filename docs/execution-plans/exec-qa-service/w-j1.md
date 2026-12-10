@@ -25,6 +25,6 @@ references:
 
 ## Contingencies
 
-- Smallest change to today's page: the lanes replace it (W-J5).
+- The stacked page stays for good as the narrow view and the bubble's window (the lanes are the full page only), so the "Not started" stage is built to last there, not as a stopgap.
 - Outcome sentences on the press record: add none that later code keys on; W-J2 replaces the stored endings with a code column right after this item.
 - Board facts, read on the live board at v2026.1207.0: the list row carries `blockerAttention` (`unresolvedBlockerCount`, `sampleBlockerIdentifier`, `directBlockerIssueId`); `blockedBy` and `blocks` are only on the single ticket read. An `fdr_start` ticket is `blocked` and assigned to its builder before the press.
