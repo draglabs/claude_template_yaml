@@ -6,6 +6,7 @@ import re
 import helpers
 import test_view_page as tv
 from qa import pressed
+from qa.fresh import LISTS_FLOOR_S
 from qa.answer import Answer
 from test_notes_presses import on_a_blocked_row, Case, OTHER, fresh, prow, section, user_comment
 
@@ -49,6 +50,7 @@ class SectionStaysTest(PressedCase):
         self.press()
         self.fake.run_behind()           # what the earlier page loads scheduled
         self.board.calls.clear()
+        self.clock.forward(LISTS_FLOOR_S)          # past the floor under an open's read (W-J8)
         self.page()
         self.assertEqual(self.board.count("runs"), 0)
         self.fake.run_behind()
@@ -292,6 +294,7 @@ class SectionOnlyTest(PressedCase):
         self.refresh()
         self.fake.run_behind()
         self.board.calls.clear()
+        self.clock.forward(LISTS_FLOOR_S)          # past the floor under a section's read (W-J8)
         response = self.client.get("/section?key=t-ACM-1", tv.HOST)
         self.assertEqual(response.status, 200)
         self.assertTrue(response.text.lstrip().startswith('<div class="qa-acts" id="acts-t-ACM-1"'))

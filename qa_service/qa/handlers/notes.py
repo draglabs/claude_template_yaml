@@ -165,6 +165,8 @@ def notify(request: Request) -> Response:
                         else MAY_HAVE_BEEN_SENT if result == "unknown"
                         else "Nothing was sent: %s Your notes are safe here." % posted.problem)
         returned = True
+        if result in ("sent", "unknown"):
+            request.app.refresher.changed(request.project)    # W-J8: a note sent (or maybe sent) is waited on: the lists' floor lifts once
         if result == "sent":
             store.delete_claimed(token)          # exactly the drafts that went, and only because the board accepted them
             if kind != "new":

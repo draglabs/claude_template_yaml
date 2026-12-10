@@ -2,6 +2,7 @@ import json
 import re
 
 import helpers  # noqa: F401
+from qa.fresh import LISTS_FLOOR_S
 from release_case import QA, RELEASE, RELEASE_TOKEN, READ_TOKEN, TAB, DEV, ReleaseCase
 
 
@@ -97,6 +98,7 @@ class PageTest(ReleaseCase):
         self.board.comments_by_issue = {"id-1": [{"body": "## What to try\nx", "createdAt": "2026-12-01T09:00:00Z"}]}
         self.board.agent_rows = []
         self.fake.run_behind()
+        self.clock.forward(LISTS_FLOOR_S)          # past the floor under an open's read (W-J8)
         self.client.get("/release", RELEASE)
         self.fake.run_behind()
         text = self.client.get("/release", RELEASE).text

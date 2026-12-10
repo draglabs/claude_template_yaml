@@ -78,9 +78,14 @@ Items started before 2026-12-04 (through W-H4 and W-H6) ran the earlier cycle: a
 | W-J5 | [Each tab is a board of six lanes](w-j5.md) | L | ⚠️ | pending | — | W-J1, W-J4 |
 | W-J6 | [A card names its phase; the board narrows to one](w-j6.md) | S | — | pending | — | W-J5 |
 | W-J7 | [A planning ticket and what it became link both ways; a board identifier is a link](w-j7.md) | S | ⚠️ | pending | — | W-J4 |
-| W-J8 | [A floor under the board reads a request can cause](w-j8.md) | S | ⚠️ | pending | — | W-J1 |
+| W-J8 | [A floor under the board reads a request can cause](w-j8.md) | S | ⚠️ | merged | Orchestrator (template orchestrator) | W-J1 |
+| W-J9 | [A press on its way says so](w-j9.md) | XS | — | pending | — | W-J1, W-J2 |
 
 ## Notes
+
+### W-J8 — 2026-12-10
+
+A floor under the board reads a signed-in request can cause, `flag: none`. Measured on a live run: 100 section requests fell from 200 board calls to 0, 30 opens from 200 to 2. The lists floor is 10 s, not the 15 proposed: the pending watch waits 12 s between two of its asks and the held watch 10 s, and a floor longer than a wait would answer the watch from an old read. One ticket: 5 s, per press row. A press is never floored; his own press, note sent or switch changed lifts the floor once (`refresher.changed`). A new GET that wants a read calls `refresher.read_asked`, never `read_behind`. Not floored, and not the board: the apps' status addresses at each open (the Release Manager follows a release from a fresh read) and the git host's `release` and `follow` steps at each presser open of `/release`. It changed one rule of W-H7's poll: the poll skips only while a read that includes the board step is in hand. Rulings (Template Developer, 2026-12-10): the 10 s floor and the poll rule are accepted. Claim for a later item, not built: a floor on the apps' status addresses and on the git host's `release` and `follow` steps that applies only while no release is being followed.
 
 ### W-J3 — 2026-12-10
 
