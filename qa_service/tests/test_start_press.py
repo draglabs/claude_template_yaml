@@ -254,9 +254,6 @@ class PressTest(Case):
 
     def test_a_board_that_refuses_takes_the_record_back_and_keeps_the_note(self):
         self.page()
-        self.board.problems["update_issue"] = "updating the ticket could not be done: the board answered HTTP 409"
-        real = self.board.update_issue
-
         def refused(issue_id, **kw):
             return Answer(problem="updating the ticket could not be done: the board answered HTTP 409: locked", status=409)
         self.board.update_issue = refused
@@ -264,7 +261,6 @@ class PressTest(Case):
         self.assertIn("Nothing was sent", response.text)
         self.assertIsNone(self.registry_store().live_press("id-30", "start"))
         self.assertEqual([d.body for d in self.drafts()], ["keep me"])
-        self.board.update_issue = real
 
 
 class HeldTest(Case):

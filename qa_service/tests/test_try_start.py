@@ -1,11 +1,9 @@
 """W-J1 in the try harness: the w_j1 layer (tickets carrying fdr_start, with and without an open blocker, on north only), the stand-in
 board saying a ticket's blockers as the live board does, the control's way to open and close a blocker, and the Start press answered as
 the real board answers it. The first part runs in-process; the last starts one real local run, as test_try_more.py does."""
-import os
 import sys
 import unittest
 
-import test_try_harness as h
 from test_try_harness import Run, TRY
 
 sys.path.insert(0, TRY)
