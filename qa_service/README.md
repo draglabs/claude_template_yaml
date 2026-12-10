@@ -1594,8 +1594,10 @@ they were: `fdr_start` is not asked for or read, and a post naming Start is "not
   Start that wrote no status (a blocker open) set only the label, and the label gone alone is W-H15's own case, which the service cannot
   tell from another hand's: it is recorded as not having reached the ticket, the notes come back as unsent drafts and are shown with
   that sentence under "Notes on tickets that are no longer waiting" (the Planning tab). Never posted by themselves.
-- **Switched off.** A Start posted from a page drawn while the switch was on says in the ticket's section "Start is switched off for this
-  project, so this press is not made here now. Nothing was sent, and nothing typed here was kept. Reload to see the page without it."
+- **Switched off.** With the switch off, a list kept while it was on is drawn without its Start tickets (`view.shown_to`): the page, its
+  tab counts and the self-refresh page are as before W-J1 at once, not only after the next read. A Start posted from a page drawn
+  while the switch was on says at the top of the page "Start is switched off for this project, so this press is not made here now.
+  Nothing was sent, and nothing typed here was kept. Reload to see the page without it."
 
 ### The board chat
 

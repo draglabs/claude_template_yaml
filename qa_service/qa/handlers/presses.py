@@ -120,9 +120,9 @@ def press(request: Request) -> Response:
         name = "accept_keep"
     kind = presses.KINDS.get(name)
     if kind is not None and kind.name == "start" and not switches.is_on(request.project, presses.START_SWITCH):
-        # W-J1: Start is a press of this page only with its switch on. A page drawn before it went off is told so in the ticket's section.
-        found = section.locate(section.snapshot(request), request.form.get("ticket", "").strip(), kind.round)
-        return section.answer(request, section.key_for(*found) if found and found[0] == "waiting" else "", START_OFF)
+        # W-J1: Start is a press of this page only with its switch on. A page drawn before it went off is told so, at the top of the page:
+        # the page no longer draws the stage (view.shown_to).
+        return section.answer(request, "", START_OFF)
     if kind is None:
         return section.answer(request, "", "That is not a press this page makes. Nothing was sent.")
     ticket_id = form.get("ticket", "").strip()

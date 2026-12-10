@@ -7,7 +7,7 @@ from __future__ import annotations
 import json
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
@@ -140,6 +140,8 @@ class Viewer:
     # W-H15: ticket id -> the newest press record of it whose comment did not reach the ticket (the label gone without it), or which landed
     # without a note that went with it, when it is the newest record of its round: wherever the ticket is shown, one sentence says so.
     unsent: Mapping[str, "PressRow"] = field(default_factory=dict)
+    # W-J1 fix-1: the start-press switch. Off, a list kept while it was on is drawn without its Start tickets, as before W-J1.
+    start: bool = True
 
 
 def key_of(identifier: str) -> str:
@@ -439,6 +441,13 @@ def standing_presses(snapshot: Optional[Snapshot], viewer: Viewer) -> List["Pres
 START_ROUND = press_rules.START_ROUND
 
 
+def shown_to(snapshot: Optional[Snapshot], viewer: Viewer) -> Optional[Snapshot]:
+    """The kept list as this page draws it: with the start-press switch off, without the Start tickets a list read while it was on kept."""
+    if snapshot is None or viewer.start or not any(one.is_start for one in snapshot.tickets):
+        return snapshot
+    return replace(snapshot, tickets=tuple(one for one in snapshot.tickets if not one.is_start))
+
+
 def start_stage(block: Mapping[str, Any], ticket: Any, viewer: Viewer) -> Dict[str, Any]:
     """W-J1 fix-1: where a Start ticket stands, said at the top of its block, so a press's answer (the block alone) says it at once: "Not
     started." with the open blocker its list row names, or, once a Start of it stands, what that press did (presses.start_head, from the
@@ -461,6 +470,7 @@ def start_stage(block: Mapping[str, Any], ticket: Any, viewer: Viewer) -> Dict[s
 
 def all_acts(snapshot: Optional[Snapshot], viewer: Viewer, registration: "Registration") -> Dict[str, Dict[str, Any]]:
     """Every section's block, by key, for a list that was read; {} when none was. The top of the page is always there."""
+    snapshot = shown_to(snapshot, viewer)
     found: Dict[str, Dict[str, Any]] = {TOP_KEY: {"key": TOP_KEY, "kind": TOP_KEY, "tab": "", "said": viewer.said.get(TOP_KEY, ""), "place": None, "carried": []}}
     if snapshot is None or snapshot.refusal:
         return found
@@ -565,8 +575,8 @@ def build(registration: "Registration", kept: Optional["KeptList"], rows: Mappin
     one the status page reads. `tested` is each app's harness words by name (harness.tested), `rerun` whether
     "Run it again" is drawn, `harness_said` the sentence a press of it came back with, by app."""
     today = datetime.fromtimestamp(now, timezone.utc).date()
-    snapshot = snapshot_of(kept.body if kept else None)
     viewer = viewer or Viewer()
+    snapshot = shown_to(snapshot_of(kept.body if kept else None), viewer)
     sections = all_acts(snapshot, viewer, registration)
     left = standing_presses(snapshot, viewer)
     waiting = _waiting(registration, kept, snapshot, now, left)

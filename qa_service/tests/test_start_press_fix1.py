@@ -226,8 +226,20 @@ class SwitchedOffPressTest(Case):
         self.registry_store().set_switch(ts.SWITCH, False)
         response = self.post("/press", inplace=True, drawn=drawn, ticket="id-30", kind="start")
         self.assertIn("Start is switched off", response.text)
-        self.assertIn('id="acts-t-ACM-30"', response.text)          # said in the ticket's own section
+        self.assertIn('id="acts-top"', response.text)              # at the top: the page no longer draws the stage
         self.assertEqual(self.board.writes, [])
+
+    def test_switched_off_the_stage_is_not_drawn_from_the_list_kept_while_it_was_on(self):
+        self.page()
+        self.fake.run_behind()
+        self.registry_store().set_switch(ts.SWITCH, False)
+        self.board.calls.clear()
+        text = self.page()                                          # no read since: the kept list still holds the tickets
+        self.assertNotIn("ACM-30", text)
+        self.assertNotIn("Not started", text)
+        tab = re.search(r'data-qa-tab="p-p1"[^>]*>[^<]*<span class="qa-count">(\d+)', text).group(1)
+        self.assertEqual(tab, "2")                                  # ACM-1 and ACM-2, as before W-J1
+        self.assertNotIn("ACM-30", self.client.get("/section?key=t-ACM-30", tn.HOST).text)
 
 
 class LabelGoneTest(Case):
