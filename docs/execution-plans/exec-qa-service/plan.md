@@ -71,19 +71,19 @@ Items started before 2026-12-04 (through W-H4 and W-H6) ran the earlier cycle: a
 | W-H14 | [Text from every outside source is made well-formed where it enters](w-h14.md) | XS | — | done | Orchestrator (template orchestrator) | — |
 | W-H15 | [A note that rode a press which never landed is given back, not recorded as sent](w-h15.md) | S | ⚠️ | done | Orchestrator (template orchestrator) | — |
 | W-H16 | [A press known to have landed stands as done even when its comment was lost](w-h16.md) | XS | — | done | Orchestrator (template orchestrator) | — |
-| W-J1 | The Start press, on today's page (item file to come) | S | ⚠️ | pending | — | — |
-| W-J2 | A code column on the press record, in place of stored sentence endings (item file to come) | S | — | pending | — | W-J1 |
-| W-J3 | The try harness for the rebuild: tickets with no label, blocked-by links, goals, and the three gaps (item file to come) | S | — | pending | — | — |
-| W-J4 | The service reads a project's open tickets with no label, and its goals (item file to come) | M | ⚠️ | pending | — | W-J3 |
-| W-J5 | Each tab is a board of six lanes (item file to come) | L | ⚠️ | pending | — | W-J1, W-J4 |
-| W-J6 | A card names its phase; the board narrows to one (item file to come) | S | — | pending | — | W-J5 |
-| W-J7 | A planning ticket and what it became link both ways; a board identifier is a link (item file to come) | S | ⚠️ | pending | — | W-J4 |
+| W-J1 | [The Start press, on today's page](w-j1.md) | S | ⚠️ | pending | — | — |
+| W-J2 | [A code column on the press record, in place of stored sentence endings](w-j2.md) | S | — | pending | — | W-J1 |
+| W-J3 | [The try harness for the rebuild: tickets with no label, blocked-by links, goals, and the three gaps](w-j3.md) | S | — | pending | — | — |
+| W-J4 | [The service reads a project's open tickets with no label, and its goals](w-j4.md) | M | ⚠️ | pending | — | W-J3 |
+| W-J5 | [Each tab is a board of six lanes](w-j5.md) | L | ⚠️ | pending | — | W-J1, W-J4 |
+| W-J6 | [A card names its phase; the board narrows to one](w-j6.md) | S | — | pending | — | W-J5 |
+| W-J7 | [A planning ticket and what it became link both ways; a board identifier is a link](w-j7.md) | S | ⚠️ | pending | — | W-J4 |
 
 ## Notes
 
 ### The board rebuild (W-J1 to W-J7), planned — 2026-12-10
 
-From the specification at `cf645d9` (§"The board": six lanes, Start is a press, a card names its phase, links both ways). Planned, not started; W-H7's refactor pass keeps priority. Item files are the Template Developer's and are to come; each item's open questions went to it on 2026-12-10 and an item is not dispatched before its answers.
+From the specification at `cf645d9` (§"The board": six lanes, Start is a press, a card names its phase, links both ways). Planned, not started; W-H7's refactor pass keeps priority. Item files were drafted by the Orchestrator at the Template Developer's word, from the specification at `794312b` and its answers of 2026-12-10 (the board's facts read on the live board that day); it reviews them.
 
 - **Switches.** W-J1 has its own, `start-press`, because it is on today's page and gates a framework change (agents cut tickets with `fdr_start` only after its install). W-J4 to W-J7 share one, `lanes`: off, the page and the service's reads of the board are exactly as today. W-J2 and W-J3 are `flag: none` (a store change with no behaviour, and the harness).
 - **Order.** W-J1 and W-J3 start together. W-J2 follows W-J1 (Start adds a press; the column replaces the four stored sentence endings of W-H15 and W-H16, and Start's, in one move). W-J4 after W-J3, so its reads are tried against a stand-in that has such tickets. W-J5 is the large one and waits for the narrow drawings only for its narrow layouts. W-J6 and W-J7 can overlap W-J5's refactor pass.
