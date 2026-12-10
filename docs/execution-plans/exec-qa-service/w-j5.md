@@ -10,7 +10,7 @@ references:
 
 ## High level
 
-**What:** Each tab draws its project's open tickets as cards in six lanes (Not started, Blocked, In progress, QA, In review, Acceptance), in place of the sections of waiting tickets. The spec's table and the paragraph under it are the rules.
+**What:** Each tab draws its project's open tickets as cards in six lanes (Not started, Blocked, In progress, QA, In review, Acceptance), on the full page ("the details view"). The bubble's window on the dev site, and any window too narrow for lanes, keeps the stacked list of tickets waiting for him, as today. The spec's table and the paragraph under it are the rules.
 
 **Acceptance criteria:**
 - [ ] A ticket is in exactly one lane, by the spec's table: a label wins over a blocked-by link; whose a ticket is, is its assignee's name (`FW_Refactor_Developer`, `FW_Paperclip_Lead`, a builder is `FW_Parallel_Developer` or `FW_Orchestrator`); the status decides nothing but `blocked` with an open link. One function decides the lane and is tested as a table
@@ -20,11 +20,12 @@ references:
 - [ ] A list that came back full is said on the page, with how many are shown; dropped rows are said as today
 - [ ] With `self-refresh` on, cards arrive, leave and change lane in place under W-H7's rules (never under his typing, focus or an open card; the foot bar); with it off the board is drawn at each open
 - [ ] Keyboard and a screen reader: lanes are named regions, cards are reachable in order, counts are text; no information by colour alone
+- [ ] Below a stated width, and in the bubble's window (the framed overlay) at any width, the page is the stacked list of waiting tickets as today, the "Not started" stage included; the item states the width and why. Widening and narrowing a window moves between the two with no reload and loses no typed text, focus or open ticket
 - [ ] Behind `lanes`: off, the page is exactly as today. `start-press` on with `lanes` off still works
 - [ ] Tests: the lane table; the page from W-J3's data with every kind of ticket; both switches in the four combinations; a real-browser pass at wide width
 
 ## Contingencies
 
-- The narrow layouts (phone, overlay), the ticket view, Archive and small states are not yet drawn to six lanes: build the wide board, keep today's Archive and ticket material, and make the narrow page usable (lanes stacked) without designing it; the Template Developer brings the drawings.
+- No narrow lane layout is built and no redraw of the overlay or phone is waited for (the user, 2026-12-10, spec `0a50644`): narrow is today's stacked list. The ticket view and Archive are not yet drawn to six lanes: keep today's Archive and ticket material.
 - The drawing sets direction; where a real constraint makes it wrong, deviate and record one line (FWADR-039).
 - Depends on W-J1 (Start) and W-J4 (the reads).

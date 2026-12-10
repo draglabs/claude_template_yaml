@@ -23,4 +23,4 @@ references:
 ## Contingencies
 
 - No board has a goal yet: "no phase" is the common case at first, and must look finished.
-- Behind `lanes`.
+- Behind `lanes`. Phase applies to both views: a section of the stacked list names its phase too, and the filter narrows it.
