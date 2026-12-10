@@ -71,7 +71,7 @@ Items started before 2026-12-04 (through W-H4 and W-H6) ran the earlier cycle: a
 | W-H14 | [Text from every outside source is made well-formed where it enters](w-h14.md) | XS | — | done | Orchestrator (template orchestrator) | — |
 | W-H15 | [A note that rode a press which never landed is given back, not recorded as sent](w-h15.md) | S | ⚠️ | done | Orchestrator (template orchestrator) | — |
 | W-H16 | [A press known to have landed stands as done even when its comment was lost](w-h16.md) | XS | — | done | Orchestrator (template orchestrator) | — |
-| W-J1 | [The Start press, on today's page](w-j1.md) | S | ⚠️ | pending | — | — |
+| W-J1 | [The Start press, on today's page](w-j1.md) | S | ⚠️ | merged | Orchestrator (template orchestrator) | — |
 | W-J2 | [A code column on the press record, in place of stored sentence endings](w-j2.md) | S | — | pending | — | W-J1 |
 | W-J3 | [The try harness for the rebuild: tickets with no label, blocked-by links, goals, and the three gaps](w-j3.md) | S | — | pending | — | — |
 | W-J4 | [The service reads a project's open tickets with no label, and its goals](w-j4.md) | M | ⚠️ | pending | — | W-J3 |
@@ -80,6 +80,10 @@ Items started before 2026-12-04 (through W-H4 and W-H6) ran the earlier cycle: a
 | W-J7 | [A planning ticket and what it became link both ways; a board identifier is a link](w-j7.md) | S | ⚠️ | pending | — | W-J4 |
 
 ## Notes
+
+### W-J1 — 2026-12-10
+
+The Start press, behind `start-press` (ships off). A ticket carrying `fdr_start` is a stage "Not started", first in its project's tab and counted; Start posts `Start` and his notes, clears the label, and sets `in_progress` only when the single read's `blockedBy` holds no open blocker (open: not `done` or `cancelled`; confirmed on the live board by the Template Developer). A row's `blockerAttention.unresolvedBlockerCount` says on the page that it waits on another ticket; that count is also 1 for a ticket waiting on a child, which is not in `blockedBy`, so the press starts such a ticket. Accepted choices: a ticket with `fdr_start` and a QA label shows in its QA round only; Start tickets' comments are not read; they are off the release page; a pressed Start with an open blocker and no run says that is as it should be. For the refactor pass: the redrawn section says both outcomes ("started, or waiting on its blocker"); it is to say which.
 
 ### The board rebuild (W-J1 to W-J7), planned — 2026-12-10
 
