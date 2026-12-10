@@ -135,18 +135,24 @@ body { max-width: none; margin: 0; padding: 0; }
 
 
 </div><!-- refresh --><style>
-/* The held and said lines come and go: in a bar fixed to the foot of the window they take no height above the content, so nothing on
-   the page moves when they do, at any scroll position (W-H7 fix 5). Empty, the bar has no height; the live region is always rendered. */
+/* The said and held lines come and go: in a bar fixed to the foot of the window they take no height above the content, so nothing on
+   the page moves when they do, at any scroll position (W-H7 fix 5). Empty, the bar has no height; the live region is always rendered.
+   view.js gives the bar's real height as --qa-bar (and the tallest it has been as --qa-bar-room): what the keyboard moves to is
+   scrolled clear of the bar at every width, the room under the content never shrinks, and the board chat's button sits above the bar. */
 [data-qa-lines] { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; }
+[data-qa-lines]:has(> p:not(:empty)) { display: flex; flex-wrap: wrap; align-items: center; gap: .15rem .75rem; background: Canvas; color: CanvasText; border-top: 1px solid rgba(128,128,128,.5); padding: .35rem max(1rem, calc((100% - 40rem) / 2)); }
 [data-qa-lines] > p { margin: 0; opacity: 1; }
-[data-qa-lines] > p:not(:empty) { background: Canvas; color: CanvasText; border-top: 1px solid rgba(128,128,128,.5); padding: .45rem max(1rem, calc((100% - 40rem) / 2)); }
-body:has(.qa-chat) [data-qa-lines] > p:not(:empty) { padding-right: max(13rem, calc((100% - 40rem) / 2)); }
-html { scroll-padding-bottom: 9rem; }
-main.qa { padding-bottom: 10rem; }
+[data-qa-lines] > [data-qa-held]:empty { display: none; }
+[data-qa-lines] > button { margin: 0; padding: .1rem .7rem; min-height: 1.75rem; font-size: .85rem; }
+[data-qa-unit][data-qa-newer] { outline: 2px dashed #8a6100; outline-offset: 3px; }
+html { scroll-padding-bottom: calc(var(--qa-bar, 0px) + .75rem); }
+main.qa { padding-bottom: calc(var(--qa-bar-room, 0px) + 2rem); }
+.qa-chat { bottom: calc(1rem + var(--qa-bar, 0px)); }
+.qa-chat-panel { max-height: min(32rem, calc(100vh - 6rem - var(--qa-bar, 0px))); }
 </style><div id="qa-refresh" hidden data-qa-refresh="{&#34;ceiling_ms&#34;: 120000, &#34;poll_ms&#34;: 20000, &#34;said_ms&#34;: 60000}" data-qa-version="a3ef9fdb20c9bbf0" data-qa-ages="6000000"></div>
   <p class="qa-sub" data-qa-heard>Heard from the board less than a minute ago.</p>
-  <div data-qa-lines><p class="qa-sub" data-qa-held></p>
-  <p class="qa-sub" data-qa-said role="status" aria-live="polite"></p></div><!-- /refresh -->
+  <div data-qa-lines><p class="qa-sub" data-qa-said role="status" aria-live="polite"></p>
+  <p class="qa-sub" data-qa-held></p></div><!-- /refresh -->
 
   
   <h2>Waiting for you</h2><div data-qa-board-head>

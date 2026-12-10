@@ -133,6 +133,8 @@ class Element extends Node {
   blur() { const doc = this.ownerDocument; if (doc._active === this) { doc._active = null; this.dispatchEvent({ type: "focusout", target: this, relatedTarget: null }); } }
   click() { this.dispatchEvent({ type: "click", target: this, button: 0 }); }
   getBoundingClientRect() { return this.rect || { top: 0, bottom: 0, left: 0, right: 0, height: 0, width: 0 }; }
+  // The custom properties a script sets on the element (the CSSOM's setProperty): kept, to be read back by a test.
+  get style() { const el = this; el._style = el._style || new Map(); return { setProperty: (name, value) => el._style.set(name, String(value)), getPropertyValue: (name) => el._style.get(name) || "" }; }
   cloneNode(deep) {
     const made = new Element(this.ownerDocument, this.localName);
     this.attrs.forEach((value, name) => made.attrs.set(name, value));

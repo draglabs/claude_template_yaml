@@ -258,3 +258,67 @@ test("Send again on a held note in the Archive draws the ticket's own block back
   assert.equal(doc.activeElement, now.querySelector(".qa-result"));
   assert.equal(doc.getElementById("acts-top").textContent.trim(), "");       // nothing said out of view
 });
+
+// --- W-H7's security pass: a hidden tab asks nothing (the self-refresh switch on), and a closed opener's summary holds nothing ---
+
+const REFRESH_BLOCK = /<!-- refresh -->[\s\S]*?<!-- \/refresh -->/;
+function hide(h) { h.doc.visibilityState = "hidden"; h.doc.dispatchEvent({ type: "visibilitychange" }); }
+function show(h) { h.doc.visibilityState = "visible"; h.doc.dispatchEvent({ type: "visibilitychange" }); }
+async function readingRundown(h) {
+  const details = h.doc.querySelector("details[data-qa-rundown=id-125]");
+  details.open = true;
+  details.dispatchEvent({ type: "toggle", target: details });
+  await settle();
+  return () => h.fetched.filter((url) => url.startsWith("/archive/rundown")).length;
+}
+
+test("self-refresh on: the Archive's short retries wait while the tab is hidden, and are made when it is in front again", async () => {
+  const h = harness({ routes: { "/archive/rundown?ticket=id-125": () => FIX("archive_rundown_reading.html") } });
+  assert.ok(h.doc.getElementById("qa-refresh"), "the fixture page has the switch on");
+  const asks = await readingRundown(h);
+  assert.equal(asks(), 1);
+  hide(h);
+  h.timers.shift().fn();                                                    // the retry falls due while hidden
+  await settle();
+  assert.equal(asks(), 1);
+  assert.equal(h.timers.length, 0);
+  h.observer.reach(h.foot());                                               // nor does the end of the list load more
+  await settle();
+  assert.equal(h.fetched.filter(more).length, 0);
+  show(h);
+  await settle();
+  assert.equal(asks(), 2);                                                  // made at once, and the next retry is set
+  assert.equal(h.timers.length, 1);
+});
+
+test("self-refresh off: the Archive's retries are made while hidden, as before", async () => {
+  const h = harness({ html: FIX("archive_page.html").replace(REFRESH_BLOCK, ""), routes: { "/archive/rundown?ticket=id-125": () => FIX("archive_rundown_reading.html") } });
+  const asks = await readingRundown(h);
+  hide(h);
+  h.timers.shift().fn();
+  await settle();
+  assert.equal(asks(), 2);
+});
+
+test("focus on a closed opener's summary does not keep an archived ticket that left: it goes, and the focus is on the next one's title link", async () => {
+  const h = harness({ routes: { "/archive/items?tab=p-p1": () => FIX("archive_section_moved.html") } });
+  const gone = h.doc.getElementById("a-ACM-124");
+  gone.querySelector("summary").focus();
+  h.archive.answered("a version the page does not have");
+  await settle();
+  assert.equal(h.doc.getElementById("a-ACM-124"), null);
+  const after = h.doc.getElementById(h.keys()[h.keys().indexOf("a-ACM-125") + 1]);
+  assert.equal(h.doc.activeElement, after.querySelector("h3 a"));
+  assert.equal(h.doc.lost.length, 0);                                       // handed on before it went, never dropped
+});
+
+test("focus on a closed opener's summary of an archived ticket that changed: it is drawn again, the focus on the same summary", async () => {
+  const h = harness({ routes: { "/archive/items?tab=p-p1": () => FIX("archive_section_moved.html") } });
+  const changed = h.doc.getElementById("a-ACM-125");
+  changed.querySelector("summary").focus();
+  h.archive.answered("a version the page does not have");
+  await settle();
+  const now = h.doc.getElementById("a-ACM-125");
+  assert.notEqual(now, changed);
+  assert.equal(h.doc.activeElement, now.querySelector("summary"));
+});
