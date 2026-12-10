@@ -277,6 +277,43 @@ class LayerDataTest(unittest.TestCase):
         self.assertLessEqual({"FW_Parallel_Developer", "FW_Orchestrator", "FW_Refactor_Developer", "FW_Paperclip_Lead"}, agents)
 
 
+class StartChildTest(unittest.TestCase):
+    """The fdr_start ticket the w_j3 layer puts on north: counted 1 on its row because of an open child, while its single read's
+    blockedBy is [], so the real Start press (presses.decide, from that read) sets it in progress."""
+
+    def setUp(self):
+        self.made = world("w_j1", "w_j3")
+        self.north = self.made.boards["north"]
+
+    def test_its_row_counts_the_child_and_its_single_read_names_no_blocker(self):
+        start = self.north.label_ids["fdr_start"]
+        self.assertEqual(start, trydata.START_LABEL_ID)
+        rows = {row["identifier"]: row for row in self.north.issues_with_label(start).value}
+        self.assertLessEqual({"NTH-60", "NTH-61", "NTH-63", "NTH-418"}, set(rows))
+        attention = rows["NTH-418"]["blockerAttention"]
+        self.assertEqual((attention["unresolvedBlockerCount"], attention["reason"], attention["sampleBlockerIdentifier"]),
+                         (1, "active_child", "NTH-419"))
+        self.assertEqual(set(attention), ATTENTION_KEYS)
+        self.assertEqual(get(self.north, "north", "issues/id-NTH-418")[1]["blockedBy"], [])
+        self.assertNotIn("fdr_start", self.made.boards["south"].labels().value)
+
+    def test_the_real_start_press_sets_it_in_progress(self):
+        from qa import presses
+        planned = presses.decide("start", get(self.north, "north", "issues/id-NTH-418")[1], self.north.label_ids, {}, [], "presser",
+                                 [("app", None)])
+        self.assertTrue(planned.ok, planned.problem)
+        self.assertEqual((planned.value.status, planned.value.waits_on), ("in_progress", ()))
+        blocked = presses.decide("start", get(self.north, "north", "issues/id-NTH-61")[1], self.north.label_ids, {}, [], "presser",
+                                 [("app", None)])
+        self.assertEqual((blocked.value.status, blocked.value.waits_on), ("", ("NTH-62",)))
+
+    def test_the_two_layers_together_keep_w_j1s_tickets_with_the_full_shapes(self):
+        rows = {row["identifier"]: row for row in self.north.issues_with_label(trydata.START_LABEL_ID).value}
+        self.assertEqual(rows["NTH-61"]["blockerAttention"]["reason"], "active_dependency")
+        self.assertEqual(set(get(self.north, "north", "issues/id-NTH-61")[1]["blockedBy"][0]), LINK_KEYS)
+        self.assertEqual(set(rows["NTH-60"]["blockerAttention"]), ATTENTION_KEYS)
+
+
 class AsBeforeTest(unittest.TestCase):
     """With the layer or without, today's page reads the same label lists; without it the board is as it was."""
 
