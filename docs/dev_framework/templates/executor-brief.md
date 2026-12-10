@@ -96,6 +96,15 @@ STEP 2 — Confirm. Before editing any file, produce a short summary:
 
 STEP 3 — Write.
 
+**Every test run is bounded from outside.** A test's own timeout cannot stop a loop
+that never yields; one such run grew past 300 GB and took down the user's machine. Run
+tests in the foreground, never detached, with a memory cap and a wall-clock limit that
+kills the process, for example
+`NODE_OPTIONS=--max-old-space-size=512 perl -e 'alarm 120; exec @ARGV' node --test ...`
+(the same idea in any language), and check afterwards that no test process of yours is
+left. A run that hits a limit is a finding: read the code for the loop before you run
+it again.
+
 ## What you're building
 {{paste "What" bullet verbatim from the plan}}
 
