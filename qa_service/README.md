@@ -610,7 +610,10 @@ and protected release tags that only the service's release token may create. Wha
   - **What a user can cost the board, at most, an hour, per project:** 360 reads of the lists (each a warm refresh, 5 + k calls,
     above) and 360 of the runs (1 + one per pressed ticket that has left the lists), besides the poll's 60 and one more of each
     per change marked; 360 of the accepted tickets (2 calls, the status page and the Release Manager); and for each held or
-    given-back press (only a board that did not answer makes one; no request can), 720 reads of its ticket (2 calls each).
+    given-back press (only a board that did not answer makes one; no request can), 720 reads of its ticket (2 calls each), and with
+    each read of the lists one more read of its comments (the board step's settle: up to 360 an hour per such press, plus the
+    ticket itself when a given-back press's comment turns up). The pull requests' branch reads and the Archive are bounded by their
+    own periods (10 minutes; 5 minutes and the rundowns a person opened), as before.
 - **As few calls as the board allows.** One refresh is: who the key is; the labels' ids
   (`fdr_qa_1`, `fdr_qa_2`, `lead_review`, `fdr_question`; not asked for when the store has them,
   and asked again only after an hour when one of the three lists came back empty with the kept ids or one is
