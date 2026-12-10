@@ -2120,7 +2120,10 @@ Ask button, and returns the conversation's last entry once it has stopped growin
 and the answer ("Chat An answer, in two pieces."). Wait with `opened.wait(ms)` (the page's
 own timer): `time.sleep` in a helper script holds Playwright's callbacks and the page's timers with it. The browser is started with
 `--host-resolver-rules="MAP *.example.test 127.0.0.1:<front port>"` and certificate errors ignored, so the page is on
-`https://qa.north.example.test/`: an https origin with no port, as the session cookie and the Origin check need.
+`https://qa.north.example.test/`: an https origin with no port, as the session cookie and the Origin check need. It launches the
+full Chromium build (`channel="chromium"`, headless unless asked otherwise), not the headless shell: on some machines the headless
+shell draws no animation frames, so every click waits for its element to be "stable" and times out (`playwright install chromium`
+installs both).
 
 **The control** (`tryrun.py ctl --dir D ACTION [JSON]`; a JSON body makes it a POST) answers on 127.0.0.1 only and only with the run's
 token, which `ctl` reads from `<dir>/run.json`; against a run that is stopped it says so. Without `ctl`: the token goes in the
