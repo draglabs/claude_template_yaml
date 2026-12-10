@@ -49,7 +49,7 @@ def world(*layers):
 def get(board, name, path):
     """The board's answer to GET /api/<path>, as the real reader would get it: (status, JSON)."""
     reply = StandInTransport(board, trydata.PROJECTS[name]["company"]).get(trydata.BOARD_URL + "/api/" + path, {}, 5)
-    return reply.status, (json.loads(reply.body) if reply.body else None)
+    return reply.status, (json.loads(reply.text) if reply.text else None)
 
 
 def open_rows(board, name="north", limit=500, statuses=OPEN):

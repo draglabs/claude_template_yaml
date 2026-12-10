@@ -135,7 +135,8 @@ def refuse_data_unless_stand_in(world: "World") -> None:
             for one in value:
                 walk(one, where)
     for name, board in world.boards.items():
-        walk([board.rows_by_label, board.rows_by_status, board.issues, board.comments_by_issue], "the board data of %s" % name)
+        walk([board.rows_by_label, board.rows_by_status, board.issues, board.comments_by_issue, getattr(board, "goal_rows", []),
+              board.run_rows], "the board data of %s" % name)
     for name, githost in world.githosts.items():
         walk([[one.diff_url, one.title, one.branch] for answer in githost.pulls.values() if answer.ok for one in answer.value],
              "the pull requests of %s" % name)
@@ -157,6 +158,11 @@ def _label(name: str) -> Dict[str, str]:
     return {"id": LABELS[name], "name": name}
 
 
+def _label_ids(board) -> Dict[str, str]:
+    """The labels the board knows, by name: LABELS, and any a layer added to the board itself (W-J3: `fdr_blocked`)."""
+    return dict(LABELS, **(getattr(board, "label_ids", None) or {}))
+
+
 def _off_every_list(board, tid: str) -> None:
     for label_id in list(board.rows_by_label):
         board.rows_by_label[label_id] = [one for one in board.rows_by_label[label_id] if one.get("id") != tid]
@@ -167,7 +173,7 @@ def _off_every_list(board, tid: str) -> None:
 def put_ticket(board, now: float, identifier: str, round_: Optional[str] = None, fields: Optional[Mapping[str, Any]] = None,
                comment: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
     """Adds a ticket, or changes one. `round_`: "1", "2" or "planning" (it waits there, under that label), "closed" (status done, in
-    the Archive's list), "none" (in no list) or None (where it is). `fields` are set on the ticket and its list row as they are (any
+    the Archive's list), "none" (open with no label: its labels are taken off, and a closed ticket is `todo` again) or None (where it is). `fields` are set on the ticket and its list row as they are (any
     field the board sends: title, status, updatedAt, blockedTransitionAt, projectId, description, ...; None removes one). `comment` is
     added to its comments: `body`, and `authorType` ("agent" or "user"), `createdAt`, `authorAgentId` when given. The ticket, as kept."""
     tid = ticket_id(identifier)
@@ -188,7 +194,9 @@ def put_ticket(board, now: float, identifier: str, round_: Optional[str] = None,
         elif round_ == "closed":
             ticket.update(labels=[], labelIds=[], status="done")
             ticket.setdefault("completedAt", ticket["updatedAt"])
-        elif round_ != "none":
+        elif round_ == "none":
+            ticket.update(labels=[], labelIds=[], status="todo" if ticket["status"] == "done" else ticket["status"])
+        else:
             raise ValueError("%r is not a place for a ticket: say 1, 2, planning, closed or none" % round_)
     for key, value in (fields or {}).items():
         if value is None:
@@ -197,10 +205,10 @@ def put_ticket(board, now: float, identifier: str, round_: Optional[str] = None,
             ticket[key] = value
     board.issues[tid] = ticket
     _off_every_list(board, tid)
-    names = [one.get("name") for one in ticket.get("labels") or []]
+    names, known = [one.get("name") for one in ticket.get("labels") or []], _label_ids(board)
     for name in names:
-        if name in LABELS:
-            board.rows_by_label.setdefault(LABELS[name], []).append(dict(ticket))
+        if name in known:
+            board.rows_by_label.setdefault(known[name], []).append(dict(ticket))
     if ticket.get("status") == "done" and not names:
         board.rows_by_status.setdefault("done", []).insert(0, dict(ticket))
     if comment is not None:
@@ -257,6 +265,169 @@ def pull_request(githost, project: str, repo: str, number: int, identifier: str,
     listed = tuple(githost.pulls[repo].value) if repo in githost.pulls and githost.pulls[repo].ok else ()
     diff = "%s/%s/%s/-/merge_requests/%d/diffs" % (GIT_API_URL.split("/api/")[0], project, repo, number)
     githost.set_pulls(repo, *(listed + (PullRequest(repo, number, state, "%s-the-change" % identifier, "The change for %s" % identifier, diff),)))
+
+
+# --- W-J3: the tickets the lanes need: no label, a holder (or nobody), an open status, blocked-by links, a goal, a run ---
+
+OPEN_STATUSES = ("todo", "in_progress", "blocked", "backlog", "in_review")
+RUN_STATES = ("active", "finished", "none")
+# The builders the framework names, added to the agents by the layer w_j3 (the standard data has only FW_Developer as a builder).
+BUILDERS = [{"id": "a-par", "name": "FW_Parallel_Developer"}, {"id": "a-orch", "name": "FW_Orchestrator"}]
+# The label a ticket blocked on its founder carries (W-J3 adds it from its layer: the standard data's labels are as they were).
+BLOCKED_LABEL = {"fdr_blocked": "label-6"}
+# Filler tickets (trydata.filler) take identifiers from here up.
+FILLER_FROM = 7001
+_UNSET = object()
+
+
+def _agent_id(board, name: Optional[str]) -> Optional[str]:
+    if name is None:
+        return None
+    found = [one["id"] for one in board.agent_rows if one.get("name") == name]
+    if not found:
+        raise ValueError("%r is no agent of this board: the agents are %s, or null for nobody (FW_Parallel_Developer and "
+                         "FW_Orchestrator come with --with w_j3)" % (name, ", ".join(one.get("name", "") for one in board.agent_rows)))
+    return found[0]
+
+
+def _run_rows_without(board, tid: str) -> None:
+    board.run_rows[:] = [one for one in board.run_rows if one.get("issueId") != tid]
+
+
+def _set_run(board, now: float, tid: str, state: str, hours: float) -> None:
+    """`active`: one run of the ticket, running since `hours` ago; `finished`: one run that ended `hours` ago (half an hour long);
+    `none`: no run of the ticket at all. Each replaces the ticket's earlier runs, in the list the heartbeat-runs read answers."""
+    if state not in RUN_STATES:
+        raise ValueError("run is %s, not %r" % (", ".join(RUN_STATES), state))
+    _run_rows_without(board, tid)
+    if state == "none":
+        return
+    agent = (board.issues.get(tid) or {}).get("assigneeAgentId") or "a-builder"
+    begun = at(now, hours + (0.5 if state == "finished" else 0))
+    board.run_rows.append({"id": "run-%s-%d" % (tid, len(board.run_rows) + 1), "agentId": agent, "issueId": tid,
+                           "status": "running" if state == "active" else "succeeded", "createdAt": begun, "startedAt": begun,
+                           "finishedAt": at(now, hours) if state == "finished" else None})
+
+
+def lanes(board, now: float, identifier: str, assignee: Any = _UNSET, status: Any = _UNSET, blocked_by: Any = _UNSET,
+          goal: Any = _UNSET, run: Any = _UNSET, run_hours: float = 0.2) -> Dict[str, Any]:
+    """Changes what places a ticket in a lane (W-J3), each only when given: `assignee` an agent's name (None: nobody holds it),
+    `status` an open status (a ticket closes with round "closed"), `blocked_by` the identifiers it is blocked by ([]: none), `goal` a
+    goal id of the board (None: no goal), `run` active, finished or none (`run_hours`: since when, or how long ago it ended). Raises
+    ValueError in words, and changes nothing, when one of them cannot be done. The ticket, as kept."""
+    tid = ticket_id(identifier)
+    if tid not in board.issues:
+        raise ValueError("%s is not on the board: add it first (ticket with a round)" % identifier)
+    changes: Dict[str, Any] = {}
+    if assignee is not _UNSET:
+        changes["assigneeAgentId"] = _agent_id(board, assignee)
+    if status is not _UNSET:
+        if status not in OPEN_STATUSES:
+            raise ValueError("status is one of %s (a ticket leaves with round closed), not %r" % (", ".join(OPEN_STATUSES), status))
+        changes["status"] = status
+    if goal is not _UNSET:
+        goals = [one.get("id") for one in getattr(board, "goal_rows", [])]
+        if goal is not None and goal not in goals:
+            raise ValueError("goal is one of the board's goals (%s), or null, not %r" % (", ".join(goals) or "it has none", goal))
+        changes["goalId"] = goal
+    blockers = None
+    if blocked_by is not _UNSET:
+        if not isinstance(blocked_by, list) or not all(isinstance(one, str) for one in blocked_by):
+            raise ValueError("blocked_by is a list of identifiers")
+        for one in blocked_by:
+            if one == identifier:
+                raise ValueError("%s cannot be blocked by itself" % identifier)
+            if ticket_id(one) not in board.issues:
+                raise ValueError("%s is not on the board: a blocker is a ticket of this board" % one)
+        blockers = [ticket_id(one) for one in blocked_by]
+    if run is not _UNSET and run not in RUN_STATES:
+        raise ValueError("run is %s, not %r" % (", ".join(RUN_STATES), run))
+    ticket = put_ticket(board, now, identifier, fields={key: value for key, value in changes.items() if value is not None})
+    for key in ("assigneeAgentId", "goalId"):
+        if key in changes and changes[key] is None:
+            board.issues[tid][key] = None
+    if blockers is not None:
+        board.blocked_by[tid] = blockers
+    if run is not _UNSET:
+        _set_run(board, now, tid, run, run_hours)
+    return board.issues[tid] if ticket is not None else ticket
+
+
+def lane_ticket(board, now: float, identifier: str, status: str, assignee: Optional[str], hours: float, title: str,
+                tab: str = "p1", goal: Optional[str] = None, description: str = "") -> Dict[str, Any]:
+    """An open ticket with no label, held by `assignee` (an agent's name, or None), in `status`, last changed `hours` ago."""
+    fields: Dict[str, Any] = {"projectId": tab, "title": title, "status": status, "updatedAt": at(now, hours),
+                              "description": description or "**What:** %s, a made-up ticket of the try harness." % title}
+    if status == "blocked":
+        fields["blockedTransitionAt"] = at(now, hours)
+    put_ticket(board, now, identifier, "none", fields)
+    return lanes(board, now, identifier, assignee=assignee, goal=goal)
+
+
+def filler(board, now: float, count: int) -> None:
+    """Keeps `count` filler tickets on the board (open, no label, `todo`, nobody's: <prefix>-7001 up), so the open list comes back
+    full at any limit up to what it holds; 0 takes them all away."""
+    if isinstance(count, bool) or not isinstance(count, int) or count < 0:
+        raise ValueError("filler is a number of tickets, 0 or more")
+    for n in range(count, max(count, board.filler_count)):
+        tid = ticket_id("%s-%d" % (board.prefix, FILLER_FROM + n))
+        board.issues.pop(tid, None)
+    for n in range(board.filler_count, count):
+        identifier = "%s-%d" % (board.prefix, FILLER_FROM + n)
+        lane_ticket(board, now, identifier, "todo", None, 1.0, "Filler %d of the open list" % (n + 1))
+    board.filler_count = count
+
+
+def w_j3(world: "World") -> None:
+    """The tickets of the lanes, on both projects. Identifiers 401-449 and 7001 up (filler) are this layer's.
+    The agents gain FW_Parallel_Developer and FW_Orchestrator; the board gains the label fdr_blocked and two goals. P is the prefix:
+    P-401 todo, a builder's, no run, goal 1, its description `Cut from P-440`; P-402 in progress, a builder's, running now, goal 1;
+    P-403 in progress 8 hours, FW_Orchestrator's, its last run ended 8 hours ago (slow), goal 1; P-404 in progress, nobody's, no run;
+    P-405 backlog, FW_Strategist's, a description longer than the list's cut; P-406 in review, FW_Refactor_Developer's, a run ended an
+    hour ago, goal 2, its description naming the other project's P-401 and P-9999 (no ticket); P-407 in review, FW_Paperclip_Lead's;
+    P-408 blocked with no link (stopped); P-409 blocked by P-401 (open), goal 2; P-410 blocked by P-411, which is closed; P-415 carries
+    fdr_blocked and is blocked by P-402 (open); P-440 a closed planning ticket whose closing comment names P-401, P-409, P-402, the
+    other board's 401 and P-9999."""
+    now = world.now
+    for name, board in world.boards.items():
+        p, other = PROJECTS[name]["prefix"], [PROJECTS[one]["prefix"] for one in PROJECTS if one != name][0]
+        known = {one.get("name") for one in board.agent_rows}
+        board.agent_rows += [dict(one) for one in BUILDERS if one["name"] not in known]
+        board.label_ids.update(BLOCKED_LABEL)
+        board.goal_rows = [{"id": "goal-%s-1" % name, "title": "exec-try-first"}, {"id": "goal-%s-2" % name, "title": "exec-try-second"}]
+        first, second = board.goal_rows[0]["id"], board.goal_rows[1]["id"]
+        lane_ticket(board, now, "%s-401" % p, "todo", "FW_Parallel_Developer", 2, "Not picked up yet", goal=first,
+                    description="**What:** a made-up ticket, cut from planning.\n\nCut from %s-440" % p)
+        lane_ticket(board, now, "%s-402" % p, "in_progress", "FW_Parallel_Developer", 1, "Being built now", goal=first)
+        _set_run(board, now, ticket_id("%s-402" % p), "active", 0.5)
+        lane_ticket(board, now, "%s-403" % p, "in_progress", "FW_Orchestrator", 8, "In progress eight hours, no run", goal=first)
+        _set_run(board, now, ticket_id("%s-403" % p), "finished", 8)
+        lane_ticket(board, now, "%s-404" % p, "in_progress", None, 3, "Held by nobody")
+        lane_ticket(board, now, "%s-405" % p, "backlog", "FW_Strategist", 30, "In the backlog, a long description",
+                    description="**What:** a long made-up description. " + "The list row cuts it. " * 80)
+        lane_ticket(board, now, "%s-406" % p, "in_review", "FW_Refactor_Developer", 1.5, "In review by the refactor pass", goal=second,
+                    description="**What:** under review. Not to be confused with %s-401 of the other board, or %s-9999, which is no "
+                                "ticket." % (other, p))
+        _set_run(board, now, ticket_id("%s-406" % p), "finished", 1)
+        lane_ticket(board, now, "%s-407" % p, "in_review", "FW_Paperclip_Lead", 2, "With the Lead, no label")
+        lane_ticket(board, now, "%s-408" % p, "blocked", "FW_Parallel_Developer", 5, "Blocked with no link: stopped")
+        lane_ticket(board, now, "%s-409" % p, "blocked", "FW_Orchestrator", 4, "Waiting on an open ticket", goal=second)
+        put_ticket(board, now, "%s-411" % p, "closed", {"title": "A blocker, closed", "completedAt": at(now, 2), "updatedAt": at(now, 2),
+                                                        "assigneeAgentId": "a-par"})
+        lane_ticket(board, now, "%s-410" % p, "blocked", "FW_Parallel_Developer", 6, "Blocked by a closed ticket")
+        lanes(board, now, "%s-409" % p, blocked_by=["%s-401" % p])
+        lanes(board, now, "%s-410" % p, blocked_by=["%s-411" % p])
+        label = {"id": BLOCKED_LABEL["fdr_blocked"], "name": "fdr_blocked"}
+        lane_ticket(board, now, "%s-415" % p, "blocked", "FW_Parallel_Developer", 7, "Blocked on the founder, and on an open ticket")
+        put_ticket(board, now, "%s-415" % p, fields={"labels": [label], "labelIds": [label["id"]]},
+                   comment={"body": "Which of the two should this use?", "authorType": "agent", "authorAgentId": "a-par",
+                            "createdAt": at(now, 7)})
+        lanes(board, now, "%s-415" % p, blocked_by=["%s-402" % p])
+        put_ticket(board, now, "%s-440" % p, "closed",
+                   {"title": "Planning: the try phase", "projectId": "pp", "assigneeAgentId": "a-strat", "completedAt": at(now, 3),
+                    "updatedAt": at(now, 3)},
+                   {"body": "## Cut\nCut as %s-401 and %s-409; added to %s-402. Not ours: %s-401 is the other board's, and %s-9999 was "
+                            "never made." % (p, p, p, other, p), "authorType": "agent", "authorAgentId": "a-strat", "createdAt": at(now, 3)})
 
 
 # --- the layers: the standard data, and what later items add ---
@@ -324,7 +495,7 @@ def standard(world: World) -> None:
 
 
 # A later item adds its layer here: "w_xx": w_xx. QA asks for it with `--with w_xx`.
-LAYERS: Dict[str, Callable[[World], None]] = {}
+LAYERS: Dict[str, Callable[[World], None]] = {"w_j3": w_j3}
 
 
 def layer_from_file(path: str) -> Callable[[World], None]:

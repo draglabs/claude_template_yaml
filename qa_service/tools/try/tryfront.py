@@ -7,7 +7,11 @@ as a project's dev page does, so the view can be tried framed from a second made
 
 The certificate is made with `openssl` (the standard library cannot make one); without it on PATH the run does not start, and says so.
 An answer with a length is read whole and passed on; one sent as it is made (the board chat's, with no length) is passed on piece by
-piece as it arrives."""
+piece as it arrives.
+
+A `Hold` (the control's `front` action, W-J3) holds one kind of request for a number of seconds, really waiting, before the front sends
+it on to the service ("before": the service gets it late) or after the service answered ("after": the browser gets the answer late): a
+press's POST held past the press's own 30 s, as the earlier QA passes did with a proxy of their own."""
 from __future__ import annotations
 
 import http.client
@@ -19,6 +23,7 @@ import socketserver
 import ssl
 import subprocess
 import threading
+import time
 
 # Headers that belong to one connection and are not passed on.
 HOP = {"connection", "keep-alive", "transfer-encoding", "content-length", "proxy-connection", "upgrade", "te", "trailer"}
@@ -36,6 +41,44 @@ class NoOpenssl(Exception):
     pass
 
 
+class Hold:
+    """The request the front holds, and for how long: `value` is {"method", "path", "seconds", "when"} or None; `held` counts the
+    requests held since it was set. The path is matched without its query."""
+    MAX_S = 110         # under the front's own 120 s wait for the service
+    KEYS = {"method", "path", "seconds", "when"}
+
+    def __init__(self):
+        self.value = None
+        self.held = 0
+        self._lock = threading.Lock()
+
+    def set(self, given) -> None:
+        """Raises ValueError in words, and changes nothing, when `given` is not a hold (None: hold nothing)."""
+        if given is not None:
+            if not isinstance(given, dict) or not set(given) <= self.KEYS:
+                raise ValueError("hold is {\"path\": \"/press\", \"seconds\": 40, \"method\": \"POST\" (or GET), \"when\": "
+                                 "\"before\" (or after)}, or null")
+            method, path, seconds, when = (given.get("method", "POST"), given.get("path"), given.get("seconds"),
+                                           given.get("when", "before"))
+            if method not in ("GET", "POST") or when not in ("before", "after"):
+                raise ValueError("hold's method is GET or POST, and its when before or after")
+            if not isinstance(path, str) or not path.startswith("/"):
+                raise ValueError("hold's path is the service's path, from its / (e.g. /press), without the query")
+            if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or not 0 < seconds <= self.MAX_S:
+                raise ValueError("hold's seconds are more than 0 and at most %d" % self.MAX_S)
+            given = {"method": method, "path": path, "seconds": seconds, "when": when}
+        with self._lock:
+            self.value, self.held = given, 0
+
+    def wait(self, method: str, path: str, when: str) -> None:
+        hold = self.value
+        if hold is None or (hold["method"], hold["path"], hold["when"]) != (method, path.split("?")[0], when):
+            return
+        with self._lock:
+            self.held += 1
+        time.sleep(hold["seconds"])
+
+
 def make_certificate(directory: str) -> tuple:
     """A self-signed certificate for *.example.test, made in `directory`: (certificate, key) paths."""
     openssl = shutil.which("openssl")
@@ -51,8 +94,9 @@ def make_certificate(directory: str) -> tuple:
     return certificate, key
 
 
-def front(port: int, service_port: int, certificate: str, key: str) -> http.server.HTTPServer:
-    """Starts the front on 127.0.0.1:`port` in a thread of its own; the server, to be shut down."""
+def front(port: int, service_port: int, certificate: str, key: str, hold: "Hold" = None) -> http.server.HTTPServer:
+    """Starts the front on 127.0.0.1:`port` in a thread of its own; the server, to be shut down. `hold`: what it holds (the run's)."""
+    hold = hold if hold is not None else Hold()
 
     class Proxy(http.server.BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.0"
@@ -73,11 +117,13 @@ def front(port: int, service_port: int, certificate: str, key: str) -> http.serv
                 return
             length = int(self.headers.get("Content-Length") or 0)
             body = self.rfile.read(length) if length else None
+            hold.wait(self.command, self.path, "before")
             headers = {name: value for name, value in self.headers.items() if name.lower() not in ("connection", "content-length")}
             connection = http.client.HTTPConnection("127.0.0.1", service_port, timeout=120)
             try:
                 connection.request(self.command, self.path, body=body, headers=headers)
                 answer = connection.getresponse()
+                hold.wait(self.command, self.path, "after")
                 streamed = answer.getheader("Content-Length") is None
                 self.send_response(answer.status)
                 for name, value in answer.getheaders():

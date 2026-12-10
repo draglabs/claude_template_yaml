@@ -14,6 +14,13 @@ TryBoard adds, each one switchable from the control address:
   names for it (W-H15: for an update "update without its comment" or "comment and label"), whatever this says;
 - `reopens_on_comment`: a comment on a closed ticket reopens it (status `todo`, out of the closed list), as the board's rule says.
 
+W-J3: the company's list of open tickets (`open_tickets`, GET issues?status=<open statuses>&limit=n) and its goals (`goals`, GET
+goals), read through `_note` like every other read (so `fail`, `dead`, `sleep` and the counts apply to them, by those names). Its rows
+are the tickets as kept, with what the live board's list row carries besides: `blockerAttention` (from `blocked_by`, the blocked-by links,
+decided at each read so a blocker closing frees the ticket), `activeRun` (from `run_rows`, the runs the heartbeat-runs read answers),
+`goalId`, and the description cut at LIST_DESCRIPTION_CHARS with `descriptionTruncated`. The single ticket read carries the whole
+`blockedBy` and `blocks` lists (`links`). The per-label lists are as they were.
+
 StandInTransport answers the addresses HttpBoard asks, under https://board.example.test/api/ and nothing else, by asking the TryBoard
 and writing its answer as the board's JSON; `raw` (path -> (status, body)) answers a path with exactly that body instead, to serve what
 the board might send (malformed JSON, a lone surrogate as `\\ud800`)."""
@@ -24,7 +31,7 @@ import json
 import threading
 import time
 from collections import Counter
-from typing import Any, Dict, Mapping, Optional, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from qa.answer import Answer
@@ -32,6 +39,7 @@ from qa.board import Identity
 from qa.board_http import GATEWAY_ERRORS, _board_words
 from qa.services import BOARD_TIMEOUT_S
 from qa.fakes.board import FakeBoard
+from qa.pressed import RUN_FIELDS
 from qa.transport import Reply, Transport, TransportError
 
 from trydata import BOARD_URL
@@ -40,6 +48,12 @@ API = BOARD_URL + "/api/"
 # The three writes and what the real reader calls each in its sentences (qa/board_http.py).
 WRITES = {"add_comment": "posting the comment", "update_issue": "updating the ticket", "create_issue": "creating the ticket"}
 NO_ANSWER = "no answer after"
+# W-J3: the statuses of an open ticket (the live board's list of open tickets asks for these), the statuses that resolve a blocker, the
+# runs that are active, and where the stand-in cuts a description in a list row (a choice: the live board's cut is not known).
+OPEN_STATUSES = ("todo", "in_progress", "blocked", "backlog", "in_review")
+RESOLVED = ("done", "cancelled")
+ACTIVE_RUN = ("queued", "running")
+LIST_DESCRIPTION_CHARS = 1000
 
 
 class TryBoard(FakeBoard):
@@ -51,6 +65,9 @@ class TryBoard(FakeBoard):
         self.down = False
         self.refuse: Dict[str, Dict[str, Any]] = {}
         self.issue_fails: Dict[str, str] = {}       # ticket id -> the sentence a read of that one ticket fails with
+        self.blocked_by: Dict[str, List[str]] = {}  # ticket id -> the ids of the tickets it is blocked by (W-J3)
+        self.goal_rows: List[Dict[str, Any]] = []   # the company's goals: id and title (W-J3)
+        self.filler_count = 0                       # how many filler tickets trydata.filler keeps on the board (W-J3)
         self._land_lock = threading.Lock()
 
     def counts(self) -> Dict[str, int]:
@@ -107,7 +124,48 @@ class TryBoard(FakeBoard):
             with self._lock:
                 self.calls.append(("issue", (issue_id,)))
             return Answer(problem=self.issue_fails[issue_id], status=502)
-        return super().issue(issue_id)
+        answer = super().issue(issue_id)
+        return Answer(value=dict(answer.value, **self.links(issue_id))) if answer.ok else answer
+
+    # --- W-J3: the open list, the goals, and what a row carries of links and runs ---
+
+    def _linked(self, tid: str) -> Dict[str, Any]:
+        row = self.issues.get(tid) or {}
+        return {"id": tid, "identifier": row.get("identifier"), "title": row.get("title"), "status": row.get("status")}
+
+    def links(self, tid: str) -> Dict[str, List[Dict[str, Any]]]:
+        """The single read's `blockedBy` and `blocks`: every link, resolved or not, each with where that ticket stands."""
+        return {"blockedBy": [self._linked(one) for one in self.blocked_by.get(tid, [])],
+                "blocks": [self._linked(one) for one, blockers in self.blocked_by.items() if tid in blockers]}
+
+    def attention(self, tid: str) -> Dict[str, Any]:
+        """The list row's `blockerAttention`: how many of its blockers are not resolved, and the first of them."""
+        open_ = [one for one in self.blocked_by.get(tid, []) if (self.issues.get(one) or {}).get("status") not in RESOLVED]
+        return {"unresolvedBlockerCount": len(open_), "sampleBlockerIdentifier": self._linked(open_[0])["identifier"] if open_ else None,
+                "directBlockerIssueId": open_[0] if open_ else None}
+
+    def active_run(self, tid: str) -> Optional[Dict[str, Any]]:
+        """The list row's `activeRun`: the newest queued or running run of the ticket, as the heartbeat-runs read has it; else None."""
+        mine = [one for one in self.run_rows if one.get("issueId") == tid and one.get("status") in ACTIVE_RUN]
+        if not mine:
+            return None
+        newest = max(mine, key=lambda one: str(one.get("createdAt") or ""))
+        return {key: newest.get(key) for key in RUN_FIELDS}
+
+    def list_row(self, row: Dict[str, Any]) -> Dict[str, Any]:
+        tid = row.get("id")
+        description = row.get("description") or ""
+        return dict(row, goalId=row.get("goalId"), blockerAttention=self.attention(tid), activeRun=self.active_run(tid),
+                    description=description[:LIST_DESCRIPTION_CHARS], descriptionTruncated=len(description) > LIST_DESCRIPTION_CHARS)
+
+    def open_tickets(self, statuses, limit: int):
+        """The company's open tickets in `statuses`, labelled or not, in the order they were put on the board, cut at `limit`."""
+        wanted = set(statuses)
+        return self._note("open_tickets", tuple(sorted(wanted)), limit) or Answer(
+            value=[self.list_row(self._moved(row)) for row in list(self.issues.values()) if row.get("status") in wanted][:max(0, limit)])
+
+    def goals(self):
+        return self._note("goals") or Answer(value=[dict(one) for one in self.goal_rows])
 
     def create_issue(self, *, title, description, assignee_agent_id, project_id):
         return self.refused("create_issue") or super().create_issue(title=title, description=description,
@@ -172,7 +230,7 @@ class TryBoard(FakeBoard):
         return {"slow": list(self.slow) if self.slow is not None else None, "dead": self.down, "refuse": dict(self.refuse), "fail": dict(self.problems),
                 "answer_lost": dict(self.answer_lost), "write_lost": sorted(self.write_lost), "sleep": dict(self.sleep),
                 "comments_land": self.comments_land, "issue_fails": dict(self.issue_fails), "reopens_on_comment": self.reopens_on_comment, "blocked_at": self.blocked_at,
-                "applies_updates": self.applies_updates}
+                "applies_updates": self.applies_updates, "goals": [dict(one) for one in self.goal_rows], "filler": self.filler_count}
 
 
 def _as_board_json(method: str, value: Any) -> Any:
@@ -228,6 +286,12 @@ class StandInTransport(Transport):
                 return self._reply("issues_with_label", board.issues_with_label(query["labelId"]))
             if parts[2] == "issues" and query.get("status") == "done" and "limit" in query:
                 return self._reply("closed_tickets", board.closed_tickets(int(query["limit"])))
+            if parts[2] == "issues" and "status" in query and "limit" in query:
+                statuses = {one for one in query["status"].split(",") if one}
+                if statuses and statuses <= set(OPEN_STATUSES):
+                    return self._reply("open_tickets", board.open_tickets(statuses, int(query["limit"])))
+            if parts[2] == "goals":
+                return self._reply("goals", board.goals())
             if parts[2] == "issues" and "status" in query:
                 return self._reply("issues_with_status", board.issues_with_status(query["status"]))
         if len(parts) == 2 and parts[0] == "issues":
