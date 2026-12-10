@@ -109,8 +109,9 @@ another agent's question, asked after you pass the feature.
 **Every test run is bounded from outside.** A test's own timeout cannot stop a loop
 that never yields; one such run grew past 300 GB and took down the user's machine. Run
 tests in the foreground, never detached, with a memory cap and a wall-clock limit that
-kills the process, for example
-`NODE_OPTIONS=--max-old-space-size=512 perl -e 'alarm 120; exec @ARGV' node --test ...`
+kills the whole process group (a test runner starts child processes, and killing the
+parent only orphans them), for example
+`NODE_OPTIONS=--max-old-space-size=512 perl -e 'setpgrp(0,0); $SIG{ALRM}=sub{kill("KILL",-$$)}; alarm shift; exit(system(@ARGV)>>8)' 120 node --test ...`
 (the same idea in any language), and check afterwards that no test process of yours is
 left. A run that hits a limit is a finding: read the code for the loop before you run
 it again.
