@@ -65,7 +65,7 @@ class TryBoard(FakeBoard):
         self.down = False
         self.refuse: Dict[str, Dict[str, Any]] = {}
         self.issue_fails: Dict[str, str] = {}       # ticket id -> the sentence a read of that one ticket fails with
-        self.blocked_by: Dict[str, List[str]] = {}  # ticket id -> the ids of the tickets it is blocked by (W-J3)
+        self.blocked_by: Dict[str, List[str]] = {}  # ticket id -> the ids of the tickets it is blocked by (W-J1, W-J3)
         self.children: Dict[str, List[str]] = {}    # ticket id -> the ids of its child tickets it waits on (W-J3)
         self.attention_set: Dict[str, Dict[str, Any]] = {}     # ticket id -> a blockerAttention a layer gives it, when it has no link
         self.goal_rows: List[Dict[str, Any]] = []   # the company's goals, as the board's goal rows (W-J3)
@@ -271,7 +271,9 @@ class TryBoard(FakeBoard):
         return {"slow": list(self.slow) if self.slow is not None else None, "dead": self.down, "refuse": dict(self.refuse), "fail": dict(self.problems),
                 "answer_lost": dict(self.answer_lost), "write_lost": sorted(self.write_lost), "sleep": dict(self.sleep),
                 "comments_land": self.comments_land, "issue_fails": dict(self.issue_fails), "reopens_on_comment": self.reopens_on_comment, "blocked_at": self.blocked_at,
-                "applies_updates": self.applies_updates, "goals": [dict(one) for one in self.goal_rows], "filler": self.filler_count}
+                "applies_updates": self.applies_updates, "goals": [dict(one) for one in self.goal_rows], "filler": self.filler_count,
+                "blocked_by": {key: list(one) for key, one in self.blocked_by.items()},
+                "children": {key: list(one) for key, one in self.children.items()}}
 
 
 def _as_board_json(method: str, value: Any) -> Any:

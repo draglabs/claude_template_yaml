@@ -27,7 +27,11 @@ GIT_API_URL = "https://git.example.test/api/v4"
 
 # The labels the service reads, by name, and the ids the stand-in board gives them.
 LABELS = {"fdr_qa_1": "label-1", "fdr_qa_2": "label-2", "lead_review": "label-3", "fdr_question": "label-4"}
-ROUND_LABEL = {"1": "fdr_qa_1", "2": "fdr_qa_2", "planning": "fdr_question"}
+# W-J1: fdr_start is on a stand-in board only where the w_j1 layer puts it (north), so south is a board without it.
+START_LABEL, START_LABEL_ID = "fdr_start", "label-5"
+# W-J3: fdr_blocked, on both boards where the w_j3 layer puts it.
+LAYER_LABELS = {START_LABEL: START_LABEL_ID, "fdr_blocked": "label-6"}
+ROUND_LABEL = {"1": "fdr_qa_1", "2": "fdr_qa_2", "planning": "fdr_question", "start": START_LABEL}
 AGENTS = [{"id": "a-builder", "name": "FW_Developer"}, {"id": "a-ref", "name": "FW_Refactor_Developer"},
           {"id": "a-lead", "name": "FW_Paperclip_Lead"}, {"id": "a-strat", "name": "FW_Strategist"}]
 # The two users of every project: one may press, one may only look.
@@ -155,12 +159,15 @@ def ticket_id(identifier: str) -> str:
 
 
 def _label(name: str) -> Dict[str, str]:
-    return {"id": LABELS[name], "name": name}
+    return {"id": LABELS.get(name) or LAYER_LABELS[name], "name": name}
 
 
 def _label_ids(board) -> Dict[str, str]:
-    """The labels the board knows, by name: LABELS, and any a layer added to the board itself (W-J3: `fdr_blocked`)."""
-    return dict(LABELS, **(getattr(board, "label_ids", None) or {}))
+    """The labels a ticket's list rows go by, by name: LABELS, the layers' (LAYER_LABELS), and any a layer added to the board itself."""
+    known = dict(LABELS)
+    known.update(LAYER_LABELS)
+    known.update(getattr(board, "label_ids", None) or {})
+    return known
 
 
 def _off_every_list(board, tid: str) -> None:
@@ -172,7 +179,7 @@ def _off_every_list(board, tid: str) -> None:
 
 def put_ticket(board, now: float, identifier: str, round_: Optional[str] = None, fields: Optional[Mapping[str, Any]] = None,
                comment: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
-    """Adds a ticket, or changes one. `round_`: "1", "2" or "planning" (it waits there, under that label), "closed" (status done, in
+    """Adds a ticket, or changes one. `round_`: "1", "2", "planning" or "start" (it waits there, under that label), "closed" (status done, in
     the Archive's list), "none" (open with no label: its labels are taken off, and a closed ticket is `todo` again) or None (where it is). `fields` are set on the ticket and its list row as they are (any
     field the board sends: title, status, updatedAt, blockedTransitionAt, projectId, description, ...; None removes one). `comment` is
     added to its comments: `body`, and `authorType` ("agent" or "user"), `createdAt`, `authorAgentId` when given. The ticket, as kept."""
@@ -209,6 +216,8 @@ def put_ticket(board, now: float, identifier: str, round_: Optional[str] = None,
     for name in names:
         if name in known:
             board.rows_by_label.setdefault(known[name], []).append(dict(ticket))
+    if round_ == "start" and hasattr(board, "blocked_by"):
+        board.blocked_by.setdefault(tid, [])          # its single read says it waits on nothing until a blocker is set
     if ticket.get("status") == "done" and not names:
         board.rows_by_status.setdefault("done", []).insert(0, dict(ticket))
     if comment is not None:
@@ -267,14 +276,36 @@ def pull_request(githost, project: str, repo: str, number: int, identifier: str,
     githost.set_pulls(repo, *(listed + (PullRequest(repo, number, state, "%s-the-change" % identifier, "The change for %s" % identifier, diff),)))
 
 
+def start_ticket(board, now: float, identifier: str, blocked_by: Iterable[str] = (), tab: str = "p1", hours: float = 2.0) -> Dict[str, Any]:
+    """W-J1: a ticket carrying fdr_start, blocked and its builder's as the board cuts one, waiting on the tickets `blocked_by` names (by
+    identifier). The stand-in board says its blockers as the live one does: the list row's `blockerAttention`, the single read's
+    `blockedBy`, both from where those tickets stand when it is read."""
+    found = put_ticket(board, now, identifier, "start", {"projectId": tab, "title": "Not started yet: %s" % identifier,
+                                                         "updatedAt": at(now, hours), "blockedTransitionAt": at(now, hours),
+                                                         "description": "**What:** a made-up ticket waiting for Start."})
+    board.blocked_by[ticket_id(identifier)] = [ticket_id(one) for one in blocked_by]
+    return found
+
+
+def w_j1(world: "World") -> None:
+    """W-J1, the Start press: fdr_start on north's board (south's has none: nothing of it is drawn there). Identifiers 60-69.
+    NTH-60 waits for Start with no blocker; NTH-61 waits for Start and on NTH-62, which is open (in progress, in no list); NTH-63 waits for
+    Start on the Website tab. Close the blocker: `ticket {"project":"north","identifier":"NTH-62","set":{"status":"done"}}`; give a ticket
+    one: `ticket {"project":"north","identifier":"NTH-60","blocked_by":["NTH-62"]}`."""
+    now, north = world.now, world.boards["north"]
+    north.label_ids[START_LABEL] = START_LABEL_ID
+    put_ticket(north, now, "NTH-62", "none", {"title": "The ticket NTH-61 waits on", "status": "in_progress"})
+    start_ticket(north, now, "NTH-60", hours=5)
+    start_ticket(north, now, "NTH-61", blocked_by=["NTH-62"], hours=4)
+    start_ticket(north, now, "NTH-63", tab="p2", hours=1)
+
+
 # --- W-J3: the tickets the lanes need: no label, a holder (or nobody), an open status, blocked-by links, a goal, a run ---
 
 OPEN_STATUSES = ("todo", "in_progress", "blocked", "backlog", "in_review")
 RUN_STATES = ("active", "finished", "none")
 # The builders the framework names, added to the agents by the layer w_j3 (the standard data has only FW_Developer as a builder).
 BUILDERS = [{"id": "a-par", "name": "FW_Parallel_Developer"}, {"id": "a-orch", "name": "FW_Orchestrator"}]
-# The label a ticket blocked on its founder carries (W-J3 adds it from its layer: the standard data's labels are as they were).
-BLOCKED_LABEL = {"fdr_blocked": "label-6"}
 # A list row's blockerAttention with no link, as the live board sends it (its most common form; a labelled blocked ticket may carry
 # the needs_attention form instead, NEEDS_ATTENTION). The product decides by unresolvedBlockerCount only.
 NO_ATTENTION: Dict[str, Any] = {"attentionBlockerCount": 0, "blockingTreeLive": False, "coveredBlockerCount": 0, "directBlockerIssueId": None,
@@ -424,7 +455,7 @@ def w_j3(world: "World") -> None:
         p, other = PROJECTS[name]["prefix"], [PROJECTS[one]["prefix"] for one in PROJECTS if one != name][0]
         known = {one.get("name") for one in board.agent_rows}
         board.agent_rows += [dict(one) for one in BUILDERS if one["name"] not in known]
-        board.label_ids.update(BLOCKED_LABEL)
+        board.label_ids["fdr_blocked"] = LAYER_LABELS["fdr_blocked"]
         board.goal_rows = [goal_row(PROJECTS[name]["company"], now, {"id": "goal-%s-%d" % (name, n), "title": title})
                            for n, title in ((1, "exec-try-first"), (2, "exec-try-second"))]
         first, second = board.goal_rows[0]["id"], board.goal_rows[1]["id"]
@@ -449,7 +480,7 @@ def w_j3(world: "World") -> None:
         lane_ticket(board, now, "%s-410" % p, "blocked", "FW_Parallel_Developer", 6, "Blocked by a closed ticket")
         lanes(board, now, "%s-409" % p, blocked_by=["%s-401" % p])
         lanes(board, now, "%s-410" % p, blocked_by=["%s-411" % p])
-        label = {"id": BLOCKED_LABEL["fdr_blocked"], "name": "fdr_blocked"}
+        label = _label("fdr_blocked")
         lane_ticket(board, now, "%s-415" % p, "blocked", "FW_Parallel_Developer", 7, "Blocked on the founder, and on an open ticket")
         put_ticket(board, now, "%s-415" % p, fields={"labels": [label], "labelIds": [label["id"]]},
                    comment={"body": "Which of the two should this use?", "authorType": "agent", "authorAgentId": "a-par",
@@ -531,7 +562,7 @@ def standard(world: World) -> None:
 
 
 # A later item adds its layer here: "w_xx": w_xx. QA asks for it with `--with w_xx`.
-LAYERS: Dict[str, Callable[[World], None]] = {"w_j3": w_j3}
+LAYERS: Dict[str, Callable[[World], None]] = {"w_j1": w_j1, "w_j3": w_j3}
 
 
 def layer_from_file(path: str) -> Callable[[World], None]:

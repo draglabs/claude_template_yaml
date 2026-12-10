@@ -83,11 +83,14 @@ def key_refusal(identity: Identity, company: str) -> str:
 
 def read_board(board: Board, company: str, prefix: str, previous: Optional[Snapshot], now: float,
                planning_project: str = "", reads: Optional[comment_reads.Reads] = None,
-               seen: Optional[List[stays.Seen]] = None) -> Answer[Snapshot]:
+               seen: Optional[List[stays.Seen]] = None, start: bool = False, ask_labels: bool = False) -> Answer[Snapshot]:
     """One read: who the key is, then the labels' tickets side by side, then everything about them in one wave.
     `planning_project` is the name of the board's Planning project. With `reads`, a ticket's comments are read only when
     comment_reads says so; the kept ones are used otherwise, and what was read or used is left in `reads.fresh`. What the label lists
-    showed is appended to `seen`, for the stays (qa/stays.py): the tickets it returns carry none until they are stamped on."""
+    showed is appended to `seen`, for the stays (qa/stays.py): the tickets it returns carry none until they are stamped on. `start` (the
+    start-press switch, W-J1): fdr_start is one more wanted label, its list is read beside the others, and its tickets are drawn Not started;
+    off, nothing of it is asked or read. `ask_labels`: the labels are asked now whatever their age (the switch just turned on)."""
+    wanted_labels = WANTED_LABELS + ((waiting.START_LABEL,) if start else ())
     who = board.who_am_i()
     if not who.ok:
         return Answer(problem=who.problem, status=who.status)
@@ -102,8 +105,8 @@ def read_board(board: Board, company: str, prefix: str, previous: Optional[Snaps
     asked = False
     confirmed: Set[str] = set()       # the labels whose ids this read had from the board itself
     usable = kept is not None and all(n in labels for n in waiting.LABELS)     # the kept ids still find the waiting tickets
-    if kept is None or labels_at == 0.0 or (stale and not all(n in labels for n in WANTED_LABELS)):
-        found = _labels(board)
+    if kept is None or labels_at == 0.0 or ask_labels or (stale and not all(n in labels for n in wanted_labels)):
+        found = _labels(board, wanted_labels)
         if usable:
             # Never drop ids the kept map holds: the answer is merged into it, and one that fails, or lacks a waiting label, is
             # not an ask that counts for more than the next recheck period (`labels_at` is kept with the list, across requests
@@ -117,19 +120,20 @@ def read_board(board: Board, company: str, prefix: str, previous: Optional[Snaps
             labels, labels_at, asked, confirmed = found.value, now, True, set(found.value)
         else:
             return found
-    rows = _rows(board, labels)
-    if not asked and stale and rows.ok and not all(rows.value.get(name) for name in stays.LABELS):
+    rows = _rows(board, labels, start)
+    if not asked and stale and rows.ok and not all(rows.value.get(name) for name in stays.LABELS + ((stays.START_LABEL,) if start else ())):
         # A list that came back empty: a label recreated on the board has a new id and the kept one finds nothing, and an empty list ends
         # a stay only when its label's id is the board's own (qa/stays.py). Ask the board again, but not on every such read: once an hour.
-        fresh = _labels(board)
+        fresh = _labels(board, wanted_labels)
         labels_at = now
         confirmed = set(fresh.value) if fresh.ok else confirmed
         merged = _merged(labels, fresh.value) if fresh.ok else labels
         if merged != labels:
-            labels, rows = merged, _rows(board, merged)
+            labels, rows = merged, _rows(board, merged, start)
     if not rows.ok:
         return Answer(problem=rows.problem, status=rows.status)
-    qa_rows = [row for name, listed in rows.value.items() if name != planning.LABEL for row in listed]
+    qa_rows = [row for name, listed in rows.value.items() if name not in (planning.LABEL, waiting.START_LABEL) for row in listed]
+    start_rows = list(rows.value.get(waiting.START_LABEL, []))
     planning_rows = list(rows.value.get(planning.LABEL, []))
     if seen is not None:
         # An empty list is trusted to mean "nothing carries it" only for a label whose id this read had from the board: a kept id of a
@@ -140,7 +144,7 @@ def read_board(board: Board, company: str, prefix: str, previous: Optional[Snaps
     names = dict(kept.projects) if kept else {}
     agents_kept = dict(kept.agents) if kept else {}
     wants_planning = planning.LABEL in labels
-    unknown = {row.get("projectId") for row in wanted if isinstance(row.get("projectId"), str) and row.get("projectId") not in names}
+    unknown = {row.get("projectId") for row in wanted + start_rows if isinstance(row.get("projectId"), str) and row.get("projectId") not in names}
     need_projects = bool(unknown) or (wants_planning and _project_id(names, planning_project) == "")
 
     def planned(project_names, agent_ids):
@@ -188,6 +192,9 @@ def read_board(board: Board, company: str, prefix: str, previous: Optional[Snaps
                             if projects_answer is None or projects_answer.ok else
                             "The board's projects could not be read, so the planning tickets cannot be shown: %s" % projects_answer.problem)
     tickets, unreadable = waiting.tickets_from(qa_rows, comments, names, prefix)
+    if start_rows:
+        starting, unread = waiting.start_tickets_from(start_rows, names, prefix, {one.id for one in tickets})
+        tickets, unreadable = tickets + starting, unreadable + unread
     commit, late = waiting.framework_of(agents.value) if agents.ok else ("", ())
     return Answer(value=Snapshot(
         labels=labels, projects=names, tickets=tuple(tickets), unreadable=unreadable + waiting.dropped_count(rows.dropped, prefix),
@@ -213,11 +220,11 @@ def _agent_ids(agents) -> Dict[str, str]:
     return found
 
 
-def _labels(board: Board) -> Answer:
+def _labels(board: Board, wanted=WANTED_LABELS) -> Answer:
     answered = board.labels()
     if not answered.ok:
         return Answer(problem=answered.problem, status=answered.status)
-    return Answer(value={name: answered.value[name] for name in WANTED_LABELS if name in answered.value})
+    return Answer(value={name: answered.value[name] for name in wanted if name in answered.value})
 
 
 def _merged(kept: Dict[str, str], found: Dict[str, str]) -> Dict[str, str]:
@@ -227,10 +234,11 @@ def _merged(kept: Dict[str, str], found: Dict[str, str]) -> Dict[str, str]:
     return dict(found) if all(n in found for n in waiting.LABELS) else {**kept, **found}
 
 
-def _rows(board: Board, labels: Dict[str, str]) -> Answer:
-    """The tickets carrying each waiting label, and those carrying the planning label, side by side: label name -> its whole list
-    (a list too large to read fails, so one that is read is whole). A label with no id kept is not read and is not in the answer."""
-    names = [name for name in tuple(waiting.LABELS) + (planning.LABEL,) if name in labels]
+def _rows(board: Board, labels: Dict[str, str], start: bool = False) -> Answer:
+    """The tickets carrying each waiting label, and those carrying the planning label (and fdr_start, with `start`), side by side: label
+    name -> its whole list (a list too large to read fails, so one that is read is whole). A label with no id kept is not read and is not in
+    the answer."""
+    names = [name for name in tuple(waiting.LABELS) + (planning.LABEL,) + ((waiting.START_LABEL,) if start else ()) if name in labels]
     if not names:
         return Answer(value={})           # a board with none of the labels made yet has nothing waiting
     with ThreadPoolExecutor(max_workers=len(names)) as pool:
@@ -269,9 +277,13 @@ def read_accepted(board: Board, prefix: str, snapshot: Snapshot, board_projects:
     return Answer(value=accepted.candidates(label_rows, done_answer.value, prefix, names, set(board_projects)))
 
 
-def _carries(snapshot: Snapshot, ticket_id: str, round_: str) -> Optional[bool]:
+def _carries(snapshot: Snapshot, ticket_id: str, round_: str, start: bool = False) -> Optional[bool]:
     """Whether the list shows the ticket in that round; None when this read cannot say (the labels, or the planning
-    tickets, were not read)."""
+    tickets, were not read; fdr_start's list is read only with `start`, the switch on)."""
+    if round_ == presses.START_ROUND:
+        if not start or waiting.START_LABEL not in snapshot.labels:
+            return None
+        return any(one.id == ticket_id and one.round == round_ for one in snapshot.tickets)
     if round_ == presses.PLANNING_ROUND:
         if planning.LABEL not in snapshot.labels or snapshot.planning_problem or not snapshot.planning_project_id:
             return None
@@ -332,6 +344,9 @@ class Refresher:
         self._queued: Dict[str, Set[str]] = {}       # steps asked for while a read held the lock
         self._following: Set[str] = set()            # projects with a follow already waiting its turn
         self._polled: Dict[str, float] = {}          # per project, when a page's poll last had a read queued (W-H7)
+        # W-J1: the projects whose labels were asked with fdr_start wanted since this process began or their start-press switch went on;
+        # until then a list kept without fdr_start says nothing of it, so the labels are asked at once rather than within the hour.
+        self._start_asked: Set[str] = set()
         self._guard = threading.Lock()
 
     def _lock(self, project: Project) -> threading.Lock:
@@ -360,7 +375,16 @@ class Refresher:
         held = {one.ticket for one in project.store.all_presses() if settle.held_by(one, now)}
         reads = comment_reads.Reads(project.store.load_comment_reads(), held, now)
         seen: List[stays.Seen] = []
-        answer = read_board(board, registered.company, registered.ticket_prefix, previous, now, registered.planning_project, reads, seen)
+        start, name = switches.is_on(project, presses.START_SWITCH), project.registration.project
+        with self._guard:
+            ask = start and name not in self._start_asked and previous is not None and waiting.START_LABEL not in previous.labels
+            if not start:
+                self._start_asked.discard(name)
+        answer = read_board(board, registered.company, registered.ticket_prefix, previous, now, registered.planning_project, reads, seen,
+                            start, ask)
+        if start and answer.ok:
+            with self._guard:
+                self._start_asked.add(name)
         signs = self._read_signs(project, board, answer.value, began) if answer.ok else {}          # reads, so not under the swap lock
         with self._held(project) as current:
             if not current:
@@ -384,10 +408,11 @@ class Refresher:
         if snapshot.refusal:
             return []
         now, found = self._clock(), []
+        start = switches.is_on(project, presses.START_SWITCH)
         for one in project.store.all_presses():
             if not settle.held_by(one, now):
                 continue
-            carries = _carries(snapshot, one.ticket, one.round)
+            carries = _carries(snapshot, one.ticket, one.round, start)
             if carries is not None and began >= one.pressed_at:
                 found.append((one, carries))
         return found
@@ -440,6 +465,8 @@ class Refresher:
         closed = {ticket: at for ticket, at in (earlier.closed_at if earlier else {}).items()
                   if now - at < pressed.PRESSED_KEPT_S and not pressed.listed(snapshot, ticket)}
         standing = pressed.standing(store.all_presses(), snapshot, now, closed)
+        if not switches.is_on(project, presses.START_SWITCH):
+            standing = [one for one in standing if one.round != presses.START_ROUND]      # W-J1: a Start's section is drawn only with it on
         if not standing:
             return
         board, began = self._services.board_for(project, deadline), self._clock()
@@ -630,7 +657,8 @@ class Refresher:
         # A branch is asked for only when some repo has a pull request to match it with.
         registered = {repo.name for repo in project.registration.repos}
         lists = [pulls.from_json(row.body) for name, row in store.load_pulls().items() if name in registered]
-        tickets = [one.id for one in snapshot.tickets] + [one.id for one in snapshot.planning]
+        # A ticket not started has no branch yet: its single read is not made for one (W-J1).
+        tickets = [one.id for one in snapshot.tickets if not one.is_start] + [one.id for one in snapshot.planning]
         with self._held(project) as current:
             if current:
                 store.drop_branches_except(tickets)

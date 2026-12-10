@@ -22,5 +22,6 @@ references:
 
 ## Contingencies
 
+- Links apply to both views, the lanes and the stacked list.
 - ⚠️: it draws board text as links; the refactor pass attacks it.
 - Behind `lanes` for the card's back link; say in the item's return whether the identifier links in today's sections can ship under the same switch without changing the page when it is off.

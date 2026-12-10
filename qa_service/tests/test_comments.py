@@ -26,7 +26,7 @@ class BodyTest(unittest.TestCase):
 
     def test_each_press_has_its_fixed_first_line(self):
         self.assertEqual(comments.FIRST_LINES, {"complete": "QA complete", "accept": "Accept", "accept_keep": "Accept, keep the flag",
-                                                "write": "Write the ticket", "cut": "Cut the ticket"})
+                                                "write": "Write the ticket", "cut": "Cut the ticket", "start": "Start"})
         for kind, first in comments.FIRST_LINES.items():
             body = comments.press_comment(first, [], "alice", ONE)
             self.assertEqual(body.split("\n")[0], first)

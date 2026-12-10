@@ -1296,7 +1296,7 @@ class Store:
                             ids = stay_rules.bound_on_adoption(one, presses)
                             conn.executemany("update presses set since = ? where id = ?", [(began, press_id) for press_id in ids])
                     found[(one.ticket, one.label)] = stay
-                for label in stay_rules.LABELS:
+                for label in seen.labels():
                     if seen.may_end(label):
                         listed = sorted(seen.listed(label))
                         conn.execute("update stays set ended_at = ? where label = ? and ended_at is null and began_at <= ? and ticket not in (%s)"

@@ -254,7 +254,11 @@ appear below." A project's open tickets are drawn as cards in six lanes, in the 
 work moves, and a ticket is in exactly one. A label names who must act
 ([`paperclip-mode.md`](paperclip-mode.md) §"Labels"), so the lanes that wait for him
 are filled by label and the two where the team is working have none. Under its name
-each lane says what fills it, labels by name.
+each lane says what fills it, labels by name. The lanes are the full page, the detail
+view. The bubble's window, and any window too narrow for lanes, keeps the stacked
+list: the tickets that wait for him, one under the other. The user: "we want the
+plugin to present... more of a stacked appeal.. this thing we have been working on is
+like the details view".
 
 | Lane | Whose | A ticket is here when | His button |
 |---|---|---|---|
