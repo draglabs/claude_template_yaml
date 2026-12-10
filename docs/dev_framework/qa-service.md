@@ -208,7 +208,7 @@ tickets is to slip them into an archive subtab where the most recently one that 
 accepted lives there at the top of the list... inf scrollable with pagination on the
 scroll 10 additional items at a time... and then i would have the inherent ability to
 re-open tickets by adding comments and clicking send to team even if it was already
-finally accepted." Each tab has two sub-tabs: the waiting tickets, and **Archive**: that
+finally accepted." Each tab has two sub-tabs: the board, and **Archive**: that
 board project's closed tickets, the most recently accepted first, ten at a time, the
 next ten loaded when the list is scrolled to its end. An archived ticket shows its
 identifier and title, when it was accepted, its pull-request links, and, when opened,
@@ -240,13 +240,77 @@ heard from the board, and says so plainly when the board has not answered.
 **One tab per board project.** The user: "have tabs along the top... so i can see the
 website tickets, the planning tickets etc. broken out by tab. that way they dont get
 mixed up." The view's tickets are under a row of tabs, one for each board project with
-a ticket waiting for him, named as the board names it, with how many wait there. The
+an open ticket, named as the board names it, with how many wait for him there. The
 Planning project's tab is always shown and is last; it holds the planning tickets and
 the New Ticket box. A ticket is in one tab only, and a pressed ticket keeps its place in
 its tab. The view opens on the tab whose ticket has waited longest. The tab is part of
 the address, so a reload, a press and a link all land on the tab they came from, and
 the tabs are plain links that work without script. What belongs to no one project
 (what was tested, the flags, the Release row) is below the tabs on every tab.
+
+**Each tab is a board of six lanes.** The user: "I am imagining our swim lane to be
+grouped by labels... if a ticket carried the label and matches the project it will
+appear below." A project's open tickets are drawn as cards in six lanes, in the order
+work moves, and a ticket is in exactly one. A label names who must act
+([`paperclip-mode.md`](paperclip-mode.md) §"Labels"), so the lanes that wait for him
+are filled by label and the two where the team is working have none. Under its name
+each lane says what fills it, labels by name. The lanes are the full page, the detail
+view. The bubble's window, and any window too narrow for lanes, keeps the stacked
+list: the tickets that wait for him, one under the other. The user: "we want the
+plugin to present... more of a stacked appeal.. this thing we have been working on is
+like the details view".
+
+| Lane | Whose | A ticket is here when | His button |
+|---|---|---|---|
+| Not started | his | it carries `fdr_start` | Start |
+| Blocked | his, or another ticket's | it carries `fdr_blocked` or `fdr_question`; or it has no label, is `blocked`, and has an open blocked-by link | Open to answer; none for a link |
+| In progress | the team's | it has no label, is open, and is not the refactor developer's or the Lead's | Ask the team, when slow |
+| QA | his | it carries `fdr_qa_1` | Open to try |
+| In review | the team's | it has no label, is open, and is the refactor developer's | none |
+| Acceptance | his | it carries `fdr_qa_2`; or it carries `lead_review` or is the Lead's with no label, shown as accepted and not counted | Accept |
+
+A label wins over a blocked-by link: a ticket with `fdr_start` and an open blocker is
+in Not started. A card waiting on a link names the ticket it waits for, where that one
+stands, and that it starts by itself. Every card is drawn alike, whichever lane it is
+in: the user, "they should all track the same color / pattern". The head of the board
+counts what waits for him, by lane. A `blocked` ticket with no label and no link is
+drawn in the lane of its assignee and marked as stopped.
+
+Whose a ticket is, is its assignee's name on the board: `FW_Refactor_Developer`,
+`FW_Paperclip_Lead`, and a builder is `FW_Parallel_Developer` or `FW_Orchestrator`. An
+In progress card held by anyone else, or by nobody, names its holder; one that no run
+has touched says it has not been picked up. An open blocker is the list row's own count
+(`blockerAttention.unresolvedBlockerCount`) when its reason is a blocked-by link
+(`active_dependency`); the row also names the blocker. An open child ticket is not a
+blocker: Start starts such a ticket, and the page promises no wait. The status
+decides nothing but that: the board sets `in_review` and `in_progress` by itself. A
+ticket is slow when it has been In progress six hours with no run; Ask the team opens
+its notes box, and the note goes as Notify the team does. The open tickets are read in
+one list for the company; a list that comes back full is said so on the page, with how
+many are shown.
+
+**Start is a press.** A new ticket is not built until he presses Start. The press posts
+a comment whose first line is `Start`, clears `fdr_start`, and sets `in_progress`, or
+leaves `blocked` when the ticket has an open blocker; the comment wakes the builder,
+which begins, or ends its run at once while a blocker is open. One press is enough: a
+started ticket whose blocker closes later begins by itself. A blocker that closes
+before he pressed changes nothing; the ticket waits in Not started. Start carries his
+notes like the other presses, reads the ticket again before it writes, so the blocker
+is as the board has it at the press, and is recorded, checked and held as they are.
+
+**A card names its phase.** The user: "the folder name the parent ticket from the
+planning repo lives. that we call the phase... almost identical to the concept of epics
+from traditional agile". The phase is the ticket's Paperclip goal, whose title is the
+folder's name. Each card shows it, the board can be narrowed to one phase, and the
+filter is part of the address. A ticket with no goal shows no phase.
+
+**A planning ticket and what it became link both ways.** A planning ticket closes when
+its tickets are cut, so it is found in the Planning tab's Archive; the tickets its
+closing comment names (`Cut as`, `Added to`) are drawn as links to them, and a card cut
+from a planning ticket links back to it, by the line `Cut from <identifier>` in its
+description. A link to a ticket leads to its card when it is open, to the Archive when
+it is closed and kept there, and otherwise to the ticket on the board. An identifier of the project's own board,
+anywhere in a ticket's text, is drawn as a link to that ticket in the view.
 
 **Text from the board is shown as it was written to be read.** Agents and people write
 tickets and comments in Markdown, and the view draws it: headings, bold and italic,

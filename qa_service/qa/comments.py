@@ -11,7 +11,8 @@ from .times import parse_time
 
 NOTES, COMPLETE, ACCEPT, ACCEPT_KEEP = "QA notes", "QA complete", "Accept", "Accept, keep the flag"
 WRITE, CUT, NEW_TICKET = "Write the ticket", "Cut the ticket", "New ticket"
-FIRST_LINES = {"complete": COMPLETE, "accept": ACCEPT, "accept_keep": ACCEPT_KEEP, "write": WRITE, "cut": CUT}
+START = "Start"                                     # W-J1, behind the start-press switch
+FIRST_LINES = {"complete": COMPLETE, "accept": ACCEPT, "accept_keep": ACCEPT_KEEP, "write": WRITE, "cut": CUT, "start": START}
 # The lines the service writes. A comment that starts with one is the service's, whoever its account is.
 SERVICE_LINES = (NOTES, COMPLETE, ACCEPT, ACCEPT_KEEP, WRITE, CUT, NEW_TICKET)
 NOT_KNOWN = "deployed commit not known"

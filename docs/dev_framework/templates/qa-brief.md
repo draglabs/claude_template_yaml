@@ -106,6 +106,16 @@ You read no diff and you judge no code and no style. You may read code
 only to learn how to run the thing. Whether the code is good is
 another agent's question, asked after you pass the feature.
 
+**Every test run is bounded from outside.** A test's own timeout cannot stop a loop
+that never yields; one such run grew past 300 GB and took down the user's machine. Run
+tests in the foreground, never detached, with a memory cap and a wall-clock limit that
+kills the whole process group (a test runner starts child processes, and killing the
+parent only orphans them), for example
+`NODE_OPTIONS=--max-old-space-size=512 perl -e 'setpgrp(0,0); $SIG{ALRM}=sub{kill("KILL",-$$)}; alarm shift; exit(system(@ARGV)>>8)' 120 node --test ...`
+(the same idea in any language), and check afterwards that no test process of yours is
+left. A run that hits a limit is a finding: read the code for the loop before you run
+it again.
+
 **Nothing to run.** An item that produces nothing a person or a caller
 can run (a doc, a comment, a rename with no behaviour) gets one line
 saying so, and passes. Not for an item carrying 🧪: that one is run

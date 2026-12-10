@@ -30,8 +30,11 @@ from .times import parse_time
 QA_LABELS = ("fdr_qa_1", "fdr_qa_2")
 PLANNING_LABEL = "fdr_question"
 LABELS = QA_LABELS + (PLANNING_LABEL,)
+# W-J1: fdr_start has stays as the waiting labels do, but only from a read that read its list (the start-press switch on): it is not one of
+# LABELS, which every read reads.
+START_LABEL = "fdr_start"
 # The label a round's ticket waits on: the one its press takes off (presses.KINDS[...].remove).
-LABEL_OF_ROUND = {"1": "fdr_qa_1", "2": "fdr_qa_2", "planning": PLANNING_LABEL}
+LABEL_OF_ROUND = {"1": "fdr_qa_1", "2": "fdr_qa_2", "planning": PLANNING_LABEL, "start": START_LABEL}
 ROUND_OF_LABEL = {label: round_ for round_, label in LABEL_OF_ROUND.items()}
 
 
@@ -79,6 +82,10 @@ class Seen:
     def listed(self, label: str) -> Set[str]:
         return {one.ticket for one in self.sightings if one.label == label}
 
+    def labels(self) -> Tuple[str, ...]:
+        """The labels this read can speak for: the waiting ones, and fdr_start when its list was read."""
+        return LABELS + ((START_LABEL,) if START_LABEL in self.complete else ())
+
     def may_end(self, label: str) -> bool:
         """Whether this read can say a ticket missing from the label's list does not carry it."""
         return label in self.complete and (label in self.confirmed or bool(self.listed(label)))
@@ -105,6 +112,7 @@ def seen_in(rows_by_label: Mapping[str, Sequence[Mapping[str, Any]]], prefix: st
     read fails the read). A row counts for each waiting label it carries itself, whatever list it came in. Rows of another ticket
     prefix are not this project's."""
     sightings: Dict[Tuple[str, str], Sighting] = {}
+    wanted = LABELS + ((START_LABEL,) if START_LABEL in rows_by_label else ())
     for rows in rows_by_label.values():
         for row in rows:
             ticket, identifier = row.get("id"), row.get("identifier")
@@ -113,7 +121,7 @@ def seen_in(rows_by_label: Mapping[str, Sequence[Mapping[str, Any]]], prefix: st
             if isinstance(identifier, str) and identifier.strip() and not identifier.strip().startswith(prefix + "-"):
                 continue
             for label in _names(row):
-                if label in LABELS and (ticket.strip(), label) not in sightings:
+                if label in wanted and (ticket.strip(), label) not in sightings:
                     sightings[(ticket.strip(), label)] = Sighting(ticket.strip(), label, blocked_of(row), _old_since(row),
                                                                     parse_time(row.get("updatedAt")))
     return Seen(list(sightings.values()), set(rows_by_label), set(confirmed))

@@ -71,8 +71,34 @@ Items started before 2026-12-04 (through W-H4 and W-H6) ran the earlier cycle: a
 | W-H14 | [Text from every outside source is made well-formed where it enters](w-h14.md) | XS | — | done | Orchestrator (template orchestrator) | — |
 | W-H15 | [A note that rode a press which never landed is given back, not recorded as sent](w-h15.md) | S | ⚠️ | done | Orchestrator (template orchestrator) | — |
 | W-H16 | [A press known to have landed stands as done even when its comment was lost](w-h16.md) | XS | — | done | Orchestrator (template orchestrator) | — |
+| W-J1 | [The Start press, on today's page](w-j1.md) | S | ⚠️ | merged | Orchestrator (template orchestrator) | — |
+| W-J2 | [A code column on the press record, in place of stored sentence endings](w-j2.md) | S | — | pending | — | W-J1 |
+| W-J3 | [The try harness for the rebuild: tickets with no label, blocked-by links, goals, and the three gaps](w-j3.md) | S | — | merged | Orchestrator (template orchestrator) | — |
+| W-J4 | [The service reads a project's open tickets with no label, and its goals](w-j4.md) | M | ⚠️ | pending | — | W-J3 |
+| W-J5 | [Each tab is a board of six lanes](w-j5.md) | L | ⚠️ | pending | — | W-J1, W-J4 |
+| W-J6 | [A card names its phase; the board narrows to one](w-j6.md) | S | — | pending | — | W-J5 |
+| W-J7 | [A planning ticket and what it became link both ways; a board identifier is a link](w-j7.md) | S | ⚠️ | pending | — | W-J4 |
+| W-J8 | [A floor under the board reads a request can cause](w-j8.md) | S | ⚠️ | pending | — | W-J1 |
 
 ## Notes
+
+### W-J3 — 2026-12-10
+
+The try harness for the rebuild, `flag: none`. `--with w_j3` adds the tickets the lanes need (no label, held by each fixed agent name, another agent and nobody, in every open status; blocked by an open and by a closed ticket; waiting on a child; goals; a closed planning ticket and its `Cut from` ticket), the company's open list and the goals on the stand-in, shaped to the rows the Template Developer read on the live board on 2026-12-10 (label rows carry the same keys as open-list rows; `blockerAttention` in full; `blockedBy` only on the single read, `[]` with no link; the list's description cut at 1200). One blocked-by table feeds the row, the single read and the Start press's re-read. The three gaps are closed: `front {"hold":…}` holds a request up to 110 s, `round: "none"` takes the labels off, the README says what a hidden tab and a screen reader are in the harness. The browser helper launches full Chromium (`channel="chromium"`): the headless-shell build drew no animation frames on this machine, so every click waited for ever. Shapes the stand-in had to choose beyond the read are listed in the README for checking against a live row when one exists (`activeRun`'s fields, a goal).
+
+### W-J1 — 2026-12-10
+
+The Start press, behind `start-press` (ships off). A ticket carrying `fdr_start` is a stage "Not started", first in its project's tab and counted; Start posts `Start` and his notes, clears the label, and sets `in_progress` only when the single read's `blockedBy` holds no open blocker (open: not `done` or `cancelled`; confirmed on the live board by the Template Developer). A row's `blockerAttention.unresolvedBlockerCount` says on the page that it waits on another ticket; that count is also 1 for a ticket waiting on a child, which is not in `blockedBy`, so the press starts such a ticket. Accepted choices: a ticket with `fdr_start` and a QA label shows in its QA round only; Start tickets' comments are not read; they are off the release page; a pressed Start with an open blocker and no run says that is as it should be. For the refactor pass: the redrawn section says both outcomes ("started, or waiting on its blocker"); it is to say which.
+
+### The board rebuild (W-J1 to W-J7), planned — 2026-12-10
+
+From the specification at `cf645d9` (§"The board": six lanes, Start is a press, a card names its phase, links both ways). Planned, not started; W-H7's refactor pass keeps priority. Item files were drafted by the Orchestrator at the Template Developer's word, from the specification at `794312b` and its answers of 2026-12-10 (the board's facts read on the live board that day); it reviews them.
+
+- **Switches.** W-J1 has its own, `start-press`, because it is on today's page and gates a framework change (agents cut tickets with `fdr_start` only after its install). W-J4 to W-J7 share one, `lanes`: off, the page and the service's reads of the board are exactly as today. W-J2 and W-J3 are `flag: none` (a store change with no behaviour, and the harness).
+- **Order.** W-J1 and W-J3 start together. W-J2 follows W-J1 (Start adds a press; the column replaces the four stored sentence endings of W-H15 and W-H16, and Start's, in one move). W-J4 after W-J3, so its reads are tried against a stand-in that has such tickets. W-J5 is the large one and waits for the narrow drawings only for its narrow layouts. W-J6 and W-J7 can overlap W-J5's refactor pass.
+- **Cost, to be measured in W-J4 before W-J5 is built:** today one refresh of a project is about five list calls and one read per waiting ticket (about 306 board calls an hour with 3 tickets while a page is open). The lanes add the open tickets with no label and the goals: two list calls a refresh if a list row carries assignee, status, blocked-by and goal, about 120 an hour more; one read per such ticket if it does not, which would not be acceptable and goes back to the Template Developer.
+- **W-H7 and the lanes.** The self-refresh script draws sections in place and guards them by focus; W-J5 replaces sections with cards. W-J5 carries the in-place draw for cards, behind both switches, and its QA tries `lanes` with `self-refresh` on and off.
+- **In this rebuild from earlier notes:** the "Finish this press" question (W-J5, needs a ruling), the code column (W-J2), the three try-harness gaps (W-J3).
 
 ### W-H7 re-try and fix-forward 4 — 2026-12-08
 

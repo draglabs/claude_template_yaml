@@ -89,7 +89,7 @@ def _tab(registration: "Registration", release: releases.Release, has_token: boo
                for one in (since or [])]
     waiting = []
     for ticket in (snapshot.tickets if snapshot is not None and not snapshot.refusal else ()):
-        if ticket.project == repo.board_project:
+        if ticket.project == repo.board_project and not ticket.is_start:       # W-J1: a ticket not started has nothing to ship
             waiting.append({"identifier": ticket.identifier, "title": ticket.title, "meaning": _meaning(release, ticket.identifier, flag_tickets),
                             "url": issue_url(board.base_url, board.ticket_prefix, ticket.identifier)})
     comment = "\n".join(["- %s: %s" % (one["identifier"], one["title"]) for one in shipped] +
