@@ -1271,6 +1271,17 @@ test("ruling 3: hidden, and on coming back, the heard line is no longer than the
   }
 });
 
+test("ruling 3: the head's read line, covered while the page does not ask, is no longer than the words it covers", async () => {
+  const h = start(harness());
+  const before = freshness(h.doc).read;
+  assert.equal(before, "Read less than a minute ago.");
+  hide(h);
+  const covered = freshness(h.doc).read;
+  assert.doesNotMatch(covered, CLAIMS);
+  assert.match(covered, /may be old/);
+  assert.ok(covered.length <= before.length, covered);
+});
+
 // 4. Hidden, the page asks nothing at all: an answer that comes back after it was hidden starts no further request.
 test("ruling 4: the poll's answer arriving after the tab was hidden asks for nothing more (no board part, no held press); back in front it draws", async () => {
   const h = start(harness());

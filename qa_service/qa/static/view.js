@@ -336,8 +336,9 @@
   // Both are short enough to take one line wherever the service's own heard sentence does, so the lines under it do not move.
   var STOPPED_HIDDEN = "Not asking while hidden: this may be old.";
   var ASKING_AGAIN = "Asking again: this may be old for a moment.";
-  var READ_STOPPED = "Read when this page last heard from this service; it may be old.";
-  var AS_OF_STOPPED = ", as of when this page last heard from this service.";
+  // No longer than the words they cover, so covering them wraps no line and moves nothing below.
+  var READ_STOPPED = "Read earlier; may be old.";
+  var AS_OF_STOPPED = ", as of some time ago.";
   var SHOW_ORPHANS = "Show Notes on tickets that are no longer waiting";
   var NOTE_IS_KEPT = "The note is kept under Notes on tickets that are no longer waiting, on the %s tab.";
   var NO_SERVICE = "This page could not reach this service just now, so what it shows may be out of date. It will ask again in %s seconds.";
