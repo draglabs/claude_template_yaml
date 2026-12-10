@@ -214,7 +214,9 @@ class TryBrowser:
         label = "%s-%s-%s%s" % (project, user, "script" if script else "noscript", "-framed" if framed else "")
         profile = profile or fresh_profile(self.dir, label)
         context = self._driver.chromium.launch_persistent_context(
-            profile, headless=self.headless, ignore_https_errors=True, java_script_enabled=script,
+            # The full Chromium build, headless as asked: the headless shell draws no animation frames on some machines, so no click
+            # ever finds its element "stable".
+            profile, channel="chromium", headless=self.headless, ignore_https_errors=True, java_script_enabled=script,
             viewport=viewport or {"width": 1200, "height": 1000},
             args=["--host-resolver-rules=MAP *.example.test 127.0.0.1:%d" % self.info["ports"]["front"]])
         context.add_init_script(VISIBILITY)

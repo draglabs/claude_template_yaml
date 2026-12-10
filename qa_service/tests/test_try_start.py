@@ -43,7 +43,8 @@ class LayerTest(unittest.TestCase):
         self.assertEqual((rows["NTH-61"]["blockerAttention"]["unresolvedBlockerCount"],
                           rows["NTH-61"]["blockerAttention"]["sampleBlockerIdentifier"]), (1, "NTH-62"))
         self.assertEqual(self.north.issue("id-NTH-60").value["blockedBy"], [])
-        self.assertEqual(self.north.issue("id-NTH-61").value["blockedBy"],
+        entry = self.north.issue("id-NTH-61").value["blockedBy"]           # the live board's entry (W-J3), these three among its fields
+        self.assertEqual([{key: one[key] for key in ("id", "identifier", "status")} for one in entry],
                          [{"id": "id-NTH-62", "identifier": "NTH-62", "status": "in_progress"}])
         self.assertEqual((rows["NTH-61"]["status"], rows["NTH-61"]["assigneeAgentId"]), ("blocked", "a-builder"))
 

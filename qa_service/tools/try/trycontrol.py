@@ -11,11 +11,16 @@ POST /board                      {"project", and any of: "fail": {call: sentence
                                   rest s] | null, "comments_land": bool,
                                   "reopens_on_comment": bool, "blocked_at": time | null, "lands_late": identifier (the last
                                   update sent for that ticket lands now, with its comment; one the board
-                                  applied already is not applied again)}
+                                  applied already is not applied again), "goals": [{"id", "title", ...}] (the company's goals),
+                                  "filler": n (n open filler tickets, so the open list comes back full at a limit; 0: none)}
 GET  /ticket?project=P&identifier=I   a ticket as the board holds it, with its comments
 POST /ticket                     {"project", "identifier", "round": 1|2|planning|closed|none (to add or move it), "set": {field: value},
                                   "comment": {"body", "authorType", ...}, "read": false}: adds or changes a ticket (trydata.put_ticket),
-                                  then the service reads (unless "read" is false)
+                                  then the service reads (unless "read" is false). W-J3, each only when given: "assignee": an
+                                  agent's name | null (nobody), "status": todo | in_progress | blocked | backlog | in_review,
+                                  "blocked_by": [identifier] ([]: none), "children": [identifier] (child tickets it waits on), "goal": a goal id | null, "run": active | finished | none,
+                                  "run_hours" (trydata.lanes). The answer adds "row" (its row in the open list; null when closed)
+                                  and "links" (its blockedBy and blocks, as the single read has them)
 POST /read                       {"project", "kinds": [view | board | runs | apps | pulls | archive | accepted | git]}: the service
                                   reads now, in this thread (pulls and the Archive whatever their age), and answers when every read ended
 POST /switch                     {"project", "name", "on"}: a feature switch of one project, as the settings page sets it
@@ -31,6 +36,8 @@ GET  /kept?project=P&table=T&key=K   the body kept now, as text (null: none), an
 POST /forget                     {"project", "tables"}: deletes what the store keeps of what the service read (no list kept)
 POST /pull                       {"project", "repo", "number", "identifier", "state"}: a pull request on the stand-in git host
 POST /scenario                   {"name": planning | held-closed | held-landed | held-no-comment, "project", "identifier", "blocked" | "note"}: a named state
+POST /front                      {"hold": {"path", "seconds", "method": POST | GET, "when": before | after} | null}: the TLS
+                                  front holds that request (a press's POST past its 30 s), really waiting; a run with no front refuses
 POST /restart                    {}: the service is built again from its files and store, as after a restart; the board, the clock
                                   and the options are kept
 
@@ -151,6 +158,19 @@ class Control:
             if body["blocked_at"] is not None and not isinstance(body["blocked_at"], str):
                 raise Refused("blocked_at is a board time, or null")
             board.blocked_at = body["blocked_at"]
+        if "goals" in body:
+            goals = body["goals"]
+            if not isinstance(goals, list) or not all(isinstance(one, dict) and {"id", "title"} <= set(one) <= set(trydata.GOAL_KEYS)
+                                                      and isinstance(one["id"], str) and one["id"] and isinstance(one["title"], str)
+                                                      for one in goals):
+                raise Refused("goals is a list of goals, each with id and title (text) and any other of %s; the rest are made up"
+                              % ", ".join(trydata.GOAL_KEYS[2:]))
+            board.goal_rows = [trydata.goal_row(trydata.PROJECTS[name]["company"], self.run.clock.now, one) for one in goals]
+        if "filler" in body:
+            try:
+                trydata.filler(board, self.run.clock.now, body["filler"])
+            except ValueError as why:
+                raise Refused(str(why))
         if "lands_late" in body:
             # W-H16: the last update the board was sent for that ticket lands now, its comment with it (never written twice; an update
             # already applied is not applied again: the comment is the board's second write).
@@ -169,19 +189,19 @@ class Control:
         if not isinstance(identifier, str) or not identifier:
             raise Refused("identifier is the ticket's identifier, e.g. %s-12" % trydata.PROJECTS[name]["prefix"])
         board = self.run.boards[name]
-        if set(body) - {"project", "identifier", "round", "set", "comment", "read", "blocked_by"}:
-            raise Refused("a ticket takes project, identifier, round, set, comment, blocked_by and read")
-        if "blocked_by" in body:
-            # W-J1: the tickets it waits on, by identifier ([] for none), as its list row and its single read then say them.
-            named = body["blocked_by"]
-            if not isinstance(named, list) or not all(isinstance(one, str) and one for one in named):
-                raise Refused("blocked_by is a list of the identifiers of the tickets it waits on, [] for none")
-            board.blocked_by[trydata.ticket_id(identifier)] = [trydata.ticket_id(one) for one in named]
-        if "round" in body or "set" in body or "comment" in body or "blocked_by" in body:
+        lanes = {key: body[key] for key in self.LANES if key in body}
+        if set(body) - {"project", "identifier", "round", "set", "comment", "read"} - set(self.LANES):
+            raise Refused("a ticket takes project, identifier, round, set, comment and read, and %s" % ", ".join(self.LANES))
+        if "run_hours" in lanes:
+            lanes["run_hours"] = _number(lanes["run_hours"], "run_hours")
+        if "round" in body or "set" in body or "comment" in body or lanes:
             round_ = body.get("round")
             try:
-                trydata.put_ticket(board, self.run.clock.now, identifier, None if round_ is None else str(round_), body.get("set"),
-                                   body.get("comment"))
+                if "round" in body or "set" in body or "comment" in body:
+                    trydata.put_ticket(board, self.run.clock.now, identifier, None if round_ is None else str(round_), body.get("set"),
+                                       body.get("comment"))
+                if lanes:
+                    trydata.lanes(board, self.run.clock.now, identifier, **lanes)
             except (KeyError, ValueError) as error:
                 raise Refused(str(error.args[0]))
             if body.get("read", True) is not False and not self.run.read_now(name):
@@ -189,7 +209,20 @@ class Control:
         tid = trydata.ticket_id(identifier)
         if tid not in board.issues:
             raise LookupError("%s is not on the board of %s" % (identifier, name))
-        return {"ticket": board.issues[tid], "comments": board.comments_by_issue.get(tid, [])}
+        ticket = board.issues[tid]
+        row = board.list_row(ticket) if ticket.get("status") in trydata.OPEN_STATUSES else None
+        return {"ticket": ticket, "comments": board.comments_by_issue.get(tid, []), "row": row, "links": board.links(tid)}
+
+    LANES = ("assignee", "status", "blocked_by", "children", "goal", "run", "run_hours")
+
+    def front(self, body):
+        if not self.run.info.get("front"):
+            raise Refused("this run was started with --no-front: there is no front to hold a request")
+        try:
+            self.run.hold.set(body.get("hold"))
+        except ValueError as why:
+            raise Refused(str(why))
+        return {"hold": self.run.hold.value, "held": self.run.hold.held}
 
     def read(self, body):
         name = self._project(body)
@@ -370,7 +403,8 @@ class Control:
         return self.run.state()
 
     GETS = ("state", "clock", "board", "ticket", "counts", "kept")
-    POSTS = ("clock", "board", "ticket", "read", "switch", "counts", "raw", "pull", "model", "scenario", "kept", "forget", "restart")
+    POSTS = ("clock", "board", "ticket", "read", "switch", "counts", "raw", "pull", "model", "scenario", "kept", "forget", "restart",
+             "front")
 
     def handle(self, method: str, path: str, body: Any) -> Tuple[int, Dict[str, Any]]:
         split = urlsplit(path)
