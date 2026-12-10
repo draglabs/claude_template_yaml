@@ -124,6 +124,9 @@ def viewer_for(request: Request, said: Optional[Dict[str, str]] = None) -> view.
     pressed: Dict[Tuple[str, str], Tuple[int, object]] = {}
     newest: Dict[Tuple[str, str], object] = {}
     rows = sorted(request.store.all_presses(), key=lambda row: row.id)
+    started = switches.is_on(request.project, presses.START_SWITCH)
+    if not started:
+        rows = [one for one in rows if one.round != presses.START_ROUND]       # W-J1: nothing of a Start is drawn with its switch off
     for one in rows:
         newest[(one.ticket, one.round)] = one
         count, live = pressed.get((one.ticket, one.round), (0, None))
@@ -136,7 +139,9 @@ def viewer_for(request: Request, said: Optional[Dict[str, str]] = None) -> view.
         archived = frozenset(one.id for one in listed.entries) if listed else frozenset()
     return view.Viewer(
         archived=archived,
-        user=request.user or "", may_press=mine, drafts=request.store.drafts_of(request.user) if mine and request.user else (),
+        user=request.user or "", may_press=mine,
+        # His notes of the Not started stage are kept, and shown again, with the switch on (W-J1).
+        drafts=[one for one in request.store.drafts_of(request.user) if started or one.round != presses.START_ROUND] if mine and request.user else (),
         presses=pressed, posted=request.store.posted_all(), said=said or {}, now=request.now, runs=request.store.load_board_runs(),
         given_back={key: one for key, one in newest.items() if one.state == "superseded" and one.given_back_at is not None and one.unsent_at is None},
         # An earlier stay's press whose comment was found after it was said not to have reached the ticket stays said (taken back, for

@@ -13,6 +13,7 @@ import test_notes_presses as tn
 import test_view_page as tv
 from qa import presses, waiting
 from qa.answer import Answer
+from qa.fakes.board import BOTH
 from qa.fakes.services import FakeServices
 from qa.wsgi import App
 
@@ -317,6 +318,57 @@ class HeldTest(Case):
         self.assertIn("The comment of Start did not reach ACM-30", text)
         self.assertEqual([(d.body, d.held) for d in self.drafts()], [("riding", False)])
         self.assertNotIn("posting the comment", str(self.board.writes))
+
+
+    def test_its_comment_landing_after_the_hold_settles_it_done_and_the_note_goes(self):
+        self.page()
+        self.board.answer_lost["update_issue"] = "update without its comment"   # the label went, the comment was not yet written
+        self.press(30, note="riding late")
+        self.board.answer_lost.discard("update_issue")
+        self.clock.forward(131)
+        self.page()
+        self.fake.run_behind()                                               # "did not reach": the note is his draft again
+        self.assertEqual([d.body for d in self.drafts()], ["riding late"])
+        self.board.lands_late("id-30", BOTH)                                 # the board's second write arrives after all
+        self.clock.forward(61)
+        self.page()
+        self.fake.run_behind()
+        press = self.registry_store().latest_press("id-30", "start")
+        self.assertEqual(press.state, "done")
+        self.assertEqual(self.drafts(), [])
+        self.assertIn("The comment of Start reached ACM-30 after all", self.page())
+
+
+class SwitchedOffAfterUseTest(Case):
+    def test_a_held_start_is_left_held_and_nothing_of_it_is_drawn_while_the_switch_is_off(self):
+        self.page()
+        self.board.write_lost.add("update_issue")
+        self.press(30, note="riding")
+        self.registry_store().set_switch(SWITCH, False)
+        self.board.write_lost.clear()
+        self.clock.forward(131)
+        self.page()
+        self.fake.run_behind()
+        self.clock.forward(61)
+        text = self.page()
+        self.fake.run_behind()
+        self.assertEqual(self.registry_store().live_press("id-30", "start").state, "unconfirmed")
+        self.assertNotIn("ACM-30", self.page())
+        self.assertNotIn("Start</strong>", text)
+        self.registry_store().set_switch(SWITCH, True)                       # on again, it is settled as the rules say
+        self.clock.forward(61)
+        self.page()
+        self.fake.run_behind()
+        self.assertIn('name="kind" value="start"', tn.section(self.page(), "t-ACM-30"))
+        self.assertEqual([d.body for d in self.drafts()], ["riding"])
+
+    def test_a_note_from_the_stage_carried_elsewhere_names_the_stage(self):
+        self.save(ticket="id-30", round_="start", note="carried")
+        self.board.rows_by_label["label-5"] = [start_row(31, blockers=1, blocker="ACM-40")]
+        self.clock.forward(61)
+        self.page()
+        self.fake.run_behind()
+        self.assertIn("Written in the Not started stage.", self.page(path="/?tab=planning"))
 
 
 class LabelMissingTest(Case):

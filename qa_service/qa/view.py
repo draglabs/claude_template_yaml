@@ -199,7 +199,7 @@ def place_of(press: "PressRow", viewer: Viewer, agents: Mapping[str, str]) -> Di
 
 
 # The Archive's round (W-H11): a note written there follows its ticket like any other round's.
-ROUND_WORDS = dict(ROUND_WORDS_WAITING, planning="Planning", **{archive_rules.ROUND: archive_rules.ROUND_WORDS})
+ROUND_WORDS = dict(ROUND_WORDS_WAITING, planning="Planning", start="Not started stage", **{archive_rules.ROUND: archive_rules.ROUND_WORDS})
 
 
 def _round_groups(drafts: Sequence["Draft"]) -> List[Dict[str, Any]]:

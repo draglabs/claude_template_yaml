@@ -277,11 +277,11 @@ def read_accepted(board: Board, prefix: str, snapshot: Snapshot, board_projects:
     return Answer(value=accepted.candidates(label_rows, done_answer.value, prefix, names, set(board_projects)))
 
 
-def _carries(snapshot: Snapshot, ticket_id: str, round_: str) -> Optional[bool]:
+def _carries(snapshot: Snapshot, ticket_id: str, round_: str, start: bool = False) -> Optional[bool]:
     """Whether the list shows the ticket in that round; None when this read cannot say (the labels, or the planning
-    tickets, were not read)."""
+    tickets, were not read; fdr_start's list is read only with `start`, the switch on)."""
     if round_ == presses.START_ROUND:
-        if waiting.START_LABEL not in snapshot.labels:
+        if not start or waiting.START_LABEL not in snapshot.labels:
             return None
         return any(one.id == ticket_id and one.round == round_ for one in snapshot.tickets)
     if round_ == presses.PLANNING_ROUND:
@@ -408,10 +408,11 @@ class Refresher:
         if snapshot.refusal:
             return []
         now, found = self._clock(), []
+        start = switches.is_on(project, presses.START_SWITCH)
         for one in project.store.all_presses():
             if not settle.held_by(one, now):
                 continue
-            carries = _carries(snapshot, one.ticket, one.round)
+            carries = _carries(snapshot, one.ticket, one.round, start)
             if carries is not None and began >= one.pressed_at:
                 found.append((one, carries))
         return found
@@ -464,6 +465,8 @@ class Refresher:
         closed = {ticket: at for ticket, at in (earlier.closed_at if earlier else {}).items()
                   if now - at < pressed.PRESSED_KEPT_S and not pressed.listed(snapshot, ticket)}
         standing = pressed.standing(store.all_presses(), snapshot, now, closed)
+        if not switches.is_on(project, presses.START_SWITCH):
+            standing = [one for one in standing if one.round != presses.START_ROUND]      # W-J1: a Start's section is drawn only with it on
         if not standing:
             return
         board, began = self._services.board_for(project, deadline), self._clock()
@@ -654,7 +657,8 @@ class Refresher:
         # A branch is asked for only when some repo has a pull request to match it with.
         registered = {repo.name for repo in project.registration.repos}
         lists = [pulls.from_json(row.body) for name, row in store.load_pulls().items() if name in registered]
-        tickets = [one.id for one in snapshot.tickets] + [one.id for one in snapshot.planning]
+        # A ticket not started has no branch yet: its single read is not made for one (W-J1).
+        tickets = [one.id for one in snapshot.tickets if not one.is_start] + [one.id for one in snapshot.planning]
         with self._held(project) as current:
             if current:
                 store.drop_branches_except(tickets)
