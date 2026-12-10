@@ -1,0 +1,455 @@
+"""W-J3: the try harness for the board rebuild. The stand-in board answers the company's list of open tickets and its goals, as the live
+board does; the layer `w_j3` puts on both boards the tickets the lanes need (no label, every holder and open status, blocked-by links to
+an open and to a closed ticket, runs, goals, a closed planning ticket and the links around it); the control sets a ticket's holder,
+status, blockers, goal and run, the board's goals and a list that comes back full; `"round": "none"` takes the labels off; and the TLS
+front can hold a request (a press's POST) past the press's own 30 s.
+
+Most of these read the stand-in board in this process, through the same transport the real board reader uses (no process, no network).
+Two classes start real try runs on loopback ports and stop them, as test_try_harness.py does."""
+import http.client
+import http.server
+import json
+import re
+import shutil
+import ssl
+import sys
+import tempfile
+import threading
+import time
+import types
+import unittest
+
+from test_try_harness import Run, TRY, free_port
+
+sys.path.insert(0, TRY)
+
+import trycontrol  # noqa: E402
+import trydata  # noqa: E402
+from tryboard import StandInTransport, TryBoard  # noqa: E402
+
+OPEN = "todo,in_progress,blocked,backlog,in_review"
+NOW = 1_800_000_000.0
+
+
+def world(*layers):
+    """Both stand-in boards, as a try run builds them, filled with the standard data and `layers`."""
+    from qa.fakes.services import FakeServices
+    fake = FakeServices(lambda: NOW)
+    boards = {}
+    for name, spec in trydata.PROJECTS.items():
+        board = boards[name] = TryBoard(spec["company"], spec["prefix"])
+        board.label_ids = dict(trydata.LABELS)
+        board.project_names = dict(spec["tabs"])
+        board.agent_rows = [dict(one) for one in trydata.AGENTS]
+    made = trydata.World(boards, {name: fake.githost(name) for name in boards}, {name: fake.appsite(name) for name in boards}, NOW)
+    trydata.fill(made, layers)
+    return made
+
+
+def get(board, name, path):
+    """The board's answer to GET /api/<path>, as the real reader would get it: (status, JSON)."""
+    reply = StandInTransport(board, trydata.PROJECTS[name]["company"]).get(trydata.BOARD_URL + "/api/" + path, {}, 5)
+    return reply.status, (json.loads(reply.body) if reply.body else None)
+
+
+def open_rows(board, name="north", limit=500, statuses=OPEN):
+    status, rows = get(board, name, "companies/%s/issues?status=%s&limit=%d" % (trydata.PROJECTS[name]["company"], statuses, limit))
+    assert status == 200, rows
+    return {row["identifier"]: row for row in rows}
+
+
+def label_lists(board):
+    return {label: sorted(row["identifier"] for row in board.issues_with_label(label).value) for label in sorted(board.label_ids.values())}
+
+
+def names(board):
+    return {one["id"]: one["name"] for one in board.agent_rows}
+
+
+class OpenListTest(unittest.TestCase):
+    def setUp(self):
+        self.world = world("w_j3")
+        self.north = self.world.boards["north"]
+
+    def test_the_open_list_holds_every_open_ticket_labelled_or_not_and_no_closed_one(self):
+        rows = open_rows(self.north)
+        self.assertIn("NTH-1", rows)                     # a waiting ticket, labelled
+        self.assertIn("NTH-20", rows)                    # a planning question
+        self.assertIn("NTH-401", rows)                   # no label
+        self.assertNotIn("NTH-101", rows)                # closed
+        self.assertNotIn("NTH-411", rows)                # a closed blocker
+        self.assertTrue(all(row["status"] in OPEN.split(",") for row in rows.values()))
+
+    def test_the_statuses_are_a_set_in_any_order_and_however_the_comma_is_written(self):
+        mixed = open_rows(self.north, statuses="in_review%2Cbacklog,blocked,in_progress,todo")
+        self.assertEqual(sorted(mixed), sorted(open_rows(self.north)))
+        only = open_rows(self.north, statuses="backlog")
+        self.assertEqual({row["status"] for row in only.values()}, {"backlog"})
+
+    def test_the_list_is_cut_at_the_limit(self):
+        self.assertEqual(len(open_rows(self.north, limit=3)), 3)
+
+    def test_every_row_carries_the_live_boards_fields(self):
+        for identifier, row in open_rows(self.north).items():
+            for key in ("id", "identifier", "title", "status", "assigneeAgentId", "goalId", "labels", "labelIds", "projectId",
+                        "blockerAttention", "activeRun", "description", "descriptionTruncated", "updatedAt"):
+                self.assertIn(key, row, "%s has no %s" % (identifier, key))
+            self.assertEqual(set(row["blockerAttention"]), {"unresolvedBlockerCount", "sampleBlockerIdentifier", "directBlockerIssueId"})
+
+    def test_a_labelled_tickets_row_reads_as_its_row_in_the_labels_list(self):
+        rows = open_rows(self.north)
+        for label_id in self.north.label_ids.values():
+            for row in self.north.issues_with_label(label_id).value:
+                mine = rows[row["identifier"]]
+                for key in ("id", "title", "status", "updatedAt", "labels", "labelIds", "projectId", "assigneeAgentId"):
+                    self.assertEqual(mine.get(key), row.get(key), "%s %s" % (row["identifier"], key))
+
+    def test_a_long_description_is_cut_in_the_list_and_whole_on_the_ticket(self):
+        row = open_rows(self.north)["NTH-405"]
+        self.assertTrue(row["descriptionTruncated"])
+        whole = get(self.north, "north", "issues/id-NTH-405")[1]["description"]
+        self.assertTrue(whole.startswith(row["description"]) and len(whole) > len(row["description"]))
+        self.assertFalse(open_rows(self.north)["NTH-401"]["descriptionTruncated"])
+
+    def test_a_failing_slow_or_counted_open_list_and_goals_go_as_every_other_read(self):
+        self.north.problems = {"open_tickets": "the list failed", "goals": "the goals failed"}
+        company = trydata.PROJECTS["north"]["company"]
+        self.assertEqual(get(self.north, "north", "companies/%s/issues?status=%s&limit=5" % (company, OPEN))[0], 500)
+        self.assertEqual(get(self.north, "north", "companies/%s/goals" % company)[0], 500)
+        self.assertGreaterEqual(self.north.counts().get("open_tickets", 0), 1)
+        self.assertGreaterEqual(self.north.counts().get("goals", 0), 1)
+
+    def test_the_other_status_reads_are_as_before(self):
+        company = trydata.PROJECTS["north"]["company"]
+        status, rows = get(self.north, "north", "companies/%s/issues?status=done&limit=200" % company)
+        self.assertEqual(status, 200)
+        self.assertTrue(all(row["status"] == "done" for row in rows))
+
+
+class LayerDataTest(unittest.TestCase):
+    def setUp(self):
+        self.world = world("w_j3")
+
+    def test_both_projects_carry_the_unlabelled_tickets_of_every_holder_and_open_status(self):
+        for name in ("north", "south"):
+            board = self.world.boards[name]
+            agents = names(board)
+            unlabelled = [row for row in open_rows(board, name).values() if not row["labels"]]
+            held = {agents.get(row["assigneeAgentId"]) if row["assigneeAgentId"] else None for row in unlabelled}
+            self.assertLessEqual({"FW_Parallel_Developer", "FW_Orchestrator", "FW_Refactor_Developer", "FW_Paperclip_Lead",
+                                  "FW_Strategist", None}, held, name)
+            self.assertEqual({row["status"] for row in unlabelled}, set(OPEN.split(",")), name)
+
+    def test_nobody_holds_a_ticket_as_null(self):
+        row = open_rows(self.world.boards["north"])["NTH-404"]
+        self.assertIsNone(row["assigneeAgentId"])
+
+    def test_blocked_with_no_link_with_an_open_link_and_with_a_closed_link(self):
+        rows = open_rows(self.world.boards["north"])
+        stopped, waits, freed = rows["NTH-408"], rows["NTH-409"], rows["NTH-410"]
+        for row in (stopped, waits, freed):
+            self.assertEqual((row["status"], row["labels"]), ("blocked", []))
+        self.assertEqual(stopped["blockerAttention"]["unresolvedBlockerCount"], 0)
+        self.assertEqual(waits["blockerAttention"], {"unresolvedBlockerCount": 1, "sampleBlockerIdentifier": "NTH-401",
+                                                     "directBlockerIssueId": "id-NTH-401"})
+        self.assertEqual(freed["blockerAttention"]["unresolvedBlockerCount"], 0)
+
+    def test_the_single_read_carries_the_whole_blocked_by_and_blocks_lists(self):
+        north = self.world.boards["north"]
+        blocked = get(north, "north", "issues/id-NTH-410")[1]
+        self.assertEqual([(one["identifier"], one["status"]) for one in blocked["blockedBy"]], [("NTH-411", "done")])
+        blocker = get(north, "north", "issues/id-NTH-401")[1]
+        self.assertIn("NTH-409", [one["identifier"] for one in blocker["blocks"]])
+        self.assertEqual(get(north, "north", "issues/id-NTH-408")[1]["blockedBy"], [])
+
+    def test_closing_a_blocker_frees_the_ticket_it_blocked(self):
+        north = self.world.boards["north"]
+        trydata.put_ticket(north, NOW, "NTH-401", "closed")
+        self.assertEqual(open_rows(north)["NTH-409"]["blockerAttention"]["unresolvedBlockerCount"], 0)
+        self.assertEqual(get(north, "north", "issues/id-NTH-409")[1]["blockedBy"][0]["status"], "done")
+
+    def test_a_ticket_with_a_run_one_without_and_one_in_progress_six_hours_with_no_run(self):
+        north = self.world.boards["north"]
+        rows = open_rows(north)
+        running = rows["NTH-402"]["activeRun"]
+        self.assertEqual((running["issueId"], running["status"]), ("id-NTH-402", "running"))
+        self.assertIsNone(rows["NTH-401"]["activeRun"])
+        self.assertFalse([one for one in north.run_rows if one["issueId"] == "id-NTH-401"])
+        slow = rows["NTH-403"]
+        self.assertEqual((slow["status"], slow["activeRun"]), ("in_progress", None))
+        finished = [one for one in north.run_rows if one["issueId"] == "id-NTH-403"]
+        self.assertTrue(finished and all(one["status"] == "succeeded" for one in finished))
+        from qa.times import parse_time
+        self.assertGreater(NOW - max(parse_time(one["finishedAt"]) for one in finished), 6 * 3600)
+        self.assertGreater(NOW - parse_time(slow["updatedAt"]), 6 * 3600)
+
+    def test_the_runs_read_answers_the_layers_runs(self):
+        north = self.world.boards["north"]
+        status, runs = get(north, "north", "companies/%s/heartbeat-runs?limit=50" % trydata.PROJECTS["north"]["company"])
+        self.assertEqual(status, 200)
+        self.assertIn("id-NTH-402", [one["issueId"] for one in runs])
+
+    def test_two_goals_and_tickets_with_and_without_one(self):
+        for name in ("north", "south"):
+            board = self.world.boards[name]
+            status, goals = get(board, name, "companies/%s/goals" % trydata.PROJECTS[name]["company"])
+            self.assertEqual(status, 200)
+            self.assertEqual(len(goals), 2)
+            self.assertTrue(all(set(one) == {"id", "title"} for one in goals))
+            rows = open_rows(board, name)
+            used = {row["goalId"] for row in rows.values()}
+            self.assertIn(None, used)
+            self.assertLessEqual({one["id"] for one in goals}, used)
+
+    def test_the_planning_links_a_closed_planning_ticket_a_cut_from_line_another_board_and_no_ticket(self):
+        north = self.world.boards["north"]
+        planned = north.issues["id-NTH-440"]
+        self.assertEqual((planned["status"], planned["projectId"]), ("done", "pp"))
+        self.assertIn("NTH-440", [row["identifier"] for row in north.closed_tickets(200).value])
+        closing = north.comments("id-NTH-440", 1).value[0]["body"]
+        for named in ("NTH-401", "NTH-409", "NTH-402", "STH-401", "NTH-9999"):
+            self.assertIn(named, closing)
+        self.assertNotIn("id-NTH-9999", north.issues)
+        self.assertIn("\nCut from NTH-440", "\n" + north.issues["id-NTH-401"]["description"])
+        self.assertIn("STH-401", north.issues["id-NTH-406"]["description"])
+
+    def test_a_ticket_waiting_by_the_blocked_label_with_an_open_blocker(self):
+        north = self.world.boards["north"]
+        label = north.label_ids["fdr_blocked"]
+        self.assertEqual([row["identifier"] for row in north.issues_with_label(label).value], ["NTH-415"])
+        self.assertEqual(open_rows(north)["NTH-415"]["blockerAttention"]["unresolvedBlockerCount"], 1)
+
+    def test_the_layer_adds_the_builders_to_the_agents(self):
+        agents = set(names(self.world.boards["south"]).values())
+        self.assertLessEqual({"FW_Parallel_Developer", "FW_Orchestrator", "FW_Refactor_Developer", "FW_Paperclip_Lead"}, agents)
+
+
+class AsBeforeTest(unittest.TestCase):
+    """With the layer or without, today's page reads the same label lists; without it the board is as it was."""
+
+    def test_the_label_lists_are_the_same_with_the_layer(self):
+        plain, layered = world(), world("w_j3")
+        for name in ("north", "south"):
+            before, after = label_lists(plain.boards[name]), label_lists(layered.boards[name])
+            self.assertEqual(before, {label: after[label] for label in before}, name)
+
+    def test_without_the_layer_there_are_no_goals_no_runs_and_only_the_standard_tickets(self):
+        plain = world()
+        north = plain.boards["north"]
+        self.assertEqual(get(north, "north", "companies/co-north/goals"), (200, []))
+        self.assertEqual(north.run_rows, [])
+        self.assertTrue(all(row["labels"] for row in open_rows(north).values()))
+        self.assertEqual([one["name"] for one in north.agent_rows], [one["name"] for one in trydata.AGENTS])
+
+
+class RoundNoneTest(unittest.TestCase):
+    def test_none_takes_the_labels_off_and_the_ticket_stays_open(self):
+        north = world().boards["north"]
+        trydata.put_ticket(north, NOW, "NTH-1", "none")
+        ticket = north.issues["id-NTH-1"]
+        self.assertEqual((ticket["labels"], ticket["labelIds"]), ([], []))
+        self.assertNotIn("NTH-1", sum(label_lists(north).values(), []))
+        self.assertIn("NTH-1", open_rows(north))
+
+    def test_none_brings_a_closed_ticket_back_open(self):
+        north = world().boards["north"]
+        trydata.put_ticket(north, NOW, "NTH-101", "none")
+        self.assertEqual(north.issues["id-NTH-101"]["status"], "todo")
+        self.assertNotIn("NTH-101", [row["identifier"] for row in north.closed_tickets(200).value])
+
+
+class LanesBuilderTest(unittest.TestCase):
+    """trydata.lanes: what the control's ticket action sets."""
+
+    def setUp(self):
+        self.north = world("w_j3").boards["north"]
+
+    def test_holder_by_name_or_nobody_status_goal_and_blockers(self):
+        trydata.lanes(self.north, NOW, "NTH-401", assignee="FW_Orchestrator", status="in_review", goal=None, blocked_by=["NTH-402"])
+        row = open_rows(self.north)["NTH-401"]
+        self.assertEqual((names(self.north)[row["assigneeAgentId"]], row["status"], row["goalId"]), ("FW_Orchestrator", "in_review", None))
+        self.assertEqual(row["blockerAttention"]["sampleBlockerIdentifier"], "NTH-402")
+        trydata.lanes(self.north, NOW, "NTH-401", assignee=None, blocked_by=[])
+        row = open_rows(self.north)["NTH-401"]
+        self.assertIsNone(row["assigneeAgentId"])
+        self.assertEqual(row["blockerAttention"]["unresolvedBlockerCount"], 0)
+
+    def test_a_run_active_finished_or_none(self):
+        trydata.lanes(self.north, NOW, "NTH-401", run="active")
+        self.assertEqual(open_rows(self.north)["NTH-401"]["activeRun"]["status"], "running")
+        trydata.lanes(self.north, NOW, "NTH-401", run="finished", run_hours=7)
+        self.assertIsNone(open_rows(self.north)["NTH-401"]["activeRun"])
+        self.assertEqual({one["status"] for one in self.north.run_rows if one["issueId"] == "id-NTH-401"}, {"succeeded"})
+        trydata.lanes(self.north, NOW, "NTH-401", run="none")
+        self.assertFalse([one for one in self.north.run_rows if one["issueId"] == "id-NTH-401"])
+
+    def test_it_refuses_in_words(self):
+        for given, words in (({"assignee": "FW_Nobody"}, "FW_Parallel_Developer"), ({"status": "done"}, "closed"),
+                             ({"goal": "no-such-goal"}, "goal"), ({"blocked_by": ["NTH-9999"]}, "NTH-9999"),
+                             ({"blocked_by": ["NTH-401"]}, "itself"), ({"run": "maybe"}, "active")):
+            with self.assertRaisesRegex(ValueError, words):
+                trydata.lanes(self.north, NOW, "NTH-401", **given)
+
+    def test_the_filler_makes_the_open_list_come_back_full_and_goes_again(self):
+        before = len(open_rows(self.north))
+        trydata.filler(self.north, NOW, 40)
+        self.assertEqual(len(open_rows(self.north)), before + 40)
+        self.assertEqual(len(open_rows(self.north, limit=before + 10)), before + 10)
+        trydata.filler(self.north, NOW, 0)
+        self.assertEqual(len(open_rows(self.north)), before)
+
+
+class FrontHoldTest(unittest.TestCase):
+    """The front holds a request it is told to (a press's POST past the press's own 30 s), before or after the service answers."""
+
+    @classmethod
+    def setUpClass(cls):
+        if not shutil.which("openssl"):
+            raise unittest.SkipTest("the TLS front makes its certificate with `openssl`, which is not on PATH here")
+        import tryfront
+
+        class Upstream(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def answer(self):
+                cls.reached.append(time.monotonic())
+                self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                self.send_response(200)
+                self.send_header("Content-Length", "2")
+                self.end_headers()
+                self.wfile.write(b"ok")
+
+            do_GET = do_POST = answer
+
+        cls.reached = []
+        cls.upstream = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Upstream)
+        threading.Thread(target=cls.upstream.serve_forever, daemon=True).start()
+        cls.directory = tempfile.mkdtemp(prefix="try-test-")
+        certificate, key = tryfront.make_certificate(cls.directory)
+        cls.port = free_port()
+        cls.hold = tryfront.Hold()
+        cls.server = tryfront.front(cls.port, cls.upstream.server_address[1], certificate, key, hold=cls.hold)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.upstream.shutdown()
+        shutil.rmtree(cls.directory, True)
+
+    def tearDown(self):
+        self.hold.set(None)
+
+    def send(self, method, path):
+        context = ssl.create_default_context()
+        context.check_hostname, context.verify_mode = False, ssl.CERT_NONE
+        connection = http.client.HTTPSConnection("127.0.0.1", self.port, context=context, timeout=30)
+        began = time.monotonic()
+        connection.request(method, path, body=b"a=1" if method == "POST" else None, headers={"Host": "qa.north.example.test"})
+        body = connection.getresponse().read()
+        connection.close()
+        return time.monotonic() - began, began, body
+
+    def test_a_held_post_is_sent_on_late_and_other_requests_are_not_held(self):
+        self.hold.set({"method": "POST", "path": "/press", "seconds": 1.5, "when": "before"})
+        took, _, body = self.send("GET", "/press")
+        self.assertLess(took, 1.0)
+        self.reached.clear()
+        took, began, body = self.send("POST", "/press?x=1")
+        self.assertEqual(body, b"ok")
+        self.assertGreaterEqual(took, 1.5)
+        self.assertGreaterEqual(self.reached[-1] - began, 1.5)          # the service got it late
+        self.assertEqual(self.hold.held, 1)
+
+    def test_held_after_the_service_answered(self):
+        self.hold.set({"method": "POST", "path": "/press", "seconds": 1.5, "when": "after"})
+        self.reached.clear()
+        took, began, _ = self.send("POST", "/press")
+        self.assertGreaterEqual(took, 1.5)
+        self.assertLess(self.reached[-1] - began, 1.0)                   # the service got it at once
+
+    def test_the_hold_is_refused_in_words(self):
+        for given in ({"path": "/press", "seconds": 0}, {"path": "/press", "seconds": 111}, {"path": "press", "seconds": 1},
+                      {"path": "/press", "seconds": 1, "when": "later"}, {"path": "/press", "seconds": 1, "method": "PUT"}, "x"):
+            with self.assertRaises(ValueError):
+                self.hold.set(given)
+
+    def test_past_thirty_seconds_is_allowed(self):
+        self.hold.set({"method": "POST", "path": "/press", "seconds": 40})
+        self.assertEqual(self.hold.value["seconds"], 40)
+
+
+class ControlFrontTest(unittest.TestCase):
+    def test_the_front_action_sets_the_hold_and_needs_a_front(self):
+        import tryfront
+        run = types.SimpleNamespace(info={"front": True}, hold=tryfront.Hold(), clock=types.SimpleNamespace(offset=0.0))
+        control = trycontrol.Control(run)
+        status, answer = control.handle("POST", "/front", {"hold": {"path": "/press", "seconds": 40}})
+        self.assertEqual(status, 200, answer)
+        self.assertEqual(answer["hold"]["seconds"], 40)
+        self.assertEqual(control.handle("POST", "/front", {"hold": {"path": "/press", "seconds": 400}})[0], 400)
+        self.assertIsNone(control.handle("POST", "/front", {"hold": None})[1]["hold"])
+        run.info["front"] = False
+        status, answer = control.handle("POST", "/front", {"hold": {"path": "/press", "seconds": 40}})
+        self.assertEqual(status, 400)
+        self.assertIn("--no-front", answer["error"])
+
+
+def page_identifiers(page):
+    return sorted(set(re.findall(r"\b(?:NTH|STH)-\d+\b", page)))
+
+
+class LayerRunTest(unittest.TestCase):
+    """A run with the layer: today's page as without it, and the control's new actions over HTTP."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.try_run = Run(cls, "--board", "http", "--with", "w_j3")
+        cls.plain = Run(cls, "--board", "http")
+
+    def page(self, run, project):
+        page = run.browser(project)
+        page.sign_in("presser", run.users[project]["presser"])
+        return page.request("/")[1]
+
+    def test_todays_page_shows_the_same_tickets_with_the_layer(self):
+        for project in ("north", "south"):
+            self.assertEqual(page_identifiers(self.page(self.try_run, project)), page_identifiers(self.page(self.plain, project)), project)
+
+    def ticket(self, **given):
+        return self.try_run.ctl("ticket", dict({"project": "north", "identifier": "NTH-401"}, **given))
+
+    def test_the_ticket_action_sets_holder_status_blockers_goal_and_run(self):
+        goal = self.try_run.ctl("board?project=north")[1]["goals"][0]["id"]
+        status, answer = self.ticket(assignee="FW_Paperclip_Lead", status="in_review", blocked_by=["NTH-408"], goal=goal, run="active")
+        self.assertEqual(status, 200, answer)
+        ticket, row = answer["ticket"], answer["row"]
+        self.assertEqual((ticket["status"], ticket["goalId"]), ("in_review", goal))
+        self.assertEqual([one["identifier"] for one in answer["links"]["blockedBy"]], ["NTH-408"])
+        self.assertEqual(row["activeRun"]["status"], "running")
+        self.assertEqual(row["blockerAttention"]["sampleBlockerIdentifier"], "NTH-408")
+        status, answer = self.ticket(assignee=None, blocked_by=[], goal=None, run="none")
+        self.assertEqual(status, 200, answer)
+        self.assertIsNone(answer["ticket"]["assigneeAgentId"])
+        self.assertIsNone(answer["row"]["activeRun"])
+        closed = self.try_run.ctl("ticket", {"project": "north", "identifier": "NTH-101"})[1]
+        self.assertIsNone(closed["row"])                                  # a closed ticket is in no open list
+        self.assertEqual(self.ticket(assignee="FW_Nobody")[0], 400)
+        self.assertEqual(self.ticket(status="done")[0], 400)
+
+    def test_the_board_action_sets_the_goals_and_the_filler(self):
+        status, answer = self.try_run.ctl("board", {"project": "south", "goals": [{"id": "g-x", "title": "exec-x"}], "filler": 3})
+        self.assertEqual(status, 200, answer)
+        self.assertEqual((answer["goals"], answer["filler"]), ([{"id": "g-x", "title": "exec-x"}], 3))
+        self.assertEqual(self.try_run.ctl("board", {"project": "south", "goals": [{"id": "g-x"}]})[0], 400)
+        self.assertEqual(self.try_run.ctl("board", {"project": "south", "filler": -1})[0], 400)
+        self.assertEqual(self.try_run.ctl("board", {"project": "south", "filler": 0})[1]["filler"], 0)
+
+    def test_the_front_action_says_the_run_has_no_front(self):
+        status, answer = self.try_run.ctl("front", {"hold": {"path": "/press", "seconds": 40}})
+        self.assertEqual(status, 400)
+        self.assertIn("--no-front", answer["error"])
+
+
+if __name__ == "__main__":
+    unittest.main()
