@@ -43,7 +43,8 @@ class NoOpenssl(Exception):
 
 class Hold:
     """The request the front holds, and for how long: `value` is {"method", "path", "seconds", "when"} or None; `held` counts the
-    requests held since it was set. The path is matched without its query."""
+    requests held since it was set, and is kept after a clear until the next hold is set. The path is matched without its query. A hold
+    while one is in force is refused (clear it first)."""
     MAX_S = 110         # under the front's own 120 s wait for the service
     KEYS = {"method", "path", "seconds", "when"}
 
@@ -68,13 +69,19 @@ class Hold:
                 raise ValueError("hold's seconds are more than 0 and at most %d" % self.MAX_S)
             given = {"method": method, "path": path, "seconds": seconds, "when": when}
         with self._lock:
+            if given is None:
+                self.value = None
+                return
+            if self.value is not None:
+                raise ValueError("a hold is in force (%s %s, %g s, %s): clear it first with {\"hold\": null}, then set the new one"
+                                 % (self.value["method"], self.value["path"], self.value["seconds"], self.value["when"]))
             self.value, self.held = given, 0
 
     def wait(self, method: str, path: str, when: str) -> None:
-        hold = self.value
-        if hold is None or (hold["method"], hold["path"], hold["when"]) != (method, path.split("?")[0], when):
-            return
         with self._lock:
+            hold = self.value
+            if hold is None or (hold["method"], hold["path"], hold["when"]) != (method, path.split("?")[0], when):
+                return
             self.held += 1
         time.sleep(hold["seconds"])
 
