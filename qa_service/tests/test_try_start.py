@@ -61,9 +61,29 @@ class LayerTest(unittest.TestCase):
         self.assertNotIn("NTH-61", self.listed(self.north))
         self.assertEqual(self.north.comments("id-NTH-61").value[0]["body"].split("\n")[0], "Start")
 
+    def test_a_ticket_put_in_no_list_no_longer_carries_its_label(self):
+        # W-J1 fix-1: how QA takes fdr_start off a ticket by another hand (`ticket {..., "round": "none"}`).
+        trydata.put_ticket(self.north, NOW, "NTH-60", "none")
+        self.assertEqual(self.north.issue("id-NTH-60").value["labels"], [])
+        self.assertNotIn("NTH-60", self.listed(self.north))
+
     def test_a_start_with_no_blocker_sets_in_progress(self):
         self.north.update_issue("id-NTH-60", comment="Start\n", label_ids=[], assignee_agent_id="a-builder", status="in_progress")
         self.assertEqual(self.north.issue("id-NTH-60").value["status"], "in_progress")
+
+
+class StartChildOnThePageTest(unittest.TestCase):
+    """W-J1 fix-1, point 5, against the w_j3 layer: NTH-418 waits only on its open child NTH-419 (counted 1, reason active_child), so the
+    page says nothing of waiting for it, while NTH-61 still waits on NTH-62."""
+
+    def test_its_section_says_nothing_of_waiting(self):
+        from qa import waiting
+        import test_try_lanes
+        north = test_try_lanes.world("w_j1", "w_j3").boards["north"]
+        rows = north.issues_with_label(north.label_ids["fdr_start"]).value
+        found = {one.identifier: (one.blockers, one.blocker) for one in waiting.start_tickets_from(rows, {}, "NTH", set())[0]}
+        self.assertEqual(found["NTH-418"], (0, ""))
+        self.assertEqual(found["NTH-61"], (1, "NTH-62"))
 
 
 class RunTest(unittest.TestCase):

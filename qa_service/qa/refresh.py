@@ -428,7 +428,10 @@ class Refresher:
         the label on or gone (one read each, and none when nothing is held; W-H15). A read that failed gives none."""
         signs: Dict[int, settle.Signs] = {}
         for one, carries in self._held_presses(project, snapshot, began):
-            found = _one_ask(lambda: Answer(value=settle.read(board, one, carries)), "reading a held press's ticket")
+            # W-J1 fix-1: a held Start that wrote in_progress, its label gone from the list, is judged with the ticket itself in hand (one
+            # more read): whether it stands as the press sets it (W-H16) is seen only there, and no later read has a Start ticket in hand.
+            in_hand = None if not carries and presses.start_waits(one) == () else carries
+            found = _one_ask(lambda: Answer(value=settle.read(board, one, in_hand)), "reading a held press's ticket")
             if found.ok and found.value[0] is not None:
                 signs[one.id] = found.value[0]
         return signs

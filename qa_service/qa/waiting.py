@@ -220,6 +220,10 @@ def _blockers(row: Mapping[str, Any]) -> Tuple[int, str]:
     count = attention.get("unresolvedBlockerCount")
     if not isinstance(count, int) or isinstance(count, bool) or count < 1:
         return 0, ""
+    # Only a blocked-by link is a ticket it waits on: an open child counts too ("active_child"), and the press starts such a ticket. A row
+    # that gives no reason at all is taken as a dependency.
+    if "reason" in attention and attention.get("reason") != "active_dependency":
+        return 0, ""
     return count, _text(attention.get("sampleBlockerIdentifier"))
 
 
