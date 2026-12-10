@@ -9,10 +9,15 @@
 4. Start refuses when the fresh read finds fdr_start gone: the ticket was started or moved by another hand.
 5. "It waits on ..." is said only of a blocked-by link (blockerAttention.reason "active_dependency", or no reason given).
 Through the WSGI app against the fake board; every value is made up."""
+import os
 import re
+import shutil
+import sqlite3
+import tempfile
 
 import helpers
 import test_notes_presses as tn
+import test_pressed_page as tp
 import test_start_press as ts
 from qa import presses, waiting
 from qa.store import Store
@@ -167,6 +172,20 @@ class OutcomeTest(Case):
         self.assertIn("something has gone wrong", said)
         self.assertNotIn("as it should be", said)
 
+    def test_when_the_blocker_closes_and_the_board_starts_it_the_where_it_is_line_follows_the_board(self):
+        self.where_is_after_five_minutes(31)
+        self.board.issues["id-31"]["status"] = "in_progress"                 # the board started it once ACM-40 closed
+        at = tp.iso(self.clock.now - 30)
+        self.board.run_rows = [{"id": "run-1", "issueId": "id-31", "agentId": "a-builder", "status": "running", "createdAt": at,
+                                "startedAt": at, "finishedAt": None}]
+        self.clock.forward(61)
+        self.page()
+        self.fake.run_behind()
+        said = plain(tn.section(self.page(), "t-ACM-31"))
+        self.assertIn("Being worked on by FW_Parallel_Developer", said)
+        self.assertIn(WAITS_SAID, said)                                      # what the press did, said as of the press
+        self.assertNotIn("No run is working", said)
+
     def test_right_after_the_press_a_blocked_start_is_not_said_handed_on(self):
         self.page()
         self.press(31)
@@ -186,10 +205,8 @@ class LostCommentWithRefreshTest(LostCommentTest):
 
 class OldRecordTest(helpers.unittest.TestCase):
     def test_a_store_made_before_gets_the_column_and_other_presses_keep_none(self):
-        import os
-        import sqlite3
-        import tempfile
         root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root)
         path = os.path.join(root, "old.sqlite3")
         Store(path)
         with sqlite3.connect(path) as conn:
