@@ -52,6 +52,7 @@ function harness(options = {}) {
       try { answer = answers[which](url, init); } catch (e) { return Promise.reject(e); }
       if (answer === "throw") return Promise.reject(new Error("network"));
       return Promise.resolve({ ok: answer.status >= 200 && answer.status < 300, status: answer.status,
+                               redirected: Boolean(answer.redirected), url: answer.url || url,
                                json: () => Promise.resolve(JSON.parse(answer.body)), text: () => Promise.resolve(answer.body) });
     },
   };
@@ -1386,4 +1387,68 @@ test("a ticket that moved tabs while he was typing in it is said to be held back
   assert.deepEqual(units(h.doc, "p-p1"), ["t-ACM-1"]);
   assert.equal(units(h.doc, "planning").includes("t-ACM-2"), true);
   assert.equal(h.doc.querySelector("[data-qa-lines]").textContent.trim(), "");
+});
+
+// --- Signed out (the switch on): whichever of the page's asks learns it first, every one of them stops at once, in one voice ---
+
+// What a signed-out /section gives a fetch: the redirect followed to the sign-in page.
+const SIGN_IN_PAGE = { status: 200, redirected: true, url: "https://qa.alpha.example.test/signin", body: "<!doctype html><title>Sign in</title><form action='/signin'></form>" };
+const SIGNED_OUT_401 = { status: 401, body: JSON.stringify({ signed_in: false }) };
+const PENDING_PAGE = () => FIX("page.html").replace('<div class="qa-acts" id="acts-t-ACM-1" tabindex="-1"', '<div class="qa-acts" id="acts-t-ACM-1" tabindex="-1" data-qa-pending="1"');
+const sectionAsks = (h) => h.fetched.filter((url) => url.startsWith("/section")).length;
+const polls = (h) => h.fetched.filter((url) => url.startsWith("/view/")).length;
+
+test("signed out, the poll learns it: the held watch stops at once, the held press says to reload, and nothing claims asking", async () => {
+  const h = start(harness({ html: HELD_PRESS_PAGE() }));
+  await h.wait(api.HELD_DELAYS_MS[0]);
+  assert.equal(heldAsks(h), 1);
+  assert.equal(watchLineOf(h.doc, "t-ACM-1"), api.WATCHING);
+  assert.equal(reloadOf(h.doc).hidden, true);
+  h.answers.version = () => SIGNED_OUT_401;
+  await h.wait(20000);                                                      // the poll's next ask
+  const asked = h.fetched.length;
+  assert.match(said(h.doc), /You have been signed out/);
+  assert.equal(watchLineOf(h.doc, "t-ACM-1"), api.STOPPED);
+  assert.equal(reloadOf(h.doc).hidden, false);                              // the template's own sentence, shown again
+  assert.doesNotMatch(h.doc.body.textContent, ASKING_CLAIM);
+  await h.wait(600000);
+  assert.equal(h.fetched.length, asked);                                    // no request of any kind
+  assert.equal(h.live().filter((one) => one.ms > 0 && one.fn.name !== "clear").length, 0);
+  assert.equal(watchLineOf(h.doc, "t-ACM-1"), api.STOPPED);
+});
+
+for (const [kind, page] of [["held", HELD_PRESS_PAGE], ["pending", PENDING_PAGE]]) {
+  test("signed out, the " + kind + " watch learns it first (its answer is the sign-in page): the page says so once and everything stops", async () => {
+    const h = start(harness({ html: page() }));
+    h.answers.other = () => SIGN_IN_PAGE;
+    const writes = watchSaid(h.doc);
+    await h.wait(kind === "held" ? api.HELD_DELAYS_MS[0] : 4000);           // the watch's first ask, before the poll's
+    assert.equal(sectionAsks(h), 1);
+    assert.equal(polls(h), 0);
+    assert.match(said(h.doc), /You have been signed out/);
+    assert.match(h.doc.querySelector("[data-qa-heard]").textContent, /stopped looking for changes when you were signed out/);
+    if (kind === "held") assert.equal(watchLineOf(h.doc, "t-ACM-1"), api.STOPPED);
+    assert.doesNotMatch(h.doc.body.textContent, ASKING_CLAIM);
+    await h.wait(600000);
+    assert.equal(sectionAsks(h), 1);
+    assert.equal(polls(h), 0);
+    assert.equal(writes.filter((one) => /signed out/.test(one)).length, 1);
+  });
+}
+
+test("signed out, a 401 to a watch's ask stops everything the same way", async () => {
+  const h = start(harness({ html: HELD_PRESS_PAGE() }));
+  h.answers.other = () => SIGNED_OUT_401;
+  await h.wait(600000);
+  assert.equal(sectionAsks(h), 1);
+  assert.equal(polls(h), 0);
+  assert.equal(watchLineOf(h.doc, "t-ACM-1"), api.STOPPED);
+});
+
+test("switch off: a watch whose answers are the sign-in page asks on as before (W-H4's, by ruling)", async () => {
+  const h = start(harness({ html: HELD_PRESS_PAGE().replace(/<!-- refresh -->[\s\S]*?<!-- \/refresh -->/, "") }));
+  h.answers.other = () => SIGN_IN_PAGE;
+  await h.wait(api.HELD_DELAYS_MS[0] + 3 * api.HELD_DELAYS_MS[1]);
+  assert.equal(sectionAsks(h), 4);
+  assert.equal(watchLineOf(h.doc, "t-ACM-1"), api.WATCHING);
 });

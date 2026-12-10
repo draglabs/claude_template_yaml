@@ -322,3 +322,27 @@ test("focus on a closed opener's summary of an archived ticket that changed: it 
   assert.notEqual(now, changed);
   assert.equal(h.doc.activeElement, now.querySelector("summary"));
 });
+
+test("self-refresh on: a retry that finds him signed out is the last, and the page is told", async () => {
+  let told = 0;
+  const doc = dom.page(FIX("archive_page.html"));
+  const fetched = [], timers = [];
+  const win = { location: { search: "?tab=p-p1&sub=archive" }, history: { replaceState: () => undefined }, DOMParser: dom.DOMParser,
+    setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimeout: () => undefined,
+    fetch: (url) => { fetched.push(url); return Promise.resolve(fetched.length === 1
+      ? { ok: true, status: 200, text: () => Promise.resolve(FIX("archive_rundown_reading.html")) }
+      : { ok: false, status: 401, text: () => Promise.resolve('{"signed_in": false}') }); } };
+  const signedOut = (response) => { if (response.status !== 401) return false; told += 1; return true; };
+  api.startArchive(win, doc, { IntersectionObserver: FakeObserver, signedOut });
+  const details = doc.querySelector("details[data-qa-rundown=id-125]");
+  details.open = true;
+  details.dispatchEvent({ type: "toggle", target: details });
+  await settle();
+  assert.equal(timers.length, 1);                                           // being read: a retry is set
+  timers.shift().fn();
+  await settle();
+  assert.equal(fetched.length, 2);
+  assert.equal(told, 1);
+  while (timers.length) { timers.shift().fn(); await settle(); }
+  assert.equal(fetched.length, 2);                                          // no retry after that
+});

@@ -74,6 +74,11 @@
   // Whether the page is shown in the bubble's panel: its own requests keep the marker.
   function framed(win) { return /(^|[?&])frame=1(&|$)/.test(win.location.search); }
 
+  // Whether an answer to one of the page's own asks says he is signed out: a 401, or the redirect to the sign-in page, followed.
+  function saysSignedOut(response) {
+    return response.status === 401 || (Boolean(response.redirected) && /\/signin([?#]|$)/.test(String(response.url || "")));
+  }
+
   // A form with a request in flight: a second submit is ignored, so nothing is sent twice.
   var inFlight = new WeakSet();
   function markInFlight(form) { inFlight.add(form); }
@@ -238,6 +243,7 @@
     return Promise.all(waiting.map(function (old) {
       var key = String(old.id).replace(/^acts-/, "");
       return deps.fetch(deps.sectionUrl(key, isHeld(old)), { method: "GET", credentials: "same-origin" }).then(function (response) {
+        if (deps.signedOut && deps.signedOut(response)) return 1;      // W-H7: the page stops asking altogether (the switch on)
         if (!response.ok) return 1;
         return response.text().then(function (html) {
           var fresh = sectionId(html) === old.id ? new deps.DOMParser().parseFromString(html, "text/html").body.firstElementChild : null;
@@ -939,7 +945,7 @@
     var lines = makeLines(win, doc, config);
     var ctx = { newer: {}, markedActs: {}, page: {}, watch: watch, pending: false, stale: false, lines: lines, held: held, settling: {}, moved: null, last: null, elsewhere: {} };
     var state = { version: el.getAttribute("data-qa-version"), ages: el.getAttribute("data-qa-ages"), delay: config.poll_ms, timer: null,
-                  stopped: false, asking: false, serviceOk: true, boardOk: true, notes: [], notesHeld: false };
+                  stopped: false, out: false, asking: false, serviceOk: true, boardOk: true, notes: [], notesHeld: false };
     var heard = function (text) { var line = doc.querySelector("[data-qa-heard]"); if (line) line.textContent = text; };
     // The lines that say an age (the head's "Read N ago", a pull request list's, a place's "as of N ago"): covered while the page does not
     // ask, each kept to be put back when an answer comes (a draw then gives the fresh ones).
@@ -971,13 +977,24 @@
       // It no longer looks for changes, so a held press is no longer drawn by it: W-H4's sentences are true again.
       held.stopped();
     };
+    // Signed out, learned by whichever of the page's asks heard it first (this poll, a held or pending watch, the Archive): said once,
+    // and everything of the page stops asking at once: the poll, the watches (held.halt) and the Archive's retries.
+    var signedOut = function () {
+      if (state.out) return;
+      state.out = true;
+      stop();
+      held.halt();
+      if (archive) archive.stop();
+      cover(STOPPED_SIGNED_OUT);
+      lines.say(SIGNED_OUT, { keep: true, signIn: true });
+    };
     var failed = function () {
       state.delay = nextDelay(state.delay, config, false);
       cover(NO_SERVICE.replace("%s", String(Math.round(state.delay / 1000))));
       if (state.serviceOk) { state.serviceOk = false; state.notes.push(SERVICE_LOST); }
     };
     var refused = function (response) {
-      if (response.status === 401) { stop(); cover(STOPPED_SIGNED_OUT); lines.say(SIGNED_OUT, { keep: true, signIn: true }); return true; }
+      if (response.status === 401) { signedOut(); return true; }
       if (response.status === 404) { stop(); cover(SWITCHED_OFF); lines.say(SWITCHED_OFF, { keep: true }); return true; }
       if (!response.ok) { failed(); return true; }
       return false;
@@ -1064,7 +1081,7 @@
       ask();                                                 // back in front: ask at once
     });
     schedule();
-    return { stop: stop, release: function () { release(doc, ctx, win); }, asking: function () { return !state.stopped; },
+    return { stop: stop, signedOut: signedOut, release: function () { release(doc, ctx, win); }, asking: function () { return !state.stopped; },
              heldOver: function () { ctx.stale = true; },       // the held watch ran out: the next ask draws afresh, so a settle it missed is seen
              elsewhere: function (form, fresh) { return savedElsewhere(doc, ctx, form, fresh); } };
   }
@@ -1098,11 +1115,18 @@
     // when the page is in front again. With that switch off, as before.
     var away = function () { return Boolean(doc.querySelectorAll("#qa-refresh")[0]) && doc.visibilityState === "hidden"; };
     var kept = [];
-    var later = deps.later || function (fn, ms) { return win.setTimeout(function () { if (away()) kept.push(fn); else fn(); }, ms); };
-    doc.addEventListener("visibilitychange", function () { if (!away()) kept.splice(0).forEach(function (fn) { fn(); }); });
+    var later = deps.later || function (fn, ms) { return win.setTimeout(function () { if (ended) return; if (away()) kept.push(fn); else fn(); }, ms); };
+    doc.addEventListener("visibilitychange", function () { if (!away() && !ended) kept.splice(0).forEach(function (fn) { fn(); }); });
     var Observer = deps.IntersectionObserver || win.IntersectionObserver;
     var loading = new WeakSet(), asking = new WeakSet();
-    var fetchPage = function (url) { return win.fetch(url, { method: "GET", credentials: "same-origin" }); };
+    // An answer that says he is signed out (deps.signedOut, given with the self-refresh switch on) ends the retries: nothing more is asked by itself.
+    var ended = false;
+    var fetchPage = function (url) {
+      return win.fetch(url, { method: "GET", credentials: "same-origin" }).then(function (response) {
+        if (deps.signedOut && deps.signedOut(response)) ended = true;
+        return response;
+      });
+    };
     var parsed = function (html) { return new win.DOMParser().parseFromString(html, "text/html").body; };
     var open = function () { return waiting.hasAttribute("hidden"); };
     var sections = function () { return list(holder.querySelectorAll("[data-qa-archive]")); };
@@ -1361,7 +1385,7 @@
     }, true);
     sections().forEach(begin);
     return {
-      open: open, answered: answered, more: more, show: show,
+      open: open, answered: answered, more: more, show: show, stop: function () { ended = true; },
       pollQuery: function () { return open() ? "tab=" + encodeURIComponent(currentTab(doc)) + "&sub=archive" : ""; }
     };
   }
@@ -1394,10 +1418,17 @@
       });
     };
     var hush = function () { quietReload(doc, polling()); };
+    // An answer to one of the page's own asks that says he is signed out. With the switch on the whole page stops asking, whoever
+    // heard it first; with it off there is no refresher, and W-H4's watch goes on as it always has.
+    var signedOut = function (response) {
+      if (!refresher || !saysSignedOut(response)) return false;
+      refresher.signedOut();
+      return true;
+    };
     var sectionDeps = function () {
       var frame = framed(win) ? "&frame=1" : "";
       return { doc: doc, sectionUrl: function (key, held) { return "/section?key=" + encodeURIComponent(key) + (held ? "&held=1" : "") + frame; },
-               DOMParser: win.DOMParser, fetch: win.fetch.bind(win), words: words };
+               DOMParser: win.DOMParser, fetch: win.fetch.bind(win), words: words, signedOut: signedOut };
     };
     // The watch's next ask. Not in front (while the page asks by itself), it is kept, not made, and made at once when the page is in
     // front again: time hidden uses up none of the watch's asks.
@@ -1442,15 +1473,20 @@
       return refreshPressed(deps).then(function (left) { hush(); return left; });
     };
     watch();
-    var archive = win.fetch ? startArchive(win, doc, {}) : null;
-    refresher = win.fetch ? startRefresh(win, doc, watch, archive, { over: function () { return over; }, settle: settleHeld,
-                                                                     stopped: function () { retell(); hush(); } }) : null;
-    // The bubble's overlay closing: the page stops asking, the held watch included (the frame is removed a moment later).
-    if (refresher) refresher.close = function () {
+    // Every watch of the page ends now, and a held press says what W-H4 says of a watch that ended: reload to ask again.
+    var halt = function () {
       latest += 1;
       if (waits.timer) win.clearTimeout(waits.timer);
       waits.timer = null;
       waits.task = null;
+      pendingSections(doc).filter(isHeld).forEach(function (one) { watchLine(one, doc, STOPPED); });
+    };
+    var archive = win.fetch ? startArchive(win, doc, { signedOut: signedOut }) : null;
+    refresher = win.fetch ? startRefresh(win, doc, watch, archive, { over: function () { return over; }, settle: settleHeld, halt: halt,
+                                                                     stopped: function () { retell(); hush(); } }) : null;
+    // The bubble's overlay closing: the page stops asking, the held watch included (the frame is removed a moment later).
+    if (refresher) refresher.close = function () {
+      halt();
       refresher.stop();
     };
     doc.addEventListener("submit", function (event) {
