@@ -11,14 +11,14 @@ POST /board                      {"project", and any of: "fail": {call: sentence
                                   rest s] | null, "comments_land": bool,
                                   "reopens_on_comment": bool, "blocked_at": time | null, "lands_late": identifier (the last
                                   update sent for that ticket lands now, with its comment; one the board
-                                  applied already is not applied again), "goals": [{"id", "title"}] (the company's goals),
+                                  applied already is not applied again), "goals": [{"id", "title", ...}] (the company's goals),
                                   "filler": n (n open filler tickets, so the open list comes back full at a limit; 0: none)}
 GET  /ticket?project=P&identifier=I   a ticket as the board holds it, with its comments
 POST /ticket                     {"project", "identifier", "round": 1|2|planning|closed|none (to add or move it), "set": {field: value},
                                   "comment": {"body", "authorType", ...}, "read": false}: adds or changes a ticket (trydata.put_ticket),
                                   then the service reads (unless "read" is false). W-J3, each only when given: "assignee": an
                                   agent's name | null (nobody), "status": todo | in_progress | blocked | backlog | in_review,
-                                  "blocked_by": [identifier] ([]: none), "goal": a goal id | null, "run": active | finished | none,
+                                  "blocked_by": [identifier] ([]: none), "children": [identifier] (child tickets it waits on), "goal": a goal id | null, "run": active | finished | none,
                                   "run_hours" (trydata.lanes). The answer adds "row" (its row in the open list; null when closed)
                                   and "links" (its blockedBy and blocks, as the single read has them)
 POST /read                       {"project", "kinds": [view | board | runs | apps | pulls | archive | accepted | git]}: the service
@@ -160,10 +160,12 @@ class Control:
             board.blocked_at = body["blocked_at"]
         if "goals" in body:
             goals = body["goals"]
-            if not isinstance(goals, list) or not all(isinstance(one, dict) and set(one) == {"id", "title"} and isinstance(one["id"], str)
-                                                      and one["id"] and isinstance(one["title"], str) for one in goals):
-                raise Refused("goals is a list of {\"id\", \"title\"}, both text (the live board's goals: nothing else is known)")
-            board.goal_rows = [dict(one) for one in goals]
+            if not isinstance(goals, list) or not all(isinstance(one, dict) and {"id", "title"} <= set(one) <= set(trydata.GOAL_KEYS)
+                                                      and isinstance(one["id"], str) and one["id"] and isinstance(one["title"], str)
+                                                      for one in goals):
+                raise Refused("goals is a list of goals, each with id and title (text) and any other of %s; the rest are made up"
+                              % ", ".join(trydata.GOAL_KEYS[2:]))
+            board.goal_rows = [trydata.goal_row(trydata.PROJECTS[name]["company"], self.run.clock.now, one) for one in goals]
         if "filler" in body:
             try:
                 trydata.filler(board, self.run.clock.now, body["filler"])
@@ -211,7 +213,7 @@ class Control:
         row = board.list_row(ticket) if ticket.get("status") in trydata.OPEN_STATUSES else None
         return {"ticket": ticket, "comments": board.comments_by_issue.get(tid, []), "row": row, "links": board.links(tid)}
 
-    LANES = ("assignee", "status", "blocked_by", "goal", "run", "run_hours")
+    LANES = ("assignee", "status", "blocked_by", "children", "goal", "run", "run_hours")
 
     def front(self, body):
         if not self.run.info.get("front"):

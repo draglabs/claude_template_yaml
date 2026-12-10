@@ -1991,15 +1991,25 @@ their own start scripts, proxy or test data. It is test support: not in the imag
 - **The lanes' data** (`--with w_j3`, W-J3; not there without it). The stand-in board also answers what the board rebuild reads:
   the company's list of open tickets (`GET companies/<id>/issues?status=todo,in_progress,blocked,backlog,in_review&limit=<n>`: every
   open ticket, labelled or not, in the order they were put on the board, cut at the limit; the statuses in any order) and its goals
-  (`GET companies/<id>/goals`: id and title, nothing else). Each list row carries what the live board's does besides the ticket's
-  own fields: `assigneeAgentId` (null: nobody), `status`, `goalId` (null: none), `labels` / `labelIds`, `projectId`,
-  `blockerAttention` (`unresolvedBlockerCount`, `sampleBlockerIdentifier`, `directBlockerIssueId`, decided at each read from the
-  blocked-by links: a blocker that closes frees the ticket), `activeRun` (the ticket's newest queued or running run of the
-  heartbeat-runs read, its fields as that read has them; null: none), the description cut at 1,000 characters and
-  `descriptionTruncated`. The single ticket read carries the whole `blockedBy` and `blocks` lists (`id`, `identifier`, `title`,
-  `status` each, resolved or not); without the layer they are empty. A ticket with no link made here keeps a `blockedBy`,
-  `blocks` or `blockerAttention` of its own (put there with `set` or by a layer). The per-label lists, and so today's page, are as without the
-  layer: the same tickets, the same counts on `north` and `south`. The layer adds, on both projects (P is `NTH` or `STH`; the other
+  (`GET companies/<id>/goals`: `id`, `companyId`, `title`, `description`, `level`, `status`, `parentId`, `ownerAgentId`,
+  `createdAt`, `updatedAt`, as the board's code has a goal; no live board has one yet). Every list row, of the open list and of the
+  per-label lists alike (the same keys), carries what the live board's does besides the ticket's own fields: `assigneeAgentId`
+  (null: nobody), `status`, `goalId` (null: none), `labels` / `labelIds`, `projectId`, `blockerAttention`, `activeRun`, the
+  description cut at 1,200 characters and `descriptionTruncated`. `blockerAttention` has the live board's thirteen keys
+  (`attentionBlockerCount`, `blockingTreeLive`, `coveredBlockerCount`, `directBlockerIssueId`, `pendingFinalizeBlockerIssueIds`,
+  `reason`, `sampleBlockerIdentifier`, `sampleStalledBlockerIdentifier`, `stalledBlockerCount`, `state`, `terminalBlocker`,
+  `terminalBlockerIssueId`, `unresolvedBlockerCount`), decided at each read: an open blocked-by link gives `reason:
+  "active_dependency"`, an open child ticket `state: "covered", reason: "active_child"`, each counted in `unresolvedBlockerCount`
+  with the first named in `sampleBlockerIdentifier`; a blocker that closes frees the ticket. With no link it has one of the live
+  board's two forms: `state: "none", reason: null`, or (on a labelled blocked ticket, P-2 here) `state: "needs_attention", reason:
+  "attention_required"` with a `terminalBlockerIssueId`, both with the count 0: only `unresolvedBlockerCount` may be decided by.
+  `activeRun` is on list rows only (null: none); its fields are the heartbeat-runs read's, a guess, as no live board's has been
+  seen: only that it is not null may be relied on. The single ticket read carries `blockedBy` on every ticket (`[]` with no link;
+  a child is not in it) and `blocks`, each entry `id`, `identifier`, `title`, `status`, `displayStatus`, `priority`,
+  `assigneeAgentId`, `assigneeUserId`, `scheduledRetry`, `activeRecoveryAction`, resolved or not. A ticket with no link made here
+  keeps a `blockedBy`, `blocks` or `blockerAttention` of its own (put there with `set` or by a layer). Today's page, which ignores
+  the new fields, is as without the
+layer: the same tickets, the same counts on `north` and `south`. The layer adds, on both projects (P is `NTH` or `STH`; the other
   board's prefix is the other one), the agents `FW_Parallel_Developer` and `FW_Orchestrator`, the label `fdr_blocked`, two goals
   (`goal-<project>-1` "exec-try-first", `goal-<project>-2` "exec-try-second") and these tickets; with it on, the Archive and the
   accepted list also hold its two closed ones (P-411, P-440):
@@ -2017,6 +2027,9 @@ their own start scripts, proxy or test data. It is test support: not in the imag
   | P-409 | `blocked` | FW_Orchestrator | 2 | blocked by P-401, which is open |
   | P-410 | `blocked` | FW_Parallel_Developer | none | blocked by P-411, which is closed |
   | P-411 | `done` | FW_Parallel_Developer | none | the closed blocker |
+  | P-416 | `blocked` | FW_Orchestrator | none | waiting on its child P-417 (count 1, `active_child`; `blockedBy` empty) |
+  | P-417 | `todo` | FW_Parallel_Developer | none | the open child of P-416 |
+  | P-2 (standard) | `blocked`, `fdr_qa_1` | FW_Developer | none | carries the `needs_attention` no-link form (count 0) |
   | P-415 | `blocked`, `fdr_blocked` | FW_Parallel_Developer | none | waiting on the founder by label, and blocked by P-402 (open): the label wins |
   | P-440 | `done`, Planning | FW_Strategist | none | a closed planning ticket; its closing comment: "Cut as P-401 and P-409; added to P-402. Not ours: <other>-401 is the other board's, and P-9999 was never made." |
 
@@ -2088,8 +2101,8 @@ the run's clock is ahead. The actions, named in `tools/try/trycontrol.py`:
 |---|---|---|
 | `state` | (GET) | the run: sources, options, ports, hosts, the seeded pressed and held tickets, each project's tokens |
 | `clock` | `{"forward": 120}` | moves the clock of the service and the board forward |
-| `board` | `{"project", ...}` with any of `"fail": {"who_am_i": "words"}`, `"refuse": {"update_issue": {"status": 422, "body": {"message": "ticket is locked"}}}`, `"dead": true`, `"sleep": {"issue": 3}`, `"issue_fails": {"id-NTH-7": "words"}`, `"answer_lost": {"update_issue": "update without its comment"}`, `"write_lost": [...]`, `"slow": [2, 50]`, `"comments_land"`, `"reopens_on_comment"`, `"blocked_at"`, `"goals": [{"id": "g-1", "title": "exec-one"}]` (W-J3: the company's goals; `[]`: none), `"filler": 30` (W-J3: that many open filler tickets, `<prefix>-7001` up, so the open list comes back full at a limit up to what it holds; `0` takes them away), `"lands_late": "NTH-97"` (needs an update that reached the board: hold the press with `slow`, not `write_lost`, before it; the last update sent for that ticket lands now, its comment with it; an update the board already applied is not applied again, as the comment is the real board's second write and changes nothing else) | how the stand-in board answers; GET `board?project=north` says how it is set (see below) |
-| `ticket` | `{"project", "identifier", "round": "1"\|"2"\|"planning"\|"closed"\|"none", "set": {"title", "status", "updatedAt", "blockedTransitionAt", ...}, "comment": {"body", "authorType"}, "read": false}`; and (W-J3) any of `"assignee": "FW_Orchestrator"` (an agent's name; `null`: nobody), `"status": "in_progress"` (an open status), `"blocked_by": ["NTH-401"]` (`[]`: no link), `"goal": "goal-north-1"` (`null`: none), `"run": "active"\|"finished"\|"none"` with `"run_hours"` | adds or changes a ticket (labels follow its round; `"none"` takes them off and leaves it open), then the service reads it (`"read": false`: not yet); the answer has the ticket as kept, its `row` in the open list (null when closed) and its `links` (`blockedBy`, `blocks`); GET `ticket?project=north&identifier=NTH-1` reads it with its comments |
+| `board` | `{"project", ...}` with any of `"fail": {"who_am_i": "words"}`, `"refuse": {"update_issue": {"status": 422, "body": {"message": "ticket is locked"}}}`, `"dead": true`, `"sleep": {"issue": 3}`, `"issue_fails": {"id-NTH-7": "words"}`, `"answer_lost": {"update_issue": "update without its comment"}`, `"write_lost": [...]`, `"slow": [2, 50]`, `"comments_land"`, `"reopens_on_comment"`, `"blocked_at"`, `"goals": [{"id": "g-1", "title": "exec-one"}]` (W-J3: the company's goals, each with `id` and `title` and any other of a goal's fields, the rest made up; `[]`: none), `"filler": 30` (W-J3: that many open filler tickets, `<prefix>-7001` up, so the open list comes back full at a limit up to what it holds; `0` takes them away), `"lands_late": "NTH-97"` (needs an update that reached the board: hold the press with `slow`, not `write_lost`, before it; the last update sent for that ticket lands now, its comment with it; an update the board already applied is not applied again, as the comment is the real board's second write and changes nothing else) | how the stand-in board answers; GET `board?project=north` says how it is set (see below) |
+| `ticket` | `{"project", "identifier", "round": "1"\|"2"\|"planning"\|"closed"\|"none", "set": {"title", "status", "updatedAt", "blockedTransitionAt", ...}, "comment": {"body", "authorType"}, "read": false}`; and (W-J3) any of `"assignee": "FW_Orchestrator"` (an agent's name; `null`: nobody), `"status": "in_progress"` (an open status), `"blocked_by": ["NTH-401"]` (`[]`: no link), `"children": ["NTH-417"]` (the child tickets it waits on; `[]`: none), `"goal": "goal-north-1"` (`null`: none), `"run": "active"\|"finished"\|"none"` with `"run_hours"` | adds or changes a ticket (labels follow its round; `"none"` takes them off and leaves it open), then the service reads it (`"read": false`: not yet); the answer has the ticket as kept, its `row` in the open list (null when closed) and its `links` (`blockedBy`, `blocks`); GET `ticket?project=north&identifier=NTH-1` reads it with its comments |
 | `read` | `{"project", "kinds": ["view"]}` | the service reads now, in the control's own thread, and answers when every read has ended: `view` (what an open reads), or any of `board`, `runs`, `apps`, `pulls` and `archive` (these two whatever their age), `accepted`, `git` |
 | `switch` | `{"project", "name", "on"}` | a feature switch of one project, as the settings page sets it |
 | `counts` | (GET), `{"reset": true}` | the board's calls by name, per project |
@@ -2178,7 +2191,8 @@ variable into words):
 - *The lanes' tickets* (start with `--with w_j3`; with `--board http` the service's reader goes through the stand-in's HTTP):
   hand a ticket to someone else `c ticket '{"project":"north","identifier":"NTH-401","assignee":"FW_Orchestrator"}'`, to nobody
   `c ticket '{"project":"north","identifier":"NTH-401","assignee":null}'`; move it `c ticket '{"project":"north","identifier":"NTH-401","status":"in_review"}'`;
-  block it `c ticket '{"project":"north","identifier":"NTH-404","blocked_by":["NTH-402"]}'` (`[]` unblocks); close its blocker
+  block it `c ticket '{"project":"north","identifier":"NTH-404","blocked_by":["NTH-402"]}'` (`[]` unblocks); have it wait on a
+  child `c ticket '{"project":"north","identifier":"NTH-404","children":["NTH-401"]}'` (`[]`: none); close its blocker
   `c ticket '{"project":"north","identifier":"NTH-402","round":"closed"}'` (its `blockerAttention` count is 0 at the next read; the
   closed ticket is in the Archive's list); give it a phase `c ticket '{"project":"north","identifier":"NTH-404","goal":"goal-north-2"}'`
   (`null` takes it off); a run `c ticket '{"project":"north","identifier":"NTH-404","run":"active"}'`, one that ended 7 hours ago
