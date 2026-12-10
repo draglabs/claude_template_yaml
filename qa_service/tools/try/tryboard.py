@@ -125,7 +125,14 @@ class TryBoard(FakeBoard):
                 self.calls.append(("issue", (issue_id,)))
             return Answer(problem=self.issue_fails[issue_id], status=502)
         answer = super().issue(issue_id)
-        return Answer(value=dict(answer.value, **self.links(issue_id))) if answer.ok else answer
+        if not answer.ok:
+            return answer
+        if self._linked_here(issue_id):
+            return Answer(value=dict(answer.value, **self.links(issue_id)))
+        return Answer(value=dict(self.links(issue_id), **answer.value))     # a ticket's own lists, put there by a layer, are kept
+
+    def _linked_here(self, tid: str) -> bool:
+        return tid in self.blocked_by or any(tid in blockers for blockers in self.blocked_by.values())
 
     # --- W-J3: the open list, the goals, and what a row carries of links and runs ---
 
@@ -155,7 +162,8 @@ class TryBoard(FakeBoard):
     def list_row(self, row: Dict[str, Any]) -> Dict[str, Any]:
         tid = row.get("id")
         description = row.get("description") or ""
-        return dict(row, goalId=row.get("goalId"), blockerAttention=self.attention(tid), activeRun=self.active_run(tid),
+        attention = self.attention(tid) if tid in self.blocked_by or "blockerAttention" not in row else row["blockerAttention"]
+        return dict(row, goalId=row.get("goalId"), blockerAttention=attention, activeRun=self.active_run(tid),
                     description=description[:LIST_DESCRIPTION_CHARS], descriptionTruncated=len(description) > LIST_DESCRIPTION_CHARS)
 
     def open_tickets(self, statuses, limit: int):

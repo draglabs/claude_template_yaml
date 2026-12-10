@@ -1997,7 +1997,8 @@ their own start scripts, proxy or test data. It is test support: not in the imag
   blocked-by links: a blocker that closes frees the ticket), `activeRun` (the ticket's newest queued or running run of the
   heartbeat-runs read, its fields as that read has them; null: none), the description cut at 1,000 characters and
   `descriptionTruncated`. The single ticket read carries the whole `blockedBy` and `blocks` lists (`id`, `identifier`, `title`,
-  `status` each, resolved or not); without the layer they are empty. The per-label lists, and so today's page, are as without the
+  `status` each, resolved or not); without the layer they are empty. A ticket with no link made here keeps a `blockedBy`,
+  `blocks` or `blockerAttention` of its own (put there with `set` or by a layer). The per-label lists, and so today's page, are as without the
   layer: the same tickets, the same counts on `north` and `south`. The layer adds, on both projects (P is `NTH` or `STH`; the other
   board's prefix is the other one), the agents `FW_Parallel_Developer` and `FW_Orchestrator`, the label `fdr_blocked`, two goals
   (`goal-<project>-1` "exec-try-first", `goal-<project>-2` "exec-try-second") and these tickets; with it on, the Archive and the
@@ -2183,9 +2184,9 @@ variable into words):
   (`null` takes it off); a run `c ticket '{"project":"north","identifier":"NTH-404","run":"active"}'`, one that ended 7 hours ago
   `c ticket '{"project":"north","identifier":"NTH-404","run":"finished","run_hours":7}'`, none `"run":"none"`; a board with other
   goals `c board '{"project":"south","goals":[{"id":"g-9","title":"exec-other"}]}'`, or none `"goals":[]`; the open list full at the
-  service's limit `c board '{"project":"north","filler":600}'` (back with `"filler":0`). The list itself, as the board answers it:
-  start with `--board http`, then `c raw '{"source":"board","project":"north","path":"companies/co-north/issues?status=todo,in_progress,blocked,backlog,in_review&limit=5","status":200,"body":"[{"}'`
-  serves a malformed one at that exact address.
+  service's limit: `c board '{"project":"north","filler":600}'`, a number at least the limit the service asks (back with
+  `"filler":0`). A malformed list: start with `--board http` and `c raw` it at the path exactly as the service's reader asks it
+  (after `/api/`, its query as that reader writes it, commas quoted or not, and its limit), which `raw` matches letter for letter.
 - *Take a ticket's labels off:* `c ticket '{"project":"north","identifier":"NTH-1","round":"none"}'`: open, in no label's list (off
   today's page), in the open list; a closed ticket comes back `todo`. To have a ticket leave the board's open tickets, `"round":"closed"`.
 - *A press held past its 30 s* (a run with the front): `c front '{"hold":{"path":"/press","seconds":40}}'`, press in the browser: the
@@ -2237,7 +2238,7 @@ variable into words):
   `opened.hide()` and `opened.show()` emulate it, setting what the document says (`visibilityState`, `hidden`) and firing
   `visibilitychange`, and say so in the page's console. The browser does not stop or slow the page's timers as a real hidden tab
   does: what is tried is what the page itself does when told it is hidden. There is no screen reader either: what one would say is
-  tried from the accessibility tree Chromium builds (Playwright's `get_by_role` and names, `locator.aria_snapshot()`), and live
+  tried from the accessibility tree Chromium builds (Playwright's `get_by_role` and accessible names), and live
   regions by their `aria-live` attribute and the text put in them. A pass that must hear the page uses a real browser and a real screen
   reader, outside the harness.
 - `ticket` always takes the identifier (`NTH-5`); the board's id is `id-` and the identifier (`id-NTH-5`, as `issue_fails` wants it).
