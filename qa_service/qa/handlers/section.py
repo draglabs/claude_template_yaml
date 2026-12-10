@@ -49,8 +49,9 @@ ROUNDS = ("1", "2", view.PLANNING_ROUND)
 
 
 def rounds(request: Request) -> Tuple[str, ...]:
-    """The rounds a post may name: with the `archive` switch on (W-H11), the Archive's too."""
-    return ROUNDS + ((archive.ROUND,) if switches.is_on(request.project, archive.SWITCH) else ())
+    """The rounds a post may name: with the `archive` switch on (W-H11), the Archive's too; with `start-press` (W-J1), Start's."""
+    return (ROUNDS + ((archive.ROUND,) if switches.is_on(request.project, archive.SWITCH) else ())
+            + ((presses.START_ROUND,) if switches.is_on(request.project, presses.START_SWITCH) else ()))
 # How many drafts one user may hold for tickets no list held and the board has not confirmed.
 MAX_UNVERIFIED_DRAFTS = 50
 TOO_MANY_UNVERIFIED = ("You already hold %d notes on tickets this page could not confirm, so this one was not saved. "

@@ -169,9 +169,15 @@ class Control:
         if not isinstance(identifier, str) or not identifier:
             raise Refused("identifier is the ticket's identifier, e.g. %s-12" % trydata.PROJECTS[name]["prefix"])
         board = self.run.boards[name]
-        if set(body) - {"project", "identifier", "round", "set", "comment", "read"}:
-            raise Refused("a ticket takes project, identifier, round, set, comment and read")
-        if "round" in body or "set" in body or "comment" in body:
+        if set(body) - {"project", "identifier", "round", "set", "comment", "read", "blocked_by"}:
+            raise Refused("a ticket takes project, identifier, round, set, comment, blocked_by and read")
+        if "blocked_by" in body:
+            # W-J1: the tickets it waits on, by identifier ([] for none), as its list row and its single read then say them.
+            named = body["blocked_by"]
+            if not isinstance(named, list) or not all(isinstance(one, str) and one for one in named):
+                raise Refused("blocked_by is a list of the identifiers of the tickets it waits on, [] for none")
+            board.blocked_by[trydata.ticket_id(identifier)] = [trydata.ticket_id(one) for one in named]
+        if "round" in body or "set" in body or "comment" in body or "blocked_by" in body:
             round_ = body.get("round")
             try:
                 trydata.put_ticket(board, self.run.clock.now, identifier, None if round_ is None else str(round_), body.get("set"),

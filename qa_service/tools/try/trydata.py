@@ -27,7 +27,10 @@ GIT_API_URL = "https://git.example.test/api/v4"
 
 # The labels the service reads, by name, and the ids the stand-in board gives them.
 LABELS = {"fdr_qa_1": "label-1", "fdr_qa_2": "label-2", "lead_review": "label-3", "fdr_question": "label-4"}
-ROUND_LABEL = {"1": "fdr_qa_1", "2": "fdr_qa_2", "planning": "fdr_question"}
+# W-J1: fdr_start is on a stand-in board only where the w_j1 layer puts it (north), so south is a board without it.
+START_LABEL, START_LABEL_ID = "fdr_start", "label-5"
+LAYER_LABELS = {START_LABEL: START_LABEL_ID}
+ROUND_LABEL = {"1": "fdr_qa_1", "2": "fdr_qa_2", "planning": "fdr_question", "start": START_LABEL}
 AGENTS = [{"id": "a-builder", "name": "FW_Developer"}, {"id": "a-ref", "name": "FW_Refactor_Developer"},
           {"id": "a-lead", "name": "FW_Paperclip_Lead"}, {"id": "a-strat", "name": "FW_Strategist"}]
 # The two users of every project: one may press, one may only look.
@@ -154,7 +157,7 @@ def ticket_id(identifier: str) -> str:
 
 
 def _label(name: str) -> Dict[str, str]:
-    return {"id": LABELS[name], "name": name}
+    return {"id": LABELS.get(name) or LAYER_LABELS[name], "name": name}
 
 
 def _off_every_list(board, tid: str) -> None:
@@ -166,7 +169,7 @@ def _off_every_list(board, tid: str) -> None:
 
 def put_ticket(board, now: float, identifier: str, round_: Optional[str] = None, fields: Optional[Mapping[str, Any]] = None,
                comment: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
-    """Adds a ticket, or changes one. `round_`: "1", "2" or "planning" (it waits there, under that label), "closed" (status done, in
+    """Adds a ticket, or changes one. `round_`: "1", "2", "planning" or "start" (it waits there, under that label), "closed" (status done, in
     the Archive's list), "none" (in no list) or None (where it is). `fields` are set on the ticket and its list row as they are (any
     field the board sends: title, status, updatedAt, blockedTransitionAt, projectId, description, ...; None removes one). `comment` is
     added to its comments: `body`, and `authorType` ("agent" or "user"), `createdAt`, `authorAgentId` when given. The ticket, as kept."""
@@ -199,8 +202,10 @@ def put_ticket(board, now: float, identifier: str, round_: Optional[str] = None,
     _off_every_list(board, tid)
     names = [one.get("name") for one in ticket.get("labels") or []]
     for name in names:
-        if name in LABELS:
-            board.rows_by_label.setdefault(LABELS[name], []).append(dict(ticket))
+        if name in LABELS or name in LAYER_LABELS:
+            board.rows_by_label.setdefault(LABELS.get(name) or LAYER_LABELS[name], []).append(dict(ticket))
+    if round_ == "start" and hasattr(board, "blocked_by"):
+        board.blocked_by.setdefault(tid, [])          # its single read says it waits on nothing until a blocker is set
     if ticket.get("status") == "done" and not names:
         board.rows_by_status.setdefault("done", []).insert(0, dict(ticket))
     if comment is not None:
@@ -257,6 +262,30 @@ def pull_request(githost, project: str, repo: str, number: int, identifier: str,
     listed = tuple(githost.pulls[repo].value) if repo in githost.pulls and githost.pulls[repo].ok else ()
     diff = "%s/%s/%s/-/merge_requests/%d/diffs" % (GIT_API_URL.split("/api/")[0], project, repo, number)
     githost.set_pulls(repo, *(listed + (PullRequest(repo, number, state, "%s-the-change" % identifier, "The change for %s" % identifier, diff),)))
+
+
+def start_ticket(board, now: float, identifier: str, blocked_by: Iterable[str] = (), tab: str = "p1", hours: float = 2.0) -> Dict[str, Any]:
+    """W-J1: a ticket carrying fdr_start, blocked and its builder's as the board cuts one, waiting on the tickets `blocked_by` names (by
+    identifier). The stand-in board says its blockers as the live one does: the list row's `blockerAttention`, the single read's
+    `blockedBy`, both from where those tickets stand when it is read."""
+    found = put_ticket(board, now, identifier, "start", {"projectId": tab, "title": "Not started yet: %s" % identifier,
+                                                         "updatedAt": at(now, hours), "blockedTransitionAt": at(now, hours),
+                                                         "description": "**What:** a made-up ticket waiting for Start."})
+    board.blocked_by[ticket_id(identifier)] = [ticket_id(one) for one in blocked_by]
+    return found
+
+
+def w_j1(world: "World") -> None:
+    """W-J1, the Start press: fdr_start on north's board (south's has none: nothing of it is drawn there). Identifiers 60-69.
+    NTH-60 waits for Start with no blocker; NTH-61 waits for Start and on NTH-62, which is open (in progress, in no list); NTH-63 waits for
+    Start on the Website tab. Close the blocker: `ticket {"project":"north","identifier":"NTH-62","set":{"status":"done"}}`; give a ticket
+    one: `ticket {"project":"north","identifier":"NTH-60","blocked_by":["NTH-62"]}`."""
+    now, north = world.now, world.boards["north"]
+    north.label_ids[START_LABEL] = START_LABEL_ID
+    put_ticket(north, now, "NTH-62", "none", {"title": "The ticket NTH-61 waits on", "status": "in_progress"})
+    start_ticket(north, now, "NTH-60", hours=5)
+    start_ticket(north, now, "NTH-61", blocked_by=["NTH-62"], hours=4)
+    start_ticket(north, now, "NTH-63", tab="p2", hours=1)
 
 
 # --- the layers: the standard data, and what later items add ---
@@ -324,7 +353,7 @@ def standard(world: World) -> None:
 
 
 # A later item adds its layer here: "w_xx": w_xx. QA asks for it with `--with w_xx`.
-LAYERS: Dict[str, Callable[[World], None]] = {}
+LAYERS: Dict[str, Callable[[World], None]] = {"w_j1": w_j1}
 
 
 def layer_from_file(path: str) -> Callable[[World], None]:

@@ -7,7 +7,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import asdict, dataclass, field, fields
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Collection, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from .answer import Answer
 from . import comments as comments_module
@@ -16,7 +16,10 @@ from .times import parse_time  # noqa: F401  (kept here: callers read it as wait
 
 FIRST, SECOND = "1", "2"
 LABELS = {"fdr_qa_1": FIRST, "fdr_qa_2": SECOND}
-ROUND_WORDS = {FIRST: "First look", SECOND: "Final accept"}
+# W-J1, behind the start-press switch: a ticket carrying fdr_start waits for Start, in a stage of its own before the QA stage. Its label is
+# read only with the switch on, so it is not one of LABELS.
+START, START_LABEL = "start", "fdr_start"
+ROUND_WORDS = {FIRST: "First look", SECOND: "Final accept", START: "Not started"}
 WHAT_TO_TRY = "## What to try"
 _REVIEW = re.compile(r"## Review(\s+[—–-].*)?")
 # How many of a ticket's newest comments are asked for. A waiting ticket's "what to try" is within the newest few.
@@ -90,6 +93,21 @@ class Ticket:
     sent_notes: Tuple[Dict[str, Any], ...] = ()      # the QA notes comments already sent on it in this round, oldest first
     stay_began: Optional[float] = None               # which stay of the ticket in this round the list shows (qa/stays.py)
     waited_at_least: bool = False                    # waiting_since is a lower bound: shown as "at least" (qa/stays.py)
+    # W-J1, a Start ticket only: the open blockers the list row counts (blockerAttention), and the one it names. Kept only when set, so a
+    # list with no Start ticket is kept as it was before them.
+    blockers: int = 0
+    blocker: str = ""
+
+    def __repr__(self) -> str:
+        """As the dataclass writes it, with the Start fields only when set: the self-refresh page's prints (fresh.print_of) of a list with
+        no Start ticket are then the prints they were before them."""
+        shown = [(one.name, getattr(self, one.name)) for one in fields(self)
+                 if one.name not in _KEPT_ONLY_WHEN_SET or getattr(self, one.name) != one.default]
+        return "%s(%s)" % (type(self).__qualname__, ", ".join("%s=%r" % pair for pair in shown))
+
+    @property
+    def is_start(self) -> bool:
+        return self.round == START
 
     @property
     def round_words(self) -> str:
@@ -106,13 +124,21 @@ class Ticket:
         return PROJECT_UNKNOWN if self.project_id else NO_PROJECT
 
     def to_dict(self) -> Dict[str, Any]:
-        return asdict(self)
+        found = asdict(self)
+        for name in _KEPT_ONLY_WHEN_SET:
+            if found[name] == _DEFAULTS[name]:
+                del found[name]
+        return found
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> "Ticket":
         found = dict(data)
         found["sent_notes"] = tuple(found.get("sent_notes") or ())
         return cls(**found)
+
+
+_KEPT_ONLY_WHEN_SET = ("blockers", "blocker")
+_DEFAULTS = {one.name: one.default for one in fields(Ticket)}
 
 
 def _label_names(row: Mapping[str, Any]) -> List[str]:
@@ -183,6 +209,42 @@ def tickets_from(rows: Sequence[Mapping[str, Any]], comments: Mapping[str, Answe
             older_unread=len(listed) >= COMMENTS_READ and not what_to_try(listed),
             both_labels=len(set(carried)) > 1, sent_notes=tuple(comments_module.sent_notes(listed, round_))))
     found.sort(key=lambda one: (one.waiting_since is None, one.waiting_since or 0.0, one.identifier))
+    return found, unreadable
+
+
+def _blockers(row: Mapping[str, Any]) -> Tuple[int, str]:
+    """(open blockers, the one named) as the list row's `blockerAttention` says them; (0, "") for what is not a count of them."""
+    attention = row.get("blockerAttention")
+    if not isinstance(attention, Mapping):
+        return 0, ""
+    count = attention.get("unresolvedBlockerCount")
+    if not isinstance(count, int) or isinstance(count, bool) or count < 1:
+        return 0, ""
+    return count, _text(attention.get("sampleBlockerIdentifier"))
+
+
+def start_tickets_from(rows: Sequence[Mapping[str, Any]], project_names: Mapping[str, str], prefix: str,
+                       taken: Collection[str]) -> Tuple[List[Ticket], int]:
+    """(the tickets waiting for Start, rows that could not be one): the rows carrying fdr_start, once each, in the registered ticket prefix.
+    A ticket in `taken` (already waiting in a QA round) is not drawn a second time. Their comments are not read: the section shows what the
+    row says (title, summary, its open blocker)."""
+    found: List[Ticket] = []
+    unreadable, seen = 0, set(taken)
+    for row in rows:
+        identifier, issue_id = _text(row.get("identifier")), _text(row.get("id"))
+        if START_LABEL not in _label_names(row) or (identifier and not identifier.startswith(prefix + "-")):
+            continue
+        if not identifier or not issue_id:
+            unreadable += 1
+            continue
+        if issue_id in seen:
+            continue
+        seen.add(issue_id)
+        project_id = _text(row.get("projectId"))
+        count, named = _blockers(row)
+        found.append(Ticket(id=issue_id, identifier=identifier, title=_text(row.get("title")) or identifier, round=START,
+                            project_id=project_id, project=project_names.get(project_id, "") if project_id else "",
+                            summary=summary_of(row.get("description")), blockers=count, blocker=named))
     return found, unreadable
 
 

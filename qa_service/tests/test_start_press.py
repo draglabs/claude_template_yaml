@@ -146,6 +146,7 @@ class StartTicketsTest(helpers.unittest.TestCase):
         plain = waiting.Ticket(id="id-1", identifier="ACM-1", title="T", round="1")
         self.assertNotIn("blockers", plain.to_dict())
         self.assertNotIn("blocker", plain.to_dict())
+        self.assertNotIn("blocker", repr(plain))                 # the self-refresh page's prints of it are as before (fresh.print_of)
         started = waiting.Ticket(id="id-31", identifier="ACM-31", title="T", round="start", blockers=1, blocker="ACM-40")
         self.assertEqual(waiting.Ticket.from_dict(started.to_dict()), started)
 
@@ -247,7 +248,7 @@ class PressTest(Case):
         drawn = helpers.drawn_stay(self.registry_store(), "id-30", "start")
         self.press(30)
         other = self.post("/press", inplace=True, drawn=drawn, ticket="id-30", kind="start")
-        self.assertIn("Nothing was sent", other.text)
+        self.assertIn("nothing was sent", other.text.lower())
         self.assertEqual(self.board.count("update_issue"), 1)
 
     def test_a_board_that_refuses_takes_the_record_back_and_keeps_the_note(self):
@@ -349,6 +350,15 @@ class SwitchOffTest(Case):
         response = self.post("/press", inplace=True, ticket="id-30", kind="start", stay="0")
         self.assertIn("Nothing was sent", response.text)
         self.assertEqual(self.board.writes, [])
+
+    def test_switched_on_the_labels_are_asked_at_once_and_the_tickets_drawn_on_the_next_read(self):
+        self.page()
+        self.fake.run_behind()
+        self.registry_store().set_switch(SWITCH, True)
+        self.clock.forward(61)
+        self.page()
+        self.fake.run_behind()
+        self.assertIn("ACM-30", self.page())
 
     def test_off_nothing_of_it_is_drawn(self):
         text = self.page()

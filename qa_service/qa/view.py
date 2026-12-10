@@ -112,7 +112,8 @@ def _waiting(registration: "Registration", kept: Optional["KeptList"], snapshot:
                                  project_id=one.project_id, project=one.project, summary=one.summary),
                 "url": issue_url(board.base_url, board.ticket_prefix, one.identifier), "waited": "", "since": one.since or None,
                 "pressed_only": True, "tab": press_tab(one, snapshot)})
-    tickets.sort(key=lambda entry: (not entry["since"], entry["since"] or 0.0, entry["ticket"].identifier))
+    # W-J1: the tickets not started come first in a tab, the stage before the QA stage (with the start-press switch off there are none).
+    tickets.sort(key=lambda entry: (not entry["ticket"].is_start, not entry["since"], entry["since"] or 0.0, entry["ticket"].identifier))
     unreadable = unreadable_words(snapshot.unreadable)
     return {"state": "list", "tickets": tickets, "empty": NOTHING_WAITING, "unreadable": unreadable,
             "age": "Read %s ago." % how_long(now - kept.read_at), "problem": problem, "problem_ago": problem_ago,
@@ -161,6 +162,8 @@ def commits_of(registration: "Registration", rows: Mapping[Tuple[str, str, str],
 
 
 BEING_READ = "Where it is now is being read."
+START_NOBODY = ("No run is working on this ticket or waiting for it. While a ticket it waits on is open that is as it should be, and it "
+                "begins by itself when that one closes; if it waits on none, something has gone wrong.")
 READ_FAILED = "Where it is could not be read just now: %s"
 
 
@@ -188,6 +191,9 @@ def place_of(press: "PressRow", viewer: Viewer, agents: Mapping[str, str]) -> Di
         return {"state": "pending", "sentence": failed or BEING_READ, "age": "", "pending": not failed, "problem": ""}
     stale = viewer.now - kept.read_at > pressed_rules.RUNS_STALE_S
     place = pressed_rules.where_is(read.runs, press.ticket, began, agents, kept.read_at, read.window, stale)
+    if place.state == pressed_rules.NOBODY and press.kind == "start":
+        # A Start whose ticket waits on an open blocker leaves no run on it, and that is not a fault (W-J1): said as what may be so.
+        place = pressed_rules.Place(place.state, START_NOBODY if not stale else "Last known: " + START_NOBODY[0].lower() + START_NOBODY[1:])
     return {"state": place.state, "sentence": place.sentence.rstrip(".") + ", as of %s ago." % how_long(viewer.now - kept.read_at), "age": "",
             "pending": False, "problem": failed if kept.problem and (kept.tried_at or 0) > kept.read_at else ""}
 
@@ -424,7 +430,8 @@ def all_acts(snapshot: Optional[Snapshot], viewer: Viewer, registration: "Regist
     board = registration.board
     agents = {agent_id: name for name, agent_id in snapshot.agents.items()}
     for ticket in snapshot.tickets:
-        button = ({"kind": "accept", "label": "Accept"} if ticket.is_second else {"kind": "complete", "label": "QA complete"})
+        button = ({"kind": "accept", "label": "Accept"} if ticket.is_second else
+                  {"kind": "start", "label": comments.START} if ticket.is_start else {"kind": "complete", "label": "QA complete"})
         found[key_of(ticket.identifier)] = acts(
             key_of(ticket.identifier), "waiting", ticket.id, ticket.identifier, ticket.round, ticket.stay_began, viewer,
             issue_url(board.base_url, board.ticket_prefix, ticket.identifier), ticket.sent_notes, button, agents=agents, listed=True,

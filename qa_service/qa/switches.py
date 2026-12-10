@@ -42,6 +42,9 @@ SWITCHES: tuple = (
     Switch("archive", "Gives each tab of the view an Archive beside its waiting tickets: that board project's closed tickets, the most "
            "recently accepted first, ten at a time as the list is scrolled, each with its rundown when opened and a note box whose Send "
            "to team posts the note on the closed ticket.", "W-H11", "2026-12-04"),
+    Switch("start-press", "Shows each ticket that carries fdr_start in a stage Not started in its project's tab, with a Start button: the "
+           "press posts his notes under the line Start, clears fdr_start, and sets the ticket in progress, or, while it waits on an open "
+           "blocker, leaves it to begin by itself when that one closes.", "W-J1", "2026-12-10"),
 )
 
 

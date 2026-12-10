@@ -166,7 +166,8 @@ class FakeBoard(Board):
         names.update({one.get("id"): one.get("name") for one in row.get("labels") or [] if isinstance(one, dict)})
         row["labelIds"] = list(labels)
         row["labels"] = [{"id": one, "name": names.get(one, one)} for one in labels]
-        row.update(assigneeAgentId=assignee, status=status)
+        # Only what the update sent: a Start with a blocker open (W-J1) sends neither, and the board leaves both as they were.
+        row.update({key: value for key, value in (("assigneeAgentId", assignee), ("status", status)) if value})
         self.issues[ticket] = row
         for label_id, rows in self.rows_by_label.items():
             if label_id not in labels:
