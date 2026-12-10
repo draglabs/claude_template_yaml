@@ -1403,14 +1403,12 @@
       waits.task = task;
       waits.timer = null;
       if (paused()) return;
-      var timer = win.setTimeout(function () {
+      waits.timer = win.setTimeout(function () {             // (hiding clears it: it never runs while paused)
         if (waits.task !== task) { task(); return; }        // an earlier watch's: it sees it is not the latest and ends
         waits.timer = null;
-        if (paused()) return;
         waits.task = null;
         task();
       }, ms);
-      waits.timer = timer;
     };
     doc.addEventListener("visibilitychange", function () {
       if (!polling()) return;

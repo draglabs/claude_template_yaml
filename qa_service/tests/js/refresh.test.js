@@ -1300,6 +1300,36 @@ test("ruling 4: the poll's answer arriving after the tab was hidden asks for not
   assert.match(unit(h.doc, "t-ACM-2").textContent, /try two, again/);
 });
 
+test("ruling 4: the board part arriving after the tab was hidden is not drawn (a draw may ask); back in front it is", async () => {
+  const h = start(harness());
+  changeTo(h, "fragment_changed.html");
+  const board = h.answers.board;
+  h.answers.board = (url) => { hide(h); return board(url); };              // hidden while the board part is out
+  await h.tick();
+  assert.deepEqual(h.fetched, ["/view/version", "/view/board?tab=p-p1"]);
+  assert.doesNotMatch(unit(h.doc, "t-ACM-2").textContent, /try two, again/);
+  h.answers.board = board;
+  show(h);
+  await settle();
+  assert.match(unit(h.doc, "t-ACM-2").textContent, /try two, again/);
+});
+
+test("coming back in front while an ask is still out does not ask a second time", async () => {
+  const h = start(harness());
+  const real = h.win.fetch;
+  const out = [];
+  h.win.fetch = (url, init) => new Promise((resolve) => { out.push(() => resolve(real(url, init))); });
+  await h.tick();                                                           // the poll's ask goes out and is not answered yet
+  hide(h);
+  show(h);
+  await settle();
+  assert.equal(out.length, 1);
+  h.win.fetch = real;
+  out[0]();
+  await settle();
+  assert.equal(h.live().length, 1);                                         // answered: the next ask is set, once
+});
+
 // 5. Focus on the summary of a closed opener releases a section that goes, as it does one that is drawn again; the focus is handed on.
 async function goneWithSummaryFocus(h, key) {
   const box = h.doc.getElementById("note-" + key);
