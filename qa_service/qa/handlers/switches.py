@@ -38,4 +38,5 @@ def post(request: Request) -> Response:
         return settings._page(request, NOT_WRITTEN, ok=False, status=500)
     if not changed:
         return settings._page(request, "The switch %s is already %s. Nothing was changed." % (name, state))
+    request.app.refresher.changed(request.registry.by_host(request.host))     # W-J8: what is read may change with it (fdr_start, W-J1)
     return settings._page(request, "The switch %s is %s." % (name, state))

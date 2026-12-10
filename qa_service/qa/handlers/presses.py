@@ -144,6 +144,8 @@ def press(request: Request) -> Response:
         sentence = _press_locked(request, kind, where, ticket)
     finally:
         lock.release()
+        if getattr(request, "board_asked", False):
+            request.app.refresher.changed(request.project)    # W-J8: what the press did is waited on: the next read of the lists is not floored
     return section.answer(request, key, sentence)
 
 
@@ -161,6 +163,7 @@ def _press_locked(request: Request, kind: presses.Kind, where: str, ticket) -> s
         return (OUT_OF_DATE_STAY if earlier_stay else OUT_OF_DATE) % ticket.identifier
 
     board = section.board_for_press(request)
+    request.board_asked = True                  # W-J8: from here the press may change the board, whatever it comes to
     read = board.issue(ticket.id)
     if not read.ok:
         return "Nothing was sent: %s" % read.problem
@@ -174,6 +177,7 @@ def _press_locked(request: Request, kind: presses.Kind, where: str, ticket) -> s
             # press's own comment says it landed (the label gone without it: its notes did not reach the board, W-H15), and nothing is judged before two minutes
             # after the service stopped waiting. Nothing is sent here for it.
             signs, said = settle.read(board, live, carried, row, getattr(section.snapshot(request), "agents", None))
+            store.note_read(live.id, request.app.clock())          # W-J8: this read counts for the ticket's floor
             if signs is None:
                 return UNREAD % said
             outcome = settle.apply(store, live, signs, request.now, request.app.clock())
@@ -252,6 +256,7 @@ def _press_locked(request: Request, kind: presses.Kind, where: str, ticket) -> s
         if not again.ok:
             known += "; " + _known("the re-read", again)
             store.mark_unconfirmed(recorded, gave_up, known)
+            store.note_read(recorded, request.app.clock())          # W-J8: the press's own read counts for the ticket's floor
             store.release_claim(token)
             settled = True
             _not_done(kind, ticket, known, "held, to be settled by a read")
@@ -286,6 +291,7 @@ def _press_locked(request: Request, kind: presses.Kind, where: str, ticket) -> s
         # ticket, and a ticket without the label and with no comment of the press has its notes given back two minutes after the give-up.
         known += "; the re-read: the ticket %s %s" % ("still carried" if carried else "no longer carried", kind.remove) + ("; " + why if found is None else "")
         store.mark_unconfirmed(recorded, gave_up, known)
+        store.note_read(recorded, request.app.clock())              # W-J8: the press's own read counts for the ticket's floor
         store.release_claim(token)
         settled = True
         _not_done(kind, ticket, known, "held, to be settled by a read")
@@ -343,6 +349,7 @@ def finish(request: Request) -> Response:
         sentence = _finish_locked(request, live, kind, ticket)
     finally:
         lock.release()
+        request.app.refresher.changed(request.project)        # W-J8, as a press
     return section.answer(request, key, sentence)
 
 

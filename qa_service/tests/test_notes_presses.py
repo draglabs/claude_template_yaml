@@ -8,6 +8,7 @@ import sqlite3
 import helpers
 import test_view_page as tv
 from qa.answer import Answer
+from qa.fresh import LISTS_FLOOR_S
 from qa.fakes.services import FakeServices
 from qa.wsgi import App
 
@@ -270,7 +271,7 @@ class PressTest(Case):
         self.page()
         self.fake.run_behind()
         self.site.fail("app", "not answering now")
-        self.clock.forward(5)
+        self.clock.forward(LISTS_FLOOR_S)              # past the floor under an open's read (W-J8)
         self.page()
         self.fake.run_behind()
         self.post("/press", ticket="id-1", kind="complete")

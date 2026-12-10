@@ -585,6 +585,32 @@ and protected release tags that only the service's release token may create. Wha
   sentence: the board cannot be reached, and a comment on the ticket itself still
   works. A read that fails behind a page leaves the list as it was and says, under
   the age, when it failed and what the board answered.
+- **A floor under what a request can cost** (W-J8). A signed-in request that would have the board read (an open of the view, the
+  status page, the harness page or the Release Manager; a section's ask, `GET /section`) is answered from what is kept, with its age
+  in the words above, while a read of the same kind for the same project began within its floor. The floors are in `qa/fresh.py`
+  with the other periods. **The lists** (`fresh.LISTS_FLOOR_S`, 10 seconds): each of the refresher's board steps `board`, `runs` and
+  `accepted` (`fresh.FLOORED_STEPS`) is read for requests at most once in 10 seconds per project (the apps' status addresses are
+  not the board, and a release followed from an open needs them as they are: they are asked at every open, as before). **One ticket**
+  (`fresh.TICKET_FLOOR_S`, 5 seconds): a held or given-back press's ticket is read at most once in 5 seconds (kept on the press's
+  row, below, so per ticket: two held presses of one project are each read at every ask of the held watch). Neither is longer
+  than the shortest wait of `view.js`'s section watches (10 seconds between two asks of the held watch, 12 of the pending one;
+  the held watch's first ask, 5 seconds), so the watch, one reader, still has a read at every ask and settles a held press when it
+  did. Without them, W-H7's security review measured 100 asks for one section causing 194 board calls; with them, 2.
+  - **Per project, not per person:** every user, tab and session of a project shares its floors; two projects never do. A
+    signed-out request, or one for another project's host, reads nothing, as before.
+  - **Claimed under the refresher's lock:** requests at the same instant, on any of the threads, claim one read; the others are
+    answered from what is kept. A read that fails keeps its claim, so a board that is down is not asked more often.
+  - **Exempt:** a press (and Finish this press) reads the ticket and writes at once, inside a floor or not, and its own read of the
+    ticket counts for that ticket's floor. The service's own reads are not slowed: the open view's poll (one read a minute, W-H7),
+    a release followed, the Archive's step (its own period) and the try harness's `read`. Their reads count for the floor.
+  - **Nothing a person waits for is lost:** a press or a finish that reached the board, a note sent (or that may have been), a
+    switch changed, and a settle of a held or given-back press each mark the project changed, and a step last read before the
+    latest change is read at the next request that asks for it, inside its floor or not; the floor holds again after that read.
+    So the first open after his press, and the section watch's first ask after it, each have a read begun after the press.
+  - **What a user can cost the board, at most, an hour, per project:** 360 reads of the lists (each a warm refresh, 5 + k calls,
+    above) and 360 of the runs (1 + one per pressed ticket that has left the lists), besides the poll's 60 and one more of each
+    per change marked; 360 of the accepted tickets (2 calls, the status page and the Release Manager); and for each held or
+    given-back press (only a board that did not answer makes one; no request can), 720 reads of its ticket (2 calls each).
 - **As few calls as the board allows.** One refresh is: who the key is; the labels' ids
   (`fdr_qa_1`, `fdr_qa_2`, `lead_review`, `fdr_question`; not asked for when the store has them,
   and asked again only after an hour when one of the three lists came back empty with the kept ids or one is
@@ -891,7 +917,7 @@ and protected release tags that only the service's release token may create. Wha
     is busy is tried again at the next ask. After a swap the focus goes to the new result sentence.
   - **The poll settles by reading one ticket.** That request reads the ticket (one call) and its newest 100 comments (one more; before W-H15
     only while the label was on). The board step, which has the label from its lists, reads the comments of each held press's ticket (one
-    call each, the ticket left the list or not). A held press is read for at most once in 5 seconds (`READ_EVERY_S`, kept on the row) whoever asks, so 50 asks in a
+    call each, the ticket left the list or not). A held press is read for at most once in 5 seconds (one ticket's floor, `fresh.TICKET_FLOOR_S`, as `settle.READ_EVERY_S`, kept on the row; the press's own read counts, W-J8) whoever asks, so 50 asks in a
     second make one read; the others get the kept state. A read that failed counts as the attempt: it is noted when it ended, so a board
     that does not answer is asked no more often than one that does. It queues no board refresh and never sends the update; the update is sent once in the
     life of a press, whatever opens the page or presses by hand. Opening the view settles held presses first, inside the request, so one reload tells
@@ -1034,9 +1060,9 @@ and protected release tags that only the service's release token may create. Wha
   the read began. A page is drawn at once from what is kept and says how old that is ("as of 5 minutes ago"), or, before a
   read made after the press has arrived, that it is being read; a read that failed is one sentence in the section and the rest of
   the page is unaffected. A first open never makes the read in the request: it queues it behind the page. With script,
-  `view.js` asks again 4, 12 and 30 seconds after load, restarting from the first delay at each press, while a section is
+  `view.js` asks again 4 seconds after load, then 12 seconds after that answer and 30 after the next, restarting from the first delay at each press, while a section is
   marked `data-qa-pending`. It asks for that section alone, `GET /section?key=<key>` (keeping `?frame=1`), which answers one
-  section's HTML from what is kept and starts no board refresh; the runs step is queued behind it. It swaps in the section,
+  section's HTML from what is kept and starts no board refresh; the runs step is queued behind it, under the lists' floor (W-J8, above). It swaps in the section,
   never one he has the focus in or whose boxes hold text that differs from what they started with; without script the next
   load shows it. A section marked `data-qa-pending="held"` is a press the board did not answer (see "Not known and how it ends"):
   it is asked for as `&held=1`, on its own longer schedule, and settles by reading that one ticket; no runs read is queued for it.
@@ -1346,7 +1372,8 @@ on for the project on the settings page. The numbers are in one place, `qa/fresh
   a section, one read of the runs and one read of each pressed ticket that left the lists, a refresh (about 60 + 60 an hour each);
   a held press's ticket has its comments read at every refresh (60 an hour) until it settles, besides W-H4's own reads of that one ticket
   (at most one in 5 seconds while the page shows the hold). The apps' status addresses are asked in the same refresh (two GETs per app,
-  not the board). With an Archive shown (W-H11), its list at most once in 5 minutes (see "The Archive"). Any number of pages of the project in front: the same, one read a minute. A hidden
+  not the board). With an Archive shown (W-H11), its list at most once in 5 minutes (see "The Archive"). Any number of pages of the project in front: the same, one read a minute.
+  An open, a reload or a section's ask adds a read only past the floor (W-J8, "A floor under what a request can cost"). A hidden
   page, a closed overlay or no page: nothing. A board that is down: at most 12 tries an hour, about one call each (who the key is).
   The pull-request step rides the same reads, so while a page asks it runs as it did on an open, at most every 10 minutes: when a
   registered repo has a pull request, one board read of each waiting and planning ticket's branch (`GET issues/<id>`), about 6 an hour
@@ -2026,8 +2053,8 @@ their own start scripts, proxy or test data. It is test support: not in the imag
   one); a bind other than 127.0.0.1; a working directory in the checkout or one already used. The tokens in its secrets files are made
   at random at each start; nothing in it is a real secret, address or project.
 - **The page's own periods.** `--short-periods` has the page poll every 2 seconds, back off to at most 8, keep a said sentence 10,
-  retry the Archive from 0.3 seconds, and watch a pressed section after 0.5, 1.5 and 4 seconds and a held one every 2
-  (`tryserve.SHORT_PERIODS`). They reach the app through the services the harness builds (`Services.page_periods`, which the real
+  retry the Archive from 0.3 seconds, and watch a pressed section after 0.5, 1.5 and 4 seconds and a held one every 2, and
+  shortens the floors under what a request can cost (W-J8) to 1 second each, in step with those watches (`tryserve.SHORT_PERIODS`). They reach the app through the services the harness builds (`Services.page_periods`, which the real
   services never set; the watches as the body's `data-qa-watch`): no setting, registration key or environment variable can change
   them, and without the harness the page is byte for byte as before. No period is under 100 milliseconds: a shorter one is
   refused, from the harness too, as a page with it would ask the service many times a second. The service's own clock-driven waits (the minute between board

@@ -347,6 +347,12 @@ class Refresher:
         # W-J1: the projects whose labels were asked with fdr_start wanted since this process began or their start-press switch went on;
         # until then a list kept without fdr_start says nothing of it, so the labels are asked at once rather than within the hour.
         self._start_asked: Set[str] = set()
+        # W-J8: per project and floored step, (when a read of it last began or was claimed, the project's change count then); and per
+        # project, how many changes a person waits on (a press, a note sent, a switch, a settle) were marked: a step last begun before the
+        # latest change is not under its floor.
+        self._begun: Dict[Tuple[str, str], Tuple[float, int]] = {}
+        self._changes: Dict[str, int] = {}
+        self._holding: Dict[str, Tuple[str, ...]] = {}     # the steps of the read behind a page that holds a project's lock now
         self._guard = threading.Lock()
 
     def _lock(self, project: Project) -> threading.Lock:
@@ -799,6 +805,7 @@ class Refresher:
                            ("accepted", self._keep_accepted), ("git", self._keep_aheads), ("pulls", self._keep_pulls),
                            ("release", self._keep_release), ("follow", self._keep_follow), ("archive", self._keep_archive)):
             if name in steps:
+                self._stamp(project, name)
                 try:
                     step(project, deadline)
                 except Exception as failure:
@@ -840,6 +847,8 @@ class Refresher:
                 lock.release()
                 return self._after(project)
             return False
+        with self._guard:
+            self._holding[name] = steps
 
         def task() -> None:
             try:
@@ -847,12 +856,16 @@ class Refresher:
             except Exception as failure:
                 _logged(failure)
             finally:
+                with self._guard:
+                    self._holding.pop(name, None)
                 lock.release()
                 self._after(project)
 
         try:
             self._services.behind(task)
         except Exception as failure:      # the task never started, so it will not let the lock go
+            with self._guard:
+                self._holding.pop(name, None)
             lock.release()
             _logged(failure)
             return False
@@ -867,6 +880,43 @@ class Refresher:
         latest = self._current(project) if self._current is not None else project
         return self.read_behind(latest, tuple(step for step in ALL_STEPS if step in queued))
 
+    def changed(self, project: Project) -> None:
+        """Something a person waits on changed the board or what the service reads of it (a press, a note sent, a switch changed, a
+        settle): the next request that would read a floored step reads it, inside its floor or not, once per step (W-J8)."""
+        with self._guard:
+            name = project.registration.project
+            self._changes[name] = self._changes.get(name, 0) + 1
+
+    def _stamp(self, project: Project, step: str) -> None:
+        """A read of a floored step begins now, whoever asked it: it counts for the floor of the requests after it."""
+        if step in fresh.FLOORED_STEPS:
+            name = project.registration.project
+            with self._guard:
+                self._begun[(name, step)] = (self._clock(), self._changes.get(name, 0))
+
+    def floored(self, project: Project, steps: Tuple[str, ...]) -> Tuple[str, ...]:
+        """The steps a signed-in request may have read (W-J8): a floored step is left out while a read of it began or was claimed
+        within the floor (fresh.lists_floor_s) and no change was marked since. Checked and claimed under the refresher's lock, so
+        requests at the same instant claim one read, however many threads; the others are answered from what is kept."""
+        name, now = project.registration.project, self._clock()
+        floor = fresh.lists_floor_s(self._services.page_periods)
+        kept = []
+        with self._guard:
+            changes = self._changes.get(name, 0)
+            for step in steps:
+                if step in fresh.FLOORED_STEPS:
+                    began = self._begun.get((name, step))
+                    if began is not None and 0 <= now - began[0] < floor and began[1] >= changes:
+                        continue
+                    self._begun[(name, step)] = (now, changes)
+                kept.append(step)
+        return tuple(kept)
+
+    def read_asked(self, project: Project, steps: Tuple[str, ...]) -> bool:
+        """A read behind a signed-in request, under the floor: the steps it may have read, if any. True when one was scheduled."""
+        allowed = self.floored(project, steps)
+        return self.read_behind(project, allowed) if allowed else False
+
     def on_open(self, project: Project, with_git: bool, with_pulls: bool = False) -> None:
         """What opening a page does. With no usable list kept, read the board and the apps now; the accepted
         tickets and the git host are never read in the request. Otherwise read everything behind the page."""
@@ -876,15 +926,16 @@ class Refresher:
             behind = (("runs",) if any(one.state in pressed.STANDING for one in project.store.all_presses()) else ()) \
                 + (("accepted", "git") if with_git else ())
             if behind:
-                self.read_behind(project, behind)
+                self.read_asked(project, behind)
         else:
-            self.read_behind(project, STATUS_PAGE_STEPS if with_git else VIEW_STEPS if with_pulls else PAGE_STEPS)
+            self.read_asked(project, STATUS_PAGE_STEPS if with_git else VIEW_STEPS if with_pulls else PAGE_STEPS)
 
     def on_poll(self, project: Project) -> bool:
         """A page of this project asked for the view's version (W-H7). The board is read behind the request, by the view's steps, when it
         is due (fresh.board_due: a period after its latest try, longer while it fails) and no poll had a read queued within the period:
-        so it is read only while some page asks, and at most once a period however many pages ask, on any thread. With a read running
-        nothing is queued (its list is the one the next poll sees). True when a read was queued."""
+        so it is read only while some page asks, and at most once a period however many pages ask, on any thread. With a read of the
+        board running nothing is queued (its list is the one the next poll sees); behind one without it (a request's under the floor,
+        W-J8) the view's steps are queued. True when a read was scheduled."""
         name, now = project.registration.project, self._clock()
         kept = project.store.load_list()
         if kept is not None and not fresh.board_due(kept.read_at, kept.problem, kept.tried_at, now):
@@ -892,7 +943,10 @@ class Refresher:
         with self._guard:
             claimed = self._polled.get(name)
             running = self._locks.get(name)
-            if (claimed is not None and now - claimed < fresh.BOARD_EVERY_S) or (running is not None and running.locked()):
+            # A read of the board in hand is the one the next poll sees. One without the board step (a request's, under the floor, W-J8)
+            # is not: the poll's steps are queued behind it. A lock held by a read whose steps are not known counts as one of the board.
+            reading = running is not None and running.locked() and "board" in self._holding.get(name, ("board",))
+            if (claimed is not None and now - claimed < fresh.BOARD_EVERY_S) or reading:
                 return False
             self._polled[name] = now
         return self.read_behind(project, VIEW_STEPS)
@@ -905,9 +959,9 @@ class Refresher:
         kept = project.store.load_list()
         if waiting.snapshot_of(kept.body if kept else None) is None:
             self.read_first(project, FIRST_OPEN_STEPS)
-            self.read_behind(project, ("accepted", "release", "follow"))
+            self.read_asked(project, ("accepted", "release", "follow"))
         else:
-            self.read_behind(project, RELEASE_PAGE_STEPS)
+            self.read_asked(project, RELEASE_PAGE_STEPS)
 
 
 # One press, or one follow, at a time per tab of a project: the service is one process.

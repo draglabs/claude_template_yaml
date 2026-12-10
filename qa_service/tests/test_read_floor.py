@@ -357,6 +357,13 @@ class PollTest(FloorCase):
             self.opened()
             self.assertEqual(self.reads(), number)
 
+    def test_a_poll_while_a_request_s_read_without_the_board_is_in_hand_still_has_the_board_read(self):
+        self.clock.forward(fresh.BOARD_EVERY_S)
+        self.app.refresher.read_behind(self.project(), ("pulls",))       # in hand, not yet run: a read that does not read the board
+        self.assertEqual(self.client.get("/view/version", HOST).status, 200)
+        self.fake.run_behind()
+        self.assertEqual(self.reads(), 1)
+
     def test_opens_inside_the_floor_do_not_hold_the_poll_back(self):
         self.clock.forward(fresh.BOARD_EVERY_S - 1)
         self.opened()

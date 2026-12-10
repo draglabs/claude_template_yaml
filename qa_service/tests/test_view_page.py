@@ -4,6 +4,7 @@ from datetime import date
 
 import helpers
 from qa import view
+from qa.fresh import LISTS_FLOOR_S
 from qa.answer import Answer
 from qa.appsite import Flag
 from qa.board import Identity
@@ -126,6 +127,7 @@ class WaitingTest(PageCase):
         self.page()
         self.board.identity = Answer(value=Identity(("acme", "other"), False))
         self.board.calls.clear()
+        self.clock.forward(LISTS_FLOOR_S)          # past the floor under an open's read (W-J8)
         self.page()
         self.fake.run_behind()
         text = self.page()
