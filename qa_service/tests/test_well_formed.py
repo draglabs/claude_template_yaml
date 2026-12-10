@@ -362,6 +362,7 @@ class KeptBodyTest(ta.Case):
     def test_a_kept_accepted_list_is_not_shown_on_the_status_page_and_is_read_again(self):
         kept = self.kept.load_accepted()
         self.kept.save_accepted(kept.read_at, self.halved(kept.body, "Closed ticket 125"))
+        self.clock.forward(fresh.LISTS_FLOOR_S)          # past the floor under an open's read (W-J8)
         first = self.get("/status")
         self.assertNotIn("Closed ticket 125", first)
         self.assertIn(SAYS["accepted"], first)

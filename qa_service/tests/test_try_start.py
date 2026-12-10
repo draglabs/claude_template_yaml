@@ -43,7 +43,8 @@ class LayerTest(unittest.TestCase):
         self.assertEqual((rows["NTH-61"]["blockerAttention"]["unresolvedBlockerCount"],
                           rows["NTH-61"]["blockerAttention"]["sampleBlockerIdentifier"]), (1, "NTH-62"))
         self.assertEqual(self.north.issue("id-NTH-60").value["blockedBy"], [])
-        self.assertEqual(self.north.issue("id-NTH-61").value["blockedBy"],
+        entry = self.north.issue("id-NTH-61").value["blockedBy"]           # the live board's entry (W-J3), these three among its fields
+        self.assertEqual([{key: one[key] for key in ("id", "identifier", "status")} for one in entry],
                          [{"id": "id-NTH-62", "identifier": "NTH-62", "status": "in_progress"}])
         self.assertEqual((rows["NTH-61"]["status"], rows["NTH-61"]["assigneeAgentId"]), ("blocked", "a-builder"))
 
@@ -69,6 +70,20 @@ class LayerTest(unittest.TestCase):
     def test_a_start_with_no_blocker_sets_in_progress(self):
         self.north.update_issue("id-NTH-60", comment="Start\n", label_ids=[], assignee_agent_id="a-builder", status="in_progress")
         self.assertEqual(self.north.issue("id-NTH-60").value["status"], "in_progress")
+
+
+class StartChildOnThePageTest(unittest.TestCase):
+    """W-J1 fix-1, point 5, against the w_j3 layer: NTH-418 waits only on its open child NTH-419 (counted 1, reason active_child), so the
+    page says nothing of waiting for it, while NTH-61 still waits on NTH-62."""
+
+    def test_its_section_says_nothing_of_waiting(self):
+        from qa import waiting
+        import test_try_lanes
+        north = test_try_lanes.world("w_j1", "w_j3").boards["north"]
+        rows = north.issues_with_label(north.label_ids["fdr_start"]).value
+        found = {one.identifier: (one.blockers, one.blocker) for one in waiting.start_tickets_from(rows, {}, "NTH", set())[0]}
+        self.assertEqual(found["NTH-418"], (0, ""))
+        self.assertEqual(found["NTH-61"], (1, "NTH-62"))
 
 
 class RunTest(unittest.TestCase):

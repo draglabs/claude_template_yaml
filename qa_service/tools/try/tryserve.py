@@ -31,7 +31,9 @@ from qa.fakes.board import UPDATE_ONLY  # noqa: E402
 # The page's periods in a run started with --short-periods: the poll every 2 s, its backoff at most 8 s, a said sentence kept 10 s, and
 # the Archive's retries from 0.3 s. The service's own are in qa/fresh.py and qa/archive.py.
 SHORT_PERIODS = dict(poll_ms=2000, ceiling_ms=8000, said_ms=10000, archive_retry_ms=(300, 600, 1200, 2400, 4800),
-                     pending_ms=(500, 1500, 4000), held_ms=(1000,) + (2000,) * 29)
+                     pending_ms=(500, 1500, 4000), held_ms=(1000,) + (2000,) * 29,
+                     # W-J8's floors, in step with the shorter watches: no longer than the shortest wait between two asks, or the first held one.
+                     lists_floor_ms=1000, ticket_floor_ms=1000)
 # What each press kind presses, by round.
 ROUND_OF = {"complete": "1", "accept": "2", "accept_keep": "2", "write": "planning", "cut": "planning"}
 # What `read` may be asked to read: "view" is what an open of the view reads; the rest are the refresher's steps by name.
@@ -118,6 +120,8 @@ class Run:
             self.boards[name] = board
         for name in names:
             self.fake.models[name] = TryModel()
+        import tryfront
+        self.hold = tryfront.Hold()          # what the TLS front holds (the control's `front`)
         self.githosts = {name: self.fake.githost(name) for name in names}
         self.appsites = {name: self.fake.appsite(name) for name in names}
         self.transports = {name: StandInTransport(self.boards[name], trydata.PROJECTS[name]["company"]) for name in names} \
@@ -273,7 +277,7 @@ class Run:
             if self.info["front"]:
                 import tryfront
                 certificate, key = tryfront.make_certificate(os.path.join(self.dir, "tls"))
-                tryfront.front(self.info["ports"]["front"], port, certificate, key)
+                tryfront.front(self.info["ports"]["front"], port, certificate, key, hold=self.hold)
             from waitress import serve as waitress_serve
             print("try run serving: service 127.0.0.1:%d, control 127.0.0.1:%d%s" % (
                 port, self.info["ports"]["control"], ", front 127.0.0.1:%d" % self.info["ports"]["front"] if self.info["front"] else ""),

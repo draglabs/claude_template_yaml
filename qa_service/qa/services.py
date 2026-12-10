@@ -44,10 +44,13 @@ class PagePeriods:
     # The section watches of view.js (a pressed section asked again; a held press's section asked again): None keeps the script's own.
     pending_ms: Optional[Tuple[int, ...]] = None
     held_ms: Optional[Tuple[int, ...]] = None
+    # The floors under the reads a request can cause (W-J8, fresh.LISTS_FLOOR_S and TICKET_FLOOR_S): None keeps the service's own.
+    lists_floor_ms: Optional[int] = None
+    ticket_floor_ms: Optional[int] = None
 
     def __post_init__(self):
         lists = [self.archive_retry_ms] + [one for one in (self.pending_ms, self.held_ms) if one is not None]
-        numbers = [self.poll_ms, self.ceiling_ms, self.said_ms]
+        numbers = [self.poll_ms, self.ceiling_ms, self.said_ms] + [one for one in (self.lists_floor_ms, self.ticket_floor_ms) if one is not None]
         for one in lists:
             numbers += list(one) if isinstance(one, tuple) and one else ["not a tuple of at least one"]
         if not all(type(one) is int and one >= MIN_PAGE_PERIOD_MS for one in numbers):

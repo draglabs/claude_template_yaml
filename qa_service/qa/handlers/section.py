@@ -251,6 +251,11 @@ def commits(request: Request) -> List[Tuple[str, Optional[str]]]:
     return view.commits_of(request.project.registration, request.store.load_statuses())
 
 
+def ticket_floor_s(request: Request) -> float:
+    """One ticket's floor (W-J8): a held or given-back press's ticket is read for at most once in this long, whoever asks."""
+    return fresh.ticket_floor_s(request.app.services.page_periods)
+
+
 def board_for_press(request: Request) -> Board:
     services = request.app.services
     return services.board_for(request.project, Deadline(presses.PRESS_BUDGET_S, services.monotonic))

@@ -8,6 +8,7 @@ import re
 
 import helpers
 from qa import services
+from qa.fresh import LISTS_FLOOR_S
 from qa.answer import Answer
 from qa.fakes.services import FakeServices
 from qa.fakes.transport import FakeTransport
@@ -188,6 +189,7 @@ class CallTest(AgainCase):
         board.project_names = {"p1": "App"}
         board.rows_by_label = {"label-1": [{"id": "id-1", "identifier": "ACM-1", "title": "T", "projectId": "p1", "updatedAt": "2026-12-01T10:00:00Z",
                                             "labels": [{"id": "label-1", "name": "fdr_qa_1"}]}]}
+        self.clock.forward(LISTS_FLOOR_S)          # past the floor under an open's read (W-J8)
         self.client.get("/", HOST)
         self.fake.run_behind()
         for asked, shown in (("/?tab=p-p1", "p-p1"), ("/?tab=planning", "planning")):

@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Any, List, Mapping, Optional, Sequence, Tuple
 
 from . import comments, presses, stays
+from .fresh import TICKET_FLOOR_S
 from .board import Board
 from .store import PressRow, Store
 
@@ -20,8 +21,9 @@ log = logging.getLogger("qa")
 # The ticket's newest comments read to find the press's own, and to note what was there when a press began. A ticket that got
 # more than this many comments after a press began could hide its comment; the label is then the only sign.
 COMMENTS_READ = 100
-# A held press is read for at most once in this long, whoever asks (a page's poll, another page, the board step).
-READ_EVERY_S = 5
+# A held press is read for at most once in this long, whoever asks (a page's poll, another page): one ticket's floor (W-J8), declared with
+# the other periods; a try run's shorter one is fresh.ticket_floor_s(services.page_periods).
+READ_EVERY_S = TICKET_FLOOR_S
 # A press given back is looked for again (its comment, landing late) this long after it was given back.
 GIVEN_BACK_WATCH_S = 3600
 LABEL_GONE = "the ticket no longer carried the label"
