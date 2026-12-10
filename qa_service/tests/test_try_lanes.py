@@ -493,6 +493,33 @@ class ControlFrontTest(unittest.TestCase):
         self.assertIn("--no-front", answer["error"])
 
 
+class BrowserChannelTest(unittest.TestCase):
+    """The browser helper launches the full Chromium build (headless as the caller says), not the headless shell, which on some
+    machines draws no animation frames, so no click ever finds its element stable. Shown without a browser: the launch is recorded."""
+
+    def test_open_launches_the_chromium_channel(self):
+        import trybrowser
+
+        class Launched(Exception):
+            pass
+
+        seen = {}
+
+        def launch(profile, **given):
+            seen.update(given)
+            raise Launched()
+
+        helper = object.__new__(trybrowser.TryBrowser)
+        directory = tempfile.mkdtemp(prefix="try-test-")
+        self.addCleanup(shutil.rmtree, directory, True)
+        helper.dir, helper.headless, helper._opened = directory, True, []
+        helper.info, helper.users = {"front": True, "ports": {"front": 1}, "projects": {}}, {}
+        helper._driver = types.SimpleNamespace(chromium=types.SimpleNamespace(launch_persistent_context=launch))
+        with self.assertRaises(Launched):
+            helper.open("north")
+        self.assertEqual((seen.get("channel"), seen.get("headless")), ("chromium", True))
+
+
 def page_identifiers(page):
     return sorted(set(re.findall(r"\b(?:NTH|STH)-\d+\b", page)))
 
