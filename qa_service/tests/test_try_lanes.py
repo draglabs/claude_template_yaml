@@ -126,6 +126,16 @@ class OpenListTest(unittest.TestCase):
         self.assertTrue(all(row["status"] == "done" for row in rows))
 
 
+class OwnFieldsTest(unittest.TestCase):
+    def test_a_tickets_own_blocked_by_and_blocker_attention_are_kept_when_it_has_no_link_here(self):
+        north = world().boards["north"]
+        own = {"unresolvedBlockerCount": 1, "sampleBlockerIdentifier": "NTH-2", "directBlockerIssueId": "id-NTH-2"}
+        trydata.put_ticket(north, NOW, "NTH-1", fields={"blockedBy": [{"id": "id-NTH-2", "identifier": "NTH-2", "status": "blocked"}],
+                                                        "blockerAttention": own})
+        self.assertEqual(get(north, "north", "issues/id-NTH-1")[1]["blockedBy"][0]["identifier"], "NTH-2")
+        self.assertEqual(open_rows(north)["NTH-1"]["blockerAttention"], own)
+
+
 class LayerDataTest(unittest.TestCase):
     def setUp(self):
         self.world = world("w_j3")
