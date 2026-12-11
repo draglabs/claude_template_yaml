@@ -60,6 +60,16 @@ class EveryListTest(tb.BoardCase):
         self.assertEqual(len(keys), len(set(keys)))
         self.assertEqual(keys.count("t-ACM-7"), 1)
 
+    def test_the_fresh_read_at_a_post_confirms_only_a_ticket_name(self):
+        # a note for a ticket no list holds is sent only after the board's own row is read and found to be this board's: by the same shape
+        for n, identifier in ((94, "ACM-٧"), (95, "ACM-9.5"), (96, "ACM-96")):
+            self.board.issues["id-%d" % n] = dict(tv.row(n, (), identifier=identifier), status="in_progress")
+        self.page()
+        for n in (94, 95, 96):
+            self.post("/notify", ticket="id-%d" % n, round="1", note="a note", inplace=True)         # kept as a draft, not confirmed
+            self.post("/notify", ticket="id-%d" % n, round="1", inplace=True)                         # sent from the notes no longer waiting
+        self.assertEqual([one.get("ticket") or one.get("id") or one for one in self.board.writes], ["id-96"])
+
     def test_a_list_row_in_the_shape_is_kept_as_before(self):
         self.board.open_rows.append(tl.open_row(93, identifier="ACM-93"))
         self.drawn()
