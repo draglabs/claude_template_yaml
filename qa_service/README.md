@@ -2063,7 +2063,8 @@ their own start scripts, proxy or test data. It is test support: not in the imag
   port; a stand-in for each outside source; a control address; and a TLS front with a self-signed certificate made at start (with
   `openssl`: without it on PATH the run refuses to start and says so; `--no-front` leaves the front out). The front answers
   `qa.<project>.example.test` with the service (an answer sent as it is made, the board chat's, passed on piece by piece) and
-  `dev.<project>.example.test` with a made-up dev page that includes the bubble.
+  `dev.<project>.example.test` with a made-up dev page that includes the bubble. A connection to the front that does not finish
+  its TLS handshake within 10 seconds is dropped, in a thread of its own: it keeps no other request waiting.
 - **Each outside source, in memory or through its real reader.** `--board`, `--githost`, `--apps` and `--webhook` each take `fake`
   (the fakes of the tests, in memory: the default) or `http`: the source's real reader (`board_http.py`, `githost_http.py`,
   `appsite_http.py`, `webhook_http.py`) over a stand-in transport that answers only made-up addresses, from the same data, so what a
@@ -2100,9 +2101,35 @@ their own start scripts, proxy or test data. It is test support: not in the imag
   `assigneeAgentId`, `assigneeUserId`, `scheduledRetry`, `activeRecoveryAction`, resolved or not. A ticket with no link made here
   keeps a `blockedBy`, `blocks` or `blockerAttention` of its own (put there with `set` or by a layer). The layer's `blocked` tickets
   carry `blockedTransitionAt`, the time they were blocked (here their `updatedAt`), as the standard data's blocked waiting and planning
-  rows do; `ticket` with `"status": "blocked"` sets none (give it with `set`), and a ticket moved out of `blocked` keeps the one it had. Today's page, which ignores
-  the new fields, is as without the
-layer: the same tickets, the same counts on `north` and `south`. The layer adds, on both projects (P is `NTH` or `STH`; the other
+  rows do; `ticket` with `"status": "blocked"` sets none (give it with `set`), and a ticket moved out of `blocked` keeps the one it had.
+
+  *Read on the live board (v2026.1207.0), and held to by the stand-in:* the keys named above (a list row's, `blockerAttention`'s
+  thirteen, a `blockedBy` entry's ten, a goal's ten); the label lists' rows with the open list's keys; the two no-link forms; the
+  `reason` of a blocked-by link and of a child; a child's `state: "covered"`, counted and not in `blockedBy`; `terminalBlocker` as
+  `{id, identifier, title}` or null; `blockedBy` on every single read; `activeRun` on list rows only, null with none; `goalId` null
+  with none; the cut at 1,200 with `descriptionTruncated`; the one list's address.
+
+  *Made up by the stand-in, as no live board showed it; build nothing on these, and no test holds them as the board's:*
+  - in `blockerAttention` with a link or child open: `state: "blocked"` for a link, `blockingTreeLive: true`, `coveredBlockerCount`
+    (the open children), and which ticket `sampleBlockerIdentifier`, `directBlockerIssueId`, `terminalBlocker` and
+    `terminalBlockerIssueId` name (the first open link, else the first open child; `directBlockerIssueId` only for a link); a ticket
+    with both a link and a child open (the link's form, both counted); the `needs_attention` form's `terminalBlockerIssueId` (the
+    ticket's own id); `attentionBlockerCount`, `stalledBlockerCount`, `sampleStalledBlockerIdentifier` and
+    `pendingFinalizeBlockerIssueIds`, always 0, null and `[]`;
+  - which statuses end a blocker: `done` and `cancelled`;
+  - in a `blockedBy` entry: `displayStatus` (the status), `priority` (`medium` unless the ticket has one), `scheduledRetry` and
+    `activeRecoveryAction` (null); all of `blocks` (entries as `blockedBy`'s);
+  - `activeRun`'s fields, and that it is the newest queued or running run;
+  - a goal's values beyond the `id` and `title` given: `level: "team"`, `status: "active"`, `description: ""`, no parent, no owner;
+  - the open list's order (as the tickets were put on the board) and that the limit cuts it from the top; its answer to a status
+    that is not an open one beside its limit and to a status list with no limit (both go to the older per-status read: here an
+    empty list), and to a limit that is no number (`get` refuses that one in a sentence);
+  - the single read's `goalId`: there (null or the goal) once a ticket was given a goal or `"goal": null`, absent before; the single
+    read has no `blockerAttention`, `descriptionTruncated` or `activeRun` unless a ticket was given one with `set`;
+  - the closed list's rows (`status=done&limit=`), which carry none of what a list row has besides the ticket's own fields;
+  - `blockedTransitionAt` on the layer's blocked tickets (their `updatedAt`).
+
+  Today's page, which ignores the new fields, is as without the layer: the same tickets, the same counts on `north` and `south`. The layer adds, on both projects (P is `NTH` or `STH`; the other
   board's prefix is the other one), the agents `FW_Parallel_Developer` and `FW_Orchestrator`, the label `fdr_blocked`, two goals
   (`goal-<project>-1` "exec-try-first", `goal-<project>-2` "exec-try-second") and these tickets; with it on, the Archive and the
   accepted list also hold its two closed ones (P-411, P-440):
@@ -2178,7 +2205,9 @@ with TryBrowser("<scratch>/run1") as browser:                 # PLAYWRIGHT_BROWS
 Every `open` has a fresh profile (`<dir>/browser/<project>-<user>-...-<n>`), so it signs in afresh however many scripts ran before;
 `profile=opened.profile` opens one again, already signed in. The tickets and buttons are found by role and name (an article holding
 the identifier; the button's name), so the helper is about what a person sees, not the markup. `tickets()` and `count_tickets()`
-count tickets (articles carrying an identifier); `count_visible(locator)` counts whatever the locator matches that is visible, so
+count tickets (articles carrying an identifier), a pressed or held section's ticket among them: the tab's own count is of the tickets
+waiting, so it may be less (the standard data's App tab on `north` says 5 where `count_tickets()` is 6: `NTH-6` is pressed);
+`count_visible(locator)` counts whatever the locator matches that is visible, so
 `count_visible(view.get_by_role("article"))` also counts the New Ticket box, an article with no identifier (on the Planning tab, one
 more than `count_tickets()`). `chat(text)` uses the panel's dialog ("Ask about the board"), its text box and its
 Ask button, and returns the conversation's last entry once it has stopped growing for 1.5 seconds, as drawn: its speaker's label
@@ -2204,7 +2233,7 @@ the run's clock is ahead. The actions, named in `tools/try/trycontrol.py`:
 | `ticket` | `{"project", "identifier", "round": "1"\|"2"\|"planning"\|"start"\|"closed"\|"none", "set": {"title", "status", "updatedAt", "blockedTransitionAt", ...}, "comment": {"body", "authorType"}, "read": false}`; and (W-J3) any of `"assignee": "FW_Orchestrator"` (an agent's name; `null`: nobody), `"status": "in_progress"` (an open status), `"blocked_by": ["NTH-401"]` (W-J1, W-J3: the tickets it waits on, `[]` for none; its list row's `blockerAttention` and its single read's `blockedBy`, which the Start press reads again, follow where they stand), `"children": ["NTH-417"]` (the child tickets it waits on; `[]`: none), `"goal": "goal-north-1"` (`null`: none), `"run": "active"\|"finished"\|"none"` with `"run_hours"` | adds or changes a ticket (labels follow its round; `start` is `fdr_start`, which only the `w_j1` and `w_j3` layers put on north's board; `"none"` takes them off and leaves it open), then the service reads it (`"read": false`: not yet); the answer has the ticket as kept, its `row` in the open list (null when closed) and its `links` (`blockedBy`, `blocks`): those two are only under `links`, never in `ticket` or `row`, and are the links made here with `blocked_by` (a list a ticket was given with `set` or by a layer is in `ticket`; `get issues/<id>` is the single read as the service gets it, with both); GET `ticket?project=north&identifier=NTH-1` reads it with its comments |
 | `read` | `{"project", "kinds": ["view"]}` | the service reads now, in the control's own thread, and answers when every read has ended: `view` (what an open reads), or any of `board`, `runs`, `apps`, `pulls` and `archive` (these two whatever their age), `accepted`, `git` |
 | `switch` | `{"project", "name", "on"}` | a feature switch of one project, as the settings page sets it |
-| `counts` | (GET), `{"reset": true}` | the board's calls by name, per project |
+| `counts` | (GET), `{"reset": true}` | the board's calls by name, per project, since the start (the start's own reads are not counted) or the last reset. A name is there only once it was called: a run nobody has opened a page of answers `{}` for each project. To compare before and after, open a page or `read` first, so that "before" holds the calls you compare |
 | `raw` | `{"source": "board"\|"git"\|"app"\|"webhook", "project", "status", "body", ...}`, `{"source", "project", "clear": true}` | with that source on `http`, it answers exactly that status and body: the board a `"path"` (after `/api/`) for `"method"` GET, POST or PATCH; the git host a `"path"` after its API root without the query (`projects/north%2Fapp/merge_requests`); an app its `"app"` and `"environment"`; the webhook its POST |
 | `model` | `{"project", "pieces": ["A split ", "\ud83d", "\ude00", " pair."], "delay_s": 0.5, "sdk_encoding": true}` | the chat model's next answers, streamed one piece at a time (a pause before each); with `sdk_encoding` (the default) a conversation holding a lone half fails before it is sent, as the SDK does |
 | `pull` | `{"project", "repo", "number", "identifier", "state": "open"\|"merged"\|"closed"}` | a pull request on the stand-in git host, on the ticket by the prefix rule |
@@ -2309,8 +2338,11 @@ variable into words):
   front holds the POST 40 s before the service gets it (`"when":"after"`: the service presses at once, and the browser gets its answer
   40 s late); `c front '{}'` during or after says `held` (1 once the POST came), `c front '{"hold":null}'` after. While the press is
   held, the page shows the ticket's text unchanged and its buttons, disabled while the request is in flight, with no pending words:
-  that is the service's page as it is (`view.js`), the harness only delays the request. Playwright's own timeouts may need raising for
-  the press's click (or click with `no_wait_after=True`).
+  that is the service's page as it is (`view.js`), the harness only delays the request. With script on (the default), `opened.press`
+  returns 2 s after its click however long the hold: nothing of Playwright's needs raising. With `script=False` the press is a form
+  post the browser follows, and the click waits for it: under a hold longer than Playwright's 30 s, `opened.press` raises
+  `TimeoutError`. Click it yourself with a longer wait, `opened.ticket("STH-2").get_by_role("button", name="QA complete",
+  exact=True).click(timeout=60000)`, which returns when the held answer has come.
 - *A planning ticket:* `c scenario '{"name":"planning","project":"north","identifier":"NTH-90","blocked":true}'`.
 - *The Start press* (W-J1): start with `--with w_j1`, then `c switch '{"project":"north","name":"start-press","on":true}'` and
   `c read '{"project":"north"}'`. North's App tab shows NTH-60 (no blocker) and NTH-61 (waits on NTH-62, open) as Not started, before
