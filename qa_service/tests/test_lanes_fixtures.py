@@ -110,12 +110,13 @@ class PhaseFixturesTest(tl.LanesCase):
         self.board.open_rows[5] = tl.open_row(43, "in_review", "a-ref", goalId="goal-2")
         self.refresh()
         self.keep("lanes_phase_fragment.html", self.client.get("/view/board?tab=p-p1&phase=goal-2", tl.HOST))
-        # Both leave the phase: the App tab has no ticket in it, so the fragment asked for App is of the tab the service would open.
+        # Both leave the phase: the App tab has no ticket in it, and is the tab on view, so it stays, counting 0 (W-J21: the tab on view
+        # is never dropped).
         self.board.open_rows[1]["goalId"] = None
         self.board.open_rows[5]["goalId"] = None
         self.refresh()
         self.keep("lanes_phase_fragment_no_app.html", self.client.get("/view/board?tab=p-p1&phase=goal-2", tl.HOST))
-        self.assertNotIn('data-qa-tab="p-p1"', self.found["lanes_phase_fragment_no_app.html"])
+        self.assertIn('data-qa-tab="p-p1" aria-current="page"', self.found["lanes_phase_fragment_no_app.html"])
         self.check()
 
 
