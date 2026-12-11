@@ -3,7 +3,7 @@ refresh (`lanes`, last, floored as the lists are). Through the WSGI app against 
 
 Off (never switched on, switched off, switched off after use, a step queued before it went off): no new call to the board, and the page,
 the kept list, its version and the store's tables are as on main. On: one list call and one goals call a refresh, nothing else of
-today's reads changed, and nothing a person sees changed either: the lanes are W-J5's to draw."""
+today's reads changed; W-J5 draws the lanes from it (tests/test_lanes_board.py)."""
 import json
 import os
 import re
@@ -447,15 +447,17 @@ class VersionTest(LanesCase):
         text = self.client.get("/view/board", HOST).text
         return re.sub(r'data-qa-version="[^"]*"|name="csrf_token" value="[^"]+"', "", text)
 
-    def test_it_moves_when_a_lane_would_and_the_board_part_drawn_does_not_change(self):
+    def test_it_moves_when_a_lane_would_and_the_board_part_draws_the_move(self):
+        # W-J5 draws the lanes: the move is on the board part (W-J4 had it move the version alone).
         self.refresh()
         before, drawn = self.version(), self.board_part()
         self.refresh()
         self.assertEqual(self.version(), before)             # a read that found nothing new
+        self.assertEqual(self.board_part(), drawn)
         self.board.open_rows[3] = open_row(41, "in_review", "a-ref")
         self.refresh()
         self.assertNotEqual(self.version(), before)
-        self.assertEqual(self.board_part(), drawn)
+        self.assertNotEqual(self.board_part(), drawn)
         page = self.page()
         self.assertIn('data-qa-version="%s"' % self.version(), page)
         self.assertIn('data-qa-version="%s"' % self.version(), self.client.get("/view/board", HOST).text)
@@ -468,8 +470,10 @@ class VersionTest(LanesCase):
         answer = self.client.get("/view/version", HOST).text
         self.assertNotIn("SECRET", answer)
         self.assertRegex(self.version(), r"\A[0-9a-f]{16,64}\Z")
-        self.assertNotIn("SECRET", self.page())
-        self.assertNotIn("SECRET", self.client.get("/view/board", HOST).text)
+        # W-J5 draws the lanes: the card's title is on the page and the fragment (the version still says nothing of it).
+        self.assertIn("SECRET-TITLE", self.page())
+        self.assertIn("SECRET-TITLE", self.client.get("/view/board", HOST).text)
+        self.assertNotIn("SECRET-GOAL", self.page())                 # the phase is W-J6's to draw
 
     def test_off_it_does_not_move_for_the_same_change(self):
         self.store().set_switch(SWITCH, False)
@@ -520,7 +524,7 @@ class OffAfterUseTest(LanesCase):
         self.assertEqual(refresh.view_steps(self.project()), refresh.VIEW_STEPS + ("lanes",))
 
 
-def _world(root, lanes_on_board, switch_on):
+def _world(root, lanes_on_board, switch_on, start=None, refresh=True):
     """One whole service on its own directories, its board with or without open rows and goals; the pages, the version answers, the list
     kept, the board's calls and the store's table of the open list, after a first open, a read behind it, and more opens a minute apart."""
     work = tn.Case("run")
@@ -544,8 +548,21 @@ def _world(root, lanes_on_board, switch_on):
         lane_board(board)
     app = App(work.load_registry(), clock, fake.services)
     store = app.registry._projects["alpha"].store
-    store.set_switch(fresh.SWITCH, True)
-    if switch_on is not None:
+    store.set_switch(fresh.SWITCH, refresh)
+    if start is not None:
+        store.set_switch("start-press", start)
+    if switch_on == "after":          # W-J5: on for a first open and the reads behind it, then off: what is left drawn must be nothing
+        store.set_switch(SWITCH, True)
+        work.app, work.clock = app, clock
+        warm = work.sign_in("alice")
+        warm.get("/", HOST)
+        fake.run_behind()
+        clock.forward(61)
+        warm.get("/", HOST)
+        fake.run_behind()
+        store.set_switch(SWITCH, False)
+        board.calls.clear()
+    elif switch_on is not None:
         store.set_switch(SWITCH, switch_on)
     work.app, work.clock = app, clock
     client = work.sign_in("alice")
@@ -576,15 +593,14 @@ class OffIsAsTodayTest(helpers.unittest.TestCase):
             with self.subTest(switch=switch):
                 self.assertEqual(_world(root, True, switch), plain)
 
-    def test_on_the_pages_are_the_same_and_the_reads_add_the_two(self):
+    def test_on_the_reads_add_the_two_and_the_page_draws_the_lanes(self):
         roots = [tempfile.mkdtemp() for _ in range(2)]
         for root in roots:
             self.addCleanup(shutil.rmtree, root)
         off, on = _world(roots[0], True, False), _world(roots[1], True, True)
-
-        def drawn(pages):
-            return [re.sub(r'data-qa-version="[^"]*"', "", page) for page in pages]
-        self.assertEqual(drawn(on[0]), drawn(off[0]))          # what a person sees: the version alone differs
+        # W-J5 draws the lanes from what this reads (W-J4 had the pages the same): the board is on the page and the fragment.
+        self.assertTrue(all('class="qa-board"' not in page for page in off[0]))
+        self.assertTrue(all('class="qa-board"' in page for page in on[0]))
         self.assertEqual(on[2], off[2])
         self.assertEqual([name for name in on[3] if name not in ("open_tickets", "goals")], off[3])
         self.assertGreater(on[3].count("open_tickets"), 0)

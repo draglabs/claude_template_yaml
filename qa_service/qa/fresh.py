@@ -74,6 +74,14 @@ def acts_print(acts: Mapping[str, Any]) -> str:
     return print_of(tuple(sorted((key, value) for key, value in acts.items() if key != "said")))
 
 
+def board_print(board: Mapping[str, Any]) -> str:
+    """A tab's board of six lanes (W-J5), less each card's block of notes and buttons: that block is a unit's own, printed with it, and
+    a card's press is drawn again from it on the page (view.js) when it is drawn again."""
+    lanes = tuple((lane["lane"], tuple(tuple(sorted((key, value) for key, value in card.items() if key != "acts"))
+                                       for card in lane["cards"])) for lane in board["lanes"])
+    return print_of((tuple(sorted((key, value) for key, value in board.items() if key != "lanes")), lanes))
+
+
 def _stable(value: Any) -> str:
     return print_of(value).split(".")[0]
 
@@ -95,6 +103,8 @@ def version(page: Mapping[str, Any], lanes: Any = None) -> str:
             parts.append((key, acts_print(planning[key]).split(".")[0]))
     if lanes is not None:
         parts.append(("lanes", _digest(repr(lanes))))
+    if "boards" in page:          # W-J5: the boards drawn, by tab; never the open card (the address's, not what is drawn for him)
+        parts.append(("boards", tuple((tab, board_print(board).split(".")[0]) for tab, board in sorted(page["boards"].items()))))
     return _digest(repr(parts))
 
 

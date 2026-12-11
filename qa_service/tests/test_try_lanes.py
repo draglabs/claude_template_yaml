@@ -104,6 +104,19 @@ class OpenListTest(unittest.TestCase):
                 self.assertIn(key, row, "%s has no %s" % (identifier, key))
             self.assertEqual(set(row["blockerAttention"]), ATTENTION_KEYS, identifier)
 
+    def test_every_row_carries_the_run_keys_seen_on_a_live_row(self):
+        # W-J5: keys seen on a live row, their meaning not read on a live ticket; the stand-in's values are made up (README).
+        rows = open_rows(self.north)
+        for identifier, row in rows.items():
+            for key in ("startedAt", "lastActivityAt", "executionRunId", "checkoutRunId"):
+                self.assertIn(key, row, "%s has no %s" % (identifier, key))
+        self.assertIsNone(rows["NTH-401"]["startedAt"])                 # no run of it ever
+        self.assertIsNotNone(rows["NTH-402"]["startedAt"])              # one running
+        self.assertIsNotNone(rows["NTH-403"]["startedAt"])              # one ended
+        self.assertEqual(rows["NTH-402"]["executionRunId"], rows["NTH-402"]["activeRun"]["id"])
+        self.assertIsNone(rows["NTH-403"]["executionRunId"])
+        self.assertEqual(rows["NTH-401"]["lastActivityAt"], rows["NTH-401"]["updatedAt"])
+
     def test_a_label_row_has_exactly_the_open_rows_keys(self):
         rows = open_rows(self.north)
         for label_id in self.north.label_ids.values():
@@ -618,3 +631,16 @@ class LayerRunTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CardHelperTest(unittest.TestCase):
+    """W-J5: the browser helper finds a card by its whole identifier: NTH-4 is never NTH-418 (an earlier pass was bitten by a substring)."""
+
+    def test_the_whole_identifier(self):
+
+        import trybrowser
+        pattern = trybrowser.whole_identifier("NTH-4")
+        self.assertTrue(pattern.search("NTH-4"))
+        self.assertTrue(pattern.search(" NTH-4 "))
+        for other in ("NTH-418", "NTH-41", "XNTH-4", "NTH-4x"):
+            self.assertFalse(pattern.search(other), other)

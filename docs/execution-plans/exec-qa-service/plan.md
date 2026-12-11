@@ -72,18 +72,23 @@ Items started before 2026-12-04 (through W-H4 and W-H6) ran the earlier cycle: a
 | W-H15 | [A note that rode a press which never landed is given back, not recorded as sent](w-h15.md) | S | ⚠️ | done | Orchestrator (template orchestrator) | — |
 | W-H16 | [A press known to have landed stands as done even when its comment was lost](w-h16.md) | XS | — | done | Orchestrator (template orchestrator) | — |
 | W-J1 | [The Start press, on today's page](w-j1.md) | S | ⚠️ | merged | Orchestrator (template orchestrator) | — |
-| W-J2 | [A code column on the press record, in place of stored sentence endings](w-j2.md) | S | — | merged | Orchestrator (template orchestrator) | W-J1 |
+| W-J2 | [A code column on the press record, in place of stored sentence endings](w-j2.md) | S | — | done | Orchestrator (template orchestrator) | W-J1 |
 | W-J3 | [The try harness for the rebuild: tickets with no label, blocked-by links, goals, and the three gaps](w-j3.md) | S | — | done | Orchestrator (template orchestrator) | — |
 | W-J4 | [The service reads a project's open tickets with no label, and its goals](w-j4.md) | M | ⚠️ | merged | Orchestrator (template orchestrator) | W-J3 |
-| W-J5 | [Each tab is a board of six lanes](w-j5.md) | L | ⚠️ | pending | — | W-J1, W-J4 |
+| W-J5 | [Each tab is a board of six lanes](w-j5.md) | L | ⚠️ | merged | Orchestrator (template orchestrator) | W-J1, W-J4 |
 | W-J6 | [A card names its phase; the board narrows to one](w-j6.md) | S | — | pending | — | W-J5 |
 | W-J7 | [A planning ticket and what it became link both ways; a board identifier is a link](w-j7.md) | S | ⚠️ | pending | — | W-J4 |
 | W-J8 | [A floor under the board reads a request can cause](w-j8.md) | S | ⚠️ | done | Orchestrator (template orchestrator) | W-J1 |
 | W-J9 | [A press on its way says so](w-j9.md) | XS | — | merged | Orchestrator (template orchestrator) | W-J1, W-J2 |
 | W-J10 | [The feature switches are first on the settings page](w-j10.md) | XS | — | done | Orchestrator (template orchestrator) | — |
 | W-J11 | [A refused press repeated at once is answered from the last refusal](w-j11.md) | XS | ⚠️ | pending | — | W-J9 |
+| W-J12 | [Ask the team and Open to answer open a panel with a notes box](w-j12.md) | S | — | pending | — | W-J5 |
 
 ## Notes
+
+### W-J5 — 2026-12-10
+
+Behind `lanes` (kept, off). At 1100 CSS pixels and above (`lanes_page.WIDE_PX`, from six columns of about 160 px) each tab is six equal lanes of cards with no horizontal scroll; below it the page is the stack. Today's sections are drawn ONCE: one media query lays them out as the stack when narrow, and when wide hides them but the open card's, which is a fixed panel on the right; a card carries no form or id of its own (its Start and Accept are the section's own form's buttons), so nothing is duplicated and typed text survives a resize. In the overlay no board is drawn: that page is byte for byte `lanes` off. The open card is in the address (`card=`), drawn with script off, closed by Esc or Close with focus back on the card. `lanes_page.boards(...)` is the card model; `view.LanesIn` and `handlers/lanes_part.lanes_in` are the one place the page and the poll take it from; each board is a W-H7 unit. Cost: no call beyond W-J4's two. Ruled: the tab counts are the board's in both layouts; Ask the team, and Open to answer outside Planning, are W-J12, and until then those cards say "Open on the board" / "Answer on the board" and open the ticket there; "not picked up" only when the row's `startedAt` is null AND this service saw no run; "slow" from this service's own sightings (the runs read keeps runs only while a pressed ticket has a section). Deviations from the drawing, accepted: no "Landed today, cut by …, n acceptance criteria" line and no "New on the board" / "Second time in QA" chips (nothing kept says them); a held press says an absolute time, so the version does not move every second; chips are plain outlined words; the grey ground only behind the board. Found, older than this item: after a press whose "where it is" line is pending, W-H4's watch draws the block again without the result sentence and focus falls to the page. QA in two passes: the board read-only; then the open card, presses and self-refresh.
 
 ### W-J9 — 2026-12-10
 
@@ -98,6 +103,8 @@ Refactor and security pass (QA passed its branch): what a bad board answer can m
 ### W-J2 — 2026-12-10
 
 The press record carries a code for how the press ended (`presses.outcome`, one list `presses.OUTCOMES` of 14), `flag: none`, no words changed: of 1,377 tests that produce a page, 1,376 gave the same bytes before and after (the one a thread order in a settings test), and over 10,890 press rows read in that run the code agreed with the old sentence ending every time. The six places that decided by a stored sentence's ending read the code; a test reads the source and fails if one returns. An existing store gets its codes once, on open, from the sentences it holds; a row no rule wrote is `unknown` and behaves as before. Exempt by name: `presses.person_words`, which words a press that is still held (it has not ended). Start's `waits_on` is unchanged.
+
+Refactor and security pass (QA passed its branch; `done`): across 29,280 rows in main's format and 9,216 newly ended presses the old and new code judge alike. One change in behaviour, kept as a fault fixed (ruled): on the old code a kept board answer that happened to END with one of the four endings (it holds the ticket's own title and description) chose the sentence; a new press is judged by its code. A row with no code is read by its sentence, never as "no ending". The guard test could be fooled seven ways and now refuses them, templates and the page script included. **Rollback, for the installer (ruled: the documented step, no trigger):** an image older than W-J2 runs on the store; before an image with W-J2 starts again, `update presses set outcome = null` on each project's store, or a press the old image settled keeps a stale code. QA followed the step; without it the page it could reach read the same, and the case of an old image settling a press as done could not be made in the harness (untested). Harness, small: no recipe for an older commit on a newer store; `upgrade` sets the run's clock to 0 against stored press times.
 
 ### W-J8 — 2026-12-10
 
