@@ -129,6 +129,14 @@ def notify(request: Request) -> Response:
     ticket_form = request.form.get("ticket", "").strip()
     found = archive_handlers.locate(request, ticket_form, round_) or section.located(request, ticket_form, round_)
     if found is None:
+        # W-J17: the send itself can move the ticket out of the section it was sent from (a held closed ticket reopens on the comment and
+        # leaves the Archive; a team ticket leaves its round): a replay of it is refused here too, before any draft is kept. Read only:
+        # nothing is sent on this path.
+        typed = _clean(request.form.get("note", "")) if ticket_form else ""
+        sent = store.note_send(ticket_form, typed, request.now, fresh.NOTE_ONCE_S, user) if typed else None
+        if sent is not None:
+            return section.answer(request, "", once_words(sent, section.identifier_of(request, request.form.get("identifier", "")),
+                                                          request.now))
         return section.answer(request, "", section.left_the_list(request, ticket_form, round_))
     kind, ticket = found
     key = section.key_for(kind, ticket)

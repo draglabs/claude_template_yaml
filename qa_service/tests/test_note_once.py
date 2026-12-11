@@ -318,9 +318,11 @@ class TeamLeftTest(tt.TeamCase):
         self.notify(note=TEXT, token=token, identifier="ACM-46")
         self.board.open_rows[-2]["labels"] = []
         self.board.open_rows[-2]["labelIds"] = []
-        self.refresh()
+        self.clock.forward(fresh.LISTS_FLOOR_S + 1)        # past the lists' floor, inside the minute (tl's refresh moves a minute)
+        self.page()
+        self.fake.run_behind()
         again = self.notify(note=TEXT, token=token, identifier="ACM-46").text
-        self.assertIn("This note was already sent to ACM-46 0 seconds ago", again)
+        self.assertIn("This note was already sent to ACM-46 11 seconds ago", again)
         self.assertEqual(len(comments_made(self.board)), 1)
         self.assertEqual(self.drafts(), [])
 

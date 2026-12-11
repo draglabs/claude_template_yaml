@@ -858,7 +858,9 @@ and protected release tags that only the service's release token may create. Wha
   it. A send still on its way refuses whatever its age; every other record is pruned at the next claim once past the minute, and a
   record left on its way by a stopped process is held at the next open. After the minute, or for a different text, a note is sent as
   before; a saved draft is never refused (it is consumed by its send), and the same words saved and typed are one note in one comment.
-  The New Ticket box (no ticket yet) and a press's note are not under this rule.
+  A replay whose send moved the ticket out of its section (a held closed ticket reopened by the comment leaves the Archive; a team
+  ticket leaves its round) is answered the same, before any draft is kept (read only: nothing is sent on that path). The New Ticket
+  box (no ticket yet) and a press's note are not under this rule.
 - **The first lines** are alone on the first line: `QA notes`, `QA complete`, `Accept`, `Accept, keep the flag`,
   `Write the ticket`, `Cut the ticket`. Under it his drafts, every line quoted (`> `), so a line of his starting `#`
   stays his line. Then two closing lines: `By: <username>` and `Deployed commit: <sha>`. When a dev status is not
