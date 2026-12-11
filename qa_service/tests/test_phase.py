@@ -301,3 +301,37 @@ class VersionPartTest(PhaseCase):
         self.assertEqual(lanes.version_part(kept), lanes.version_part(kept, ""))
         self.assertNotEqual(fresh.version({"waiting": {}, "planning": {}, "tabs": []}, part),
                             fresh.version({"waiting": {}, "planning": {}, "tabs": []}, lanes.version_part(kept)))
+
+
+class NeverHiddenTest(PhaseCase):
+    """The filter never takes away what he must see of a press: its answer, and a press the board has not answered yet."""
+
+    def setUp(self):
+        super().setUp()
+        self.goals({2: "goal-2"})
+
+    def test_an_answer_without_script_for_a_ticket_outside_the_phase_is_drawn_once_on_the_narrowed_page(self):
+        # ACM-1 is not in exec-first: a form of it posted from that narrowed board (a page drawn before its goal changed, or forged).
+        answer = self.post("/note", ticket="id-1", round="1", note="a note", do="save", tab="p-p1", phase="goal-1")
+        self.assertEqual(answer.header("Location"), "/?tab=p-p1&phase=goal-1#acts-t-ACM-1")
+        text = self.page(path="/?tab=p-p1&phase=goal-1")
+        section = re.search(r'<article [^>]*data-qa-unit="t-ACM-1".*?</article>', text, re.S)
+        self.assertIsNotNone(section)
+        self.assertIn("Saved as your draft", section.group(0))
+        self.assertNotIn('data-qa-unit="t-ACM-1"', self.page(path="/?tab=p-p1&phase=goal-1"))        # said once: then the phase's own again
+
+    def test_a_press_still_settling_keeps_its_section_when_its_ticket_is_no_longer_in_the_phase(self):
+        self.board.clock = self.clock
+        self.board.slow = (10 ** 6, 10 ** 6)                     # the board never answers the update
+        self.post("/press", ticket="id-2", round="2", kind="accept", identifier="ACM-2", inplace=True, phase="goal-2")
+        for row in self.board.open_rows:
+            if row["identifier"] == "ACM-2":
+                row["goalId"] = None                             # another hand took it out of the phase meanwhile
+        self.page()
+        self.fake.run_behind()
+        self.assertFalse(self.ticket(2).goal)
+        text = self.page(path="/?tab=p-p1&phase=goal-2")
+        section = re.search(r'<article [^>]*data-qa-unit="t-ACM-2".*?</article>', text, re.S)
+        self.assertIsNotNone(section)
+        self.assertIn("Do not press again", section.group(0))
+        self.assertIn("settling. The board has not answered yet.", tb.card_of(text, "ACM-2"))
