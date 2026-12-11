@@ -112,13 +112,22 @@ _CARRIED_ENDINGS = (
     ("the press's own comment was on the ticket after the button had come back, so it landed late", ENDED_LANDED_LATE),
     ("the press's own comment was on the ticket", ENDED_COMMENT_SEEN),
     ("the ticket no longer carried the label", ENDED_LABEL_GONE),
+    # bccd9f2 to efeb705 (3 December): an update with no answer whose re-read found the label gone, said landed and its drafts deleted
+    # as sent; its comment was not looked for. One sentence for each label a press then cleared.
+    ("the board's answer was lost; the ticket no longer carried fdr_qa_1", ENDED_LABEL_GONE),
+    ("the board's answer was lost; the ticket no longer carried fdr_qa_2", ENDED_LABEL_GONE),
+    ("the board's answer was lost; the ticket no longer carried fdr_question", ENDED_LABEL_GONE),
 )
+# What every version before the code kept of the board's answer to an update (handlers/presses.py ANSWER_KEPT_MAX, 2000 since f49a436):
+# the board answers with the whole ticket, so an answer this long that does not parse is one cut there. A literal on purpose, as above.
+_CARRIED_ANSWER_MAX = 2000
 
 
 def carried_over(answer: str, state: str, given_back: bool, unsent: bool) -> str:
     """The code of a press recorded before the code was kept, from the sentence its answer ends with (an ending a rule wrote, tried in
     the order above: a whole late answer with its kept note before the note alone), then from what else its record says: the board's
-    answer (JSON) landed it; in flight it is pending, held it is held, and a held one the service gave back is given back. Any other is
+    answer (JSON, whole or cut at the length kept) landed it, whether it still stands or its ticket came back into the round since
+    (superseded: history); in flight it is pending, held it is held, and a held one the service gave back is given back. Any other is
     unknown, which no rule takes. The one place a stored answer's words are read to decide anything, once for each such row."""
     for ending, code in _CARRIED_ENDINGS:
         if answer.endswith(ending):
@@ -133,7 +142,8 @@ def carried_over(answer: str, state: str, given_back: bool, unsent: bool) -> str
         if isinstance(json.loads(answer), dict):
             return ENDED_LANDED
     except ValueError:
-        pass
+        if answer.startswith("{") and len(answer) == _CARRIED_ANSWER_MAX:
+            return ENDED_LANDED
     return ENDED_UNKNOWN
 PLANNING_ROUND = "planning"
 START_ROUND = "start"                        # W-J1: a ticket carrying fdr_start, before it is built (behind the start-press switch)

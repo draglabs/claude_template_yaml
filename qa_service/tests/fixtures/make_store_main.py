@@ -43,6 +43,15 @@ def standing(ticket, kind="accept"):
             "status": "in_progress", "assigneeAgentId": LEAD}
 
 
+def whole_ticket(ticket):
+    """A ticket as the board answers an update with it: every field, the description long (made up)."""
+    return {"id": ticket, "companyId": "company-1", "projectId": "p1", "goalId": None, "parentId": None, "identifier": ticket.upper(),
+            "title": "T " + ticket, "description": "## What\n\n" + "A made-up line of the ticket's description.\n" * 60,
+            "status": "in_progress", "priority": "medium", "assigneeAgentId": LEAD, "assigneeUserId": None,
+            "labelIds": ["label-3"], "labels": [{"id": "label-3", "name": "lead_review"}],
+            "createdAt": "2027-01-15T08:00:00.000Z", "updatedAt": "2027-01-15T08:01:00.000Z"}
+
+
 def main():
     work = tempfile.mkdtemp()
     path = os.path.join(work, "store.sqlite3")
@@ -111,6 +120,18 @@ def main():
     store.finish_held(held("id-unmatched").id, "settled by a read")
     pid = record("id-cut")
     store.finish_press(pid, json.dumps({"id": "id-cut", "description": "x" * 3000})[:2000])
+    # W-J2 fix 1. The board's answer to an update is the whole ticket, longer than the 2000 characters kept: cut mid-JSON, on a press
+    # that stands and on one whose ticket came back into the round since (made-up ticket, the board's field names).
+    for ticket in ("id-whole", "id-whole-came-back"):
+        pid = record(ticket)
+        store.finish_press(pid, json.dumps(whole_ticket(ticket))[:2000])
+        if ticket == "id-whole-came-back":
+            store.supersede_press(pid)
+    # The sentence bccd9f2 to efeb705 (3 December) wrote for an update with no answer whose re-read found the label gone, one for each
+    # label (kind.remove): written here as that version's handler wrote it (main's handler words it otherwise).
+    for ticket, kind in (("id-lost-qa-1", "complete"), ("id-lost-qa-2", "accept"), ("id-lost-question", "write")):
+        pid = record(ticket, kind)
+        store.finish_press(pid, "the board's answer was lost; the ticket no longer carried %s" % presses.KINDS[kind].remove)
 
     with sqlite3.connect(path) as conn, open(out, "w", encoding="utf-8") as dump:
         for line in conn.iterdump():

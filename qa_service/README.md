@@ -842,6 +842,10 @@ and protected release tags that only the service's release token may create. Wha
   every rule that tells presses apart by how they ended reads the code, and `answer` keeps its words for the log. A store written before
   the code is carried over when it is opened, once for each row with none, by the sentence its answer ends with
   (`presses.carried_over`); a row whose answer matches none is `unknown`, which no rule takes, as before; nothing else of a row changes.
+  The board answers an update with the whole ticket, of which 2000 characters are kept: an answer that long, begun with `{`, that does
+  not parse is the board's answer cut there, and landed (W-J2 fix 1, with the 3 December sentence "the board's answer was lost; the
+  ticket no longer carried <label>", the label gone). A row already carried as `unknown` is carried again at each open by the same rule,
+  and written only when it now has a code.
   A row with no code while the store is open (an earlier version wrote it: a restart that overlapped a shutdown, a rollback) is read as
   the code its answer carries, and written at the next open. What that cannot mend is a row that HAS a code and whose answer an earlier
   version then changed (it does not know the column): after running an earlier version on a store, empty the column before this one
@@ -2551,7 +2555,9 @@ no shorthand, and a list is refused): `answer_lost` is `{"update_issue": "update
 "add_comment": "comment", "create_issue": "ticket"}`, the answer lost after that much was done; `write_lost` (a list of calls) is nothing
 reached the board, no answer. A press is one request and the real board does it as two writes, the update first and its comment after
 (above, "Landed means its own comment is there"), so "the comment without the update" is not a state one press leaves on the real
-board and cannot be set; `comments_land` and `applies_updates` are about writes the board answered, never a lost one. A press
+board and cannot be set; `comments_land` and `applies_updates` are about writes the board answered, never a lost one;
+`answers_whole` (off by default) answers such an update with the ticket whole, as the live board does, so a ticket given a long
+description (`ticket` with `"set": {"description": ...}`) keeps its press's answer cut at 2000 characters (W-J2 fix 1). A press
 stays held while its own comment cannot be seen (the label on or gone, until a read made two minutes or more after the service stopped
 waiting): `write_lost`, `slow`, `issue_fails` (reading that one ticket fails), or `answer_lost` with "update without its comment" (two
 minutes on, a read that has the ticket in hand says the press itself landed and gives the note back); with "comment and label" it

@@ -42,8 +42,14 @@ CARRIED = {
     "id-upgraded": presses.ENDED_LANDED_WITHOUT_COMMENT, "id-late": presses.ENDED_LANDED_LATE,
     "id-late-kept": presses.ENDED_LANDED_LATE_NOTE_KEPT, "id-reached-after": presses.ENDED_DID_NOT_REACH,
     "id-crash": presses.ENDED_COMMENT_SEEN, "id-came-back": presses.ENDED_LANDED,
-    "id-unmatched": presses.ENDED_UNKNOWN, "id-cut": presses.ENDED_UNKNOWN,
+    "id-unmatched": presses.ENDED_UNKNOWN,
+    # W-J2 fix 1: the board's answer cut at the 2000 characters kept (a ticket answered whole is longer), standing or come back since;
+    # and the sentence of 3 December for an update with no answer whose re-read found the label gone.
+    "id-cut": presses.ENDED_LANDED, "id-whole": presses.ENDED_LANDED, "id-whole-came-back": presses.ENDED_LANDED,
+    "id-lost-qa-1": presses.ENDED_LABEL_GONE, "id-lost-qa-2": presses.ENDED_LABEL_GONE, "id-lost-question": presses.ENDED_LABEL_GONE,
 }
+# The rows the live store's first carry-over called unknown, which the fix carries again (all but id-unmatched, which no rule wrote).
+WERE_UNKNOWN = ("id-cut", "id-whole", "id-whole-came-back", "id-lost-qa-1", "id-lost-qa-2", "id-lost-question", "id-unmatched")
 
 NOW = 1_800_000_000.0
 LEAD = "agent-lead"
@@ -119,11 +125,18 @@ class CarryOverTest(Tmp):
     def test_a_row_whose_sentence_matches_none_is_unknown_and_none_of_the_rules_takes_it(self):
         main_wrote(self.path)
         store = Store(self.path)
-        for ticket in ("id-unmatched", "id-cut"):
-            row = store.latest_press(ticket, "2")
-            self.assertEqual(row.outcome, presses.ENDED_UNKNOWN)
-            self.assertEqual((row.state, presses.landed_unsent(row), presses.note_kept(row), presses.kept_as_maybe_sent(row),
-                              presses.not_seen_in_hand(row), presses.landed_without_comment(row)), ("done", False, False, False, False, False))
+        row = store.latest_press("id-unmatched", "2")
+        self.assertEqual(row.outcome, presses.ENDED_UNKNOWN)
+        self.assertEqual((row.state, presses.landed_unsent(row), presses.note_kept(row), presses.kept_as_maybe_sent(row),
+                          presses.not_seen_in_hand(row), presses.landed_without_comment(row)), ("done", False, False, False, False, False))
+
+    def test_the_fixture_s_cut_answers_are_cut_where_the_handler_cut_them(self):
+        main_wrote(self.path)
+        rows = rows_of(self.path)
+        for ticket, state in (("id-cut", "done"), ("id-whole", "done"), ("id-whole-came-back", "superseded")):
+            self.assertEqual((len(rows[ticket]["answer"]), rows[ticket]["answer"][0], rows[ticket]["state"]), (2000, "{", state), ticket)
+        self.assertEqual([len(rows[one]["answer"]) for one in ("id-lost-qa-1", "id-lost-qa-2", "id-lost-question")], [66, 66, 70])
+
 
     def test_words_of_an_ending_anywhere_but_the_end_of_an_answer_choose_no_code(self):
         """The board's answer is kept as it came (a ticket's title and description are in it): an ending's words inside it, or inside
@@ -201,6 +214,87 @@ class CarryOverTest(Tmp):
         self.assertEqual({ticket: got[ticket] for ticket in CARRIED}, CARRIED)
         self.assertEqual({got["w-%d" % one] for one in range(0, 40, 2)}, {presses.ENDED_HELD})
         self.assertEqual({got["w-%d" % one] for one in range(1, 40, 2)}, {presses.ENDED_COMMENT_SEEN})
+
+
+class CarriedOverRuleTest(unittest.TestCase):
+    """W-J2 fix 1: the nine shapes the live store's carry-over gave (state, answer length, first character), and their neighbours."""
+
+    CUT = json.dumps({"id": "t", "description": "a line of it\n" * 400})[:2000]
+
+    def test_a_board_answer_cut_at_the_2000_characters_kept_landed_standing_or_come_back_since(self):
+        self.assertEqual(len(self.CUT), 2000)
+        with self.assertRaises(ValueError):
+            json.loads(self.CUT)
+        self.assertEqual(presses.carried_over(self.CUT, "done", False, False), presses.ENDED_LANDED)
+        self.assertEqual(presses.carried_over(self.CUT, "superseded", False, False), presses.ENDED_LANDED)
+
+    def test_only_at_the_kept_maximum_and_only_from_a_brace(self):
+        whole = json.dumps({"id": "t", "d": "x" * 1980})
+        self.assertEqual(len(whole), 2000)
+        self.assertEqual(presses.carried_over(whole, "done", False, False), presses.ENDED_LANDED)          # whole: it parses
+        for odd in (self.CUT[:1999], self.CUT[:1000], '{"id": "x", "desc', "[" + self.CUT[1:], "x" + self.CUT[1:], self.CUT + "}"):
+            with self.subTest(len(odd)):
+                self.assertEqual(presses.carried_over(odd, "done", False, False), presses.ENDED_UNKNOWN)
+
+    def test_a_given_back_row_stays_given_back_and_one_held_stays_held(self):
+        self.assertEqual(presses.carried_over(self.CUT, "superseded", True, False), presses.ENDED_GIVEN_BACK)
+        self.assertEqual(presses.carried_over(self.CUT, "unconfirmed", False, False), presses.ENDED_HELD)
+
+    def test_the_sentence_of_3_december_for_the_label_gone_after_a_lost_answer(self):
+        for label, length in (("fdr_qa_1", 66), ("fdr_qa_2", 66), ("fdr_question", 70)):
+            said = "the board's answer was lost; the ticket no longer carried %s" % label
+            self.assertEqual(len(said), length)
+            self.assertEqual(presses.carried_over(said, "done", False, False), presses.ENDED_LABEL_GONE, label)
+        self.assertEqual(presses.carried_over("the board's answer was lost; the ticket no longer carried fdr_start", "done", False, False),
+                         presses.ENDED_UNKNOWN)          # no such press then: Start came later, and is never guessed
+        for said in ("settled by a read: the ticket no longer carried the label",
+                     "settled by a read of the board: the ticket no longer carried the label"):          # the two `s` rows, 57 and 70
+            self.assertEqual(presses.carried_over(said, "done", False, False), presses.ENDED_LABEL_GONE, len(said))
+
+
+class CarriedAgainTest(Tmp):
+    """A store carried over by W-J2 before the fix holds `unknown` on such rows: the next open carries those again, once."""
+
+    def carried_before_the_fix(self):
+        main_wrote(self.path)
+        Store(self.path)
+        with closing_conn(self.path) as conn:
+            conn.execute("update presses set outcome = 'unknown' where ticket in (%s)" % ", ".join("?" * len(WERE_UNKNOWN)), WERE_UNKNOWN)
+        return rows_of(self.path)
+
+    def test_an_unknown_row_is_carried_again_on_open_and_nothing_else_of_any_row_changes(self):
+        before = self.carried_before_the_fix()
+        Store(self.path)
+        after = rows_of(self.path)
+        self.assertEqual({ticket: row["outcome"] for ticket, row in after.items()}, CARRIED)
+        self.assertEqual(without(after, "outcome"), without(before, "outcome"))
+        self.assertEqual({t: row["outcome"] for t, row in after.items() if t not in WERE_UNKNOWN},
+                         {t: row["outcome"] for t, row in before.items() if t not in WERE_UNKNOWN})
+
+    def test_the_next_open_writes_nothing_and_a_row_still_unknown_is_not_written_again(self):
+        self.carried_before_the_fix()
+        with closing_conn(self.path) as conn:
+            conn.execute("create table writes (id integer)")
+            conn.execute("create trigger counted after update on presses begin insert into writes values (new.id); end")
+        Store(self.path)
+        with closing_conn(self.path) as conn:
+            written = {ticket for (ticket,) in conn.execute("select ticket from presses where id in (select id from writes)")}
+            conn.execute("delete from writes")
+        self.assertEqual(written, set(WERE_UNKNOWN) - {"id-unmatched"})
+        first = rows_of(self.path)
+        Store(self.path)
+        Store(self.path)
+        with closing_conn(self.path) as conn:
+            self.assertEqual(conn.execute("select count(*) from writes").fetchone()[0], 0)
+        self.assertEqual(rows_of(self.path), first)
+        self.assertEqual(first["id-unmatched"]["outcome"], presses.ENDED_UNKNOWN)
+
+    def test_a_code_a_rule_wrote_is_never_carried_again(self):
+        self.carried_before_the_fix()
+        with closing_conn(self.path) as conn:          # a code no sentence of the row says: only `unknown` and none are carried
+            conn.execute("update presses set outcome = ? where ticket = 'id-whole'", (presses.ENDED_COMMENT_SEEN,))
+        Store(self.path)
+        self.assertEqual(rows_of(self.path)["id-whole"]["outcome"], presses.ENDED_COMMENT_SEEN)
 
 
 class EachOutcomeTest(Tmp):

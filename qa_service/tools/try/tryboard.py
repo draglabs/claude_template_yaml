@@ -12,7 +12,10 @@ TryBoard adds, each one switchable from the control address:
 - `comments_land`: a comment the board took and answered (a comment post, or an update carrying one) is added to the ticket's comments,
   as the real board does; off, it is only recorded as a write, as the fake does. A write whose answer was lost lands what `answer_lost`
   names for it (W-H15: for an update "update without its comment" or "comment and label"), whatever this says;
-- `reopens_on_comment`: a comment on a closed ticket reopens it (status `todo`, out of the closed list), as the board's rule says.
+- `reopens_on_comment`: a comment on a closed ticket reopens it (status `todo`, out of the closed list), as the board's rule says;
+- `answers_whole` (W-J2 fix 1): an update the board took is answered with the ticket as it stands after it, every field, as the live
+  board answers; off (the default), with the fake's short answer. A ticket with a long description then gives an answer longer than
+  the 2000 characters the service keeps of it.
 
 W-J3: the company's list of open tickets (`open_tickets`, GET issues?status=<open statuses>&limit=n) and its goals (`goals`, GET
 goals), read through `_note` like every other read (so `fail`, `dead`, `sleep` and the counts apply to them, by those names). Its rows
@@ -97,6 +100,7 @@ class TryBoard(FakeBoard):
         self.sleep: Dict[str, float] = {}
         self.comments_land = True
         self.reopens_on_comment = False
+        self.answers_whole = False
         self.down = False
         self.refuse: Dict[str, Dict[str, Any]] = {}
         self.issue_fails: Dict[str, str] = {}       # ticket id -> the sentence a read of that one ticket fails with
@@ -311,6 +315,8 @@ class TryBoard(FakeBoard):
         answer = super().update_issue(issue_id, comment=comment, label_ids=label_ids, assignee_agent_id=assignee_agent_id, status=status)
         if not slow and comment and self._taken("update_issue", answer) and answer.status != 422:     # a slow board lands its own comment
             self._land(issue_id, comment)
+        if answer.ok and self.answers_whole and issue_id in self.issues:
+            return Answer(value=dict(self.issues[issue_id]))
         return answer
 
     def _apply_rest(self, ticket: str, labels, assignee: str, status: str) -> None:
@@ -327,7 +333,7 @@ class TryBoard(FakeBoard):
         """What the control can set, as it is now."""
         return {"slow": list(self.slow) if self.slow is not None else None, "dead": self.down, "refuse": dict(self.refuse), "fail": dict(self.problems),
                 "answer_lost": dict(self.answer_lost), "write_lost": sorted(self.write_lost), "sleep": dict(self.sleep),
-                "comments_land": self.comments_land, "issue_fails": dict(self.issue_fails), "reopens_on_comment": self.reopens_on_comment, "blocked_at": self.blocked_at,
+                "comments_land": self.comments_land, "answers_whole": self.answers_whole, "issue_fails": dict(self.issue_fails), "reopens_on_comment": self.reopens_on_comment, "blocked_at": self.blocked_at,
                 "applies_updates": self.applies_updates, "goals": [dict(one) for one in self.goal_rows], "filler": self.filler_count,
                 "blocked_by": {key: list(one) for key, one in self.blocked_by.items()},
                 "children": {key: list(one) for key, one in self.children.items()}}
