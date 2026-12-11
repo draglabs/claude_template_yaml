@@ -7,7 +7,7 @@ from __future__ import annotations
 import json
 
 import re
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
@@ -112,7 +112,7 @@ def _waiting(registration: "Registration", kept: Optional["KeptList"], snapshot:
                                  project_id=one.project_id, project=one.project, summary=one.summary),
                 "url": issue_url(board.base_url, board.ticket_prefix, one.identifier), "waited": "", "since": one.since or None,
                 "pressed_only": True, "tab": press_tab(one, snapshot)})
-    # W-J1: the tickets not started come first in a tab, the stage before the QA stage (with the start-press switch off there are none).
+    # W-J1: the tickets not started come first in a tab, the stage before the QA stage.
     tickets.sort(key=lambda entry: (not entry["ticket"].is_start, not entry["since"], entry["since"] or 0.0, entry["ticket"].identifier))
     unreadable = unreadable_words(snapshot.unreadable)
     return {"state": "list", "tickets": tickets, "empty": NOTHING_WAITING, "unreadable": unreadable,
@@ -140,8 +140,6 @@ class Viewer:
     # W-H15: ticket id -> the newest press record of it whose comment did not reach the ticket (the label gone without it), or which landed
     # without a note that went with it, when it is the newest record of its round: wherever the ticket is shown, one sentence says so.
     unsent: Mapping[str, "PressRow"] = field(default_factory=dict)
-    # W-J1 fix-1: the start-press switch. Off, a list kept while it was on is drawn without its Start tickets, as before W-J1.
-    start: bool = True
 
 
 def key_of(identifier: str) -> str:
@@ -464,13 +462,6 @@ def standing_presses(snapshot: Optional[Snapshot], viewer: Viewer) -> List["Pres
 START_ROUND = press_rules.START_ROUND
 
 
-def shown_to(snapshot: Optional[Snapshot], viewer: Viewer) -> Optional[Snapshot]:
-    """The kept list as this page draws it: with the start-press switch off, without the Start tickets a list read while it was on kept."""
-    if snapshot is None or viewer.start or not any(one.is_start for one in snapshot.tickets):
-        return snapshot
-    return replace(snapshot, tickets=tuple(one for one in snapshot.tickets if not one.is_start))
-
-
 def start_stage(block: Mapping[str, Any], ticket: Any, viewer: Viewer) -> Dict[str, Any]:
     """W-J1 fix-1: where a Start ticket stands, said at the top of its block, so a press's answer (the block alone) says it at once: "Not
     started." with the open blocker its list row names, or, once a Start of it stands, what that press did (presses.start_head, from the
@@ -493,7 +484,6 @@ def start_stage(block: Mapping[str, Any], ticket: Any, viewer: Viewer) -> Dict[s
 
 def all_acts(snapshot: Optional[Snapshot], viewer: Viewer, registration: "Registration") -> Dict[str, Dict[str, Any]]:
     """Every section's block, by key, for a list that was read; {} when none was. The top of the page is always there."""
-    snapshot = shown_to(snapshot, viewer)
     found: Dict[str, Dict[str, Any]] = {TOP_KEY: {"key": TOP_KEY, "kind": TOP_KEY, "tab": "", "said": viewer.said.get(TOP_KEY, ""), "place": None, "carried": []}}
     if snapshot is None or snapshot.refusal:
         return found
@@ -615,7 +605,7 @@ def build(registration: "Registration", kept: Optional["KeptList"], rows: Mappin
     what the six-lane board is drawn from; None draws today's page."""
     today = datetime.fromtimestamp(now, timezone.utc).date()
     viewer = viewer or Viewer()
-    snapshot = shown_to(snapshot_of(kept.body if kept else None), viewer)
+    snapshot = snapshot_of(kept.body if kept else None)
     sections = all_acts(snapshot, viewer, registration)
     left = standing_presses(snapshot, viewer)
     waiting = _waiting(registration, kept, snapshot, now, left)
@@ -645,7 +635,7 @@ def build(registration: "Registration", kept: Optional["KeptList"], rows: Mappin
     if lanes_in is not None and not framed and waiting["state"] == "list":
         entries = list(waiting["tickets"]) + list(planning.get("tickets", []))
         boards = lanes_page.boards(entries, lanes_in.kept, read_at=lanes_in.read_at, runs=lanes_in.runs, now=now, framed=framed,
-                                   presses=_pressed_words(viewer), start=lanes_in.start)
+                                   presses=_pressed_words(viewer))
         board_tabs = lanes_page.tab_of_ticket(lanes_in.kept)
         opened = _opened(entries, lanes_in.card, viewer)
         if opened is not None:
@@ -660,7 +650,7 @@ def build(registration: "Registration", kept: Optional["KeptList"], rows: Mappin
         page["lanes_on"] = True        # W-J5 fix-1: the page says the switch is on, the board drawn or not (a board that cannot be read)
     if boards is not None:
         # W-J5: every tab's board, a tab with no card drawn with its six lanes empty; the open card is not part of any print (open_key).
-        page["boards"] = {one["id"]: dict(boards.get(one["id"]) or lanes_page.empty_board(lanes_in.kept, lanes_in.start), label=one["label"])
+        page["boards"] = {one["id"]: dict(boards.get(one["id"]) or lanes_page.empty_board(lanes_in.kept), label=one["label"])
                           for one in page["tabs"]}
         page["open_key"] = opened["acts"]["key"] if opened is not None else ""
         page["new_ticket_href"] = tab_rules.address(tab_rules.PLANNING_TAB, framed, "acts-" + NEW_KEY)
@@ -670,12 +660,11 @@ def build(registration: "Registration", kept: Optional["KeptList"], rows: Mappin
 @dataclass(frozen=True)
 class LanesIn:
     """What the six-lane board is drawn from (W-J5): the lanes' kept read and when it was made, the runs as last read, the card the
-    address asks to open (as the request gave it: only ever looked up among the page's own sections), and whether Start is switched on."""
+    address asks to open (as the request gave it: only ever looked up among the page's own sections)."""
     kept: Any
     read_at: Optional[float]
     runs: Any
     card: str = ""
-    start: bool = True              # the start-press switch (W-J5 fix-1: off, the Not started lane promises no Start)
 
 
 def _opened(entries: Sequence[Dict[str, Any]], asked: str, viewer: Viewer) -> Optional[Dict[str, Any]]:

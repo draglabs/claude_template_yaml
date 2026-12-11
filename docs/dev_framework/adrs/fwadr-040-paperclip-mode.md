@@ -109,7 +109,8 @@ add a bubble to the dev page."
    (`lead_review`, set in the update that reassigns it), and the Lead posts a rundown of
    what happened for the founder and closes the ticket; it never sends one back
    ([FWADR-043](fwadr-043-paperclip-lead.md)).
-6b. **Seven labels, each naming who must act:** `str_question`, `fdr_question`,
+6b. **Eight labels, each naming who must act:** `str_question`, `fdr_start` (a new
+   ticket waiting for the founder to start it), `fdr_question`,
    `fdr_blocked`, `fdr_qa_1` and `fdr_qa_2` (work on dev waiting for the founder's first
    and second QA round), `lead_review`, `fdr_review_pending` (a ticket the Lead closed
    whose rundown the founder has not read; the founder clears it). The user: "'str_question', 'fdr_question' is better

@@ -76,12 +76,21 @@ new ticket is for work with no running home.
   `## Added work`, with the work item's path and its acceptance criteria verbatim. The
   comment wakes its holder, which builds it on that ticket.
 - **A new ticket:** in the board project of the code repo it belongs to, class *work*,
-  the work item's path and acceptance criteria verbatim in the description, assigned
-  straight to `FW_Parallel_Developer` (`FW_Orchestrator` only for big work). Several
-  pieces are several tickets, each named in your closing comment.
-- **It depends on a ticket that is still open:** create it with status `blocked` and
-  `blockedByIssueIds` naming that ticket, and no label. The board wakes its holder when
-  the last blocker closes. Never `fdr_blocked` for this: nothing waits on the founder.
+  the work item's path and acceptance criteria verbatim in the description, then the
+  line `Cut from <this planning ticket's identifier>`, assigned straight to
+  `FW_Parallel_Developer` (`FW_Orchestrator` only for big work). Several pieces are
+  several tickets, each named in your closing comment.
+- **It waits for the founder's Start:** create it with status `blocked` and the label
+  `fdr_start`. Nothing is built until he presses Start in the QA view or comments
+  `Start` ([`paperclip-mode.md`](paperclip-mode.md) §"One ticket stays one ticket").
+- **Its phase is its goal.** The phase is the folder of the work item's plan in the
+  planning repo. Set the ticket's `goalId` to the board goal whose title is that
+  folder's name (`GET /api/companies/<id>/goals`); none yet: create it
+  (`POST /api/companies/<id>/goals`, `title` the folder's name, `status` `active`,
+  `level` `team`, never `company`). The board refuses: cut without it and say so.
+- **It depends on a ticket that is still open:** also give it `blockedByIssueIds`
+  naming that ticket. After his Start the board wakes its holder when the last blocker
+  closes. Never `fdr_blocked` for this: nothing waits on the founder.
 
 Then close the planning ticket: one comment, `Cut as <ticket>` or `Added to <ticket>`,
 then one update that clears the label and sets `done`.

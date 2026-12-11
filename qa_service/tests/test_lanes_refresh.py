@@ -520,7 +520,7 @@ class OffAfterUseTest(LanesCase):
         self.assertEqual(refresh.view_steps(self.project()), refresh.VIEW_STEPS + ("lanes",))
 
 
-def _world(root, lanes_on_board, switch_on, start=None):
+def _world(root, lanes_on_board, switch_on):
     """One whole service on its own directories, its board with or without open rows and goals; the pages, the version answers, the list
     kept, the board's calls and the store's table of the open list, after a first open, a read behind it, and more opens a minute apart."""
     work = tn.Case("run")
@@ -544,8 +544,6 @@ def _world(root, lanes_on_board, switch_on, start=None):
         lane_board(board)
     app = App(work.load_registry(), clock, fake.services)
     store = app.registry._projects["alpha"].store
-    if start is not None:
-        store.set_switch("start-press", start)
     if switch_on == "after":          # W-J5: on for a first open and the reads behind it, then off: what is left drawn must be nothing
         store.set_switch(SWITCH, True)
         work.app, work.clock = app, clock

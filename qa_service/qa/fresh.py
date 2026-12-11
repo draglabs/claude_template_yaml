@@ -79,9 +79,8 @@ def acts_print(acts: Mapping[str, Any]) -> str:
 def board_print(board: Mapping[str, Any]) -> str:
     """A tab's board of six lanes (W-J5), less each card's block of notes and buttons: that block is a unit's own, printed with it, and
     a card's press is drawn again from it on the page (view.js) when it is drawn again."""
-    lanes = tuple((lane["lane"], lane["fills"], lane["closing"],          # the lane's own words too: they follow the start-press switch
-                   tuple(tuple(sorted((key, value) for key, value in card.items() if key != "acts")) for card in lane["cards"]))
-                  for lane in board["lanes"])
+    lanes = tuple((lane["lane"], tuple(tuple(sorted((key, value) for key, value in card.items() if key != "acts"))
+                                       for card in lane["cards"])) for lane in board["lanes"])
     return print_of((tuple(sorted((key, value) for key, value in board.items() if key != "lanes")), lanes))
 
 

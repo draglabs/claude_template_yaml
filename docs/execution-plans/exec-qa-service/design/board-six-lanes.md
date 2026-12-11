@@ -13,8 +13,8 @@ disagree the spec wins. The drawing sets direction and the builder holds the ove
    when it last heard from the board, and the links (What is running where, Harness
    runs, Settings).
 2. **The tabs,** as today: one per board project with its count of tickets waiting for
-   him, Planning last. Under them the two sub-tabs, **Board** and **Archive**, the
-   Archive with its count.
+   him, Planning last. Under them the two sub-tabs, **Board** and **Archive**. The
+   Archive carries no count: counting it would read the closed list on every refresh.
 3. **The board's head.** One large number, what waits for him on this tab, then the
    words "waiting for you" and one sentence that splits it by lane in the lanes' order:
    "on Website: 2 to start, 1 to answer, 3 to try, 1 to accept." A press still settling

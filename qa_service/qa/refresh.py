@@ -38,7 +38,7 @@ RETRY_AFTER_FAILURE_S = 10
 # A label's id is asked of the board again after this long when nothing was found with the kept one, or a wanted label is missing.
 LABELS_RECHECK_S = 3600
 # The labels the service wants the ids of: those it asks the board for, and those whose absence from the kept map is a reason to ask again.
-WANTED_LABELS = tuple(waiting.LABELS) + (accepted.LABEL, planning.LABEL)
+WANTED_LABELS = tuple(waiting.LABELS) + (accepted.LABEL, planning.LABEL, waiting.START_LABEL)
 # A commit count is kept this long (the specification: ten minutes), and a failed read is not repeated sooner than the retry.
 AHEAD_KEPT_S = 600
 AHEAD_RETRY_S = 60
@@ -91,14 +91,13 @@ def key_refusal(identity: Identity, company: str) -> str:
 
 def read_board(board: Board, company: str, prefix: str, previous: Optional[Snapshot], now: float,
                planning_project: str = "", reads: Optional[comment_reads.Reads] = None,
-               seen: Optional[List[stays.Seen]] = None, start: bool = False, ask_labels: bool = False) -> Answer[Snapshot]:
+               seen: Optional[List[stays.Seen]] = None, ask_labels: bool = False) -> Answer[Snapshot]:
     """One read: who the key is, then the labels' tickets side by side, then everything about them in one wave.
     `planning_project` is the name of the board's Planning project. With `reads`, a ticket's comments are read only when
     comment_reads says so; the kept ones are used otherwise, and what was read or used is left in `reads.fresh`. What the label lists
-    showed is appended to `seen`, for the stays (qa/stays.py): the tickets it returns carry none until they are stamped on. `start` (the
-    start-press switch, W-J1): fdr_start is one more wanted label, its list is read beside the others, and its tickets are drawn Not started;
-    off, nothing of it is asked or read. `ask_labels`: the labels are asked now whatever their age (the switch just turned on)."""
-    wanted_labels = WANTED_LABELS + ((waiting.START_LABEL,) if start else ())
+    showed is appended to `seen`, for the stays (qa/stays.py): the tickets it returns carry none until they are stamped on. W-J1: fdr_start
+    is one more wanted label, its list is read beside the others, and its tickets are drawn Not started. `ask_labels`: the labels are asked
+    now whatever their age (W-J14: a list kept without fdr_start by a service started on it, or a label of that name the open list showed)."""
     who = board.who_am_i()
     if not who.ok:
         return Answer(problem=who.problem, status=who.status)
@@ -113,8 +112,8 @@ def read_board(board: Board, company: str, prefix: str, previous: Optional[Snaps
     asked = False
     confirmed: Set[str] = set()       # the labels whose ids this read had from the board itself
     usable = kept is not None and all(n in labels for n in waiting.LABELS)     # the kept ids still find the waiting tickets
-    if kept is None or labels_at == 0.0 or ask_labels or (stale and not all(n in labels for n in wanted_labels)):
-        found = _labels(board, wanted_labels)
+    if kept is None or labels_at == 0.0 or ask_labels or (stale and not all(n in labels for n in WANTED_LABELS)):
+        found = _labels(board)
         if usable:
             # Never drop ids the kept map holds: the answer is merged into it, and one that fails, or lacks a waiting label, is
             # not an ask that counts for more than the next recheck period (`labels_at` is kept with the list, across requests
@@ -128,16 +127,16 @@ def read_board(board: Board, company: str, prefix: str, previous: Optional[Snaps
             labels, labels_at, asked, confirmed = found.value, now, True, set(found.value)
         else:
             return found
-    rows = _rows(board, labels, start)
-    if not asked and stale and rows.ok and not all(rows.value.get(name) for name in stays.LABELS + ((stays.START_LABEL,) if start else ())):
+    rows = _rows(board, labels)
+    if not asked and stale and rows.ok and not all(rows.value.get(name) for name in stays.LABELS + (stays.START_LABEL,)):
         # A list that came back empty: a label recreated on the board has a new id and the kept one finds nothing, and an empty list ends
         # a stay only when its label's id is the board's own (qa/stays.py). Ask the board again, but not on every such read: once an hour.
-        fresh = _labels(board, wanted_labels)
+        fresh = _labels(board)
         labels_at = now
         confirmed = set(fresh.value) if fresh.ok else confirmed
         merged = _merged(labels, fresh.value) if fresh.ok else labels
         if merged != labels:
-            labels, rows = merged, _rows(board, merged, start)
+            labels, rows = merged, _rows(board, merged)
     if not rows.ok:
         return Answer(problem=rows.problem, status=rows.status)
     qa_rows = [row for name, listed in rows.value.items() if name not in (planning.LABEL, waiting.START_LABEL) for row in listed]
@@ -240,11 +239,11 @@ def _agent_ids(agents) -> Dict[str, str]:
     return found
 
 
-def _labels(board: Board, wanted=WANTED_LABELS) -> Answer:
+def _labels(board: Board) -> Answer:
     answered = board.labels()
     if not answered.ok:
         return Answer(problem=answered.problem, status=answered.status)
-    return Answer(value={name: answered.value[name] for name in wanted if name in answered.value})
+    return Answer(value={name: answered.value[name] for name in WANTED_LABELS if name in answered.value})
 
 
 def _merged(kept: Dict[str, str], found: Dict[str, str]) -> Dict[str, str]:
@@ -254,11 +253,11 @@ def _merged(kept: Dict[str, str], found: Dict[str, str]) -> Dict[str, str]:
     return dict(found) if all(n in found for n in waiting.LABELS) else {**kept, **found}
 
 
-def _rows(board: Board, labels: Dict[str, str], start: bool = False) -> Answer:
-    """The tickets carrying each waiting label, and those carrying the planning label (and fdr_start, with `start`), side by side: label
+def _rows(board: Board, labels: Dict[str, str]) -> Answer:
+    """The tickets carrying each waiting label, and those carrying the planning label and fdr_start, side by side: label
     name -> its whole list (a list too large to read fails, so one that is read is whole). A label with no id kept is not read and is not in
     the answer."""
-    names = [name for name in tuple(waiting.LABELS) + (planning.LABEL,) + ((waiting.START_LABEL,) if start else ()) if name in labels]
+    names = [name for name in tuple(waiting.LABELS) + (planning.LABEL, waiting.START_LABEL) if name in labels]
     if not names:
         return Answer(value={})           # a board with none of the labels made yet has nothing waiting
     with ThreadPoolExecutor(max_workers=len(names)) as pool:
@@ -297,11 +296,11 @@ def read_accepted(board: Board, prefix: str, snapshot: Snapshot, board_projects:
     return Answer(value=accepted.candidates(label_rows, done_answer.value, prefix, names, set(board_projects)))
 
 
-def _carries(snapshot: Snapshot, ticket_id: str, round_: str, start: bool = False) -> Optional[bool]:
+def _carries(snapshot: Snapshot, ticket_id: str, round_: str) -> Optional[bool]:
     """Whether the list shows the ticket in that round; None when this read cannot say (the labels, or the planning
-    tickets, were not read; fdr_start's list is read only with `start`, the switch on)."""
+    tickets, were not read)."""
     if round_ == presses.START_ROUND:
-        if not start or waiting.START_LABEL not in snapshot.labels:
+        if waiting.START_LABEL not in snapshot.labels:
             return None
         return any(one.id == ticket_id and one.round == round_ for one in snapshot.tickets)
     if round_ == presses.PLANNING_ROUND:
@@ -364,9 +363,12 @@ class Refresher:
         self._queued: Dict[str, Set[str]] = {}       # steps asked for while a read held the lock
         self._following: Set[str] = set()            # projects with a follow already waiting its turn
         self._polled: Dict[str, float] = {}          # per project, when a page's poll last had a read queued (W-H7)
-        # W-J1: the projects whose labels were asked with fdr_start wanted since this process began or their start-press switch went on;
-        # until then a list kept without fdr_start says nothing of it, so the labels are asked at once rather than within the hour.
+        # W-J1: the projects whose labels were asked with fdr_start wanted since this process began; until then a list kept without
+        # fdr_start (by a service before W-J14) says nothing of it, so the labels are asked at once rather than within the hour.
         self._start_asked: Set[str] = set()
+        # W-J14: per project, the id of a label named fdr_start that the open list last showed while no id of it was kept (the label was
+        # made on the board since the labels were asked): the labels are asked at the lists' next read, once for that id.
+        self._start_seen: Dict[str, str] = {}
         # W-J8: per project and floored step, (when a read of it last began or was claimed, the project's change count then); and per
         # project, how many changes a person waits on (a press, a note sent, a switch, a settle) were marked: a step last begun before the
         # latest change is not under its floor.
@@ -402,14 +404,12 @@ class Refresher:
         held = {one.ticket for one in project.store.all_presses() if settle.held_by(one, now)}
         reads = comment_reads.Reads(project.store.load_comment_reads(), held, now)
         seen: List[stays.Seen] = []
-        start, name = switches.is_on(project, presses.START_SWITCH), project.registration.project
+        name = project.registration.project
         with self._guard:
-            ask = start and name not in self._start_asked and previous is not None and waiting.START_LABEL not in previous.labels
-            if not start:
-                self._start_asked.discard(name)
+            ask = name not in self._start_asked and previous is not None and waiting.START_LABEL not in previous.labels
         answer = read_board(board, registered.company, registered.ticket_prefix, previous, now, registered.planning_project, reads, seen,
-                            start, ask)
-        if start and answer.ok:
+                            ask_labels=ask)
+        if answer.ok:
             with self._guard:
                 self._start_asked.add(name)
         signs = self._read_signs(project, board, answer.value, began) if answer.ok else {}          # reads, so not under the swap lock
@@ -438,11 +438,10 @@ class Refresher:
         if snapshot.refusal:
             return []
         now, found = self._clock(), []
-        start = switches.is_on(project, presses.START_SWITCH)
         for one in project.store.all_presses():
             if not settle.held_by(one, now):
                 continue
-            carries = _carries(snapshot, one.ticket, one.round, start)
+            carries = _carries(snapshot, one.ticket, one.round)
             if carries is not None and began >= one.pressed_at:
                 found.append((one, carries))
         return found
@@ -502,8 +501,6 @@ class Refresher:
         closed = {ticket: at for ticket, at in (earlier.closed_at if earlier else {}).items()
                   if now - at < pressed.PRESSED_KEPT_S and not pressed.listed(snapshot, ticket)}
         standing = pressed.standing(store.all_presses(), snapshot, now, closed)
-        if not switches.is_on(project, presses.START_SWITCH):
-            standing = [one for one in standing if one.round != presses.START_ROUND]      # W-J1: a Start's section is drawn only with it on
         if not standing:
             return
         board, began = self._services.board_for(project, deadline), self._clock()
@@ -641,6 +638,12 @@ class Refresher:
             listing = pool.submit(_one_ask, lambda: board.open_tickets(lanes.OPEN_STATUSES, lanes.OPEN_LIMIT), "reading the open tickets")
             goals = pool.submit(_one_ask, board.goals, "reading the goals")
             answer, goals_answer = listing.result(), goals.result()
+        if answer.ok and waiting.START_LABEL not in snapshot.labels:
+            made = lanes.label_id(answer.value, company, prefix, waiting.START_LABEL, lanes.OPEN_LIMIT)
+            with self._guard:
+                if made and self._start_seen.get(registration.project) != made:
+                    self._start_seen[registration.project] = made
+                    self._start_asked.discard(registration.project)
         names = dict(previous.projects) if previous else {}
         names.update(snapshot.projects)
         unknown = lanes.unknown_projects(answer.value, company, prefix, names, lanes.OPEN_LIMIT) if answer.ok else set()
