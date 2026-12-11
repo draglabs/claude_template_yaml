@@ -1,7 +1,8 @@
 """Text from the board drawn as Markdown: a block parser, then an inline parser, then one writer that escapes as it writes.
 
 The text is never trusted. Nothing in it becomes markup except what this module makes, and what it makes is a fixed set of tags with
-a fixed set of attributes whose values are constants, a whole number, or an address `text.link_target` has passed. Text is escaped at
+a fixed set of attributes whose values are constants, a whole number, an address `text.link_target` has passed, or (W-J7) an address of
+this view that `ticket_links.target` built from the kept lists for a ticket identifier (no text of the board in it). Text is escaped at
 the point it is written; there is no step where text is turned into markup and then repaired. HTML in the text is text.
 
 Tags that can be written: p br hr h1-h6 strong em del code pre ul ol li blockquote table thead tbody tr th td div a span.
@@ -10,7 +11,7 @@ Attributes: `class` (one of a fixed list), `href`/`target`/`rel` on a link, `sta
 
 What is drawn: headings, bold, italic, strikethrough, lists and numbered lists with nesting, task boxes (shown, never controls),
 quotes, inline code, fenced code, tables, rules, links, images (as links, never loaded) and a ticket identifier with the project's
-prefix (a link to the ticket). What is not: HTML, reference-style links and their definitions, indented code, setext headings, footnotes.
+prefix (a link to its card, to the Archive at it, or to the ticket on the board: ticket_links.target). What is not: HTML, reference-style links and their definitions, indented code, setext headings, footnotes.
 All of them stay as the characters written.
 
 Bounds: a text over MAX_CHARS is drawn in part; containers (quotes, list items) and emphasis nested deeper than MAX_DEPTH are shown as
@@ -30,8 +31,8 @@ from urllib.parse import urlsplit
 
 from markupsafe import Markup, escape
 
-from . import text as address_rule
-from .board import api_base, issue_url
+from . import text as address_rule, ticket_links
+from .board import api_base
 
 # A guard against a hostile or runaway text, far above any real comment; the page as a whole has a budget too (page_budget).
 MAX_CHARS = 100000
@@ -72,6 +73,10 @@ _PAGE = threading.local()
 _SPECIAL = re.compile(r"[\\`*_~<\[\]!\n]|https://", re.IGNORECASE)
 _SPECIAL_TEXT = re.compile(r"\n|https://", re.IGNORECASE)
 _LINK_OPEN = '<a href="%s" target="_blank" rel="noopener noreferrer"%s>'
+# W-J7: a link to a place in this view (a ticket's card, the Archive at it), whose address ticket_links.target built: same tab, or the
+# full page from the bubble's window.
+_VIEW_LINK_OPEN = '<a href="%s"%s>'
+_TOP = ' target="_top"'
 _IMAGE_CLASS = ' class="qa-image"'
 
 
@@ -599,12 +604,14 @@ def _gap(content: List[str]) -> bool:
 
 
 class _Draw:
-    def __init__(self, level: int, board: str, prefix: str, links: bool, marks: bool):
+    def __init__(self, level: int, board: str, prefix: str, links: bool, marks: bool, ticket_index: Any = None):
         self.level, self.board, self.prefix, self.links, self.marks = max(1, min(6, level)), board, prefix, links, marks
         self.notes: List[str] = []
         self.ident = None
+        self.ticket_index = ticket_index        # W-J7: what the kept lists say of each identifier (ticket_links.Index or Lazy), or None
+        self.linked = 0                         # identifiers drawn as links in this text, at most ticket_links.MAX_LINKS
         if links and board and prefix:
-            self.ident = re.compile(re.escape(prefix) + r"-[0-9]{1,9}")
+            self.ident = ticket_links.pattern(prefix)
 
     def note(self, sentence: str) -> None:
         if sentence not in self.notes:
@@ -613,16 +620,13 @@ class _Draw:
     def inline(self, value: str) -> str:
         return _Scan(self, value).run()
 
-    def ticket_url(self, identifier: str) -> str:
-        """The board's address for a ticket, from the board's own builder, kept only when the address rule lets it be a link."""
-        url = issue_url(self.board, self.prefix, identifier)
-        return address_rule.link_target(url[len(self.board):], self.board) if url.startswith(self.board + "/") else ""
-
     def with_identifiers(self, value: str, before: str, after: str) -> str:
         """`value` escaped, with each ticket identifier of the project that stands alone a link. It stands alone when what is on each side of
         it is white space, the start or end of the text, or sentence punctuation then white space or the end, or it is in a pair of
         parentheses that does: never inside an address, a path, a mention or beside a mark (`before` and `after` are what the writer has
         just before and after this piece, up to two characters each)."""
+        if self.prefix + "-" not in value or self.linked >= ticket_links.MAX_LINKS:
+            return _e(value)            # most text holds none: nothing to look at, and no index is built for it
         full = before + value + after
         shift = len(before)
         pieces, done = [], 0
@@ -639,11 +643,15 @@ class _Draw:
             if not ((left == "" or left.isspace())
                     and (tail == "" or tail[0].isspace() or (tail[0] in ".,;:!?" and (len(tail) == 1 or tail[1].isspace())))):
                 continue
-            target = self.ticket_url(found.group(0))
-            if not target:
+            if self.linked >= ticket_links.MAX_LINKS:
+                break
+            link = ticket_links.target(found.group(0), self.ticket_index, self.board, self.prefix)
+            if link is None:
                 continue
+            self.linked += 1
             pieces.append(_e(value[done:found.start()]))
-            pieces.append(_LINK_OPEN % (_e(target), "") + _e(found.group(0)) + "</a>")
+            opening = (_VIEW_LINK_OPEN % (_e(link.href), _TOP if link.top else "")) if link.view else _LINK_OPEN % (_e(link.href), "")
+            pieces.append(opening + _e(found.group(0)) + "</a>")
             done = found.end()
         pieces.append(_e(value[done:]))
         return "".join(pieces)
@@ -910,12 +918,13 @@ def _spend(cost: int, shown: bool) -> bool:
 
 
 def render(value: Any, level: int = 3, board: Any = "", prefix: Any = "", links: bool = True, inline: bool = False, marks: bool = True,
-           shown: bool = True):
+           shown: bool = True, ticket_links: Any = None):
     """`value` drawn as Markdown. `level` is the level of the heading of the section it sits in: a heading in the text is drawn below it
     (capped at h6). `board` is the board's address, for a root-relative link and for a ticket identifier with `prefix`. `links` False
     draws link words and image words as text, drops the address, and links nothing. `inline` draws one line of marks without blocks.
     `marks` False draws only addresses. `shown` is False for text in a tab that is not the one on view (it spends less of the page's
-    budget). A text over MAX_CHARS is drawn in part, and past the page's budget plain, each with a sentence.
+    budget). `ticket_links` (W-J7): what the kept lists say of each identifier (ticket_links.Index or Lazy); None links each to the board.
+    A text over MAX_CHARS is drawn in part, and past the page's budget plain, each with a sentence.
     Never raises: an error shows the text escaped, with a sentence saying so."""
     written = "" if value is None else value if isinstance(value, str) else str(value)
     original = len(written)
@@ -925,7 +934,7 @@ def render(value: Any, level: int = 3, board: Any = "", prefix: Any = "", links:
     if "\t" in written:
         written = "\n".join(one.expandtabs(4) for one in written.split("\n"))
     level = level if isinstance(level, int) and not isinstance(level, bool) else 3
-    draw = _Draw(level, api_base(str(board or "")), str(prefix or ""), bool(links), bool(marks))
+    draw = _Draw(level, api_base(str(board or "")), str(prefix or ""), bool(links), bool(marks), ticket_links)
     tag = "span" if inline else "p"
     try:
         if len(written) > MAX_CHARS:

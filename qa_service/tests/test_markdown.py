@@ -918,11 +918,12 @@ class IdentifierProseTest(unittest.TestCase):
         def spy(*args):
             calls.append(args)
             return real(*args)
-        markdown.issue_url = spy
+        from qa import ticket_links          # W-J7: the one rule of where an identifier leads builds it
+        ticket_links.issue_url = spy
         try:
             out = R("ACM-1", board=BOARD, prefix="ACM")
         finally:
-            markdown.issue_url = real
+            ticket_links.issue_url = real
         self.assertEqual(calls, [(BOARD, "ACM", "ACM-1")])
         self.assertIn(BOARD + "/ACM/issues/ACM-1", out)
 
