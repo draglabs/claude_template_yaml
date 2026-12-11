@@ -102,3 +102,17 @@ class OwnReadUpgradesTest(Opens, ls.Applied):
         self.own_read("accepted")
         self.stands()
         self.assertEqual(self.opens_read(), 1)
+
+    def test_notify_s_confirming_read_upgrading_a_press_lifts_it_once_even_when_the_note_is_refused(self):
+        held = self.applied()
+        self.board.problems["issue"] = "reading the ticket could not be done: the board answered HTTP 502"
+        self.clock.now = held.gave_up_at + 130
+        self.page()
+        self.fake.run_behind()
+        del self.board.problems["issue"]
+        self.page()
+        self.fake.run_behind()
+        self.board.problems["add_comment"] = "adding a comment could not be done: the board answered HTTP 422: locked"
+        self.assertIn("Nothing was sent", self.post("/notify", ticket="id-2", round="2", draft_round="2", inplace=True).text)
+        self.stands()
+        self.assertEqual(self.opens_read(), 1)
