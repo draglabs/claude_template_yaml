@@ -448,8 +448,9 @@ def w_j3(world: "World") -> None:
     hour ago, goal 2, its description naming the other project's P-401 and P-9999 (no ticket); P-407 in review, FW_Paperclip_Lead's;
     P-408 blocked with no link (stopped); P-416 blocked, waiting on its child P-417 (todo); P-2 (the standard round-1 blocked
     ticket) carries the needs_attention no-link form; on north only, NTH-418 carries fdr_start and waits on its open child NTH-419
-    (counted 1, blockedBy []: Start sets it in progress); P-409 blocked by P-401 (open), goal 2; P-410 blocked by P-411, which is closed; P-415 carries
-    fdr_blocked and is blocked by P-402 (open); P-440 a closed planning ticket whose closing comment names P-401, P-409, P-402, the
+    (counted 1, blockedBy []: Start sets it in progress); P-409 blocked by P-401 (open), goal 2; P-410 blocked by P-411, which is closed,
+    and carries a goal the board no longer lists (W-J6: it shows no phase); P-415 carries fdr_blocked and is blocked by P-402 (open),
+    goal 1; P-2 goal 2 (W-J6: a section of the stacked list with a phase); P-440 a closed planning ticket whose closing comment names P-401, P-409, P-402, the
     other board's 401 and P-9999; P-420 (W-J12) carries fdr_question outside Planning, a builder's, with no comment."""
     now = world.now
     for name, board in world.boards.items():
@@ -478,7 +479,11 @@ def w_j3(world: "World") -> None:
         lane_ticket(board, now, "%s-409" % p, "blocked", "FW_Orchestrator", 4, "Waiting on an open ticket", goal=second)
         put_ticket(board, now, "%s-411" % p, "closed", {"title": "A blocker, closed", "completedAt": at(now, 2), "updatedAt": at(now, 2),
                                                         "assigneeAgentId": "a-par"})
-        lane_ticket(board, now, "%s-410" % p, "blocked", "FW_Parallel_Developer", 6, "Blocked by a closed ticket")
+        # W-J6: a goal the board gave P-410 and then took off its list (deleted): the ticket still names it, the goals do not.
+        gone = goal_row(PROJECTS[name]["company"], now, {"id": "goal-%s-gone" % name, "title": "exec-try-gone"})
+        board.goal_rows.append(gone)
+        lane_ticket(board, now, "%s-410" % p, "blocked", "FW_Parallel_Developer", 6, "Blocked by a closed ticket", goal=gone["id"])
+        board.goal_rows.remove(gone)
         lanes(board, now, "%s-409" % p, blocked_by=["%s-401" % p])
         lanes(board, now, "%s-410" % p, blocked_by=["%s-411" % p])
         label = _label("fdr_blocked")
@@ -486,7 +491,8 @@ def w_j3(world: "World") -> None:
         put_ticket(board, now, "%s-415" % p, fields={"labels": [label], "labelIds": [label["id"]]},
                    comment={"body": "Which of the two should this use?", "authorType": "agent", "authorAgentId": "a-par",
                             "createdAt": at(now, 7)})
-        lanes(board, now, "%s-415" % p, blocked_by=["%s-402" % p])
+        lanes(board, now, "%s-415" % p, blocked_by=["%s-402" % p], goal=first)
+        lanes(board, now, "%s-2" % p, goal=second)              # W-J6: a ticket waiting for him in a round, with a phase
         # W-J12: fdr_question outside Planning (Open to answer), held by a builder, with no agent's comment yet.
         lane_ticket(board, now, "%s-420" % p, "blocked", "FW_Parallel_Developer", 3, "A question for the founder, no comment yet")
         question = _label("fdr_question")
