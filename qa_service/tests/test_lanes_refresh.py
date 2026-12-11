@@ -107,12 +107,19 @@ class ReadTest(LanesCase):
         self.assertEqual(self.kept().goals, (("goal-1", "exec-first"), ("goal-2", "exec-second")))
         self.assertFalse(self.kept().full)
         self.assertEqual(self.kept().came, 7)
+        self.assertEqual(self.store().load_open().read_at, built.lane_since)          # when the read began
 
     def test_the_waiting_tickets_show_the_wait_todays_page_shows(self):
+        # the rows say when each was blocked: today's page knows the wait exactly, the lane's own sighting would say "at least"
+        self.board.blocked_at = "2026-11-30T08:00:00Z"
         self.refresh()
         snapshot = waiting.snapshot_of(self.store().load_list().body)
         mine = [one for one in snapshot.tickets if one.id == "id-1"][0]
-        self.assertEqual((self.ticket(1).waited_from, self.ticket(1).at_least), (mine.waiting_since, mine.waited_at_least))
+        self.assertFalse(mine.waited_at_least)
+        self.assertEqual((self.ticket(1).lane, self.ticket(1).waited_from, self.ticket(1).at_least), (lanes.QA, mine.waiting_since, False))
+        planned = snapshot.planning[0]
+        self.assertEqual((self.ticket(20).waited_from, self.ticket(20).at_least), (planned.since, False))
+        self.assertTrue(self.ticket(41).at_least)             # no label: the lane's own sighting
 
     def test_a_refresh_costs_todays_calls_and_two_more(self):
         self.store().set_switch(SWITCH, False)
@@ -229,7 +236,7 @@ class BoardFailsForTheNewCallsTest(LanesCase):
 
     def test_refusing_failing_or_silent_for_both_leaves_todays_reads_and_page_alone(self):
         self.refresh()
-        kept_before = self.store().load_open().body
+        kept_before, read_at = self.kept(), self.store().load_open().read_at
         statuses = {key: row.problem for key, row in self.store().load_statuses().items()}
         silent = Answer(problem="reading the open tickets could not be done: the board did not answer within 5 seconds",
                         cause="no answer after 5 s")
@@ -247,13 +254,48 @@ class BoardFailsForTheNewCallsTest(LanesCase):
                     self.board.problems.clear()
                     self.board.open_tickets, self.board.goals = slow, slow
                 self.refresh()
-                self.assertEqual(self.store().load_open().body, kept_before)
+                self.assertEqual((self.kept().tickets, self.kept().goals), (kept_before.tickets, kept_before.goals))
+                self.assertNotEqual(self.kept().goals_problem, "")
                 self.assertNotEqual(self.store().load_open().problem, "")
+                self.assertEqual(self.store().load_open().read_at, read_at)
                 self.assertEqual(self.store().load_list().problem, "")
                 self.assertEqual({key: row.problem for key, row in self.store().load_statuses().items()}, statuses)
                 text = self.page()
                 self.assertIn("ACM-1", text)
                 self.assertNotIn("open tickets", text)
+
+    def test_each_of_the_two_keeps_its_own_last_good_value_and_its_own_reason(self):
+        self.refresh()
+        tickets = self.kept().tickets
+        # the list fails and the goals are read: the goals of that read are kept, beside the tickets last read
+        self.board.problems["open_tickets"] = "the open list failed"
+        self.board.goal_rows = [{"id": "goal-7", "companyId": "acme", "title": "exec-new"}]
+        self.refresh()
+        self.assertEqual((self.kept().tickets, self.kept().goals, self.kept().goals_problem), (tickets, (("goal-7", "exec-new"),), ""))
+        self.assertEqual(self.store().load_open().problem, "the open list failed")
+        # both fail: each says its own reason, and each keeps what it last read
+        self.board.problems["goals"] = "the goals failed"
+        self.refresh()
+        self.assertEqual((self.kept().goals, self.kept().goals_problem), ((("goal-7", "exec-new"),), "the goals failed"))
+        # the goals recover while the list still fails: their reason is gone, the list's stays
+        del self.board.problems["goals"]
+        self.refresh()
+        self.assertEqual((self.kept().tickets, self.kept().goals_problem), (tickets, ""))
+        self.assertEqual(self.store().load_open().problem, "the open list failed")
+        # the list recovers while the goals fail: the list's reason is gone, the goals' is there
+        del self.board.problems["open_tickets"]
+        self.board.problems["goals"] = "the goals failed again"
+        self.board.open_rows.append(open_row(48))
+        self.refresh()
+        self.assertEqual((self.store().load_open().problem, self.kept().goals_problem), ("", "the goals failed again"))
+        self.assertIsNotNone(self.ticket(48))
+        self.assertEqual(self.kept().goals, (("goal-7", "exec-new"),))
+
+    def test_a_list_that_fails_with_nothing_kept_keeps_only_its_failure(self):
+        self.board.problems["open_tickets"] = "the open list failed"
+        self.refresh()
+        self.assertEqual((self.store().load_open().body, self.store().load_open().problem), (None, "the open list failed"))
+        self.assertIsNone(self.kept())
 
     def test_one_that_raises_is_that_steps_failure_alone(self):
         def boom(*_):
@@ -297,6 +339,42 @@ class WhoseTest(LanesCase):
         self.store().save_open(self.clock(), json.dumps(body))
         self.assertIsNone(self.kept())
 
+    def test_what_another_company_kept_here_is_never_carried_into_a_read(self):
+        # the registration's company was changed: the read kept is another company's, and a goals call that fails must not keep its goals
+        self.refresh()
+        body = json.loads(self.store().load_open().body)
+        body.update(company="another-company", goals=[["goal-theirs", "their secret goal"]])
+        self.store().save_open(self.clock(), json.dumps(body))
+        self.board.problems["goals"] = "the goals failed"
+        self.refresh()
+        self.assertEqual(self.kept().goals, ())
+        self.assertNotIn("their secret goal", self.store().load_open().body)
+        body.update(tickets=[dict(body["tickets"][0], title="their secret ticket")])
+        self.store().save_open(self.clock(), json.dumps(body))
+        self.board.problems["open_tickets"] = "the open list failed"
+        self.refresh()
+        self.assertIsNone(self.kept())
+        self.assertEqual(self.store().load_open().problem, "the open list failed")
+
+    def test_a_ticket_kept_under_another_ticket_prefix_is_not_this_boards(self):
+        # the registration's prefix was changed after a read: what is kept of the old one is not shown, before any new read
+        self.refresh()
+        body = json.loads(self.store().load_open().body)
+        body["tickets"][0]["identifier"] = "OTH-1"
+        body["tickets"][1]["identifier"] = "ACMX-2"
+        self.store().save_open(self.clock(), json.dumps(body))
+        shown = {one.identifier for one in self.kept().tickets}
+        self.assertEqual(len(shown), len(body["tickets"]) - 2)
+        self.assertFalse({"OTH-1", "ACMX-2"} & shown)
+        before = self.version_now()
+        body["tickets"][0]["title"] = "another board's ticket, renamed"
+        self.store().save_open(self.clock(), json.dumps(body))
+        self.assertEqual(self.version_now(), before)          # and it does not move this project's version
+
+    def version_now(self):
+        self.store().set_switch(fresh.SWITCH, True)
+        return json.loads(self.client.get("/view/version", HOST).text)["version"]
+
     def test_a_key_that_is_refused_reads_nothing_new_and_shows_nothing_kept(self):
         self.refresh()
         self.board.identity = Answer(value=Identity(("another-company",), False))
@@ -338,6 +416,9 @@ class StepsTest(LanesCase):
         self.assertEqual(self.counted(), {"open_tickets": 2, "goals": 2})
 
     def test_the_status_page_reads_nothing_of_it(self):
+        self.client.get("/status", HOST)               # a first open, with no list kept
+        self.fake.run_behind()
+        self.assertEqual(self.counted(), {"open_tickets": 0, "goals": 0})
         self.refresh()
         self.board.calls.clear()
         self.client.get("/status", HOST)
@@ -379,6 +460,17 @@ class VersionTest(LanesCase):
         self.assertIn('data-qa-version="%s"' % self.version(), page)
         self.assertIn('data-qa-version="%s"' % self.version(), self.client.get("/view/board", HOST).text)
 
+    def test_it_is_a_digest_and_says_nothing_of_what_is_kept(self):
+        self.board.open_rows[3] = open_row(41, title="SECRET-TITLE")
+        self.board.goal_rows = [{"id": "goal-1", "title": "SECRET-GOAL"}]
+        self.refresh()
+        self.assertEqual(self.ticket(41).title, "SECRET-TITLE")
+        answer = self.client.get("/view/version", HOST).text
+        self.assertNotIn("SECRET", answer)
+        self.assertRegex(self.version(), r"\A[0-9a-f]{16,64}\Z")
+        self.assertNotIn("SECRET", self.page())
+        self.assertNotIn("SECRET", self.client.get("/view/board", HOST).text)
+
     def test_off_it_does_not_move_for_the_same_change(self):
         self.store().set_switch(SWITCH, False)
         self.refresh()
@@ -397,6 +489,19 @@ class OffAfterUseTest(LanesCase):
         self.refresh()
         self.assertEqual(self.counted(), {"open_tickets": 0, "goals": 0})
         self.assertIsNone(self.kept())
+
+    def test_switched_off_after_use_the_version_and_what_is_drawn_are_those_of_before_it_was_on(self):
+        def seen():
+            self.refresh()
+            return (json.loads(self.client.get("/view/version", HOST).text)["version"],
+                    re.sub(r'name="csrf_token" value="[^"]+"', "", self.client.get("/view/board", HOST).text))
+        self.store().set_switch(fresh.SWITCH, True)
+        self.store().set_switch(SWITCH, False)
+        before = seen()
+        self.store().set_switch(SWITCH, True)
+        self.assertNotEqual(seen()[0], before[0])
+        self.store().set_switch(SWITCH, False)
+        self.assertEqual(seen(), before)          # what was kept while it was on is still in the store, and counts for nothing
 
     def test_a_step_queued_while_on_and_run_after_it_went_off_calls_nothing(self):
         self.refresh()

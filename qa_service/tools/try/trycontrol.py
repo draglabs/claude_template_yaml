@@ -362,7 +362,8 @@ class Control:
 
     def kept(self, body):
         """Writes `body`, exactly as given (any text: JSON or not), as a kept list of the store, read now and with no problem. Test only:
-        it bypasses every rule of the service, so the service then reads what an earlier version might have left."""
+        it bypasses every rule of the service, so the service then reads what an earlier version might have left. With no `body`: what
+        is kept now, when it was read, why its latest try failed and when that was."""
         name = self._project(body)
         table, text, key = body.get("table"), body.get("body"), body.get("key")
         if table not in self.KEPT:
@@ -385,12 +386,14 @@ class Control:
         return {"project": name, "table": table, "key": key, "read_as_kept": self._read_as_kept(table, text)}
 
     def _kept_now(self, name, table, column, key):
-        """The body kept now, as the store holds it."""
+        """The body kept now, as the store holds it, with when it was read, why the latest try failed ("" when it did not) and when
+        that try was made (the run's clock; null: never)."""
+        wanted = "select body, read_at, problem, tried_at from %s where " % table
         with sqlite3.connect(self.run.project(name).store.path, timeout=10) as conn:
-            row = conn.execute("select body from %s where id = 1" % table if column is None
-                               else "select body from %s where %s = ?" % (table, column), () if column is None else (key,)).fetchone()
-        text = row[0] if row else None
-        return {"project": name, "table": table, "key": key, "body": text, "read_as_kept": text is not None and self._read_as_kept(table, text)}
+            row = conn.execute(wanted + ("id = 1" if column is None else "%s = ?" % column), () if column is None else (key,)).fetchone()
+        text, read_at, problem, tried_at = row if row else (None, None, "", None)
+        return {"project": name, "table": table, "key": key, "body": text, "read_as_kept": text is not None and self._read_as_kept(table, text),
+                "read_at": read_at, "problem": problem, "tried_at": tried_at}
 
     @staticmethod
     def _read_as_kept(table: str, text: str) -> bool:

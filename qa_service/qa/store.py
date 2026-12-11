@@ -847,12 +847,13 @@ class Store:
         with closing(self._connect()) as conn:
             conn.execute("insert or replace into open_tickets values (1, ?, ?, '', ?)", (read_at, body, read_at))
 
-    def save_open_problem(self, tried_at: float, problem: str) -> None:
-        """A failed read: what was kept stays as it was, and the failure is kept beside it."""
+    def save_open_problem(self, tried_at: float, problem: str, body: Optional[str] = None) -> None:
+        """A failed read of the list: the failure is kept beside what was kept, which stays as it was. `body`: what was kept with the
+        parts of it that were read all the same (the goals), in its place; when it was read (`read_at`) stays the list's."""
         with closing(self._connect()) as conn:
             conn.execute("begin immediate")
             conn.execute("insert or ignore into open_tickets (id) values (1)")
-            conn.execute("update open_tickets set problem = ?, tried_at = ? where id = 1", (problem, tried_at))
+            conn.execute("update open_tickets set problem = ?, tried_at = ?, body = coalesce(?, body) where id = 1", (problem, tried_at, body))
             conn.execute("commit")
 
     # --- the accepted tickets (the status page only) ---
