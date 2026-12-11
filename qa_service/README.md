@@ -2119,7 +2119,8 @@ are in `qa/lanes_page.py`, the page's part in `_lanes.html`, `_card.html`, `_car
   live line never says it arrived, changed or left (`view.js` `isTicket`). *Narrowed while writing* (W-J21): a team section holding
   typed text, or the focus in its notes box, or a note of it on its way, when the page narrows below 1100 px is marked
   (`data-qa-writing`, `view.js` `teamWriting`) and shown whole in the stack, the focus kept in its box, under the line "You were
-  writing to the team about <id>." (in every team section, shown only marked); it stays while text is typed in it or the focus is
+  writing to the team about <id>." (in every team section, `hidden` in the markup and shown only marked, by the page's own rule: a
+  page opened before W-J21, with no rule for it, never draws it); it stays while text is typed in it or the focus is
   anywhere in it (the answer to Save note or Notify is drawn there) and leaves once neither holds. Widened, it is the open card again. The refresher never draws an open panel (W-J5's rule) and does
   not ask for what is asked again: a panel left open five minutes costs the one read made when it was opened.
 - **The phase** (W-J6, `qa/phases.py`; `_phase.html`, `_phases.html`, `_phase_field.html`, `_phase_style.html`). A ticket's phase is
@@ -2190,7 +2191,13 @@ are in `qa/lanes_page.py`, the page's part in `_lanes.html`, `_card.html`, `_car
   so every head is as tall as the row's tallest; in a head who the lane is for has the whole width at the top, the name and the count
   share the line at its foot. From 1100 to 1279 px a card's button keeps its label on one line (nowrap in .76rem type: "Open to answer"
   is 108 px in a card of 113). *The chat button* never covers what Tab moves to: with it shown the page's scroll padding holds it too
-  (1 rem above the foot bar, 3 rem tall), and so does the open card's panel, which scrolls by itself. *A page open through the install of this lane* gets, at its next redraw,
+  (1 rem above the foot bar, 3 rem tall), and so does the open card's panel, which scrolls by itself (walked by Tab in Chromium with
+  the foot bar and the button both shown, at 1100, 1279, 1440, 800 and 360 px, a panel open and not: no stop under either; with a
+  mouse a button can pass under the button while the page scrolls, and is clear again a little further on). *An engine without
+  subgrid* (the declaration dropped) draws each head at its own height, as before W-J21, in one row, nothing overlapping. *A page
+  open through the install of W-J21* (the stylesheet it was opened with, a lane's body from a newer fragment) keeps its one row of
+  lanes; in a lane drawn again the gap between its line and its first card, and above its closing line, is gone until the page is
+  loaded again (measured: b81b27b's stylesheet under this markup). *A page open through the install of this lane* gets, at its next redraw,
   seven lanes under the six-column stylesheet it was opened with: Complete stands alone on a second row under Not started, whole and
   readable, until the page is loaded again (measured: old page, new fragment; no overlap, no horizontal scroll). *Narrowed* (`phase=`): the phase's closed
   tickets; the closed list keeps each ticket's goal beside its entries (`archive.Kept.goals`, never in an `Entry`: the Archive's prints

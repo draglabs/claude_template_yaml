@@ -261,6 +261,22 @@ test("W-J21: a section kept in the stack that is drawn again keeps its mark and 
   assert.ok(!writing(h, "ACM-46"));
 });
 
+test("W-J21: narrowed while a note of a team section is on its way, nothing typed and the focus gone: the section stays for the answer", async () => {
+  const h = harness();
+  click(h.doc, card(h.doc, "ACM-47").querySelector("a.qa-btn[data-qa-card-open]"));
+  await settle();
+  const form = h.doc.getElementById("note-t-ACM-47").closest("form");
+  const button = form.querySelectorAll("button").filter((one) => /Notify the team/.test(one.textContent))[0];
+  const posts = h.win.fetch;
+  h.win.fetch = (url, init) => (init && init.method === "POST" ? new Promise(() => {}) : posts(url, init));       // the board is slow
+  h.doc.dispatchEvent({ type: "submit", target: form, submitter: button, preventDefault() {} });
+  await settle();
+  h.doc.activeElement.blur();
+  await turn(h, false);
+  assert.ok(writing(h, "ACM-47"));
+  assert.ok(!writing(h, "ACM-46"));
+});
+
 test("narrowed with the focus in a team panel but nothing typed, nothing stays: the focus goes to the line, else the tab", async () => {
   for (const [id, back] of [["ACM-46", "line"], ["ACM-47", "tab"]]) {
     const h = harness();
