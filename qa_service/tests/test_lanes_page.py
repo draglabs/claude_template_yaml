@@ -119,10 +119,17 @@ class LanesAndCardsTest(unittest.TestCase):
         self.assertNotIn("Slow", card(five, "ACM-403")["chips"])
         runs = RunsRead(({"id": "r1", "issueId": "id-ACM-404", "status": "succeeded", "startedAt": "2027-01-14T20:00:00Z",
                           "finishedAt": "2027-01-14T21:00:00Z", "createdAt": "2027-01-14T20:00:00Z"},))
-        by_runs = board_of((), kept_read(kept("ACM-404", IN_PROGRESS, holder="")), runs=runs)
+        by_runs = board_of((), kept_read(kept("ACM-404", IN_PROGRESS, holder="", waited_from=NOW - 9 * HOUR)), runs=runs)
         self.assertEqual(lanes_page.SLOW_AFTER_S, 6 * HOUR)
         ended = NOW - (lanes_page.parse_time("2027-01-14T21:00:00Z") or 0)
         self.assertEqual("Slow" in card(by_runs, "ACM-404")["chips"], ended > 6 * HOUR)
+        # the spec: "In progress six hours with no run". A ticket that came to this lane an hour ago (back from QA) is not slow yet,
+        # however long ago its last run was; once it has been here six hours it is.
+        back = board_of((), kept_read(kept("ACM-403", IN_PROGRESS, run_seen_at=NOW - 2 * 24 * HOUR, waited_from=NOW - HOUR)))
+        self.assertNotIn("Slow", card(back, "ACM-403")["chips"])
+        self.assertEqual(card(back, "ACM-403")["board_link"], "")
+        stayed = board_of((), kept_read(kept("ACM-403", IN_PROGRESS, run_seen_at=NOW - 2 * 24 * HOUR, waited_from=NOW - 6 * HOUR)))
+        self.assertIn("No run seen on it for 2 days.", card(stayed, "ACM-403")["lines"])
         in_review = board_of((), kept_read(kept("ACM-406", IN_REVIEW, holder="FW_Refactor_Developer", run_seen_at=NOW - 9 * HOUR)))
         self.assertNotIn("Slow", card(in_review, "ACM-406")["chips"])                    # slow is an In progress card's
 
@@ -253,6 +260,32 @@ class LanesAndCardsTest(unittest.TestCase):
         board = board_of([waiting("ACM-2", "2", may_press=False)], kept_read())
         self.assertIsNotNone(card(board, "ACM-2")["acts"])
         self.assertFalse(card(board, "ACM-2")["acts"]["may_press"])
+
+
+class CardPartTest(unittest.TestCase):
+    """The card's press or opener (_card_act.html), from the section's block: a press from the card only when it would send nothing he
+    has not seen (no kept draft, no note carried over, none held), only Start and Accept, and never for one who may not press."""
+
+    def part(self, kind="accept", **changed):
+        from qa import pages
+        block = dict(acts("ACM-2", button={"kind": kind, "label": kind.capitalize()}), **changed)
+        return pages.render("_card_act.html", acts=block, qa={"suffix": "", "framed": False})
+
+    def test_which_control(self):
+        note = [{"id": 1, "body": "a note"}]
+        for changed, button, words in (
+                ({}, True, "Accept"), ({"may_press": False}, False, ">Open<"), ({"drafts": note}, False, "Open to accept"),
+                ({"carried": note}, False, "Open to accept"), ({"held": note}, False, "Open to accept")):
+            with self.subTest(changed):
+                drawn = self.part(**changed)
+                self.assertEqual("<button" in drawn, button)
+                self.assertEqual('form="qa-form-t-ACM-2" formaction="/press" name="kind" value="accept"' in drawn, button)
+                self.assertIn(words, drawn)
+        self.assertIn('value="start"', self.part("start"))
+        self.assertIn("Open to start", self.part("start", drafts=note))
+        for kind, words in (("complete", "Open to try"), ("write", "Open to answer"), ("cut", "Open to answer")):
+            self.assertNotIn("<button", self.part(kind))                      # never pressed from a card
+            self.assertIn(words, self.part(kind))
 
 
 class StartOffTest(unittest.TestCase):

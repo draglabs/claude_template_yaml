@@ -12,8 +12,8 @@ lanes' kept read (W-J4, `lanes.kept_of`) and today's sections (view.build's entr
   a Not started card is not counted either: the head says how many are "waiting to be started". The head and the tab count it alike.
 - **What a card cannot know is not said.** The list row carries no run's history: "not picked up" is said only where the row's
   `startedAt` is null AND this service saw no run on it (no run active at a read, none in the runs it read); "slow" only for an In
-  progress card with no run now whose last run known (the runs read, else this service's own sightings) is SLOW_AFTER_S old. Where
-  neither knows, nothing is said.
+  progress card, in that lane SLOW_AFTER_S, with no run now, whose last run known (the runs read, else this service's own sightings)
+  is as old. Where neither knows, nothing is said.
 - **Cost.** Nothing here reads anything: the board is drawn from what is kept.
 """
 from __future__ import annotations
@@ -141,11 +141,13 @@ def not_picked_up(ticket: lanes.OpenTicket, mine: Sequence[Mapping[str, Any]]) -
 
 
 def is_slow(ticket: lanes.OpenTicket, mine: Sequence[Mapping[str, Any]], read_at: float) -> Tuple[bool, Optional[float]]:
-    """(slow, since when no run is known): an In progress ticket with no run now, its last run known SLOW_AFTER_S before the read."""
+    """(slow, since when no run is known): a ticket In progress for SLOW_AFTER_S (this service's first sighting of it in the lane) with
+    no run now, its last run known as long before the read. One that has just come to the lane (sent back from QA, its last run days
+    old) is not slow until it has been there that long: the spec's "In progress six hours with no run"."""
     if ticket.lane != IN_PROGRESS or _run_now(ticket, mine):
         return False, None
     last = last_run(ticket, mine)
-    return (last is not None and read_at - last >= SLOW_AFTER_S), last
+    return (last is not None and read_at - max(last, ticket.lane_since) >= SLOW_AFTER_S), last
 
 
 def _waited_words(waited_from: Optional[float], at_least: bool, read_at: float) -> str:

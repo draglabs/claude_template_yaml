@@ -574,6 +574,9 @@ def _world(root, lanes_on_board, switch_on, start=None, refresh=True):
         versions.append(client.get("/view/version", HOST).text)
         fake.run_behind()
         pages.append(re.sub(r'name="csrf_token" value="[^"]+"', "", client.get("/view/board", HOST).text))
+    # One section as the page's own watch asks for it (W-J5: with the switch off it carries nothing of a card), in the window and framed.
+    for path in ("/section?key=t-ACM-2", "/section?key=t-ACM-2&frame=1"):
+        pages.append(re.sub(r'name="csrf_token" value="[^"]+"', "", client.get(path, HOST).text))
     with sqlite3.connect(store.path) as conn:
         open_rows = conn.execute("select * from open_tickets").fetchall()
     return pages, versions, store.load_list().body, [name for name, _ in board.calls], open_rows
@@ -600,7 +603,9 @@ class OffIsAsTodayTest(helpers.unittest.TestCase):
         off, on = _world(roots[0], True, False), _world(roots[1], True, True)
         # W-J5 draws the lanes from what this reads (W-J4 had the pages the same): the board is on the page and the fragment.
         self.assertTrue(all('class="qa-board"' not in page for page in off[0]))
-        self.assertTrue(all('class="qa-board"' in page for page in on[0]))
+        self.assertTrue(all('class="qa-board"' in page for page in on[0][:6]))            # the pages and the fragments
+        self.assertIn("data-qa-card-act-of", on[0][6])                                    # a section's answer carries its card's part
+        self.assertNotIn("data-qa-card-act-of", on[0][7])                                 # never in the bubble's window
         self.assertEqual(on[2], off[2])
         self.assertEqual([name for name in on[3] if name not in ("open_tickets", "goals")], off[3])
         self.assertGreater(on[3].count("open_tickets"), 0)

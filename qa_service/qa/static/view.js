@@ -1118,7 +1118,7 @@
           if (doc.visibilityState === "hidden") return undefined;        // a draw may ask (a held press that settled): not while hidden
           // W-J5 fix-1 (F1): the lanes switch turned under the page. Off: the page becomes today's stack in place, then is drawn. On, under
           // a page drawn without it (no stylesheet, no card script): nothing is drawn, it says to reload and stops asking.
-          var lanesHere = doc.querySelector("main[data-qa-lanes]");
+          var lanesHere = lanesRoot(doc);
           var lanesThere = fragment.hasAttribute("data-qa-lanes");
           if (lanesThere && !lanesHere) { stop(); cover(STOPPED_LANES_ON); lines.say(LANES_ON, { keep: true }); return undefined; }
           if (lanesHere && !lanesThere) unlane(doc, lanesHere, ctx);
@@ -1169,7 +1169,7 @@
     var later = function (event) {
       var left = event && event.type === "focusout" && event.target && event.target.closest ? event.target.closest("[data-qa-unit]") : null;
       if (left) ctx.last = keyOf(left);                      // the unit he was in last: where the foot bar's button puts the focus
-      if (left) { var onCard = event.target.closest("li[data-qa-card]"); ctx.lastCard = onCard ? onCard.getAttribute("data-qa-card") : null; }
+      if (left) { var onCard = cardHolding(event.target); ctx.lastCard = onCard ? onCard.getAttribute("data-qa-card") : null; }
       win.setTimeout(function () { release(doc, ctx, win); }, 0);
     };
     doc.addEventListener("focusout", later);
@@ -1513,7 +1513,7 @@
   }
 
   // --- W-J5: the six-lane board (the `lanes` switch; with it off the page has no [data-qa-board] and none of this runs) ---
-  // Wide (the width the service names on the board, data-qa-wide) and outside the bubble's window, the lanes are shown and today's
+  // Wide (the width the service names on the page's main element, data-qa-lanes: the media query its stylesheet uses) and outside the bubble's window, the lanes are shown and today's
   // sections are not, but the open card's, laid out as a panel on the right (CSS). One set of sections: nothing is drawn twice, so a
   // window widened or narrowed loses no typed text and no open card. A card's identifier and its Open button are links to the page with
   // the card open (card=<identifier>): without script they are followed and the service draws it open; with script the section is shown
@@ -1522,6 +1522,17 @@
 
   function byAttr(doc, selector, name, value) {
     return list(doc.querySelectorAll(selector)).filter(function (one) { return one.getAttribute(name) === value; })[0] || null;
+  }
+  // The one place each of these is asked. The page says the lanes are on by a mark on its main element (taken off when the switch is
+  // turned off under it: unlane); a ticket's card and its section carry the same key.
+  function lanesRoot(doc) { return doc.querySelectorAll("main[data-qa-lanes]")[0] || null; }
+  function cardOf(within, key) { return key ? byAttr(within, "li[data-qa-card]", "data-qa-card", key) : null; }
+  function sectionOf(doc, key) { return key ? byAttr(doc, "article[data-qa-card-of]", "data-qa-card-of", key) : null; }
+  function cardHolding(el) { return el && el.closest ? el.closest("li[data-qa-card]") : null; }
+  // Where the focus goes from a card that is no longer shown (narrowed, or the lanes switched off): its ticket's title, else the tab.
+  function fromCard(doc, card) {
+    var article = sectionOf(doc, card.getAttribute("data-qa-card"));
+    return (article ? article.querySelector("h3 a") : null) || tabOnView(doc);
   }
 
   // The card's part (its press or opener) drawn again from a block of notes and buttons placed on the page: the block carries it in a
@@ -1541,7 +1552,7 @@
     var source = (template.content || template).firstElementChild;
     var old = byAttr(doc, "[data-qa-card-act]", "data-qa-card-act", key);
     if (!source || !old) return;
-    var fromCard = Boolean(submitter && submitter.closest && submitter.closest("li[data-qa-card]"));     // before its part is replaced
+    var pressedHere = Boolean(cardHolding(submitter));     // before its part is replaced
     var drawn = doc.importNode(source, true);
     // What the press came back with is said once, as a block's sentence is (keepSentences): drawn again, the card keeps it, and the
     // focus resting in the card's part stays in it.
@@ -1549,12 +1560,12 @@
     if (kept && !drawn.querySelector(".qa-card-said")) drawn.insertBefore(doc.importNode(kept, true), drawn.firstChild);
     var waiting = leftFor(doc);
     delete waiting[key];
-    if (!fromCard && drawn.outerHTML === old.outerHTML) return;
+    if (!pressedHere && drawn.outerHTML === old.outerHTML) return;
     var active = doc.activeElement;
     var resting = old.contains(active);
-    if (resting && !fromCard && active.getAttribute("tabindex") !== "-1") { waiting[key] = acts; return; }
+    if (resting && !pressedHere && active.getAttribute("tabindex") !== "-1") { waiting[key] = acts; return; }
     old.replaceWith(drawn);
-    if (fromCard || resting) {
+    if (pressedHere || resting) {
       // On what the card now says, else on its control (a held press given back: the button is there again), never to the page.
       var said = drawn.querySelector("[tabindex]") || drawn.querySelector("a, button");
       if (said) said.focus({ preventScroll: true });
@@ -1574,7 +1585,7 @@
   // Where the focus goes on a board drawn again when it was on a card: the same card's first link or button, else the board's head
   // (its count), never the page.
   function boardSpot(board, key) {
-    var card = key ? byAttr(board, "li[data-qa-card]", "data-qa-card", key) : null;
+    var card = board ? cardOf(board, key) : null;
     var control = card ? card.querySelector("a, button") : null;
     if (control) return control;
     var head = board ? board.querySelector(".qa-board-count") : null;
@@ -1588,10 +1599,9 @@
   // the focus. The focus on a card goes to that ticket's section title (or the tab), never to the page.
   function unlane(doc, root, ctx) {
     var active = doc.activeElement;
-    var card = active && active.closest ? active.closest("li[data-qa-card]") : null;
+    var card = cardHolding(active);
     var closing = active && active.closest ? active.closest(".qa-card-close") : null;
-    var article = card ? byAttr(doc, "article[data-qa-card-of]", "data-qa-card-of", card.getAttribute("data-qa-card")) : closing ? closing.closest("article") : null;
-    var to = card || closing ? (article ? article.querySelector("h3 a") : null) || tabOnView(doc) : null;
+    var to = card ? fromCard(doc, card) : closing ? closing.closest("article").querySelector("h3 a") || tabOnView(doc) : null;
     list(doc.querySelectorAll("[data-qa-board]")).forEach(function (one) {
       if (one.hasAttribute("data-qa-unit")) { delete ctx.newer[keyOf(one)]; delete ctx.markedActs[keyOf(one)]; }
       one.remove();
@@ -1629,7 +1639,7 @@
 
   function startCards(win, doc) {
     // The page says the switch is on (fix-1: on its main element, the board drawn or not); taken off when it is switched off under it.
-    var root = doc.querySelectorAll("main[data-qa-lanes]")[0];
+    var root = lanesRoot(doc);
     if (!root) return null;
     var query = root.getAttribute("data-qa-lanes");
     var media = win.matchMedia && query ? win.matchMedia(query) : null;
@@ -1638,18 +1648,18 @@
     var cards = { released: null };
     var openOne = function () { return doc.querySelectorAll("article[data-qa-open-card]")[0] || null; };
     var cardLink = function (key) {
-      var card = byAttr(doc, "li[data-qa-card]", "data-qa-card", key);
+      var card = cardOf(doc, key);
       return card ? card.querySelector("a[data-qa-card-open]") || card.querySelector("a") : null;
     };
     // The address of an open card (fix-1, b): whenever a panel is open, the address names it, so a reload lands on it. Opening and
     // closing replace the address (history.replaceState), as the tabs do: Back leaves the page, as it did before the panel opened.
     var hrefOf = function (key) {
-      var card = byAttr(doc, "li[data-qa-card]", "data-qa-card", key);
+      var card = cardOf(doc, key);
       var link = card ? card.querySelector("a[data-qa-card-open]") : null;
       return link ? link.getAttribute("href") : null;
     };
     var open = function (key, href, stay) {
-      var article = byAttr(doc, "article[data-qa-card-of]", "data-qa-card-of", key);
+      var article = sectionOf(doc, key);
       if (!article) return false;
       var was = openOne();
       if (was && was !== article) was.removeAttribute("data-qa-open-card");
@@ -1726,9 +1736,8 @@
         var mine = active && active.closest ? active.closest("article[data-qa-card-of]") : null;
         if (mine && !mine.hasAttribute("data-qa-open-card")) open(mine.getAttribute("data-qa-card-of"), null, true);
       } else {
-        var card = active && active.closest ? active.closest("li[data-qa-card]") : null;
-        var article = card ? byAttr(doc, "article[data-qa-card-of]", "data-qa-card-of", card.getAttribute("data-qa-card")) : null;
-        var to = card ? (article ? article.querySelector("h3 a") : null) || tabOnView(doc) : null;
+        var card = cardHolding(active);
+        var to = card ? fromCard(doc, card) : null;
         if (to) to.focus();
       }
       var now = doc.activeElement;
@@ -1743,7 +1752,7 @@
     cards.away = function (form, submitter, fresh) {
       var own = form.closest ? form.closest(".qa-acts") : null;
       if (!wide() || !own || !fresh || !fresh.getAttribute || fresh.getAttribute("id") === own.getAttribute("id")) return false;
-      var part = submitter && submitter.closest && submitter.closest("li[data-qa-card]") ? submitter.closest("[data-qa-card-act]") : null;
+      var part = cardHolding(submitter) ? submitter.closest("[data-qa-card-act]") : null;
       if (!part && !form.closest("article[data-qa-open-card]")) return false;
       var words = list(fresh.querySelectorAll(".qa-result")).map(function (one) { return String(one.textContent).trim(); }).filter(Boolean).join(" ");
       if (!words) return false;
@@ -1910,20 +1919,12 @@
       if (form.matches(".qa-rerun form")) { navigate(event, form); return; }
       if (!form.matches("form[data-qa-inplace]") || !win.fetch) return;
       event.preventDefault();
-      var sent = submitInPlace(form, event.submitter || null, {
+      // A card's Start or Accept is this form's button from outside it (form=...): submitInPlace turns it off with the section's own.
+      submitInPlace(form, event.submitter || null, {
         FormData: win.FormData, URLSearchParams: win.URLSearchParams, DOMParser: win.DOMParser, doc: doc,
         fetch: win.fetch.bind(win), watch: watch, after: refresher ? refresher.release : null,
         elsewhere: refresher ? refresher.elsewhere : null, sending: sending, away: cards ? cards.away : null
       });
-      // W-J5: a card's button is outside the form, so the form's own in-flight handling does not disable it: it is here, marked busy
-      // while its press is on its way (W-J9's showSending puts its "on its way" line beside that button, on the card).
-      var outside = event.submitter && !form.contains(event.submitter) ? event.submitter : null;
-      if (sent && outside) {
-        outside.disabled = true;
-        outside.setAttribute("aria-busy", "true");
-        var back = function () { outside.disabled = false; outside.removeAttribute("aria-busy"); };
-        sent.then(back, back);
-      }
     });
     return refresher;
   }

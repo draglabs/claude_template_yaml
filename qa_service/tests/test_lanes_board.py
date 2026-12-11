@@ -170,6 +170,10 @@ class OpenCardTest(BoardCase):
                 self.assertNotIn("data-qa-open-card>", page)
                 self.assertNotIn("<script>", page.replace('<script src="/view.js" defer></script>', ""))
 
+    def test_the_fragment_never_opens_a_card(self):
+        self.store().set_switch(fresh.SWITCH, True)
+        self.assertNotIn("data-qa-open-card", self.client.get("/view/board?tab=p-p1&card=ACM-1", HOST).text)
+
     def test_a_card_of_another_tab_opens_on_its_own_tab(self):
         text = self.page(path="/?tab=p-p2&card=ACM-20")
         self.assertIn("data-qa-open-card", article_of(text, "ACM-20"))
@@ -190,12 +194,14 @@ class StackedTest(tl.LanesCase):
     def test_framed_with_lanes_on_is_the_page_with_lanes_off(self):
         def framed(on):
             self.store().set_switch(lanes.SWITCH, on)
-            text = self.page(path="/?frame=1&tab=p-p1")
+            text = self.page(path="/?frame=1&tab=p-p1") + self.client.get("/section?key=t-ACM-2&frame=1", HOST).text     # and a section's answer
             return re.sub(r'name="csrf_token" value="[^"]+"', "", text)
         self.refresh()
         self.refresh()
         self.assertEqual(framed(True), framed(False))
         self.assertNotIn('class="qa-board"', framed(True))
+        self.assertNotIn("data-qa-card-act", framed(True))
+        self.assertIn("data-qa-card-act-of", self.client.get("/section?key=t-ACM-2", HOST).text)      # outside the window it carries its card's part
 
 
 class VersionTest(BoardCase):
@@ -254,7 +260,8 @@ class OffIsAsTodayTest(helpers.unittest.TestCase):
                         pages = tl._world(root, True, switch, start=start, refresh=refresh)[0]
                         drawn = pages if refresh else pages[0::2]
                         self.assertEqual(drawn, plain if refresh else plain[0::2], switch)
-                        self.assertTrue(all('class="qa-board"' not in one and "data-qa-card" not in one for one in pages))
+                        self.assertTrue(all('class="qa-board"' not in one and "data-qa-card" not in one and "qa-form-" not in one
+                                            for one in pages))
 
 
 class FourSwitchesTest(tl.LanesCase):
