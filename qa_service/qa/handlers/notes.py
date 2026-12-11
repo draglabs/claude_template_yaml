@@ -108,6 +108,10 @@ def notify(request: Request) -> Response:
         return section.answer(request, key, NOT_A_NOTE)
     if request.form.get("resend") == "yes" and (draft_round != round_ or kind == "orphan"):
         return section.answer(request, key, ONLY_DELETE)
+    resend = request.form.get("resend") == "yes"
+    if not too_long and not any(resend or not one.held for one in store.drafts_for(user, ticket_id, draft_round)):
+        # W-J9: nothing it could send (claim_drafts' own rule): said before any read, so a post with nothing to send costs the board nothing.
+        return section.answer(request, key, _held_words(store, user, ticket_id, round_, draft_round) or NOTHING_TO_SEND)
     reopened = ""
     if kind in ("orphan", "archive"):
         # No list holds this ticket, or only the Archive's (a closed ticket, W-H11): it is read fresh from the board first, and written to
@@ -126,12 +130,9 @@ def notify(request: Request) -> Response:
         return section.answer(request, key, too_long)
     # A held press of the round the drafts were written in holds them too, whichever section asks to send them (the Archive's block shows
     # an accepted ticket's round 2 drafts): its notes rode with it, and are never sent a second way.
-    for each in dict.fromkeys([round_, draft_round]) if ticket_id else ():
-        held = store.live_press(ticket_id, each)
-        if held is not None and held.state == "unconfirmed":
-            riding = store.riding_draft_ids(user)
-            fresh = [one for one in store.drafts_for(user, ticket_id, each) if one.id not in riding]
-            return section.answer(request, key, HELD_NEW if fresh else HELD_PRESS)
+    held_words = _held_words(store, user, ticket_id, round_, draft_round)
+    if held_words:
+        return section.answer(request, key, held_words)
     landed_too = ""
     if ticket_id and kind != "new":
         # A press given back may have landed after all (its comment is looked for: one read): a note that comment holds is on the ticket
@@ -151,7 +152,7 @@ def notify(request: Request) -> Response:
     token = secrets.token_hex(8)
     returned = False          # the board has answered: a failure after that may be of a comment that went
     try:
-        drafts = store.claim_drafts(user, ticket_id, draft_round, token, include_held=request.form.get("resend") == "yes")
+        drafts = store.claim_drafts(user, ticket_id, draft_round, token, include_held=resend)
         if not drafts:
             return section.answer(request, key, NOTHING_TO_SEND)
         bodies, shown = [one.body for one in drafts], section.commits(request)
@@ -186,6 +187,17 @@ def notify(request: Request) -> Response:
         (store.hold_claim if returned else store.release_claim)(token)
         raise
     return section.answer(request, key, sentence)
+
+
+def _held_words(store, user: str, ticket_id: str, round_: str, draft_round: str) -> str:
+    """HELD_NEW or HELD_PRESS when a held press of the round (or of the round the drafts were written in) holds the notes; else ""."""
+    for each in dict.fromkeys([round_, draft_round]) if ticket_id else ():
+        held = store.live_press(ticket_id, each)
+        if held is not None and held.state == "unconfirmed":
+            riding = store.riding_draft_ids(user)
+            fresh = [one for one in store.drafts_for(user, ticket_id, each) if one.id not in riding]
+            return HELD_NEW if fresh else HELD_PRESS
+    return ""
 
 
 def _open_ticket(request: Request, board, bodies, shown):
