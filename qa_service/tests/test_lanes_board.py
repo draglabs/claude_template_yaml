@@ -59,9 +59,9 @@ class ReadOnlyBoardTest(BoardCase):
         app = board_of(text, "p-p1")
         self.assertIn('<span class="qa-board-number">2</span> waiting for you', app)
         self.assertIn("on <bdi>App</bdi>: 1 to try, 1 to accept.", app)
-        counts = dict(re.findall(r'data-qa-tab="([^"]+)"[^>]*>[^<]*<span class="qa-count">(\d+)<', text))
+        counts = dict(re.findall(r'data-qa-tab="([^"]+)"[^>]*><bdi>[^<]*</bdi> <span class="qa-count">(\d+)<', text))
         self.assertEqual(counts, {"p-p1": "2", "p-p2": "0", "planning": "1"})     # Website has only a ticket of the team's: a tab, counting 0
-        self.assertIn('data-qa-tab="p-p2">Website <span class="qa-count">0<', text)                 # named as the board names the project
+        self.assertIn('data-qa-tab="p-p2"><bdi>Website</bdi> <span class="qa-count">0<', text)                 # named as the board names the project
 
     def test_what_fills_each_lane_is_said_with_the_labels_by_name(self):
         app = board_of(self.page(path="/?tab=p-p1"), "p-p1")
@@ -122,9 +122,9 @@ class ReadOnlyBoardTest(BoardCase):
         self.assertIn(str(escape(tv.MARKUP)), card_of(text, "ACM-41"))
         self.assertNotIn("<b>agent</b>", text)
 
-    def test_a_board_link_is_to_that_ticket_on_the_registered_board_whatever_its_identifier_holds(self):
-        # The identifier is the board's word. In the link it is one quoted segment of the path under the registration's board address:
-        # no `/`, `..`, `?`, `#` or `@` in it can make "Open on the board" lead anywhere else on the board, or off it.
+    def test_an_identifier_that_is_no_ticket_name_is_refused_and_no_link_is_made_to_it(self):
+        # W-J7 (ruled 2026-12-10): a row whose identifier is not a ticket name is refused where the list is read and counted, so none of
+        # these reaches a link. The board's link still quotes an identifier as one segment of the path (board.issue_url), as the second guard.
         odd = ["ACM-71/../../../evil?x=1#frag", "ACM-72@evil.example.test/x", "ACM-73 javascript:alert(1)", "ACM-74\\..\\x", 'ACM-75"><b>']
         for n, identifier in enumerate(odd):
             row = tl.open_row(70 + n, "blocked", "a-strat", (tn.L4,), project="pp")     # W-J12: the Strategist's, with no section
@@ -134,11 +134,12 @@ class ReadOnlyBoardTest(BoardCase):
         self.refresh()
         app = board_of(self.page(path="/?tab=planning"), "planning")
         links = re.findall(r'<a class="qa-(?:card-id|btn)" href="(https://[^"]*)" target="_blank" rel="noopener noreferrer">', app)
-        self.assertEqual(len([one for one in links if "ACM-7" in one]), 2 * len(odd))       # the identifier and "Answer on the board"
-        for link in links:
-            self.assertRegex(link, r"^https://board\.example\.test/ACM/issues/[A-Za-z0-9%._~-]+$")
-        self.assertIn("https://board.example.test/ACM/issues/ACM-71%2F..%2F..%2F..%2Fevil%3Fx%3D1%23frag", links)
+        self.assertEqual([one for one in links if "ACM-7" in one], [])
+        self.assertIn("%d tickets from the board could not be read." % len(odd), app)
         self.assertNotIn("<b>", app)
+        from qa.board import issue_url
+        self.assertEqual(issue_url("https://board.example.test", "ACM", odd[0]),
+                         "https://board.example.test/ACM/issues/ACM-71%2F..%2F..%2F..%2Fevil%3Fx%3D1%23frag")
 
     def test_the_boards_words_are_isolated_from_the_services_around_them(self):
         # A right-to-left override in a title, a holder's or a project's name turns only that name about, never the count or the
@@ -255,7 +256,7 @@ class WindowTest(BoardCase):
                 self.assertEqual(self.plain(framed), self.plain(page))
 
     def test_a_tab_counts_the_same_in_the_window_and_on_the_page(self):
-        tabs = r'data-qa-tab="([^"]+)"[^>]*>[^<]*<span class="qa-count">(\d+)<'
+        tabs = r'data-qa-tab="([^"]+)"[^>]*><bdi>[^<]*</bdi> <span class="qa-count">(\d+)<'
         page, framed = self.page(path="/?tab=p-p1"), self.page(path="/?tab=p-p1&frame=1")
         self.assertEqual(re.findall(tabs, framed), re.findall(tabs, page))
         self.assertIn(("p-p1", "2"), re.findall(tabs, framed))                  # the board's count: what its head says

@@ -1598,9 +1598,10 @@ reload is the new one. The numbers are in one place, `qa/fresh.py`, and reach th
   the service's words of the last answer (every 20 seconds), and the sections' ages are drawn again at least every 5 minutes. When it
   stops or cannot ask (signed out, this service not answering, the page not in front), every line that says an
   age (the heard line, the head's "Read N ago.", a pull request list's age, a place's "as of N ago") is replaced by words true without a
-  clock ("This page stopped looking for changes when you were signed out, so what it shows may be old.", "Read earlier; may be old.",
-  "…, as of some time ago."). The last two, and the heard line's words for a hidden tab, are no longer than what they cover, so a tab
-  hidden and shown again wraps no line and moves nothing. An answer puts them back and the draw after it gives them afresh.
+  clock ("Read earlier; may be old.", "…, as of some time ago."). These, and the heard line's words for a hidden tab, are no longer
+  than what they cover, so a tab hidden and shown again wraps no line and moves nothing. A halt (signed out, an earlier version of
+  the service answered) is said once, in the foot bar, which stays and carries the sign-in link; the heard line is covered as the
+  other lines with an age are and does not say it a second time (W-J7). An answer puts them back and the draw after it gives them afresh.
 - **Hidden, closed, failing, signed out.** A hidden tab cancels the next ask and asks again at once when it is shown. Hidden, the heard
   line says "Not asking while hidden: this may be old."; only from its coming back until the first answer does it say "Asking again:
   this may be old for a moment." (W-H7 fix 4; both one line wherever the service's own heard sentence is). Hidden, the page makes no
@@ -2675,6 +2676,11 @@ their own start scripts, proxy or test data. It is test support: not in the imag
 
   The standard tickets are in the open list too, with no goal (but P-2), no run and no link. `fdr_start` tickets are W-J1's (`--with w_j1`); the two layers go together (`--with w_j1 --with w_j3`), and W-J1's
   tickets then carry the same shapes. With `w_j3` alone, north's board has `fdr_start` too, for NTH-418.
+- **Ticket identifiers in text** (`--with w_j7`, W-J7, with `--with w_j3`): on each board P-1's newest `## What to try` names an open
+  ticket with a section (P-2: its card), an open one of the team's with none (P-401: the board), a closed one the Archive keeps
+  (P-440), one not kept (P-9999), the other board's 401, look-alikes, one in code and
+  one in a link's words, and hostile text around P-401; P-1's description ends `Cut from P-440.`; P-1.2 and P-1-2 wait in round 1 and
+  are refused and counted ("2 tickets from the board could not be read.").
 - **Its own directory.** Everything is written under the directory given (registrations, secrets, stores, log, pid, certificate,
   browser profiles, screenshots), which must be new or empty and outside the checkout: every run starts with fresh data. The users'
   passwords are in `<dir>/users.json`; each project's harness token (the bearer of `POST /api/harness` and `POST /api/status`) and
@@ -3026,14 +3032,30 @@ and repaired. It has no recursion that input can deepen: blocks recurse to at mo
   word "image") and nothing loads: no `img`, no `srcset`, no CSS `url`.
 - **Links and images off** (`links=False`, for the chat's answers): link and image words stay as text, the address is dropped, a
   bare address and an autolink stay as text, and no ticket identifier is linked.
-- **A ticket identifier** with the project's own prefix (`ticket_prefix`) is a link to the ticket on the board (made by
-  `board.issue_url`), only when what is written on each side of it is white space, the start or end of the text, a line break, a
+- **A ticket identifier** with the project's own prefix (`ticket_prefix`), a dash and 1 to 9 digits with no leading zero (`PFX-12`;
+  `PFX-012` and `PFX-0` are text), case-exact, is a link (W-J7: `ticket_links.target`, the one rule, from what the service keeps; no
+  board call): to its card when the ticket is open and the page draws a section for it (a waiting round, a planning section, a team
+  round, a pressed ticket's: `view.sections_of`, the page's own rule: `/?tab=<its tab>&card=<identifier>`, with the page's phase only
+  when that ticket is in the phase, so a link never leads to a narrowed page that does not show it); to the Archive of its tab opened
+  at it when it is closed and the kept Archive holds it (`sub=archive&shown=<enough to reach it>&open=<identifier>`; the page's phase
+  kept); else to the ticket on the board in a new tab (made by `board.issue_url`): a ticket not kept, and an open ticket with no
+  section (an ordinary card of the team's), at every width. A link into the view opens in the same tab; in the bubble's window it goes to the full page
+  (`target="_top"`). The index is built once per page, and only when a text holds an identifier; at most 100 are links in one text
+  (`ticket_links.MAX_LINKS`), the rest text. A link's target is as kept when the page was drawn: a ticket that closes later keeps its
+  card link until the page is drawn again. It is a link only when what is written on each side of it is white space, the start or end of the text, a line break, a
   formatting mark that became bold or italic, or sentence punctuation (`. , ; : ! ?`) then white space or the end, or it is in a pair
   of parentheses that stands so: `PFX-1`, `(PFX-1)`, `PFX-1.`, `**PFX-1**`. Beside any other character, including a mark that splits it
   out of an address (`/~PFX-1`, `/[PFX-1]`, `<PFX-1>`), inside an address or a path (`www.x.test/PFX-1`, `mailto:PFX-1@x`), as a
   mention (`@PFX-1`), with another prefix, or inside code, it stays text. Notes are
   drawn with the board address and the prefix, exactly as comments are. The one-line summary in a section's header is plain text with
   its marks stripped (`~~x~~`, `***x***` and the rest), and no link is made in it.
+- **Cut from** (W-J7): a line `Cut from <identifier>` in a ticket's description (alone on its line; white space and a full stop after
+  it tolerated; in the first 20,000 characters; the board cuts a list row's description at 1,200) gives its card and its section the
+  line "Cut from <identifier>", the identifier a link by the rule above. It is read from the open list's rows and kept beside the kept
+  list (`open_cut_from`, as `open_unheld`), never in it, so an earlier version reads the kept list as before.
+- **An identifier that is not a ticket name** (`wellformed.is_ticket_name`: the registered prefix, whatever it holds, a dash and 1 to 9 digits; W-J7, ruled
+  2026-12-10) is refused where each list is read (the waiting, planning, open and closed lists) and counted with the tickets that could
+  not be read: `PFX-1.2` and `PFX-1-2` would share one section key.
 - **A single newline** is a line break (`markdown.SINGLE_NEWLINE_IS_BREAK`, one constant). The board's own rendering could not be
   checked from here; agents type a newline to start a new line, and a reader would notice it vanish.
 - **Headings** are drawn below the section's own: `render(text, level=3)` draws `#` as `h4`, capped at `h6`.

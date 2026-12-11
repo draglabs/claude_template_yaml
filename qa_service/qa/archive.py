@@ -26,7 +26,7 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from . import comments, redact, tabs as tab_rules
 from .times import parse_time
-from .wellformed import as_kept, usable_id, whole_number
+from .wellformed import as_kept, is_ticket_name, usable_id, whole_number
 
 # The sub-tab in the address, beside `tab`: absent (or anything else) is the waiting tickets.
 SUB = "sub"
@@ -178,7 +178,7 @@ def select(rows: Iterable[Any], prefix: str, company: str) -> List[Entry]:
         issue_id, identifier = _text(row.get("id")), _text(row.get("identifier"))
         named = row.get("companyId")
         if (not issue_id or issue_id in seen or not identifier.startswith(prefix + "-") or _text(row.get("status")) != CLOSED
-                or (isinstance(named, str) and named != company)):
+                or (isinstance(named, str) and named != company) or not is_ticket_name(row.get("identifier"), prefix)):
             continue
         seen.add(issue_id)
         project = _text(row.get("projectId"))
@@ -201,6 +201,20 @@ def goals_of(rows: Iterable[Any], entries: Sequence[Entry]) -> Tuple[Tuple[str, 
         if isinstance(row, Mapping) and _text(row.get("id")) in wanted and _text(row.get("id")) not in found and goal_of(row):
             found[_text(row.get("id"))] = goal_of(row)
     return tuple(sorted(found.items()))
+
+
+def refused(rows: Iterable[Any], prefix: str, company: str) -> int:
+    """W-J7: the closed rows of this board (and company, when one is named) whose identifier is not a ticket name (wellformed.is_ticket_name):
+    `select` leaves them out; they are counted with the tickets that could not be read. Each once."""
+    found = set()
+    for row in rows:
+        if not isinstance(row, Mapping):
+            continue
+        named = row.get("companyId")
+        if (_text(row.get("identifier")).startswith(prefix + "-") and not is_ticket_name(row.get("identifier"), prefix)
+                and not (isinstance(named, str) and named != company)):
+            found.add(_text(row.get("id")) or repr(row.get("identifier")))
+    return len(found)
 
 
 def unknown_projects(entries: Iterable[Entry], known: Mapping[str, str]) -> bool:

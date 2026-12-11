@@ -5,7 +5,6 @@ redirect back to that section where it does not. A refusal of the person (not a 
 """
 from __future__ import annotations
 
-import re
 import threading
 from dataclasses import dataclass, replace
 from typing import Dict, List, Optional, Sequence, Tuple
@@ -16,6 +15,7 @@ from ..board import Board, issue_url
 from ..services import BOARD_TIMEOUT_S
 from ..waiting import Snapshot, Ticket, snapshot_of
 from ..web import Request, Response
+from ..wellformed import is_ticket_name
 
 # A request that cannot get a ticket's lock in this long says so, rather than holding a server thread for the press budget.
 LOCK_WAIT_S = 5
@@ -102,9 +102,8 @@ def key_for(kind: str, ticket) -> str:
 
 def identifier_of(request: Request, raw: str) -> str:
     """The identifier a form names for a ticket, only when it is one of this board's tickets; else ""."""
-    prefix = request.project.registration.board.ticket_prefix
     text = (raw or "").strip()
-    return text if re.fullmatch(re.escape(prefix) + r"-\d{1,9}", text) else ""
+    return text if is_ticket_name(text, request.project.registration.board.ticket_prefix) else ""     # the one shape (ASCII digits)
 
 
 def left_the_list(request: Request, ticket_id: str, round_: str) -> str:

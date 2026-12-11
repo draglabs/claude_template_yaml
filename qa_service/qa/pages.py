@@ -2,9 +2,9 @@
 that agents and people wrote."""
 import os
 
-from jinja2 import Environment, FileSystemLoader, StrictUndefined
+from jinja2 import Environment, FileSystemLoader, StrictUndefined, pass_context
 
-from . import archive, comments, fresh, lanes_page, markdown, tabs, team, text
+from . import archive, comments, fresh, lanes_page, markdown, tabs, team, text, ticket_links
 from .board import api_base, issue_url
 
 TEMPLATES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "templates")
@@ -15,7 +15,19 @@ ENVIRONMENT = Environment(
     undefined=StrictUndefined,   # a name a page uses but is not given is an error, not an empty string
 )
 ENVIRONMENT.filters["addresses"] = text.addresses
-ENVIRONMENT.filters["markdown"] = markdown.render
+
+
+@pass_context
+def _markdown(context, value, *args, **options):
+    """Text from the board drawn as Markdown (markdown.render), with what the kept lists say of each ticket identifier in it (W-J7): the
+    page's own index (`qa.ticket_links`, made by render_for), so every place that draws such text links an identifier by one rule."""
+    shell = context.get("qa")
+    if "ticket_links" not in options and isinstance(shell, dict):
+        options["ticket_links"] = shell.get("ticket_links")
+    return markdown.render(value, *args, **options)
+
+
+ENVIRONMENT.filters["markdown"] = _markdown
 ENVIRONMENT.globals["max_note"] = comments.MAX_NOTE
 # The prints of the parts of the view the page re-draws by itself (W-H7).
 ENVIRONMENT.filters["head_print"] = fresh.head_print
@@ -55,4 +67,19 @@ def render_for(request, name: str, nav: bool = False, **values) -> str:
              "board_base": api_base(request.project.registration.board.base_url), "ticket_prefix": request.project.registration.board.ticket_prefix,
              # a try run's section watches (services.PagePeriods, set only by the try harness); "" draws nothing
              "watch": request.app.services.page_periods.watch() if request.app.services.page_periods is not None else ""}
+    if nav or request.user:
+        # W-J7: where an identifier in the board's text leads, from the kept lists, read only when a text holds one
+        shell["ticket_links"] = ticket_links.Lazy(lambda: _index(request, values.get("phase"), values.get("page")))
     return render(name, qa=shell, **values)
+
+
+def _index(request, phase, page=None) -> "ticket_links.Index":
+    from . import lanes, view               # the kept lists and the sections, as the page's own parts read them
+    from .handlers import section
+    held = request.project.store.load_archive()
+    found = section.snapshot(request)
+    # The sections the page draws: the built page's own (view.build) when this is one, else by the same rule from what is kept.
+    sections = page["sections"] if isinstance(page, dict) and "sections" in page else view.link_sections(found, section.viewer_for(request))
+    return ticket_links.index_of(lanes.kept_of(request.project), archive.Kept.from_json(held.body if held else None), sections,
+                                 found.projects if found is not None else None, found.planning_project_id if found is not None else "",
+                                 framed=bool(request.frame_suffix), phase=phase if isinstance(phase, str) else "")

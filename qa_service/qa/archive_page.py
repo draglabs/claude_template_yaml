@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
-from . import archive, lanes, pulls as pull_rules, tabs as tab_rules, view
+from . import archive, lanes, pulls as pull_rules, tabs as tab_rules, ticket_links, view
 from .board import issue_url
 from .times import parse_time
 from .waiting import Snapshot, how_long
@@ -113,20 +113,12 @@ def problem_of(kept: Optional["ArchiveList"]) -> str:
     return kept.problem if kept and kept.problem and (kept.read_at is None or (kept.tried_at or 0) >= kept.read_at) else ""
 
 
-def closed_href(tab: str, framed: bool, entry: archive.Entry, at: int, phase: str = "") -> str:
-    """The address of a closed ticket's place in its tab's Archive: opened at it, with as many shown as reach it (`at`: its place in the
-    tab's whole list, from 0). The Archive's own (`item`'s open_href) for a ticket on the first ten. W-J7 adds a shared builder of this
-    address (ticket_links): this is where the Complete lane switches to it."""
-    shown = -(-(at + 1) // archive.PAGE) * archive.PAGE
-    return tab_rules.address(tab, framed, entry.key, sub=archive.SUB_ARCHIVE, extra=(("shown", str(shown)), ("open", entry.identifier)),
-                             phase=phase)
-
-
 def complete(snapshot: Optional[Snapshot], kept: Optional["ArchiveList"], now: float, tab_ids: Sequence[str], framed: bool, phase: str,
-             goal_titles: Mapping[str, str]) -> Dict[str, Dict[str, Any]]:
+             open_kept: Any, sections: Mapping[str, Tuple[str, str]], board: str, prefix: str) -> Dict[str, Dict[str, Any]]:
     """W-J19: each tab's Complete lane, by tab id, from the kept closed list as the Archive draws it: the tab's archive.COMPLETE newest
-    closed tickets (the Archive's own order and tab rule), each with its phase when its goal is a kept goal (`goal_titles`: the lanes'
-    kept goals) and when it closed in the Archive's words, its link to its place in the Archive, and the link to the whole Archive.
+    closed tickets (the Archive's own order and tab rule), each with its phase when its goal is a kept goal (`open_kept`: the lanes'
+    kept read, whose goals the cards' chips name) and when it closed in the Archive's words, the link the one rule gives its identifier
+    (ticket_links.target, from the page's kept lists and `sections`: its place in the Archive), and the link to the whole Archive.
     Narrowed (`phase`), the phase's closed tickets, when the list keeps their goals; one kept before it did is shown whole and says so.
     Nothing here is counted, pressed or opened on the board."""
     held = Held(kept)
@@ -134,10 +126,12 @@ def complete(snapshot: Optional[Snapshot], kept: Optional["ArchiveList"], now: f
     names, planning = names_of(snapshot, listed)
     goals = dict(listed.goals) if listed is not None and listed.goals is not None else None
     narrowed = bool(phase) and goals is not None
+    goal_titles = dict(open_kept.goals) if open_kept is not None else {}
+    index = ticket_links.index_of(open_kept, listed, sections, snapshot.projects if snapshot is not None else None, planning, framed, phase)
     found = {}
     for tab in tab_ids:
         mine = archive.of_tab(listed, tab, names, planning) if listed is not None else []
-        shown = [(at, one) for at, one in enumerate(mine) if not narrowed or goals.get(one.id) == phase][:archive.COMPLETE]
+        shown = [one for one in mine if not narrowed or goals.get(one.id) == phase][:archive.COMPLETE]
         found[tab] = {
             "state": "list" if listed is not None else "reading", "problem": problem_of(kept),
             "fill": archive.COMPLETE_FILL_PHASE if narrowed else archive.COMPLETE_FILL,
@@ -146,7 +140,7 @@ def complete(snapshot: Optional[Snapshot], kept: Optional["ArchiveList"], now: f
             "archive": tab_rules.address(tab, framed, sub=archive.SUB_ARCHIVE, phase=phase),
             "cards": [{"key": one.key, "identifier": one.identifier, "title": one.title[:lanes.TITLE_MAX],
                        "phase": goal_titles.get((goals or {}).get(one.id, ""), ""), "closed": _accepted_words(one, now),
-                       "href": closed_href(tab, framed, one, at, phase)} for at, one in shown]}
+                       "href": ticket_links.target(one.identifier, index, board, prefix)} for one in shown]}
     return found
 
 

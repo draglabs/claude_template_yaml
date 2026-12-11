@@ -1,5 +1,5 @@
 <section class="qa-archive" aria-label="Archive of {{ part.label or part.tab }}" data-qa-archive="{{ part.tab }}" data-qa-archive-state="{{ part.state }}" data-qa-archive-version="{{ part.version }}" data-qa-archive-keys="{{ part["keys"] }}">
-  <h2>Archive{% if part.label %}: {{ part.label }}{% endif %}</h2>
+  <h2>Archive{% if part.label %}: <bdi>{{ part.label }}</bdi>{% endif %}</h2>
   <p class="qa-sub">The closed tickets of this board project, the most recently accepted first.{% if part.age %} {{ part.age }}{% endif %}</p>
   {% if part.problem %}<p class="qa-problem">The Archive could not be read just now{% if part.state == "list" %}, so this is the last list read{% endif %}: {{ part.problem }}</p>{% endif %}{% if part.unreadable %}<p class="qa-problem">{{ part.unreadable }}</p>{% endif %}
   {% if part.state == "reading" %}

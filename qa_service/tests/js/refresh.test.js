@@ -1418,7 +1418,10 @@ for (const [kind, page] of [["held", HELD_PRESS_PAGE], ["pending", PENDING_PAGE]
     assert.equal(sectionAsks(h), 1);
     assert.equal(polls(h), 0);
     assert.match(said(h.doc), /You have been signed out/);
-    assert.match(h.doc.querySelector("[data-qa-heard]").textContent, /stopped looking for changes when you were signed out/);
+    // W-J7: the halt is said once on the page, in the foot bar (the live region, with the sign-in link, in view wherever he has
+    // scrolled); the line under the heading is covered as every line with an age is, and does not say it a second time
+    assert.equal(h.doc.querySelector("[data-qa-heard]").textContent, "Read earlier; may be old.");
+    assert.equal(h.doc.body.textContent.split("signed out").length - 1, 1);
     if (kind === "held") assert.equal(watchLineOf(h.doc, "t-ACM-1"), api.STOPPED);
     assert.doesNotMatch(h.doc.body.textContent, ASKING_CLAIM);
     await h.wait(600000);

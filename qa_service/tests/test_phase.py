@@ -24,7 +24,7 @@ def head_of(text):
 
 
 def tabs_of(text):
-    return dict(re.findall(r'data-qa-tab="([^"]+)"[^>]*>[^<]*<span class="qa-count">(\d+)<', text))
+    return dict(re.findall(r'data-qa-tab="([^"]+)"[^>]*><bdi>[^<]*</bdi> <span class="qa-count">(\d+)<', text))
 
 
 def unversioned(text):

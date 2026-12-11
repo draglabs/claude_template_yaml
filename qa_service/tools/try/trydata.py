@@ -580,7 +580,28 @@ def standard(world: World) -> None:
 
 
 # A later item adds its layer here: "w_xx": w_xx. QA asks for it with `--with w_xx`.
-LAYERS: Dict[str, Callable[[World], None]] = {"w_j1": w_j1, "w_j3": w_j3}
+def w_j7(world: "World") -> None:
+    """W-J7: ticket identifiers in the board's text, with `w_j3` (its P-401, P-440). P is the prefix, O the other board's. On each board:
+    P-1's newest `## What to try` names an open ticket with a section (P-2: its card), an open one of the team's with none (P-401: the
+    board), a closed one the Archive keeps (P-440), one not kept (P-9999: the board), the other board's O-401 and the look-alikes XP-401, P-401a and P-0401 (text), P-401 in code and in a link's words, and
+    hostile text around P-401 (a script tag, a javascript: link, an attribute, an identifier of 5,000 characters); P-1's description
+    ends `Cut from P-440.` (its section and card link back); and two tickets waiting in round 1 whose identifiers differ only in
+    punctuation, P-1.2 and P-1-2: both are refused where the list is read and counted as unreadable."""
+    now = world.now
+    for name, board in world.boards.items():
+        p, other = PROJECTS[name]["prefix"], [PROJECTS[one]["prefix"] for one in PROJECTS if one != name][0]
+        body = ("## What to try\nOpen %(p)s-2 (open, with a section: its card), %(p)s-401 (open, the team's, no section: the board), "
+                "%(p)s-440 (closed and kept: the Archive) and %(p)s-9999 (not kept: the board). Left as text: the other board's %(o)s-401, X%(p)s-401, %(p)s-401a and %(p)s-0401. In code `%(p)s-401`; in a link "
+                "[%(p)s-401](https://docs.example.test/%(p)s-401).\n\nHostile: <script>%(p)s-401</script> [%(p)s-401](javascript:alert(1)) "
+                "%(p)s-401\"onmouseover=alert(1) %(p)s-" % {"p": p, "o": other}) + "4" * 5000
+        put_ticket(board, now, "%s-1" % p, fields={"description": "**What:** a made-up ticket of the try harness, cut from planning.\n\n"
+                                                                  "Cut from %s-440." % p},
+                   comment={"body": body, "authorType": "agent", "authorAgentId": "a-builder", "createdAt": at(now, 0.5)})
+        for identifier in ("%s-1.2" % p, "%s-1-2" % p):
+            put_ticket(board, now, identifier, "1", {"title": "Its identifier is not a ticket name", "status": "in_review"})
+
+
+LAYERS: Dict[str, Callable[[World], None]] = {"w_j1": w_j1, "w_j3": w_j3, "w_j7": w_j7}
 
 
 def layer_from_file(path: str) -> Callable[[World], None]:
