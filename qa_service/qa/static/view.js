@@ -466,12 +466,13 @@
     + "again in the new tab the link opens; the forms on this page will not send after that, so copy what you typed into the view there.";
   // While the page does not ask (signed out, the service not answering, the page not in front), no line says how long
   // ago the board was heard from or read: each such line says, without a clock, that what is shown may be old (W-H7 fix 3).
-  var STOPPED_SIGNED_OUT = "This page stopped looking for changes when you were signed out, so what it shows may be old.";
+  // W-J7: a halt (signed out, an earlier version answered) is said ONCE, in the foot bar: it is the live region, it carries the sign-in
+  // link, it stays (`keep`) and it is in view wherever he has scrolled. The line under the heading is covered as every line with an
+  // age is (READ_STOPPED) and does not say the halt a second time.
   // An answer with no mark of the lanes is an earlier version's (the service was put back to one under this page): it has no board to
   // draw. Nothing of it is drawn; the page says to reload, once, and stops asking.
   var OLDER_SERVICE = "This service was put back to an earlier version, which this page cannot draw: reload this page. Until then it no "
     + "longer looks for changes by itself.";
-  var STOPPED_OLDER_SERVICE = "This page stopped looking for changes when an earlier version of this service answered it, so what it shows may be old.";
   // Hidden it does not ask, and says only that; "asking again" is said from coming back until the first answer (W-H7 fix 4).
   // Both are short enough to take one line wherever the service's own heard sentence does, so the lines under it do not move.
   var STOPPED_HIDDEN = "Not asking while hidden: this may be old.";
@@ -1164,7 +1165,7 @@
       if (state.out) return;
       state.out = true;
       haltAll();
-      cover(STOPPED_SIGNED_OUT);
+      cover(READ_STOPPED);
       lines.say(SIGNED_OUT, { keep: true, signIn: true });
     };
     var failed = function () {
@@ -1187,7 +1188,7 @@
           var fragment = new win.DOMParser().parseFromString(html, "text/html").body.querySelector("[data-qa-fragment]");
           if (!fragment) return failed();
           if (doc.visibilityState === "hidden") return undefined;        // a draw may ask (a held press that settled): not while hidden
-          if (!fragment.hasAttribute("data-qa-lanes")) { haltAll(); cover(STOPPED_OLDER_SERVICE); lines.say(OLDER_SERVICE, { keep: true }); return undefined; }
+          if (!fragment.hasAttribute("data-qa-lanes")) { haltAll(); cover(READ_STOPPED); lines.say(OLDER_SERVICE, { keep: true }); return undefined; }
           // Where the lanes are shown, what the cards did is said once (W-J5); in the stacked list (narrow, the bubble's window), what
           // its sections did, as before: a team ticket's card he cannot see there is not said to have arrived.
           var before = held.lanesShown() ? cardLanes(doc) : null;

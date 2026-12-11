@@ -265,7 +265,8 @@ test("an answer of an earlier version of the service (put back under this page: 
   assert.equal(h.doc.querySelectorAll("li[data-qa-card]").length, cards);                     // the board he has is left as it is
   assert.equal(h.doc.querySelectorAll("[data-qa-board]").length, 3);
   assert.match(said(h.doc), /earlier version.*reload this page/);
-  assert.match(h.doc.querySelector("[data-qa-heard]").textContent, /stopped looking for changes/);
+  assert.equal(h.doc.querySelector("[data-qa-heard]").textContent, "Read earlier; may be old.");       // W-J7: said once, in the foot bar
+  assert.equal(h.doc.body.textContent.split("earlier version").length - 1, 1);
   assert.equal(h.timers.slice(before).filter((one) => !one.cleared && one.ms === 20000).length, 0);     // no next ask
 });
 

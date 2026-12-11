@@ -226,8 +226,8 @@ class TabsTest(Case):
         self.assertEqual(self.shown(self.archive("/?tab=p-p9&sub=archive")), ["ACM-203"])
         text = self.archive("/?tab=planning&sub=archive")
         # A project with nothing waiting has a tab once its closed tickets are known: it counts nothing waiting.
-        self.assertIn('data-qa-tab="p-p9">Quiet project <span class="qa-count">0<', text)
-        self.assertIn('data-qa-tab="unknown">Project not known <span class="qa-count">0<', text)
+        self.assertIn('data-qa-tab="p-p9"><bdi>Quiet project</bdi> <span class="qa-count">0<', text)
+        self.assertIn('data-qa-tab="unknown"><bdi>Project not known</bdi> <span class="qa-count">0<', text)
         quiet = self.page(path="/?tab=p-p9")
         self.assertIn("Nothing of this board project is waiting for you. Its closed tickets are under Archive.", quiet)
         app_panel = self.page(path="/?tab=p-p1").split('data-qa-panel="p-p1"', 1)[1].split("data-qa-panel=", 1)[0]

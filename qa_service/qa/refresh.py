@@ -203,7 +203,8 @@ def read_board(board: Board, company: str, prefix: str, previous: Optional[Snaps
         tickets, unreadable = tickets + starting, unreadable + unread
     commit, late = waiting.framework_of(agents.value) if agents.ok else ("", ())
     return Answer(value=Snapshot(
-        labels=labels, projects=names, tickets=tuple(tickets), unreadable=unreadable + waiting.dropped_count(rows.dropped, prefix),
+        labels=labels, projects=names, tickets=tuple(tickets),
+        unreadable=unreadable + waiting.dropped_count(rows.dropped, prefix) + (planning.refused(planning_rows, prefix) if wants_planning else 0),
         framework_commit=commit, framework_late=late,
         framework_problem="" if agents.ok else agents.problem, labels_at=labels_at,
         agents=agent_ids,
@@ -580,7 +581,8 @@ class Refresher:
                     if asked.ok:
                         names.update(asked.value)
                 found = archive.Kept(tuple(entries), tuple(sorted(names.items())), len(answer.value) >= archive.LIST_BOUND,
-                                     waiting.dropped_count(answer.dropped, registered.ticket_prefix))
+                                     waiting.dropped_count(answer.dropped, registered.ticket_prefix)
+                                     + archive.refused(answer.value, registered.ticket_prefix, registered.company))
             with self._held(project) as current:
                 if not current:
                     return
@@ -665,7 +667,8 @@ class Refresher:
             if not current:
                 return
             if answer.ok:
-                store.save_open(began, found.to_json(), lanes.unheld(answer.value, lanes.OPEN_LIMIT))
+                store.save_open(began, found.to_json(), lanes.unheld(answer.value, lanes.OPEN_LIMIT),
+                                dict(lanes.cut_from(answer.value, lanes.OPEN_LIMIT, company, prefix)))
             else:
                 store.save_open_problem(began, answer.problem or NO_WORDS, found.to_json() if found is not None else None)
 

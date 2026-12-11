@@ -25,7 +25,13 @@ def board_page(request: Request, tab: str) -> Dict[str, Any]:
 
 def version_of(request: Request, page: Dict[str, Any]) -> str:
     """The version the page, the poll and the fragment share: the lanes' kept read is part of it (W-J4)."""
-    return fresh.version(page, lanes.version_part(lanes.kept_of(request.project), phase_id(page)))
+    kept, phase = lanes.kept_of(request.project), phase_id(page)
+    part = lanes.version_part(kept, phase)
+    # W-J7: what the cards say they were cut from, only when one says it (a page with none has the version it had)
+    shown = {one.id for one in kept.tickets if not phase or one.goal == phase} if kept is not None else set()
+    cut = view.cut_from_of(request.store.load_cut_from(), request.project.registration.board.ticket_prefix)
+    cut = tuple(sorted((ticket, identifier) for ticket, identifier in cut.items() if ticket in shown))
+    return fresh.version(page, (part, cut) if cut else part)
 
 
 def phase_id(page: Dict[str, Any]) -> str:

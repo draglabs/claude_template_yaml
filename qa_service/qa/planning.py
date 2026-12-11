@@ -13,6 +13,7 @@ from . import comments
 from .answer import Answer
 from .agent_names import STRATEGIST
 from .waiting import _text, label_names
+from .wellformed import is_ticket_name
 
 LABEL = "fdr_question"
 STAGE_PLANNING, STAGE_WRITTEN = "Planning", "Written, ready to cut"
@@ -58,11 +59,19 @@ def select(rows: Sequence[Mapping[str, Any]], project_id: str, strategist_id: st
     for row in rows:
         issue_id, identifier = _text(row.get("id")), _text(row.get("identifier"))
         if (LABEL in label_names(row) and issue_id and issue_id not in seen and identifier.startswith(prefix + "-")
+                and is_ticket_name(row.get("identifier"), prefix)
                 and _text(row.get("projectId")) == project_id and _text(row.get("assigneeAgentId")) == strategist_id
                 and _text(row.get("status")) not in CLOSED):
             seen.add(issue_id)
             found.append(row)
     return found
+
+
+def refused(rows: Sequence[Mapping[str, Any]], prefix: str) -> int:
+    """W-J7: the rows of the planning list of this board whose identifier is not a ticket name (wellformed.is_ticket_name): not drawn, and
+    counted with the tickets that could not be read. Each once."""
+    return len({_text(row.get("id")) or repr(row.get("identifier")) for row in rows
+                if LABEL in label_names(row) and _text(row.get("identifier")).startswith(prefix + "-") and not is_ticket_name(row.get("identifier"), prefix)})
 
 
 def tickets_from(rows: Sequence[Mapping[str, Any]], read: Mapping[str, Answer], strategist_id: str) -> List[PlanningTicket]:

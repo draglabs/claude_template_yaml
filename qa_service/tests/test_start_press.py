@@ -177,7 +177,7 @@ class PageTest(Case):
         self.assertLess(body.index("ACM-30"), body.index("ACM-1<"))
         self.assertLess(body.index("ACM-31"), body.index("ACM-1<"))
         self.assertIn("Not started.", tn.section(text, "t-ACM-30") and body)
-        tab = re.search(r'data-qa-tab="p-p1"[^>]*>[^<]*<span class="qa-count">(\d+)', text).group(1)
+        tab = re.search(r'data-qa-tab="p-p1"[^>]*><bdi>[^<]*</bdi> <span class="qa-count">(\d+)', text).group(1)
         self.assertEqual(tab, "4")                                   # ACM-1, ACM-2 and the two not started
         self.assertIn('name="kind" value="start">Start</button>', tn.section(text, "t-ACM-30"))
         self.assertIn('name="kind" value="start">Start</button>', tn.section(text, "t-ACM-31"))

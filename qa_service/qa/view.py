@@ -544,10 +544,24 @@ def all_acts(snapshot: Optional[Snapshot], viewer: Viewer, registration: "Regist
     return found
 
 
+def sections_of(snapshot: Optional[Snapshot], viewer: Viewer) -> Dict[str, Tuple[str, str]]:
+    """The tickets that have a section of their own on the page: ticket id -> (identifier, the tab the section is in). The one rule
+    (the sections `all_acts` makes): a waiting round's, a planning ticket's, a pressed ticket's that has left the lists, a team
+    round's. Whether the page is narrowed to a phase is not part of it. W-J7: a link to a ticket leads to its card exactly when it
+    has one (ticket_links.index_of)."""
+    if snapshot is None or snapshot.refusal:
+        return {}
+    found = {one.id: (one.identifier, tab_rules.tab_of(one.project_id, one.project or snapshot.projects.get(one.project_id, ""),
+                                                      snapshot.planning_project_id)) for one in snapshot.tickets}
+    found.update((one.id, (one.identifier, tab_rules.PLANNING_TAB)) for one in snapshot.planning)
+    found.update((one.ticket, (one.identifier, press_tab(one, snapshot))) for one in standing_presses(snapshot, viewer))
+    found.update((one.id, (one.identifier, one.tab)) for one in team_rounds(snapshot, viewer))
+    return found
+
+
 def _shown(snapshot: Snapshot, viewer: Viewer) -> set:
     """The tickets that have a section of their own on the page."""
-    return ({t.id for t in snapshot.tickets} | {p.id for p in snapshot.planning} | {p.ticket for p in standing_presses(snapshot, viewer)}
-            | {one.id for one in team_rounds(snapshot, viewer)})
+    return set(sections_of(snapshot, viewer))
 
 
 def _planning(registration: "Registration", snapshot: Optional[Snapshot], sections: Mapping[str, Dict[str, Any]], now: float,
@@ -704,9 +718,13 @@ def build(registration: "Registration", kept: Optional["KeptList"], rows: Mappin
     boards, board_tabs, opened = None, None, None
     if waiting["state"] == "list":
         entries = list(waiting["tickets"]) + list(planning.get("tickets", [])) + team
+        cut = cut_from_of(lanes_in.cut_from, registration.board.ticket_prefix)
+        for entry in entries:
+            if entry["ticket"].id in cut:
+                entry["cut_from"] = cut[entry["ticket"].id]       # W-J7: only when it has one: a section with none is as it was
         boards = lanes_page.boards(entries, lanes_kept, read_at=lanes_in.read_at, runs=lanes_in.runs, now=now,
                                    presses=_pressed_words(viewer), phases=phases.titles_of(lanes_kept),
-                                   standing=lanes_in.kept)
+                                   standing=lanes_in.kept, cut_from=cut)
         board_tabs = lanes_page.tab_of_ticket(lanes_kept)
         if not waiting["tickets"] and waiting["empty"] in (NOTHING_WAITING, NOTHING_WAITING_PHASE) and any(
                 one["count"] for one in boards.values()):
@@ -720,6 +738,8 @@ def build(registration: "Registration", kept: Optional["KeptList"], rows: Mappin
             "release_url": "https://%s/release" % registration.qa_host if registration.releases else "",
             "no_result": NO_RESULT, "rerun": rerun or {"state": "absent"}, "harness_said": harness_said or {},
             **_tabs(registration, snapshot, waiting, planning, tab, framed, archive_tabs, sub, boards, board_tabs, phase, lanes_kept)}
+    # W-J7: which tickets have a section, for where a link to one leads (pages._index); no part of any print
+    page["sections"] = sections_of(snapshot, viewer) if waiting["state"] == "list" else {}
     if boards is not None:
         # W-J5: every tab's board, a tab with no card drawn with its six lanes empty; the open card is not part of any print (open_key).
         page["boards"] = {one["id"]: dict(boards.get(one["id"]) or lanes_page.empty_board(lanes_in.kept), label=one["label"])
@@ -751,6 +771,12 @@ def _team_entries(registration: "Registration", snapshot: Snapshot, viewer: View
             for one in team_rounds(snapshot, viewer)]
 
 
+def cut_from_of(kept: Mapping[str, str], prefix: str) -> Dict[str, str]:
+    """W-J7: of what is kept beside the open list, the planning tickets of THIS board (its prefix as registered now)."""
+    from .ticket_links import is_identifier
+    return {ticket: identifier for ticket, identifier in kept.items() if is_identifier(identifier, prefix)}
+
+
 @dataclass(frozen=True)
 class LanesIn:
     """What the six-lane board is drawn from (W-J5): the lanes' kept read and when it was made, the runs as last read, the card the
@@ -761,6 +787,7 @@ class LanesIn:
     card: str = ""
     asked: Mapping[str, Any] = field(default_factory=dict)        # W-J12: ticket id -> what is kept of what it asks him (store.TeamRead)
     phase: str = ""            # W-J6: the filter the address asks for, as the request gave it: only ever compared (phases.chosen)
+    cut_from: Mapping[str, str] = field(default_factory=dict)     # W-J7: ticket id -> the planning ticket it was cut from (store.load_cut_from)
 
 
 def _opened(entries: Sequence[Dict[str, Any]], asked: str, viewer: Viewer) -> Optional[Dict[str, Any]]:

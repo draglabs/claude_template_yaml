@@ -353,14 +353,14 @@ class TheWholeFlowTest(RefreshCase):
         self.assertIn("ACM-3", text)
         self.assertNotIn("acts-t-ACM-1", text)
         self.assertIn('data-qa-tab="p-p1"', text)
-        self.assertRegex(text, r'data-qa-tab="p-p1"[^>]*>App <span class="qa-count">2<')
+        self.assertRegex(text, r'data-qa-tab="p-p1"[^>]*><bdi>App</bdi> <span class="qa-count">2<')
         self.board.rows_by_label["label-2"].append(tv.row(1, (n.L2,)))              # ACM-1 is back, for its final accept
         before = seen[-1]
         seen = self.tick(fresh.BOARD_EVERY_S + fresh.POLL_EVERY_S)
         self.assertNotEqual(seen[-1], before)
         text = self.fragment().text
         self.assertIn('<article class="qa-ticket qa-ticket-2" data-qa-unit="t-ACM-1"', text)
-        self.assertRegex(text, r'data-qa-tab="p-p1"[^>]*>App <span class="qa-count">3<')
+        self.assertRegex(text, r'data-qa-tab="p-p1"[^>]*><bdi>App</bdi> <span class="qa-count">3<')
 
 
 def unordered(value, path="page"):
