@@ -225,6 +225,22 @@ class LanesAndCardsTest(unittest.TestCase):
         self.assertEqual(board["settling"], 1)
         self.assertIn("Not counted", card(board, "ACM-2")["chips"])
 
+    def test_a_cards_mark_moves_with_what_it_says_of_the_ticket_and_never_with_the_clock_or_another_tickets_rank(self):
+        # What the page goes by to say "1 ticket changed." where the lanes are shown: the card's own content, whatever its lane.
+        def mark(read, identifier, at=NOW, entries=()):
+            found = lanes_page.boards(entries, read, read_at=at, runs=None, now=at, presses={})[TAB]
+            return card(found, identifier)["mark"]
+        slow = dict(holder="FW_Orchestrator", run_seen_at=NOW - 8 * HOUR, waited_from=NOW - 9 * HOUR)
+        base = mark(kept_read(kept("ACM-403", IN_PROGRESS, **slow)), "ACM-403")
+        self.assertRegex(base, r"^[0-9a-f]{8,}$")
+        self.assertNotEqual(mark(kept_read(kept("ACM-403", IN_PROGRESS, title="Another title", **slow)), "ACM-403"), base)
+        self.assertNotEqual(mark(kept_read(kept("ACM-403", IN_PROGRESS, **dict(slow, holder="FW_Developer"))), "ACM-403"), base)
+        self.assertEqual(mark(kept_read(kept("ACM-403", IN_PROGRESS, **slow)), "ACM-403", at=NOW + 3 * HOUR), base)       # "for 11 hours", "waiting 12 hours"
+        one = mark(None, "ACM-1", entries=[waiting("ACM-1", "1")])
+        self.assertEqual(mark(None, "ACM-1", entries=[waiting("ACM-1", "1"), waiting("ACM-3", "1", since=NOW - 9 * HOUR)]), one)   # "Longest wait" went to another
+        held = {"first_line": "QA complete", "unconfirmed": True, "by": "alice", "when": "2027-01-15 07:00 UTC", "mine": True, "notes": 0, "known": ""}
+        self.assertNotEqual(mark(None, "ACM-1", entries=[waiting("ACM-1", "1", press=held)]), one)
+
     def test_a_not_started_card_waiting_on_a_link_says_once_started_only_until_its_start_stands(self):
         # W-J14 refactor pass: Start pressed with the blocker open, the lists not read again yet: the card is still in Not started.
         press = {"first_line": "Start", "unconfirmed": False, "by": "alice", "when": "2027-01-15 07:00 UTC", "mine": True, "notes": 0, "known": ""}

@@ -1,4 +1,4 @@
-<li class="qa-card" data-qa-card="{{ card.key }}">{% set on_board = ticket_on_board(page.waiting.board_base, page.waiting.ticket_prefix, card.identifier) %}
+<li class="qa-card" data-qa-card="{{ card.key }}" data-qa-card-mark="{{ card.mark }}">{% set on_board = ticket_on_board(page.waiting.board_base, page.waiting.ticket_prefix, card.identifier) %}
           <p class="qa-card-top">{% if card.section %}<a class="qa-card-id" href="{{ card_href(card.tab, card.identifier, qa.framed) }}" data-qa-card-open="{{ card.key }}">{{ card.identifier }}</a>{% else %}<a class="qa-card-id" href="{{ on_board }}" target="_blank" rel="noopener noreferrer">{{ card.identifier }}</a>{% endif %}{# W-J6: the phase chip goes here #}{% for chip in card.chips %} <span class="qa-chip"{% if card.held and chip == not_counted %} data-qa-chip-settling{% endif %}>{{ chip }}</span>{% endfor %}</p>
           <p class="qa-card-title"><bdi>{{ card.title }}</bdi></p>
           {% for line in card.lines %}<p class="qa-card-line"><bdi>{{ line }}</bdi></p>

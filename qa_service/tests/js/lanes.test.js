@@ -228,6 +228,22 @@ const said = (doc) => doc.querySelector("[data-qa-said]").textContent;
 const acceptOf = (doc, id) => card(doc, id).querySelector("button[data-qa-card-press]");
 const showNewer = (doc) => doc.querySelector("button[data-qa-show-newer]");
 
+test("wide: a card whose own content changed without moving is said as changed, once; one that moved and changed is one", async () => {
+  const remark = (html, id) => html.replace(new RegExp('(data-qa-card="t-' + id + '" data-qa-card-mark=")[0-9a-f]+'), "$1feedfeed");
+  const lane = FIX("lanes_fragment_lane.html");                    // ACM-2's card moves from Acceptance to QA; nothing else of the board changes
+  assert.ok(/data-qa-card="t-ACM-42" data-qa-card-mark="[0-9a-f]+"/.test(lane));
+  for (const [body, words] of [
+    [lane, "1 ticket changed."],
+    [remark(lane, "ACM-42"), "2 tickets changed."],                // another hand changed ACM-42's title too: a team card, its lane the same
+    [remark(lane, "ACM-2"), "1 ticket changed."],                  // ACM-2 moved AND says something else: one ticket
+  ]) {
+    const h = harness();
+    h.answers.board = () => ({ status: 200, body });
+    await poll(h);
+    assert.equal(said(h.doc), words);
+  }
+});
+
 test("the stacked list (narrow, the bubble's window) says what its sections did, never what cards it does not show did", async () => {
   for (const options of [{ wide: false }, { html: FIX("lanes_page_framed.html") }]) {
     const h = harness(options);                                      // the team's cards move: ACM-41 changes lane, ACM-45 arrives, ACM-43 leaves

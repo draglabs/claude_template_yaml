@@ -18,6 +18,7 @@ lanes' kept read (W-J4, `lanes.kept_of`) and today's sections (view.build's entr
 """
 from __future__ import annotations
 
+import hashlib
 import re
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
@@ -177,7 +178,7 @@ def _card(ticket: Optional[lanes.OpenTicket], entry: Optional[Mapping[str, Any]]
     pressed_only = bool(section and entry.get("pressed_only"))
     asks_him = bool(carried) and carried[0] in HIS_LABELS and lane in DOING
     counted = asks_him and not held and not pressed_only
-    chips, lines = [], []
+    chips, lines, timed = [], [], None
     if lane == BLOCKED and asks_him and carried[0] in ANSWERED_BY_HIM:
         chips.append("Needs your answer")
     accepted = lane == ACCEPTANCE and (carried[:1] == ("lead_review",) or (not carried and ticket is not None and ticket.holder == agent_names.LEAD))
@@ -190,7 +191,8 @@ def _card(ticket: Optional[lanes.OpenTicket], entry: Optional[Mapping[str, Any]]
     slow, last = is_slow(ticket, mine, read_at) if ticket is not None else (False, None)
     if slow:
         chips.append("Slow")
-        lines.append(SLOW % how_long(read_at - last))
+        timed = SLOW % how_long(read_at - last)
+        lines.append(timed)
     if ticket is not None and not section and lane == IN_PROGRESS and not_picked_up(ticket, mine):
         chips.append("Not picked up")
         lines.append(NOT_PICKED_UP)
@@ -246,9 +248,16 @@ def _card(ticket: Optional[lanes.OpenTicket], entry: Optional[Mapping[str, Any]]
         OPEN_ON_BOARD if slow else ""
     # What the Blocked lane's closing line counts: a card waiting for his answer, or one waiting on another ticket.
     waits_for = "answer" if lane == BLOCKED and asks_him and carried[0] in ANSWERED_BY_HIM else "link" if waits is not None else ""
-    return {"key": "t-" + re.sub(r"[^A-Za-z0-9_-]", "-", identifier), "identifier": identifier, "board_link": board_link,
+    title = ticket.title if ticket is not None else shown.title
+    # The card's own content, for the page to tell a card that changed from one that did not (view.js: "1 ticket changed."): what it
+    # says of the ticket, and never a time that moves by itself (how long, the slow line's hours)
+    # or "Longest wait" (another ticket's doing, added by `boards`).
+    said = (identifier, title, tuple(chips), tuple(one for one in lines if one is not timed),
+            tuple(sorted(waits.items())) if waits else None, (holder["name"], holder["doing"]) if holder else None, board_link)
+    mark = hashlib.sha256(repr(said).encode("utf-8")).hexdigest()[:12]
+    return {"mark": mark, "key": "t-" + re.sub(r"[^A-Za-z0-9_-]", "-", identifier), "identifier": identifier, "board_link": board_link,
             "waits_for": waits_for,
-            "title": ticket.title if ticket is not None else shown.title, "lane": lane, "tab": entry["tab"] if section else ticket.tab,
+            "title": title, "lane": lane, "tab": entry["tab"] if section else ticket.tab,
             "section": section, "acts": acts, "chips": chips, "lines": lines, "waits": waits, "holder": holder, "waited": waited,
             "counted": counted, "held": held, "order": order}
 

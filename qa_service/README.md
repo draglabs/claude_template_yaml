@@ -1976,7 +1976,9 @@ are in `qa/lanes_page.py`, the page's part in `_lanes.html`, `_card.html`, `_car
 - **Kept current**. Each tab's board is a unit of W-H7's draw (`data-qa-unit="board-<tab>"`, its print
   `fresh.board_print`): it is drawn again when its print moves, never while the focus is in it (marked, and drawn when he leaves it,
   or by Show the newer state); an open card's section is never drawn while it is open. The live line says once what the cards did ("1
-  ticket arrived, 1 left and 1 changed.": changed is a card that moved lane) where the lanes are shown; in the stacked list (narrow, the
+  ticket arrived, 1 left and 1 changed.": changed is a card that moved lane, or whose own content changed where it is, or both, one
+  ticket either way; the content is the card's mark, `data-qa-card-mark`, `lanes_page._card`: its title, chips but "Longest wait",
+  lines, what it waits for and its holder, never a time that moves by itself) where the lanes are shown; in the stacked list (narrow, the
   bubble's window) it says what the sections did, as before the lanes (a section whose words changed is "changed"; a team ticket's card,
   not shown there, is never said to have arrived). The page, the poll and the fragment take the board from one
   place (`handlers/lanes_part.lanes_in`) and the version holds each board's print, never the open card. A card's part is never drawn under his focus on its button or link (the board is held with the foot bar; the
@@ -1992,7 +1994,9 @@ are in `qa/lanes_page.py`, the page's part in `_lanes.html`, `_card.html`, `_car
   is answered as from any page (the card's copy in the answer is an inert `<template>` it never shows). **The other way, after a
   rollback to the image before** (a page drawn by this code, answered by that one): the fragment has no `data-qa-lanes`, so the page
   draws nothing of it (drawn, the board would go and the sections stay hidden at wide width), says once "This service was put back to
-  an earlier version, which this page cannot draw: reload this page.", and stops asking.
+  an earlier version, which this page cannot draw: reload this page.", and stops asking by the one path the signed-out page stops
+  by: the poll, the held and pending watches and the Archive's retries. (The page drawn by the code before W-J16 stops only its
+  poll at the upgrade: a held press's watch on it goes on asking until it is reloaded; that script cannot be changed from here.)
 - **Said where he pressed** (W-J16). A press from a card at wide width whose request fails ("No answer came back...") is said on the
   card, as an alert, with the button given back and the focus on it as for any failure, without the sentence about what he typed
   (a card has no box: "... Nothing on this page was changed. Reload the page or sign in again, then look at where things stand before

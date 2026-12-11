@@ -1394,6 +1394,21 @@ test("signed out, the poll learns it: the held watch stops at once, the held pre
   assert.equal(watchLineOf(h.doc, "t-ACM-1"), api.STOPPED);
 });
 
+test("an earlier version of the service answers (put back under this page): the held watch stops with the poll, as signed out", async () => {
+  const h = start(harness({ html: HELD_PRESS_PAGE() }));
+  await h.wait(api.HELD_DELAYS_MS[0]);
+  assert.equal(heldAsks(h), 1);
+  changeTo(h, "fragment_changed.html");
+  h.answers.board = () => ({ status: 200, body: FIX("fragment_changed.html").replace(" data-qa-lanes>", ">") });
+  await h.wait(20000);                                                      // the poll's next ask
+  const asked = h.fetched.length;
+  assert.match(said(h.doc), /earlier version.*reload this page/);
+  assert.equal(watchLineOf(h.doc, "t-ACM-1"), api.STOPPED);
+  assert.doesNotMatch(h.doc.body.textContent, ASKING_CLAIM);
+  await h.wait(600000);
+  assert.equal(h.fetched.length, asked);                                    // no request of any kind
+});
+
 for (const [kind, page] of [["held", HELD_PRESS_PAGE], ["pending", PENDING_PAGE]]) {
   test("signed out, the " + kind + " watch learns it first (its answer is the sign-in page): the page says so once and everything stops", async () => {
     const h = start(harness({ html: page() }));

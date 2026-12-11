@@ -1134,12 +1134,16 @@
     };
     // Signed out, learned by whichever of the page's asks heard it first (this poll, a held or pending watch, the Archive): said once,
     // and everything of the page stops asking at once: the poll, the watches (held.halt) and the Archive's retries.
-    var signedOut = function () {
-      if (state.out) return;
-      state.out = true;
+    // Everything of the page stops asking: the poll, the watches (held.halt) and the Archive's retries. The one way the page halts.
+    var haltAll = function () {
       stop();
       held.halt();
       if (archive) archive.stop();
+    };
+    var signedOut = function () {
+      if (state.out) return;
+      state.out = true;
+      haltAll();
       cover(STOPPED_SIGNED_OUT);
       lines.say(SIGNED_OUT, { keep: true, signIn: true });
     };
@@ -1163,7 +1167,7 @@
           var fragment = new win.DOMParser().parseFromString(html, "text/html").body.querySelector("[data-qa-fragment]");
           if (!fragment) return failed();
           if (doc.visibilityState === "hidden") return undefined;        // a draw may ask (a held press that settled): not while hidden
-          if (!fragment.hasAttribute("data-qa-lanes")) { stop(); cover(STOPPED_OLDER_SERVICE); lines.say(OLDER_SERVICE, { keep: true }); return undefined; }
+          if (!fragment.hasAttribute("data-qa-lanes")) { haltAll(); cover(STOPPED_OLDER_SERVICE); lines.say(OLDER_SERVICE, { keep: true }); return undefined; }
           // Where the lanes are shown, what the cards did is said once (W-J5); in the stacked list (narrow, the bubble's window), what
           // its sections did, as before: a team ticket's card he cannot see there is not said to have arrived.
           var before = held.lanesShown() ? cardLanes(doc) : null;
@@ -1684,14 +1688,15 @@
     ctx.moved = { from: rest.from, to: target };          // the page keeps its place (keepPlace)
   }
 
-  // Each card's lane on the page (key -> lane), or null with no board: what a draw of the board did, said once.
+  // Each card's lane and the mark of its own content on the page (key -> "lane mark"), or null with no board: what a draw of the board
+  // did, said once. A card that moved, changed what it says, or both, is one changed ticket.
   function cardLanes(doc) {
     var boards = list(doc.querySelectorAll("[data-qa-board]"));
     if (!boards.length) return null;
     var found = {};
     boards.forEach(function (board) {
       list(board.querySelectorAll("section.qa-lane")).forEach(function (lane, at) {
-        list(lane.querySelectorAll("li[data-qa-card]")).forEach(function (card) { found[card.getAttribute("data-qa-card")] = at; });
+        list(lane.querySelectorAll("li[data-qa-card]")).forEach(function (card) { found[card.getAttribute("data-qa-card")] = at + " " + card.getAttribute("data-qa-card-mark"); });
       });
     });
     return found;

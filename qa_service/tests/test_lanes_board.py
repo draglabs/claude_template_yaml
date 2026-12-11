@@ -22,7 +22,7 @@ def board_of(text, tab):
 
 
 def card_of(text, identifier):
-    found = re.search(r'<li class="qa-card" data-qa-card="t-%s">.*?</li><!-- /card -->' % re.escape(identifier), text, re.S)
+    found = re.search(r'<li class="qa-card" data-qa-card="t-%s"[^>]*>.*?</li><!-- /card -->' % re.escape(identifier), text, re.S)
     return found.group(0) if found else None
 
 
@@ -177,6 +177,17 @@ class SettlingChipTest(BoardCase):
         back = card_of(self.page(path="/?tab=p-p1"), "ACM-2")
         self.assertNotIn("Not counted", back)
         self.assertIn("data-qa-card-press>Accept</button>", back)
+
+
+class CardMarkTest(BoardCase):
+    def test_a_card_carries_its_mark_and_a_changed_title_moves_it(self):
+        mark = lambda text, identifier: re.search(r'data-qa-card="t-%s" data-qa-card-mark="([0-9a-f]+)"' % identifier, text).group(1)
+        before = self.client.get("/view/board?tab=p-p1", HOST).text
+        self.board.open_rows[3]["title"] = "Zeta title one"
+        self.refresh()
+        after = self.client.get("/view/board?tab=p-p1", HOST).text
+        self.assertNotEqual(mark(after, "ACM-41"), mark(before, "ACM-41"))
+        self.assertEqual(mark(after, "ACM-42"), mark(before, "ACM-42"))
 
 
 class LooksTest(BoardCase):
