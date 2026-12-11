@@ -90,7 +90,17 @@
   var inFlight = new WeakSet();
   function markInFlight(form) { inFlight.add(form); }
   // Whether a press or a note of this unit (or section) is on its way.
-  function sendingIn(el) { return Boolean(el) && list(el.querySelectorAll("form")).some(function (form) { return inFlight.has(form); }); }
+  // A board of lanes (W-J5) holds no form: a card's Start or Accept is a button of its section's form (form=...), and that card's
+  // press is on its way while that form is.
+  function sendingIn(el) {
+    if (!el) return false;
+    if (list(el.querySelectorAll("form")).some(function (form) { return inFlight.has(form); })) return true;
+    var doc = el.ownerDocument;
+    return Boolean(doc && doc.getElementById) && list(el.querySelectorAll("button[form]")).some(function (one) {
+      var form = doc.getElementById(one.getAttribute("form"));
+      return Boolean(form) && inFlight.has(form);
+    });
+  }
 
   // The buttons a request on its way turns off. The function it returns turns back on exactly those: one that was off stays off.
   function turnOff(buttons) {
@@ -483,6 +493,9 @@
     // A section of a ticket that left, now saying where its note was kept: kept while he is anywhere in it, sentence included.
     if (unit.hasAttribute("data-qa-saved")) return Boolean(active && active !== doc.body && unit.contains(active));
     if (unit.hasAttribute("data-qa-open-card")) return true;          // W-J5: the open card's section is not drawn under him
+    // A board with a card's press on its way is not drawn under the press, wherever the focus is (the pressed button, turned off,
+    // loses it): the card stays off with its "on its way" line, as a section with a press on its way stays as it is (W-J9).
+    if (unit.hasAttribute("data-qa-board") && sendingIn(unit)) return true;
     var resting = Boolean(active && (active === acts || (active.matches && active.matches(".qa-result, h3[data-qa-rest]")) || closedSummary(active)));
     return Boolean(acts && busy(acts, { focus: true })) || Boolean(active && active !== doc.body && !resting && unit.contains(active));
   }
@@ -640,6 +653,7 @@
         // W-J9: a press of it is on its way: kept for when it answers (release draws it then), and not said to be held back.
         if (!(key in ctx.markedActs) && oldActs) ctx.markedActs[key] = printOf(oldActs).whole;
         ctx.newer[key] = fresh;
+        if (old.hasAttribute("data-qa-board")) ctx.flown[key] = true;
       } else if (changed) {
         if (!ctx.newer[key] || gone) result.held += 1;
         if (!(key in ctx.markedActs) && oldActs) ctx.markedActs[key] = printOf(oldActs).whole;
@@ -818,6 +832,15 @@
     ctx.moved = null;
     list(doc.querySelectorAll("[data-qa-unit]")).forEach(function (one) {
       var key = keyOf(one);
+      if (ctx.flown[key] && !sendingIn(one)) {
+        // A board's newer copy that a card's press has crossed is older than what that press did (the card says it now): it is
+        // never drawn, held back or not, and the next ask draws the board afresh.
+        delete ctx.flown[key];
+        delete ctx.newer[key];
+        removeMark(one);
+        ctx.stale = true;
+        return;
+      }
       if (holdsHim(one, doc)) {
         // A newer state kept while a press of it was on its way, and he is still in it (the request failed, his text in the box): held back.
         if (ctx.newer[key] && !one.hasAttribute("data-qa-newer") && !one.hasAttribute("data-qa-gone") && !sendingIn(one)) mark(one);
@@ -1048,7 +1071,7 @@
     var config = JSON.parse(el.getAttribute("data-qa-refresh"));
     var frame = framed(win);
     var lines = makeLines(win, doc, config);
-    var ctx = { newer: {}, markedActs: {}, page: {}, watch: watch, pending: false, stale: false, lines: lines, held: held, settling: {}, moved: null, last: null, elsewhere: {} };
+    var ctx = { newer: {}, markedActs: {}, page: {}, watch: watch, pending: false, stale: false, lines: lines, held: held, settling: {}, moved: null, last: null, elsewhere: {}, flown: {} };
     var state = { version: el.getAttribute("data-qa-version"), ages: el.getAttribute("data-qa-ages"), delay: config.poll_ms, timer: null,
                   stopped: false, out: false, asking: false, serviceOk: true, boardOk: true, notes: [], notesHeld: false };
     var heard = function (text) { var line = doc.querySelector("[data-qa-heard]"); if (line) line.textContent = text; };
@@ -1202,6 +1225,13 @@
              sending: function (form) {
                var one = form.closest ? form.closest("[data-qa-unit]") : null;
                if (one && one.hasAttribute("data-qa-newer")) { removeMark(one); lines.count(); }
+               // W-J5: so is a board held back whose card presses (the card's button, or the panel's with the card behind it).
+               list(doc.querySelectorAll("[data-qa-board][data-qa-unit]")).forEach(function (board) {
+                 if (!ctx.newer[keyOf(board)] || !sendingIn(board)) return;
+                 ctx.flown[keyOf(board)] = true;
+                 removeMark(board);
+                 lines.count();
+               });
              },
              elsewhere: function (form, fresh) { return savedElsewhere(doc, ctx, form, fresh); } };
   }

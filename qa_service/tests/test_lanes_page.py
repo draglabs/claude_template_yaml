@@ -391,13 +391,23 @@ class StartOffTest(unittest.TestCase):
     def test_on_they_wait_for_his_start_and_are_counted(self):
         on = self.boards(True)
         self.assertEqual((on["count"], on["parts"]), (3, ["2 to start", "1 to try"]))
-        unread = lanes_page.boards([], kept_read(kept("ACM-60", NOT_STARTED, labels=("fdr_start",), status="todo")), read_at=NOW, runs=None,
-                                   now=NOW, framed=False, presses={})[TAB]      # in the open list, its section not read yet
-        self.assertNotIn(lanes_page.START_OFF, card(unread, "ACM-60")["lines"])
         self.assertNotIn(lanes_page.START_OFF, card(on, "ACM-60")["lines"])
         not_started = [one for one in on["lanes"] if one["lane"] == NOT_STARTED][0]
         self.assertIn("press Start", " ".join(words for _, words in not_started["fills"]))
         self.assertEqual(not_started["closing"], "Nothing here is built until you press Start.")
+
+    def test_switched_on_under_a_page_a_card_whose_start_is_not_read_yet_says_so_and_is_not_yet_to_start(self):
+        # start-press just switched on: the open list has the ticket, its section (and so its Start button) comes with the next read
+        # of the lists. Until then the card says something true and the head does not promise a Start that is not on the page.
+        read = kept_read(kept("ACM-60", NOT_STARTED, labels=("fdr_start",), status="todo"),
+                         kept("ACM-61", NOT_STARTED, labels=("fdr_start",), status="todo"))
+        unread = lanes_page.boards([waiting("ACM-61", "start")], read, read_at=NOW, runs=None, now=NOW, framed=False, presses={})[TAB]
+        self.assertEqual((unread["count"], unread["parts"]), (1, ["1 waiting to be started", "1 to start"]))
+        self.assertEqual(card(unread, "ACM-60")["lines"], [lanes_page.START_NOT_READ])
+        self.assertFalse(card(unread, "ACM-60")["counted"])
+        self.assertTrue(card(unread, "ACM-61")["counted"])
+        self.assertEqual(card(unread, "ACM-61")["lines"], [])
+        self.assertNotIn("unstarted", card(unread, "ACM-60"))
 
     def test_a_not_started_card_waiting_on_a_link_promises_no_start_button_either_way(self):
         for start in (False, True):

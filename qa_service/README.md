@@ -1960,6 +1960,15 @@ are in `qa/lanes_page.py`, the page's part in `_lanes.html`, `_card.html`, `_car
   the card opens instead (the note is seen and goes with the press there). The block of notes and buttons carries its card's part in a
   `template`, and whenever the block is drawn again (a press's answer, the held watch, the refresh) the card's part is drawn from it:
   pressed from the card, the focus goes to what the card says then, and keeps it when the part is drawn again.
+- **A card's press on its way.** From the press to the service's answer the card's button is off with the "is on its way" line
+  beside it, and the board it is on is not drawn: a board holds no form, so the page takes a card's press to be on its way while the
+  form its button belongs to is (`sendingIn`), from the card or from the open panel with the card behind it. Whatever asks meanwhile
+  (the poll, a held press's watch on another ticket, a board held back being released because the button, turned off, lost the
+  focus) leaves it. A newer copy of the board taken before or during the press is older than what the press did: it is never drawn,
+  and the next ask draws the board afresh. A press that failed gives the same button back, with the focus.
+- **Start switched on under an open page.** The head and the cards change together: until a Not started ticket's section (its Start
+  button) has been read, its card says "It waits to be started. Its Start button will be here when this page has next read the
+  board." and the head counts it under "waiting to be started", not "to start". No read is added.
 - **Kept current** (`self-refresh` on too). Each tab's board is a unit of W-H7's draw (`data-qa-unit="board-<tab>"`, its print
   `fresh.board_print`): it is drawn again when its print moves, never while the focus is in it (marked, and drawn when he leaves it,
   or by Show the newer state); an open card's section is never drawn while it is open. The live line says once what the cards did ("1

@@ -721,3 +721,112 @@ test("F1: switched off with the focus on the board's head or its New ticket link
   assert.equal(h.doc.querySelectorAll("[data-qa-board]").length, 0);
   assert.equal(h.doc.activeElement, h.doc.querySelectorAll("a[data-qa-tab]").filter((one) => one.getAttribute("aria-current") === "page")[0]);
 });
+
+// --- QA of the refactor branch: a card's press on its way while something else draws the board (a board held back released when
+// the pressed button, turned off, loses the focus; the poll's draw). The card's part is not drawn under the press and stays off, as
+// a section with a press on its way is not drawn (W-J9). ---
+
+function flying(h) {
+  const plain = h.win.fetch;
+  const post = {};
+  h.win.fetch = (url, init) => (init && init.method === "POST"
+    ? new Promise((resolve, reject) => { post.answer = (body) => resolve({ ok: true, status: 200, redirected: false, url, text: () => Promise.resolve(body) }); post.fail = () => reject(new Error("network")); })
+    : plain(url, init));
+  return post;
+}
+const pressCard = async (h, id) => {
+  const button = acceptOf(h.doc, id);
+  button.focus();
+  h.doc.dispatchEvent({ type: "submit", target: h.doc.getElementById(button.getAttribute("form")), submitter: button });
+  await settle();
+  return button;
+};
+const onItsWay = (doc, id) => card(doc, id).querySelector("[data-qa-sending]");
+
+test("a board held back is not released under a card's press on its way when the pressed button, turned off, loses the focus", async () => {
+  const h = harness();
+  const post = flying(h);
+  h.answers.board = () => ({ status: 200, body: FIX("lanes_fragment_moved.html") });       // other cards moved: the board has a newer state
+  card(h.doc, "ACM-1").querySelector("a").focus();
+  await poll(h);
+  assert.ok(boardOf(h.doc).hasAttribute("data-qa-newer"));
+  const button = await pressCard(h, "ACM-2");
+  assert.ok(button.disabled);
+  assert.ok(onItsWay(h.doc, "ACM-2"));
+  button.blur();                                                       // as the browser does to a focused button that is turned off
+  await zero(h);
+  await poll(h);                                                       // and the poll meanwhile
+  assert.equal(acceptOf(h.doc, "ACM-2"), button, "the card's part is not drawn under the press");
+  assert.ok(button.disabled);
+  assert.ok(onItsWay(h.doc, "ACM-2"));
+  assert.ok(card(h.doc, "ACM-43"), "the board is not drawn while a card's press is on its way");
+  post.answer(FIX("lanes_answer_accept.html"));
+  await settle();
+  await zero(h);
+  assert.match(card(h.doc, "ACM-2").querySelector("[data-qa-card-act]").textContent, /Accept, pressed by alice/);
+  assert.equal(acceptOf(h.doc, "ACM-2"), null, "the copy kept from before the press is not drawn over what the press did");
+  assert.ok(!boardOf(h.doc).hasAttribute("data-qa-newer"));
+  h.doc.activeElement.blur();                                          // he leaves the card (the focus rested on what it says)
+  await zero(h);
+  await poll(h);                                                       // the next ask draws the board afresh
+  assert.equal(card(h.doc, "ACM-43"), undefined);
+  assert.ok(card(h.doc, "ACM-45"));
+});
+
+test("the poll's draw of the board during a card's press on its way leaves that card off, and the board is drawn after the answer", async () => {
+  const h = harness();
+  const post = flying(h);
+  h.answers.board = () => ({ status: 200, body: FIX("lanes_fragment_moved.html") });
+  const button = await pressCard(h, "ACM-2");
+  button.blur();
+  await zero(h);
+  await poll(h);
+  assert.equal(acceptOf(h.doc, "ACM-2"), button);
+  assert.ok(button.disabled);
+  assert.ok(onItsWay(h.doc, "ACM-2"));
+  assert.ok(!boardOf(h.doc).hasAttribute("data-qa-newer"), "not said to be held back: it is the page's own press");
+  assert.ok(h.doc.querySelectorAll("button[data-qa-card-press]").filter((one) => one !== button).every((one) => !one.disabled));
+  post.answer(FIX("lanes_answer_accept.html"));
+  await settle();
+  await zero(h);
+  assert.match(card(h.doc, "ACM-2").querySelector("[data-qa-card-act]").textContent, /Accept, pressed by alice/);
+  assert.equal(acceptOf(h.doc, "ACM-2"), null);
+  h.doc.activeElement.blur();
+  await zero(h);
+  await poll(h);
+  assert.ok(card(h.doc, "ACM-45"));
+});
+
+test("a card's press that fails while the board has a newer state: the same button is back on, with the focus", async () => {
+  const h = harness();
+  const post = flying(h);
+  h.answers.board = () => ({ status: 200, body: FIX("lanes_fragment_moved.html") });
+  const button = await pressCard(h, "ACM-2");
+  button.blur();
+  await zero(h);
+  await poll(h);
+  post.fail();
+  await settle();
+  assert.equal(acceptOf(h.doc, "ACM-2"), button);
+  assert.ok(!button.disabled);
+  assert.equal(onItsWay(h.doc, "ACM-2"), null);
+  assert.equal(h.doc.activeElement, button);
+});
+
+test("a press from the open panel on its way: a draw of the board leaves the card behind it off", async () => {
+  const h = harness();
+  const post = flying(h);
+  h.answers.board = () => ({ status: 200, body: FIX("lanes_fragment_moved.html") });
+  click(h.doc, card(h.doc, "ACM-2").querySelector("a[data-qa-card-open]"));
+  const onCard = acceptOf(h.doc, "ACM-2");
+  await pressInSection(h, "ACM-2");
+  assert.ok(onCard.disabled);
+  h.doc.activeElement.blur();
+  await zero(h);
+  await poll(h);
+  assert.equal(acceptOf(h.doc, "ACM-2"), onCard);
+  assert.ok(onCard.disabled);
+  post.answer(FIX("lanes_answer_accept.html"));
+  await settle();
+  assert.match(card(h.doc, "ACM-2").querySelector("[data-qa-card-act]").textContent, /Accept, pressed by alice/);
+});
