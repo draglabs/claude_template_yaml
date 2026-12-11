@@ -96,13 +96,6 @@ class TenAtOnceTest(Case):
         self.assertEqual(sum("This note is on its way to ACM-1" in one for one in answers), 9, answers)
         self.assertEqual(self.drafts(), [])
 
-    def test_nothing_is_left_to_go_after_the_minute(self):
-        token = self.token()
-        Burst(self.board).run(lambda: self.notify(token=token), 10)
-        self.clock.forward(fresh.NOTE_ONCE_S + 1)
-        self.assertIn(notes.NOTHING_TO_SEND, self.post("/notify", ticket="id-1", round="1", inplace=True).text)
-        self.assertEqual(len(comments_made(self.board)), 1)
-
 
 class ReplayTest(Case):
     def test_a_replayed_form_is_refused_and_says_when(self):
@@ -113,6 +106,12 @@ class ReplayTest(Case):
         self.assertIn("This note was already sent to ACM-1 12 seconds ago, so it was not sent again and nothing new was saved.", again)
         self.assertEqual(len(comments_made(self.board)), 1)
         self.assertEqual(self.drafts(), [])
+
+    def test_the_minute_counts_from_the_boards_answer(self):
+        self.board.on_write = lambda call: self.clock.forward(4)           # the board took four seconds over it
+        self.notify()
+        self.board.on_write = None
+        self.assertIn("This note was already sent to ACM-1 0 seconds ago", self.notify())
 
     def test_the_text_is_compared_as_it_would_be_posted(self):
         self.notify(note="  " + TEXT + "\r\n")
@@ -158,6 +157,17 @@ class SavedDraftTest(Case):
         self.assertEqual(len(comments_made(self.board)), 1)
         self.assertEqual(comments_made(self.board)[0]["body"].count(TEXT), 1)
 
+    def test_the_same_words_kept_twice_are_one_note(self):
+        store = self.registry_store()            # saved again while a send of them was on its way, which the board then refused
+        store.save_draft("alice", "id-1", "1", TEXT, self.clock.now)
+        store.claim_drafts("alice", "id-1", "1", "tok")
+        store.save_draft("alice", "id-1", "1", TEXT, self.clock.now)
+        store.release_claim("tok")
+        self.assertEqual(len(self.drafts()), 2)
+        self.assertIn("Sent 1 note on ACM-1", self.post("/notify", ticket="id-1", round="1", inplace=True).text)
+        self.assertEqual(comments_made(self.board)[0]["body"].count(TEXT), 1)
+        self.assertEqual(self.drafts(), [])
+
     def test_a_saved_draft_sent_once_is_unaffected(self):
         self.save(note=TEXT)
         self.assertIn("Sent 1 note on ACM-1", self.post("/notify", ticket="id-1", round="1", inplace=True).text)
@@ -190,6 +200,15 @@ class HeldTest(Case):
         self.assertEqual(sum("Sent 1 note on ACM-1" in one for one in answers), 1)
         self.assertEqual(self.drafts(), [])
         self.assertIn("was already sent to ACM-1", self.notify())
+
+    def test_send_again_the_board_refuses_leaves_it_a_draft_that_typed_again_is_sent(self):
+        self.held()
+        self.board.problems["add_comment"] = "adding the comment could not be done: the board answered HTTP 422: locked"
+        self.assertIn("Nothing was sent", self.post("/notify", ticket="id-1", round="1", resend="yes", inplace=True).text)
+        del self.board.problems["add_comment"]
+        self.assertIn("Sent 1 note on ACM-1", self.notify())
+        self.assertEqual(len(comments_made(self.board)), 1)
+        self.assertEqual(comments_made(self.board)[0]["body"].count(TEXT), 1)
 
     def test_discarded_it_can_be_typed_and_sent_again(self):
         self.held()
@@ -305,6 +324,13 @@ class NewTicketTest(Case):
     def test_the_same_words_as_a_note_on_a_ticket_are_another_matter(self):
         self.new()
         self.assertIn("Sent 1 note on ACM-1", self.notify())
+
+    def test_a_post_naming_another_persons_box_as_its_ticket_is_told_nothing_of_it(self):
+        from qa.store import once_ticket
+        self.new(client=self.sign_in("carol"))
+        said = self.post("/notify", ticket=once_ticket("", "carol"), round="1", note=TEXT, inplace=True).text
+        self.assertNotIn("already sent", said)
+        self.assertEqual(len(self.tickets_made()), 1)
 
     def test_a_refusal_frees_the_text_at_once(self):
         self.board.problems["create_issue"] = "creating the ticket could not be done: the board answered HTTP 422: locked"

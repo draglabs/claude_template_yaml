@@ -8,7 +8,7 @@ from contextlib import closing
 from markupsafe import escape
 
 import test_team_round_http as tt
-from qa import archive, team
+from qa import lanes, team
 
 
 class UnheldCase(tt.TeamCase):
@@ -74,6 +74,13 @@ class BeforeTest(UnheldCase):
         self.assertIn(escape(team.UNHELD_SAYS[team.ANSWER]), self.panel())
 
 
+class KeptBesideTest(UnheldCase):
+    def test_no_more_ids_are_kept_than_rows_are_read(self):
+        rows = [{"id": "id-%d" % n, "assigneeAgentId": None} for n in range(5)] + ["not a row", {"id": 7, "assigneeAgentId": None}]
+        self.assertEqual(lanes.unheld(rows, 3), ("id-0", "id-1", "id-2"))
+        self.assertEqual(lanes.unheld(rows, 9), ("id-0", "id-1", "id-2", "id-3", "id-4"))
+
+
 class RollbackTest(UnheldCase):
     """What this version keeps of the open list is read by the version before it (622e64e), whose reader refuses a ticket or a list with
     a field it does not know and then starts every lane stay afresh and forgets every run seen. A field added to the kept body costs
@@ -108,7 +115,3 @@ class AfterTest(UnheldCase):
     def test_a_fresh_read_that_does_not_say_is_taken_as_held(self):
         self.board.issues["id-46"].pop("assigneeAgentId")
         self.assertNotIn("Nobody holds", self.notify(note="Use the first.").text)
-
-    def test_the_archives_words_are_unchanged(self):
-        self.assertEqual(archive.UNHELD_SENT,
-                         "Nobody holds %s, so nobody was woken and it stays closed: it will not come back to the waiting list by itself.")

@@ -11,7 +11,7 @@ import secrets
 from .. import comments, fresh, lanes, planning, presses, settle, team, view
 from ..store import NoteSend
 from ..web import Request, Response
-from ..wellformed import MAX_ID, whole_number
+from ..wellformed import MAX_ID, usable_id, whole_number
 from . import archive as archive_handlers, section
 
 NOTHING_TO_SEND = "There is no draft here to send, so nothing was posted."
@@ -135,8 +135,8 @@ def notify(request: Request) -> Response:
     if found is None:
         # W-J17: the send itself can move the ticket out of the section it was sent from (a held closed ticket reopens on the comment and
         # leaves the Archive; a team ticket leaves its round): a replay of it is refused here too, before any draft is kept. Read only:
-        # nothing is sent on this path.
-        typed = _clean(request.form.get("note", "")) if ticket_form else ""
+        # nothing is sent on this path. Only for what could be a ticket's id: never the name another person's New Ticket box is kept under.
+        typed = _typed(request) if usable_id(ticket_form) else ""
         sent = store.note_send(ticket_form, typed, request.now, fresh.NOTE_ONCE_S, user) if typed else None
         if sent is not None:
             named = section.PressedHead(ticket_form, section.identifier_of(request, request.form.get("identifier", "")))
