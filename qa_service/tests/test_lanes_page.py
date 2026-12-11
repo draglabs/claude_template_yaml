@@ -126,6 +126,15 @@ class LanesAndCardsTest(unittest.TestCase):
         in_review = board_of((), kept_read(kept("ACM-406", IN_REVIEW, holder="FW_Refactor_Developer", run_seen_at=NOW - 9 * HOUR)))
         self.assertNotIn("Slow", card(in_review, "ACM-406")["chips"])                    # slow is an In progress card's
 
+    def test_a_card_with_no_section_says_where_its_link_leads(self):
+        # The spec's owner, 2026-12-10: no panel is promised; Ask the team and Open to answer proper are W-J12's.
+        self.assertEqual(card(self.board, "ACM-415")["board_link"], "Answer on the board")      # fdr_blocked, not a planning ticket
+        self.assertEqual(card(self.board, "ACM-403")["board_link"], "Open on the board")        # slow, where Ask the team would be
+        for name in ("ACM-401", "ACM-402", "ACM-409", "ACM-406", "ACM-1"):
+            self.assertEqual(card(self.board, name)["board_link"], "", name)
+        planned = board_of([planning("ACM-20")], kept_read(), tab="planning")
+        self.assertEqual(card(planned, "ACM-20")["board_link"], "")                              # a planning ticket opens its section
+
     def test_stopped_is_said_plainly(self):
         stopped = card(self.board, "ACM-408")
         self.assertIn("Stopped", stopped["chips"])

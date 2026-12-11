@@ -67,6 +67,7 @@ STARTS = "It starts by itself when that one closes."
 STARTS_ONCE_STARTED = "Once started, it begins by itself when that one closes."
 NOT_IN_LIST = "Where it stands is not in the open tickets read."
 ACCEPTED = "Accepted: the Lead closes it, and it goes to the Archive."
+ANSWER_ON_BOARD, OPEN_ON_BOARD = "Answer on the board", "Open on the board"
 
 
 def display_name(name: str) -> str:
@@ -216,7 +217,10 @@ def _card(ticket: Optional[lanes.OpenTicket], entry: Optional[Mapping[str, Any]]
         waited = ""
     since = (entry.get("since") if "since" in entry else getattr(shown, "since", None)) if section else None
     order = since if since else (ticket.waited_from if ticket is not None else None)
-    return {"key": "t-" + re.sub(r"[^A-Za-z0-9_-]", "-", identifier), "identifier": identifier,
+    # A card with no section leads to the ticket on the board, and says so (the spec's owner, 2026-12-10; W-J12 builds what would open).
+    board_link = "" if section else ANSWER_ON_BOARD if (lane == BLOCKED and asks_him and carried[0] in ANSWERED_BY_HIM) else \
+        OPEN_ON_BOARD if slow else ""
+    return {"key": "t-" + re.sub(r"[^A-Za-z0-9_-]", "-", identifier), "identifier": identifier, "board_link": board_link,
             "title": ticket.title if ticket is not None else shown.title, "lane": lane, "tab": entry["tab"] if section else ticket.tab,
             "section": section, "acts": acts, "chips": chips, "lines": lines, "waits": waits, "holder": holder, "waited": waited,
             "counted": counted, "held": held, "order": order}

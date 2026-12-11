@@ -1884,8 +1884,8 @@ are in `qa/lanes_page.py`, the page's part in `_lanes.html`, `_card.html`, `_car
 - **500 cards in one lane** (a list that came back full): drawn server-side once, linear; the script's work on a draw is a map of the
   cards by key, linear. Tried in the harness: open 0.13 s, a card opened 0.09 s.
 - **Not built (open for the spec's owner):** Ask the team on a slow card, and Open to answer on a `fdr_blocked` or `fdr_question` ticket
-  that is not a planning ticket: neither has a section or a round a note can be sent in, and making one is a new post round. Such a card
-  links to the ticket on the board.
+  that is not a planning ticket (W-J12): neither has a section or a round a note can be sent in. Such a card says where its link leads,
+  in a new tab: "Answer on the board" on a `fdr_blocked` or `fdr_question` card, "Open on the board" on a slow In progress card.
 
 ### The board chat
 

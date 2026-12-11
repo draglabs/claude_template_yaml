@@ -83,6 +83,15 @@ class ReadOnlyBoardTest(BoardCase):
         self.assertIn("Waits for ACM-41", waits)
         self.assertIn("In progress, held by Parallel Developer.", waits)
 
+    def test_a_card_that_leads_to_the_board_says_so_and_opens_a_new_tab(self):
+        self.board.open_rows.append(tl.open_row(46, "blocked", "a-par", ({"id": "label-5", "name": "fdr_blocked"},)))
+        self.refresh()
+        self.refresh()
+        blocked = card_of(self.page(path="/?tab=p-p1"), "ACM-46")
+        self.assertIn('href="https://board.example.test/ACM/issues/ACM-46" target="_blank" rel="noopener noreferrer">Answer on the board</a>',
+                      blocked)
+        self.assertNotIn("data-qa-card-open", blocked)
+
     def test_accept_is_pressed_from_the_card_with_the_sections_own_form(self):
         text = self.page(path="/?tab=p-p1")
         accept = card_of(text, "ACM-2")
