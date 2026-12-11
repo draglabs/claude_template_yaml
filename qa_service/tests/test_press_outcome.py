@@ -94,6 +94,7 @@ class CarryOverTest(Tmp):
         store = Store(self.path)
         got = {one.ticket: one.outcome for one in store.all_presses()}
         self.assertEqual(got, CARRIED)
+        self.assertEqual({ticket: row["outcome"] for ticket, row in rows_of(self.path).items()}, CARRIED)          # kept in the file
 
     def test_nothing_else_of_any_row_changes_no_settled_press_is_judged_again(self):
         main_wrote(self.path)
@@ -123,6 +124,18 @@ class CarryOverTest(Tmp):
             self.assertEqual(row.outcome, presses.ENDED_UNKNOWN)
             self.assertEqual((row.state, presses.landed_unsent(row), presses.note_kept(row), presses.kept_as_maybe_sent(row),
                               presses.not_seen_in_hand(row), presses.landed_without_comment(row)), ("done", False, False, False, False, False))
+
+    def test_words_of_an_ending_anywhere_but_the_end_of_an_answer_choose_no_code(self):
+        """The board's answer is kept as it came (a ticket's title and description are in it): an ending's words inside it, or inside
+        any answer, are not how the press ended. Only an answer cut off just after them reads as main read it (it searched the end)."""
+        for ending, code in ((APPLIED_WORDS, presses.ENDED_LANDED_WITHOUT_COMMENT), (NOT_IN_HAND_WORDS, presses.ENDED_DID_NOT_REACH_UNSEEN),
+                             (NOTE_KEPT_WORDS, presses.ENDED_COMMENT_SEEN_NOTE_KEPT), (BLIND_WORDS, presses.ENDED_LABEL_GONE_NOTES_HELD)):
+            said = json.dumps({"id": "t", "description": "x %s y" % ending})
+            with self.subTest(ending):
+                self.assertEqual(presses.carried_over(said, "done", False, False), presses.ENDED_LANDED)
+                self.assertEqual(presses.carried_over(ending + "; and what a later rule added", "done", False, False), presses.ENDED_UNKNOWN)
+                self.assertEqual(presses.carried_over(ending + ".", "superseded", False, False), presses.ENDED_UNKNOWN)
+                self.assertEqual(presses.carried_over(said[:said.index(ending) + len(ending)], "done", False, False), code)
 
     def test_it_runs_once_a_store_already_carried_over_is_left_as_it_is(self):
         main_wrote(self.path)
@@ -296,6 +309,9 @@ class EachOutcomeTest(Tmp):
         pid = self.record("id-x")
         with self.assertRaises(ValueError):
             self.store.finish_press(pid, "{}", "landed, probably")
+        for ends in (self.store.finish_held, self.store.restore_done, lambda press, said, code: self.store.unsent_press(press, NOW, said, code)):
+            with self.assertRaises(ValueError):
+                ends(pid, "x", "landed, probably")
         with self.assertRaises(TypeError):
             self.store.finish_press(pid, "{}")          # noqa  (a code is always said)
         self.assertEqual(self.store.latest_press("id-x", "2").outcome, presses.ENDED_PENDING)
@@ -329,6 +345,15 @@ class ThePressPathTest(u.Held):
         row = self.row("id-2", "2")
         self.assertEqual((row.state, row.outcome), ("done", presses.ENDED_LABEL_GONE_NOTES_HELD))
         self.assertTrue(presses.kept_as_maybe_sent(row))
+
+    def test_the_same_with_no_note_keeps_nothing_as_may_have_been_sent(self):
+        self.page()
+        self.board.problems["comments"] = "reading the comments could not be done: the board answered HTTP 502"
+        self.board.answer_lost["update_issue"] = "update without its comment"
+        self.press(ticket="id-2", kind="accept")
+        row = self.row("id-2", "2")
+        self.assertEqual((row.state, row.outcome), ("done", presses.ENDED_LABEL_GONE))
+        self.assertFalse(presses.kept_as_maybe_sent(row))
 
 
 # The one place that reads a stored answer's words to decide, by name: the carry-over of a store written before the code (the code's only

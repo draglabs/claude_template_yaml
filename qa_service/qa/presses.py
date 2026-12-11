@@ -120,7 +120,7 @@ def carried_over(answer: str, state: str, given_back: bool, unsent: bool) -> str
     answer (JSON) landed it; in flight it is pending, held it is held, and a held one the service gave back is given back. Any other is
     unknown, which no rule takes. The one place a stored answer's words are read to decide anything, once for each such row."""
     for ending, code in _CARRIED_ENDINGS:
-        if answer == ending if code == ENDED_LANDED_LATE_NOTE_KEPT else answer.endswith(ending):
+        if answer.endswith(ending):
             return code
     if state == "inflight" and not answer:
         return ENDED_PENDING
