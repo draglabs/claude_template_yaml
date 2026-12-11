@@ -10,8 +10,10 @@ from markupsafe import escape
 
 import test_archive as ta
 import test_lanes_board as tb
+import test_lanes_refresh as tl
 import test_phase as tp
 from qa import archive
+from qa.answer import Answer
 
 HOST = ta.HOST
 
@@ -162,6 +164,25 @@ class ReadTest(Case):
         self.fake.run_behind()
         self.assertEqual(self.names("closed_tickets"), ["closed_tickets"])
 
+    def test_with_no_waiting_list_kept_no_board_is_drawn_and_nothing_is_read_for_its_lane(self):
+        # The board has never answered: the page draws no board. An open then reads the board in its request, under the project's
+        # read lock; a closed read behind a page that shows no lane would hold that lock against it (measured: 12 s on the next open).
+        with closing(self.store()._connect()) as conn:
+            conn.execute("delete from board_list")
+            conn.execute("delete from archive_list")
+        self.board.problems.update({name: "the board is down in this test" for name in ("labels", "issues_with_label", "who_am_i")})
+        self.clock.forward(60)
+        self.board.calls.clear()
+        text = self.page(path="/")
+        self.client.get("/view/version", HOST)
+        self.fake.run_behind()
+        self.assertNotIn("qa-lane-complete", text)
+        self.assertEqual(self.names("closed_tickets"), [])
+        # an Archive opened is a person asking for the list: read, as before
+        self.archive()
+        self.fake.run_behind()
+        self.assertEqual(self.names("closed_tickets"), ["closed_tickets"])
+
     def test_a_failed_read_is_tried_again_after_a_minute_as_the_archives_is(self):
         self.board.problems["closed_tickets"] = "reading the closed tickets could not be done: HTTP 502"
         self.clock.forward(archive.LIST_EVERY_S)
@@ -241,6 +262,17 @@ class VersionTest(Case):
         self.assertNotEqual(self.version(), first)
         self.assertEqual(listed(complete_of(self.board_page(), "p-p1"))[:1], ["ACM-126"])
 
+    def test_a_closed_ticket_the_lane_does_not_show_moves_nothing(self):
+        # The list is read again every five minutes: a change below a tab's first ten is no reason to draw an open page again.
+        first = self.version()
+        self.rows[115 - 101]["title"] = "the eleventh, renamed"              # ACM-115, the eleventh newest of App
+        self.rows[0]["title"] = "the oldest, renamed"
+        self.clock.forward(archive.LIST_EVERY_S)
+        self.version()
+        self.fake.run_behind()
+        self.assertIn("the eleventh, renamed", self.store().load_archive().body)
+        self.assertEqual(self.version(), first)
+
     def test_the_page_the_poll_and_the_fragment_agree(self):
         text = self.board_page()
         drawn = re.search(r'data-qa-version="([^"]+)"', text).group(1)
@@ -284,6 +316,39 @@ class NarrowedTest(tp.PhaseCase):
         self.assertNotIn("goal", repr(kept.entries))
 
 
+class GoalsKeptTest(tp.PhaseCase):
+    def test_only_a_row_the_list_keeps_gives_its_ticket_a_goal(self):
+        # The goals are bounded and checked with the list: a row the list refuses (another company's, another board's, not closed, not a
+        # ticket name) writes nothing, even under the id of a ticket that is kept; of two rows of one ticket the first counts, as for
+        # the entry; a goal id is kept only as the open list keeps one (no longer than archive.GOAL_MAX, usable as sent).
+        ours = ta.closed(301, day=31, goalId="goal-1")
+        self.board.rows_by_status = {"done": [
+            dict(ours, companyId="another", goalId="goal-2"), dict(ours, identifier="XYZ-301", goalId="goal-2"),
+            dict(ours, status="todo", goalId="goal-2"), dict(ours, identifier="ACM-<b>", goalId="goal-2"),
+            ours, dict(ours, goalId="goal-2"),
+            ta.closed(302, day=30, goalId="g" * (archive.GOAL_MAX + 1)), ta.closed(303, day=29, goalId=" goal-1"),
+            ta.closed(304, day=28, goalId={"id": "goal-1"}), ta.closed(305, day=27),
+            ta.closed(306, day=26, companyId="another", goalId="goal-1")]}
+        self.clock.forward(archive.LIST_EVERY_S)
+        self.refresh()
+        self.refresh()
+        kept = archive.Kept.from_json(self.store().load_archive().body)
+        self.assertEqual([one.identifier for one in kept.entries], ["ACM-301", "ACM-302", "ACM-303", "ACM-304", "ACM-305"])
+        self.assertEqual(dict(kept.goals), {"id-301": "goal-1"})
+
+    def test_the_goals_are_bounded_with_the_list(self):
+        # A board that sends more closed tickets than it was asked for: the list keeps its newest LIST_BOUND, and goals only for those.
+        self.board.rows_by_status = {"done": [ta.closed(1000 + number, day=1 + number % 28, goalId="goal-1")
+                                              for number in range(archive.LIST_BOUND + 25)]}
+        self.board.closed_tickets = lambda limit: Answer(value=list(self.board.rows_by_status["done"]))
+        self.clock.forward(archive.LIST_EVERY_S)
+        self.refresh()
+        self.refresh()
+        kept = archive.Kept.from_json(self.store().load_archive().body)
+        self.assertEqual(len(kept.entries), archive.LIST_BOUND)
+        self.assertEqual({ticket for ticket, _ in kept.goals}, {one.id for one in kept.entries})
+
+
 class LayoutTest(Case):
     def test_seven_lanes_share_the_row_and_below_1280_the_row_is_tightened_not_the_breakpoint_moved(self):
         from qa import lanes_page
@@ -294,3 +359,23 @@ class LayoutTest(Case):
         for rule in re.findall(r"[^{}]+\{[^{}]*\}", tight):
             self.assertIn("body:not(.qa-framed) main.qa", rule)              # the board's own, never the stack's or the window's
         self.assertIn(".qa-lane-head h3 { font-size: .9rem; }", tight)
+
+
+class LongCountTest(tp.PhaseCase):
+    def test_a_lane_counting_a_hundred_or_more_gives_its_name_the_whole_head(self):
+        # Measured in Chromium: beside a three-digit count "Acceptance" broke inside the word (on six lanes at 1100 and 1120 px; on
+        # seven also at 1280 and 1300). Such a head puts its count beside the line above the name; no other head changes.
+        heads = lambda text: re.findall(r'<div class="(qa-lane-head[^"]*)">\s*<p class="qa-lane-whose">[^<]*</p>\s*<h3[^>]*>'      # noqa: E731
+                                        r'<span class="qa-lane-n">\d</span> ([^<]+)</h3>\s*<p class="qa-lane-count">(\d+)', text)
+        self.board.open_rows += [tl.open_row(number) for number in range(500, 598)]
+        self.refresh()
+        before = heads(tb.board_of(self.page(path="/?tab=p-p1"), "p-p1"))
+        self.assertEqual({(cls, count) for cls, name, count in before if name == "In progress"}, {("qa-lane-head", "99")})
+        self.board.open_rows.append(tl.open_row(598))
+        self.refresh()
+        text = self.page(path="/?tab=p-p1")
+        self.assertEqual([(cls, count) for cls, name, count in heads(tb.board_of(text, "p-p1")) if name == "In progress"],
+                         [("qa-lane-head qa-lane-head-long", "100")])
+        self.assertEqual({cls for cls, name, _ in heads(tb.board_of(text, "p-p1")) if name != "In progress"}, {"qa-lane-head"})
+        self.assertIn(".qa-lane-head-long h3 { grid-column: 1 / -1; }", text)
+        self.assertIn(".qa-lane-head-long .qa-lane-count { grid-row: 1; }", text)

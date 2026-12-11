@@ -2160,9 +2160,17 @@ are in `qa/lanes_page.py`, the page's part in `_lanes.html`, `_card.html`, `_car
   that closes is said once, as "left", by the lane it leaves; its arrival in Complete says nothing more); `card=` of a closed ticket
   opens nothing. A viewer sees it as a presser does. *Wide only:* it is inside the board, which the stacked list and the bubble's
   window do not show; their visible text is as before, and its links are drawn unframed (the window's board prints as the page's).
-  Seven lanes share the row at 1100 px and up (`repeat(7, ...)`; `WIDE_PX` unchanged). *Narrowed* (`phase=`): the phase's closed
+  Seven lanes share the row at 1100 px and up (`repeat(7, ...)`; `WIDE_PX` unchanged). From 1100 to 1279 px the row is tightened
+  for every lane (gaps, a lane head's padding, the name's and the count's type; `TIGHT_QUERY`): measured in Chromium, without it
+  "Acceptance" breaks inside the word at 1100; from 1280 px the six lanes' rules are as they were. A lane that counts a hundred or more
+  gives its name the whole head, with the count beside the line above it (`qa-lane-head-long`): beside three digits "Acceptance"
+  broke inside the word (measured at 1100, 1120, 1280 and 1300 px; on six lanes at 1100 and 1120). *A page open through the install of this lane* gets, at its next redraw,
+  seven lanes under the six-column stylesheet it was opened with: Complete stands alone on a second row under Not started, whole and
+  readable, until the page is loaded again (measured: old page, new fragment; no overlap, no horizontal scroll). *Narrowed* (`phase=`): the phase's closed
   tickets; the closed list keeps each ticket's goal beside its entries (`archive.Kept.goals`, never in an `Entry`: the Archive's prints
-  are as they were, and a reader of an earlier version, which takes only the keys it knows, reads the list as before); a list kept
+  are as they were, and a reader of an earlier version, which takes only the keys it knows, reads the list as before; a goal is
+  kept only from the row its entry was made from, `archive._ours`, so a row the list refuses writes none, and only as the open list
+  keeps one: usable as sent and at most 100 characters; it is compared and looked up among the kept goals, never drawn); a list kept
   before has no goals, and the narrowed lane then shows every phase and says so (`archive.EVERY_PHASE`) until the next read. Its links
   keep the phase. *Kept current:* the lane is in the board's print, so the version moves for it only when the kept closed list is read
   again and differs (a read that finds the same list moves nothing). A ticket that closes leaves its lane at the next read of the open
@@ -2181,8 +2189,15 @@ are in `qa/lanes_page.py`, the page's part in `_lanes.html`, `_card.html`, `_car
   | a Complete card clicked | (none) | the Archive at it: 1 `comments` read for its rundown when none is kept for it (the Archive's own open) |
 
   So **+1 `closed_tickets` call per project per 5 open minutes, about 12 an hour**, and 1 at a first show when the list is missing or old.
-  The read is behind the page, as the lanes' reads are, and takes the project's read lock as an open Archive's did: a read of the
-  board that falls due while it runs waits for it (a healthy board: well under a second; a slow one: up to the read's budget).
+  However many pages, tabs and people ask (measured: 500 requests of `/` and `/view/version` from 10 sessions of 2 people at once, with
+  the list due: 1 call), and 60 tries an hour per project while the closed list fails and a board or an Archive is open.
+  The read is behind the page, as the lanes' reads are, and takes the project's read lock as an open Archive's did. *With the closed
+  read hanging* (measured, the read held for 30 s; the real board call gives up after 5): the page, the poll, the fragment, a press
+  and a saved note answer in their usual time (24 to 65 ms), a press calls the board itself and waits for nothing; the lists' own
+  refresh that falls due is queued and runs when the closed read ends. *No board drawn, no read:* while no waiting list is kept (the
+  board has never answered) the page draws no board, and neither it nor its poll has the closed list read (`board_shown`): an open
+  then reads the board in its request under the same lock, and would otherwise wait for a hanging closed read (measured before this
+  rule: 12 s). An Archive opened reads the list as before.
   *Trying it:* `ctl ticket '{"project":"north","identifier":"NTH-401","round":"closed"}'` (the stand-in stamps a ticket closed now with
   the run's time): it leaves its lane at the next read of the open list and heads Complete at the next read of the closed list, at
   most five minutes later (`ctl clock '{"forward":300}'` to see it at once; `--short-periods` does not shorten it).

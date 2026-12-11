@@ -580,7 +580,7 @@ class Refresher:
                 found = archive.Kept(tuple(entries), tuple(sorted(names.items())), len(answer.value) >= archive.LIST_BOUND,
                                      waiting.dropped_count(answer.dropped, registered.ticket_prefix)
                                      + archive.refused(answer.value, registered.ticket_prefix, registered.company),
-                                     archive.goals_of(answer.value, entries))
+                                     archive.goals_of(answer.value, entries, registered.ticket_prefix, registered.company))
             with self._held(project) as current:
                 if not current:
                     return

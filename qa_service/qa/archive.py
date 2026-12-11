@@ -22,7 +22,7 @@ import hashlib
 import json
 import re
 from dataclasses import asdict, dataclass, fields
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterable, Iterator, List, Mapping, Optional, Sequence, Tuple
 
 from . import comments, redact, tabs as tab_rules
 from .times import parse_time
@@ -167,10 +167,10 @@ class Kept:
         return next((one for one in self.entries if one.id == ticket_id), None)
 
 
-def select(rows: Iterable[Any], prefix: str, company: str) -> List[Entry]:
-    """The closed tickets of this board, once each, newest accepted first (one whose time does not read, last), and at most LIST_BOUND
-    of them: a board that sends more than it was asked for is cut here, after the sorting, so the newest are the ones kept."""
-    found: List[Entry] = []
+def _ours(rows: Iterable[Any], prefix: str, company: str) -> Iterator[Mapping[str, Any]]:
+    """The rows the list keeps: closed, this board's (a ticket name of the prefix), the registration's company when one is named, each
+    ticket once (its first such row). What `select` makes its entries from and `goals_of` its goals: one test, so no row writes to one
+    that the other refuses."""
     seen = set()
     for row in rows:
         if not isinstance(row, Mapping):
@@ -181,6 +181,15 @@ def select(rows: Iterable[Any], prefix: str, company: str) -> List[Entry]:
                 or (isinstance(named, str) and named != company) or not is_ticket_name(row.get("identifier"), prefix)):
             continue
         seen.add(issue_id)
+        yield row
+
+
+def select(rows: Iterable[Any], prefix: str, company: str) -> List[Entry]:
+    """The closed tickets of this board, once each, newest accepted first (one whose time does not read, last), and at most LIST_BOUND
+    of them: a board that sends more than it was asked for is cut here, after the sorting, so the newest are the ones kept."""
+    found: List[Entry] = []
+    for row in _ours(rows, prefix, company):
+        issue_id, identifier = _text(row.get("id")), _text(row.get("identifier"))
         project = _text(row.get("projectId"))
         found.append(Entry(issue_id, identifier, _text(row.get("title")) or identifier, tab_rules.writable_id(project),
                            _text(row.get("completedAt")), _text(row.get("updatedAt")), holder_of(row)))
@@ -193,14 +202,12 @@ def goal_of(row: Mapping[str, Any]) -> str:
     return raw if isinstance(raw, str) and len(raw) <= GOAL_MAX and usable_id(raw) else ""
 
 
-def goals_of(rows: Iterable[Any], entries: Sequence[Entry]) -> Tuple[Tuple[str, str], ...]:
-    """(ticket id, goal id) of each kept entry whose row carries a goal: what the Complete lane is narrowed by (W-J19)."""
+def goals_of(rows: Iterable[Any], entries: Sequence[Entry], prefix: str, company: str) -> Tuple[Tuple[str, str], ...]:
+    """(ticket id, goal id) of each kept entry whose row carries a goal: what the Complete lane is narrowed by (W-J19). Only from the
+    row its entry was made from (`_ours`): a row the list refuses writes no goal, whatever id it carries."""
     wanted = {one.id for one in entries}
-    found: Dict[str, str] = {}
-    for row in rows:
-        if isinstance(row, Mapping) and _text(row.get("id")) in wanted and _text(row.get("id")) not in found and goal_of(row):
-            found[_text(row.get("id"))] = goal_of(row)
-    return tuple(sorted(found.items()))
+    found = {_text(row.get("id")): goal_of(row) for row in _ours(rows, prefix, company)}
+    return tuple(sorted((ticket, goal) for ticket, goal in found.items() if goal and ticket in wanted))
 
 
 def refused(rows: Iterable[Any], prefix: str, company: str) -> int:

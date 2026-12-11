@@ -15,23 +15,17 @@ SAID = "see ACM-2, ACM-112 and ACM-999."
 DRAWN = "see %s, %s and %s." % (CARD, SHUT, OUT)
 
 
-def links_and_rule(case):
-    """Every open ticket named in ACM-1's What to try: the identifiers drawn as a link to a card, the sections the rule gives a link
-    (view.link_sections, as the page's own build called it), and the sections the page draws (articles of a card)."""
-    from unittest import mock
-    from qa import view
+def links_and_sections(case):
+    """Every open ticket named in ACM-1's What to try: the identifiers drawn as a link to a card, and the sections the page draws
+    (articles of a card). Both read from the page itself."""
     named = " ".join(one.identifier for one in case.kept().tickets)
     case.board.comments_by_issue["id-1"] = [tv.comment("## What to try\n" + named)]
     case.refresh()
     case.refresh()
-    with mock.patch.object(view, "link_sections", wraps=view.link_sections) as rule:
-        text = case.page(path="/?tab=p-p1")
-    # the rule's answer for the very snapshot and viewer the page was built with (it decides only: asking it again gives the same)
-    ruled = {identifier for call in rule.mock_calls for identifier, _ in view.link_sections(*call.args).values()}
+    text = case.page(path="/?tab=p-p1")
     body = re.search(r'<div class="qa-try">(.*?)</div>', text, re.S).group(1)
-    named_set = set(named.split())
-    return (set(re.findall(r'card=(ACM-\d+)">', body)), ruled & named_set,
-            set(re.findall(r'<article [^>]*data-qa-card-of="t-(ACM-\d+)"', text)) & named_set)
+    return (set(re.findall(r'card=(ACM-\d+)">', body)),
+            set(re.findall(r'<article [^>]*data-qa-card-of="t-(ACM-\d+)"', text)) & set(named.split()))
 
 
 class Case(tb.BoardCase):
@@ -116,9 +110,8 @@ class SurfacesTest(Case):
 
     def test_every_section_the_page_draws_is_a_links_card_and_nothing_else_is(self):
         """The one rule: a ticket has a card to link to exactly when the page draws a section a link can land on (view.link_sections)."""
-        linked, ruled, drawn = links_and_rule(self)
-        self.assertEqual(linked, ruled)
-        self.assertEqual(ruled, drawn)                       # no Ask the team round here: every section drawn is one
+        linked, drawn = links_and_sections(self)
+        self.assertEqual(linked, drawn)                      # no Ask the team round here: every section drawn is one
         self.assertTrue({"ACM-1", "ACM-2", "ACM-20"} <= linked and "ACM-41" not in linked, linked)
 
     def test_hostile_text_around_an_identifier_is_text_or_a_safe_link(self):
@@ -152,7 +145,24 @@ class TeamRoundTest(tt.TeamCase):
             self.assertIn(card + " " + board % (47, 47) + " " + board % (41, 41), body, path)
             self.assertRegex(text, r'<article [^>]*data-qa-card-of="t-ACM-47"', path)          # its panel is still drawn
 
+    def test_a_part_drawn_by_itself_links_by_the_same_rule(self):
+        # A rundown fetched by the page's script is drawn without the page (pages._index reads the rule itself): the slow ticket is the
+        # board there too, the one he must answer its card.
+        closed = ta.closed(112)
+        self.board.rows_by_status = {"done": [closed]}
+        self.board.issues["id-112"] = dict(closed)
+        self.board.comments_by_issue["id-112"] = [ta.rundown("see ACM-46 and ACM-47")]
+        self.clock.forward(ta.archive.LIST_EVERY_S)
+        self.refresh()
+        self.refresh()
+        self.client.get("/archive/rundown?ticket=id-112", HOST)
+        self.fake.run_behind()
+        text = self.client.get("/archive/rundown?ticket=id-112", HOST).text
+        self.assertIn('<a href="/?tab=p-p1&amp;card=ACM-46">ACM-46</a> and '
+                      '<a href="https://board.example.test/ACM/issues/ACM-47" target="_blank" rel="noopener noreferrer">ACM-47</a>', text)
+
     def test_every_section_but_an_ask_the_team_one_is_a_links_card_by_the_rule(self):
-        linked, ruled, drawn = links_and_rule(self)
-        self.assertEqual(linked, ruled)
-        self.assertEqual(drawn - ruled, {"ACM-47"})          # the slow ticket's Ask the team panel is drawn, and is no link's card
+        linked, drawn = links_and_sections(self)
+        self.assertIn("ACM-46", linked)                      # Open to answer: its card
+        self.assertEqual(drawn - linked, {"ACM-47"})         # the slow ticket's Ask the team panel is drawn, and is no link's card
+        self.assertEqual(linked - drawn, set())
