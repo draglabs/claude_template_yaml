@@ -9,6 +9,7 @@ import io
 import json
 import os
 import re
+import sqlite3
 import sys
 import threading
 import time
@@ -377,6 +378,31 @@ class Run:
         self.read_now(name, ("view", "archive"))
         row = store.latest_press(tid, "2")
         return {"press": row.state if row else None, "ticket": closed, "note": note}
+
+    def claim_unwritten(self, name: str, identifier: str, note: str):
+        """W-J20: Notify the team whose comment the board took while the store write that records it failed (the disk full, the file
+        locked): the note is on the ticket, and its draft is still claimed by a request that is gone, from now. For presses.STALE_INFLIGHT_S
+        (45 s) the draft is drawn nowhere, as a send on its way; after it (`clock {"forward": 46}`) the next draw, or poll, holds it: "may
+        already have been sent", with Send again and Discard these notes. The ticket waits in round 1; the note is saved and sent through
+        the service's own routes, with only those two store writes failing."""
+        board, store = self.boards[name], self.project(name).store
+        tid = trydata.ticket_id(identifier)
+        trydata.waiting(board, self.clock.now, identifier, "1")
+        self.read_now(name)
+        client = self.client(name)
+        token = re.search(r'name="csrf_token" value="([^"]+)"', client.call("GET", "/")[1]).group(1)
+        client.call("POST", "/note", {"ticket": tid, "round": "1", "note": note, "do": "save", "csrf_token": token})
+
+        def unwritten(*args, **kwargs):
+            raise sqlite3.OperationalError("the try harness's claim-unwritten scenario: this store write fails")
+        store.delete_claimed = store.hold_claim = unwritten
+        try:
+            status, _ = client.call("POST", "/notify", {"ticket": tid, "round": "1", "csrf_token": token})
+        finally:
+            del store.delete_claimed, store.hold_claim
+        comments = [one.get("body", "") for one in board.comments_by_issue.get(tid, [])]
+        return {"notify": status, "on_the_ticket": sum(note in one for one in comments),
+                "claimed": [one.body for one in store.drafts_of(trydata.PRESSER)].count(note) == 0}
 
     def state(self):
         tokens = {}

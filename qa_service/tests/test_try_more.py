@@ -239,6 +239,24 @@ class ScenarioTest(Shared):
         self.assertIn("NTH-95", text)
         self.assertEqual(self.try_run.ctl("scenario", {"name": "no-such", "project": "north"})[0], 400)
 
+    def test_a_notify_whose_outcome_could_not_be_written(self):
+        # W-J20: the claim-unwritten scenario: the note is on the ticket, its draft claimed and drawn nowhere; 46 s on the next draw holds
+        # it, with Send again and Discard these notes.
+        note = "sent, and its outcome could not be written"
+        status, answer = self.try_run.ctl("scenario", {"name": "claim-unwritten", "project": "north", "identifier": "NTH-89", "note": note})
+        self.assertEqual(status, 200, answer)
+        self.assertEqual((answer["notify"], answer["on_the_ticket"], answer["claimed"]), (500, 1, True))
+        page = self.signed_in()
+        self.assertNotIn(note, plain(page.request("/?tab=p-p1")[1]))
+        self.try_run.ctl("clock", {"forward": 46})
+        text = plain(page.request("/?tab=p-p1")[1])
+        self.assertIn(note, text)
+        self.assertIn("Send again", text)
+        self.assertIn("Discard these notes", text)
+        self.assertEqual(self.try_run.ctl("scenario", {"name": "claim-unwritten", "project": "north", "identifier": "NTH-88"})[0], 200)
+        self.assertEqual(self.try_run.ctl("scenario", {"name": "claim-unwritten", "project": "north", "identifier": "NTH-87",
+                                                       "note": ""})[0], 400)
+
     def test_a_lost_answer_names_what_reached_the_board(self):
         # W-H15: no lost answer without what landed; an update's comment without the update is no state one press leaves on the real board.
         for wrong in (["update_issue"], {"update_issue": "comment"}, {"update_issue": ""}, {"add_comment": "comment and label"}):
