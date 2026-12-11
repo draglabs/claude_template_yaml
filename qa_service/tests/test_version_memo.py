@@ -170,6 +170,42 @@ class EventsTest(Case):
             self.clock.forward(1.0)
             self.step("half a second after it")
 
+class StaleClaimTest(Case):
+    """Point 4's rule moves what is drawn with the clock and a write: a claim no request can still be sending is held at the next draw.
+    The poll's memo must not hide it: the poll applies the rule before it reads the store's revision."""
+
+    def stale_after_a_kept_version(self):
+        import sqlite3
+        from qa.store import Store
+        self.poll(self.client)
+        real = {name: getattr(Store, name) for name in ("delete_claimed", "hold_claim")}
+
+        def boom(*args, **kwargs):
+            raise sqlite3.OperationalError("database is locked")
+        for name in real:
+            setattr(Store, name, boom)
+        try:
+            self.assertEqual(self.post("/notify", ticket="id-1", round="1", note="sent, outcome unwritten", inplace=True).status, 500)
+        finally:
+            for name, was in real.items():
+                setattr(Store, name, was)
+        before = self.poll(self.client)
+        self.assertEqual(self.poll(self.client), before)                        # kept, and used
+        self.clock.forward(presses.STALE_INFLIGHT_S)
+        return before
+
+    def test_the_poll_holds_a_stale_claim_and_its_version_moves(self):
+        before = self.stale_after_a_kept_version()
+        with mock.patch.dict("os.environ", {version_memo.CHECK_ENV: "0"}):
+            after = self.poll(self.client)
+        self.assertNotEqual(after["version"], before["version"])
+        self.assertEqual([(one.body, one.held) for one in self.drafts()], [("sent, outcome unwritten", True)])
+
+    def test_checked_the_same(self):
+        before = self.stale_after_a_kept_version()
+        self.assertNotEqual(self.poll(self.client)["version"], before["version"])
+
+
 class NotKeptTest(Case):
     def test_a_build_during_which_the_store_moved_is_not_kept(self):
         real = fresh_handlers.built_answer
