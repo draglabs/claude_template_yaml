@@ -5,12 +5,16 @@ handed in (`index_of`), and `Lazy` builds the index only when a text holds an id
 - **An identifier** is the project's own ticket prefix, a dash and a number as the board writes one: 1 to 9 digits, no leading zero
   (`<PREFIX>-12`; not `<PREFIX>-012`, `<PREFIX>-0`, the prefix in another case, `<PREFIX>-1.2`). Case-exact. Where it stands alone in a
   text is the renderer's rule.
-- **Its target**, by what is kept: an OPEN ticket the service keeps (the kept open list, and the waiting and planning lists for one the open
-  list does not hold yet) is its card, on the tab it is in (`card=<identifier>`); a CLOSED ticket the kept Archive holds is the Archive of
-  its tab, opened at it, with as many shown as reach it; any other ticket of the prefix is the ticket on the registered board, in a new tab.
-  Never a board call per identifier: the index is built once per page from the kept lists, each lookup is a dict's.
+- **Its target**, by what is kept: an open ticket the page draws a SECTION for (a waiting round, a planning section, a team round, a
+  pressed ticket's: `view.sections_of`, the page's own rule, handed in) is its card, on the tab the section is in (`card=<identifier>`);
+  an open ticket with no section (an ordinary card of the team's) is the ticket on the registered board, in a new tab, as one that is
+  not kept is; a CLOSED ticket the kept Archive holds is the Archive of its tab, opened at it, with as many shown as reach it; any other
+  ticket of the prefix is the ticket on the board. Never a board call per identifier: the index is built once per page from the kept
+  lists, each lookup is a dict's.
+- **The page's phase** (W-J6) is kept in a link to a card only when that ticket is IN the phase: a link to any other leaves the
+  narrowing, so the page it leads to shows the ticket. The Archive shows every closed ticket whatever the phase: its link keeps it.
 - **Every address is the service's own:** a card's and the Archive's are built by `tabs.address` from the kept ticket's identifier and
-  the kept tab, with the page's phase only when it is a kept goal's id (`phases.chosen`); the board's is `board.issue_url` under the
+  its section's tab, with the page's phase only when it is a kept goal's id (`phases.chosen`); the board's is `board.issue_url` under the
   registration's board address, passed by `text.link_target`. In the bubble's window a link into the view goes to the full page
   (`top`: drawn with `target="_top"`, as the window's other links to the full page are).
 """
@@ -19,7 +23,7 @@ from __future__ import annotations
 import functools
 import re
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, Mapping, Optional, Tuple
+from typing import Any, Callable, Dict, FrozenSet, Mapping, Optional, Tuple
 
 from . import archive, tabs as tab_rules
 from . import text as address_rule
@@ -51,41 +55,38 @@ class Link:
 
 @dataclass(frozen=True)
 class Index:
-    """What the kept lists say of each identifier: open -> (its tab, the kept identifier); closed -> (tab, the Archive key, how many to show,
-    the kept identifier). `phase` is a kept goal's id or ""; `framed` is the bubble's window."""
-    open: Mapping[str, Tuple[str, str]] = field(default_factory=dict)
-    closed: Mapping[str, Tuple[str, str, int, str]] = field(default_factory=dict)
+    """What the kept lists say of each identifier: `open` -> (its section's tab, whether it is in the page's phase), for an open ticket
+    with a section; `team`: the open tickets with none; `closed` -> (tab, the Archive key, how many to show). `phase` is a kept goal's
+    id or ""; `framed` is the bubble's window."""
+    open: Mapping[str, Tuple[str, bool]] = field(default_factory=dict)
+    closed: Mapping[str, Tuple[str, str, int]] = field(default_factory=dict)
+    team: FrozenSet[str] = frozenset()
     framed: bool = False
     phase: str = ""
 
 
-def index_of(open_kept: Any, snapshot: Any, archive_kept: Optional[archive.Kept], framed: bool = False, phase: Any = "") -> Index:
-    """The index of one page, from the kept open list (`lanes.Kept`, or None), the kept waiting and planning lists (`waiting.Snapshot`, or
-    None) and the kept Archive (`archive.Kept`, or None)."""
+def index_of(open_kept: Any, archive_kept: Optional[archive.Kept], sections: Mapping[str, Tuple[str, str]],
+             projects: Optional[Mapping[str, str]] = None, planning_project: str = "", framed: bool = False, phase: Any = "") -> Index:
+    """The index of one page, from the kept open list (`lanes.Kept`, or None), the kept Archive (`archive.Kept`, or None) and the
+    sections the page draws (`view.sections_of`: ticket id -> (identifier, tab)). `projects` (the board's project names as the kept
+    waiting list has them) and `planning_project` place a closed ticket in its tab, as the Archive does."""
     from . import phases            # here: phases reads lanes, which reads this module
-    opened: Dict[str, Tuple[str, str]] = {}
-    planning_project = snapshot.planning_project_id if snapshot is not None else ""
-    for one in open_kept.tickets if open_kept is not None else ():
-        opened.setdefault(one.identifier, (one.tab, one.identifier))
-    if snapshot is not None:
-        for one in snapshot.tickets:
-            tab = tab_rules.tab_of(one.project_id, one.project or snapshot.projects.get(one.project_id, ""), planning_project)
-            opened.setdefault(one.identifier, (tab, one.identifier))
-        for one in snapshot.planning:
-            opened.setdefault(one.identifier, (tab_rules.PLANNING_TAB, one.identifier))
-    closed: Dict[str, Tuple[str, str, int, str]] = {}
+    chosen = phases.chosen(phase, open_kept)
+    goals = phases.goal_of(open_kept) if chosen else {}
+    opened = {identifier: (tab, bool(chosen) and goals.get(ticket) == chosen) for ticket, (identifier, tab) in sections.items()}
+    team = frozenset(one.identifier for one in open_kept.tickets if one.identifier not in opened) if open_kept is not None else frozenset()
+    closed: Dict[str, Tuple[str, str, int]] = {}
     if archive_kept is not None:
         names = dict(archive_kept.projects)
-        if snapshot is not None:
-            names.update(snapshot.projects)
+        names.update(projects or {})
         place: Dict[str, int] = {}
         for entry in archive_kept.entries:              # newest accepted first, as the Archive shows them
             tab = archive.tab_of(entry, names, planning_project)
             at = place.get(tab, 0)
             place[tab] = at + 1
             shown = min(archive.LIST_BOUND, (at // archive.PAGE + 1) * archive.PAGE)
-            closed.setdefault(entry.identifier, (tab, entry.key, shown, entry.identifier))
-    return Index(open=opened, closed=closed, framed=bool(framed), phase=phases.chosen(phase, open_kept))
+            closed.setdefault(entry.identifier, (tab, entry.key, shown))
+    return Index(open=opened, closed=closed, team=team, framed=bool(framed), phase=chosen)
 
 
 class Lazy:
@@ -116,11 +117,12 @@ def target(identifier: Any, index: Any, board: str, prefix: str) -> Optional[Lin
     if isinstance(index, Index):
         found = index.open.get(identifier)
         if found is not None:
-            tab, kept = found
-            return Link(tab_rules.address(tab, False, extra=(("card", kept),), phase=index.phase), True, index.framed)
-        shut = index.closed.get(identifier)
+            tab, in_phase = found
+            return Link(tab_rules.address(tab, False, extra=(("card", identifier),), phase=index.phase if in_phase else ""), True,
+                        index.framed)
+        shut = index.closed.get(identifier) if identifier not in index.team else None
         if shut is not None:
-            tab, key, shown, kept = shut
-            return Link(tab_rules.address(tab, False, key, sub=archive.SUB_ARCHIVE, extra=(("shown", str(shown)), ("open", kept)),
+            tab, key, shown = shut
+            return Link(tab_rules.address(tab, False, key, sub=archive.SUB_ARCHIVE, extra=(("shown", str(shown)), ("open", identifier)),
                                           phase=index.phase), True, index.framed)
     return _board_link(identifier, board, prefix)

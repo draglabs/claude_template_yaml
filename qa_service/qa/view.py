@@ -541,10 +541,24 @@ def all_acts(snapshot: Optional[Snapshot], viewer: Viewer, registration: "Regist
     return found
 
 
+def sections_of(snapshot: Optional[Snapshot], viewer: Viewer) -> Dict[str, Tuple[str, str]]:
+    """The tickets that have a section of their own on the page: ticket id -> (identifier, the tab the section is in). The one rule
+    (the sections `all_acts` makes): a waiting round's, a planning ticket's, a pressed ticket's that has left the lists, a team
+    round's. Whether the page is narrowed to a phase is not part of it. W-J7: a link to a ticket leads to its card exactly when it
+    has one (ticket_links.index_of)."""
+    if snapshot is None or snapshot.refusal:
+        return {}
+    found = {one.id: (one.identifier, tab_rules.tab_of(one.project_id, one.project or snapshot.projects.get(one.project_id, ""),
+                                                      snapshot.planning_project_id)) for one in snapshot.tickets}
+    found.update((one.id, (one.identifier, tab_rules.PLANNING_TAB)) for one in snapshot.planning)
+    found.update((one.ticket, (one.identifier, press_tab(one, snapshot))) for one in standing_presses(snapshot, viewer))
+    found.update((one.id, (one.identifier, one.tab)) for one in team_rounds(snapshot, viewer))
+    return found
+
+
 def _shown(snapshot: Snapshot, viewer: Viewer) -> set:
     """The tickets that have a section of their own on the page."""
-    return ({t.id for t in snapshot.tickets} | {p.id for p in snapshot.planning} | {p.ticket for p in standing_presses(snapshot, viewer)}
-            | {one.id for one in team_rounds(snapshot, viewer)})
+    return set(sections_of(snapshot, viewer))
 
 
 def _planning(registration: "Registration", snapshot: Optional[Snapshot], sections: Mapping[str, Dict[str, Any]], now: float,

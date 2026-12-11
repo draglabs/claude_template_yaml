@@ -74,9 +74,11 @@ def render_for(request, name: str, nav: bool = False, **values) -> str:
 
 
 def _index(request, phase) -> "ticket_links.Index":
-    from . import lanes                     # the kept lists, as the page's own parts read them
+    from . import lanes, view               # the kept lists and the sections, as the page's own parts read them
     from .handlers import section
     held = request.project.store.load_archive()
-    return ticket_links.index_of(lanes.kept_of(request.project), section.snapshot(request),
-                                 archive.Kept.from_json(held.body if held else None), framed=bool(request.frame_suffix),
-                                 phase=phase if isinstance(phase, str) else "")
+    found = section.snapshot(request)
+    return ticket_links.index_of(lanes.kept_of(request.project), archive.Kept.from_json(held.body if held else None),
+                                 view.sections_of(found, section.viewer_for(request)),
+                                 found.projects if found is not None else None, found.planning_project_id if found is not None else "",
+                                 framed=bool(request.frame_suffix), phase=phase if isinstance(phase, str) else "")
