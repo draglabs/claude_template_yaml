@@ -1060,6 +1060,17 @@ test("W-J6: narrowed, a tab that has gone is said to have no ticket waiting in t
   assert.match(said(h.doc), /App has no ticket waiting in this phase now, so this is Planning\.$/);
 });
 
+test("W-J6: a goal id as the board may send it is one encoded value in the page's own asks", async () => {
+  const h = harness({ html: FIX("lanes_phase_page.html").replace('data-qa-phase="goal-2"', 'data-qa-phase="g&amp;card=ACM-1#x y"') });
+  h.answers.board = () => ({ status: 200, body: FIX("lanes_phase_fragment.html") });
+  const poll = h.timers.filter((one) => !one.cleared).sort((a, b) => a.ms - b.ms).pop();
+  poll.fn();
+  await settle();
+  const urls = h.fetched.map(([url]) => url);
+  assert.ok(urls.includes("/view/version?phase=g%26card%3DACM-1%23x%20y"), JSON.stringify(urls));
+  assert.ok(urls.includes("/view/board?tab=p-p1&phase=g%26card%3DACM-1%23x%20y"), JSON.stringify(urls));
+});
+
 test("W-J6: a page drawn with no phase asks as before", async () => {
   const h = harness();
   const poll = h.timers.filter((one) => !one.cleared).sort((a, b) => a.ms - b.ms).pop();

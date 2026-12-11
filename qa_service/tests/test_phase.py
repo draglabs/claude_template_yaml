@@ -10,6 +10,7 @@ import re
 import test_lanes_board as tb
 import test_lanes_refresh as tl
 import test_refresh_fixtures as sf
+import test_team_round_http as tt
 from qa import fresh, lanes
 
 HOST = tb.HOST
@@ -122,8 +123,9 @@ class ArchiveItemsTest(PhaseCase):
         for phase, carried in (("goal-2", True), (HOSTILE, False)):
             answer = self.client.get("/archive/items?tab=p-p1&phase=" + phase, HOST)
             self.assertEqual(answer.status, 200)
+            self.assertEqual("phase=" in answer.text, carried)          # the asked value in no address, quoted or not
             self.assertEqual("phase=goal-2" in answer.text, carried)
-            self.assertNotIn("script>", answer.text)
+            self.assertNotIn("script", answer.text)
 
 
 class NarrowTest(PhaseCase):
@@ -183,6 +185,13 @@ class NarrowTest(PhaseCase):
         forged = self.post("/note", ticket="id-2", round="2", note="a note", do="save", tab="p-p1", phase=HOSTILE)
         self.assertNotIn("phase", forged.header("Location"))
         self.assertNotIn("script", forged.header("Location"))
+
+    def test_run_it_again_lands_on_the_narrowed_board_and_a_forged_phase_is_in_no_address(self):
+        answer = self.post("/harness/again", app="app", back="view", tab="p-p1", phase="goal-2")
+        self.assertEqual(answer.header("Location"), "/?tab=p-p1&phase=goal-2#harness-app")
+        for asked in (HOSTILE, "goal-2\r\nSet-Cookie: x=1", "goal-other-company"):
+            forged = self.post("/harness/again", app="app", back="view", tab="p-p1", phase=asked)
+            self.assertEqual(forged.header("Location"), "/?tab=p-p1#harness-app")
 
     def test_an_in_place_answer_and_a_section_drawn_again_keep_the_filter_in_their_forms(self):
         answer = self.post("/note", ticket="id-2", round="2", note="a note", do="save", tab="p-p1", phase="goal-2", inplace=True)
@@ -251,6 +260,11 @@ class NarrowTest(PhaseCase):
         self.assertEqual(board_link, "/?tab=p-p1&amp;phase=goal-2")
         archive_link = re.search(r'<a href="([^"]+)" data-qa-sub="archive"', text).group(1)
         self.assertIn("phase=goal-2", archive_link)
+
+    def test_a_phase_whose_one_waiting_ticket_is_a_planning_ticket_says_so_of_the_phase(self):
+        self.goals({20: "goal-1"})
+        head = head_of(self.page(path="/?tab=planning&phase=goal-1"))
+        self.assertIn("No ticket in this phase carries fdr_qa_1 or fdr_qa_2. A planning ticket in it is waiting for you", head)
 
     def test_a_kept_goal_no_open_ticket_carries_narrows_to_an_empty_board_and_says_so(self):
         self.goals({41: None})
@@ -383,8 +397,29 @@ class BoardsOwnIdTest(PhaseCase):
 
     def test_a_part_of_an_id_or_another_spelling_of_it_is_no_phase(self):
         for asked in ("g", "g%26card", self.quoted.lower(), self.quoted + "%20", "%20" + self.quoted, self.quoted.replace("g", "G", 1),
-                      "goal-1%00", "GOAL-1", "goal-1%0A", "goal%2D1%20"):
+                      "goal-1%00", "GOAL-1", "goal-1%0A", "goal%2D1%20", "exec-first", "exec-odd"):       # a title is no id
             text = self.page(path="/?tab=p-p1&phase=" + asked)
             self.assertIn("not one this board knows", head_of(text), asked)
             self.assertNotIn("Showing phase", text, asked)
             self.assertNotIn("data-qa-phase", text, asked)
+
+
+class TeamRoundTest(tt.TeamCase):
+    """W-J12's sections are narrowed as the others: ACM-46 (Open to answer) is in exec-second, ACM-47 (Ask the team) in no phase."""
+
+    def setUp(self):
+        super().setUp()
+        self.board.open_rows[-2]["goalId"] = "goal-2"
+        self.refresh()
+
+    def test_a_team_rounds_section_follows_the_filter_and_its_line_keeps_it(self):
+        whole = self.page(path="/?tab=p-p1")
+        self.assertIsNotNone(tt.article(whole, "ACM-47"))
+        text = self.page(path="/?tab=p-p1&phase=goal-2")
+        self.assertIsNone(tt.article(text, "ACM-47"))
+        self.assertIsNone(tb.card_of(text, "ACM-47"))
+        section = tt.article(text, "ACM-46")
+        line = re.search(r'<p class="qa-team-line">.*?</p>', section, re.S).group(0)
+        self.assertIn('<a href="/?tab=p-p1&amp;phase=goal-2&amp;card=ACM-46">ACM-46</a>', line)
+        self.assertIn("<bdi>exec-second</bdi>", line)
+        self.assertEqual(tt.tab_counts(text)["p-p1"], "1")             # Open to answer is counted, of the phase

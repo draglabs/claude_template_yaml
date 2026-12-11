@@ -2090,8 +2090,13 @@ are in `qa/lanes_page.py`, the page's part in `_lanes.html`, `_card.html`, `_car
   the window, the cards, the lanes' counts, the head's ("on App in this phase: 1 to accept."), the tabs and every tab's number (one
   rule: on a narrowed page each tab's number counts the phase), the default tab, the open card (`card=` of a ticket outside the phase
   opens nothing). The Planning tab, its New Ticket box, the notes on tickets no longer waiting, what was tested and the flags stay. The
-  head says "Showing phase <title>: N of M tickets. The numbers on the tabs count this phase only. Show all" (M: every open ticket the
-  board draws a card for, all tabs). The **Archive shows every closed ticket** (the filter is the board's); its sub-tab links, the tab
+  head says "Showing phase <title>: N tickets. The numbers on the tabs count this phase only. Show all", and the control lists the
+  phases without their numbers: N is the one number of the phases drawn on a narrowed page (below, its version). *Never narrowed
+  away,* whatever its phase: a section holding a sentence that is said once (a press's answer without script; how a held press
+  ended, said on the next open) and a section whose press the board has not answered yet ("settling"), with its card: a ticket
+  that left the phase, or was never in it, still shows what became of his press. A pressed ticket that has left the open list
+  (closed by its Accept) has no phase any more and leaves a narrowed board at the next read; the whole board keeps its pressed
+  section as before. The **Archive shows every closed ticket** (the filter is the board's); its sub-tab links, the tab
   row, its "next ten" and opened-rundown links keep `phase=`, so its way back to the Board lands narrowed. There is no team summary on the
   page to narrow. *The filter travels* only as a kept goal's id: the tab and sub-tab links, card and Open links, the Close forms
   (hidden field), the New ticket link, the Needs your answer line's link, every press and notes form (hidden `phase`, so a press
@@ -2100,8 +2105,10 @@ are in `qa/lanes_page.py`, the page's part in `_lanes.html`, `_card.html`, `_car
   `data-qa-phase` (drawn only for a valid one) and adds it to `/view/version`, `/view/board`, `/section` and `/archive/items`.
   *The version of a narrowed page* digests the narrowed page and only the phase's kept tickets (`lanes.version_part(kept, phase)`;
   how many rows came only when the list is full): a ticket outside the phase that arrives, changes or leaves does not move it, so it
-  draws and says nothing; one inside does, said once as any change. The head's "N of M" and the control's counts are no part of it:
-  after a change outside the phase they are as of the last redraw until the next change inside it or a reload. *A forged or stale id*
+  draws and says nothing; one inside does, said once as any change. So nothing a narrowed page says may depend on a ticket outside
+  the phase: it draws no number of the whole board or of another phase (the whole board's control has them; `tests/test_phase.py`),
+  and when the tab on view goes, the script's line is "<tab> has no ticket waiting in this phase now, so this is <tab>." Which
+  phases the control lists is as of the last redraw (a phase first carried by a ticket outside is listed at the next). *A forged or stale id*
   (no kept goal of this registration's company: another company's goals are never kept): the whole board, with "The phase this
   address asks for is not one this board knows, so the whole board is shown."; the asked value is only compared, never drawn, escaped
   or not, nor put in a link, a form or an attribute. An empty `phase=` is no filter.
