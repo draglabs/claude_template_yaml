@@ -599,21 +599,50 @@ and protected release tags that only the service's release token may create. Wha
   - **Per project, not per person:** every user, tab and session of a project shares its floors; two projects never do. A
     signed-out request, or one for another project's host, reads nothing, as before.
   - **Claimed under the refresher's lock:** requests at the same instant, on any of the threads, claim one read; the others are
-    answered from what is kept. A read that fails keeps its claim, so a board that is down is not asked more often.
+    answered at once from what is kept, and none waits for the read. After a restart the first open claims it, once. **A read that
+    fails keeps its claim, the whole floor,** so a board that is down or slow is asked for requests once in 10 seconds and no more
+    (measured on a try run: 1,240 opens in 32 seconds of a dead board, 4 tries). What that costs: when the board comes back, the
+    first good list is on a page up to 10 seconds after the first open that could have read it (measured 9.8 seconds, opens every
+    0.2; before the floor, about 1). A shorter claim for a failed read would bring the list back sooner by asking a struggling
+    board more often, and was not chosen.
   - **Exempt:** a press (and Finish this press) reads the ticket and writes at once, inside a floor or not, and its own read of the
     ticket counts for that ticket's floor. The service's own reads are not slowed: the open view's poll (one read a minute, W-H7),
     a release followed, the Archive's step (its own period) and the try harness's `read`. Their reads count for the floor.
-  - **Nothing a person waits for is lost:** a press or a finish that reached the board, a note sent (or that may have been), a
-    switch changed, and a settle of a held or given-back press each mark the project changed, and a step last read before the
-    latest change is read at the next request that asks for it, inside its floor or not; the floor holds again after that read.
-    So the first open after his press, and the section watch's first ask after it, each have a read begun after the press.
-  - **What a user can cost the board, at most, an hour, per project:** 360 reads of the lists (each a warm refresh, 5 + k calls,
-    above) and 360 of the runs (1 + one per pressed ticket that has left the lists), besides the poll's 60 and one more of each
-    per change marked; 360 of the accepted tickets (2 calls, the status page and the Release Manager); and for each held or
-    given-back press (only a board that did not answer makes one; no request can), 720 reads of its ticket (2 calls each), and with
-    each read of the lists one more read of its comments (the board step's settle: up to 360 an hour per such press, plus the
-    ticket itself when a given-back press's comment turns up). The pull requests' branch reads and the Archive are bounded by their
-    own periods (10 minutes; 5 minutes and the rundowns a person opened), as before.
+  - **Nothing a person waits for is lost:** an event marks the project changed (`refresher.changed`), and a step last read before
+    the latest change is read at the next request that asks for it, inside its floor or not; the floor holds again after that
+    read. So the first open after his press, and the section watch's first ask after it, each have a read begun after the press.
+    The events are of two kinds. **One that reached the board or settled a press lifts the floor every time:** a press that left a
+    record (done or held), a finish after which Finish this press is no longer offered, a note sent (or that may have been), a
+    settle of a held press, and a given-back press found landed (by a section's ask or by Notify). Each is a write a person sees
+    on the ticket, or happens once per press. **One that can be made again at once for nothing lifts it at most once in 10
+    seconds** (`changed(..., free=True)`): a press that left the record as it was (the board refused the update, the ticket could
+    not be read, a held press pressed again), a finish the board refused, a switch changed and a change on the settings page.
+    Without that limit a presser posting one of these before each open read the lists at every open (measured: 20 posts and 20
+    opens in 1.6 seconds, 19 reads of the lists; with it, 1).
+  - **What a signed-in user can cost the board, at most, per project** (every user, tab and session together). In a minute: 6
+    reads of the lists (`board`), 6 of the runs, 6 of the accepted tickets, and 12 of each held or given-back press's ticket; a
+    presser repeating a free event, 6 more of each of the first three. In an hour, in calls:
+
+    | Read | At most an hour | Calls each | With 3 tickets waiting, 1 pressed, 1 held |
+    |---|---|---|---|
+    | the lists | 360 (720 with free events) | 5 warm (who the key is, three label lists, the agents), 1 per ticket whose comments changed, 1 per held press | 360 x 6 = 2,160 |
+    | the runs | 360 (720) | 1, and 1 per pressed ticket that has left the lists | 360 x 2 = 720 |
+    | the accepted tickets (status page, Release Manager) | 360 (720) | 2 | 720 |
+    | one held or given-back press's ticket | 720 per such press | 2 | 1,440 |
+
+    So about 5,000 calls an hour (84 a minute) for a project in that state however many requests are made, and about 8,600 for a
+    presser who also repeats a free event; besides them the poll's 60 reads an hour and one read of the lists and the runs per
+    event of the first kind. A read on `/` there is 8 calls (the lists 5, the held press's comments 1, the runs 2). Measured on a
+    try run with the standard data (5 tickets waiting, 2 planning, 1 pressed, 1 given back), every signed-in GET of the service
+    asked in turn by a presser and a viewer of two projects for 60 seconds, about 3,400 requests a project: 52 and 55 board calls a
+    project (4 reads of the lists: a read begins a little after its claim, so under load they are further apart than the floor);
+    with a switch turned on and off between the presser's requests as well, 63 and 68. A viewer can post nothing that marks a
+    change, and a signed-out or other-project request neither reads nor uses up a floor. **Not under a floor:** the apps' status
+    addresses (not the board; asked at every open) and the git host's `release` and `follow` steps at a presser's open of
+    `/release`; a press's own reads, which a presser pays for with the post (a press the board refuses is 3 or 4 board calls a
+    post: the ticket, its comments, the update, and the labels when the refusal dropped their ids); Notify on an archived ticket
+    (one read of the ticket a post). The pull requests' branch reads and the Archive are bounded by their own periods (10
+    minutes; 5 minutes and the rundowns a person opened), as before.
 - **As few calls as the board allows.** One refresh is: who the key is; the labels' ids
   (`fdr_qa_1`, `fdr_qa_2`, `lead_review`, `fdr_question`; not asked for when the store has them,
   and asked again only after an hour when one of the three lists came back empty with the kept ids or one is
@@ -924,7 +953,7 @@ and protected release tags that only the service's release token may create. Wha
     is busy is tried again at the next ask. After a swap the focus goes to the new result sentence.
   - **The poll settles by reading one ticket.** That request reads the ticket (one call) and its newest 100 comments (one more; before W-H15
     only while the label was on). The board step, which has the label from its lists, reads the comments of each held press's ticket (one
-    call each, the ticket left the list or not). A held press is read for at most once in 5 seconds (one ticket's floor, `fresh.TICKET_FLOOR_S`, as `settle.READ_EVERY_S`, kept on the row; the press's own read counts, W-J8) whoever asks, so 50 asks in a
+    call each, the ticket left the list or not). A held press is read for at most once in 5 seconds (one ticket's floor, `fresh.TICKET_FLOOR_S`, kept on the row; the press's own read counts, W-J8) whoever asks, so 50 asks in a
     second make one read; the others get the kept state. A read that failed counts as the attempt: it is noted when it ended, so a board
     that does not answer is asked no more often than one that does. It queues no board refresh and never sends the update; the update is sent once in the
     life of a press, whatever opens the page or presses by hand. Opening the view settles held presses first, inside the request, so one reload tells

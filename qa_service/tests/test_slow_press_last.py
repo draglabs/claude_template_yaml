@@ -4,7 +4,7 @@ import json
 import helpers
 import test_notes_presses as n
 from test_slow_press import KEYS, NEVER, Slow, count_pressed
-from qa import comments, presses, settle
+from qa import comments, fresh, presses, settle
 from qa.answer import Answer
 
 
@@ -253,7 +253,7 @@ class FinishWordsTest(FinishCase):
 
 class DeadBoardOnOpenTest(Slow):
     """R3: opening the page settles held presses inside ONE 2-second budget; a read that failed counts as an attempt, so a dead board
-    is asked at most once per READ_EVERY_S per held press, whoever opens the page."""
+    is asked at most once per fresh.TICKET_FLOOR_S per held press, whoever opens the page."""
 
     def three_held(self):
         self.page()
@@ -298,7 +298,7 @@ class DeadBoardOnOpenTest(Slow):
         self.assertEqual(sorted(by_ticket), ["id-1", "id-2", "id-20"])        # each held press gets its turn
         for ticket, times in by_ticket.items():
             gaps = [later - earlier for earlier, later in zip(times, times[1:])]
-            self.assertTrue(all(gap >= settle.READ_EVERY_S for gap in gaps), (ticket, times))
+            self.assertTrue(all(gap >= fresh.TICKET_FLOOR_S for gap in gaps), (ticket, times))
 
     def test_a_poll_whose_read_failed_counts_as_the_attempt(self):
         self.three_held()
