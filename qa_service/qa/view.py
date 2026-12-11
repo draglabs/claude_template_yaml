@@ -164,12 +164,8 @@ def commits_of(registration: "Registration", rows: Mapping[Tuple[str, str, str],
 
 
 BEING_READ = "Where it is now is being read."
-# A Start recorded before what it wrote was kept (presses.start_waits None): which case it is cannot be told, so both are said.
-START_NOBODY = ("No run is working on this ticket or waiting for it. While a ticket it waits on is open that is as it should be, and it "
-                "begins by itself when that one closes; if it waits on none, something has gone wrong.")
 # A Start that wrote no status (a blocker open when it was pressed): no run on it is as it should be. Said as of the press (W-J1 fix-1).
-START_WAITING = ("No run is working on this ticket or waiting for it, as it should be: when Start was pressed it waited on %s, which %s still "
-                 "open, and it begins by itself when %s closes.")
+START_WAITING = "No run is working on this ticket or waiting for it, as it should be: %s."
 READ_FAILED = "Where it is could not be read just now: %s"
 
 
@@ -197,13 +193,11 @@ def place_of(press: "PressRow", viewer: Viewer, agents: Mapping[str, str]) -> Di
         return {"state": "pending", "sentence": failed or BEING_READ, "age": "", "pending": not failed, "problem": ""}
     stale = viewer.now - kept.read_at > pressed_rules.RUNS_STALE_S
     place = pressed_rules.where_is(read.runs, press.ticket, began, agents, kept.read_at, read.window, stale)
-    waits = press_rules.start_waits(press) if press.kind == "start" else ()
-    if press.kind == "start" and (waits is None and place.state == pressed_rules.NOBODY
-                                  or waits and place.state in (pressed_rules.NOBODY, pressed_rules.HANDED_ON)):
+    waits = press_rules.start_waits(press)
+    if waits and place.state in (pressed_rules.NOBODY, pressed_rules.HANDED_ON):
         # A Start that left its ticket waiting on an open blocker leaves no run on it, and that is not a fault (W-J1): said from what the
-        # press did; one whose record does not keep that says both ways.
-        words = (START_WAITING % (press_rules.joined(waits), "was" if len(waits) == 1 else "were",
-                                  "that one" if len(waits) == 1 else "the last of them") if waits else START_NOBODY)
+        # press did.
+        words = START_WAITING % press_rules.waited(waits)
         place = pressed_rules.Place(place.state, words if not stale else "Last known: " + words[0].lower() + words[1:])
     return {"state": place.state, "sentence": place.sentence.rstrip(".") + ", as of %s ago." % how_long(viewer.now - kept.read_at), "age": "",
             "pending": False, "problem": failed if kept.problem and (kept.tried_at or 0) > kept.read_at else ""}
@@ -224,6 +218,27 @@ def _round_groups(drafts: Sequence["Draft"]) -> List[Dict[str, Any]]:
 
 
 START_NOT_CONFIRMED = "Start on %s could not be confirmed: its label is off the ticket but its comment did not reach it."
+
+
+def _unconfirmed_starts(viewer: Viewer, shown: set) -> List["PressRow"]:
+    """His Start presses recorded as not having reached the ticket (W-H15: the label gone, no comment of the press), for a day from then,
+    while the ticket is shown nowhere on the page."""
+    return [one for one in viewer.unsent.values()
+            if one.kind == "start" and one.state == "superseded" and one.unsent_at is not None and not _comment_there(one)
+            and viewer.user == one.username and viewer.now - one.unsent_at < pressed_rules.PRESSED_KEPT_S
+            and one.ticket not in shown and one.ticket not in viewer.archived]
+
+
+def lost_starts(viewer: Viewer, shown: set, notes_href: str) -> List[Dict[str, str]]:
+    """What the head of the board says of such a Start, on whichever tab he is: the ticket's section has just left the tab he pressed in,
+    and what became of it is said only in the Planning tab's block of notes on tickets no longer waiting (orphans). One line each: the
+    sentence, and, when a note of his for that ticket is kept there, the address of that block."""
+    found = []
+    for one in _unconfirmed_starts(viewer, shown):
+        kept = viewer.may_press and any(draft.ticket == one.ticket and draft.round in ROUND_WORDS for draft in viewer.drafts)
+        if kept or (not one.draft_ids and press_rules.start_waits(one)):          # as orphans says it: with his note, or by the one sentence
+            found.append({"said": START_NOT_CONFIRMED % (one.identifier or "the ticket"), "href": notes_href if kept else ""})
+    return found
 
 
 def orphans(snapshot: Snapshot, viewer: Viewer, registration: "Registration", shown: set) -> Dict[str, Any]:
@@ -252,11 +267,8 @@ def orphans(snapshot: Snapshot, viewer: Viewer, registration: "Registration", sh
     # W-J1 fix-1, ruling 6: a Start with a blocker open and no note, recorded as not having reached the ticket (W-H15), has no note to carry
     # the sentence: it is said here, as the taken-back one is (to the presser, for a day, while the ticket is shown nowhere else).
     elsewhere = " ".join(said for said in [elsewhere] + [
-        START_NOT_CONFIRMED % (one.identifier or "the ticket") for one in viewer.unsent.values()
-        if one.kind == "start" and one.state == "superseded" and one.unsent_at is not None and not one.draft_ids
-        and press_rules.start_waits(one) and not _comment_there(one) and viewer.user == one.username
-        and viewer.now - one.unsent_at < pressed_rules.PRESSED_KEPT_S
-        and one.ticket not in shown and one.ticket not in viewer.archived and one.ticket not in by_ticket] if said)
+        START_NOT_CONFIRMED % (one.identifier or "the ticket") for one in _unconfirmed_starts(viewer, shown)
+        if not one.draft_ids and press_rules.start_waits(one) and one.ticket not in by_ticket] if said)
     return {"key": ORPHANS_KEY, "kind": ORPHANS_KEY, "tab": tab_rules.PLANNING_TAB, "said": viewer.said.get(ORPHANS_KEY, ""), "place": None, "groups": groups,
             "may_press": viewer.may_press, **({"unsent": elsewhere} if elsewhere else {})}
 
@@ -508,9 +520,13 @@ def all_acts(snapshot: Optional[Snapshot], viewer: Viewer, registration: "Regist
         if getattr(one, "is_start", False) or getattr(one, "kind", "") == "start":
             found[key_of(one.identifier)]["stage"] = start_stage(found[key_of(one.identifier)], one, viewer)
     found[NEW_KEY] = acts(NEW_KEY, "new", "", "", NEW_ROUND, 0.0, viewer, tab=tab_rules.PLANNING_TAB)
-    shown = {t.id for t in snapshot.tickets} | {p.id for p in snapshot.planning} | {p.ticket for p in standing_presses(snapshot, viewer)}
-    found[ORPHANS_KEY] = orphans(snapshot, viewer, registration, shown)
+    found[ORPHANS_KEY] = orphans(snapshot, viewer, registration, _shown(snapshot, viewer))
     return found
+
+
+def _shown(snapshot: Snapshot, viewer: Viewer) -> set:
+    """The tickets that have a section of their own on the page."""
+    return {t.id for t in snapshot.tickets} | {p.id for p in snapshot.planning} | {p.ticket for p in standing_presses(snapshot, viewer)}
 
 
 def _planning(registration: "Registration", snapshot: Optional[Snapshot], sections: Mapping[str, Dict[str, Any]], now: float,
@@ -596,6 +612,10 @@ def build(registration: "Registration", kept: Optional["KeptList"], rows: Mappin
         if entry["ticket"].is_start and entry["acts"].get("stage", {}).get("pressed"):
             entry["start_pressed"] = True        # W-J1 fix-1: how long it waited is not said once its Start stands (in the head's print)
     planning = _planning(registration, snapshot, sections, now, left, kept)
+    if waiting["state"] == "list":
+        lost = lost_starts(viewer, _shown(snapshot, viewer), tab_rules.address(tab_rules.PLANNING_TAB, framed, "acts-" + ORPHANS_KEY))
+        if lost:
+            waiting["lost"] = lost         # only when there is one: the head, and its print, are otherwise as they were
     if waiting["state"] == "list" and any(not entry["pressed_only"] for entry in planning.get("tickets", ())):
         waiting["empty"] = NO_QA_TICKETS       # a planning ticket waits, so "nothing is waiting for you" would not be true
     # Each ticket's pull requests, from what the store holds: never a call to the git host.

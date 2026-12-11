@@ -1624,7 +1624,10 @@ they were: `fdr_start` is not asked for or read, and a post naming Start is "not
   ticket, held by its stay token (`view.stay_token`, one press from two tabs), and settled by W-H4's and W-H15's rules. It reads the
   ticket fresh (`GET issues/<id>`) and decides by that read alone (`presses.open_blockers`, used by `presses.decide`): an entry of
   `blockedBy` is open unless its `status` is `done` or `cancelled` (one whose status the read does not say counts as open; a read with
-  no `blockedBy` list refuses the press in one sentence and sends nothing). The update carries the comment (first line `Start`, his notes
+  no `blockedBy` list, or with an entry in it that is not a ticket's row, refuses the press in one sentence and sends nothing). A
+  blocker is named, here and in the list row's `sampleBlockerIdentifier`, only by what reads as a ticket's identifier
+  (`wellformed.ticket_name`: a prefix, a dash, a number); anything else is "a ticket" or "another ticket", so nothing else the board
+  sends for another ticket is kept on the record or put in a sentence of the service's. The update carries the comment (first line `Start`, his notes
   quoted, the closing lines) and the labels without `fdr_start`; with no open blocker it also sets `in_progress` and names the present
   holder again (a ticket with none is refused, as a planning ticket is); with one open it sends no status and no assignee, so the board
   keeps the ticket as it is and starts it by itself when the blocker closes. The status the ticket had decides nothing. A fresh read
@@ -1638,15 +1641,15 @@ they were: `fdr_start` is not asked for or read, and a post naming Start is "not
   Everything that says the outcome later reads it, never a stored sentence.
 - **After it.** The ticket keeps its section with the press and where it is, as a pressed ticket does, listed still or not. Where a
   Start ticket stands is said at the top of its block of notes and buttons (`view.start_stage`), which the press's own answer draws
-  again: "Not started." (with the open blocker) before, and "Started." or "Start pressed, to begin when <blocker> closes." once the press
-  stands, never "Not started." then; how long it waited is no longer said. The press line adds, on every draw: "Started: fdr_start was cleared and the ticket set in progress with its builder." or "fdr_start was cleared and the
+  again: "Not started." (with the open blocker) before, and "Started." or "Start pressed while it waited on <blocker>." once the press
+  stands, never "Not started." then; how long it waited is no longer said. The line is as of the press, like the outcome: it is drawn
+  for a day, and it stays true when the blocker closes in it. The press line adds, on every draw: "Started: fdr_start was cleared and the ticket set in progress with its builder." or "fdr_start was cleared and the
   ticket left as it was: when Start was pressed it waited on <blocker>, which was still open, and it begins by itself when that one
   closes." Both are said as of the press. When the blocker closes and the board starts the ticket, the "where it is" line, from the
   board's runs, says so ("Waiting for <agent>, next in line.", "Being worked on by <agent> for ..."). With no run on it: for a Start that
   left it waiting, "No run is working on this ticket or waiting for it, as it should be: when Start was pressed it waited on <blocker>,
   which was still open, and it begins by itself when that one closes." (also in the first five minutes, in place of "Handed on");
-  for one that wrote `in_progress`, the ordinary "Nobody is working on this ticket ... something has gone wrong."; for a Start recorded
-  before `waits_on`, both ways.
+  for one that wrote `in_progress`, the ordinary "Nobody is working on this ticket ... something has gone wrong."
 - **Held, and the comment that never came.** Held like any press. When the update landed and its comment did not (the board's two
   writes), W-H16 holds for a Start that wrote `in_progress`: a read with the ticket in hand that finds `fdr_start` gone and the ticket in
   progress records it done with its remark, its section and "where it is" kept, saying "Start itself landed on <ticket> (fdr_start was off
@@ -1658,11 +1661,17 @@ they were: `fdr_start` is not asked for or read, and a post naming Start is "not
   that sentence under "Notes on tickets that are no longer waiting" (the Planning tab). Never posted by themselves. Such a Start that
   carried no note has no note to say it by: the top of that block says "Start on <ticket> could not be confirmed: its label is off the
   ticket but its comment did not reach it." to the person who pressed, for a day from when it was recorded, while the ticket is shown
-  nowhere else, as W-H15's taken-back sentence is (Start only; the other presses are as they were).
+  nowhere else, as W-H15's taken-back sentence is (Start only; the other presses are as they were). Because the ticket's section has
+  then left the tab he pressed in, the head of the board (above the tabs, so on whichever tab he is) says the same sentence to him for
+  that day (`view.lost_starts`), and, when a note of his for that ticket is kept, "What you wrote for it is your unsent draft again,
+  under Notes on tickets that are no longer waiting in the Planning tab.", the block's name a link to it. Start only.
 - **Switched off.** With the switch off, a list kept while it was on is drawn without its Start tickets (`view.shown_to`): the page, its
   tab counts and the self-refresh page are as before W-J1 at once, not only after the next read. A Start posted from a page drawn
   while the switch was on says at the top of the page "Start is switched off for this project, so this press is not made here now.
-  Nothing was sent, and nothing typed here was kept. Reload to see the page without it."
+  Nothing was sent, and nothing typed here was kept. Reload to see the page without it." The stage is no round of the page while
+  the switch is off (`section.located`): a note saved, Notify the team or Finish this press that names it finds no ticket ("That
+  ticket is not in the list this page was drawn from."), whatever the kept list or a press record from when it was on holds, and
+  nothing is saved, read or sent; a note written while it was on is kept and is his again when it is on.
 
 ### The board chat
 

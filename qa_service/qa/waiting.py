@@ -11,7 +11,7 @@ from typing import Any, Collection, Dict, List, Mapping, Optional, Sequence, Tup
 
 from .answer import Answer
 from . import comments as comments_module
-from .wellformed import as_kept
+from .wellformed import as_kept, ticket_name
 from .times import parse_time  # noqa: F401  (kept here: callers read it as waiting.parse_time)
 
 FIRST, SECOND = "1", "2"
@@ -224,7 +224,7 @@ def _blockers(row: Mapping[str, Any]) -> Tuple[int, str]:
     # that gives no reason at all is taken as a dependency.
     if "reason" in attention and attention.get("reason") != "active_dependency":
         return 0, ""
-    return count, _text(attention.get("sampleBlockerIdentifier"))
+    return count, ticket_name(attention.get("sampleBlockerIdentifier"))
 
 
 def start_tickets_from(rows: Sequence[Mapping[str, Any]], project_names: Mapping[str, str], prefix: str,
