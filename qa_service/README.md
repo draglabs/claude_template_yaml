@@ -1146,7 +1146,9 @@ and protected release tags that only the service's release token may create. Wha
   (`_acts.html`) and the script replaces that section only. A ticket that left the list is said at the top of the page.
   While a form's request is out, the buttons of every form of its section are off (the answer draws the whole section, so a second
   post from it meanwhile, such as Delete this draft while Notify the team is sending that draft, would be answered about a state the
-  first is changing: seen saying "Nothing had gone to the team" of a note that was posted), and a second submit is ignored. A primary
+  first is changing: seen saying "Nothing had gone to the team" of a note that was posted), and a second submit is ignored. With them go the
+  buttons that belong to one of those forms from outside it (`form=`): the ticket's card on the six-lane board, whichever of the two
+  the press came from. A primary
   button that is off is grey with white text and no pointer. **A press on its way says so** (W-J9): from
   the press until the service answers, a line after the row of buttons says "“QA complete” is on its way to this service. This section
   will show what it did when the service answers." (the pressed button's own name: Start, QA complete, Accept, Save note, Notify the

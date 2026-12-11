@@ -160,7 +160,13 @@
     };
     var request = requestFor(form, submitter, deps);
     inFlight.add(form);
-    var giveBack = turnOff(list((section || form).querySelectorAll("button")).filter(function (one) { return one.closest("form"); }));
+    // With them, the buttons that belong to one of those forms from outside it (form=...): the ticket's card on the board (W-J5).
+    var within = section || form;
+    var ids = list(within.querySelectorAll("form")).concat([form]).map(function (one) { return one.getAttribute("id"); }).filter(Boolean);
+    var giveBack = turnOff(list(within.querySelectorAll("button")).filter(function (one) { return one.closest("form"); })
+      .concat(list(ids.length && doc.querySelectorAll ? doc.querySelectorAll("button") : []).filter(function (one) {
+        return ids.indexOf(one.getAttribute("form")) !== -1 && !within.contains(one);
+      })));
     var shown = deps.sending ? deps.sending(form, submitter) : null;      // W-J9: it says it is on its way
     var done = function () {
       inFlight.delete(form);
