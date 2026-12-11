@@ -70,32 +70,22 @@ class CloseIsAButtonTest(tb.BoardCase):
         self.assertNotIn("<a href=\"/?tab=p-p1\" data-qa-card-close", page)
 
 
-class StartOffTest(unittest.TestCase):
-    def test_a_not_started_card_says_starting_is_not_switched_on_and_nothing_promises_start(self):
-        read = tp.kept_read(tp.kept("ACM-60", NOT_STARTED, labels=("fdr_start",), status="todo"))
-        off = lanes_page.boards([], read, read_at=tp.NOW, runs=None, now=tp.NOW, framed=False, presses={}, start=False)[tp.TAB]
-        card = tp.card(off, "ACM-60")
-        self.assertIn(lanes_page.START_OFF, card["lines"])
-        self.assertIsNone(card["acts"])
-        fill = " ".join(words for _, words in lane(off, NOT_STARTED)["fills"])
-        self.assertNotIn("press Start", fill)
-        self.assertEqual(lane(off, NOT_STARTED)["closing"], "")
-        on = lanes_page.boards([tp.waiting("ACM-60", "start")], read, read_at=tp.NOW, runs=None, now=tp.NOW, framed=False, presses={})[tp.TAB]
-        self.assertNotIn(lanes_page.START_OFF, tp.card(on, "ACM-60")["lines"])
-        self.assertIn("press Start", " ".join(words for _, words in lane(on, NOT_STARTED)["fills"]))
-        self.assertEqual(lane(on, NOT_STARTED)["closing"], "Nothing here is built until you press Start.")
-
-
 class StartOffPageTest(tl.LanesCase):
     def test_the_page_says_it_with_start_press_off(self):
         self.board.open_rows.append(tl.open_row(60, "todo", "a-par", ({"id": "label-s", "name": "fdr_start"},)))
         self.store().set_switch(presses.START_SWITCH, False)
         self.refresh()
         self.refresh()
-        card = tb.card_of(self.page(path="/?tab=p-p1"), "ACM-60")
+        page = self.page(path="/?tab=p-p1")
+        card = tb.card_of(page, "ACM-60")
         self.assertIsNotNone(card)
         self.assertIn(lanes_page.START_OFF, card)
         self.assertNotIn("<button", card)
+        # Ruled 2026-12-10: it is said as waiting to be started and is in neither the head's number nor the tab's count.
+        app = tb.board_of(page, "p-p1")
+        self.assertIn('<span class="qa-board-number">2</span> waiting for you', app)
+        self.assertIn("on App: 1 waiting to be started, 1 to try, 1 to accept.", app)
+        self.assertIn('data-qa-tab="p-p1" aria-current="page">App <span class="qa-count">2<', page)
 
 
 class ClosingLinesTest(unittest.TestCase):

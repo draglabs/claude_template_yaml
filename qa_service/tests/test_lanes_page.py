@@ -193,7 +193,7 @@ class LanesAndCardsTest(unittest.TestCase):
         board = board_of(entries, kept_read())
         self.assertEqual(lane_of_card(board, "ACM-2"), [ACCEPTANCE])
         self.assertEqual(lane_of_card(board, "ACM-3"), [NOT_STARTED])
-        self.assertEqual(card(board, "ACM-3")["waits"]["starts"], "Once started, it begins by itself when that one closes.")
+        self.assertEqual(card(board, "ACM-3")["waits"]["starts"], lanes_page.STARTS_AFTER_START)
         planned = board_of(entries, kept_read(), tab="planning")
         self.assertEqual(lane_of_card(planned, "ACM-20"), [BLOCKED])
         self.assertEqual(card(planned, "ACM-20")["lines"], ["The Strategist asks: Which one?"])
@@ -253,6 +253,47 @@ class LanesAndCardsTest(unittest.TestCase):
         board = board_of([waiting("ACM-2", "2", may_press=False)], kept_read())
         self.assertIsNotNone(card(board, "ACM-2")["acts"])
         self.assertFalse(card(board, "ACM-2")["acts"]["may_press"])
+
+
+class StartOffTest(unittest.TestCase):
+    """Ruled 2026-12-10: with `start-press` off nothing on the page starts a ticket, so a Not started ticket does not wait for HIM: the
+    head says how many wait to be started and leaves them out of its number (the tab's count is that number)."""
+
+    def boards(self, start):
+        read = kept_read(kept("ACM-60", NOT_STARTED, labels=("fdr_start",), status="todo"),
+                         kept("ACM-61", NOT_STARTED, labels=("fdr_start",), status="blocked", blockers=1, blocker="ACM-1"),
+                         kept("ACM-1", QA, labels=("fdr_qa_1",), status="blocked"))
+        entries = [waiting("ACM-1", "1")] + ([waiting("ACM-60", "start"), waiting("ACM-61", "start", blockers=1, blocker="ACM-1")] if start else [])
+        return lanes_page.boards(entries, read, read_at=NOW, runs=None, now=NOW, framed=False, presses={}, start=start)[TAB]
+
+    def test_off_they_are_said_as_waiting_to_be_started_and_are_not_in_the_number(self):
+        off = self.boards(False)
+        self.assertEqual((off["count"], off["parts"]), (1, ["2 waiting to be started", "1 to try"]))
+        self.assertFalse(card(off, "ACM-60")["counted"])
+        self.assertNotIn("Longest wait", card(off, "ACM-60")["chips"])           # one counted card: nothing is the longest wait
+        self.assertIn(lanes_page.START_OFF, card(off, "ACM-60")["lines"])
+        self.assertIsNone(card(off, "ACM-60")["acts"])
+        not_started = [one for one in off["lanes"] if one["lane"] == NOT_STARTED][0]
+        self.assertEqual(not_started["count"], 2)                                 # the lane still counts its cards
+        self.assertNotIn("press Start", " ".join(words for _, words in not_started["fills"]))
+        self.assertEqual(not_started["closing"], "")
+        only = lanes_page.boards([], kept_read(kept("ACM-60", NOT_STARTED, labels=("fdr_start",), status="todo")), read_at=NOW, runs=None,
+                                 now=NOW, framed=False, presses={}, start=False)[TAB]
+        self.assertEqual((only["count"], only["parts"]), (0, ["1 waiting to be started"]))
+
+    def test_on_they_wait_for_his_start_and_are_counted(self):
+        on = self.boards(True)
+        self.assertEqual((on["count"], on["parts"]), (3, ["2 to start", "1 to try"]))
+        self.assertNotIn(lanes_page.START_OFF, card(on, "ACM-60")["lines"])
+        not_started = [one for one in on["lanes"] if one["lane"] == NOT_STARTED][0]
+        self.assertIn("press Start", " ".join(words for _, words in not_started["fills"]))
+        self.assertEqual(not_started["closing"], "Nothing here is built until you press Start.")
+
+    def test_a_not_started_card_waiting_on_a_link_promises_no_start_button_either_way(self):
+        for start in (False, True):
+            starts = card(self.boards(start), "ACM-61")["waits"]["starts"]
+            self.assertEqual(starts, "It has to be started first; then it begins by itself when that one closes.")
+            self.assertNotIn("Once started", starts)
 
 
 class StartedFromTheRowTest(unittest.TestCase):
