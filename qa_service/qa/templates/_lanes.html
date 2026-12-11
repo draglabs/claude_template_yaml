@@ -16,11 +16,13 @@
           <h3 id="{{ heading }}"><span class="qa-lane-n">{{ loop.index }}</span> {{ lane.name }}</h3>
           <p class="qa-lane-count">{{ lane.count }}<span class="qa-sr"> {% if lane.count == 1 %}ticket{% else %}tickets{% endif %}</span></p>
         </div>
+        <div class="qa-lane-body">
         <p class="qa-lane-fill">{% for kind, words in lane.fills %}{% if kind == "label" %}<code>{{ words }}</code>{% else %}{{ words }}{% endif %}{% if not loop.last %} {% endif %}{% endfor %}</p>
         {% if lane.cards %}<ol class="qa-cards">
         {% for card in lane.cards %}{% include "_card.html" %}
         {% endfor %}</ol>{% else %}<p class="qa-empty qa-lane-empty">Empty: no ticket is in this lane.</p>{% endif %}
         {% if lane.closing %}<p class="qa-lane-closing">{{ lane.closing }}</p>{% endif %}
+        </div>
       </section>
     {% endfor %}{% with c = board.complete %}{% include "_lane_complete.html" %}{% endwith %}
     </div>
