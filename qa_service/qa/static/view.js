@@ -50,16 +50,23 @@
   // What the note says is only what is known. A 403 is the gate or the presser rule answering before anything was done: nothing was sent.
   // With no answer at all, or one the page cannot read, the request may have gone through. The text he typed stays in its box in every case.
   var TYPED = "What you typed is still in the box; copy it before you reload the page";
+  // W-J9: what to do is said too: look before pressing again, as the button is back and nothing is sent again by itself.
+  var NOT_KNOWN = "it is not known whether it was sent: the request may have gone through, or not. Nothing on this page was changed. ";
+  var LOOK_FIRST = " or sign in again, then look at where things stand before you press again.";
   var NOTES = {
     refused: "You are signed out, or this form is out of date (or this person may not press here). NOTHING WAS SENT. " + TYPED
       + ", then sign in again and send it again.",
-    none: "No answer came back (the connection failed or it took too long), so the request may have gone through. Nothing on this page was changed. "
-      + TYPED + " or sign in again, then look at where things stand.",
-    unreadable: "An answer came back that this page cannot read, so the request may have gone through. Nothing on this page was changed. "
-      + TYPED + " or sign in again, then look at where things stand.",
-    error: "The service answered with an error, so the request may have gone through. Nothing on this page was changed. "
-      + TYPED + " or sign in again, then look at where things stand."
+    none: "No answer came back (the connection failed or it took too long), so " + NOT_KNOWN + TYPED + LOOK_FIRST,
+    unreadable: "An answer came back that this page cannot read, so " + NOT_KNOWN + TYPED + LOOK_FIRST,
+    error: "The service answered with an error, so " + NOT_KNOWN + TYPED + LOOK_FIRST
   };
+  // The front's own answers when the service did not answer in time or at all (the service itself never gives them to these posts).
+  var GATEWAY = [502, 503, 504];
+  function failureOf(status, ok) {
+    if (status === 403) return "refused";
+    if (!status || GATEWAY.indexOf(status) !== -1) return "none";
+    return ok ? "unreadable" : "error";
+  }
 
   // The way back in, in a new tab: this page, and what is typed in it, stays.
   function signInLink(doc) {
@@ -82,6 +89,42 @@
   // A form with a request in flight: a second submit is ignored, so nothing is sent twice.
   var inFlight = new WeakSet();
   function markInFlight(form) { inFlight.add(form); }
+  // Whether a press or a note of this unit (or section) is on its way.
+  function sendingIn(el) { return Boolean(el) && list(el.querySelectorAll("form")).some(function (form) { return inFlight.has(form); }); }
+
+  // W-J9: a press on its way says so. From the press until the service answers, a line after the row of buttons names the pressed
+  // button and says it is on its way. A screen reader is told once, politely: through the page's live line where it has one (`say`,
+  // the self-refresh switch on), else by this line itself, which is put in the page empty and given its words a moment later (a polite
+  // region that arrives with its words is often not read). Nothing here knows the section's markup: it takes the form and the pressed
+  // button, so a lane's card uses it as it is. `end(failed)`: the line goes, the live line is cleared if it still says it, and after a
+  // failure the focus goes back to the pressed button, enabled again by then, when it was left nowhere.
+  var ON_ITS_WAY = "\u201c%s\u201d is on its way to this service. This section will show what it did when the service answers.";
+  function showSending(form, submitter, deps) {
+    var doc = deps.doc;
+    var button = submitter || list(form.querySelectorAll("button")).filter(function (one) { return one.type === "submit"; })[0] || null;
+    var label = button ? String(button.textContent).replace(/\s+/g, " ").trim() : "";
+    var words = ON_ITS_WAY.replace("%s", label || "This");
+    var line = doc.createElement("p");
+    line.className = "qa-sub";
+    line.setAttribute("data-qa-sending", "");
+    var row = button && button.parentNode !== form && form.contains(button.parentNode) ? button.parentNode : button;
+    if (row && row.parentNode) insertAfter(row.parentNode, line, row); else form.appendChild(line);
+    if (deps.say) {
+      line.textContent = words;
+      deps.say(words);
+    } else {
+      line.setAttribute("role", "status");
+      deps.later(function () { if (line.parentNode) line.textContent = words; }, 0);
+    }
+    return {
+      end: function (failed) {
+        line.remove();
+        if (deps.unsay) deps.unsay(words);
+        var active = doc.activeElement;
+        if (failed && button && !button.disabled && doc.contains(button) && (!active || active === doc.body)) button.focus({ preventScroll: true });
+      }
+    };
+  }
 
   // Posts the form with fetch and puts the one section that comes back in the old one's place. The buttons are off
   // while the request is out. Whatever goes wrong, the form is not posted again (the press may have gone through) and
@@ -90,7 +133,9 @@
     if (inFlight.has(form)) return undefined;
     var doc = deps.doc;
     var seen = 0;
+    var failure = null;
     var failed = function (kind) {
+      failure = kind;
       var section = form.closest(".qa-acts");
       if (!section) return;
       var note = doc.createElement("p");
@@ -104,9 +149,11 @@
     inFlight.add(form);
     var buttons = Array.prototype.slice.call(form.querySelectorAll("button"));
     buttons.forEach(function (one) { one.disabled = true; });
+    var shown = deps.sending ? deps.sending(form, submitter) : null;      // W-J9: it says it is on its way
     var done = function () {
       inFlight.delete(form);
       buttons.forEach(function (one) { one.disabled = false; });
+      if (shown) shown.end(Boolean(failure));
       if (deps.after) deps.after();          // a unit held back while this was in flight may be drawn now (W-H7)
     };
     return deps.fetch(request.url, {
@@ -118,7 +165,7 @@
         var id = response.ok ? sectionId(html) : "";
         var old = id ? doc.getElementById(id) : null;
         var fresh = old ? new deps.DOMParser().parseFromString(html, "text/html").body.firstElementChild : null;
-        if (!fresh) return failed(seen === 403 ? "refused" : !response.ok ? "error" : "unreadable");
+        if (!fresh) return failed(failureOf(seen, response.ok));
         // A note kept as a draft from the section of a ticket that has left is said in that section (W-H7 fix 3).
         if (deps.elsewhere && deps.elsewhere(form, fresh)) return undefined;
         var imported = doc.importNode(fresh, true);
@@ -129,7 +176,7 @@
         target.setAttribute("tabindex", "-1");
         target.focus({ preventScroll: true });
       });
-    }).catch(function () { failed(seen === 403 ? "refused" : seen ? "unreadable" : "none"); }).then(done, done);
+    }).catch(function () { failed(seen === 403 ? "refused" : seen && GATEWAY.indexOf(seen) === -1 ? "unreadable" : "none"); }).then(done, done);
   }
 
   // Where a pressed ticket is arrives late: the page is drawn at once, saying that it is being read, and a section marked
@@ -500,7 +547,7 @@
     settleIfOver(oldActs, freshActs, keepBlock, ctx);
     var blockChanged = !keepBlock && Boolean(oldActs && freshActs) && printOf(oldActs).whole !== printOf(freshActs).whole;
     if (old === oldActs) {
-      if (!blockChanged || heldPress(oldActs)) return old;
+      if (!blockChanged || heldPress(oldActs) || sendingIn(oldActs)) return old;
       var whole = doc.importNode(fresh, true);
       var restingWhole = keepSentences(old, whole, doc);
       old.replaceWith(whole);
@@ -519,7 +566,7 @@
       });
       ["class", "data-qa-fp"].forEach(function (name) { old.setAttribute(name, fresh.getAttribute(name) || ""); });
     }
-    if (blockChanged && !heldPress(oldActs)) {
+    if (blockChanged && !heldPress(oldActs) && !sendingIn(oldActs)) {
       var block = doc.importNode(freshActs, true);
       var resting = keepSentences(oldActs, block, doc);
       oldActs.replaceWith(block);
@@ -545,7 +592,11 @@
       return old;
     }
     if (holdsHim(old, doc)) {
-      if (changed) {
+      if (changed && sendingIn(old)) {
+        // W-J9: a press of it is on its way: kept for when it answers (release draws it then), and not said to be held back.
+        if (!(key in ctx.markedActs) && oldActs) ctx.markedActs[key] = printOf(oldActs).whole;
+        ctx.newer[key] = fresh;
+      } else if (changed) {
         if (!ctx.newer[key] || gone) result.held += 1;
         if (!(key in ctx.markedActs) && oldActs) ctx.markedActs[key] = printOf(oldActs).whole;
         ctx.newer[key] = fresh;
@@ -719,7 +770,11 @@
     ctx.moved = null;
     list(doc.querySelectorAll("[data-qa-unit]")).forEach(function (one) {
       var key = keyOf(one);
-      if (holdsHim(one, doc)) return;
+      if (holdsHim(one, doc)) {
+        // A newer state kept while a press of it was on its way, and he is still in it (the request failed, his text in the box): held back.
+        if (ctx.newer[key] && !one.hasAttribute("data-qa-newer") && !one.hasAttribute("data-qa-gone") && !sendingIn(one)) mark(one);
+        return;
+      }
       if (one.hasAttribute("data-qa-gone")) {
         if (one.hasAttribute("data-qa-saved")) ctx.lines.say(NOTE_IS_KEPT.replace("%s", tabLabel(doc, "planning") || "Planning"));
         handOn(one, doc, tabOnView(doc));
@@ -765,7 +820,7 @@
   function showNewer(doc, ctx, key) {
     var unit = list(doc.querySelectorAll("[data-qa-unit]")).filter(function (one) { return keyOf(one) === key; })[0];
     var fresh = ctx.newer[key];
-    if (!unit || !fresh) return;
+    if (!unit || !fresh || sendingIn(unit)) return;
     var typed = list(unit.querySelectorAll("textarea")).filter(function (one) { return one.value !== one.defaultValue; })
       .map(function (one) { return { el: one, id: one.getAttribute("id"), value: one.value }; });
     delete ctx.newer[key];
@@ -902,6 +957,8 @@
       if (!options.keep) lines.timer = win.setTimeout(lines.clear, config.said_ms);
       show();
     };
+    // The live line is cleared when it still says these words (W-J9: a press on its way, once it has answered).
+    lines.unsay = function (words) { if (region && region.textContent === words) lines.clear(); };
     lines.count = function () {
       if (lines.heldAt && heldUnits(doc).length < lines.heldAt) lines.clear();     // a section it said was held back is not any more
       else show();
@@ -1083,6 +1140,12 @@
     schedule();
     return { stop: stop, signedOut: signedOut, release: function () { release(doc, ctx, win); }, asking: function () { return !state.stopped; },
              heldOver: function () { ctx.stale = true; },       // the held watch ran out: the next ask draws afresh, so a settle it missed is seen
+             say: function (words) { lines.say(words); }, unsay: lines.unsay,
+             // W-J9: a unit held back whose press is now on its way is no longer said to be: release draws or marks it after the answer.
+             sending: function (form) {
+               var one = form.closest ? form.closest("[data-qa-unit]") : null;
+               if (one && one.hasAttribute("data-qa-newer")) { removeMark(one); lines.count(); }
+             },
              elsewhere: function (form, fresh) { return savedElsewhere(doc, ctx, form, fresh); } };
   }
 
@@ -1490,14 +1553,44 @@
       halt();
       refresher.stop();
     };
+    var sendDeps = function () {
+      return { doc: doc, later: function (fn, ms) { return win.setTimeout(fn, ms); },
+               say: refresher ? refresher.say : null, unsay: refresher ? refresher.unsay : null };
+    };
+    var sending = function (form, submitter) {
+      if (refresher) refresher.sending(form);
+      return showSending(form, submitter, sendDeps());
+    };
+    // Run it again is a form post the browser follows (the page goes to its answer): it says it is on its way until the next page comes,
+    // and a second press meanwhile is not sent. Its button is turned off a moment after the submit, once the browser has the form's
+    // fields. Brought back from the browser's history (Back from the next page), the page is as it was before the press.
+    var leaving = [];
+    var navigate = function (event, form) {
+      if (leaving.some(function (one) { return one.form === form; })) { event.preventDefault(); return; }
+      var shown = showSending(form, event.submitter || null, sendDeps());
+      var buttons = list(form.querySelectorAll("button"));
+      leaving.push({ form: form, shown: shown, buttons: buttons });
+      win.setTimeout(function () { buttons.forEach(function (one) { one.disabled = true; }); }, 0);
+    };
+    if (win.addEventListener) {
+      win.addEventListener("pageshow", function (event) {
+        if (!event.persisted) return;
+        leaving.splice(0).forEach(function (one) {
+          one.buttons.forEach(function (button) { button.disabled = false; });
+          one.shown.end(false);
+        });
+      });
+    }
     doc.addEventListener("submit", function (event) {
       var form = event.target;
-      if (!form.matches || !form.matches("form[data-qa-inplace]") || !win.fetch) return;
+      if (!form.matches || event.defaultPrevented) return;
+      if (form.matches(".qa-rerun form")) { navigate(event, form); return; }
+      if (!form.matches("form[data-qa-inplace]") || !win.fetch) return;
       event.preventDefault();
       submitInPlace(form, event.submitter || null, {
         FormData: win.FormData, URLSearchParams: win.URLSearchParams, DOMParser: win.DOMParser, doc: doc,
         fetch: win.fetch.bind(win), watch: watch, after: refresher ? refresher.release : null,
-        elsewhere: refresher ? refresher.elsewhere : null
+        elsewhere: refresher ? refresher.elsewhere : null, sending: sending
       });
     });
     return refresher;
@@ -1534,6 +1627,6 @@
     module.exports = { parseOrigins: parseOrigins, isClose: isClose, post: post, targetOrigins: targetOrigins, sectionId: sectionId, submitInPlace: submitInPlace,
                        refreshPressed: refreshPressed, watchPressed: watchPressed, HELD_DELAYS_MS: HELD_DELAYS_MS, watchDelays: watchDelays,
                        busy: busy, markInFlight: markInFlight, watchLine: watchLine, WATCHING: WATCHING, STOPPED: STOPPED, RELOAD: RELOAD,
-                       showTab: showTab, tabClick: tabClick, start: start, startArchive: startArchive };
+                       showTab: showTab, tabClick: tabClick, start: start, startArchive: startArchive, showSending: showSending };
   }
 })(this);

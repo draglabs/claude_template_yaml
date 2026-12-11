@@ -284,7 +284,7 @@ test("a press or note in flight, an opener being read, or focus in an empty note
     await h.tick();
     assert.equal(unit(h.doc, "t-ACM-1"), held, how);
     assert.equal(held.getAttribute("class"), "qa-ticket qa-ticket-1", how);
-    assert.ok(isMarked(held), how);
+    assert.equal(isMarked(held), how !== "flight", how);     // W-J9: one with a press on its way is not said to be held back; drawn when it answers
     assert.deepEqual(h.doc.lost, [], how);
   }
 });
@@ -1570,7 +1570,11 @@ test("W-J9: a request that fails gives the button back with the words that it ma
       const h = start(harness({ html }));
       const post = onItsWay(h);
       const box = type(h.doc, "note-t-ACM-1", "my words");
-      const button = press(h, "t-ACM-1", "QA complete");
+      const button = h.doc.getElementById("acts-t-ACM-1").querySelectorAll("button").filter((one) => one.textContent.trim() === "QA complete")[0];
+      button.focus();                                                    // a click puts the focus on the button,
+      press(h, "t-ACM-1", "QA complete");
+      button.blur();                                                     // and the browser drops it when the button is turned off
+      assert.equal(h.doc.activeElement, h.doc.body);
       await post.answer(failure);
       assert.equal(button.disabled, false, how);
       assert.equal(sending(h.doc).length, 0, how);
