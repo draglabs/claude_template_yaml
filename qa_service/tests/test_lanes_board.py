@@ -105,7 +105,9 @@ class ReadOnlyBoardTest(BoardCase):
         text = self.page(path="/?tab=p-p1")
         self.assertIsNotNone(article_of(text, "ACM-1"))
         self.assertNotIn("data-qa-open-card>", text)
-        self.assertIn('<button class="qa-btn" type="submit" data-qa-card-close="/?tab=p-p1">Close ACM-1</button>', text)   # fix-1: a button
+        # Close is a button of a GET form back to the tab, so it works without script too (fix-1)
+        self.assertIn('<form class="qa-card-close" method="get" action="/"><input type="hidden" name="tab" value="p-p1">'
+                      '<button class="qa-btn" type="submit" data-qa-card-close="/?tab=p-p1">Close ACM-1</button></form>', text)
 
     def test_text_from_the_board_is_drawn_escaped(self):
         self.board.open_rows[3]["title"] = tv.MARKUP
@@ -283,6 +285,72 @@ class OffIsAsTodayTest(helpers.unittest.TestCase):
                         self.assertEqual(drawn, plain if refresh else plain[0::2], switch)
                         self.assertTrue(all('class="qa-board"' not in one and "data-qa-card" not in one and "qa-form-" not in one
                                             for one in pages))
+
+
+class MarkerTest(BoardCase):
+    """Fix-1: the page and the fragment say that the switch is on (`data-qa-lanes`, only then), so a page whose switch is turned under
+    it knows; every rule of the lanes' style that hides a section hangs on that mark."""
+    def test_the_page_and_the_fragment_say_the_switch_is_on(self):
+        self.store().set_switch(fresh.SWITCH, True)
+        page = self.page(path="/?tab=p-p1")
+        self.assertIn('<main class="qa qa-has-lanes" data-qa-lanes="%s">' % lanes_page.WIDE_QUERY, page)
+        fragment = self.client.get("/view/board?tab=p-p1", HOST).text
+        self.assertRegex(fragment, r'^<div data-qa-fragment data-qa-version="[^"]+" data-qa-ages="\d+" data-qa-lanes>')
+
+    def test_off_neither_says_it(self):
+        self.store().set_switch(fresh.SWITCH, True)
+        self.store().set_switch(lanes.SWITCH, False)
+        self.refresh()
+        page = self.page(path="/?tab=p-p1")
+        self.assertIn('<main class="qa">', page)
+        self.assertNotIn("data-qa-lanes", page)
+        self.assertNotIn("data-qa-lanes", self.client.get("/view/board?tab=p-p1", HOST).text)
+
+    def test_the_lanes_style_hides_a_section_only_under_the_marker(self):
+        page = self.page(path="/?tab=p-p1")
+        style = re.search(r"<style>\n/\* W-J5: the six-lane board.*?</style>", page, re.S).group(0)
+        for rule in re.findall(r"[^{}]*\{[^{}]*display: none[^{}]*\}", style):
+            selectors = rule.split("{")[0]
+            if "data-qa-card-of" in selectors or "qa-stack-only" in selectors:
+                for one in selectors.split(","):
+                    self.assertIn(".qa-has-lanes", one, rule)
+
+
+class MarkerWithTheBoardDownTest(tl.LanesCase):
+    def test_a_board_that_cannot_be_read_still_carries_the_marker_and_the_style(self):
+        self.board.problems["issues_with_label"] = "reading the tickets waiting for you could not be done: HTTP 502"
+        page = self.page(path="/?tab=p-p1")
+        self.assertNotIn('class="qa-board"', page)
+        self.assertIn('data-qa-lanes="%s"' % lanes_page.WIDE_QUERY, page)
+        self.assertIn("/* W-J5: the six-lane board", page)
+
+
+class StartOffPageTest(tl.LanesCase):
+    def test_the_page_says_it_with_start_press_off(self):
+        self.board.open_rows.append(tl.open_row(60, "todo", "a-par", ({"id": "label-s", "name": "fdr_start"},)))
+        self.store().set_switch(presses.START_SWITCH, False)
+        self.refresh()
+        self.refresh()
+        page = self.page(path="/?tab=p-p1")
+        card = card_of(page, "ACM-60")
+        self.assertIsNotNone(card)
+        self.assertIn(lanes_page.START_OFF, card)
+        self.assertNotIn("<button", card)
+        # Ruled 2026-12-10: it is said as waiting to be started and is in neither the head's number nor the tab's count.
+        app = board_of(page, "p-p1")
+        self.assertIn('<span class="qa-board-number">2</span> waiting for you', app)
+        self.assertIn("on <bdi>App</bdi>: 1 waiting to be started, 1 to try, 1 to accept.", app)
+        self.assertIn('data-qa-tab="p-p1" aria-current="page">App <span class="qa-count">2<', page)
+
+
+class ClampTest(BoardCase):
+    def test_a_cards_lines_are_clamped_on_screen_and_whole_in_the_page(self):
+        long = "word " * 240
+        self.board.comments_by_issue["id-1"] = [tv.comment("## What to try\n" + long)]
+        self.refresh()
+        page = self.page(path="/?tab=p-p1")
+        self.assertRegex(page, r"\.qa-card-line \{[^}]*-webkit-line-clamp: 4;")
+        self.assertIn(long.strip()[:180], card_of(page, "ACM-1"))
 
 
 class FourSwitchesTest(tl.LanesCase):

@@ -1887,8 +1887,8 @@ are in `qa/lanes_page.py`, the page's part in `_lanes.html`, `_card.html`, `_car
 - **What a card cannot know is not said.** "Not picked up" (an In progress card): only where the row's `startedAt` is null (W-J4 keeps
   it as `OpenTicket.started`) and this service saw no run on it (none active at a read, none in the runs it read); `startedAt`'s
   meaning was not read on a live ticket, and `lastActivityAt` is not used (whether a comment moves it is not known). "Slow": a card
-  that has been In progress six hours (this service's first sighting of it in the lane: one sent back from QA an hour ago is not slow,
-  however old its last run) with no run now, whose last run known (a run the runs read names: it keeps every queued or running run and the pressed
+  that has been In progress six hours (the time the card says it has been in the lane: one sent back from QA an hour ago is not
+  slow, however old its last run) with no run now, whose last run known (a run the runs read names: it keeps every queued or running run and the pressed
   tickets' own, only while a pressed ticket has a section; else this service's own sighting of a run active) is six hours old
   (`lanes_page.SLOW_AFTER_S`); where neither knows, nothing. Not drawn, as nothing kept says them: "New on the board", "Second time in
   QA", where a ticket came from and its acceptance criteria; the phase (W-J6) has its place after the identifier.

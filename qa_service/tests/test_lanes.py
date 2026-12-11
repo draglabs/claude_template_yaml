@@ -416,5 +416,13 @@ class KeptTest(unittest.TestCase):
         self.assertNotEqual(lanes.version_part(first), lanes.version_part(renamed))
 
 
+class UnknownStatusTest(unittest.TestCase):
+    """W-J5 fix-1: a status the board has not is a row that could not be read, and is said; a closed one has only left."""
+    def test_a_status_the_board_has_not_is_counted_and_a_closed_one_is_not(self):
+        kept = read([row(1), row(2, status="weird"), row(3, status="done"), row(4, status="cancelled")])
+        self.assertEqual([ticket.identifier for ticket in kept.tickets], ["ACM-1"])
+        self.assertEqual(kept.unreadable, 1)
+
+
 if __name__ == "__main__":
     unittest.main()

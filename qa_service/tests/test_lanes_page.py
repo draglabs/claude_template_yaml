@@ -275,6 +275,46 @@ class LanesAndCardsTest(unittest.TestCase):
         self.assertFalse(card(board, "ACM-2")["acts"]["may_press"])
 
 
+def lane_named(board, which):
+    return [one for one in board["lanes"] if one["lane"] == which][0]
+
+
+class ClosingLinesTest(unittest.TestCase):
+    """A lane's closing line is said only when it is true of the cards in it, with counts in words (fix-1)."""
+    def board(self, entries=(), *tickets):
+        return board_of(entries, kept_read(*tickets))
+
+    def test_an_empty_lane_has_no_closing_line(self):
+        board = self.board()
+        self.assertEqual([one["closing"] for one in board["lanes"]], [""] * 6)
+
+    def test_blocked_counts_what_waits_for_him_and_what_waits_on_another_ticket(self):
+        answer = kept("ACM-415", BLOCKED, labels=("fdr_blocked",), status="blocked", blockers=1, blocker="ACM-402")
+        link = kept("ACM-409", BLOCKED, status="blocked", blockers=1, blocker="ACM-401")
+        link2 = kept("ACM-410", BLOCKED, status="blocked", blockers=1, blocker="ACM-401")
+        stopped = kept("ACM-408", BLOCKED, status="blocked")
+        self.assertEqual(lane_named(self.board((), answer, link, link2), BLOCKED)["closing"],
+                         "One waits for your answer. The others wait for another ticket and start by themselves.")
+        self.assertEqual(lane_named(self.board((), answer, link), BLOCKED)["closing"],
+                         "One waits for your answer. The other waits for another ticket and starts by itself.")
+        self.assertEqual(lane_named(self.board((), answer), BLOCKED)["closing"], "One waits for your answer.")
+        self.assertEqual(lane_named(self.board((), link, link2), BLOCKED)["closing"], "Two wait for another ticket and start by themselves.")
+        # one stopped beside them: "the others" would not be true of it, so each part is counted on its own
+        self.assertEqual(lane_named(self.board((), answer, link, stopped), BLOCKED)["closing"],
+                         "One waits for your answer. One waits for another ticket and starts by itself.")
+        self.assertEqual(lane_named(self.board((), stopped), BLOCKED)["closing"], "")
+
+    def test_in_review_and_not_started_only_with_a_card(self):
+        board = self.board((), kept("ACM-406", IN_REVIEW, holder="FW_Refactor_Developer"))
+        self.assertEqual(lane_named(board, IN_REVIEW)["closing"], "Code review and clean-up after your QA. Each comes to Acceptance next.")
+        self.assertEqual(lane_named(board, NOT_STARTED)["closing"], "")
+        started = board_of([waiting("ACM-60", "start")], kept_read())
+        self.assertEqual(lane_named(started, NOT_STARTED)["closing"], "Nothing here is built until you press Start.")
+
+    def test_counts_in_words(self):
+        self.assertEqual([lanes_page.in_words(n) for n in (1, 2, 12, 13)], ["One", "Two", "Twelve", "13"])
+
+
 class BoardPrintTest(unittest.TestCase):
     """A board's print (fresh.board_print), which the version holds: it moves for what a card or the head says, never for a card's
     block of notes and buttons (the unit's own: a sentence said once in it must not move the version, or the page draws without end),

@@ -141,13 +141,13 @@ def not_picked_up(ticket: lanes.OpenTicket, mine: Sequence[Mapping[str, Any]]) -
 
 
 def is_slow(ticket: lanes.OpenTicket, mine: Sequence[Mapping[str, Any]], read_at: float) -> Tuple[bool, Optional[float]]:
-    """(slow, since when no run is known): a ticket In progress for SLOW_AFTER_S (this service's first sighting of it in the lane) with
-    no run now, its last run known as long before the read. One that has just come to the lane (sent back from QA, its last run days
-    old) is not slow until it has been there that long: the spec's "In progress six hours with no run"."""
+    """(slow, since when no run is known): a ticket In progress for SLOW_AFTER_S (the time its card says it has been in the lane,
+    `waited_from`) with no run now, its last run known as long before the read. One that has just come to the lane (sent back from
+    QA, its last run days old) is not slow until it has been there that long: the spec's "In progress six hours with no run"."""
     if ticket.lane != IN_PROGRESS or _run_now(ticket, mine):
         return False, None
     last = last_run(ticket, mine)
-    return (last is not None and read_at - max(last, ticket.lane_since) >= SLOW_AFTER_S), last
+    return (last is not None and read_at - max(last, ticket.waited_from) >= SLOW_AFTER_S), last
 
 
 def _waited_words(waited_from: Optional[float], at_least: bool, read_at: float) -> str:
