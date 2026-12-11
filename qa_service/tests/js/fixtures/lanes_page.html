@@ -105,6 +105,15 @@ body { max-width: none; margin: 0; padding: 0; }
 </style>
 
 <style>
+.qa-subtabs ul { list-style: none; margin: .6rem 0 0; padding: 0; display: flex; gap: .25rem .75rem; }
+.qa-subtabs a { display: inline-block; padding: .3rem .6rem; min-height: 1.6rem; font: 600 .9rem/1.4 system-ui, sans-serif; color: inherit; }
+.qa-subtabs a:focus-visible { outline: 3px solid #a33f00; outline-offset: 2px; }
+.qa-subtabs a[aria-current="page"] { box-shadow: inset 0 -3px 0 #1d4e89; text-decoration: none; }
+.qa-waiting[hidden], .qa-archive[hidden] { display: none; }
+.qa-archive-list { list-style: none; margin: 0; padding: 0; }
+.qa-ticket-archived { border-left-color: #5b5b5b; }
+.qa-archive-foot { margin: 1rem 0 3rem; font-size: .95rem; }
+</style><style>
 /* W-J5: the six-lane board. Below the stated width, and in the bubble's window at any width, the page is the stacked list: the board is
    not shown and today's sections are, as they are. From the width up, outside the window, the board is shown and the sections are not,
    but the one open card's, laid out as a panel on the right over the board. One set of sections either way: nothing is drawn twice.
@@ -116,7 +125,6 @@ body { max-width: none; margin: 0; padding: 0; }
   body:not(.qa-framed) main.qa-has-lanes > :not(.qa-waiting, .qa-panel, nav.qa-tabs, .qa-subtabs, [data-qa-archives], [data-qa-lines]),
   body:not(.qa-framed) .qa-has-lanes .qa-panel > :not(.qa-board) { max-width: var(--qa-measure); }
   body:not(.qa-framed) main.qa-has-lanes .qa-board { display: block; margin: 1.25rem 0 2rem; }
-  body:not(.qa-framed) main.qa-has-lanes .qa-stack-only { display: none; }
   body:not(.qa-framed) main.qa-has-lanes article[data-qa-card-of]:not([data-qa-open-card]) { display: none; }
   body:not(.qa-framed) main.qa-has-lanes article[data-qa-open-card] {
     position: fixed; top: 0; right: 0; bottom: var(--qa-bar, 0px); width: min(38rem, 44vw); max-width: none; margin: 0; z-index: 20;
@@ -237,6 +245,12 @@ main.qa { padding-bottom: calc(var(--qa-bar-room, 0px) + 2rem); }
     <li><a href="/?tab=planning" data-qa-tab="planning">Planning <span class="qa-count">1<span class="qa-sr"> waiting</span></span></a></li>
     
   </ul></nav>
+
+  <nav class="qa-subtabs" aria-label="Waiting tickets or the Archive" data-qa-subtabs><ul>
+    <li><a href="/?tab=p-p1" data-qa-sub="waiting" aria-current="page">Waiting</a></li>
+    <li><a href="/?tab=p-p1&amp;sub=archive" data-qa-sub="archive">Archive</a></li>
+  </ul></nav>
+  <div class="qa-waiting" data-qa-waiting>
   
   
   <div class="qa-panel" id="qa-tab-0" data-qa-panel="p-p1">
@@ -569,7 +583,7 @@ main.qa { padding-bottom: calc(var(--qa-bar-room, 0px) + 2rem); }
   </div><!-- /board -->
   
       
-      <p class="qa-empty qa-stack-only">Nothing of this board project is waiting for you.</p>
+      <p class="qa-empty">Nothing of this board project is waiting for you. Its closed tickets are under Archive.</p>
 
   
   
@@ -764,6 +778,8 @@ main.qa { padding-bottom: calc(var(--qa-bar-room, 0px) + 2rem); }
   
   </div>
   
+  </div>
+  <div data-qa-archives data-qa-archive-config="{&#34;retry_ms&#34;: [1500, 3000, 6000, 12000, 24000]}"></div>
 
   <h2>What was tested</h2>
   

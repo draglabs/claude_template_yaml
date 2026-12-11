@@ -112,7 +112,7 @@ class RunTest(unittest.TestCase):
     def test_start_press_is_no_switch_the_control_knows(self):
         status, answer = self.try_run.ctl("switch", {"project": "north", "name": "start-press", "on": True})
         self.assertEqual(status, 400)
-        self.assertIn("'start-press' is not a declared switch: the switches are archive, lanes", answer.get("error", ""))
+        self.assertIn("'start-press' is not a declared switch: the switches are lanes", answer.get("error", ""))
 
 
 class LabelMadeLaterRunTest(unittest.TestCase):

@@ -12,7 +12,8 @@ TryBoard adds, each one switchable from the control address:
 - `comments_land`: a comment the board took and answered (a comment post, or an update carrying one) is added to the ticket's comments,
   as the real board does; off, it is only recorded as a write, as the fake does. A write whose answer was lost lands what `answer_lost`
   names for it (W-H15: for an update "update without its comment" or "comment and label"), whatever this says;
-- `reopens_on_comment`: a comment on a closed ticket reopens it (status `todo`, out of the closed list), as the board's rule says;
+- `reopens_on_comment`: a comment on a closed ticket that has an assigned agent reopens it (status `todo`, out of the closed list), as the
+  board's rule says (Paperclip v2026.1207.0); one nobody holds stays closed;
 - `answers_whole` (W-J2 fix 1): an update the board took is answered with the ticket as it stands after it, every field, as the live
   board answers; off (the default), with the fake's short answer. A ticket with a long description then gives an answer longer than
   the 2000 characters the service keeps of it.
@@ -297,7 +298,7 @@ class TryBoard(FakeBoard):
                            "createdAt": when.strftime("%Y-%m-%dT%H:%M:%S.") + "%03dZ" % (when.microsecond // 1000)})
             if self.reopens_on_comment:
                 closed = self.rows_by_status.get("done", [])
-                if any(one.get("id") == issue_id for one in closed):
+                if any(one.get("id") == issue_id for one in closed) and self.issues.get(issue_id, {}).get("assigneeAgentId"):
                     self.rows_by_status["done"] = [one for one in closed if one.get("id") != issue_id]
                     if issue_id in self.issues:
                         self.issues[issue_id] = dict(self.issues[issue_id], status="todo")

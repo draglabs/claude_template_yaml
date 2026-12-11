@@ -26,7 +26,6 @@ class WithoutTheHarnessTest(n.Case):
         self.assertIsNone(self.fake.services.page_periods)
 
     def test_the_page_carries_today_s_numbers(self):
-        self.registry_store().set_switch(archive.SWITCH, True)
         page = self.page()
         self.assertEqual(config_on(page, "data-qa-refresh"), {"ceiling_ms": 120000, "poll_ms": 20000, "said_ms": 60000})
         self.assertEqual(config_on(page, "data-qa-archive-config"), {"retry_ms": [1500, 3000, 6000, 12000, 24000]})
@@ -39,7 +38,6 @@ class WithTheHarnessTest(n.Case):
         self.client = self.sign_in("alice")
 
     def test_the_page_carries_the_shorter_numbers(self):
-        self.registry_store().set_switch(archive.SWITCH, True)
         page = self.page()
         self.assertEqual(config_on(page, "data-qa-refresh"), {"ceiling_ms": 8000, "poll_ms": 2000, "said_ms": 10000})
         self.assertEqual(config_on(page, "data-qa-archive-config"), {"retry_ms": [300, 600, 1200]})

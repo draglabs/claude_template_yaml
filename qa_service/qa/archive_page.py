@@ -88,7 +88,7 @@ def acts_for(entry: archive.Entry, tab: str, viewer: view.Viewer, registration: 
     url = issue_url(board.base_url, board.ticket_prefix, entry.identifier)
     acts = view.acts(entry.key, "archive", entry.id, entry.identifier, archive.ROUND, None, viewer, url, (), None, tab=tab)
     sent = held.sent.get((entry.id, entry.completed_at or entry.updated_at))
-    acts.update(sub=archive.SUB_ARCHIVE, says=archive.SENDING_SAYS,
+    acts.update(sub=archive.SUB_ARCHIVE, says=archive.UNHELD_SAYS if entry.unheld else archive.SENDING_SAYS,
                 sent_to_team={"by": sent[0], "when": view.when_words(sent[1])} if sent else None)
     return acts
 

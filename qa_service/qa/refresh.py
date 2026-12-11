@@ -62,7 +62,7 @@ STATUS_PAGE_STEPS = PAGE_STEPS + ("accepted", "git")
 RELEASE_PAGE_STEPS = ("board", "apps", "accepted", "release", "follow")
 FOLLOW_STEPS = ("apps", "follow")
 # The Archive (W-H11) is its own step, asked for only by a page that shows an Archive, by a note sent from it, or by a rundown opened in it:
-# never part of a step list above, so a view with the Archive closed (or its switch off) reads nothing of it.
+# never part of a step list above, so a view with the Archive closed reads nothing of it.
 ARCHIVE_STEPS = ("archive",)
 # W-J4, behind the `lanes` switch: the company's open tickets and its goals, a step of the view's read (view_steps) and the poll's, last, so
 # a slow or dead board for it takes nothing from the steps before it. Never in a first open's request, never on the status page.
@@ -558,8 +558,6 @@ class Refresher:
     def _keep_archive(self, project: Project, deadline: Deadline) -> None:
         """The Archive (W-H11): the list of closed tickets, one call, when it is due (archive.list_due), with the project names when a row
         names a project not known; then the rundown of each ticket a person opened since its last read, side by side, one read each."""
-        if not switches.is_on(project, archive.SWITCH):
-            return
         store, now = project.store, self._clock()
         kept = store.load_archive()
         board = None

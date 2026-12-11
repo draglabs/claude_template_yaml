@@ -536,7 +536,7 @@ def standard(world: World) -> None:
     """Both projects. Identifiers 1-49 and 101-125 are this layer's.
     north: round 1 (NTH-1 in review, NTH-2 blocked, NTH-5 on the Website tab), round 2 (NTH-3 in review, NTH-4 blocked), planning
     (NTH-20 in review, NTH-21 blocked); NTH-6 pressed (QA complete) and NTH-7 held (Accept, the board's answer lost); 25 closed tickets
-    with rundowns (NTH-101..125, the last five on the Website tab); an open pull request on NTH-1; the board reopens a closed ticket on a comment.
+    with rundowns (NTH-101..125, the last five on the Website tab); an open pull request on NTH-1; the board reopens a closed ticket on a comment when it has an assignee (each has: `ticket` with `"assignee": null` makes one nobody holds).
     south: round 1 (STH-1, STH-2 blocked), round 2 (STH-3), planning (STH-20); STH-6 pressed and STH-7 held as on north; 12 closed
     tickets (STH-101..112); its board does not reopen; its app `worker` has no status address (its status is only posted).
     north has a harness webhook (https://hook.north.example.test/run).

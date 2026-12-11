@@ -38,9 +38,6 @@ class Switch:
 
 # The one list. Empty while no feature is waiting for acceptance.
 SWITCHES: tuple = (
-    Switch("archive", "Gives each tab of the view an Archive beside its waiting tickets: that board project's closed tickets, the most "
-           "recently accepted first, ten at a time as the list is scrolled, each with its rundown when opened and a note box whose Send "
-           "to team posts the note on the closed ticket.", "W-H11", "2026-12-04"),
     Switch("lanes", "The six-lane board: draws each tab's open tickets, labelled or not, as cards in six lanes (Not started, Blocked, "
            "In progress, QA, In review, Acceptance) on a window at least %d pixels wide; a card opens its ticket's section in a panel. "
            "Narrower, and in the bubble's window, the page is the stacked list as before. Each refresh of the view reads the company's "

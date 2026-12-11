@@ -8,14 +8,13 @@ from __future__ import annotations
 import hmac
 import logging
 import os
-from typing import Callable, Dict, Optional, Tuple
+from typing import Callable, Dict, Optional
 
-from . import pages, signin, switches
+from . import pages, signin
 from .handlers import api, healthz, notes, release, settings, static, status, view
 from .handlers import chat as chat_handler, chat_settings
 from .handlers import archive as archive_handlers
 from .handlers import fresh as fresh_handlers
-from .archive import SWITCH as ARCHIVE_SWITCH
 from .chat_flow import ChatState
 from .handlers import harness as harness_page
 from .handlers import presses as press_handlers
@@ -73,18 +72,13 @@ ROUTES.update({path: {"POST": settings.post} for path in settings.ACTIONS})
 # W-H7, the open view keeps itself current: the page's poll and the part of the view it draws again.
 ROUTES["/view/version"] = {"GET": fresh_handlers.version}
 ROUTES["/view/board"] = {"GET": fresh_handlers.board}
+# The Archive (W-H11): the next ten (or a tab's first ten), and an archived ticket's rundown when it is opened.
+ROUTES["/archive/items"] = {"GET": archive_handlers.items}
+ROUTES["/archive/rundown"] = {"GET": archive_handlers.rundown}
 # A feature switch is in the project's store, not its files: its own handler, behind the same gates.
 ROUTES["/settings/switch"] = {"POST": switch_handlers.post}
 # The board chat's daily ceiling is in the project's store too (W-H5).
 ROUTES["/settings/chat-ceiling"] = {"POST": chat_settings.post}
-
-# Paths that exist only while a feature switch is on for the project: with it off, each answers exactly as an unknown path does,
-# before any gate.
-SWITCHED_ROUTES: Dict[str, Tuple[str, Dict[str, Callable[[Request], Response]]]] = {
-    # W-H11, the Archive: the next ten (or a tab's first ten), and an archived ticket's rundown when it is opened.
-    "/archive/items": (ARCHIVE_SWITCH, {"GET": archive_handlers.items}),
-    "/archive/rundown": (ARCHIVE_SWITCH, {"GET": archive_handlers.rundown}),
-}
 
 # What a project's own build or job calls, with the project's token as a bearer header and not a browser's
 # session. These paths are the only ones exempt from the origin and form-token check, and each is refused
@@ -172,9 +166,6 @@ class App:
         if request.path in API_ROUTES:
             return self._dispatch_api(request)
         methods = ROUTES.get(request.path)
-        if methods is None and request.path in SWITCHED_ROUTES:
-            switch, switched = SWITCHED_ROUTES[request.path]
-            methods = switched if switches.is_on(request.project, switch) else None
         if methods is None:
             return self._error(404, "There is nothing at this address.", request)
         handler = methods.get(request.method)

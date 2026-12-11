@@ -1,11 +1,12 @@
-"""The Archive (W-H11, the `archive` switch): its part of the view, the next ten, a rundown opened, and where a note on an archived
+"""The Archive (W-H11): its part of the view, the next ten, a rundown opened, and where a note on an archived
 ticket goes. Every GET here answers from what is kept and never calls the board in its request: a read it needs is queued behind it.
 """
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any, Dict, Optional, Tuple
 
-from .. import archive, archive_page, pages, switches, tabs, view
+from .. import archive, archive_page, pages, tabs, view
 from ..waiting import Snapshot
 from ..web import Request, Response
 from . import section
@@ -13,13 +14,9 @@ from . import section
 SIGNED_OUT: Dict[str, Any] = {"signed_in": False}
 
 
-def on(project) -> bool:
-    return switches.is_on(project, archive.SWITCH)
-
-
 def sub_of(request: Request) -> str:
-    """The sub-tab the address asks for; always the waiting tickets ("") with the switch off."""
-    return archive.sub_of(request.query.get(archive.SUB)) if on(request.project) else ""
+    """The sub-tab the address asks for."""
+    return archive.sub_of(request.query.get(archive.SUB))
 
 
 def held(project) -> archive_page.Held:
@@ -27,12 +24,10 @@ def held(project) -> archive_page.Held:
     return archive_page.Held(store.load_archive(), store.archive_rundowns(), store.archive_sent())
 
 
-def tabs_for(request: Request, snapshot: Optional[Snapshot], asked: str = "") -> Optional[Dict[str, str]]:
-    """The tabs the kept Archive adds to the row (a project with nothing waiting), or None with the switch off. `asked` is the tab an
+def tabs_for(request: Request, snapshot: Optional[Snapshot], asked: str = "") -> Dict[str, str]:
+    """The tabs the kept Archive adds to the row (a project with nothing waiting). `asked` is the tab an
     open Archive's address names: a board project the board has named (in the kept list's names) has its tab even before its Archive is
     read, so the address lands on its own Archive. Anything else asked adds nothing."""
-    if not on(request.project):
-        return None
     found = archive_page.extra_tabs(snapshot, archive_page.Held(request.store.load_archive()))
     project_id = asked[len(tabs.PROJECT_PREFIX):] if asked.startswith(tabs.PROJECT_PREFIX) else ""
     names = snapshot.projects if snapshot is not None else {}
@@ -51,11 +46,9 @@ def read_behind(request: Request) -> None:
     request.app.refresher.read_behind(request.project, ("archive",))
 
 
-def view_part(request: Request, page: Dict[str, Any], sub: str, said: Optional[Dict[str, str]] = None) -> Optional[Dict[str, Any]]:
-    """What the view draws of the Archive: the sub-tab row, and the open Archive of the tab on view. None with the switch off. A
+def view_part(request: Request, page: Dict[str, Any], sub: str, said: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
+    """What the view draws of the Archive: the sub-tab row, and the open Archive of the tab on view. A
     ticket asked open (`open`, without script) whose rundown is not kept for it as listed now is read behind the page."""
-    if not on(request.project):
-        return None
     tab = page["tab"]
     framed = bool(request.frame_suffix)
     found = {"subtabs": archive_page.subtabs(tab, sub, framed), "open": sub == archive.SUB_ARCHIVE, "section": None, "config": archive.config(request.app.services.page_periods)}
@@ -149,7 +142,7 @@ def rundown(request: Request) -> Response:
 
 def locate(request: Request, ticket_id: str, round_: str) -> Optional[Tuple[str, Any]]:
     """A note posted for the Archive's round on a ticket the kept Archive of this project holds: ("archive", its head)."""
-    if round_ != archive.ROUND or not ticket_id or not on(request.project):
+    if round_ != archive.ROUND or not ticket_id:
         return None
     kept = request.store.load_archive()
     listed = archive.Kept.from_json(kept.body if kept else None)
@@ -158,6 +151,16 @@ def locate(request: Request, ticket_id: str, round_: str) -> Optional[Tuple[str,
         return None
     request.archive_entry = entry          # its block is answered from this, whatever a read made during the post keeps (section.archive_acts)
     return ("archive", section.PressedHead(entry.id, entry.identifier))
+
+
+def read_holder(request: Request, row: Dict[str, Any]) -> bool:
+    """The ticket a note is being sent on was read fresh and is still closed: whether that read says nobody holds it. Its block in the
+    answer is drawn with what this read said of the holder, not what the kept list did (section.archive_acts)."""
+    holder = archive.holder_of(row)
+    entry = getattr(request, "archive_entry", None)
+    if entry is not None and holder is not None:
+        request.archive_entry = replace(entry, assignee=holder)
+    return holder == ""
 
 
 def entry_of(request: Request, ticket_id: str) -> Optional[archive.Entry]:

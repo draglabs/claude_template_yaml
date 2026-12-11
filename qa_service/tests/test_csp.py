@@ -363,14 +363,12 @@ class OpenViewKindsTest(PolicyCase):
 
 
 class ArchiveKindsTest(PolicyCase):
-    """W-H11, the Archive, with its switch on: the view with an Archive open, its first ten and its next ten, a rundown being read and
+    """W-H11, the Archive: the view with an Archive open, its first ten and its next ten, a rundown being read and
     read, a note's answer in place, and both of its addresses signed out. The same one policy; nothing it draws loads from elsewhere."""
 
     def setUp(self):
         super().setUp()
         import test_archive as ta
-        store = self.registry.by_host(rc.QA).store
-        store.set_switch("archive", True)
         self.board.rows_by_status = {"done": [ta.closed(number) for number in range(101, 125)]}
         self.board.comments_by_issue["id-124"] = [ta.rundown("## Rundown\n[a](https://a.example.test/) ![i](https://a.example.test/i.png) <img src=x>")]
         self.client.get("/?tab=p-p1&sub=archive", rc.QA)

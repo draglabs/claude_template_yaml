@@ -350,7 +350,7 @@ class ControlTest(unittest.TestCase):
         self.assertEqual(self.signed_in().request("/view/version")[0], 200)
         status, answer = self.try_run.ctl("switch", {"project": "north", "name": "self-refresh", "on": True})
         self.assertEqual(status, 400)
-        self.assertIn("'self-refresh' is not a declared switch: the switches are archive, lanes", answer.get("error", ""))
+        self.assertIn("'self-refresh' is not a declared switch: the switches are lanes", answer.get("error", ""))
 
     def test_the_short_periods_are_on_the_page(self):
         page = self.signed_in("south").request("/")[1]

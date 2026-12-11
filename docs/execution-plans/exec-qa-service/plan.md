@@ -65,7 +65,7 @@ Items started before 2026-12-04 (through W-H4 and W-H6) ran the earlier cycle: a
 | W-H8 | [Feature switches on the settings page](w-h8.md) | S | — | done | Orchestrator (template orchestrator) | W-H4 |
 | W-H9 | [A closed ticket's rundown is read, and cleared, on the view](w-h9.md) | S | — | done | Orchestrator (template orchestrator) | — |
 | W-H10 | [A ticket's stay in a round is not moved by a comment](w-h10.md) | S | ⚠️ | done | Orchestrator (template orchestrator) | — |
-| W-H11 | [Accepted tickets in an Archive sub-tab, reopened by a note](w-h11.md) | M | — | merged | Orchestrator (template orchestrator) | — |
+| W-H11 | [Accepted tickets in an Archive sub-tab, reopened by a note](w-h11.md) | M | — | done | Orchestrator (template orchestrator) | — |
 | W-H12 | [How long a ticket has waited is not understated; a malformed board answer is refused in words](w-h12.md) | XS | — | done | Orchestrator (template orchestrator) | — |
 | W-H13 | [A try harness in the repo, so a QA pass does not build its own](w-h13.md) | S | — | done | Orchestrator (template orchestrator) | — |
 | W-H14 | [Text from every outside source is made well-formed where it enters](w-h14.md) | XS | — | done | Orchestrator (template orchestrator) | — |
@@ -85,10 +85,14 @@ Items started before 2026-12-04 (through W-H4 and W-H6) ran the earlier cycle: a
 | W-J12 | [Ask the team and Open to answer open a panel with a notes box](w-j12.md) | S | — | pending | — | W-J5 |
 | W-J13 | [The view keeps itself current, always (`self-refresh` removed)](w-j13.md) | S | ⚠️ | pending | — | W-J5 |
 | W-J14 | [Start is a press, always (`start-press` removed)](w-j14.md) | S | — | done | Orchestrator (template orchestrator) | W-J5 |
-| W-J15 | [The Archive is part of the board, always (`archive` removed)](w-j15.md) | S | — | pending | — | W-J5 |
+| W-J15 | [The Archive is part of the board, always (`archive` removed)](w-j15.md) | S | — | done | Orchestrator (template orchestrator) | W-J5 |
 | W-J16 | [The six lanes are the only full page (`lanes` removed; the window by the shared code)](w-j16.md) | L | ⚠️ | pending | — | W-J13, W-J14, W-J15 |
 
 ## Notes
+
+### W-J15 — 2026-12-11
+
+`archive` is gone; the Archive is part of the board on every project. Built, QA'd, passed by its Refactor Developer and QA'd again on its branch before the merge. What a person newly sees on today's page: one row of sub-tabs under the tabs, "Waiting" and "Archive" (renamed "Board" and "Archive" by W-J16, ruled; no count on the Archive, ruled). **Cost: none until an Archive is shown** (the closed list is its own step: one `closed_tickets` call on showing it, one every 5 minutes while shown, one after a send); a cold open and each open minute cost what they did. **Who holds a closed ticket** (Paperclip v2026.1207.0: a note reopens a closed ticket only when it has an assigned agent): only a row that SAYS nobody holds it (`assigneeAgentId` null or blank) is unheld, and the Archive says before and after Send to team that the note is posted, nobody is woken and it stays closed; a row that does not say (no key, a list kept before this item) is treated as held; the box after a send follows the send's own fresh read, both ways; if that read fails nothing is sent and neither is claimed. The try harness's stand-in reopens only a held ticket. Security pass: nothing the switch hid is reachable by a viewer, another project or a signed-out request; 150 viewer GETs of the Archive in a minute make no board call; 10,000 closed rows keep 200. Claims, not built: titles in the kept closed list (and the waiting list) are not cut as the open list's are (a 1 MB title is a 1 MB Archive page, bounded by the 4 MB answer cap); Send to team has no rate bound beyond the presser gate (as Notify). On the real service a signed-in page survives an install (sessions are in the store); the try harness signs everyone out at an upgrade.
 
 ### W-J14 — 2026-12-11
 

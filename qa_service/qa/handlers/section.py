@@ -10,7 +10,7 @@ import threading
 from dataclasses import dataclass, replace
 from typing import Dict, List, Optional, Tuple
 
-from .. import archive, archive_page, comments, fresh, pages, presses, pressed as pressed_module, pulls, switches, tabs, view
+from .. import archive, archive_page, comments, fresh, pages, presses, pressed as pressed_module, pulls, tabs, view
 from ..answer import Deadline
 from ..board import Board, issue_url
 from ..services import BOARD_TIMEOUT_S
@@ -50,9 +50,8 @@ ROUNDS = ("1", "2", view.PLANNING_ROUND)
 
 
 def rounds(request: Request) -> Tuple[str, ...]:
-    """The rounds a post may name: with the `archive` switch on (W-H11), the Archive's too; Start's (W-J1)."""
-    return (ROUNDS + ((archive.ROUND,) if switches.is_on(request.project, archive.SWITCH) else ())
-            + (presses.START_ROUND,))
+    """The rounds a post may name: the Archive's too (W-H11), and Start's (W-J1)."""
+    return ROUNDS + (archive.ROUND, presses.START_ROUND)
 # How many drafts one user may hold for tickets no list held and the board has not confirmed.
 MAX_UNVERIFIED_DRAFTS = 50
 TOO_MANY_UNVERIFIED = ("You already hold %d notes on tickets this page could not confirm, so this one was not saved. "
@@ -135,11 +134,9 @@ def viewer_for(request: Request, said: Optional[Dict[str, str]] = None) -> view.
         count, live = pressed.get((one.ticket, one.round), (0, None))
         pressed[(one.ticket, one.round)] = (count + (one.state in ("done", "unconfirmed", "superseded")),
                                             one if one.state != "superseded" else live)
-    archived = frozenset()
-    if switches.is_on(request.project, archive.SWITCH):
-        kept = request.store.load_archive()
-        listed = archive.Kept.from_json(kept.body if kept else None)
-        archived = frozenset(one.id for one in listed.entries) if listed else frozenset()
+    kept = request.store.load_archive()
+    listed = archive.Kept.from_json(kept.body if kept else None)
+    archived = frozenset(one.id for one in listed.entries) if listed else frozenset()
     return view.Viewer(
         archived=archived,
         user=request.user or "", may_press=mine,
@@ -180,8 +177,8 @@ def answer(request: Request, key: str, sentence: str) -> Response:
 
 
 def archive_acts(request: Request, key: str) -> Dict[str, Dict]:
-    """The block of an archived ticket (W-H11), by its key, when the switch is on and the kept Archive holds it; else nothing."""
-    if not key.startswith(archive.KEY_PREFIX) or not switches.is_on(request.project, archive.SWITCH):
+    """The block of an archived ticket (W-H11), by its key, when the kept Archive holds it; else nothing."""
+    if not key.startswith(archive.KEY_PREFIX):
         return {}
     kept = request.store.load_archive()
     listed = archive.Kept.from_json(kept.body if kept else None)
@@ -193,6 +190,9 @@ def archive_acts(request: Request, key: str) -> Dict[str, Dict]:
         entry = held if held is not None and held.key == key else None
     if entry is None:
         return {}
+    located = getattr(request, "archive_entry", None)
+    if located is not None and located.id == entry.id:
+        entry = replace(entry, assignee=located.assignee)       # W-J15: who holds it, as the send's own fresh read said (read_holder)
     found = snapshot(request)
     names, planning = archive_page.names_of(found, listed)
     things = archive_page.Held(kept, {}, request.store.archive_sent())
@@ -201,10 +201,10 @@ def archive_acts(request: Request, key: str) -> Dict[str, Dict]:
 
 def sub_of_answer(request: Request, sections, target: str) -> str:
     """The sub-tab a no-script answer goes back to: the Archive for an archived ticket's block; at the top of the page, the one the form
-    came from, when the switch is on."""
+    came from."""
     if sections[target].get("sub"):
         return sections[target]["sub"]
-    if target == view.TOP_KEY and switches.is_on(request.project, archive.SWITCH):
+    if target == view.TOP_KEY:
         return archive.sub_of(request.form.get(archive.SUB))
     return ""
 

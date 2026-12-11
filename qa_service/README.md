@@ -1608,9 +1608,7 @@ reload is the new one. The numbers are in one place, `qa/fresh.py`, and reach th
 
 ### The Archive
 
-Behind the `archive` feature switch (W-H11). It ships off; off, the view, its sections, its answers, their headers, its routes and its
-board calls are as they were: `/archive/items` and `/archive/rundown` answer as any unknown address does, a `sub` in the address is
-ignored, and nothing of the Archive is read. It takes the place of W-H9's "Rundowns to read" section and its "Rundown read" press, which
+W-H11; part of the view always, with no switch (W-J15, the user's ruling of 2026-12-10). It takes the place of W-H9's "Rundowns to read" section and its "Rundown read" press, which
 this item removed (a stored `rundowns` switch row is deleted at start as any undeclared switch is; the `rundown_list` table a store kept by
 that version holds is left unused). The user (2026-12-04): "a better thing to do with accepted tickets is to slip them into an archive
 subtab where the most recently one that was accepted lives there at the top of the list... inf scrollable with pagination on the scroll
@@ -1691,20 +1689,27 @@ in `qa/handlers/archive.py`, the templates `_subtabs.html`, `_archive*.html`.
   next carries a waiting label, the note sent from the Archive shown in its block as "Sent from the Archive <when>" (from what the
   service posted, kept a day) until the ticket's comments as read hold it, and then among the notes already sent, once. (The fake board
   records a comment it is sent as a write, not as a comment on the ticket: there the note is shown from what was posted.) That a comment reopens a closed ticket is the board's rule
-  ([`paperclip-mode.md`](../docs/dev_framework/paperclip-mode.md) §"After the ticket is closed") and is **not proven on Paperclip
-  v2026.1202.0**: the first real note will say. If it does not reopen, the ticket stays in the Archive marked as sent; the service never
-  changes a ticket's status. The view neither shows nor changes `fdr_review_pending`.
+  ([`paperclip-mode.md`](../docs/dev_framework/paperclip-mode.md) §"After the ticket is closed") only for a ticket with an assigned agent
+  (Paperclip v2026.1207.0: it moves to `todo` and wakes that agent; a comment on a closed ticket nobody held was seen posted live, the
+  ticket left `done`). Every ticket the cycle closes is held by the Lead. A ticket that is not reopened stays in the Archive marked as
+  sent; the service never changes a ticket's status. The view neither shows nor changes `fdr_review_pending`.
+- **A closed ticket nobody holds** (W-J15: its row SAYS so, `assigneeAgentId` null or blank, kept with the list, no call more; a row
+  with no such key, or one that is not text, is "not known" and drawn as held: `archive.holder_of`). Beside its box
+  `archive.UNHELD_SAYS` stands in place of `SENDING_SAYS`: the note is posted on the ticket; nobody holds it, so nobody is woken and it
+  will not come back to the waiting list by itself. After Send to team the answer adds `archive.UNHELD_SENT` ("Nobody holds NTH-110, so
+  nobody was woken and it stays closed: ..."), from the fresh read of the ticket the send makes anyway; the box drawn in that answer follows the same read, whatever the kept list
+  said. A held ticket's words are as before. A list kept before W-J15 does not know who holds its tickets: they are drawn as held until the next read of the list.
 - **Drafts.** A note saved in the Archive is a draft of the round `archive`: it is in that ticket's box in the Archive, follows the
   ticket like any round's ("written in the Archive of ...", with Notify the team) when it is waiting again, and is under "Notes on
-  tickets that are no longer waiting" only when the Archive no longer holds the ticket (or the switch is off). With the switch off, a
-  post naming the round `archive` is answered as any post for a ticket no list holds was, and keeps nothing.
+  tickets that are no longer waiting" only when the Archive does not hold the ticket (it has left it, or the list has not been read).
 - **The open view keeps it current**. The poll names the open Archive (`/view/version?tab=<id>&sub=archive`)
   and its answer carries `archive`, a print of that tab's first ten and their sent marks. When it moved, the page fetches the first ten
   and draws again each one nobody is in; a new one is put where the service has it; one that left the Archive goes, or, while he is in
   it (text, focus, its opener open), stays marked as having left until he leaves it. Below the first ten nothing is drawn again.
   Nothing else is read for it: the list on the poll is read only when it is 5 minutes old.
-- **What it costs the board.** Switch off: nothing. On, no Archive shown: nothing (an open makes exactly the calls it makes with the
-  switch off). An Archive shown: one list call (plus the project names when one is new) when the kept list is 5 minutes old, and one
+- **What it costs the board** (the one cost; measured with the try harness's `counts`, W-J15). No Archive shown: nothing (an open of
+  the view, 18 calls cold, and each open minute, 8, are the same as before the Archive was part of the board).
+  An Archive shown: one list call (plus the project names when one is new) when the kept list is 5 minutes old, and one
   after each note sent from it, so at most about 12 an hour while it is open, however many tickets are paged; one comments read per
   ticket opened whose rundown is not kept for it (at most ten side by side, and for a ticket whose read fails, one a minute at most);
   Send to team: one ticket read and one comment.
@@ -1717,8 +1722,7 @@ in `qa/handlers/archive.py`, the templates `_subtabs.html`, `_archive*.html`.
 
 **Trying it.** With the try harness (see "How to try it" under Developing): its standard data has 25 closed tickets with rundowns on one
 project (two board projects among them) and 12 on the other, a pull request on a waiting ticket, and a board that reopens a closed ticket
-on a comment on one project and one that does not on the other. Switch `archive` on for the project (`ctl switch`); the view keeps
-it current.
+on a comment on one project and one that does not on the other. The view keeps it current.
 
 ### The Start press
 
@@ -2442,7 +2446,7 @@ their own start scripts, proxy or test data. It is test support: not in the imag
   complete: `NTH-6`, `STH-6`) and one held (Accept, the board's answer lost: `NTH-7`, `STH-7`), pressed through the service's own route
   at start; 25 closed tickets with rundowns on `north`, 12 on `south`; an open pull request on `NTH-1`; every app with an address
   answering its dev and live status, dev 3 commits ahead; on each project a presser (`presser`) and a user who may only look
-  (`viewer`). `north`'s board reopens a closed ticket on a comment, `south`'s does not; both add a comment they take to the ticket.
+  (`viewer`). `north`'s board reopens a closed ticket on a comment when the ticket has an assignee (W-J15: one nobody holds stays closed, as on Paperclip v2026.1207.0), `south`'s does not; both add a comment they take to the ticket.
 - **The lanes' data** (`--with w_j3`, W-J3; not there without it). The stand-in board also answers what the board rebuild reads:
   the company's list of open tickets (`GET companies/<id>/issues?status=todo,in_progress,blocked,backlog,in_review&limit=<n>`: every
   open ticket, labelled or not, in the order they were put on the board, cut at the limit; the statuses in any order) and its goals
@@ -2670,7 +2674,7 @@ variable into words):
   JSON for `worker`.
 - *A held press with the ticket closed:* `c scenario '{"name":"held-closed","project":"north","identifier":"NTH-95","note":"rode with the accept"}'`.
   The Accept is held with the note riding, the board closed the ticket by another hand (in the closed list, in no label's list, nothing of
-  the press on it), reading it fails, and the Archive (switched on, read) shows it with "These notes of yours were written in the Final
+  the press on it), reading it fails, and the Archive (read) shows it with "These notes of yours were written in the Final
   accept ...". `c clock '{"forward":130}'` then `c read '{"project":"north"}'`: the press's comment is found not to have reached the ticket
   (W-H15), the Archive block says "The comment of Accept did not reach NTH-95, which has left the round (by this press or by another
   hand: the board shows where it stands), so the notes ..." and offers the note again with Notify the team; nothing was posted, and the
@@ -2701,7 +2705,7 @@ variable into words):
   section says, to the presser only and for a day, "The comment of an earlier press of NTH-97 (Accept) reached the ticket after all
   ..." in place of the "did not reach" sentence, also after a new Accept from that section (which carries no note: the note is on
   the ticket once). Closed by another hand after that (`c ticket '{..., "round":"closed"}'`) it is said in the ticket's Archive
-  block (the scenario switched the Archive on), or at the top of "Notes on tickets that are no longer waiting" with the Archive off.
+  block (the scenario reads the Archive), or at the top of "Notes on tickets that are no longer waiting" while the Archive has not read it.
 - *The lanes' tickets* (start with `--with w_j3`; with `--board http` the service's reader goes through the stand-in's HTTP):
   hand a ticket to someone else `c ticket '{"project":"north","identifier":"NTH-401","assignee":"FW_Orchestrator"}'`, to nobody
   `c ticket '{"project":"north","identifier":"NTH-401","assignee":null}'`; move it `c ticket '{"project":"north","identifier":"NTH-401","status":"in_review"}'`;

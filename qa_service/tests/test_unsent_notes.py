@@ -365,9 +365,8 @@ class WhereItIsShownTest(Held):
         self.assertIn("Notify the team (1)", orphans)
         self.sent_once(self.post("/notify", ticket="id-2", round="2", draft_round="2", inplace=True))
 
-    def test_with_the_archive_on_in_the_ticket_s_archive_block_and_notify_sends_the_returned_note_from_there(self):
+    def test_in_the_ticket_s_archive_block_and_notify_sends_the_returned_note_from_there(self):
         self.closed_by_another_hand()
-        self.registry_store().set_switch("archive", True)
         self.page(path="/?tab=p-p1&sub=archive")
         self.fake.run_behind()
         block = n.section(self.page(path="/?tab=p-p1&sub=archive"), "a-ACM-2")
@@ -464,8 +463,7 @@ class WhereItIsShownTest(Held):
         self.clock.now = self.row("id-2", "2").gave_up_at + 130
         self.section_now(key=KEY2)
         self.not_sent()
-        self.registry_store().set_switch("archive", archive)
-        path = "/?tab=p-p1&sub=archive" if archive else "/"
+        path = "/?tab=p-p1&sub=archive" if archive else "/"          # the Archive read, or not yet
         self.page(path=path)
         self.fake.run_behind()
         self.page(path=path)
