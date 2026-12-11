@@ -43,6 +43,7 @@ class EveryListTest(tb.BoardCase):
     def test_in_the_closed_list(self):
         rows = [ta.closed(101), ta.closed(102, identifier=TWINS[0]), ta.closed(103, identifier=TWINS[1])]
         self.board.rows_by_status = {"done": rows}
+        self.clock.forward(archive.LIST_EVERY_S)              # W-J19: a board shown earlier read the list (then empty)
         self.page(path="/?tab=p-p1&sub=archive")
         self.fake.run_behind()
         text = self.page(path="/?tab=p-p1&sub=archive")

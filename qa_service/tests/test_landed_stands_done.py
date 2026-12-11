@@ -8,7 +8,7 @@ import sqlite3
 
 import test_notes_presses as n
 import test_unsent_notes as u
-from qa import presses, settle
+from qa import archive as archive_rules, presses, settle
 from qa.store import Store
 from qa.waiting import snapshot_of
 
@@ -412,6 +412,12 @@ class AfterwardsTest(Applied):
         self.clock.forward(60)
         for archive in (False, True):          # under the notes on tickets that are no longer waiting until the Archive is read; then in it
             path = "/?tab=p-p1&sub=archive" if archive else "/"
+            # W-J19: a board shown reads the closed list too: "until the Archive is read" is a list not read again since the ticket closed
+            if archive:
+                self.board.problems.pop("closed_tickets", None)
+                self.clock.forward(archive_rules.LIST_EVERY_S)          # the list due again
+            else:
+                self.board.problems["closed_tickets"] = "the closed list is not read in this test"
             self.page(path=path)
             self.fake.run_behind()
             text = self.page(path=path)

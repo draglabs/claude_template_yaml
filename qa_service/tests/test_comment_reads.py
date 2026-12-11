@@ -8,7 +8,7 @@ from collections import Counter
 import helpers  # noqa: F401  (puts the service on the path)
 import test_notes_presses as n
 import test_view_page as tv
-from qa import comment_reads, fresh
+from qa import archive, comment_reads, fresh
 
 HOST = n.HOST
 
@@ -56,7 +56,9 @@ class IdleTest(ReadsCase):
         self.assertLessEqual(kinds["comments"], 3 * 3600 // (comment_reads.SAFETY_S // 2))
         self.assertEqual(kinds["labels"], 1)                   # W-J1: this board has no fdr_start, which is asked for again each hour
         self.assertEqual((kinds["open_tickets"], kinds["goals"]), (60, 60))         # the lanes' read, at every refresh (W-J16)
-        self.assertEqual(set(kinds), {"who_am_i", "issues_with_label", "agents", "comments", "labels", "open_tickets", "goals"})
+        self.assertEqual(kinds["closed_tickets"], 3600 // archive.LIST_EVERY_S)     # W-J19: the board's Complete lane, one read a period
+        self.assertEqual(set(kinds), {"who_am_i", "issues_with_label", "agents", "comments", "labels", "open_tickets", "goals",
+                                      "closed_tickets"})
         self.assertEqual(self.version(), version)             # nothing new was found, so nothing is drawn again
 
     def test_the_safety_nets_reads_are_spread_over_the_refreshes(self):

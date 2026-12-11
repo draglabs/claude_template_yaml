@@ -9,6 +9,14 @@
    line, linking to the full page's panel, and an Ask the team one is not shown; wide, it is the open card's panel, without the line. */
 body.qa-framed main.qa article.qa-team-ask { display: none; }
 body.qa-framed main.qa article.qa-team-answer > :not(.qa-team-line) { display: none; }
+/* W-J19: seven lanes from 1100 px; below 1280 a lane is about 136 px, so the row is tightened and a lane's name is never broken inside a
+   word. The board is shown only wide and outside the window, so this touches nothing else. */
+@media {{ lanes_tight }} {
+  body:not(.qa-framed) main.qa .qa-lanes { gap: .5rem; }
+  body:not(.qa-framed) main.qa .qa-lane-head { padding: .5rem .45rem; gap: 0 .3rem; }
+  body:not(.qa-framed) main.qa .qa-lane-head h3 { font-size: .9rem; }
+  body:not(.qa-framed) main.qa .qa-lane-count { font-size: 1.3rem; }
+}
 @media not all and {{ lanes_wide }} {
   main.qa article.qa-team-ask { display: none; }
   main.qa article.qa-team-answer > :not(.qa-team-line) { display: none; }

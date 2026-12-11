@@ -124,6 +124,14 @@ body { max-width: none; margin: 0; padding: 0; }
    line, linking to the full page's panel, and an Ask the team one is not shown; wide, it is the open card's panel, without the line. */
 body.qa-framed main.qa article.qa-team-ask { display: none; }
 body.qa-framed main.qa article.qa-team-answer > :not(.qa-team-line) { display: none; }
+/* W-J19: seven lanes from 1100 px; below 1280 a lane is about 136 px, so the row is tightened and a lane's name is never broken inside a
+   word. The board is shown only wide and outside the window, so this touches nothing else. */
+@media (max-width: 1279px) {
+  body:not(.qa-framed) main.qa .qa-lanes { gap: .5rem; }
+  body:not(.qa-framed) main.qa .qa-lane-head { padding: .5rem .45rem; gap: 0 .3rem; }
+  body:not(.qa-framed) main.qa .qa-lane-head h3 { font-size: .9rem; }
+  body:not(.qa-framed) main.qa .qa-lane-count { font-size: 1.3rem; }
+}
 @media not all and (min-width: 1100px) {
   main.qa article.qa-team-ask { display: none; }
   main.qa article.qa-team-answer > :not(.qa-team-line) { display: none; }
@@ -404,7 +412,7 @@ h3 .qa-chip.qa-phase, .qa-team-line .qa-chip.qa-phase { margin-left: .35rem; ver
         </div>
         <p class="qa-lane-fill">The ten most recently closed, newest first. Not counted.</p>
         <p class="qa-empty qa-lane-empty">No closed ticket of this board project is in the Archive.</p>
-        <p class="qa-lane-closing"><a href="/?tab=p-p1&amp;sub=archive">The whole Archive</a></p>
+        <p class="qa-lane-closing"><a href="/?tab=p-p1&amp;sub=archive" target="_top">The whole Archive</a></p>
       </section><!-- /complete -->
     </div>
     <p class="qa-lanes-under">A lane shows a ticket of this tab&#39;s board project by its label; a label names who must act, so the two lanes where the team is working have none.</p>
@@ -625,7 +633,7 @@ h3 .qa-chip.qa-phase, .qa-team-line .qa-chip.qa-phase { margin-left: .35rem; ver
         </div>
         <p class="qa-lane-fill">The ten most recently closed, newest first. Not counted.</p>
         <p class="qa-empty qa-lane-empty">No closed ticket of this board project is in the Archive.</p>
-        <p class="qa-lane-closing"><a href="/?tab=p-p2&amp;sub=archive">The whole Archive</a></p>
+        <p class="qa-lane-closing"><a href="/?tab=p-p2&amp;sub=archive" target="_top">The whole Archive</a></p>
       </section><!-- /complete -->
     </div>
     <p class="qa-lanes-under">A lane shows a ticket of this tab&#39;s board project by its label; a label names who must act, so the two lanes where the team is working have none.</p>
@@ -731,7 +739,7 @@ h3 .qa-chip.qa-phase, .qa-team-line .qa-chip.qa-phase { margin-left: .35rem; ver
         </div>
         <p class="qa-lane-fill">The ten most recently closed, newest first. Not counted.</p>
         <p class="qa-empty qa-lane-empty">No closed ticket of this board project is in the Archive.</p>
-        <p class="qa-lane-closing"><a href="/?tab=planning&amp;sub=archive">The whole Archive</a></p>
+        <p class="qa-lane-closing"><a href="/?tab=planning&amp;sub=archive" target="_top">The whole Archive</a></p>
       </section><!-- /complete -->
     </div>
     <p class="qa-lanes-under">A lane shows a ticket of this tab&#39;s board project by its label; a label names who must act, so the two lanes where the team is working have none.</p>

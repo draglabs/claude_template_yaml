@@ -12,10 +12,10 @@
         {% endif %}{% if c.state == "reading" %}<p class="qa-empty qa-lane-empty">{{ archive_words.being_read }}</p>
         {% elif c.cards %}<ol class="qa-cards">
         {% for card in c.cards %}<li class="qa-card qa-card-closed" data-qa-closed="{{ card.key }}">
-          <p class="qa-card-top">{% with link = card.href %}{% if link %}<a class="qa-card-id" href="{{ link.href }}"{% if not link.view %} target="_blank" rel="noopener noreferrer"{% elif link.top %} target="_top"{% endif %}>{{ card.identifier }}</a>{% else %}<span class="qa-card-id">{{ card.identifier }}</span>{% endif %}{% endwith %}{% with phased = card.phase %}{% include "_phase.html" %}{% endwith %}</p>
+          <p class="qa-card-top">{% with link = card.href %}{% if link %}<a class="qa-card-id" href="{{ link.href }}"{% if not link.view %} target="_blank" rel="noopener noreferrer"{% elif qa.framed %} target="_top"{% endif %}>{{ card.identifier }}</a>{% else %}<span class="qa-card-id">{{ card.identifier }}</span>{% endif %}{% endwith %}{% with phased = card.phase %}{% include "_phase.html" %}{% endwith %}</p>
           <p class="qa-card-title"><bdi>{{ card.title }}</bdi></p>
           <p class="qa-card-line">{{ card.closed }}</p>
         </li>
         {% endfor %}</ol>{% else %}<p class="qa-empty qa-lane-empty">{{ c.empty }}</p>{% endif %}
-        <p class="qa-lane-closing"><a href="{{ c.archive }}">The whole Archive</a></p>
+        <p class="qa-lane-closing"><a href="{{ c.archive }}"{% if qa.framed %} target="_top"{% endif %}>The whole Archive</a></p>
       </section><!-- /complete -->

@@ -90,7 +90,7 @@ class WaitingTest(PageCase):
         self.assertIn("ACM-1", text)
         self.assertNotIn("ACM-2", text)
         self.assertIn("Read 5 minutes ago.", text)
-        self.assertEqual(self.fake.run_behind(), 1)
+        self.assertEqual(self.fake.run_behind(), 2)        # the view's read, and (W-J19) the closed list's, due again after 5 minutes
         self.assertIn("ACM-2", self.page())
 
     def test_the_board_down_with_no_list_kept_shows_the_guides_sentence(self):

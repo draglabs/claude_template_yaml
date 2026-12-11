@@ -282,3 +282,15 @@ class NarrowedTest(tp.PhaseCase):
         kept = archive.Kept.from_json(self.store().load_archive().body)
         self.assertEqual(dict(kept.goals), {"id-301": "goal-1", "id-302": "goal-2", "id-304": "goal-1"})
         self.assertNotIn("goal", repr(kept.entries))
+
+
+class LayoutTest(Case):
+    def test_seven_lanes_share_the_row_and_below_1280_the_row_is_tightened_not_the_breakpoint_moved(self):
+        from qa import lanes_page
+        text = self.board_page()
+        self.assertIn("grid-template-columns: repeat(7, minmax(0, 1fr))", text)
+        self.assertEqual((lanes_page.WIDE_PX, lanes_page.TIGHT_QUERY), (1100, "(max-width: 1279px)"))
+        tight = re.search(r"@media \(max-width: 1279px\) \{(.*?)\n\}", text, re.S).group(1)
+        for rule in re.findall(r"[^{}]+\{[^{}]*\}", tight):
+            self.assertIn("body:not(.qa-framed) main.qa", rule)              # the board's own, never the stack's or the window's
+        self.assertIn(".qa-lane-head h3 { font-size: .9rem; }", tight)

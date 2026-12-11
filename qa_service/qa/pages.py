@@ -38,6 +38,7 @@ ENVIRONMENT.filters["board_print"] = fresh.board_print
 ENVIRONMENT.globals["card_href"] = lambda tab, identifier, framed, phase="": tabs.address(tab, framed, extra=(("card", identifier),),
                                                                                          phase=phase if isinstance(phase, str) else "")
 ENVIRONMENT.globals["lanes_wide"] = lanes_page.WIDE_QUERY
+ENVIRONMENT.globals["lanes_tight"] = lanes_page.TIGHT_QUERY
 ENVIRONMENT.globals["ticket_on_board"] = issue_url          # a card with no section leads to its ticket on the registered board
 ENVIRONMENT.globals["lanes_under"] = lanes_page.UNDER
 ENVIRONMENT.globals["starts_words"] = lanes_page.starts_words
