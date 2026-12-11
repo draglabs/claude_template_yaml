@@ -9,6 +9,7 @@ import os
 import re
 import sqlite3
 import unittest
+from unittest import mock
 from contextlib import closing
 
 import helpers
@@ -78,6 +79,17 @@ class RuleTest(unittest.TestCase):
             self.assertTrue(wellformed.usable_id(good), good)
         for bad in ("", " ", " id-1", "id-1 ", "\tid-1", ".", "..", "id" + HIGH, "id" + LOW, "id\x01", 9, None, ["id"]):
             self.assertFalse(wellformed.usable_id(bad), repr(bad))
+
+    def test_an_id_longer_than_any_real_one_is_refused_before_a_character_is_read(self):
+        # W-J11 (W-J4's security pass): a 3 MB id cost about 1.6 s of CPU in the character scan. The length is checked first, so the
+        # scan, the encode and the strip are never entered: bounded by the work done, not by a clock.
+        self.assertTrue(wellformed.usable_id("x" * wellformed.ID_LONGEST))
+        self.assertTrue(wellformed.usable_id("0f8e2c1a-5b6d-4e7f-8a9b-0c1d2e3f4a5b"))
+        for long in ("x" * (wellformed.ID_LONGEST + 1), "x" * 3_000_000, "x" * 3_000_000 + "\x01", " " * 3_000_000):
+            with mock.patch.object(wellformed.unicodedata, "category", side_effect=AssertionError("scanned")) as scan, \
+                    mock.patch.object(wellformed, "text", side_effect=AssertionError("encoded")) as encode:
+                self.assertFalse(wellformed.usable_id(long))
+            self.assertEqual((scan.call_count, encode.call_count), (0, 0))
 
 
 # --- the board ---

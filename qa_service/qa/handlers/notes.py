@@ -18,6 +18,13 @@ ONLY_DELETE = ("Notes that may already have been sent can only be deleted from h
                "ticket's own round, by you. Nothing was sent.")
 NOT_A_DRAFT_NUMBER = "That is not the number of a draft. Nothing was changed."
 NOT_A_NOTE = "That is not something this page does to a note. Nothing was changed."
+# W-J11: a draft another request is sending (Notify the team, or a press, from another tab) is neither deleted nor changed.
+SENDING_NOT_DELETED = ("That note is being sent to the team just now, so it was not deleted. Look again in a moment: once it is sent it "
+                       "is gone from here, and if the board refuses it, it is back as a draft and can be deleted.")
+SENDING_NOT_CHANGED = ("That note is being sent to the team just now, as it was, so your change was not made. Look again in a moment: "
+                       "if the board refuses it, it is back as a draft and can be changed.")
+DELETED = {"done": "Draft deleted. Nothing had gone to the team.", "sending": SENDING_NOT_DELETED, "absent": "That draft is not there."}
+CHANGED = {"done": "Draft changed. It has still gone nowhere.", "sending": SENDING_NOT_CHANGED, "absent": "That draft is not there."}
 MAY_HAVE_BEEN_SENT = ("The board did not answer, so this may have been sent: it is not known. Nothing was deleted: your notes are "
                       "kept below, held back. Look at the ticket, then send them again or discard them.")
 
@@ -42,8 +49,7 @@ def note(request: Request) -> Response:
                 return section.answer(request, "", NOT_A_DRAFT_NUMBER)
             if note_id in store.riding_draft_ids(user):
                 return section.answer(request, "", RIDING)
-            gone = store.delete_draft(user, note_id)
-            return section.answer(request, "", "Draft deleted. Nothing had gone to the team." if gone else "That draft is not there.")
+            return section.answer(request, "", DELETED[store.drop_draft(user, note_id)])
         return section.answer(request, "", section.left_the_list(request, ticket_form, round_form) if do == "save" else section.LEFT_THE_LIST)
     kind, ticket = found
     key = section.key_for(kind, ticket)
@@ -53,8 +59,7 @@ def note(request: Request) -> Response:
     if do in ("delete", "update") and note_id in store.riding_draft_ids(user):
         return section.answer(request, key, RIDING)
     if do == "delete":
-        gone = store.delete_draft(user, note_id)
-        return section.answer(request, key, "Draft deleted. Nothing had gone to the team." if gone else "That draft is not there.")
+        return section.answer(request, key, DELETED[store.drop_draft(user, note_id)])
     if do == "discard_held":
         count = store.discard_held(user, ticket_id, round_)
         return section.answer(request, key, "Discarded %d note%s that may have been sent." % (count, "" if count == 1 else "s"))
@@ -65,8 +70,7 @@ def note(request: Request) -> Response:
     if len(body) > comments.MAX_NOTE:
         return section.answer(request, key, "That note is %d characters and the most is %d. Nothing was saved." % (len(body), comments.MAX_NOTE))
     if do == "update":
-        changed = store.update_draft(user, note_id, body)
-        return section.answer(request, key, "Draft changed. It has still gone nowhere." if changed else "That draft is not there.")
+        return section.answer(request, key, CHANGED[store.change_draft(user, note_id, body)])
     if any(one.body == body and not one.held for one in store.drafts_for(user, ticket_id, round_)):
         return section.answer(request, key, ALREADY_SAVED)        # the same words are one draft (store.save_draft holds to it too)
     store.save_draft(user, ticket_id, round_, body, request.now, ticket.identifier if ticket else "",

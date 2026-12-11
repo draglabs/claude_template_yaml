@@ -45,6 +45,9 @@ SAID_KEPT_S = 60
 # per press, kept on its row): the held watch's first wait (5 s). A press, a note sent, a switch changed or a settle lifts the lists' floor once.
 LISTS_FLOOR_S = 10
 TICKET_FLOOR_S = 5
+# W-J11: a press that left no record (the board refused its update, or its read of the ticket failed), repeated on the same ticket and of
+# the same kind within this long, is answered from that refusal with its age (qa/refusals.py). Any other press is sent at once.
+REFUSED_FLOOR_S = 5
 # The apps' status addresses are not the board, and a release followed from an open needs them as they are: they are not floored.
 FLOORED_STEPS = ("board", "runs", "accepted", "lanes")
 
@@ -154,6 +157,11 @@ def lists_floor_s(shorter=None) -> float:
 def ticket_floor_s(shorter=None) -> float:
     """One ticket's floor in seconds: TICKET_FLOOR_S, or a try run's shorter one."""
     return shorter.ticket_floor_ms / 1000 if shorter is not None and shorter.ticket_floor_ms is not None else TICKET_FLOOR_S
+
+
+def refused_floor_s(shorter=None) -> float:
+    """The refused-press floor in seconds: REFUSED_FLOOR_S, or a try run's shorter one."""
+    return shorter.refused_floor_ms / 1000 if shorter is not None and shorter.refused_floor_ms is not None else REFUSED_FLOOR_S
 
 
 def config(shorter=None) -> Dict[str, int]:

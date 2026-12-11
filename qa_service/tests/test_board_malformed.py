@@ -24,7 +24,9 @@ FFFD = "�"
 # Rows that cannot be used: each is dropped from a list, and refused as the single-ticket read.
 BAD = {"lone surrogate in the id": {"id": "id-9" + LONE}, "control character in the id": {"id": "id-9\x01"},
        "empty id": {"id": "  "}, "id not text": {"id": 9},
-       "lone surrogate in the identifier": {"identifier": "ACM-9" + LONE}, "control character in the identifier": {"identifier": "ACM-9\x07"}}
+       "lone surrogate in the identifier": {"identifier": "ACM-9" + LONE}, "control character in the identifier": {"identifier": "ACM-9\x07"},
+       # W-J11: refused by its length before a character is read (wellformed.ID_LONGEST): with a control character at its end, as before.
+       "a 3 MB id": {"id": "i" * 3_000_000 + "\x01"}, "a 3 MB identifier": {"identifier": "ACM-9" * 600_000 + "\x07"}}
 GOOD = {"id": "id-1", "identifier": "ACM-1", "title": "two lines\nan emoji \U0001F600 and a bell \x07"}
 
 
