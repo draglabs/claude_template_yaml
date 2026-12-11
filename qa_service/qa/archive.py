@@ -64,11 +64,20 @@ CUT = ("The board was asked for its newest %d closed tickets, for all of its pro
 # The one place the page speaks of what a note on a closed ticket does on the board (a board fact, unproven on this version).
 SENDING_SAYS = ("Send to team posts your note as one comment on this closed ticket and changes nothing else on it. By the board's rule a "
                 "comment on a closed ticket reopens it for the team; if this board does not, the ticket stays here, marked as sent.")
+# Paperclip v2026.1207.0: a person's comment reopens a closed ticket only when it has an assigned agent. One nobody holds stays closed.
+UNHELD_SAYS = ("Send to team posts your note as one comment on this closed ticket and changes nothing else on it. Nobody holds this "
+               "ticket, so nobody is woken and it will not come back to the waiting list by itself.")
+UNHELD_SENT = "Nobody holds %s, so nobody was woken and it stays closed: it will not come back to the waiting list by itself."
 NO_LONGER_CLOSED = "%s was no longer closed when this page read it before sending: someone had reopened it, so this note is on an open ticket."
 
 
 def _text(raw: Any) -> str:
     return raw.strip() if isinstance(raw, str) else ""
+
+
+def unheld_row(row: Mapping[str, Any]) -> bool:
+    """A board row of a ticket nobody holds (no assigneeAgentId): a person's comment does not reopen it."""
+    return not _text(row.get("assigneeAgentId"))
 
 
 @dataclass(frozen=True)
@@ -79,6 +88,12 @@ class Entry:
     project_id: str = ""
     completed_at: str = ""          # the board's completedAt, as written
     updated_at: str = ""            # the board's updatedAt, as written: a kept rundown is good while this is the same
+    assignee: Optional[str] = None  # the board's assigneeAgentId ("" when nobody holds it); None in a list kept before it was kept
+
+    @property
+    def unheld(self) -> bool:
+        """Nobody holds it, so a note does not reopen it (the board's rule). Not known of a list kept before: as held."""
+        return self.assignee == ""
 
     @property
     def accepted(self) -> Optional[float]:
@@ -138,7 +153,7 @@ def select(rows: Iterable[Any], prefix: str, company: str) -> List[Entry]:
         seen.add(issue_id)
         project = _text(row.get("projectId"))
         found.append(Entry(issue_id, identifier, _text(row.get("title")) or identifier, tab_rules.writable_id(project),
-                           _text(row.get("completedAt")), _text(row.get("updatedAt"))))
+                           _text(row.get("completedAt")), _text(row.get("updatedAt")), _text(row.get("assigneeAgentId"))))
     return sorted(found, key=lambda one: (one.accepted is None, -(one.accepted or 0.0), one.identifier))[:LIST_BOUND]
 
 
