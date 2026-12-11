@@ -318,8 +318,10 @@ filter is part of the address. A ticket with no goal shows no phase.
 its tickets are cut, so it is found in the Planning tab's Archive; the tickets its
 closing comment names (`Cut as`, `Added to`) are drawn as links to them, and a card cut
 from a planning ticket links back to it, by the line `Cut from <identifier>` in its
-description. A link to a ticket leads to its card when it is open, to the Archive when
-it is closed and kept there, and otherwise to the ticket on the board. An identifier of the project's own board,
+description, which the board cuts in a list, so the line is the description's first. A
+link to a ticket leads to its section in the view when it is open and has one, to the
+Archive when it is closed and kept there, and otherwise to the ticket on the board: a
+card the team holds has no section, and its link is the board's at every width. An identifier of the project's own board,
 anywhere in a ticket's text, is drawn as a link to that ticket in the view.
 
 **Text from the board is shown as it was written to be read.** Agents and people write
