@@ -854,7 +854,8 @@
       var landing = list(fragment.querySelectorAll("a[data-qa-tab]")).filter(function (one) { return one.getAttribute("aria-current") === "page"; })[0];
       if (landing && showTab(doc, landing.getAttribute("data-qa-tab"))) {
         if (win.history && win.history.replaceState) win.history.replaceState(null, "", landing.getAttribute("href"));
-        result.landed = wasNamed + " has no ticket waiting now, so this is " + tabLabel(doc, landing.getAttribute("data-qa-tab")) + ".";
+        // W-J6: on a narrowed page the tabs are the phase's, so the line is said of the phase (the whole board may have one waiting there)
+        result.landed = wasNamed + " has no ticket waiting " + (phaseQuery(doc) ? "in this phase " : "") + "now, so this is " + tabLabel(doc, landing.getAttribute("data-qa-tab")) + ".";
       }
     }
     keepPlace(anchor, doc, ctx, win);
