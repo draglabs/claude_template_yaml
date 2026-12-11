@@ -122,6 +122,13 @@ class NarrowTest(PhaseCase):
         self.assertIn('<a href="/?tab=p-p1">Show all</a>', head)
         self.assertIn('aria-current="page"', re.search(r'<a [^>]*phase=goal-2[^>]*>', head).group(0))
 
+    def test_a_card_waiting_on_a_ticket_outside_the_phase_still_says_where_that_one_stands(self):
+        # ACM-43 (in the phase) is blocked by ACM-41 (open, outside it): narrowed, its box names where ACM-41 stands, not "not read".
+        card = tb.card_of(tb.board_of(self.page(path="/?tab=p-p1&phase=goal-2"), "p-p1"), "ACM-43")
+        self.assertIn("Waits for ACM-41", card)
+        self.assertIn("In progress, held by Parallel Developer.", card)
+        self.assertNotIn("not in the open tickets read", card)
+
     def test_counts_follow_the_filter_tab_numbers_included(self):
         whole, narrowed = self.page(path="/?tab=p-p1"), self.page(path="/?tab=p-p1&phase=goal-2")
         self.assertEqual(tabs_of(whole), {"p-p1": "2", "p-p2": "0", "planning": "1"})
