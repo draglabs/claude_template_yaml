@@ -89,6 +89,7 @@ Items started before 2026-12-04 (through W-H4 and W-H6) ran the earlier cycle: a
 | W-J16 | [The six lanes are the only full page (`lanes` removed; the window by the shared code)](w-j16.md) | L | ⚠️ | done | Orchestrator (template orchestrator) | W-J13, W-J14, W-J15 |
 | W-J17 | [A typed note is sent once; an open ticket nobody holds says so](w-j17.md) | S | ⚠️ | done | Orchestrator (template orchestrator) | W-J12 |
 | W-J18 | [The page opens where something waits; the head follows the one count](w-j18.md) | XS | — | done | Orchestrator (template orchestrator) | W-J6 |
+| W-J19 | [A seventh lane, Complete: the ten most recently closed](w-j19.md) | S | — | pending | — | W-J16, W-J15 |
 
 ## Notes
 
