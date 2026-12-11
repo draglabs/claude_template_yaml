@@ -24,8 +24,9 @@ POST /ticket                     {"project", "identifier", "round": 1|2|planning
 POST /get   GET /get?project=P&path=…   {"project", "path" (after /api/, with its query)}: the stand-in board's answer to that GET,
                                   through the transport the service's reader uses: "status" and "body" (its JSON; "text" when it is
                                   not JSON; "no_answer" when the board did not answer). Only GET; not counted in /counts
-POST /read                       {"project", "kinds": [view | board | runs | apps | pulls | archive | accepted | git]}: the service
-                                  reads now, in this thread (pulls and the Archive whatever their age), and answers when every read ended
+POST /read                       {"project", "kinds": [view | board | runs | apps | pulls | archive | accepted | git | lanes]}: the
+                                  service reads now, in this thread (pulls and the Archive whatever their age; view with the lanes' step
+                                  while the lanes switch is on, W-J4), and answers when every read ended
 POST /switch                     {"project", "name", "on"}: a feature switch of one project, as the settings page sets it
 GET  /counts  POST /counts       the board's calls by name per project; POST {"reset": true} sets them to nothing
 POST /raw                        {"source": board | git | app | webhook, "project", "status", "body", and for the board "path" and
@@ -355,9 +356,9 @@ class Control:
 
     # --- the store itself: test only, for "a list kept by an earlier version" and "no list kept" ---
 
-    KEPT = {"board_list": None, "accepted_list": None, "archive_list": None, "repo_pulls": "repo", "release_facts": "tab"}
+    KEPT = {"board_list": None, "accepted_list": None, "archive_list": None, "repo_pulls": "repo", "release_facts": "tab", "open_tickets": None}
     FORGETTABLE = ("board_list", "accepted_list", "archive_list", "repo_pulls", "release_facts", "git_ahead", "ticket_branches",
-                   "app_status")
+                   "app_status", "open_tickets")
 
     def kept(self, body):
         """Writes `body`, exactly as given (any text: JSON or not), as a kept list of the store, read now and with no problem. Test only:
@@ -395,10 +396,10 @@ class Control:
     def _read_as_kept(table: str, text: str) -> bool:
         """Whether the service's own reader of that table takes `text` as what is kept. A body it does not read (not its shape, or one
         the cleaning would change) is to the service as if nothing were kept: the page says so and the source is read again."""
-        from qa import archive, pulls, release_read, statuspage, waiting
+        from qa import archive, lanes, pulls, release_read, statuspage, waiting
         from qa.store import KeptList
         readers = {"board_list": waiting.snapshot_of, "archive_list": archive.Kept.from_json, "repo_pulls": pulls.from_json,
-                   "release_facts": release_read.Facts.from_json,
+                   "release_facts": release_read.Facts.from_json, "open_tickets": lanes.Kept.from_json,
                    "accepted_list": lambda body: statuspage._kept_accepted(KeptList(0.0, body, "", 0.0))}
         return readers[table](text) is not None
 

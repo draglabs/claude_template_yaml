@@ -37,7 +37,7 @@ SHORT_PERIODS = dict(poll_ms=2000, ceiling_ms=8000, said_ms=10000, archive_retry
 # What each press kind presses, by round.
 ROUND_OF = {"complete": "1", "accept": "2", "accept_keep": "2", "write": "planning", "cut": "planning"}
 # What `read` may be asked to read: "view" is what an open of the view reads; the rest are the refresher's steps by name.
-READ_KINDS = ("view", "board", "runs", "apps", "pulls", "archive", "accepted", "git")
+READ_KINDS = ("view", "board", "runs", "apps", "pulls", "archive", "accepted", "git", "lanes")
 # Password hashes of the stand-in users are cheap (scrypt N=16), so a sign-in is fast; the floor is lowered to match, for this run only.
 HASH_N, MIN_N = 16, 2
 
@@ -207,7 +207,7 @@ class Run:
         project, refresher = self.project(name), self.wsgi.app.refresher
         steps = set()
         for kind in kinds:
-            steps.update(refresh.VIEW_STEPS if kind == "view" else (kind,))
+            steps.update(refresh.view_steps(project) if kind == "view" else (kind,))       # the view's, the lanes' with its switch on
         if "pulls" in kinds:
             project.store.forget_pulls([repo.name for repo in project.registration.repos])
         if "archive" in steps:
