@@ -1,0 +1,266 @@
+"""W-J6: a card names its phase (the ticket's goal, whose title is the planning folder's name), and the board can be narrowed to one.
+Through the WSGI app against the fake board; every value is made up.
+
+The phase is a goal the service already keeps (W-J4: `lanes.Kept.goals`, each kept ticket's `goal`): no read is added. The filter is
+the goal's id in the address (`phase=<id>`), looked up among the kept goals and never drawn unless it is one; with no goal on any
+ticket the page is as it was before this item."""
+import json
+import re
+
+import test_lanes_board as tb
+import test_lanes_refresh as tl
+import test_refresh_fixtures as sf
+from qa import fresh, lanes
+
+HOST = tb.HOST
+HOSTILE = '"><script>alert(1)</script>'
+
+
+def head_of(text):
+    found = re.search(r"<div data-qa-board-head>.*?</div><!-- board head -->", text, re.S)
+    assert found
+    return found.group(0)
+
+
+def tabs_of(text):
+    return dict(re.findall(r'data-qa-tab="([^"]+)"[^>]*>[^<]*<span class="qa-count">(\d+)<', text))
+
+
+def unversioned(text):
+    return re.sub(r'data-qa-version="[^"]+"', 'data-qa-version="V"', sf.normal(text))
+
+
+def hrefs(text):
+    return re.findall(r'href="([^"]*)"', text) + re.findall(r'data-qa-card-close="([^"]*)"', text)
+
+
+class PhaseCase(tb.BoardCase):
+    def goals(self, given):
+        """Gives open-list rows a goal (by ticket number) and reads the board again."""
+        for row in self.board.open_rows:
+            number = int(row["identifier"].split("-")[1])
+            if number in given:
+                row["goalId"] = given[number]
+        self.refresh()
+
+
+class CardTest(PhaseCase):
+    def test_a_card_shows_its_goals_title_and_one_with_no_goal_or_a_goal_not_kept_shows_none(self):
+        self.goals({42: "goal-gone"})
+        text = self.page(path="/?tab=p-p1")
+        app = tb.board_of(text, "p-p1")
+        card = tb.card_of(app, "ACM-41")
+        self.assertIn('class="qa-chip qa-phase"', card)
+        self.assertIn("<bdi>exec-first</bdi>", card)
+        for identifier in ("ACM-42", "ACM-43", "ACM-1", "ACM-2"):
+            self.assertNotIn("qa-phase", tb.card_of(app, identifier), identifier)
+        self.assertNotIn("goal-gone", text)
+
+    def test_a_section_of_the_stacked_list_names_its_phase_by_the_same_code(self):
+        self.goals({2: "goal-2", 20: "goal-1"})
+        text = self.page(path="/?tab=p-p1")
+        article = re.search(r'<article [^>]*data-qa-unit="t-ACM-2".*?</h3>', text, re.S).group(0)
+        self.assertIn('<span class="qa-chip qa-phase">', article)
+        self.assertIn("<bdi>exec-second</bdi>", article)
+        self.assertIn("<bdi>exec-second</bdi>", tb.card_of(tb.board_of(text, "p-p1"), "ACM-2"))
+        planning = re.search(r'<article [^>]*data-qa-unit="t-ACM-20".*?</h3>', text, re.S).group(0)
+        self.assertIn("<bdi>exec-first</bdi>", planning)
+        unit = re.search(r'<article [^>]*data-qa-unit="t-ACM-1".*?</h3>', text, re.S).group(0)
+        self.assertNotIn("qa-phase", unit)
+
+    def test_a_long_or_hostile_goal_title_is_drawn_as_board_text(self):
+        self.board.goal_rows[0]["title"] = "<b>x</b>‮" + "y" * 400
+        self.refresh()
+        card = tb.card_of(tb.board_of(self.page(path="/?tab=p-p1"), "p-p1"), "ACM-41")
+        self.assertIn("&lt;b&gt;x&lt;/b&gt;", card)
+        self.assertNotIn("<b>x", card)
+        self.assertNotIn("y" * 301, card)
+        self.assertIn("<bdi>&lt;b&gt;", card)
+
+
+class NoGoalsTest(PhaseCase):
+    def test_no_ticket_with_a_kept_goal_draws_no_phase_and_no_control_and_the_page_is_as_with_no_goals(self):
+        self.board.open_rows[3]["goalId"] = None
+        self.refresh()
+        # The version digests the kept goals (W-J4), so it differs; nothing drawn does.
+        with_goals = unversioned(self.page(path="/?tab=p-p1"))
+        self.assertNotIn("qa-phase", with_goals)
+        self.assertNotIn("phase=", with_goals)
+        self.assertNotIn("data-qa-phase", with_goals)
+        self.board.goal_rows = []
+        self.refresh()
+        self.assertEqual(lanes.kept_of(self.project()).goals, ())
+        self.assertEqual(unversioned(self.page(path="/?tab=p-p1")), with_goals)
+
+    def test_a_project_with_goals_carried_shows_the_control_with_each_carried_phase(self):
+        self.goals({2: "goal-2"})
+        head = head_of(self.page(path="/?tab=p-p1"))
+        self.assertIn('<nav class="qa-phases"', head)
+        self.assertIn("/?tab=p-p1&amp;phase=goal-1", head)
+        self.assertIn("/?tab=p-p1&amp;phase=goal-2", head)
+        self.assertIn("<bdi>exec-first</bdi>", head)
+
+
+class NarrowTest(PhaseCase):
+    def setUp(self):
+        super().setUp()
+        self.goals({2: "goal-2", 43: "goal-2", 44: "goal-2"})
+
+    def test_the_board_narrowed_to_a_phase_shows_its_tickets_only_and_says_so(self):
+        text = self.page(path="/?tab=p-p1&phase=goal-2")
+        app = tb.board_of(text, "p-p1")
+        self.assertIsNotNone(tb.card_of(app, "ACM-2"))
+        self.assertIsNotNone(tb.card_of(app, "ACM-43"))
+        for identifier in ("ACM-1", "ACM-41", "ACM-42"):
+            self.assertIsNone(tb.card_of(app, identifier), identifier)
+        self.assertNotIn('data-qa-unit="t-ACM-1"', text)         # the stacked list is narrowed too
+        self.assertNotIn('data-qa-unit="t-ACM-20"', text)
+        self.assertIn('data-qa-unit="t-ACM-2"', text)
+        head = head_of(text)
+        # ACM-1, -2, -20, -41, -42, -43, -44: seven open tickets; three in the phase.
+        self.assertIn("Showing phase <bdi>exec-second</bdi>: 3 of 7 open tickets.", head)
+        self.assertIn('<a href="/?tab=p-p1">Show all</a>', head)
+        self.assertIn('aria-current="page"', re.search(r'<a [^>]*phase=goal-2[^>]*>', head).group(0))
+
+    def test_counts_follow_the_filter_tab_numbers_included(self):
+        whole, narrowed = self.page(path="/?tab=p-p1"), self.page(path="/?tab=p-p1&phase=goal-2")
+        self.assertEqual(tabs_of(whole), {"p-p1": "2", "p-p2": "0", "planning": "1"})
+        self.assertEqual(tabs_of(narrowed), {"p-p1": "1", "p-p2": "0"})         # Planning: its tab and New Ticket box stay
+        self.assertIn('<span class="qa-board-number">1</span> waiting for you', tb.board_of(narrowed, "p-p1"))
+        self.assertIn("in this phase", tb.board_of(narrowed, "p-p1"))
+        self.assertIn("planning", re.findall(r'data-qa-tab="([^"]+)"', narrowed))
+
+    def test_every_link_and_form_the_board_builds_carries_the_filter(self):
+        text = self.page(path="/?tab=p-p1&phase=goal-2")
+        tab_links = re.findall(r'<a href="([^"]+)" data-qa-tab=', text)
+        self.assertTrue(tab_links and all("phase=goal-2" in one for one in tab_links), tab_links)
+        self.assertIn("card=ACM-2", tb.card_of(tb.board_of(text, "p-p1"), "ACM-2"))
+        self.assertIn("phase=goal-2", re.search(r'href="([^"]*card=ACM-2[^"]*)"', text).group(1))
+        self.assertIn('data-qa-card-close="/?tab=p-p1&amp;phase=goal-2"', text)
+        forms = re.findall(r"<form [^>]*>.*?</form>", text, re.S)
+        posted = [one for one in forms if 'method="post"' in one and "csrf_token" in one and "/signout" not in one]
+        self.assertTrue(posted)
+        for form in posted + [one for one in forms if "qa-card-close" in one]:
+            self.assertIn('<input type="hidden" name="phase" value="goal-2">', form)
+        self.assertIn('data-qa-phase="goal-2"', text)
+
+    def test_a_press_without_script_lands_on_the_narrowed_board(self):
+        answer = self.post("/note", ticket="id-2", round="2", note="a note", do="save", tab="p-p1", phase="goal-2")
+        self.assertEqual(answer.status, 303)
+        self.assertIn("phase=goal-2", answer.header("Location"))
+        forged = self.post("/note", ticket="id-2", round="2", note="a note", do="save", tab="p-p1", phase=HOSTILE)
+        self.assertNotIn("phase", forged.header("Location"))
+        self.assertNotIn("script", forged.header("Location"))
+
+    def test_an_in_place_answer_and_a_section_drawn_again_keep_the_filter_in_their_forms(self):
+        answer = self.post("/note", ticket="id-2", round="2", note="a note", do="save", tab="p-p1", phase="goal-2", inplace=True)
+        self.assertIn('<input type="hidden" name="phase" value="goal-2">', answer.text)
+        again = self.client.get("/section?key=t-ACM-2&phase=goal-2", HOST)
+        self.assertIn('<input type="hidden" name="phase" value="goal-2">', again.text)
+        plain = self.client.get("/section?key=t-ACM-2&phase=" + HOSTILE, HOST)
+        self.assertNotIn('name="phase"', plain.text)
+
+    def test_the_poll_and_the_fragment_are_of_the_narrowed_view(self):
+        text = self.page(path="/?tab=p-p1&phase=goal-2")
+        drawn = re.search(r'id="qa-refresh"[^>]*data-qa-version="([^"]+)"', text).group(1)
+        polled = json.loads(self.client.get("/view/version?phase=goal-2", HOST).text)["version"]
+        self.assertEqual(polled, drawn)
+        fragment = self.client.get("/view/board?tab=p-p1&phase=goal-2", HOST).text
+        self.assertIn('data-qa-version="%s"' % drawn, fragment)
+        self.assertIsNone(tb.card_of(fragment, "ACM-41"))
+        self.assertIn("Showing phase", fragment)
+
+    def test_a_change_outside_the_phase_does_not_move_the_narrowed_version_and_one_inside_does(self):
+        def version(path):
+            return json.loads(self.client.get(path, HOST).text)["version"]
+        narrowed, whole = version("/view/version?phase=goal-2"), version("/view/version")
+        self.board.open_rows[3] = tl.open_row(41, "in_review", "a-ref", goalId="goal-1")          # outside: ACM-41 moves lane
+        self.refresh()
+        self.assertEqual(version("/view/version?phase=goal-2"), narrowed)
+        self.assertNotEqual(version("/view/version"), whole)
+        self.board.open_rows.append(tl.open_row(46, "in_progress", "a-par"))                    # outside: a ticket arrives
+        self.refresh()
+        self.assertEqual(version("/view/version?phase=goal-2"), narrowed)
+        self.board.open_rows[5] = tl.open_row(43, "in_review", "a-ref", goalId="goal-2")          # inside: ACM-43 moves lane
+        self.refresh()
+        self.assertNotEqual(version("/view/version?phase=goal-2"), narrowed)
+
+    def test_the_window_is_narrowed_by_the_same_code(self):
+        text = self.page(path="/?frame=1&tab=p-p1&phase=goal-2")
+        self.assertNotIn('data-qa-unit="t-ACM-1"', text)
+        self.assertIn("Showing phase <bdi>exec-second</bdi>", text)
+        tab_links = re.findall(r'<a href="([^"]+)" data-qa-tab=', text)
+        self.assertTrue(all(one.startswith("/?frame=1&amp;") and "phase=goal-2" in one for one in tab_links), tab_links)
+
+    def test_the_archive_shows_all_and_its_links_back_to_the_board_keep_the_filter(self):
+        text = self.page(path="/?tab=p-p1&sub=archive&phase=goal-2")
+        board_link = re.search(r'<a href="([^"]+)" data-qa-sub="waiting"', text).group(1)
+        self.assertEqual(board_link, "/?tab=p-p1&amp;phase=goal-2")
+        archive_link = re.search(r'<a href="([^"]+)" data-qa-sub="archive"', text).group(1)
+        self.assertIn("phase=goal-2", archive_link)
+
+    def test_a_kept_goal_no_open_ticket_carries_narrows_to_an_empty_board_and_says_so(self):
+        self.goals({41: None})
+        text = self.page(path="/?tab=p-p1&phase=goal-1")
+        self.assertIn("Showing phase <bdi>exec-first</bdi>: 0 of 7 open tickets.", head_of(text))
+
+
+class ForgedTest(PhaseCase):
+    def setUp(self):
+        super().setUp()
+        self.goals({2: "goal-2"})
+
+    def test_an_id_that_is_no_kept_goal_shows_the_whole_board_with_a_sentence_and_is_never_drawn(self):
+        whole = self.page(path="/?tab=p-p1")
+        for asked in (HOSTILE, "goal-other-company", "goal-gone", "%2Fevil", "x" * 5000):
+            text = self.page(path="/?tab=p-p1&phase=" + asked)
+            self.assertIn("The phase this address asks for is not one this board knows, so the whole board is shown.", head_of(text))
+            self.assertNotIn(asked, text)
+            self.assertNotIn("script>alert", text)
+            self.assertNotIn("&lt;script", text)
+            self.assertNotIn("%3Cscript", text)
+            self.assertNotIn("data-qa-phase", text)
+            for href in hrefs(text):
+                self.assertNotIn("phase=goal-other", href)
+                self.assertNotIn("phase=%", href)
+            self.assertEqual(tb.board_of(text, "p-p1"), tb.board_of(whole, "p-p1"))
+            self.assertEqual(tabs_of(text), tabs_of(whole))
+
+    def test_an_empty_phase_is_no_filter(self):
+        self.assertNotIn("not one this board knows", self.page(path="/?tab=p-p1&phase="))
+
+    def test_a_goal_of_another_company_is_not_kept_so_not_a_phase(self):
+        self.board.goal_rows.append({"id": "goal-x", "companyId": "other", "title": "exec-theirs"})
+        self.board.open_rows[4]["goalId"] = "goal-x"
+        self.refresh()
+        text = self.page(path="/?tab=p-p1&phase=goal-x")
+        self.assertIn("not one this board knows", text)
+        self.assertNotIn("exec-theirs", text)
+
+
+class CutTest(PhaseCase):
+    def test_a_goals_list_kept_at_its_bound_says_so_where_the_phases_are_chosen(self):
+        self.board.goal_rows = [{"id": "goal-%d" % n, "companyId": "acme", "title": "exec-%03d" % n} for n in range(1, 260)]
+        self.goals({41: "goal-1", 42: "goal-250"})
+        kept = lanes.kept_of(self.project())
+        self.assertEqual(len(kept.goals), lanes.GOALS_MAX)
+        head = head_of(self.page(path="/?tab=p-p1"))
+        control = re.search(r'<nav class="qa-phases".*?</nav>', head, re.S).group(0)
+        self.assertIn("The board has %d goals or more, and only %d are kept" % (lanes.GOALS_MAX, lanes.GOALS_MAX), control)
+        self.assertIn("1 phase is listed here", control)
+        self.assertNotIn("goal-250", head)
+
+    def test_fewer_goals_than_the_bound_say_nothing_of_it(self):
+        self.goals({41: "goal-1"})
+        self.assertNotIn("only %d are kept" % lanes.GOALS_MAX, self.page(path="/?tab=p-p1"))
+
+
+class VersionPartTest(PhaseCase):
+    def test_the_narrowed_part_holds_the_phases_tickets_only(self):
+        self.goals({2: "goal-2"})
+        kept = lanes.kept_of(self.project())
+        part = lanes.version_part(kept, "goal-2")
+        self.assertEqual([one[1] for one in part[0]], ["ACM-2"])
+        self.assertEqual(lanes.version_part(kept), lanes.version_part(kept, ""))
+        self.assertNotEqual(fresh.version({"waiting": {}, "planning": {}, "tabs": []}, part),
+                            fresh.version({"waiting": {}, "planning": {}, "tabs": []}, lanes.version_part(kept)))
