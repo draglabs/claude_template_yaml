@@ -492,9 +492,9 @@ restart, a file edit or a server login.
   is also a front-door entry, made by whoever administers the service.
 - **Feature switches.** The service has no dev instance, so work that is merged and not
   yet accepted ships as a soft switch
-  ([FWADR-049](adrs/fwadr-049-local-cycle-qa-then-refactor.md) decision 4a): listed on
-  the settings page, per project, off until a presser switches it on, and changed with
-  no deploy and no restart. Every switch is declared in one list in the code; a name
+  ([FWADR-049](adrs/fwadr-049-local-cycle-qa-then-refactor.md) decision 4a): listed at
+  the top of the settings page, above everything else on it, per project, off until a
+  presser switches it on, and changed with no deploy and no restart. Every switch is declared in one list in the code; a name
   not on the list is an error. Off, the service behaves as it did before the feature.
   A switch is removed from the code once its feature is accepted.
 - **Users:** add one, remove one, set a password. Removing a user or changing a
