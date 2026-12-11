@@ -246,9 +246,15 @@ test("F1: lanes switched on under a page drawn without them: nothing is drawn, i
   const h = harness({ html: FIX("lanes_page_off.html") });
   h.answers.board = () => ({ status: 200, body: FIX("lanes_fragment_same.html") });
   const before = h.timers.length;
+  const box = h.doc.querySelector("textarea");
+  box.value = "typed before the switch";
   await poll(h);
   assert.equal(h.doc.querySelectorAll("[data-qa-board], li[data-qa-card], .qa-card-close").length, 0);
   assert.match(said(h.doc), /lanes were switched on.*reload this page/i);
+  assert.equal(h.doc.body.textContent.split("reload this page to see them").length - 1, 1);     // said once: the head says only that it stopped
+  assert.match(h.doc.querySelector("[data-qa-heard]").textContent, /stopped looking for changes when the lanes were switched on/);
+  assert.equal(box.value, "typed before the switch");                                            // nothing typed is lost
+  assert.equal(h.doc.querySelector("textarea"), box);
   assert.equal(h.timers.slice(before).filter((one) => !one.cleared && one.ms === 20000).length, 0);     // no next ask
 });
 
@@ -320,7 +326,7 @@ test("F3: a press from the panel on a ticket that left: the answer is in the pan
   await settle();
   const answer = article(h.doc, "ACM-2").querySelector(".qa-result");
   assert.match(answer.textContent, /That ticket is not in the list this page was drawn from/);
-  assert.equal(answer.getAttribute("role"), "alert");
+  assert.equal(answer.getAttribute("role"), "status");            // one rule: a sentence of the service's is a status, here as in its section
   assert.equal(h.doc.activeElement, answer);
   assert.equal(h.doc.getElementById("acts-top"), top);
   assert.ok(!/not in the list/.test(top.textContent));

@@ -94,8 +94,9 @@ def display_name(name: str) -> str:
 
 
 def monogram(name: str) -> str:
-    words = [one for one in re.split(r"[\s_]+", display_name(name)) if one]
-    return "".join(word[0] for word in words[:2]).upper()
+    """The first letter or digit of the name's first two words; "" for a name with none (marks and controls are no monogram)."""
+    words = ["".join(one for one in word if one.isalnum()) for word in re.split(r"[\s_]+", display_name(name))]
+    return "".join(word[0] for word in [one for one in words if one][:2]).upper()
 
 
 def _ticket_words(ticket: lanes.OpenTicket) -> str:

@@ -84,7 +84,7 @@ class StartOffPageTest(tl.LanesCase):
         # Ruled 2026-12-10: it is said as waiting to be started and is in neither the head's number nor the tab's count.
         app = tb.board_of(page, "p-p1")
         self.assertIn('<span class="qa-board-number">2</span> waiting for you', app)
-        self.assertIn("on App: 1 waiting to be started, 1 to try, 1 to accept.", app)
+        self.assertIn("on <bdi>App</bdi>: 1 waiting to be started, 1 to try, 1 to accept.", app)
         self.assertIn('data-qa-tab="p-p1" aria-current="page">App <span class="qa-count">2<', page)
 
 

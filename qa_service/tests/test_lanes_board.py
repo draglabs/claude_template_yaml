@@ -58,7 +58,7 @@ class ReadOnlyBoardTest(BoardCase):
         text = self.page(path="/?tab=p-p1")
         app = board_of(text, "p-p1")
         self.assertIn('<span class="qa-board-number">2</span> waiting for you', app)
-        self.assertIn("on App: 1 to try, 1 to accept.", app)
+        self.assertIn("on <bdi>App</bdi>: 1 to try, 1 to accept.", app)
         counts = dict(re.findall(r'data-qa-tab="([^"]+)"[^>]*>[^<]*<span class="qa-count">(\d+)<', text))
         self.assertEqual(counts, {"p-p1": "2", "p-p2": "0", "planning": "1"})     # Website has only a ticket of the team's: a tab, counting 0
 
@@ -116,6 +116,37 @@ class ReadOnlyBoardTest(BoardCase):
         self.assertNotIn(tv.MARKUP, text)
         self.assertIn(str(escape(tv.MARKUP)), card_of(text, "ACM-41"))
         self.assertNotIn("<b>agent</b>", text)
+
+    def test_a_board_link_is_to_that_ticket_on_the_registered_board_whatever_its_identifier_holds(self):
+        # The identifier is the board's word. In the link it is one quoted segment of the path under the registration's board address:
+        # no `/`, `..`, `?`, `#` or `@` in it can make "Open on the board" lead anywhere else on the board, or off it.
+        odd = ["ACM-71/../../../evil?x=1#frag", "ACM-72@evil.example.test/x", "ACM-73 javascript:alert(1)", "ACM-74\\..\\x", 'ACM-75"><b>']
+        for n, identifier in enumerate(odd):
+            row = tl.open_row(70 + n, "blocked", "a-par", ({"id": "label-5", "name": "fdr_blocked"},))
+            row["identifier"] = identifier
+            self.board.open_rows.append(row)
+        self.refresh()
+        self.refresh()
+        app = board_of(self.page(path="/?tab=p-p1"), "p-p1")
+        links = re.findall(r'<a class="qa-(?:card-id|btn)" href="(https://[^"]*)" target="_blank" rel="noopener noreferrer">', app)
+        self.assertEqual(len([one for one in links if "ACM-7" in one]), 2 * len(odd))       # the identifier and "Answer on the board"
+        for link in links:
+            self.assertRegex(link, r"^https://board\.example\.test/ACM/issues/[A-Za-z0-9%._~-]+$")
+        self.assertIn("https://board.example.test/ACM/issues/ACM-71%2F..%2F..%2F..%2Fevil%3Fx%3D1%23frag", links)
+        self.assertNotIn("<b>", app)
+
+    def test_the_boards_words_are_isolated_from_the_services_around_them(self):
+        # A right-to-left override in a title, a holder's or a project's name turns only that name about, never the count or the
+        # sentence beside it: each is drawn in a <bdi>.
+        self.board.open_rows[3]["title"] = "\u202eevil"
+        self.board.agent_rows.append({"id": "a-odd", "name": "\u202eagent"})
+        self.board.open_rows[4]["assigneeAgentId"] = "a-odd"
+        self.refresh()
+        self.refresh()
+        app = board_of(self.page(path="/?tab=p-p1"), "p-p1")
+        for said in ("<bdi>\u202eevil</bdi>", "<bdi>\u202eagent</bdi>", "on <bdi>App</bdi>:"):
+            self.assertIn(said, app)
+        self.assertIn('<span class="qa-mono" aria-hidden="true">A</span>', app)        # a monogram is letters and digits only
 
     def test_a_list_that_came_back_full_is_said(self):
         self.store().save_open(self.clock(), self.kept().__class__(**dict(self.kept().__dict__, full=True, came=500)).to_json())

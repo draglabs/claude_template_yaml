@@ -426,6 +426,7 @@
     + "again in the new tab the link opens; the forms on this page will not send after that, so copy what you typed into the view there.";
   var SWITCHED_OFF = "This page no longer looks for changes by itself: reload it to see the latest.";
   var LANES_ON = "The lanes were switched on for this board: reload this page to see them. Until then it no longer looks for changes by itself.";
+  var STOPPED_LANES_ON = "This page stopped looking for changes when the lanes were switched on, so what it shows may be old.";
   // While the page does not ask (signed out, the switch off, the service not answering, the page not in front), no line says how long
   // ago the board was heard from or read: each such line says, without a clock, that what is shown may be old (W-H7 fix 3).
   var STOPPED_SIGNED_OUT = "This page stopped looking for changes when you were signed out, so what it shows may be old.";
@@ -1119,7 +1120,7 @@
           // a page drawn without it (no stylesheet, no card script): nothing is drawn, it says to reload and stops asking.
           var lanesHere = doc.querySelector("main[data-qa-lanes]");
           var lanesThere = fragment.hasAttribute("data-qa-lanes");
-          if (lanesThere && !lanesHere) { stop(); cover(LANES_ON); lines.say(LANES_ON, { keep: true }); return undefined; }
+          if (lanesThere && !lanesHere) { stop(); cover(STOPPED_LANES_ON); lines.say(LANES_ON, { keep: true }); return undefined; }
           if (lanesHere && !lanesThere) unlane(doc, lanesHere, ctx);
           var before = cardLanes(doc);
           var result = drawBoard(doc, fragment, ctx, win);
@@ -1750,7 +1751,7 @@
       list(where.querySelectorAll("[data-qa-away]")).forEach(function (one) { one.remove(); });
       var line = doc.createElement("p");
       line.className = part ? "qa-card-said" : "qa-result";
-      line.setAttribute("role", "alert");
+      line.setAttribute("role", "status");              // the service's sentence, read as where the service draws it (the focus goes to it)
       line.setAttribute("tabindex", "-1");
       line.setAttribute("data-qa-away", "");
       line.textContent = words;
