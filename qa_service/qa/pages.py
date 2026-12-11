@@ -69,16 +69,17 @@ def render_for(request, name: str, nav: bool = False, **values) -> str:
              "watch": request.app.services.page_periods.watch() if request.app.services.page_periods is not None else ""}
     if nav or request.user:
         # W-J7: where an identifier in the board's text leads, from the kept lists, read only when a text holds one
-        shell["ticket_links"] = ticket_links.Lazy(lambda: _index(request, values.get("phase")))
+        shell["ticket_links"] = ticket_links.Lazy(lambda: _index(request, values.get("phase"), values.get("page")))
     return render(name, qa=shell, **values)
 
 
-def _index(request, phase) -> "ticket_links.Index":
+def _index(request, phase, page=None) -> "ticket_links.Index":
     from . import lanes, view               # the kept lists and the sections, as the page's own parts read them
     from .handlers import section
     held = request.project.store.load_archive()
     found = section.snapshot(request)
-    return ticket_links.index_of(lanes.kept_of(request.project), archive.Kept.from_json(held.body if held else None),
-                                 view.sections_of(found, section.viewer_for(request)),
+    # The sections the page draws: the built page's own (view.build) when this is one, else by the same rule from what is kept.
+    sections = page["sections"] if isinstance(page, dict) and "sections" in page else view.sections_of(found, section.viewer_for(request))
+    return ticket_links.index_of(lanes.kept_of(request.project), archive.Kept.from_json(held.body if held else None), sections,
                                  found.projects if found is not None else None, found.planning_project_id if found is not None else "",
                                  framed=bool(request.frame_suffix), phase=phase if isinstance(phase, str) else "")

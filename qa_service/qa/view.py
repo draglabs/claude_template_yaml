@@ -716,6 +716,8 @@ def build(registration: "Registration", kept: Optional["KeptList"], rows: Mappin
             "release_url": "https://%s/release" % registration.qa_host if registration.releases else "",
             "no_result": NO_RESULT, "rerun": rerun or {"state": "absent"}, "harness_said": harness_said or {},
             **_tabs(registration, snapshot, waiting, planning, tab, framed, archive_tabs, sub, boards, board_tabs, phase)}
+    # W-J7: which tickets have a section, for where a link to one leads (pages._index); no part of any print
+    page["sections"] = sections_of(snapshot, viewer) if waiting["state"] == "list" else {}
     if boards is not None:
         # W-J5: every tab's board, a tab with no card drawn with its six lanes empty; the open card is not part of any print (open_key).
         page["boards"] = {one["id"]: dict(boards.get(one["id"]) or lanes_page.empty_board(lanes_in.kept), label=one["label"])
