@@ -90,6 +90,8 @@ Items started before 2026-12-04 (through W-H4 and W-H6) ran the earlier cycle: a
 | W-J17 | [A typed note is sent once; an open ticket nobody holds says so](w-j17.md) | S | ⚠️ | done | Orchestrator (template orchestrator) | W-J12 |
 | W-J18 | [The page opens where something waits; the head follows the one count](w-j18.md) | XS | — | done | Orchestrator (template orchestrator) | W-J6 |
 | W-J19 | [A seventh lane, Complete: the ten most recently closed](w-j19.md) | S | — | done | Orchestrator (template orchestrator) | W-J16, W-J15 |
+| W-J20 | [Hardening: the closed read backs off, titles cut, the poll remembers its version, a press's note under the once rule, drafts never hidden](w-j20.md) | M | ⚠️ | pending | — | W-J19 |
+| W-J21 | [Looks: lane heads, the chat button, a typed panel on narrowing, the Archive's answer, tabs when narrowed](w-j21.md) | S | — | pending | — | W-J19 |
 
 ## Notes
 
