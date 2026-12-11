@@ -591,7 +591,6 @@
       var whole = doc.importNode(fresh, true);
       var restingWhole = keepSentences(old, whole, doc);
       old.replaceWith(whole);
-      cardActs(doc, whole, null);
       restFocus(whole, restingWhole);
       placed(whole, ctx);
       return whole;
@@ -815,7 +814,6 @@
     // button would go from under him, and the focus to the page. Only a board: with lanes off, release is as before.
     var on = doc.activeElement;
     if (on && on.matches && on.matches("button[data-qa-show-newer]") && doc.querySelectorAll("[data-qa-board][data-qa-newer]").length) return;
-    cardsAfter(doc);
     var anchor = anchorOf(doc);
     ctx.moved = null;
     list(doc.querySelectorAll("[data-qa-unit]")).forEach(function (one) {
@@ -1596,12 +1594,14 @@
   // Fix-1 (F1): the lanes switch turned off under an open page. The fragment is today's (no board, no card marks); the page is made
   // today's in place before it is drawn: the boards go, the sections lose their card marks and Close, and the layout class goes, so
   // every section is in the stack again (the lanes' rules all hang on it). The open card's section stays where it is, with its text and
-  // the focus. The focus on a card goes to that ticket's section title (or the tab), never to the page.
+  // the focus. The focus on a card goes to that ticket's section title (or the tab), from anywhere else on a board to the tab, never
+  // to the page.
   function unlane(doc, root, ctx) {
     var active = doc.activeElement;
     var card = cardHolding(active);
     var closing = active && active.closest ? active.closest(".qa-card-close") : null;
-    var to = card ? fromCard(doc, card) : closing ? closing.closest("article").querySelector("h3 a") || tabOnView(doc) : null;
+    var onBoard = active && active.closest ? active.closest("[data-qa-board]") : null;       // the head, New ticket: gone with the board
+    var to = card ? fromCard(doc, card) : closing ? closing.closest("article").querySelector("h3 a") || tabOnView(doc) : onBoard ? tabOnView(doc) : null;
     list(doc.querySelectorAll("[data-qa-board]")).forEach(function (one) {
       if (one.hasAttribute("data-qa-unit")) { delete ctx.newer[keyOf(one)]; delete ctx.markedActs[keyOf(one)]; }
       one.remove();
@@ -1643,8 +1643,8 @@
     if (!root) return null;
     var query = root.getAttribute("data-qa-lanes");
     var media = win.matchMedia && query ? win.matchMedia(query) : null;
-    var framed = doc.body && doc.body.getAttribute("data-qa-framed") === "1";
-    var wide = function () { return root.hasAttribute("data-qa-lanes") && Boolean(media && media.matches) && !framed; };
+    // (The bubble's window is never wide: its page carries no mark, so none of this runs there.)
+    var wide = function () { return root.hasAttribute("data-qa-lanes") && Boolean(media && media.matches); };
     var cards = { released: null };
     var openOne = function () { return doc.querySelectorAll("article[data-qa-open-card]")[0] || null; };
     var cardLink = function (key) {

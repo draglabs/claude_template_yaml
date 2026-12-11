@@ -68,6 +68,14 @@ class LanesFixturesTest(tl.LanesCase):
         self.keep("lanes_answer_gone.html", self.post("/press", ticket="id-2", round="2", kind="accept", identifier="ACM-2", inplace=True))
         self.check()
 
+    def test_a_draft_is_kept_for_a_ticket_whose_card_presses(self):
+        # A note saved as a draft on ACM-2 (in another window): its block changes and its card's Accept becomes "Open to accept",
+        # so the draft is seen before it goes with a press. The board's own print does not move: only the block's.
+        self.assertEqual(self.post("/note", ticket="id-2", round="2", note="kept as a draft", do="save").status, 303)
+        self.keep("lanes_fragment_draft.html", self.client.get("/view/board?tab=p-p1", tl.HOST))
+        self.assertIn('data-qa-card-open="t-ACM-2">Open to accept</a>', self.found["lanes_fragment_draft.html"])
+        self.check()
+
     def test_the_switch_turned_under_an_open_page(self):
         # Fix-1 (F1): a page drawn with lanes on, then the fragment with it off; and a page drawn with it off, then the fragment with it on.
         self.store().set_switch(lanes.SWITCH, False)
