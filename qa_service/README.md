@@ -1968,7 +1968,10 @@ are in `qa/lanes_page.py`, the page's part in `_lanes.html`, `_card.html`, `_car
   ticket arrived, 1 left and 1 changed.": changed is a card that moved lane). The page, the poll and the fragment take the board from one
   place (`handlers/lanes_part.lanes_in`) and the version holds each board's print, never the open card. A card's part is never drawn under his focus on its button or link (the board is held with the foot bar; the
   part is drawn when he leaves it), and is not drawn at all when nothing in it changed (the held watch draws its block every few
-  seconds); a board drawn again by Show the newer state puts the focus on the same card, else on the board's head (fix-1). The page and
+  seconds); a board drawn again by Show the newer state puts the focus on the same card, else on the board's head (fix-1). The focus
+  the page puts on a card's answer after a press from that card rests there, as on a section's heading (W-J13): another hand's change,
+  and the pressed ticket's own move, are drawn under it at the next ask, the focus put back on that ticket's card in its new lane (its
+  answer kept on it), or on the board's head if it left; focus he moved himself onto a card's control still holds the board. The page and
   the fragment carry `data-qa-lanes` while the switch is on: switched off under an open page, the page becomes today's stack in place at
   the next draw (boards and card marks taken away, the open card's section left with its text and focus); switched on under a page drawn
   without it, the page says "The lanes were switched on for this board: reload this page to see them." once, in the foot bar, and

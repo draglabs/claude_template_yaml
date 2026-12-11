@@ -483,7 +483,8 @@
 
   // Whether he is in this unit: busy in its block (text, a focused notes box, something in flight, an opener open), or the focus is
   // anywhere in it (a link, a button, an open opener's summary): drawing it again would drop that focus. Focus resting on a result
-  // sentence, or on the block itself, where a press or a note puts it, is not doing something (W-H4's rule), nor is focus on the summary
+  // sentence, or on the block itself, where a press or a note puts it, or where the page put it to rest ([data-qa-rest]: a section's
+  // heading, a card's answer, W-J13), is not doing something (W-H4's rule), nor is focus on the summary
   // of a closed opener (W-H7 fix 4): closing it releases the unit. A unit drawn again gets the focus back on the same sentence or
   // summary (drawUnit); one that goes instead (it left, moved tabs, or left the Archive) hands the focus on (handOn).
   function holdsHim(unit, doc) {
@@ -495,7 +496,7 @@
     // A board with a card's press on its way is not drawn under the press, wherever the focus is (the pressed button, turned off,
     // loses it): the card stays off with its "on its way" line, as a section with a press on its way stays as it is (W-J9).
     if (unit.hasAttribute("data-qa-board") && sendingIn(unit)) return true;
-    var resting = Boolean(active && (active === acts || (active.matches && active.matches(".qa-result, h3[data-qa-rest]")) || closedSummary(active)));
+    var resting = Boolean(active && (active === acts || (active.matches && active.matches(".qa-result, [data-qa-rest]")) || closedSummary(active)));
     return Boolean(acts && busy(acts, { focus: true })) || Boolean(active && active !== doc.body && !resting && unit.contains(active));
   }
 
@@ -610,6 +611,7 @@
     if (printOf(old).whole !== printOf(fresh).whole) {
       var onTitle = doc.activeElement;
       var rested = Boolean(onTitle && onTitle.matches && onTitle.matches("h3[data-qa-rest]") && old.contains(onTitle));
+      var onCard = restingOnCard(onTitle, old);
       list(old.childNodes).forEach(function (child) { if (child !== oldActs) old.removeChild(child); });
       var head = doc.importNode(fresh, true);
       var headActs = actsOf(head);
@@ -620,6 +622,7 @@
       });
       ["class", "data-qa-fp"].forEach(function (name) { old.setAttribute(name, fresh.getAttribute(name) || ""); });
       if (rested) restOnTitle(oldActs || old);            // the heading he rested on was drawn again: the focus is on the new one
+      if (onCard) restOnCard(old, onCard, doc, ctx);
     }
     if (blockChanged && !heldPress(oldActs) && !sendingIn(oldActs)) {
       var block = doc.importNode(freshActs, true);
@@ -1593,6 +1596,7 @@
     if (pressedHere || resting) {
       // On what the card now says, else on its control (a held press given back: the button is there again), never to the page.
       var said = drawn.querySelector("[tabindex]") || drawn.querySelector("a, button");
+      if (said && said.matches("[tabindex]")) said.setAttribute("data-qa-rest", "");      // W-J13: resting, as a section's heading is
       if (said) said.focus({ preventScroll: true });
     }
   }
@@ -1616,6 +1620,28 @@
     var head = board ? board.querySelector(".qa-board-count") : null;
     if (head) head.setAttribute("tabindex", "-1");
     return head;
+  }
+
+  // W-J13: the focus the page put on a card's answer (data-qa-rest) rests, as on a section's heading: a board drawn again under it
+  // puts it back on that ticket's card in its new place, the card keeping what the press said (as cardActs keeps it), else on the
+  // card's first control, or on the board's head if the ticket left. What a resting focus in this board is on: the card and its words.
+  function restingOnCard(active, board) {
+    var card = active && active.matches && active.matches("[data-qa-rest]") && board.contains(active) ? cardHolding(active) : null;
+    if (!card) return null;
+    var part = active.closest("[data-qa-card-act]");
+    return { key: card.getAttribute("data-qa-card"), from: active, said: part ? part.querySelector(".qa-card-said") : null };
+  }
+
+  function restOnCard(board, rest, doc, ctx) {
+    var card = cardOf(board, rest.key);
+    var part = card ? card.querySelector("[data-qa-card-act]") : null;
+    if (part && rest.said && !part.querySelector(".qa-card-said")) part.insertBefore(doc.importNode(rest.said, true), part.firstChild);
+    var sentence = part ? part.querySelector("[tabindex]") : null;
+    var target = sentence || boardSpot(board, rest.key);
+    if (!target) return;
+    if (sentence || !card) target.setAttribute("data-qa-rest", "");
+    target.focus({ preventScroll: true });
+    ctx.moved = { from: rest.from, to: target };          // the page keeps its place (keepPlace)
   }
 
   // Fix-1 (F1): the lanes switch turned off under an open page. The fragment is today's (no board, no card marks); the page is made
@@ -1790,6 +1816,7 @@
       line.setAttribute("role", "status");              // the service's sentence, read as where the service draws it (the focus goes to it)
       line.setAttribute("tabindex", "-1");
       line.setAttribute("data-qa-away", "");
+      if (part) line.setAttribute("data-qa-rest", "");     // W-J13: on a card, resting
       line.textContent = words;
       where.insertBefore(line, where.firstChild);
       line.focus();
