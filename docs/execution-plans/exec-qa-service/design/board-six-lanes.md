@@ -87,6 +87,7 @@ The drawing does not show one; this is the Template Developer's ruling.
   the open one holds unsent typed text, which is kept as a draft as today.
 - The open ticket is part of the address, so a reload and a link land on it. Esc and a
   Close button close it and return focus to the card.
+- A click on the board outside the panel closes it as Esc does: the draft is kept and focus goes to the card it was opened from. If the click landed on another card's button or link, the panel closes and that control acts, so one click reaches a covered card's neighbour and nothing is lost. A click that starts inside the panel and ends outside (selecting text) does not close it. Ruled 2026-12-10 after QA found the panel covers the right-hand lanes; if the cover proves too much in use, the next step is a panel that opens on the side away from the opened card's lane.
 - **Start** and **Accept** on a card press from the card, without opening it, when he
   has no note to send; the open panel has the same presses with the notes box.
 - In the stacked list (the bubble's window, narrow windows) nothing opens over
