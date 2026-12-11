@@ -64,7 +64,7 @@ class ReadOnlyBoardTest(BoardCase):
 
     def test_what_fills_each_lane_is_said_with_the_labels_by_name(self):
         app = board_of(self.page(path="/?tab=p-p1"), "p-p1")
-        self.assertIn('<code>fdr_start</code> until you press Start', app)
+        self.assertIn('<code>fdr_start</code> until it is started', app)        # start-press off here: no Start is promised (fix-1)
         self.assertIn('<code>fdr_qa_2</code> then <code>lead_review</code> once accepted', app)
         self.assertIn("No label: the Refactor Developer is working on it", app)
         self.assertIn(str(escape(lanes_page.UNDER)), app)
@@ -104,7 +104,7 @@ class ReadOnlyBoardTest(BoardCase):
         text = self.page(path="/?tab=p-p1")
         self.assertIsNotNone(article_of(text, "ACM-1"))
         self.assertNotIn("data-qa-open-card>", text)
-        self.assertIn('<a href="/?tab=p-p1" data-qa-card-close>Close ACM-1</a>', text)
+        self.assertIn('<button class="qa-btn" type="submit" data-qa-card-close="/?tab=p-p1">Close ACM-1</button>', text)   # fix-1: a button
 
     def test_text_from_the_board_is_drawn_escaped(self):
         self.board.open_rows[3]["title"] = tv.MARKUP

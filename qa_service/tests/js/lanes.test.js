@@ -69,7 +69,7 @@ test("wide: a card's Open opens its section in place, in the address, with the f
   assert.ok(event.defaultPrevented);
   assert.ok(article(h.doc, "ACM-1").hasAttribute("data-qa-open-card"));
   assert.deepEqual(h.replaced, ["/?tab=p-p1&card=ACM-1"]);
-  assert.equal(h.doc.activeElement, article(h.doc, "ACM-1").querySelector("a[data-qa-card-close]"));
+  assert.equal(h.doc.activeElement, article(h.doc, "ACM-1").querySelector("button[data-qa-card-close]"));
   assert.deepEqual(h.fetched, []);
 });
 
@@ -89,7 +89,7 @@ test("Esc and Close close the card, the focus back on the card and the address w
     const h = harness();
     click(h.doc, card(h.doc, "ACM-1").querySelector("a[data-qa-card-open]"));
     if (how === "escape") h.doc.dispatchEvent({ type: "keydown", key: "Escape", target: h.doc.body });
-    else assert.ok(click(h.doc, article(h.doc, "ACM-1").querySelector("a[data-qa-card-close]")).defaultPrevented);
+    else assert.ok(click(h.doc, article(h.doc, "ACM-1").querySelector("button[data-qa-card-close]")).defaultPrevented);
     await settle();
     assert.equal(h.doc.querySelectorAll("article[data-qa-open-card]").length, 0, how);
     assert.equal(h.replaced[h.replaced.length - 1], "/?tab=p-p1", how);
@@ -205,6 +205,223 @@ test("Accept from the open card's own section keeps the focus in the section, on
   assert.ok(article(h.doc, "ACM-2").contains(h.doc.activeElement));
 });
 
+// --- W-J5 fix-1: what QA found ---
+
+const poll = async (h) => { h.timers.filter((one) => !one.cleared && one.ms === 20000).slice(-1)[0].fn(); await settle(); };
+const main = (doc) => doc.querySelector("main");
+const boardOf = (doc) => doc.querySelector('[data-qa-board="p-p1"]');
+const said = (doc) => doc.querySelector("[data-qa-said]").textContent;
+const acceptOf = (doc, id) => card(doc, id).querySelector("button[data-qa-card-press]");
+const showNewer = (doc) => doc.querySelector("button[data-qa-show-newer]");
+
+test("F1: lanes switched off under an open page: the page is today's stack in place, the open card's text kept, no reload", async () => {
+  const h = harness();
+  h.answers.board = () => ({ status: 200, body: FIX("lanes_fragment_off.html") });
+  click(h.doc, card(h.doc, "ACM-1").querySelector("a[data-qa-card-open]"));
+  const box = h.doc.getElementById("note-t-ACM-1");
+  box.value = "typed in the panel";
+  box.focus();
+  await poll(h);
+  assert.equal(h.doc.querySelectorAll("[data-qa-board]").length, 0);
+  assert.ok(!main(h.doc).classList.contains("qa-has-lanes"));
+  assert.ok(!main(h.doc).hasAttribute("data-qa-lanes"));
+  assert.equal(h.doc.querySelectorAll("article[data-qa-card-of], [data-qa-open-card], .qa-card-close, li[data-qa-card]").length, 0);
+  const shown = h.doc.querySelectorAll('[data-qa-panel="p-p1"] article h3 a').map((one) => one.textContent);
+  assert.deepEqual(shown, ["ACM-1", "ACM-2"]);                     // every waiting ticket of the tab, as today's page has them
+  assert.equal(h.doc.getElementById("note-t-ACM-1"), box);       // his section stayed, with its text and the focus
+  assert.equal(box.value, "typed in the panel");
+  assert.equal(h.doc.activeElement, box);
+});
+
+test("F1: switched off with the focus on a card, the focus goes to that ticket's section, never to the page", async () => {
+  const h = harness();
+  h.answers.board = () => ({ status: 200, body: FIX("lanes_fragment_off.html") });
+  card(h.doc, "ACM-2").querySelector("a.qa-card-id").focus();
+  await poll(h);
+  assert.equal(h.doc.querySelectorAll("[data-qa-board]").length, 0);
+  assert.equal(h.doc.activeElement, article(h.doc, "ACM-2") || h.doc.querySelectorAll("article h3 a").filter((one) => one.textContent === "ACM-2")[0]);
+});
+
+test("F1: lanes switched on under a page drawn without them: nothing is drawn, it says plainly to reload and stops asking", async () => {
+  const h = harness({ html: FIX("lanes_page_off.html") });
+  h.answers.board = () => ({ status: 200, body: FIX("lanes_fragment_same.html") });
+  const before = h.timers.length;
+  await poll(h);
+  assert.equal(h.doc.querySelectorAll("[data-qa-board], li[data-qa-card], .qa-card-close").length, 0);
+  assert.match(said(h.doc), /lanes were switched on.*reload this page/i);
+  assert.equal(h.timers.slice(before).filter((one) => !one.cleared && one.ms === 20000).length, 0);     // no next ask
+});
+
+test("F2: the focused card's own ticket changes lane: the board is held with the foot bar, the focus stays", async () => {
+  const h = harness();
+  h.answers.board = () => ({ status: 200, body: FIX("lanes_fragment_lane.html") });
+  const accept = acceptOf(h.doc, "ACM-2");
+  accept.focus();
+  await poll(h);
+  assert.equal(h.doc.activeElement, accept);
+  assert.ok(accept.isConnected);
+  assert.ok(boardOf(h.doc).hasAttribute("data-qa-newer"));
+  assert.match(said(h.doc) + h.doc.querySelector("[data-qa-held]").textContent, /1 ticket is held back while you are in it/);
+  // he leaves it: the board is drawn, the card in its new lane with its new button
+  h.doc.querySelector("a[data-qa-tab]").focus();
+  h.timers.filter((one) => one.ms === 0 && !one.cleared && !one.ran).forEach((one) => { one.ran = true; one.fn(); });
+  await settle();
+  const lanes = boardOf(h.doc).querySelectorAll("section.qa-lane");
+  assert.ok(lanes[3].querySelectorAll("li[data-qa-card]").some((one) => one.getAttribute("data-qa-card") === "t-ACM-2"));
+  assert.equal(card(h.doc, "ACM-2").querySelector("[data-qa-card-act] a").textContent, "Open to try");
+});
+
+test("F2: the focused card's ticket leaves: held, and Show the newer state puts the focus on the board's head", async () => {
+  const h = harness();
+  h.answers.board = () => ({ status: 200, body: FIX("lanes_fragment_gone.html") });
+  const accept = acceptOf(h.doc, "ACM-2");
+  accept.focus();
+  await poll(h);
+  assert.equal(h.doc.activeElement, accept);
+  assert.ok(boardOf(h.doc).hasAttribute("data-qa-newer"));
+  const button = showNewer(h.doc);
+  button.focus();
+  click(h.doc, button);
+  await settle();
+  assert.equal(card(h.doc, "ACM-2"), undefined);
+  assert.equal(h.doc.activeElement, boardOf(h.doc).querySelector(".qa-board-count"));
+});
+
+test("F2: Esc closes a panel whose ticket has left, the focus on the board's head", async () => {
+  const h = harness();
+  h.answers.board = () => ({ status: 200, body: FIX("lanes_fragment_gone.html") });
+  click(h.doc, card(h.doc, "ACM-2").querySelector("a[data-qa-card-open]"));
+  await poll(h);
+  h.doc.dispatchEvent({ type: "keydown", key: "Escape", target: h.doc.body });
+  await settle();
+  assert.equal(h.doc.querySelectorAll("article[data-qa-open-card]").length, 0);
+  assert.equal(h.doc.activeElement, boardOf(h.doc).querySelector(".qa-board-count"));
+});
+
+test("(a) a block drawn again with nothing new for its card leaves the card's part as it is", () => {
+  const h = harness();
+  const part = card(h.doc, "ACM-2").querySelector("[data-qa-card-act]");
+  const block = h.doc.getElementById("acts-t-ACM-2");
+  const again = block.cloneNode(true);
+  block.replaceWith(again);
+  api.cardActs(h.doc, again, null);
+  api.cardActs(h.doc, again, null);
+  assert.equal(card(h.doc, "ACM-2").querySelector("[data-qa-card-act]"), part);
+});
+
+test("F3: a press from the panel on a ticket that left: the answer is in the panel, with the focus, and the page's top is untouched", async () => {
+  const h = harness();
+  h.answers.post = () => ({ status: 200, body: FIX("lanes_answer_gone.html") });
+  click(h.doc, card(h.doc, "ACM-2").querySelector("a[data-qa-card-open]"));
+  const form = h.doc.getElementById("qa-form-t-ACM-2");
+  const button = form.querySelectorAll("button").filter((one) => one.getAttribute("value") === "accept")[0];
+  const top = h.doc.getElementById("acts-top");
+  h.doc.dispatchEvent({ type: "submit", target: form, submitter: button });
+  await settle();
+  const answer = article(h.doc, "ACM-2").querySelector(".qa-result");
+  assert.match(answer.textContent, /That ticket is not in the list this page was drawn from/);
+  assert.equal(answer.getAttribute("role"), "alert");
+  assert.equal(h.doc.activeElement, answer);
+  assert.equal(h.doc.getElementById("acts-top"), top);
+  assert.ok(!/not in the list/.test(top.textContent));
+});
+
+test("F3: a press from a card on a ticket that left: the answer is on the card, with the focus", async () => {
+  const h = harness();
+  h.answers.post = () => ({ status: 200, body: FIX("lanes_answer_gone.html") });
+  const button = acceptOf(h.doc, "ACM-2");
+  h.doc.dispatchEvent({ type: "submit", target: h.doc.getElementById(button.getAttribute("form")), submitter: button });
+  await settle();
+  const answer = card(h.doc, "ACM-2").querySelector(".qa-card-said");
+  assert.match(answer.textContent, /That ticket is not in the list/);
+  assert.equal(h.doc.activeElement, answer);
+});
+
+test("F3: narrow, the answer is where today's page draws it", async () => {
+  const h = harness({ wide: false });
+  h.answers.post = () => ({ status: 200, body: FIX("lanes_answer_gone.html") });
+  const form = h.doc.getElementById("qa-form-t-ACM-2");
+  const button = form.querySelectorAll("button").filter((one) => one.getAttribute("value") === "accept")[0];
+  h.doc.dispatchEvent({ type: "submit", target: form, submitter: button });
+  await settle();
+  assert.match(h.doc.getElementById("acts-top").textContent, /That ticket is not in the list/);
+  assert.equal(h.doc.activeElement, h.doc.getElementById("acts-top").querySelector(".qa-result"));
+});
+
+test("(b) widened with a section in hand, the address names the open card; closed, it does not", async () => {
+  const h = harness({ wide: false });
+  h.doc.getElementById("note-t-ACM-2").focus();
+  await turn(h, true);
+  assert.ok(article(h.doc, "ACM-2").hasAttribute("data-qa-open-card"));
+  assert.equal(h.replaced[h.replaced.length - 1], "/?tab=p-p1&card=ACM-2");
+  h.doc.dispatchEvent({ type: "keydown", key: "Escape", target: h.doc.body });
+  assert.equal(h.replaced[h.replaced.length - 1], "/?tab=p-p1");
+});
+
+test("(c) narrowed with the focus in a box, the box is scrolled into view", async () => {
+  const h = harness();
+  click(h.doc, card(h.doc, "ACM-2").querySelector("a[data-qa-card-open]"));
+  const box = h.doc.getElementById("note-t-ACM-2");
+  box.value = "typed";
+  box.focus();
+  const scrolled = [];
+  box.scrollIntoView = (how) => scrolled.push(how);
+  await turn(h, false);
+  assert.equal(h.doc.activeElement, box);
+  assert.equal(scrolled.length, 1);
+});
+
+// (i) the ruling of 2026-12-10: a click on the board outside the open panel closes it, as Esc does.
+const pointer = (doc, down, up) => {
+  down.dispatchEvent({ type: "pointerdown", target: down, button: 0 });
+  return click(doc, up || down);
+};
+
+test("(i) a click on the board outside the panel closes it, the focus back on its card, the text kept", async () => {
+  const h = harness();
+  click(h.doc, card(h.doc, "ACM-1").querySelector("a[data-qa-card-open]"));
+  h.doc.getElementById("note-t-ACM-1").value = "kept as Esc keeps it";
+  pointer(h.doc, boardOf(h.doc).querySelector(".qa-lanes-under"));
+  await settle();
+  assert.equal(h.doc.querySelectorAll("article[data-qa-open-card]").length, 0);
+  assert.equal(h.doc.activeElement, card(h.doc, "ACM-1").querySelector("a[data-qa-card-open]"));
+  assert.equal(h.doc.getElementById("note-t-ACM-1").value, "kept as Esc keeps it");
+  assert.equal(h.replaced[h.replaced.length - 1], "/?tab=p-p1");
+  assert.deepEqual(h.fetched, []);
+});
+
+test("(i) a click on another card's opener moves the panel there; on another card's press, the panel closes and the press goes", async () => {
+  const h = harness();
+  click(h.doc, card(h.doc, "ACM-1").querySelector("a[data-qa-card-open]"));
+  const opener = card(h.doc, "ACM-2").querySelector("a.qa-card-id");
+  assert.ok(pointer(h.doc, opener).defaultPrevented);
+  assert.ok(article(h.doc, "ACM-2").hasAttribute("data-qa-open-card"));
+  assert.ok(!article(h.doc, "ACM-1").hasAttribute("data-qa-open-card"));
+  // ACM-1 open again; its neighbour's Accept is pressed in one click
+  click(h.doc, card(h.doc, "ACM-1").querySelector("a[data-qa-card-open]"));
+  const event = pointer(h.doc, acceptOf(h.doc, "ACM-2"));
+  assert.ok(!event.defaultPrevented);                             // the browser's submit goes on: the press is made
+  assert.equal(h.doc.querySelectorAll("article[data-qa-open-card]").length, 0);
+});
+
+test("(i) a click inside the panel, or one that started there, does not close it; nor a click off the board", async () => {
+  const h = harness();
+  click(h.doc, card(h.doc, "ACM-1").querySelector("a[data-qa-card-open]"));
+  const panel = article(h.doc, "ACM-1");
+  pointer(h.doc, panel.querySelector("h3"));
+  pointer(h.doc, panel.querySelector("h3"), boardOf(h.doc).querySelector(".qa-lanes-under"));
+  pointer(h.doc, h.doc.querySelector("h1"));
+  await settle();
+  assert.ok(panel.hasAttribute("data-qa-open-card"));
+});
+
+test("(i) narrow: a click on the page closes nothing and changes no address", async () => {
+  const h = harness({ wide: false });
+  pointer(h.doc, h.doc.querySelector("h1"));
+  pointer(h.doc, boardOf(h.doc).querySelector(".qa-lanes-under"));
+  assert.deepEqual(h.replaced, []);
+});
+
 test("W-J9 refactor: a press from the open panel on its way turns off the ticket's card button too, and a failure gives both back", async () => {
   const h = harness();
   let answer;
@@ -223,5 +440,26 @@ test("W-J9 refactor: a press from the open panel on its way turns off the ticket
   answer(new Error("network"));
   await settle();
   assert.ok(!button.disabled);
+  assert.ok(!onCard.disabled);
+});
+
+test("fix-1 (i) with W-J9: while a press from the panel is on its way, a click on another card moves the panel; that ticket's button stays off", async () => {
+  const h = harness();
+  let answer;
+  h.win.fetch = (url, init) => (init && init.method === "POST" ? new Promise((resolve, reject) => { answer = reject; })
+    : Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve("") }));
+  click(h.doc, card(h.doc, "ACM-2").querySelector("a[data-qa-card-open]"));
+  const onCard = card(h.doc, "ACM-2").querySelector("button[data-qa-card-press]");
+  const form = h.doc.getElementById("qa-form-t-ACM-2");
+  const button = form.querySelectorAll("button").filter((one) => one.getAttribute("value") === "accept")[0];
+  h.doc.dispatchEvent({ type: "submit", target: form, submitter: button });
+  await settle();
+  const opener = card(h.doc, "ACM-1").querySelector("a[data-qa-card-open]");
+  assert.ok(pointer(h.doc, opener).defaultPrevented);
+  assert.ok(article(h.doc, "ACM-1").hasAttribute("data-qa-open-card"));
+  assert.ok(!article(h.doc, "ACM-2").hasAttribute("data-qa-open-card"));
+  assert.ok(onCard.disabled, "the ticket on its way still offers no second press");
+  answer(new Error("network"));
+  await settle();
   assert.ok(!onCard.disabled);
 });

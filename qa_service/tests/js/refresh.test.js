@@ -1797,3 +1797,16 @@ test("W-J9, switch on but the page no longer asking (signed out, the switch turn
     assert.equal(h.doc.querySelector("[data-qa-said]").outerHTML, before, String(status));
   }
 });
+
+test("W-J5 fix-1, lanes off: the focus moving to Show the newer state releases a unit held only by focus, as before", async () => {
+  const h = start(harness());
+  unit(h.doc, "t-ACM-1").querySelector("h3 a").focus();
+  changeTo(h, "fragment_back.html");
+  await h.tick();
+  assert.ok(isMarked(unit(h.doc, "t-ACM-1")));
+  showButton(h.doc).focus();
+  for (const one of h.live().filter((t) => t.ms === 0)) { one.ran = true; one.fn(); }
+  await settle();
+  assert.equal(unit(h.doc, "t-ACM-1").getAttribute("class"), "qa-ticket qa-ticket-2");
+  assert.equal(isMarked(unit(h.doc, "t-ACM-1")), false);
+});

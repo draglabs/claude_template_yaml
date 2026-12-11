@@ -26,7 +26,7 @@
   {% if waiting.state == "list" %}
       {% for entry in waiting.tickets if entry.tab == tab.id %}{% set t = entry.ticket %}
       <article class="qa-ticket qa-ticket-{{ t.round }}"{% if refresh %} data-qa-unit="{{ entry.acts.key }}" data-qa-fp="{{ entry|head_print }}"{% endif %}{% if boards %} data-qa-card-of="{{ entry.acts.key }}"{% if page.open_key == entry.acts.key %} data-qa-open-card{% endif %}{% endif %}>{% if boards %}
-        <p class="qa-card-close"><a href="{{ tab.href }}" data-qa-card-close>Close {{ t.identifier }}</a></p>{% endif %}
+        <form class="qa-card-close" method="get" action="/"><input type="hidden" name="tab" value="{{ tab.id }}"><button class="qa-btn" type="submit" data-qa-card-close="{{ tab.href }}">Close {{ t.identifier }}</button></form>{% endif %}
         <h3>
           <a href="{{ entry.url }}" target="_blank" rel="noopener noreferrer">{{ t.identifier }}</a>
           <span class="qa-tag qa-project">{{ t.project_words }}</span>
@@ -87,7 +87,7 @@
       {% if not planning.tickets and not planning.problem %}<p class="qa-empty">{{ planning.empty }}</p>{% endif %}
       {% for entry in planning.tickets %}{% set t = entry.ticket %}
       <article class="qa-ticket qa-ticket-planning"{% if refresh %} data-qa-unit="{{ entry.acts.key }}" data-qa-fp="{{ entry|head_print }}"{% endif %}{% if boards %} data-qa-card-of="{{ entry.acts.key }}"{% if page.open_key == entry.acts.key %} data-qa-open-card{% endif %}{% endif %}>{% if boards %}
-        <p class="qa-card-close"><a href="{{ tab.href }}" data-qa-card-close>Close {{ t.identifier }}</a></p>{% endif %}
+        <form class="qa-card-close" method="get" action="/"><input type="hidden" name="tab" value="{{ tab.id }}"><button class="qa-btn" type="submit" data-qa-card-close="{{ tab.href }}">Close {{ t.identifier }}</button></form>{% endif %}
         <h3><a href="{{ entry.url }}" target="_blank" rel="noopener noreferrer">{{ t.identifier }}</a> {{ t.title }}</h3>
         {% if entry.pressed_only %}
         <p class="qa-sub">Pressed. Its next check is not ready yet.</p>

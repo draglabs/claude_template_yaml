@@ -1860,7 +1860,12 @@ are in `qa/lanes_page.py`, the page's part in `_lanes.html`, `_card.html`, `_car
   (to the Planning tab's New Ticket box). What is said of the open list (not read yet, came back full with how many, rows that could not
   be read). The six lanes, each a named region (`section`, its heading `h3`) with whose it is, its number, name and count as text, what
   fills it (labels by name), its cards longest-waiting first, "Empty: no ticket is in this lane." when it has none, and a closing line
-  where the drawing has one. A line under the lanes says how a lane is filled. What belongs to no project stays below, as before.
+  where the drawing has one and it is true of the cards (fix-1: none in an empty lane; Not started's only with `start-press` on; the
+  Blocked lane's counted from its cards, "One waits for your answer. The other waits for another ticket and starts by itself.").
+  With `start-press` off a Not started card says "It waits to be started, and starting is not switched on here." and the lane's line
+  promises no Start ("`fdr_start` until it is started"). A card's lines are cut on screen after four (CSS line clamp); the whole text
+  stays in the page and in the open card. A row of the open list whose status is neither open nor closed is counted among the rows that
+  could not be read. A line under the lanes says how a lane is filled. What belongs to no project stays below, as before.
 - **Which tickets, which lane, which tab.** Every ticket of the kept open list, in the lane `lanes.lane_of` gives it, and every ticket
   today's page has a section for: one waiting in a round is in that round's lane (`lane_of` with the round's label: the label lists are
   what its presses go by), one the open list does not hold is in its round's lane, a pressed one that left the lists is where the open
@@ -1888,7 +1893,14 @@ are in `qa/lanes_page.py`, the page's part in `_lanes.html`, `_card.html`, `_car
   it, and without script the service draws that section open (`data-qa-open-card`), on its own tab. The address's `card` is looked up
   among the page's own sections and never drawn; anything else opens nothing. A press without script comes back to its section, drawn
   open with its sentence. With script the section is shown in place, no request made, one open at a time; Close (in the panel) and Esc
-  close it, with the focus back on the card and the card gone from the address. The section is today's, unchanged.
+  close it, with the focus back on the card (on the board's head when its ticket has left) and the card gone from the address. The
+  section is today's, unchanged. Close is a button of a GET form back to the tab, so it works without script too. Every open, a widened
+  window's included, puts `card=` in the address with `history.replaceState`, as the tabs do: Back leaves the page, as before (fix-1).
+  A click on the board outside the panel (the pointer down and up there; one that began in the panel does not count) closes it as Esc
+  does, what he typed kept in its box; on another card's control that control acts too (an opener moves the panel, a press presses),
+  so a card the panel covers is reached in two clicks (ruled 2026-12-10). Narrow and in the bubble's window nothing opens. An answer the
+  service draws outside the section (the page's top: "That ticket is not in the list ...") to a press from a card or the panel is said
+  there at wide width, with the focus, as an alert; narrow, where today's page draws it.
 - **Pressing from a card.** Start and Accept on a card are buttons of the section's own form (`form="qa-form-<key>"`), so the post is
   today's, with the section's notes box as it is: no press, record or sentence changes. With text typed in that box, or drafts kept,
   the card opens instead (the note is seen and goes with the press there). The block of notes and buttons carries its card's part in a
@@ -1899,7 +1911,12 @@ are in `qa/lanes_page.py`, the page's part in `_lanes.html`, `_card.html`, `_car
   or by Show the newer state); an open card's section is never drawn while it is open. The live line says once what the cards did ("1
   ticket arrived, 1 left and 1 changed.": changed is a card that moved lane). The page, the poll and the fragment take the board from one
   place (`handlers/lanes_part.lanes_in`) and the version holds each board's print, never the open card. With `self-refresh` off the board
-  is drawn at each open.
+  is drawn at each open. A card's part is never drawn under his focus on its button or link (the board is held with the foot bar; the
+  part is drawn when he leaves it), and is not drawn at all when nothing in it changed (the held watch draws its block every few
+  seconds); a board drawn again by Show the newer state puts the focus on the same card, else on the board's head (fix-1). The page and
+  the fragment carry `data-qa-lanes` while the switch is on: switched off under an open page, the page becomes today's stack in place at
+  the next draw (boards and card marks taken away, the open card's section left with its text and focus); switched on under a page drawn
+  without it, the page says "The lanes were switched on for this board: reload this page to see them." and stops asking.
 - **500 cards in one lane** (a list that came back full): drawn server-side once, linear; the script's work on a draw is a map of the
   cards by key, linear. Tried in the harness: open 0.13 s, a card opened 0.09 s.
 - **Not built (open for the spec's owner):** Ask the team on a slow card, and Open to answer on a `fdr_blocked` or `fdr_question` ticket
