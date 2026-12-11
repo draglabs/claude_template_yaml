@@ -1316,7 +1316,7 @@ the running service with no deploy and no restart. If switching one on breaks so
   request is seen by the next, on any thread. A name not on the list raises `UndeclaredSwitch` and logs the name; it
   is never "off". Inside a request that is the ordinary error page ("Something went wrong").
 - **Per project.** The state lives in the project's own SQLite file. One project's switch never touches another's.
-- **On the settings page** each declared switch is listed with its sentence, who added it and when, its state, and a
+- **On the settings page** the switches are its first section, at the top above everything else on it. Each declared switch is listed with its sentence, who added it and when, its state, and a
   button to switch it. The post (`/settings/switch`, `name` and `state` = `on` or `off`) passes the same gate as every
   settings change and the presser check; a name not on the list or another state is refused with one sentence and
   changes nothing. Each change is a row of the record: who, when, and `feature switch <name>: on` (or `off`). With
