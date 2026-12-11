@@ -9,7 +9,7 @@ from typing import Any, Dict
 
 from .. import fresh, lanes, pages, switches, view
 from ..web import Request, Response
-from . import archive as archive_handlers, section
+from . import archive as archive_handlers, lanes_part, section
 
 SIGNED_OUT: Dict[str, Any] = {"signed_in": False}
 
@@ -24,7 +24,7 @@ def board_page(request: Request, tab: str) -> Dict[str, Any]:
     return view.build(project.registration, project.store.load_list(), project.store.load_statuses(), request.now,
                       request.app.framework_commit, section.viewer_for(request), held=section.held_pulls(project), tab=tab,
                       framed=bool(request.frame_suffix), archive_tabs=archive_handlers.tabs_for(request, section.snapshot(request), archive_handlers.asked_tab(request)),
-                      sub=archive_handlers.sub_of(request))
+                      sub=archive_handlers.sub_of(request), lanes_in=lanes_part.lanes_in(request))
 
 
 def version_of(request: Request, page: Dict[str, Any]) -> str:

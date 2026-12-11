@@ -4,7 +4,7 @@ from typing import Optional
 from ..answer import Deadline
 
 from .. import chat, chat_flow, pages, presses as presses_rules, settle, switches, view
-from . import archive as archive_handlers, fresh as fresh_handlers, harness as harness_runs, presses as press_handlers, section
+from . import archive as archive_handlers, fresh as fresh_handlers, harness as harness_runs, lanes_part, presses as press_handlers, section
 from ..web import Request, Response
 
 
@@ -25,7 +25,7 @@ def get(request: Request) -> Response:
                       section.viewer_for(request, said), held=section.held_pulls(project),
                       tab=request.query.get("tab", ""), framed=bool(request.frame_suffix),
                       archive_tabs=archive_handlers.tabs_for(request, section.snapshot(request), archive_handlers.asked_tab(request)), sub=sub,
-                      **harness_runs.parts_for_view(request, said))
+                      lanes_in=lanes_part.lanes_in(request, request.query.get("card", "")), **harness_runs.parts_for_view(request, said))
     refresh = fresh_handlers.page_part(request, page) if fresh_handlers.on(project) else None       # W-H7: the page keeps itself current
     archive_part = archive_handlers.view_part(request, page, sub, said)
     if archive_part is not None:
@@ -79,7 +79,8 @@ def one_section(request: Request) -> Response:
     shown = sections[key]
     if kept is not None and not (shown.get("press") or {}).get("unconfirmed"):
         request.app.refresher.read_asked(project, ("runs",))         # a held section has no place to look for: nothing is queued for it
-    return Response.html(pages.render_for(request, "_acts.html", acts=shown, csrf=request.session.csrf, refresh=fresh_handlers.on(project)))
+    return Response.html(pages.render_for(request, "_acts.html", acts=shown, csrf=request.session.csrf, refresh=fresh_handlers.on(project),
+                                          card_feet=lanes_part.card_feet(request)))
 
 
 # All the reads a page open makes for held presses share this many seconds. What does not fit is left to the poll or the next open.

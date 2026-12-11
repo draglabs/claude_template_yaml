@@ -11,7 +11,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
-from . import archive as archive_rules, comments, presses as press_rules, pressed as pressed_rules, pulls as pull_rules, statuses, tabs as tab_rules
+from . import archive as archive_rules, comments, lanes_page, presses as press_rules, pressed as pressed_rules, pulls as pull_rules, statuses, tabs as tab_rules
 from .appsite import DEV
 from .board import api_base, issue_url
 from .planning import PlanningTicket
@@ -565,9 +565,12 @@ def _longest_waiting(entries: Sequence[Dict[str, Any]]) -> str:
 
 
 def _tabs(registration: "Registration", snapshot: Optional[Snapshot], waiting: Dict[str, Any], planning: Dict[str, Any],
-          asked: str, framed: bool, extra: Optional[Mapping[str, str]] = None, sub: str = "") -> Dict[str, Any]:
+          asked: str, framed: bool, extra: Optional[Mapping[str, str]] = None, sub: str = "",
+          boards: Optional[Mapping[str, Dict[str, Any]]] = None, board_tabs: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
     """The row of tabs: each project that has a ticket on the page, and Planning last. A tab counts the tickets waiting in it
-    (a pressed ticket that has left the lists keeps its section and its tab, and is not counted)."""
+    (a pressed ticket that has left the lists keeps its section and its tab, and is not counted). W-J5, with the lanes drawn (`boards`):
+    a tab for every board project with an open ticket (`board_tabs`, id -> the board's name), each counting what its board's head
+    counts."""
     entries = list(waiting.get("tickets", [])) + list(planning.get("tickets", []))
     names = dict(snapshot.projects) if snapshot is not None else {}
     found: Dict[str, Dict[str, Any]] = {tab_rules.PLANNING_TAB: {"id": tab_rules.PLANNING_TAB, "count": 0,
@@ -584,6 +587,13 @@ def _tabs(registration: "Registration", snapshot: Optional[Snapshot], waiting: D
         tab["count"] += 0 if entry["pressed_only"] else 1
     for ident, label in (extra or {}).items():          # W-H11: a project whose only tickets are in the Archive has its tab, counting none
         found.setdefault(ident, {"id": ident, "count": 0, "label": label})
+    if boards is not None:
+        for ident, label in (board_tabs or {}).items():
+            found.setdefault(ident, {"id": ident, "count": 0, "label": label or names.get(ident[len(tab_rules.PROJECT_PREFIX):], "")})
+        for ident in boards:
+            found.setdefault(ident, {"id": ident, "count": 0, "label": tab_rules.UNKNOWN_WORDS if ident == tab_rules.UNKNOWN_TAB else ""})
+        for tab in found.values():
+            tab["count"] = boards[tab["id"]]["count"] if tab["id"] in boards else 0
     ordered = tab_rules.order(found.values())
     ids = [tab["id"] for tab in ordered]
     default = _longest_waiting(entries) or tab_rules.PLANNING_TAB
@@ -597,10 +607,12 @@ def build(registration: "Registration", kept: Optional["KeptList"], rows: Mappin
           now: float, framework_commit: Optional[str], viewer: Optional[Viewer] = None,
           tested: Optional[Mapping[str, Dict[str, Any]]] = None, rerun: Optional[Dict[str, str]] = None,
           harness_said: Optional[Mapping[str, str]] = None, held: Optional[pull_rules.Held] = None,
-          tab: str = "", framed: bool = False, archive_tabs: Optional[Mapping[str, str]] = None, sub: str = "") -> Dict[str, Any]:
+          tab: str = "", framed: bool = False, archive_tabs: Optional[Mapping[str, str]] = None, sub: str = "",
+          lanes_in: Optional["LanesIn"] = None) -> Dict[str, Any]:
     """The page. Each app's header and flags come from the status the service keeps (statuses.py), the same
     one the status page reads. `tested` is each app's harness words by name (harness.tested), `rerun` whether
-    "Run it again" is drawn, `harness_said` the sentence a press of it came back with, by app."""
+    "Run it again" is drawn, `harness_said` the sentence a press of it came back with, by app. `lanes_in` (W-J5, the `lanes` switch on):
+    what the six-lane board is drawn from; None draws today's page."""
     today = datetime.fromtimestamp(now, timezone.utc).date()
     viewer = viewer or Viewer()
     snapshot = shown_to(snapshot_of(kept.body if kept else None), viewer)
@@ -629,9 +641,57 @@ def build(registration: "Registration", kept: Optional["KeptList"], rows: Mappin
     apps = [_app(repo.name, statuses.for_repo(repo, DEV, rows), today) for repo in registration.repos]
     for app in apps:
         app["tested"] = (tested or {}).get(app["name"]) or {"state": "none", "sentence": NO_RESULT}
-    return {"apps": apps, "waiting": waiting, "footer": footer, "planning": planning, "top": sections[TOP_KEY],
+    boards, board_tabs, opened = None, None, None
+    if lanes_in is not None and not framed and waiting["state"] == "list":
+        entries = list(waiting["tickets"]) + list(planning.get("tickets", []))
+        boards = lanes_page.boards(entries, lanes_in.kept, read_at=lanes_in.read_at, runs=lanes_in.runs, now=now, framed=framed,
+                                   presses=_pressed_words(viewer))
+        board_tabs = lanes_page.tab_of_ticket(lanes_in.kept)
+        opened = _opened(entries, lanes_in.card, viewer)
+        if opened is not None:
+            tab = opened["tab"]           # the open card's own tab: a link to a card lands on it
+    page = {"apps": apps, "waiting": waiting, "footer": footer, "planning": planning, "top": sections[TOP_KEY],
             "site_url": registration.dev_origins[0] if registration.dev_origins else "",
             "release_url": "https://%s/release" % registration.qa_host if registration.releases else "",
             "no_result": NO_RESULT, "rerun": rerun or {"state": "absent"}, "harness_said": harness_said or {},
-            **_tabs(registration, snapshot, waiting, planning, tab, framed, archive_tabs, sub),
+            **_tabs(registration, snapshot, waiting, planning, tab, framed, archive_tabs, sub, boards, board_tabs),
             **({"archive_on": True} if archive_tabs is not None else {})}       # W-H11: with the switch on, a tab may have only an Archive
+    if boards is not None:
+        # W-J5: every tab's board, a tab with no card drawn with its six lanes empty; the open card is not part of any print (open_key).
+        page["boards"] = {one["id"]: dict(boards.get(one["id"]) or lanes_page.empty_board(lanes_in.kept), label=one["label"])
+                          for one in page["tabs"]}
+        page["open_key"] = opened["acts"]["key"] if opened is not None else ""
+        page["new_ticket_href"] = tab_rules.address(tab_rules.PLANNING_TAB, framed, "acts-" + NEW_KEY)
+    return page
+
+
+@dataclass(frozen=True)
+class LanesIn:
+    """What the six-lane board is drawn from (W-J5): the lanes' kept read and when it was made, the runs as last read, and the card the
+    address asks to open (as the request gave it: only ever looked up among the page's own sections)."""
+    kept: Any
+    read_at: Optional[float]
+    runs: Any
+    card: str = ""
+
+
+def _opened(entries: Sequence[Dict[str, Any]], asked: str, viewer: Viewer) -> Optional[Dict[str, Any]]:
+    """The section drawn open: the one whose identifier the address names, else the one a press without script came back to (its
+    sentence is in it). Only a section of this page; what was asked is compared, never drawn."""
+    if isinstance(asked, str) and asked:
+        found = [entry for entry in entries if entry["ticket"].identifier == asked]
+        if found:
+            return found[0]
+    said = [entry for entry in entries if viewer.said.get(entry["acts"]["key"])]
+    return said[0] if said else None
+
+
+def _pressed_words(viewer: Viewer) -> Dict[str, Dict[str, str]]:
+    """Ticket id -> the newest press of it that stands done (its first line, who, when), for the card of a ticket with no section."""
+    found: Dict[str, Any] = {}
+    for _, one in viewer.presses.values():
+        if one is not None and one.state == "done" and viewer.now - one.pressed_at < pressed_rules.PRESSED_KEPT_S:
+            if one.ticket not in found or found[one.ticket].pressed_at < one.pressed_at:
+                found[one.ticket] = one
+    return {ticket: {"first_line": comments.FIRST_LINES.get(one.kind, one.kind), "by": one.username, "when": when_words(one.pressed_at)}
+            for ticket, one in found.items()}

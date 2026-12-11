@@ -1,0 +1,8 @@
+<li class="qa-card" data-qa-card="{{ card.key }}">
+          <p class="qa-card-top">{% if card.section %}<a class="qa-card-id" href="{{ card_href(card.tab, card.identifier, qa.framed) }}" data-qa-card-open="{{ card.key }}">{{ card.identifier }}</a>{% else %}<a class="qa-card-id" href="{{ page.waiting.board_base }}/{{ page.waiting.ticket_prefix }}/issues/{{ card.identifier }}" target="_blank" rel="noopener noreferrer">{{ card.identifier }}</a>{% endif %}{# W-J6: the phase chip goes here #}{% for chip in card.chips %} <span class="qa-chip">{{ chip }}</span>{% endfor %}</p>
+          <p class="qa-card-title">{{ card.title }}</p>
+          {% for line in card.lines %}<p class="qa-card-line">{{ line }}</p>
+          {% endfor %}{% if card.waits %}<div class="qa-card-waits"><p><strong>Waits for {{ card.waits.on }}</strong>{% if card.waits.more %} and {{ card.waits.more }} more{% endif %}</p>{% if card.waits.stands %}<p>{{ card.waits.stands }}</p>{% endif %}<p>{{ card.waits.starts }}</p></div>
+          {% endif %}{% if card.holder %}<p class="qa-card-holder">{% if card.holder.mono %}<span class="qa-mono" aria-hidden="true">{{ card.holder.mono }}</span> {% endif %}<span>{{ card.holder.name }}{% if card.holder.doing %}, {{ card.holder.doing }}{% endif %}<span class="qa-age"> {{ card.holder.since }}</span></span></p>
+          {% endif %}<div class="qa-card-foot">{% if card.waited %}<span class="qa-card-waited">{{ card.waited }}</span>{% endif %}{% if card.acts %}{% with acts = card.acts %}{% include "_card_act.html" %}{% endwith %}{% endif %}</div>
+        </li><!-- /card -->

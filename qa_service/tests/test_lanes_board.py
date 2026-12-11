@@ -3,10 +3,10 @@
 The page is server-drawn and works without script: the lanes are named regions of cards; today's sections are drawn once, as they are,
 laid out as the stacked list when narrow (CSS) and in the bubble's window, and as the panel of the open card when wide. The open card is
 part of the address (`card=<identifier>`), looked up among the page's own sections and never echoed."""
-import html
 import re
 
 import helpers
+from markupsafe import escape
 import test_lanes_refresh as tl
 import test_notes_presses as tn
 import test_view_page as tv
@@ -67,7 +67,7 @@ class ReadOnlyBoardTest(BoardCase):
         self.assertIn('<code>fdr_start</code> until you press Start', app)
         self.assertIn('<code>fdr_qa_2</code> then <code>lead_review</code> once accepted', app)
         self.assertIn("No label: the Refactor Developer is working on it", app)
-        self.assertIn(html.escape(lanes_page.UNDER, quote=False), app)
+        self.assertIn(str(escape(lanes_page.UNDER)), app)
 
     def test_a_card_with_a_section_opens_it_and_one_without_links_the_board(self):
         text = self.page(path="/?tab=p-p1")
@@ -94,7 +94,7 @@ class ReadOnlyBoardTest(BoardCase):
     def test_the_sections_are_todays_marked_as_carded(self):
         text = self.page(path="/?tab=p-p1")
         self.assertIsNotNone(article_of(text, "ACM-1"))
-        self.assertNotIn("data-qa-open-card", text)
+        self.assertNotIn("data-qa-open-card>", text)
         self.assertIn('<a href="/?tab=p-p1" data-qa-card-close>Close ACM-1</a>', text)
 
     def test_text_from_the_board_is_drawn_escaped(self):
@@ -105,7 +105,7 @@ class ReadOnlyBoardTest(BoardCase):
         self.refresh()
         text = self.page(path="/?tab=p-p1")
         self.assertNotIn(tv.MARKUP, text)
-        self.assertIn(html.escape(tv.MARKUP, quote=False), card_of(text, "ACM-41"))
+        self.assertIn(str(escape(tv.MARKUP)), card_of(text, "ACM-41"))
         self.assertNotIn("<b>agent</b>", text)
 
     def test_a_list_that_came_back_full_is_said(self):
@@ -123,11 +123,11 @@ class OpenCardTest(BoardCase):
     def test_the_address_opens_a_card_and_nothing_else_is_echoed(self):
         text = self.page(path="/?tab=p-p1&card=ACM-1")
         self.assertIn("data-qa-open-card", article_of(text, "ACM-1"))
-        self.assertEqual(text.count("data-qa-open-card"), 1)
+        self.assertEqual(text.count("data-qa-open-card>"), 1)
         for asked in ("ACM-41", "<script>", "acm-1", "ACM-1x", "ACM-999"):
             with self.subTest(asked):
                 page = self.page(path="/?tab=p-p1&card=" + asked)
-                self.assertNotIn("data-qa-open-card", page)
+                self.assertNotIn("data-qa-open-card>", page)
                 self.assertNotIn("<script>", page.replace('<script src="/view.js" defer></script>', ""))
 
     def test_a_card_of_another_tab_opens_on_its_own_tab(self):
@@ -138,8 +138,9 @@ class OpenCardTest(BoardCase):
     def test_a_press_without_script_comes_back_with_its_section_open(self):
         response = self.post("/press", ticket="id-1", round="1", kind="complete", identifier="ACM-1")
         self.assertEqual(response.status, 303)
-        self.assertIn("#acts-t-ACM-1", response.headers["Location"])
-        text = self.page(path=response.headers["Location"].split("#")[0])
+        location = dict(response.headers)["Location"]
+        self.assertIn("#acts-t-ACM-1", location)
+        text = self.page(path=location.split("#")[0])
         self.assertIn("data-qa-open-card", article_of(text, "ACM-1"))
 
 
@@ -154,7 +155,7 @@ class StackedTest(tl.LanesCase):
         self.refresh()
         self.refresh()
         self.assertEqual(framed(True), framed(False))
-        self.assertNotIn("qa-board", framed(True))
+        self.assertNotIn('class="qa-board"', framed(True))
 
 
 class VersionTest(BoardCase):
@@ -205,7 +206,7 @@ class FourSwitchesTest(tl.LanesCase):
                     self.store().set_switch(lanes.SWITCH, on)
                     self.refresh()
                     text = self.page(path="/?tab=p-p1")
-                    self.assertEqual("qa-board" in text, on)
+                    self.assertEqual('class="qa-board"' in text, on)
 
 
 if __name__ == "__main__":

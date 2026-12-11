@@ -4,7 +4,7 @@ import os
 
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
-from . import archive, comments, fresh, markdown, text
+from . import archive, comments, fresh, lanes_page, markdown, tabs, text
 from .board import api_base
 
 TEMPLATES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "templates")
@@ -20,6 +20,11 @@ ENVIRONMENT.globals["max_note"] = comments.MAX_NOTE
 # The prints of the parts of the view the page re-draws by itself (W-H7, the `self-refresh` switch).
 ENVIRONMENT.filters["head_print"] = fresh.head_print
 ENVIRONMENT.filters["acts_print"] = fresh.acts_print
+# W-J5: a tab's board of six lanes, its print, the address of an open card, and the width the lanes are drawn from.
+ENVIRONMENT.filters["board_print"] = fresh.board_print
+ENVIRONMENT.globals["card_href"] = lambda tab, identifier, framed: tabs.address(tab, framed, extra=(("card", identifier),))
+ENVIRONMENT.globals["lanes_wide"] = lanes_page.WIDE_QUERY
+ENVIRONMENT.globals["lanes_under"] = lanes_page.UNDER
 # The Archive's fixed sentences (W-H11), from the one place they are written.
 ENVIRONMENT.globals["archive_words"] = {"being_read": archive.BEING_READ, "rundown_being_read": archive.RUNDOWN_BEING_READ,
                                         "reload": archive.RUNDOWN_RELOAD, "no_rundown": archive.NO_RUNDOWN, "page": archive.PAGE}

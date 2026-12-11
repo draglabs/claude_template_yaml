@@ -366,15 +366,17 @@ class VersionTest(LanesCase):
         text = self.client.get("/view/board", HOST).text
         return re.sub(r'data-qa-version="[^"]*"|name="csrf_token" value="[^"]+"', "", text)
 
-    def test_it_moves_when_a_lane_would_and_the_board_part_drawn_does_not_change(self):
+    def test_it_moves_when_a_lane_would_and_the_board_part_draws_the_move(self):
+        # W-J5 draws the lanes: the move is on the board part (W-J4 had it move the version alone).
         self.refresh()
         before, drawn = self.version(), self.board_part()
         self.refresh()
         self.assertEqual(self.version(), before)             # a read that found nothing new
+        self.assertEqual(self.board_part(), drawn)
         self.board.open_rows[3] = open_row(41, "in_review", "a-ref")
         self.refresh()
         self.assertNotEqual(self.version(), before)
-        self.assertEqual(self.board_part(), drawn)
+        self.assertNotEqual(self.board_part(), drawn)
         page = self.page()
         self.assertIn('data-qa-version="%s"' % self.version(), page)
         self.assertIn('data-qa-version="%s"' % self.version(), self.client.get("/view/board", HOST).text)
@@ -471,15 +473,14 @@ class OffIsAsTodayTest(helpers.unittest.TestCase):
             with self.subTest(switch=switch):
                 self.assertEqual(_world(root, True, switch), plain)
 
-    def test_on_the_pages_are_the_same_and_the_reads_add_the_two(self):
+    def test_on_the_reads_add_the_two_and_the_page_draws_the_lanes(self):
         roots = [tempfile.mkdtemp() for _ in range(2)]
         for root in roots:
             self.addCleanup(shutil.rmtree, root)
         off, on = _world(roots[0], True, False), _world(roots[1], True, True)
-
-        def drawn(pages):
-            return [re.sub(r'data-qa-version="[^"]*"', "", page) for page in pages]
-        self.assertEqual(drawn(on[0]), drawn(off[0]))          # what a person sees: the version alone differs
+        # W-J5 draws the lanes from what this reads (W-J4 had the pages the same): the board is on the page and the fragment.
+        self.assertTrue(all('class="qa-board"' not in page for page in off[0]))
+        self.assertTrue(all('class="qa-board"' in page for page in on[0]))
         self.assertEqual(on[2], off[2])
         self.assertEqual([name for name in on[3] if name not in ("open_tickets", "goals")], off[3])
         self.assertGreater(on[3].count("open_tickets"), 0)

@@ -1,4 +1,4 @@
-  {% set waiting = page.waiting %}
+  {% set waiting = page.waiting %}{% set boards = page.get("boards") %}
   <h2>Waiting for you</h2>{% if refresh %}<div data-qa-board-head>{% endif %}
   {% if waiting.state == "down" %}
     <p class="qa-problem">{{ waiting.sentence }}</p>
@@ -21,10 +21,12 @@
   <div class="qa-waiting" data-qa-waiting{% if archived.open %} hidden{% endif %}>{% endif %}
   {% set planning = page.planning %}
   {% for tab in page.tabs %}
-  <div class="qa-panel" id="qa-tab-{{ tab.index }}" data-qa-panel="{{ tab.id }}"{% if not tab.current %} hidden{% endif %}>
+  <div class="qa-panel" id="qa-tab-{{ tab.index }}" data-qa-panel="{{ tab.id }}"{% if not tab.current %} hidden{% endif %}>{% if boards %}
+{% with board = boards[tab.id] %}{% include "_lanes.html" %}{% endwith %}{% endif %}
   {% if waiting.state == "list" %}
       {% for entry in waiting.tickets if entry.tab == tab.id %}{% set t = entry.ticket %}
-      <article class="qa-ticket qa-ticket-{{ t.round }}"{% if refresh %} data-qa-unit="{{ entry.acts.key }}" data-qa-fp="{{ entry|head_print }}"{% endif %}>
+      <article class="qa-ticket qa-ticket-{{ t.round }}"{% if refresh %} data-qa-unit="{{ entry.acts.key }}" data-qa-fp="{{ entry|head_print }}"{% endif %}{% if boards %} data-qa-card-of="{{ entry.acts.key }}"{% if page.open_key == entry.acts.key %} data-qa-open-card{% endif %}{% endif %}>{% if boards %}
+        <p class="qa-card-close"><a href="{{ tab.href }}" data-qa-card-close>Close {{ t.identifier }}</a></p>{% endif %}
         <h3>
           <a href="{{ entry.url }}" target="_blank" rel="noopener noreferrer">{{ t.identifier }}</a>
           <span class="qa-tag qa-project">{{ t.project_words }}</span>
@@ -63,10 +65,11 @@
         </details>
         {% endif %}
         {% with pulls = entry.pulls %}{% include "_pulls.html" %}{% endwith %}
-        {% with acts = entry.acts %}{% include "_acts.html" %}{% endwith %}
+        {% with acts = entry.acts, card_feet = boards is not none %}{% include "_acts.html" %}{% endwith %}
       </article>
       {% endfor %}{% if page.get("archive_on") and tab.id != "planning" and not (waiting.tickets|selectattr("tab", "equalto", tab.id)|list) %}
-      <p class="qa-empty">Nothing of this board project is waiting for you. Its closed tickets are under Archive.</p>{% endif %}
+      <p class="qa-empty">Nothing of this board project is waiting for you. Its closed tickets are under Archive.</p>{% elif boards and tab.id != "planning" and not (waiting.tickets|selectattr("tab", "equalto", tab.id)|list) %}
+      <p class="qa-empty qa-stack-only">Nothing of this board project is waiting for you.</p>{% endif %}
 
   {% endif %}
   {% if tab.id == "planning" %}
@@ -83,7 +86,8 @@
       {% if planning.problem %}<p class="qa-problem">{{ planning.problem }}</p>{% endif %}
       {% if not planning.tickets and not planning.problem %}<p class="qa-empty">{{ planning.empty }}</p>{% endif %}
       {% for entry in planning.tickets %}{% set t = entry.ticket %}
-      <article class="qa-ticket qa-ticket-planning"{% if refresh %} data-qa-unit="{{ entry.acts.key }}" data-qa-fp="{{ entry|head_print }}"{% endif %}>
+      <article class="qa-ticket qa-ticket-planning"{% if refresh %} data-qa-unit="{{ entry.acts.key }}" data-qa-fp="{{ entry|head_print }}"{% endif %}{% if boards %} data-qa-card-of="{{ entry.acts.key }}"{% if page.open_key == entry.acts.key %} data-qa-open-card{% endif %}{% endif %}>{% if boards %}
+        <p class="qa-card-close"><a href="{{ tab.href }}" data-qa-card-close>Close {{ t.identifier }}</a></p>{% endif %}
         <h3><a href="{{ entry.url }}" target="_blank" rel="noopener noreferrer">{{ t.identifier }}</a> {{ t.title }}</h3>
         {% if entry.pressed_only %}
         <p class="qa-sub">Pressed. Its next check is not ready yet.</p>
@@ -94,7 +98,7 @@
         {% else %}<p class="qa-empty">The Strategist has not written on this ticket yet. Open the ticket.</p>{% endif %}
         {% endif %}
         {% with pulls = entry.pulls %}{% include "_pulls.html" %}{% endwith %}
-        {% with acts = entry.acts %}{% include "_acts.html" %}{% endwith %}
+        {% with acts = entry.acts, card_feet = boards is not none %}{% include "_acts.html" %}{% endwith %}
       </article>
       {% endfor %}
     {% endif %}
