@@ -257,7 +257,7 @@ work moves, and a ticket is in exactly one. A label names who must act
 ([`paperclip-mode.md`](paperclip-mode.md) §"Labels"), so the lanes that wait for him
 are filled by label and the two where the team is working have none. Under its name
 each lane says what fills it, labels by name. The lanes are the full page, the detail
-view. The bubble's window, and any window too narrow for lanes, keeps the stacked
+view, and its only layout: no earlier page is kept beside them. The bubble's window, and any window too narrow for lanes, keeps the stacked
 list it has today: the tickets that wait for him, one under the other. The user: "we
 want the plugin to present... more of a stacked appeal.. this thing we have been
 working on is like the details view".
@@ -266,8 +266,8 @@ working on is like the details view".
 room, so it shows no team lanes, no summary of the team's work and nothing made up for
 it. It changes only as far as the flow needs: the new states and the Start button. It
 is not kept alive by a second code path: no compatibility layer and no special case
-for it. Where the two views share code, the window's layout is changed to fit that
-code, so one set of rules counts and draws both. A redesign of the window is a later
+for it. It is the stacked list as the narrow page draws it, by the same code, so one
+set of rules counts and draws both. A redesign of the window is a later
 decision.
 
 | Lane | Whose | A ticket is here when | His button |
@@ -500,13 +500,21 @@ restart, a file edit or a server login.
 - **Facts are edited in place:** the apps and their status addresses, the bubble's
   links, the release buttons, who may press, the look. The host name is not: it
   is also a front-door entry, made by whoever administers the service.
-- **Feature switches.** The service has no dev instance, so work that is merged and not
-  yet accepted ships as a soft switch
-  ([FWADR-049](adrs/fwadr-049-local-cycle-qa-then-refactor.md) decision 4a): listed at
-  the top of the settings page, above everything else on it, per project, off until a
-  presser switches it on, and changed with no deploy and no restart. Every switch is declared in one list in the code; a name
-  not on the list is an error. Off, the service behaves as it did before the feature.
-  A switch is removed from the code once its feature is accepted.
+- **Feature switches are paused until the new structure is fully live.** The user
+  (2026-12-10): "make the new structure irreversible... Pause the feature-switch
+  practice across the board for the QA app until the new structure is fully live. That
+  means no new switches, and the existing ones (lanes, Start, auto-refresh) get removed,
+  with their features on for good. Don't keep the old layout around as a fallback.
+  Delete the code it leaves behind." So no work on the service ships behind a switch:
+  the six lanes, the Start press, the self-refreshing view and the Archive are the
+  service, and the code of what they replaced is deleted. **What stops a fault is the
+  gate before an install:** nothing is installed until a browser test and the security
+  review have passed on exactly what will run. A failed one blocks the install; nothing
+  is turned off. A fault found after an install is fixed forward, or the previous image
+  is run again. This sets aside
+  [FWADR-049](adrs/fwadr-049-local-cycle-qa-then-refactor.md) decision 4a for this
+  service for that time. The list of switches in the code stays, empty, and the
+  settings page shows its section first, saying there are none.
 - **Users:** add one, remove one, set a password. Removing a user or changing a
   password ends that user's sessions.
 - **Every change is recorded:** who, when and which value, never the value itself. The
