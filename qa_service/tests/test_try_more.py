@@ -112,6 +112,31 @@ class SlowBoardTest(unittest.TestCase):
         self.assertEqual(board.counts(), {"who_am_i": 1})
 
 
+class ReopenTest(unittest.TestCase):
+    """Paperclip v2026.1207.0: a comment reopens a closed ticket only when it has an assigned agent (status todo); one nobody holds stays
+    closed, the comment posted."""
+    def board(self):
+        import tryboard
+        import trydata
+        board = tryboard.TryBoard("co-north", "NTH")
+        board.comments_land = board.reopens_on_comment = True
+        for identifier in ("NTH-101", "NTH-102"):
+            trydata.closed(board, 0.0, identifier)
+        trydata.put_ticket(board, 0.0, "NTH-102", fields={"assigneeAgentId": None})
+        return board
+
+    def test_a_comment_reopens_a_held_closed_ticket_and_not_one_nobody_holds(self):
+        import trydata
+        board = self.board()
+        for identifier in ("NTH-101", "NTH-102"):
+            self.assertTrue(board.add_comment(trydata.ticket_id(identifier), "QA notes\n> look").ok)
+        closed = [one["identifier"] for one in board.rows_by_status["done"]]
+        self.assertEqual(closed, ["NTH-102"])
+        self.assertEqual(board.issues[trydata.ticket_id("NTH-101")]["status"], "todo")
+        self.assertEqual(board.issues[trydata.ticket_id("NTH-102")]["status"], "done")
+        self.assertEqual(len(board.comments_by_issue[trydata.ticket_id("NTH-102")]), 2)      # its rundown, and the comment posted
+
+
 class RefusedWriteTest(unittest.TestCase):
     def test_the_in_memory_board_refuses_a_write_with_the_status_and_words_the_real_reader_would_say(self):
         import tryboard

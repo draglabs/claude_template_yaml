@@ -26,7 +26,8 @@ def closed(number, project="p1", day=None, **extra):
     day = (number - 100) if day is None else day
     when = "2026-11-%02dT10:00:00Z" % day if day <= 30 else "2026-12-%02dT10:00:00Z" % (day - 30)
     row = {"id": "id-%d" % number, "identifier": "ACM-%d" % number, "title": "Closed ticket %d" % number, "status": "done",
-           "projectId": project, "completedAt": when, "updatedAt": when, "labels": [], "labelIds": [], "companyId": "acme"}
+           "projectId": project, "completedAt": when, "updatedAt": when, "labels": [], "labelIds": [], "companyId": "acme",
+           "assigneeAgentId": "a-lead"}
     row.update(extra)
     return row
 
@@ -576,6 +577,50 @@ class SendTest(Case):
         self.assertEqual([one[0] for one in transport.calls], [base + "issues/id-125"])
         self.assertEqual([(one[0], one[1]) for one in transport.writes], [("POST", base + "issues/id-125/comments")])
         self.assertEqual(sorted(json.loads(transport.writes[0][3])), ["body"])
+
+
+class UnheldTest(Case):
+    """Paperclip v2026.1207.0: a person's comment reopens a closed ticket only when it has an assigned agent. A closed ticket nobody holds
+    stays closed, and the Archive says so before Send to team and after it; a held one's words are unchanged."""
+    def setUp(self):
+        super().setUp()
+        for row in (self.rows[-1], self.board.issues["id-125"]):
+            row["assigneeAgentId"] = None
+        self.opened()
+        self.board.calls.clear()
+
+    def block(self, text, identifier):
+        return text.split('id="acts-a-%s"' % identifier, 1)[1].split('id="acts-', 1)[0]
+
+    def send(self, ticket):
+        return self.post("/notify", ticket=ticket, round=archive.ROUND, note="please look", tab="p-p1", sub="archive", inplace=True)
+
+    def test_before_the_press_an_unheld_ticket_says_nobody_is_woken_and_a_held_one_is_as_before(self):
+        text = self.archive()
+        self.assertIn(str(escape(archive.UNHELD_SAYS)), self.block(text, "ACM-125"))
+        self.assertNotIn(str(escape(archive.SENDING_SAYS)), self.block(text, "ACM-125"))
+        self.assertIn(str(escape(archive.SENDING_SAYS)), self.block(text, "ACM-124"))
+        self.assertNotIn(str(escape(archive.UNHELD_SAYS)), self.block(text, "ACM-124"))
+
+    def test_after_the_press_the_note_is_posted_and_the_answer_never_says_it_returns(self):
+        answer = self.send("id-125")
+        self.assertEqual([one["call"] for one in self.board.writes], ["add_comment"])
+        self.assertIn(str(escape(archive.UNHELD_SENT % "ACM-125")), answer.text)
+        for word in ("reopen", "return", "come back to the waiting list."):
+            self.assertNotIn(word, answer.text.split("Sent to the team:", 1)[1].split("</", 1)[0], word)
+        held = self.send("id-124")
+        self.assertIn("Sent to the team: 1 note on ACM-124 as one comment. Nothing else on the ticket was changed.", held.text)
+        self.assertNotIn("Nobody holds", held.text)
+
+    def test_the_kept_list_keeps_who_holds_each_ticket_and_a_list_kept_before_that_says_nothing_of_it(self):
+        bare = closed(103)
+        del bare["assigneeAgentId"]
+        entries = archive.select([closed(101), closed(102, assigneeAgentId=None), bare], "ACM", "acme")
+        self.assertEqual([(one.identifier, one.unheld) for one in entries], [("ACM-103", True), ("ACM-102", True), ("ACM-101", False)])
+        kept = archive.Kept.from_json(archive.Kept(tuple(entries)).to_json())
+        self.assertEqual([one.unheld for one in kept.entries], [True, True, False])
+        old = archive.Kept.from_json('{"entries": [{"id": "id-1", "identifier": "ACM-1", "title": "t"}]}')
+        self.assertFalse(old.entries[0].unheld)          # kept before the holder was: today's words until the next read
 
 
 class CostTest(Case):
