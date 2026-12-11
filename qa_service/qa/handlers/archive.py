@@ -176,6 +176,14 @@ def read_holder(request: Request, row: Dict[str, Any]) -> bool:
     return holder == ""
 
 
+def reopened(request: Request, ticket_id: str) -> bool:
+    """W-J21: a note just went on a closed ticket an agent holds, which a person's comment reopens (the board's rule): one fresh read of
+    it says whether it did. True only when that read gives the ticket with a status other than closed; a read that fails says nothing."""
+    read = section.board_for_press(request).issue(ticket_id)
+    status = read.value.get("status") if read.ok and isinstance(read.value, dict) else None
+    return isinstance(status, str) and bool(status) and status != archive.CLOSED
+
+
 def entry_of(request: Request, ticket_id: str) -> Optional[archive.Entry]:
     kept = request.store.load_archive()
     listed = archive.Kept.from_json(kept.body if kept else None)

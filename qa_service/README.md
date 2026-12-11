@@ -1697,7 +1697,7 @@ in `qa/handlers/archive.py`, the templates `_subtabs.html`, `_archive*.html`.
   on this ticket: the same gate (the form token tied to the session, the Origin, a signed-in user) and the same presser check (a
   presser, as for Notify), what is typed kept as a draft first, and the drafts posted as ONE comment on the ticket: first line `QA notes`,
   the notes quoted, then the `By:` and commit lines. It changes nothing else: no label, no status, no assignee (the real side sends one
-  read of the ticket and one `POST issues/<id>/comments` with only `body`). Before it, the ticket is read fresh: it must be this
+  read of the ticket and one `POST issues/<id>/comments` with only `body`, and for a ticket an agent holds one read more after it, below). Before it, the ticket is read fresh: it must be this
   project's (prefix and company), or nothing is sent and the drafts stay; found no longer closed (someone reopened it), the note is
   still sent, as what was asked, and the answer says it is now an ordinary note on an open ticket. It is recorded as every note is (the
   drafts go only when the board took the comment; what was posted is shown under the box), and who sent it on which closing of the
@@ -1720,6 +1720,11 @@ in `qa/handlers/archive.py`, the templates `_subtabs.html`, `_archive*.html`.
   (Paperclip v2026.1207.0: it moves to `todo` and wakes that agent; a comment on a closed ticket nobody held was seen posted live, the
   ticket left `done`). Every ticket the cycle closes is held by the Lead. A ticket that is not reopened stays in the Archive marked as
   sent; the service never changes a ticket's status. The view neither shows nor changes `fdr_review_pending`.
+- **The answer says whether the board reopened it** (W-J21). After a note went on a closed ticket an agent holds (or whose row does not
+  say), the ticket is read once more (`archive_handlers.reopened`): with a status other than `done`, the answer is "Sent to the team: 1
+  note on <id> as one comment. The board reopened it for the team: it leaves the Archive and comes back to the board." in place of
+  "Nothing else on the ticket was changed."; still `done`, or that read failed, the answer is as before. One nobody holds is not read
+  again (the comment does not reopen it).
 - **A closed ticket nobody holds** (W-J15: its row SAYS so, `assigneeAgentId` null or blank, kept with the list, no call more; a row
   with no such key, or one that is not text, is "not known" and drawn as held: `archive.holder_of`). Beside its box
   `archive.UNHELD_SAYS` stands in place of `SENDING_SAYS`: the note is posted on the ticket; nobody holds it, so nobody is woken and it
@@ -1740,7 +1745,7 @@ in `qa/handlers/archive.py`, the templates `_subtabs.html`, `_archive*.html`.
   An Archive or a board shown: one list call (plus the project names when one is new) when the kept list is 5 minutes old, and one
   after each note sent from it, so at most about 12 an hour while it is open, however many tickets are paged; one comments read per
   ticket opened whose rundown is not kept for it (at most ten side by side, and for a ticket whose read fails, one a minute at most);
-  Send to team: one ticket read and one comment.
+  Send to team: one ticket read and one comment, and one ticket read more on a ticket an agent holds (W-J21).
 - **Two projects:** the list, the rundowns, the notes, the drafts, the sent marks and the switch are per project; a ticket id of one
   project is refused on the other's addresses.
 - **Not shown without a real browser:** the IntersectionObserver's real timing and the real scroll geometry (the tests fire a stand-in
