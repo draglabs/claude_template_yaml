@@ -201,7 +201,9 @@ in the press's comment. One limit: a returned note can be on the ticket twice, w
 earlier press's comment arrives only after. The button comes back only after a read made
 two minutes or more after the service stopped waiting finds neither. The update is
 given the whole of the press's time to answer (30 seconds); a board was seen taking 13. When the board's recent runs do not reach back to the press, where
-the ticket is reads "not known", never "nobody is working on it".
+the ticket is reads "not known", never "nobody is working on it". The service's own
+reads settle a press record at most three times in its life, each with one read of the
+lists, and a viewer causes none.
 
 **Accepted tickets go to the Archive.** The user: "a better thing to do with accepted
 tickets is to slip them into an archive subtab where the most recently one that was
