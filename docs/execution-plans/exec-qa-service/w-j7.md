@@ -18,6 +18,8 @@ references:
 - [ ] A line `Cut from <identifier>` in a ticket's description gives its card a link back to the planning ticket; absent, no link and no error
 - [ ] A closed planning ticket in the Planning tab's Archive shows the tickets its closing comment names as links; no form of that comment is depended on
 - [ ] No extra board call per identifier: a link's target is decided from what the service already keeps
+- [ ] With it, from W-J5's security pass (ruled 2026-12-10): an identifier outside a ticket name's shape (`wellformed.ticket_name`) is refused at the read and counted as unreadable, in every list: two identifiers that differ only in punctuation (`ACM-1.2`, `ACM-1-2`) share one section key (`view.key_of`), so one's card button could submit the other's form
+- [ ] With it, small (ruled 2026-12-10): the tab labels and today's section titles isolate the board's text from the service's words around it (`<bdi>`), as the cards do; W-H7's "reload it to see the latest" sentence is shown once, not in the head and the foot bar both
 - [ ] Tests: each target; the look-alikes; hostile text around an identifier; the fragment and the full page draw the same
 
 ## Contingencies
