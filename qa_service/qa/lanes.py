@@ -1,4 +1,4 @@
-"""The lanes' tickets (W-J4, behind the `lanes` switch): what the service keeps of a project's open tickets, labelled or not, and of its
+"""The lanes' tickets (W-J4; on every project since W-J16): what the service keeps of a project's open tickets, labelled or not, and of its
 company's goals, read in one list call and one goals call a refresh. Nothing here is drawn: W-J5 draws the lanes from it.
 
 Decides only (but `kept_of`, which reads the project's store): no request, no clock. Times are epoch seconds and are passed in.

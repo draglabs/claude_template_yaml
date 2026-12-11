@@ -245,7 +245,7 @@ class WindowTest(BoardCase):
 
 class VersionTest(BoardCase):
     def test_the_page_the_poll_and_the_fragment_have_one_version(self):
-        for path in ("/?tab=p-p1", "/?tab=p-p2", "/?tab=p-p1&card=ACM-1", "/?tab=planning&card=ACM-20"):
+        for path in ("/?tab=p-p1", "/?tab=p-p2", "/?tab=p-p1&card=ACM-1", "/?tab=planning&card=ACM-20", "/?tab=p-p1&sub=archive"):
             with self.subTest(path):
                 page = self.page(path=path)
                 drawn = re.search(r'id="qa-refresh"[^>]*data-qa-version="([^"]+)"', page).group(1)
@@ -291,8 +291,8 @@ class CostTest(tl.LanesCase):
 
 class MarkerTest(BoardCase):
     """The page names the wide layout's media query on its main element (view.js asks matchMedia for it). The fragment carries
-    `data-qa-lanes` for one reader only: a page drawn before W-J16 with the lanes off (no lanes' style, no card script), whose script stops
-    at it and says to reload instead of drawing a board it cannot lay out."""
+    `data-qa-lanes`, always: a page drawn before W-J16 with the lanes off (no lanes' style, no card script) stops at it and says to
+    reload instead of drawing a board it cannot lay out, and a page of this code stops at an answer without it (an earlier version's)."""
     def test_the_page_names_the_width_and_the_fragment_carries_the_old_pages_mark(self):
         page = self.page(path="/?tab=p-p1")
         self.assertIn('<main class="qa" data-qa-wide="%s">' % lanes_page.WIDE_QUERY, page)
@@ -308,6 +308,8 @@ class MarkerWithTheBoardDownTest(tl.LanesCase):
         self.assertNotIn('class="qa-board"', page)
         self.assertIn('data-qa-wide="%s"' % lanes_page.WIDE_QUERY, page)
         self.assertIn("/* W-J5: the six-lane board", page)
+        # and its fragment the mark: a page of this code takes an answer without it for an earlier version's and stops (view.js)
+        self.assertRegex(self.client.get("/view/board?tab=p-p1", HOST).text, r'^<div data-qa-fragment [^>]*data-qa-lanes>')
 
 
 class ClampTest(BoardCase):

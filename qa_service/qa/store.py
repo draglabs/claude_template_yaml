@@ -38,8 +38,7 @@ create table if not exists board_list (
     problem   text not null default '',   -- why the latest try failed; empty after a good read
     tried_at  real
 );
--- W-J4 (the `lanes` switch, qa/lanes.py): the company's open tickets and goals as last read for this project (one row); written only
--- with the switch on.
+-- W-J4 (qa/lanes.py): the company's open tickets and goals as last read for this project (one row).
 create table if not exists open_tickets (
     id        integer primary key check (id = 1),
     read_at   real,               -- when the read of the list in `body` began; null while none has been

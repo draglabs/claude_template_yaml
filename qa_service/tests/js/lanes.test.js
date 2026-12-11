@@ -228,6 +228,31 @@ const said = (doc) => doc.querySelector("[data-qa-said]").textContent;
 const acceptOf = (doc, id) => card(doc, id).querySelector("button[data-qa-card-press]");
 const showNewer = (doc) => doc.querySelector("button[data-qa-show-newer]");
 
+test("the stacked list (narrow, the bubble's window) says what its sections did, never what cards it does not show did", async () => {
+  for (const options of [{ wide: false }, { html: FIX("lanes_page_framed.html") }]) {
+    const h = harness(options);                                      // the team's cards move: ACM-41 changes lane, ACM-45 arrives, ACM-43 leaves
+    await poll(h);
+    assert.ok(card(h.doc, "ACM-45"));                                // the board is kept current under the stack all the same
+    assert.equal(said(h.doc), "");
+    h.answers.board = () => ({ status: 200, body: FIX("lanes_fragment_lane.html") });      // ACM-2's own section changes (back to round 1)
+    await poll(h);
+    assert.match(said(h.doc), /^1 ticket changed\.$/);
+  }
+});
+
+test("an answer of an earlier version of the service (put back under this page: no mark of the lanes) is not drawn; the page says to reload and stops", async () => {
+  const h = harness();
+  h.answers.board = () => ({ status: 200, body: FIX("lanes_fragment_moved.html").replace(" data-qa-lanes>", ">") });
+  const cards = h.doc.querySelectorAll("li[data-qa-card]").length;
+  const before = h.timers.length;
+  await poll(h);
+  assert.equal(h.doc.querySelectorAll("li[data-qa-card]").length, cards);                     // the board he has is left as it is
+  assert.equal(h.doc.querySelectorAll("[data-qa-board]").length, 3);
+  assert.match(said(h.doc), /earlier version.*reload this page/);
+  assert.match(h.doc.querySelector("[data-qa-heard]").textContent, /stopped looking for changes/);
+  assert.equal(h.timers.slice(before).filter((one) => !one.cleared && one.ms === 20000).length, 0);     // no next ask
+});
+
 test("F2: the focused card's own ticket changes lane: the board is held with the foot bar, the focus stays", async () => {
   const h = harness();
   h.answers.board = () => ({ status: 200, body: FIX("lanes_fragment_lane.html") });

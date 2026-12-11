@@ -141,8 +141,7 @@ test("a changed version draws what changed in place: arrivals, a departure, a ch
   assert.equal(h.doc.getElementById("acts-t-ACM-2"), acts2);                // only its head changed: its notes block is the same element
   assert.equal(h.doc.activeElement, tabLink);
   assert.deepEqual(h.doc.lost, []);
-  // Said as the board's cards moved (W-J5's rule, the one page since W-J16): ACM-2's new words move no card, so it is not "changed".
-  assert.equal(said(h.doc), "2 tickets arrived and 1 left.");
+  assert.equal(said(h.doc), "2 tickets arrived, 1 left and 1 changed.");      // the stacked list says what its sections did
   assert.equal(current(h.doc).version, versionOf("fragment_changed.html"));
   assert.deepEqual(h.replaced, []);
 });
@@ -342,7 +341,7 @@ test("when the tab on view has gone it lands on the tab the service would open, 
   assert.equal(h.doc.querySelector('a[aria-current="page"]').getAttribute("data-qa-tab"), "planning");
   assert.equal(h.doc.querySelector('[data-qa-panel="planning"]').hidden, false);
   assert.deepEqual(h.replaced, ["/?tab=planning"]);
-  assert.match(said(h.doc), /App has no ticket waiting now, so this is Planning/);
+  assert.equal(said(h.doc), "1 ticket arrived and 2 left. App has no ticket waiting now, so this is Planning.");     // its two tickets: the tab's board of lanes is no ticket
 });
 
 test("a tab whose last ticket left while he was typing in it stays, with its section, until he is done", async () => {

@@ -450,6 +450,11 @@
   // While the page does not ask (signed out, the service not answering, the page not in front), no line says how long
   // ago the board was heard from or read: each such line says, without a clock, that what is shown may be old (W-H7 fix 3).
   var STOPPED_SIGNED_OUT = "This page stopped looking for changes when you were signed out, so what it shows may be old.";
+  // An answer with no mark of the lanes is an earlier version's (the service was put back to one under this page): it has no board to
+  // draw. Nothing of it is drawn; the page says to reload, once, and stops asking.
+  var OLDER_SERVICE = "This service was put back to an earlier version, which this page cannot draw: reload this page. Until then it no "
+    + "longer looks for changes by itself.";
+  var STOPPED_OLDER_SERVICE = "This page stopped looking for changes when an earlier version of this service answered it, so what it shows may be old.";
   // Hidden it does not ask, and says only that; "asking again" is said from coming back until the first answer (W-H7 fix 4).
   // Both are short enough to take one line wherever the service's own heard sentence does, so the lines under it do not move.
   var STOPPED_HIDDEN = "Not asking while hidden: this may be old.";
@@ -646,6 +651,10 @@
     return old;
   }
 
+  // A unit that is a ticket's section, not a tab's board of lanes: what a draw counts as arrived, left or changed (the cards are counted
+  // apart, where they are shown: laneCounts).
+  function isTicket(unit) { return !unit.hasAttribute("data-qa-board"); }
+
   // A unit the page has, against its fresh copy. Unchanged: left alone. Changed and he is in it: marked, and its newer copy kept for
   // when he leaves (only an age changed: left as it is, and not marked). Otherwise drawn again.
   function updateUnit(old, fresh, doc, ctx, result) {
@@ -675,7 +684,7 @@
       }
       return old;
     }
-    if (changed) result.changed += 1;
+    if (changed && isTicket(old)) result.changed += 1;
     delete ctx.newer[key];
     removeMark(old);
     return drawUnit(old, fresh, doc, ctx);
@@ -710,7 +719,7 @@
       if (seen[key]) return;
       var one = mine[key];
       var moved = Boolean(everywhere[key]);
-      if (!holdsHim(one, doc)) { handOn(one, doc, tabOnView(doc)); one.remove(); delete ctx.newer[key]; if (!moved && !one.hasAttribute("data-qa-gone")) result.left += 1; return; }
+      if (!holdsHim(one, doc)) { handOn(one, doc, tabOnView(doc)); one.remove(); delete ctx.newer[key]; if (!moved && !one.hasAttribute("data-qa-gone") && isTicket(one)) result.left += 1; return; }
       kept += 1;
       if (moved) {
         if (!ctx.newer[key]) result.held += 1;
@@ -812,7 +821,7 @@
       var made = doc.importNode(fresh, true);
       if (id === current) made.removeAttribute("hidden"); else made.setAttribute("hidden", "");
       if (last) insertAfter(last.parentNode, made, last);
-      unitsIn(made).forEach(function (one) { if (!ctx.page[keyOf(one)]) result.arrived += 1; });
+      unitsIn(made).forEach(function (one) { if (!ctx.page[keyOf(one)] && isTicket(one)) result.arrived += 1; });
       placed(made, ctx);
       last = made;
     });
@@ -1149,9 +1158,12 @@
           var fragment = new win.DOMParser().parseFromString(html, "text/html").body.querySelector("[data-qa-fragment]");
           if (!fragment) return failed();
           if (doc.visibilityState === "hidden") return undefined;        // a draw may ask (a held press that settled): not while hidden
-          var before = cardLanes(doc);
+          if (!fragment.hasAttribute("data-qa-lanes")) { stop(); cover(STOPPED_OLDER_SERVICE); lines.say(OLDER_SERVICE, { keep: true }); return undefined; }
+          // Where the lanes are shown, what the cards did is said once (W-J5); in the stacked list (narrow, the bubble's window), what
+          // its sections did, as before: a team ticket's card he cannot see there is not said to have arrived.
+          var before = held.lanesShown() ? cardLanes(doc) : null;
           var result = drawBoard(doc, fragment, ctx, win);
-          if (before) laneCounts(result, before, cardLanes(doc));     // W-J5: what the cards did, said once
+          if (before) laneCounts(result, before, cardLanes(doc));
           ctx.stale = false;
           state.version = fragment.getAttribute("data-qa-version");
           state.ages = fragment.getAttribute("data-qa-ages");
@@ -1691,7 +1703,7 @@
     // The bubble's window is never wide: it is the stacked list at any width, by the frame's body class (as the stylesheet keys on it).
     var framedBody = String(doc.body.className).split(/\s+/).indexOf("qa-framed") !== -1;
     var wide = function () { return !framedBody && Boolean(media && media.matches); };
-    var cards = { released: null };
+    var cards = { released: null, wide: wide };
     var openOne = function () { return doc.querySelectorAll("article[data-qa-open-card]")[0] || null; };
     var cardLink = function (key) {
       var card = cardOf(doc, key);
@@ -1919,7 +1931,8 @@
     var archive = win.fetch ? startArchive(win, doc, { signedOut: signedOut }) : null;
     var cards = startCards(win, doc);
     refresher = win.fetch ? startRefresh(win, doc, watch, archive, { over: function () { return over; }, settle: settleHeld, halt: halt,
-                                                                     stopped: function () { retell(); hush(); } }) : null;
+                                                                     stopped: function () { retell(); hush(); },
+                                                                     lanesShown: function () { return Boolean(cards && cards.wide()); } }) : null;
     // The bubble's overlay closing: the page stops asking, the held watch included (the frame is removed a moment later).
     if (cards) cards.released = refresher ? refresher.release : null;
     if (refresher) refresher.close = function () {
