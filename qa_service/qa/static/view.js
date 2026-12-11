@@ -620,7 +620,7 @@
     if (printOf(old).whole !== printOf(fresh).whole) {
       var onTitle = doc.activeElement;
       var rested = Boolean(onTitle && onTitle.matches && onTitle.matches("h3[data-qa-rest]") && old.contains(onTitle));
-      var onCard = restingOnCard(onTitle, old);
+      var onCard = old.hasAttribute("data-qa-board") ? restingOnCard(onTitle, old) : null;      // W-J13
       list(old.childNodes).forEach(function (child) { if (child !== oldActs) old.removeChild(child); });
       var head = doc.importNode(fresh, true);
       var headActs = actsOf(head);
@@ -1633,12 +1633,13 @@
 
   // W-J13: the focus the page put on a card's answer (data-qa-rest) rests, as on a section's heading: a board drawn again under it
   // puts it back on that ticket's card in its new place, the card keeping what the press said (as cardActs keeps it), else on the
-  // card's first control, or on the board's head if the ticket left. What a resting focus in this board is on: the card and its words.
+  // card's first control, or on the board's head if the ticket left. What a resting focus in this board is on: the card and its words
+  // (no card: the head it was put back on, which it stays on).
   function restingOnCard(active, board) {
-    var card = active && active.matches && active.matches("[data-qa-rest]") && board.contains(active) ? cardHolding(active) : null;
-    if (!card) return null;
-    var part = active.closest("[data-qa-card-act]");
-    return { key: card.getAttribute("data-qa-card"), from: active, said: part ? part.querySelector(".qa-card-said") : null };
+    if (!(active && active.matches && active.matches("[data-qa-rest]") && board.contains(active))) return null;
+    var card = cardHolding(active);
+    var part = card ? active.closest("[data-qa-card-act]") : null;
+    return { key: card ? card.getAttribute("data-qa-card") : null, from: active, said: part ? part.querySelector(".qa-card-said") : null };
   }
 
   function restOnCard(board, rest, doc, ctx) {
