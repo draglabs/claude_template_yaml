@@ -6,6 +6,7 @@ import re
 
 import test_complete_lane as tc
 import test_lanes_board as tb
+import test_team_round_http as tt
 from chat_case import ALPHA, ChatCase
 
 
@@ -79,3 +80,27 @@ class TightButtonTest(tc.Case):
         button = " ".join(rules(tight, "body:not(.qa-framed) main.qa .qa-card-act .qa-btn"))
         self.assertIn("white-space: nowrap;", button)
         self.assertIn("font-size:", button)
+
+
+class WritingToTheTeamTest(tt.TeamCase):
+    """Point 3: a team round's section he is writing in (view.js marks it `data-qa-writing`) stays shown in the stack and in the window,
+    as its panel's content, with the one line saying why it is there; unmarked, the stack is as before. One stylesheet, no window branch."""
+
+    def test_each_team_section_carries_the_line_drawn_only_while_marked(self):
+        text = self.page(path="/?tab=p-p1")
+        for identifier in ("ACM-46", "ACM-47"):
+            self.assertIn('<p class="qa-sub qa-team-writing">You were writing to the team about %s.</p>' % identifier,
+                          tt.article(text, identifier))
+        self.assertEqual(rules(text, ".qa-team-writing"), ["display: none;"])
+        self.assertEqual(rules(text, "main.qa article[data-qa-writing] > .qa-team-writing"), ["display: block;"])
+
+    def test_the_stack_and_the_window_hide_a_team_section_only_while_it_is_not_marked(self):
+        from qa import lanes_page
+        text = self.page(path="/?tab=p-p1")
+        narrow = media(text, "not all and " + lanes_page.WIDE_QUERY)
+        for where in (narrow, text):
+            prefix = "main.qa" if where is narrow else "body.qa-framed main.qa"
+            self.assertEqual(rules(where, prefix + " article.qa-team-ask:not([data-qa-writing])"), ["display: none;"])
+            self.assertEqual(rules(where, prefix + " article.qa-team-answer:not([data-qa-writing]) > :not(.qa-team-line)"),
+                             ["display: none;"])
+            self.assertEqual(rules(where, prefix + " article.qa-team-ask"), [])
