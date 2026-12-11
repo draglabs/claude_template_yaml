@@ -14,7 +14,8 @@
 - **The control** (plain links, so it works with script off and each choice is an address) is drawn where the board's head is, on
   every tab and in both layouts, only when an open ticket carries a kept goal, the board is narrowed, or the kept goals were cut at
   their bound while a ticket carries a goal that was not kept. It lists the phases open tickets carry, each with how many, and the
-  chosen one even when none does now.
+  chosen one even when none does now. Narrowed, the page says how many tickets the phase has and no other number: its version is
+  the phase's, so nothing it says may depend on a ticket outside it.
 """
 from __future__ import annotations
 
@@ -87,8 +88,7 @@ def part(ticket_ids: Iterable[str], kept: Optional[lanes.Kept], phase: str, aske
             if cut else ""}
     narrowed = None
     if phase:
-        narrowed = {"title": titles[phase], "shown": carried.get(phase, 0), "total": len(ids),
-                    "widen": tab_rules.address(tab, framed, sub=sub)}
+        narrowed = {"title": titles[phase], "shown": carried.get(phase, 0), "widen": tab_rules.address(tab, framed, sub=sub)}
     return {"id": phase, "unknown": NOT_KNOWN if unknown else "", "control": control, "narrowed": narrowed}
 
 
