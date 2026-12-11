@@ -93,7 +93,8 @@ def poll_answer(request: Request) -> version_memo.Answer:
     if found is None:
         # Kept only when what it was built from is the revision read before the build (nothing written during it), and the clock is not
         # at a turn; a kept read with no time of its own is drawn as of the clock (never so in what this service writes): not kept.
-        after, presses, runs, timeless = store.memo_inputs()
+        after = store.revision()
+        presses, runs, timeless = store.memo_inputs()
         turns = view.clock_turns(presses, runs)
         between = version_memo.window(turns, request.now) if turns is not None else None
         if after == revision and between is not None and not timeless:

@@ -9,6 +9,7 @@ import json
 import logging
 import os
 import sqlite3
+import threading
 from contextlib import closing
 from typing import TYPE_CHECKING, Callable, Collection, Dict, FrozenSet, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
@@ -618,24 +619,6 @@ class ChatRow(NamedTuple):
     cache_write: int
 
 
-# W-J20: the store's revision, one number moved by every write of a table a page is drawn from (a trigger per table and kind of write, in
-# the write's own transaction: whatever code writes, this version's, an earlier one's after a rollback, or a person at the file), and a
-# nonce made with the file, so a file made again does not repeat an old number. The poll remembers its version by it (qa/version_memo.py).
-REVISION_SCHEMA = """
-create table if not exists store_revision (
-    id        integer primary key check (id = 1),
-    n         integer not null,
-    nonce     text not null
-);
-"""
-# Every table a page's draw reads. Left out: sessions and sign-in failures, the said sentences (`results`, never part of a poll), the
-# once rule's ledgers (`note_sends`, `draft_claims`: never drawn; a claim's draft write is a write of `drafts`), the chat's, the harness's
-# and the release page's tables, the settings' history. A table added later that a page draws from is added here.
-REVISED_TABLES = ("board_list", "open_tickets", "open_unheld", "open_cut_from", "accepted_list", "app_status", "git_ahead", "repo_pulls",
-                  "ticket_branches", "drafts", "presses", "ticket_comments", "board_runs", "archive_list", "archive_rundowns",
-                  "archive_sent", "team_reads", "posted_notes", "feature_switches", "stays", "stays_to_adopt")
-
-
 def _hash(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
@@ -643,6 +626,7 @@ def _hash(token: str) -> str:
 class Store:
     def __init__(self, path: str):
         self.path = path
+        self._nonce, self._watch, self._watch_lock = os.urandom(8).hex(), None, threading.Lock()     # W-J20: revision()
         self.max_failure_rows = MAX_FAILURE_ROWS
         self.max_runs_per_app = MAX_RUNS_PER_APP
         if not os.path.exists(path):
@@ -680,15 +664,6 @@ class Store:
         self._clean_switches()
         with closing(self._connect()) as conn, conn:
             conn.executescript(CHAT_SCHEMA)
-            conn.executescript(REVISION_SCHEMA)
-            conn.execute("insert or ignore into store_revision (id, n, nonce) values (1, 0, ?)", (os.urandom(8).hex(),))
-            have = {row[0] for row in conn.execute("select name from sqlite_master where type = 'table'")}
-            for table in REVISED_TABLES:
-                if table not in have:
-                    raise RuntimeError("store: %s is not a table, so its writes cannot move the store's revision" % table)
-                for event in ("insert", "update", "delete"):
-                    conn.execute("create trigger if not exists revised_%s_%s after %s on %s begin "
-                                 "update store_revision set n = n + 1 where id = 1; end" % (table, event, event, table))
 
     def _carry_over(self) -> None:
         """W-J2: each press row written before its code was kept gets one, once, from the sentence its answer holds
@@ -711,28 +686,26 @@ class Store:
                 conn.execute("rollback")
                 raise
 
-    def memo_inputs(self) -> Tuple[Tuple[str, int], List["PressRow"], Optional[KeptList], bool]:
-        """W-J20: in one read transaction, what the poll's memo keeps a version by: the revision, every press row and the runs read (the
-        clock's turns, view.clock_turns), and whether a kept list or open read has a body with no time of its own (drawn as of the clock:
-        not to be kept). One snapshot of the file, so the turns are those of that revision."""
-        with closing(self._connect()) as conn:
-            conn.execute("begin")
-            try:
-                revision = conn.execute("select nonce, n from store_revision where id = 1").fetchone()
-                presses = [_press(row) for row in conn.execute("select %s from presses" % PRESS_COLUMNS).fetchall()]
-                runs = conn.execute("select read_at, body, problem, tried_at from board_runs where id = 1").fetchone()
-                timeless = any(conn.execute("select 1 from %s where id = 1 and body is not null and read_at is null" % table).fetchone()
-                               for table in ("board_list", "open_tickets"))
-            finally:
-                conn.execute("commit")
-        return (revision[0], revision[1]), presses, KeptList(*runs) if runs else None, timeless
-
     def revision(self) -> Tuple[str, int]:
-        """W-J20: (the file's nonce, the number every write of a drawn table moves): equal twice, nothing a page is drawn from was written
-        between."""
+        """W-J20: (this Store's nonce, SQLite's data_version on a connection kept for it): the second moves whenever any other connection,
+        of this process or another (an earlier version after a rollback, a person at the file), commits a write to the file, whatever
+        it wrote; the first is new with every Store, so two Stores never share a number. Equal twice, nothing was written between. A
+        query on a connection already open: no schema read, no file opened (the poll's memo, qa/version_memo.py)."""
+        with self._watch_lock:
+            if self._watch is None:
+                self._watch = sqlite3.connect(self.path, timeout=10, isolation_level=None, check_same_thread=False)
+            return self._nonce, self._watch.execute("pragma data_version").fetchone()[0]
+
+    def memo_inputs(self) -> Tuple[List["PressRow"], Optional[KeptList], bool]:
+        """W-J20: what the poll's memo keeps a version by, besides the revision (read before this: a write after it moves the revision, so
+        a version kept with these is never used once they could differ): every press row and the runs read (the clock's turns,
+        view.clock_turns), and whether a kept list or open read has a body with no time of its own (drawn as of the clock: not kept)."""
         with closing(self._connect()) as conn:
-            row = conn.execute("select nonce, n from store_revision where id = 1").fetchone()
-        return row[0], row[1]
+            presses = [_press(row) for row in conn.execute("select %s from presses" % PRESS_COLUMNS).fetchall()]
+            runs = conn.execute("select read_at, body, problem, tried_at from board_runs where id = 1").fetchone()
+            timeless = any(conn.execute("select 1 from %s where id = 1 and body is not null and read_at is null" % table).fetchone()
+                           for table in ("board_list", "open_tickets"))
+        return presses, KeptList(*runs) if runs else None, timeless
 
     def _connect(self) -> sqlite3.Connection:
         # One connection per call: the server is threaded and a connection is not shared.
