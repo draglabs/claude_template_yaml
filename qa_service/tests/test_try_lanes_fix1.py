@@ -86,6 +86,9 @@ class GetTest(unittest.TestCase):
             status, answer = self.get(path)
             self.assertEqual(status, 400, path)
             self.assertIn("after /api/", answer["error"])
+        status, answer = self.get("companies/co-north/issues?status=todo&limit=many")     # said in a sentence, not a traceback
+        self.assertEqual(status, 400, answer)
+        self.assertIn("whole number", answer["error"])
         made, _ = control(self.boards)
         self.assertEqual(made.handle("POST", "/get", {"project": "east", "path": "issues/id-NTH-1"})[0], 400)
         self.assertEqual(made.handle("POST", "/get", {"project": "north", "path": "issues/id-NTH-1", "body": "{}"})[0], 400)

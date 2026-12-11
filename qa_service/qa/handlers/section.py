@@ -82,6 +82,15 @@ def locate(found: Optional[Snapshot], ticket_id: str, round_: str, store=None, u
     return None
 
 
+def located(request: Request, ticket_id: str, round_: str):
+    """`locate` for a post that names its round, in the list the service keeps. The Not started stage is no round of the page while
+    `start-press` is off (W-J1): a post for it finds nothing then, whatever a list or a press record kept from when it was on holds, so
+    nothing is saved for it, sent for it or finished of it."""
+    if round_ == presses.START_ROUND and not switches.is_on(request.project, presses.START_SWITCH):
+        return None
+    return locate(snapshot(request), ticket_id, round_, request.store, request.user)
+
+
 def key_for(kind: str, ticket) -> str:
     if kind == "orphan":
         return view.ORPHANS_KEY

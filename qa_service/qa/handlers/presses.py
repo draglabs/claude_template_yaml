@@ -345,7 +345,7 @@ def finish(request: Request) -> Response:
     if refused:
         return refused
     ticket_id, round_ = request.form.get("ticket", "").strip(), request.form.get("round", "").strip()
-    found = section.locate(section.snapshot(request), ticket_id, round_, request.store, request.user)
+    found = section.located(request, ticket_id, round_)
     if found is None or found[0] in ("new", "orphan", "pressed"):
         return section.answer(request, "", section.LEFT_THE_LIST.replace("Nothing was done.", "Nothing was sent."))
     where, ticket = found

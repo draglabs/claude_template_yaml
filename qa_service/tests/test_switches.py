@@ -11,7 +11,7 @@ import switch_help
 from qa import switches, wsgi
 from qa.store import Store
 from qa.web import Response
-from settings_case import ALPHA, COOKIE, PW_ALICE, SettingsCase
+from settings_case import ALPHA, COOKIE, PW_ALICE, PW_BOB, SettingsCase
 
 OTHER = "qa.beta.example.test"
 NAME = "made-up-feature"
@@ -76,6 +76,39 @@ class PageTest(SettingsCase):
 
     def section(self, text):
         return text.split("<h2>Feature switches</h2>", 1)[1].split("<h2>", 1)[0]
+
+    def headings(self, text):
+        return re.findall(r"<(h[1-3])>([^<]*)</h[1-3]>", text)
+
+    def test_for_a_presser_the_feature_switches_are_the_first_section_of_the_page(self):
+        for label, declaring in (("one declared", lambda: switch_help.declared(NAME)), ("none declared", switch_help.none_declared)):
+            with self.subTest(label), declaring():
+                text = self.client.get("/settings", ALPHA).text
+                headings = self.headings(text)
+                self.assertEqual(headings[0][0], "h1")
+                self.assertEqual(headings[1], ("h2", "Feature switches"))
+                self.assertEqual([tag for tag, _ in headings].count("h1"), 1)
+                self.assertNotIn("<form", text.split("<h2>Feature switches</h2>", 1)[0])
+                self.assertEqual(headings[-1], ("h2", "The record"))
+
+    def test_a_viewer_sees_what_a_viewer_saw_before_and_nothing_of_the_switches(self):
+        with switch_help.declared(NAME, sentence="Draws a made-up box on the view."):
+            self.sign_in("bob", PW_BOB)
+            page = self.client.get("/settings", ALPHA)
+        self.assertEqual(page.status, 403)
+        self.assertIn("You may not use this page.", page.text)
+        for hidden in ("Feature switches", NAME, "Draws a made-up box", "/settings/switch"):
+            self.assertNotIn(hidden, page.text)
+
+    def test_the_form_at_the_top_of_the_page_switches_it_and_the_answer_and_a_new_token_stay_above_the_section(self):
+        with switch_help.declared(NAME):
+            form = dict(re.findall(r'name="([^"]+)" value="([^"]*)"', self.section(self.client.get("/settings", ALPHA).text)))
+            response = self.client.post("/settings/switch", ALPHA, form)
+            self.assertEqual(response.status, 200)
+            self.assertTrue(switches.is_on(self.store_project(), NAME))
+            self.assertEqual(self.headings(response.text)[1], ("h2", "Feature switches"))
+            self.assertIn("The switch %s is on." % NAME, response.text.split("<h2>Feature switches</h2>", 1)[0])
+            self.assertIn('id="new-token"', self.act("token", {}).text.split("<h2>Feature switches</h2>", 1)[0])
 
     def test_with_no_switch_declared_the_section_says_so_in_one_line(self):
         with switch_help.none_declared():

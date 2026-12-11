@@ -33,7 +33,7 @@ def note(request: Request) -> Response:
         return refused
     form, user, store = request.form, request.user, request.store
     ticket_form, round_form = form.get("ticket", "").strip(), form.get("round", "").strip()
-    found = archive_handlers.locate(request, ticket_form, round_form) or section.locate(section.snapshot(request), ticket_form, round_form, store, user)
+    found = archive_handlers.locate(request, ticket_form, round_form) or section.located(request, ticket_form, round_form)
     do, body = form.get("do", "").strip(), _clean(form.get("note", ""))
     note_id = whole_number(form.get("note_id"), 1, MAX_ID)
     if found is None:
@@ -95,7 +95,7 @@ def notify(request: Request) -> Response:
     user, store = request.user, request.store
     round_ = request.form.get("round", "").strip()
     ticket_form = request.form.get("ticket", "").strip()
-    found = archive_handlers.locate(request, ticket_form, round_) or section.locate(section.snapshot(request), ticket_form, round_, store, user)
+    found = archive_handlers.locate(request, ticket_form, round_) or section.located(request, ticket_form, round_)
     if found is None:
         return section.answer(request, "", section.left_the_list(request, ticket_form, round_))
     kind, ticket = found
@@ -138,8 +138,8 @@ def notify(request: Request) -> Response:
         # and is never sent twice; one it does not hold (changed since, or written since) is still his to send, and the answer says the
         # press's comment is there too. When the comments cannot be read, nothing is sent.
         # Every round of the ticket is asked, whichever round the notes being sent were written in (a note typed in the Archive is the
-        # Archive's): only a round with a press given back inside its watch costs a read.
-        for each in dict.fromkeys([round_, draft_round, *presses.ROUNDS]):
+        # Archive's): only a round with a press given back inside its watch costs a read. Start's is a round only with its switch on (W-J1).
+        for each in dict.fromkeys([round_, draft_round, *(one for one in presses.ROUNDS if one in section.rounds(request))]):
             late = settle.settle_late(store, section.board_for_press(request), ticket_id, each, request.now)
             if late in (settle.LATE_WORDS, settle.LATE_KEPT):
                 landed_too = " " + view.reached_words(store.latest_press(ticket_id, each))
