@@ -1,4 +1,5 @@
 ---
+flag: none
 touches:
   - qa_service/
 references:
@@ -24,4 +25,4 @@ references:
 
 - Links apply to both views, the lanes and the stacked list.
 - ⚠️: it draws board text as links; the refactor pass attacks it.
-- Behind `lanes` for the card's back link; say in the item's return whether the identifier links in today's sections can ship under the same switch without changing the page when it is off.
+- `flag: none` (the user's ruling, spec `b217d11`): QA and the security pass on the branch before it merges. After W-J16. The bubble's window draws the stacked form by the same code, with no branch of its own.
