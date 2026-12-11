@@ -1,0 +1,133 @@
+"""W-J18: the page opens where something waits, and the head follows the one count. Through the WSGI app against the fake board; every
+value is made up.
+
+The tabs count what waits for him on each board (lanes_page.boards: a ticket he must answer, fdr_blocked or fdr_question, counts). The
+tab the page opens on (no `tab=` in the address) is chosen by that count, and the head's "nothing is waiting" sentence is not drawn
+above a count that says something is. The default tab, as a table:
+
+  round tickets only        the tab of the round ticket that has waited longest (as before this item)
+  answer tickets only       the tab of the ticket he must answer whose card has waited longest (its kept time in its lane)
+  both                      the round ticket's: a ticket he must answer ranks after every round ticket
+  none                      Planning (as before)
+  narrowed (phase=)         the same, among the phase's tickets"""
+import re
+
+import test_lanes_refresh as tl
+import test_notes_presses as tn
+import test_phase as tp
+import test_team_round_http as tt
+from qa import view
+
+BLOCKED_LABEL = tt.BLOCKED_LABEL
+
+
+def current(text):
+    return re.findall(r'data-qa-tab="([^"]+)" aria-current="page"', text)
+
+
+def head(text):
+    return tp.head_of(text)
+
+
+def panel(text, tab):
+    return re.search(r'data-qa-panel="%s".*?(?=data-qa-panel=|<h2>What was tested</h2>)' % re.escape(tab), text, re.S).group(0)
+
+
+class OneCountCase(tl.LanesCase):
+    """No round ticket and no planning ticket waits; ACM-46 carries fdr_blocked in App (p1), with no section but its team round."""
+
+    def setUp(self):
+        super().setUp()
+        self.board.label_ids["fdr_blocked"] = "label-5"
+        self.board.rows_by_label = {"label-1": [], "label-2": [], "label-4": []}
+        self.board.open_rows = [one for one in self.board.open_rows if one["identifier"] not in ("ACM-1", "ACM-2", "ACM-20")]
+        self.board.open_rows.append(tl.open_row(46, "blocked", "a-par", (BLOCKED_LABEL,), updatedAt="2026-11-20T10:00:00Z"))
+        self.board.issues["id-46"] = dict(self.board.open_rows[-1])
+        self.board.comments_by_issue["id-46"] = [tn.agent_comment("Which one?", "2026-12-01T09:00:00Z")]
+        self.again()
+
+    def again(self):
+        self.refresh()
+        self.refresh()
+        self.board.calls.clear()
+
+    def round_ticket(self, n=3, project="p2", when="2026-12-01T10:00:00Z"):
+        row = tn.fresh(n, tn.L1, projectId=project, updatedAt=when, blockedTransitionAt=when)
+        self.board.rows_by_label["label-1"].append(row)
+        self.board.issues[row["id"]] = dict(row, labelIds=[tn.L1["id"]], status="blocked", assigneeAgentId="a-builder")
+        self.board.open_rows.append(tl.open_row(n, "blocked", "a-builder", (tn.L1,), project=project))
+
+
+class AnswerOnlyTest(OneCountCase):
+    def test_the_page_opens_on_the_tab_that_counts_the_ticket_he_must_answer(self):
+        for path in ("/", "/?frame=1"):
+            text = self.page(path=path)
+            self.assertEqual(tt.tab_counts(text), {"p-p1": "1", "p-p2": "0", "planning": "0"}, path)
+            self.assertEqual(current(text), ["p-p1"], path)
+
+    def test_the_head_does_not_say_nothing_is_waiting_above_a_count_that_says_one_is(self):
+        for path in ("/", "/?frame=1", "/?tab=p-p1", "/?tab=planning", "/?tab=planning&frame=1"):
+            text = self.page(path=path)
+            self.assertNotIn("Nothing is waiting for you", text, path)
+            self.assertIn('<p class="qa-empty">No ticket carries fdr_qa_1 or fdr_qa_2.</p>', head(text), path)
+
+    def test_the_tabs_own_sentence_is_not_drawn_beside_its_needs_your_answer_line(self):
+        for path in ("/", "/?frame=1"):
+            mine = panel(self.page(path=path), "p-p1")
+            self.assertIn("qa-team-line", mine, path)
+            self.assertNotIn("Nothing of this board project", mine, path)
+
+    def test_of_two_tabs_with_a_ticket_he_must_answer_the_one_whose_card_has_waited_longer_opens(self):
+        self.board.open_rows.append(tl.open_row(48, "blocked", "a-par", (BLOCKED_LABEL,), project="p2", updatedAt="2026-11-01T10:00:00Z"))
+        self.board.issues["id-48"] = dict(self.board.open_rows[-1])
+        self.again()
+        text = self.page()
+        self.assertEqual(tt.tab_counts(text)["p-p2"], "1")
+        self.assertEqual(current(text), ["p-p2"])
+
+
+class NarrowedTest(OneCountCase):
+    def setUp(self):
+        super().setUp()
+        for row in self.board.open_rows:
+            if row["identifier"] in ("ACM-46", "ACM-41"):
+                row["goalId"] = "goal-1"
+        self.again()
+
+    def test_narrowed_to_its_phase_the_page_opens_on_its_tab_and_the_head_does_not_say_nothing_is_waiting(self):
+        for path in ("/?phase=goal-1", "/?phase=goal-1&frame=1"):
+            text = self.page(path=path)
+            self.assertEqual(current(text), ["p-p1"], path)
+            self.assertNotIn("Nothing in this phase is waiting for you", text, path)
+            self.assertIn('<p class="qa-empty">No ticket in this phase carries fdr_qa_1 or fdr_qa_2.</p>', head(text), path)
+            self.assertNotIn("Nothing of this board project in this phase", panel(text, "p-p1"), path)
+
+    def test_narrowed_to_a_phase_with_nothing_waiting_the_sentence_is_todays(self):
+        for row in self.board.open_rows:
+            if row["identifier"] == "ACM-46":
+                row["goalId"] = "goal-2"
+        self.again()
+        text = self.page(path="/?phase=goal-1")
+        self.assertEqual(current(text), ["planning"])
+        self.assertIn('<p class="qa-empty">%s</p>' % view.NOTHING_WAITING_PHASE, head(text))
+
+
+class BothTest(OneCountCase):
+    def test_a_round_ticket_decides_before_an_older_ticket_he_must_answer(self):
+        self.round_ticket()
+        self.again()
+        for path in ("/", "/?frame=1"):
+            text = self.page(path=path)
+            self.assertEqual(tt.tab_counts(text), {"p-p1": "1", "p-p2": "1", "planning": "0"}, path)
+            self.assertEqual(current(text), ["p-p2"], path)
+            self.assertNotIn("No ticket carries", head(text), path)
+
+
+class NoneTest(OneCountCase):
+    def test_with_nothing_waiting_anywhere_it_opens_on_planning_and_says_todays_sentence(self):
+        self.board.open_rows = [one for one in self.board.open_rows if one["identifier"] != "ACM-46"]
+        self.again()
+        for path in ("/", "/?frame=1"):
+            text = self.page(path=path)
+            self.assertEqual(current(text), ["planning"], path)
+            self.assertIn('<p class="qa-empty">Nothing is waiting for you. No ticket carries fdr_qa_1 or fdr_qa_2.</p>', head(text), path)
