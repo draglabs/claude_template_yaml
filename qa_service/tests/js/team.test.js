@@ -156,6 +156,22 @@ test("narrowed while typing in a team panel: the section stays in the stack with
   }
 });
 
+test("narrowed, a browser that took the focus from the hidden box first (Chromium) has it put back there, the section shown", async () => {
+  const h = harness();
+  click(h.doc, card(h.doc, "ACM-47").querySelector("a.qa-btn[data-qa-card-open]"));
+  await settle();
+  const box = h.doc.getElementById("note-t-ACM-47");
+  box.focus();                                                       // in the box, nothing typed yet: about to write
+  h.media.matches = false;
+  box.blur();                                                        // the panel hidden by the narrow layout, before the change is told
+  h.media.listeners.forEach((fn) => fn({ matches: false }));
+  await settle();
+  assert.ok(writing(h, "ACM-47"));
+  assert.equal(h.doc.activeElement, box);
+  await runZero(h);
+  assert.ok(writing(h, "ACM-47"));
+});
+
 test("narrowed with typed text in a closed team panel, the section stays in the stack; it leaves once the text is cleared and the focus gone", async () => {
   const h = harness();
   click(h.doc, card(h.doc, "ACM-47").querySelector("a.qa-btn[data-qa-card-open]"));

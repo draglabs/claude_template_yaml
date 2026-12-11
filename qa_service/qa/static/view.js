@@ -1842,23 +1842,51 @@
     // scrolled into view (fix-1, c: a box he was typing in moves with the layout).
     var changed = function () {
       var active = doc.activeElement;
+      // W-J21: narrowing hides the open panel before this is told, and a browser then takes the focus from the box in it (Chromium):
+      // the element it was taken from stands for where he was.
+      var was = (!active || active === doc.body) && blurred && blurred.isConnected ? blurred : null;
+      teamWriting(!wide(), was || active);
+      if (was && was.closest("article[data-qa-writing]")) was.focus({ preventScroll: true });
       if (wide()) {
         var mine = active && active.closest ? active.closest("article[data-qa-card-of]") : null;
         if (mine && !mine.hasAttribute("data-qa-open-card")) open(mine.getAttribute("data-qa-card-of"), null, true);
       } else {
         var card = cardHolding(active);
         // W-J12: a team round's panel is not shown in the stack (an Open to answer one is its line): the focus leaves its hidden box for
-        // the line, else the tab; what he typed stays in the box, and the panel is open again when the window is widened.
-        var team = !card && active && active.closest ? active.closest("article[data-qa-team]") : null;
+        // the line, else the tab; what he typed stays in the box, and the panel is open again when the window is widened. W-J21: one
+        // he is writing in stays shown (teamWriting), and the focus with it.
+        var team = !card && active && active.closest ? active.closest("article[data-qa-team]:not([data-qa-writing])") : null;
         var to = card ? fromCard(doc, card) : team ? team.querySelector(".qa-team-line a") || tabOnView(doc) : null;
         if (to) to.focus();
       }
       var now = doc.activeElement;
       if (now && now !== doc.body && now.scrollIntoView) now.scrollIntoView({ block: "nearest" });
     };
+    // W-J21: narrowed (`narrow`), a team round's section he is writing in (typed text in it, or the focus in its notes box, or a note of
+    // it on its way) is marked, and stays shown in the stack as its panel's content with its line saying why; it stays while there is
+    // typed text in it or the focus anywhere in it (the answer to Save note or Notify the team is drawn there), and leaves after. Widened,
+    // none is marked: the one he is in is the open card. The window is the stack at any width: the same code.
+    var teamWriting = function (narrow, active) {
+      active = active || doc.activeElement;
+      list(doc.querySelectorAll("article[data-qa-team]")).forEach(function (article) {
+        var typed = hasTypedText(article) || sendingIn(article);
+        var inIt = Boolean(active && active !== doc.body && article.contains(active));
+        var keep = narrow && (typed || (inIt && (article.hasAttribute("data-qa-writing") || active.tagName === "TEXTAREA")));
+        if (keep) article.setAttribute("data-qa-writing", "");
+        else article.removeAttribute("data-qa-writing");
+      });
+    };
     if (media && media.addEventListener) media.addEventListener("change", changed);
     // Fix-1 (F2): a card part kept while he was on it is drawn once he has left it.
-    doc.addEventListener("focusout", function () { win.setTimeout(function () { cardsAfter(doc); }, 0); });
+    var blurred = null;
+    doc.addEventListener("focusin", function () { blurred = null; });
+    doc.addEventListener("focusout", function (event) {
+      blurred = !event.relatedTarget && !wide() ? event.target || null : null;      // taken from it with nowhere to go, narrow (changed)
+      win.setTimeout(function () {
+        cardsAfter(doc);
+        if (doc.querySelector("article[data-qa-writing]")) teamWriting(!wide());        // W-J21: once he has left it, it leaves
+      }, 0);
+    });
     // Fix-1 (F3): an answer drawn outside its own section (the page's top: "That ticket is not in the list ...") to a press from a card or
     // from the open panel, at wide width, is said where he pressed: on the card, or at the top of the panel's block, with the focus and
     // as an alert. Narrow, it is where today's page draws it.

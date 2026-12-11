@@ -6,9 +6,14 @@
    view.js's one test of the wide layout reads the same. */
 .qa-board, .qa-card-close { display: none; }
 /* W-J12: a team round's section. In the stacked list (the bubble's window at any width, a narrow page) an Open to answer one is its one
-   line, linking to the full page's panel, and an Ask the team one is not shown; wide, it is the open card's panel, without the line. */
-body.qa-framed main.qa article.qa-team-ask { display: none; }
-body.qa-framed main.qa article.qa-team-answer > :not(.qa-team-line) { display: none; }
+   line, linking to the full page's panel, and an Ask the team one is not shown; wide, it is the open card's panel, without the line.
+   W-J21: one he is writing in (view.js marks it while it holds typed text or the focus) stays shown there whole, as its panel's content,
+   with the line saying why it is there. */
+body.qa-framed main.qa article.qa-team-ask:not([data-qa-writing]) { display: none; }
+body.qa-framed main.qa article.qa-team-answer:not([data-qa-writing]) > :not(.qa-team-line) { display: none; }
+.qa-team-writing { display: none; }
+main.qa article[data-qa-writing] > .qa-team-writing { display: block; }
+main.qa article[data-qa-writing] > .qa-team-line { display: none; }
 /* W-J19: seven lanes from 1100 px; below 1280 a lane is about 136 px, so the row is tightened and a lane's name is never broken inside a
    word. The board is shown only wide and outside the window, so this touches nothing else. */
 @media {{ lanes_tight }} {
@@ -20,8 +25,8 @@ body.qa-framed main.qa article.qa-team-answer > :not(.qa-team-line) { display: n
   body:not(.qa-framed) main.qa .qa-card-act .qa-btn { padding: .3rem .4rem; font-size: .76rem; white-space: nowrap; }
 }
 @media not all and {{ lanes_wide }} {
-  main.qa article.qa-team-ask { display: none; }
-  main.qa article.qa-team-answer > :not(.qa-team-line) { display: none; }
+  main.qa article.qa-team-ask:not([data-qa-writing]) { display: none; }
+  main.qa article.qa-team-answer:not([data-qa-writing]) > :not(.qa-team-line) { display: none; }
 }
 @media {{ lanes_wide }} {
   body:not(.qa-framed) main.qa .qa-team-line { display: none; }

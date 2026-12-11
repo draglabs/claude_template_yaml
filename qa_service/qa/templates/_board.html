@@ -73,7 +73,8 @@
       {# W-J12: a team round's section. Wide, the open card's panel; in the stacked list (narrow, the bubble's window) an Open to answer one
          is its one line, linking to the full page's panel, and an Ask the team one is not shown (_lanes_style.html). #}
       <article class="qa-ticket qa-ticket-team qa-team-{{ entry.team }}" data-qa-unit="{{ entry.acts.key }}" data-qa-fp="{{ entry|head_print }}" data-qa-team="{{ entry.team }}"{% if boards %} data-qa-card-of="{{ entry.acts.key }}"{% if page.open_key == entry.acts.key %} data-qa-open-card{% endif %}{% endif %}>{% if entry.team == "answer" %}
-        <p class="qa-team-line"><span class="qa-tag">{{ team_line }}</span> <a href="{{ entry.full }}"{% if qa.framed %} target="_top"{% endif %}>{{ t.identifier }}</a>{% with phased = entry.get("phase") %}{% include "_phase.html" %}{% endwith %} <bdi>{{ t.title }}</bdi></p>{% endif %}{% if boards %}
+        <p class="qa-team-line"><span class="qa-tag">{{ team_line }}</span> <a href="{{ entry.full }}"{% if qa.framed %} target="_top"{% endif %}>{{ t.identifier }}</a>{% with phased = entry.get("phase") %}{% include "_phase.html" %}{% endwith %} <bdi>{{ t.title }}</bdi></p>{% endif %}
+        <p class="qa-sub qa-team-writing">You were writing to the team about {{ t.identifier }}.</p>{% if boards %}
         <form class="qa-card-close" method="get" action="/"><input type="hidden" name="tab" value="{{ tab.id }}">{% include "_phase_field.html" %}<button class="qa-btn" type="submit" data-qa-card-close="{{ tab.href }}">Close {{ t.identifier }}</button></form>{% endif %}
         <h3><a href="{{ entry.url }}" target="_blank" rel="noopener noreferrer">{{ t.identifier }}</a>{% with phased = entry.get("phase") %}{% include "_phase.html" %}{% endwith %} <bdi>{{ t.title }}</bdi></h3>{% if entry.get("cut_from") %}
         <p class="qa-sub qa-cut-from">Cut from {{ entry.cut_from|markdown(3, waiting.board_base, waiting.ticket_prefix, inline=True) }}</p>{% endif %}
