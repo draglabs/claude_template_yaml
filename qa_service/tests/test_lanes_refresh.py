@@ -490,6 +490,19 @@ class OffAfterUseTest(LanesCase):
         self.assertEqual(self.counted(), {"open_tickets": 0, "goals": 0})
         self.assertIsNone(self.kept())
 
+    def test_switched_off_after_use_the_version_and_what_is_drawn_are_those_of_before_it_was_on(self):
+        def seen():
+            self.refresh()
+            return (json.loads(self.client.get("/view/version", HOST).text)["version"],
+                    re.sub(r'name="csrf_token" value="[^"]+"', "", self.client.get("/view/board", HOST).text))
+        self.store().set_switch(fresh.SWITCH, True)
+        self.store().set_switch(SWITCH, False)
+        before = seen()
+        self.store().set_switch(SWITCH, True)
+        self.assertNotEqual(seen()[0], before[0])
+        self.store().set_switch(SWITCH, False)
+        self.assertEqual(seen(), before)          # what was kept while it was on is still in the store, and counts for nothing
+
     def test_a_step_queued_while_on_and_run_after_it_went_off_calls_nothing(self):
         self.refresh()
         self.board.calls.clear()
