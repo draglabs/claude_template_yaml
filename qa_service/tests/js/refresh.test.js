@@ -1056,6 +1056,35 @@ test("fix 5/2 ruling: a held block the watch draws again, still held, has its re
   assert.equal(reloadOf(h.doc).hidden, true);
 });
 
+test("W-J13: a held block the watch drew from an answer, answered the same again, is not drawn again: the same node, nothing in it touched", async () => {
+  const h = start(harness({ html: HELD_PRESS_PAGE() }));
+  h.answers.other = () => ({ status: 200, body: HELD_BLOCK() });
+  await h.wait(api.HELD_DELAYS_MS[0] + 1000);                          // drawn from the first answer
+  const old = h.doc.getElementById("acts-t-ACM-1");
+  const line = old.querySelector(".qa-watch");
+  const inside = old.innerHTML;
+  await h.wait(3 * api.HELD_DELAYS_MS[1]);
+  assert.equal(heldAsks(h), 4);
+  assert.equal(h.doc.getElementById("acts-t-ACM-1"), old, "not drawn again");
+  assert.equal(old.querySelector(".qa-watch"), line, "its watch line is the same line");
+  assert.equal(old.innerHTML, inside);
+  assert.equal(reloadOf(h.doc).hidden, true);
+});
+
+test("W-J13: a still-held block whose answer changed since it was drawn is drawn again (W-H7)", async () => {
+  const h = start(harness({ html: HELD_PRESS_PAGE() }));
+  h.answers.other = () => ({ status: 200, body: HELD_BLOCK() });
+  await h.wait(api.HELD_DELAYS_MS[0] + 1000);
+  const old = h.doc.getElementById("acts-t-ACM-1");
+  h.answers.other = () => ({ status: 200, body: HELD_BLOCK().replace("on 1 Dec.", "on 2 Dec.") });
+  await h.wait(api.HELD_DELAYS_MS[1]);
+  const now = h.doc.getElementById("acts-t-ACM-1");
+  assert.notEqual(now, old);
+  assert.match(now.textContent, /on 2 Dec\./);
+  assert.equal(now.getAttribute("data-qa-pending"), "held");
+  assert.equal(reloadOf(h.doc).hidden, true);
+});
+
 // 1. The said and held lines take no layout height above the content: they sit in a bar fixed to the foot of the window, so nothing he
 // is in or reading moves when they appear or go, even at the top of the page where scrolling cannot make up for it. Only the rule's
 // presence can be pinned here (the stand-in document lays nothing out); a real browser proves the layout (README).
