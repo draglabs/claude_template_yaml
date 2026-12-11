@@ -44,6 +44,11 @@ VISIBILITY = """
 """
 
 
+def whole_identifier(identifier: str):
+    """A pattern that matches a ticket's identifier as a whole word, never a longer one it begins (NTH-4 in NTH-418)."""
+    return re.compile(r"(?<![A-Za-z0-9-])%s(?![A-Za-z0-9])" % re.escape(identifier))
+
+
 class NoBrowser(Exception):
     pass
 
@@ -137,6 +142,20 @@ class Opened:
         if not found:
             raise NoBrowser("no ticket %s is shown now (is its tab or sub-tab the one on view?)" % identifier)
         return found[0]
+
+    def card(self, identifier: str):
+        """W-J5: the visible card of one ticket on the six-lane board, found by its WHOLE identifier (NTH-4 is never NTH-418)."""
+        cards = self.view.locator("li[data-qa-card]").filter(has=self.view.locator("a.qa-card-id", has_text=whole_identifier(identifier)))
+        found = self.visible(cards)
+        if not found:
+            raise NoBrowser("no card %s is shown now (is the window wide, and its tab the one on view?)" % identifier)
+        return found[0]
+
+    def open_card(self, identifier: str, wait_ms: int = 300):
+        """Opens a card as a person does, by its identifier; the open section (the panel)."""
+        self.card(identifier).locator("a.qa-card-id").click()
+        self.view.wait_for_timeout(wait_ms)
+        return self.view.locator("article[data-qa-open-card]")
 
     def show_tab(self, name: str) -> None:
         """Shows a tab of the view by its name as drawn (e.g. "App", "Planning"), as a person clicks it."""

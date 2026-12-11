@@ -631,3 +631,16 @@ class LayerRunTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CardHelperTest(unittest.TestCase):
+    """W-J5: the browser helper finds a card by its whole identifier: NTH-4 is never NTH-418 (an earlier pass was bitten by a substring)."""
+
+    def test_the_whole_identifier(self):
+
+        import trybrowser
+        pattern = trybrowser.whole_identifier("NTH-4")
+        self.assertTrue(pattern.search("NTH-4"))
+        self.assertTrue(pattern.search(" NTH-4 "))
+        for other in ("NTH-418", "NTH-41", "XNTH-4", "NTH-4x"):
+            self.assertFalse(pattern.search(other), other)
