@@ -1096,19 +1096,38 @@ class Store:
         return [one for one in self.drafts_of(username) if (one.ticket, one.round) == (ticket, round_)]
 
     def update_draft(self, username: str, draft_id: int, body: str) -> bool:
-        with closing(self._connect()) as conn:
-            return conn.execute("update drafts set body = ? where id = ? and username = ? and claim = ''", (body, draft_id, username)).rowcount > 0
+        return self.change_draft(username, draft_id, body) == self.DRAFT_DONE
 
     def delete_draft(self, username: str, draft_id: int) -> bool:
         return self.delete_drafts(username, [draft_id]) > 0
 
     def delete_drafts(self, username: str, ids: Sequence[int]) -> int:
-        """Exactly these drafts, and only the user's own. How many went."""
+        """Exactly these drafts, only the user's own, and none a request is sending (W-J11: its claim stands until the board answers). How
+        many went."""
         with closing(self._connect()) as conn:
             conn.execute("begin immediate")
-            gone = sum(conn.execute("delete from drafts where id = ? and username = ?", (one, username)).rowcount for one in ids)
+            gone = sum(conn.execute("delete from drafts where id = ? and username = ? and claim = ''", (one, username)).rowcount for one in ids)
             conn.execute("commit")
         return gone
+
+    # What a change or a delete of one draft came to (W-J11): done; not done because a request is sending it now (Notify the team or a
+    # press, from another tab); or no draft of the user's has that number.
+    DRAFT_DONE, DRAFT_SENDING, DRAFT_ABSENT = "done", "sending", "absent"
+
+    def _one_draft(self, username: str, draft_id: int, statement: str, values: Tuple) -> str:
+        """`statement` on the user's draft when no request is sending it, and which of the three it came to, told in the same transaction."""
+        with closing(self._connect()) as conn:
+            conn.execute("begin immediate")
+            done = conn.execute(statement + " where id = ? and username = ? and claim = ''", values + (draft_id, username)).rowcount
+            claimed = None if done else conn.execute("select claim from drafts where id = ? and username = ?", (draft_id, username)).fetchone()
+            conn.execute("commit")
+        return self.DRAFT_DONE if done else self.DRAFT_SENDING if claimed is not None else self.DRAFT_ABSENT
+
+    def drop_draft(self, username: str, draft_id: int) -> str:
+        return self._one_draft(username, draft_id, "delete from drafts", ())
+
+    def change_draft(self, username: str, draft_id: int, body: str) -> str:
+        return self._one_draft(username, draft_id, "update drafts set body = ?", (body,))
 
     def claim_drafts(self, username: str, ticket: str, round_: str, token: str, include_held: bool = False) -> List[Draft]:
         """The user's drafts of one section, marked as being sent by `token`, in one transaction: a second request finds

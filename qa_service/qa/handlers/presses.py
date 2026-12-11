@@ -14,7 +14,7 @@ import json
 import logging
 import secrets
 
-from .. import comments, presses, settle, switches, tabs, view
+from .. import comments, fresh, presses, refusals, settle, switches, tabs, view
 from ..answer import Answer, Deadline
 from ..web import Request, Response
 from . import section
@@ -39,6 +39,27 @@ IDS_DROPPED = " The label and agent ids kept from the board were dropped, so the
 KEPT_AS_MAYBE = " Your notes are kept here as may already have been sent: look at the ticket before sending them again."
 PRESSED_ALREADY_LATE = "%s has already been pressed for this round, so nothing was sent."
 WRONG_STAGE = "This planning ticket is not at that stage: it is waiting for %s. Nothing was sent. Reload to see it."
+
+
+# W-J11: a press that left no record, repeated on the same ticket and of the same kind inside fresh.REFUSED_FLOOR_S, is answered with
+# what the last one answered, how long ago, and that a press in a moment asks the board again. No board call is made for it.
+FLOORED = "%s The board %s %s ago, so it was not asked again now; pressing again in a moment asks it again."
+FLOORED_WHAT = {refusals.REFUSED: "refused this press", refusals.UNREAD: "could not be read for this press"}
+
+
+def floored_words(last: refusals.Refusal, now: float) -> str:
+    age = max(0.0, now - last.at)
+    ago = "less than a second" if age < 1 else "%d second%s" % (int(age), "" if int(age) == 1 else "s")
+    return FLOORED % (last.sentence, FLOORED_WHAT[last.what], ago)
+
+
+def _refusal_key(request: Request, kind: presses.Kind, ticket) -> refusals.Key:
+    return (request.project.registration.project, ticket.id, kind.name)
+
+
+def _remember(request: Request, kind: presses.Kind, ticket, what: str, sentence: str) -> None:
+    request.app.refusals.remember(_refusal_key(request, kind, ticket), what, sentence, request.app.clock(),
+                                  fresh.refused_floor_s(request.app.services.page_periods))
 
 
 START_STARTED = "fdr_start is cleared and the ticket is in progress with its builder."
@@ -177,12 +198,20 @@ def _press_locked(request: Request, kind: presses.Kind, where: str, ticket) -> s
     if kept_since is None or drawn != view.stay_token(count, kept_since):
         earlier_stay = kept_since is not None and drawn.startswith("%d:" % count)
         return (OUT_OF_DATE_STAY if earlier_stay else OUT_OF_DATE) % ticket.identifier
+    # W-J11: the same press refused a moment ago, with no record left, is answered from that refusal: no board call, no record. Under
+    # the ticket's lock, so pressers at once share it. Everything above (pressed already, out of date) is still said first.
+    last = request.app.refusals.answer(_refusal_key(request, kind, ticket), request.app.clock(),
+                                       fresh.refused_floor_s(request.app.services.page_periods))
+    if last is not None:
+        return floored_words(last, request.app.clock())
 
     board = section.board_for_press(request)
     request.board_asked = True                  # W-J8: from here the press may change the board, whatever it comes to
     read = board.issue(ticket.id)
     if not read.ok:
-        return "Nothing was sent: %s" % read.problem
+        said = "Nothing was sent: %s" % read.problem
+        _remember(request, kind, ticket, refusals.UNREAD, said)
+        return said
     row = read.value
     carried = _carries(row, kind.remove)
     if not carried:
@@ -217,8 +246,11 @@ def _press_locked(request: Request, kind: presses.Kind, where: str, ticket) -> s
         if late:
             return late
 
-    snapshot = section.with_names(request, board, section.snapshot(request), (kind.add,) if kind.add else (),
-                                  (kind.agent,) if kind.agent else ())
+    kept = section.snapshot(request)
+    # Whether every id this press names was looked up by it now: a refusal over an id drops the kept ids so the next press looks them up,
+    # and is that same press again (W-J11) only when this one sent ids it had just looked up.
+    looked_up = all(name not in ids for name, ids in ((kind.add, kept.labels), (kind.agent, kept.agents)) if name)
+    snapshot = section.with_names(request, board, kept, (kind.add,) if kind.add else (), (kind.agent,) if kind.agent else ())
     token = secrets.token_hex(8)
     recorded, settled = None, False
     try:
@@ -238,6 +270,7 @@ def _press_locked(request: Request, kind: presses.Kind, where: str, ticket) -> s
                                       project_id=tabs.writable_id(getattr(ticket, "project_id", "")),
                                       comment_end="\n".join(comments.closing_lines(user, commits)), seen_ids=seen,
                                       waits_on=plan.waits_on if kind.name == "start" else None)
+        request.app.refusals.forget(_refusal_key(request, kind, ticket))      # W-J11: this press leaves a record
         if recorded is None:
             settled = True
             store.release_claim(token)
@@ -262,8 +295,13 @@ def _press_locked(request: Request, kind: presses.Kind, where: str, ticket) -> s
                 section.forget_ids(request)
                 dropped = IDS_DROPPED
             _not_done(kind, ticket, _known("the update", answered), "refused, record taken back")
-            return ("Nothing was sent: %s The press was not recorded either, so it can be pressed again. Your notes are safe here.%s"
-                    % (answered.problem, dropped))
+            said = ("Nothing was sent: %s The press was not recorded either, so it can be pressed again. Your notes are safe here."
+                    % answered.problem)
+            if not dropped or looked_up:
+                # W-J11. Kept without the promise of a lookup: a press answered from it looks nothing up. A refusal that dropped ids this
+                # press did not look up itself is not kept: the next press looks them up, and may be another request.
+                _remember(request, kind, ticket, refusals.REFUSED, said)
+            return said + dropped
         # No answer, or a 500, which can follow a write that was part done: either way it is not known. Read the ticket again,
         # with a read's own short time (the press's time went to the update), and its comments. The press's own comment on the
         # ticket means it landed; without it, the label on or gone, it is held and the page settles it.

@@ -9,6 +9,7 @@ import helpers
 import test_view_page as tv
 from qa.answer import Answer
 from qa.fakes.services import FakeServices
+from qa.fresh import REFUSED_FLOOR_S
 from qa.wsgi import App
 
 HOST = tv.HOST
@@ -310,6 +311,7 @@ class PressTest(Case):
         self.assertEqual([d.body for d in self.drafts()], ["still here"])
         self.assertIsNone(self.registry_store().live_press("id-1", "1"))
         del self.board.problems["update_issue"]
+        self.clock.forward(REFUSED_FLOOR_S)          # W-J11: inside the floor the same press is answered from the refusal
         self.post("/press", ticket="id-1", kind="complete")
         self.assertEqual(len(self.writes()), 1)
         self.assertEqual(self.drafts(), [])
