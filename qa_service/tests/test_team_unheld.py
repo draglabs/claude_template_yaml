@@ -1,10 +1,14 @@
 """W-J17: the team round's panel on an open ticket whose kept row SAYS nobody holds it (assigneeAgentId null or blank, and no person
 assigned) says, before he sends, that the note is posted and nobody is woken; a row that does not say (no key) is taken as held, as the
 Archive takes it (archive.holder_of). After the send the answer follows the send's own fresh read. Every value is made up."""
+import json
+import sqlite3
+from contextlib import closing
+
 from markupsafe import escape
 
 import test_team_round_http as tt
-from qa import archive, lanes, team
+from qa import archive, team
 
 
 class UnheldCase(tt.TeamCase):
@@ -52,23 +56,38 @@ class BeforeTest(UnheldCase):
     def test_a_held_ticket_is_as_today(self):
         self.assertIn(escape(team.SAYS[team.ANSWER]), self.panel())
 
-    def test_the_kept_row_carries_the_three_values(self):
+    def test_a_list_kept_by_an_earlier_version_is_taken_as_held(self):
         self.kept_row(46, assigneeAgentId=None)
-        kept = {one.identifier: one for one in lanes.kept_of(self.app.registry._projects["alpha"]).tickets}
-        self.assertIs(kept["ACM-46"].nobody_holds, True)
-        self.assertIs(kept["ACM-47"].nobody_holds, False)
-        self.kept_row(46, assigneeAgentId=KeyError)
-        kept = {one.identifier: one for one in lanes.kept_of(self.app.registry._projects["alpha"]).tickets}
-        self.assertIsNone(kept["ACM-46"].nobody_holds)
+        store = self.app.registry._projects["alpha"].store
+        self.assertEqual(store.load_unheld(), frozenset({"id-46"}))
+        kept = store.load_open()
+        with closing(sqlite3.connect(store.path)) as conn, conn:        # as 622e64e keeps a read: the list alone
+            conn.execute("insert or replace into open_tickets values (1, ?, ?, '', ?)", (kept.read_at + 1, kept.body, kept.read_at + 1))
+        self.assertEqual(store.load_unheld(), frozenset())
+        self.assertNotIn("Nobody holds", self.panel())
 
-    def test_a_list_kept_before_reads_as_not_saying(self):
-        self.assertIsNone(lanes.OpenTicket.from_dict(_old_row()).nobody_holds)
+    def test_a_list_that_failed_leaves_what_the_last_read_said(self):
+        self.kept_row(46, assigneeAgentId=None)
+        self.board.problems["open_tickets"] = "reading the open tickets could not be done: made up"
+        self.refresh()
+        self.assertIn(escape(team.UNHELD_SAYS[team.ANSWER]), self.panel())
 
 
-def _old_row():
-    return {"id": "id-9", "identifier": "ACM-9", "title": "t", "project_id": "p1", "status": "blocked", "assignee_id": "", "holder": "",
-            "labels": [], "blockers": 0, "blocker": "", "goal": "", "run_active": False, "run_seen_at": None, "lane": "in_progress",
-            "lane_since": 0.0, "lane_updated": None, "waited_from": 0.0, "at_least": True}
+class RollbackTest(UnheldCase):
+    """What this version keeps of the open list is read by the version before it (622e64e), whose reader refuses a ticket or a list with
+    a field it does not know and then starts every lane stay afresh and forgets every run seen. A field added to the kept body costs
+    that on a rollback: keep it beside the body (store.save_open), as nobody holds is."""
+    TICKET = {"id", "identifier", "title", "project_id", "status", "assignee_id", "holder", "labels", "blockers", "blocker", "goal",
+              "run_active", "run_seen_at", "lane", "lane_since", "lane_updated", "waited_from", "at_least", "tab", "started", "child"}
+    LIST = {"company", "tickets", "came", "full", "unreadable", "goals", "goals_problem", "projects", "projects_asked_at", "unplaced",
+            "absent"}
+
+    def test_the_kept_body_holds_only_what_the_version_before_reads(self):
+        self.kept_row(46, assigneeAgentId=None)
+        body = json.loads(self.app.registry._projects["alpha"].store.load_open().body)
+        self.assertLessEqual(set(body), self.LIST)
+        for one in body["tickets"] + body["absent"]:
+            self.assertLessEqual(set(one), self.TICKET)
 
 
 class AfterTest(UnheldCase):

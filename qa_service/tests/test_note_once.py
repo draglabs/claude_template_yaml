@@ -25,12 +25,13 @@ class Burst:
     been answered, then let go. `staggered`: the other posts are made once the first is inside that write (its drafts claimed), as a
     second tab or a replay at that moment would be; else all start together. Returns the answers in the order they came."""
 
-    def __init__(self, board):
+    def __init__(self, board, write="add_comment"):
         self.board, self.gate, self.inside, self.lock, self.first = board, threading.Event(), threading.Event(), threading.Lock(), []
+        self.write = write
 
     def _hold(self, call):
         with self.lock:
-            mine = call == "add_comment" and not self.first
+            mine = call == self.write and not self.first
             if mine:
                 self.first.append(call)
         if mine:
@@ -226,6 +227,37 @@ class RefusedByTheBoardTest(Case):
         self.assertIn("Sent 1 note on ACM-1", self.notify())
 
 
+class OursFailedAfterTheBoardTest(Case):
+    """This service failed after the board had taken the comment: the text is recorded as what happened to it, never as on its way for
+    good, and never as held when no held draft is left to send again or discard."""
+
+    def failing(self, *names):
+        from qa.store import Store
+        real = {name: getattr(Store, name) for name in names}
+
+        def boom(*args, **kwargs):
+            raise sqlite3.OperationalError("database is locked")
+        for name in names:
+            setattr(Store, name, boom)
+        self.addCleanup(lambda: [setattr(Store, name, was) for name, was in real.items()])
+        self.assertEqual(self.post("/notify", ticket="id-1", round="1", note=TEXT, inplace=True).status, 500)
+        for name, was in real.items():
+            setattr(Store, name, was)
+        self.assertEqual(len(comments_made(self.board)), 1)
+
+    def test_recorded_sent_and_then_failing_it_is_said_as_sent(self):
+        self.failing("add_posted")
+        self.assertEqual(self.drafts(), [])
+        self.assertIn("This note was already sent to ACM-1 0 seconds ago", self.notify())
+
+    def test_with_no_outcome_recorded_it_is_on_its_way_for_the_minute_and_no_longer(self):
+        self.failing("delete_claimed", "hold_claim")
+        self.clock.forward(fresh.NOTE_ONCE_S - 1)
+        self.assertIn("This note is on its way to ACM-1 (sent 59 seconds ago", self.notify())
+        self.clock.forward(1)
+        self.assertIn("Sent 1 note on ACM-1", self.notify())
+
+
 class PressUnchangedTest(Case):
     def test_a_press_with_the_same_text_goes_as_today(self):
         self.notify()
@@ -236,12 +268,59 @@ class PressUnchangedTest(Case):
 
 
 class NewTicketTest(Case):
-    def test_the_new_ticket_box_is_not_under_the_rule(self):
-        for _ in range(2):
-            self.assertIn("Opened", self.post("/notify", ticket="", round="new", note=TEXT, inplace=True).text)
-        self.assertEqual([one["call"] for one in self.board.writes], ["create_issue", "create_issue"])
-        with sqlite3.connect(self.registry_store().path) as conn:
-            self.assertEqual(conn.execute("select count(*) from note_sends").fetchone()[0], 0)
+    """The New Ticket box is under the rule, per person: the same words typed there twice within the minute open one ticket."""
+
+    def new(self, note=TEXT, client=None, token=None):
+        return self.post("/notify", client=client, token=token, ticket="", round="new", note=note, inplace=True).text
+
+    def tickets_made(self):
+        return [one for one in self.board.writes if one["call"] == "create_issue"]
+
+    def test_ten_posts_of_one_new_ticket_open_one(self):
+        token = self.token()
+        answers = Burst(self.board, "create_issue").run(lambda: self.new(token=token), 10)
+        self.assertEqual(len(self.tickets_made()), 1)
+        self.assertEqual(sum("Opened" in one for one in answers), 1)
+        self.assertEqual(sum("This note is on its way to the team as a new ticket" in one for one in answers), 9, answers)
+        self.assertEqual(self.drafts(), [])
+
+    def test_a_replay_is_refused_and_says_when_and_after_the_minute_it_opens_another(self):
+        token = self.token()
+        self.assertIn("Opened", self.new(token=token))
+        self.clock.forward(12)
+        self.assertIn("This note was already sent to the team as a new ticket 12 seconds ago, so it was not sent again and nothing new "
+                      "was saved.", self.new(token=token))
+        self.assertEqual(len(self.tickets_made()), 1)
+        self.assertEqual(self.drafts(), [])
+        self.clock.forward(fresh.NOTE_ONCE_S - 12)
+        self.assertIn("Opened", self.new(token=token))
+        self.assertEqual(len(self.tickets_made()), 2)
+
+    def test_a_different_text_and_another_pressers_same_text_each_open_one(self):
+        self.new()
+        self.assertIn("Opened", self.new(note=TEXT + " Thanks."))
+        self.assertIn("Opened", self.new(client=self.sign_in("carol")))
+        self.assertEqual(len(self.tickets_made()), 3)
+
+    def test_the_same_words_as_a_note_on_a_ticket_are_another_matter(self):
+        self.new()
+        self.assertIn("Sent 1 note on ACM-1", self.notify())
+
+    def test_a_refusal_frees_the_text_at_once(self):
+        self.board.problems["create_issue"] = "creating the ticket could not be done: the board answered HTTP 422: locked"
+        self.assertIn("Nothing was sent", self.new())
+        del self.board.problems["create_issue"]
+        self.assertIn("Opened", self.new())
+        self.assertEqual(len(self.tickets_made()), 1)
+
+    def test_held_it_is_refused_until_discarded(self):
+        self.board.write_lost.add("create_issue")
+        self.assertIn("may have been sent", self.new())
+        self.board.write_lost.clear()
+        self.assertIn("The same note is held: it was sent to the team as a new ticket 0 seconds ago", self.new())
+        self.post("/note", ticket="", round="new", do="discard_held", inplace=True)
+        self.assertIn("Opened", self.new())
+        self.assertEqual(len(self.tickets_made()), 1)
 
 
 class StoreTest(Case):
