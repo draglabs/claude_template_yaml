@@ -85,8 +85,9 @@ class ReadOnlyBoardTest(BoardCase):
         self.assertIn("In progress, held by Parallel Developer.", waits)
 
     def test_a_card_that_leads_to_the_board_says_so_and_opens_a_new_tab(self):
-        # W-J12: one outside Planning opens its team round; in the Planning tab, with no planning section of its own, it still leads there.
-        self.board.open_rows.append(tl.open_row(46, "blocked", "a-par", ({"id": "label-5", "name": "fdr_blocked"},), project="pp"))
+        # W-J12: a ticket he must answer opens its team round; only the Strategist's planning ticket does not, and one of those with no
+        # planning section (the open list has it and the fdr_question list did not, read at another moment) still leads to the board.
+        self.board.open_rows.append(tl.open_row(46, "blocked", "a-strat", (tn.L4,), project="pp"))
         self.refresh()
         self.refresh()
         blocked = card_of(self.page(path="/?tab=planning"), "ACM-46")
@@ -126,7 +127,7 @@ class ReadOnlyBoardTest(BoardCase):
         # no `/`, `..`, `?`, `#` or `@` in it can make "Open on the board" lead anywhere else on the board, or off it.
         odd = ["ACM-71/../../../evil?x=1#frag", "ACM-72@evil.example.test/x", "ACM-73 javascript:alert(1)", "ACM-74\\..\\x", 'ACM-75"><b>']
         for n, identifier in enumerate(odd):
-            row = tl.open_row(70 + n, "blocked", "a-par", ({"id": "label-5", "name": "fdr_blocked"},), project="pp")     # W-J12: Planning's
+            row = tl.open_row(70 + n, "blocked", "a-strat", (tn.L4,), project="pp")     # W-J12: the Strategist's, with no section
             row["identifier"] = identifier
             self.board.open_rows.append(row)
         self.refresh()

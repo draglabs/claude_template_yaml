@@ -1,6 +1,6 @@
 """W-J12: the team round through the WSGI app against the fake board. Every value is made up.
 
-Ask the team (a slow In progress card) and Open to answer (fdr_blocked or fdr_question outside Planning) open a section of their own: the
+Ask the team (a slow In progress card) and Open to answer (fdr_blocked or fdr_question, with no section of its own) open a section of their own: the
 notes box, Save note and Notify the team, no press. Open to answer shows the last comment an agent wrote, read when the panel is opened
 (one ticket's comments, under the one-ticket floor). The note goes by Notify the team's path: one comment, no label, no status."""
 import re
@@ -142,6 +142,55 @@ class PanelTest(TeamCase):
         client.jars["qa.beta.example.test"] = dict(client.jars[tn.HOST])          # alpha's session, sent to beta
         self.assertEqual(client.get("/view/asked?key=t-ACM-46", "qa.beta.example.test").status, 401)
         self.assertEqual(self.board.calls, [])
+
+
+class PlanningTabTest(TeamCase):
+    """Ruled 2026-12-11: a ticket he must answer that has no section of its own gets the team round in the Planning tab too, so the tab's
+    count and its sections agree. ACM-48 carries fdr_blocked there; ACM-49 is a builder's fdr_question there (not a planning ticket)."""
+
+    def setUp(self):
+        super().setUp()
+        self.board.open_rows.append(tl.open_row(48, "blocked", "a-par", (BLOCKED_LABEL,), project="pp"))
+        self.board.open_rows.append(tl.open_row(49, "blocked", "a-par", (tn.L4,), project="pp"))
+        for row in self.board.open_rows[-2:]:
+            self.board.issues[row["id"]] = dict(row)
+        self.refresh()
+        self.refresh()
+        self.board.calls.clear()
+
+    def test_each_opens_its_panel_and_the_strategists_planning_ticket_keeps_its_own_section(self):
+        text = self.page(path="/?tab=planning")
+        for identifier in ("ACM-48", "ACM-49"):
+            card = tb.card_of(text, identifier)
+            self.assertIn('href="/?tab=planning&amp;card=%s" data-qa-card-open="t-%s">Open to answer</a>' % (identifier, identifier), card)
+            self.assertNotIn("on the board</a>", card)
+            self.assertIn('data-qa-team="answer"', article(text, identifier))
+            self.assertIn('name="round" value="team"', article(text, identifier))
+        planned = article(text, "ACM-20")
+        self.assertIn("qa-ticket-planning", planned)
+        self.assertNotIn("data-qa-team", planned)
+        self.assertEqual(self.board.calls, [])
+
+    def test_the_tabs_number_in_the_stack_is_the_sections_it_shows(self):
+        text = self.page(path="/?tab=planning&frame=1")
+        panel = re.search(r'data-qa-panel="planning".*?(?=data-qa-panel=|$)', text, re.S).group(0)
+        shown = re.findall(r'<article class="qa-ticket (?!qa-ticket-new)[^"]*" data-qa-unit="([^"]+)"', panel)
+        self.assertEqual(sorted(shown), ["t-ACM-20", "t-ACM-48", "t-ACM-49"])
+        self.assertEqual(int(tab_counts(text)["planning"]), len(shown))
+        self.assertIn('<a href="/?tab=planning&amp;card=ACM-48" target="_top">ACM-48</a>', article(text, "ACM-48"))
+
+    def test_the_note_is_posted_and_the_planning_ticket_is_never_posted_to_as_a_team_round(self):
+        self.assertIn("Sent 1 note on ACM-49 as one comment.", self.notify(ticket="id-49", note="Use the first.").text)
+        self.assertEqual([(one["call"], one["ticket"]) for one in self.board.writes], [("add_comment", "id-49")])
+        self.board.calls.clear()
+        self.notify(ticket="id-20", note="forged")
+        self.assertEqual(self.board.calls, [])
+
+    def test_a_question_the_strategist_took_since_the_page_is_not_posted_here(self):
+        self.board.issues["id-49"]["assigneeAgentId"] = "a-strat"
+        answer = self.notify(ticket="id-49", note="kept please")
+        self.assertIn(team.WAITS_NOW % ("ACM-49", "Planning"), answer.text)
+        self.assertEqual(self.board.writes, [])
 
 
 class NotifyTest(TeamCase):
