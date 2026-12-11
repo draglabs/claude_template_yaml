@@ -24,7 +24,7 @@ ENVIRONMENT.filters["acts_print"] = fresh.acts_print
 ENVIRONMENT.filters["board_print"] = fresh.board_print
 ENVIRONMENT.globals["card_href"] = lambda tab, identifier, framed: tabs.address(tab, framed, extra=(("card", identifier),))
 ENVIRONMENT.globals["lanes_wide"] = lanes_page.WIDE_QUERY
-ENVIRONMENT.globals["issue_url"] = issue_url          # a card with no section leads to its ticket on the registered board
+ENVIRONMENT.globals["ticket_on_board"] = issue_url          # a card with no section leads to its ticket on the registered board
 ENVIRONMENT.globals["lanes_under"] = lanes_page.UNDER
 # The Archive's fixed sentences (W-H11), from the one place they are written.
 ENVIRONMENT.globals["archive_words"] = {"being_read": archive.BEING_READ, "rundown_being_read": archive.RUNDOWN_BEING_READ,

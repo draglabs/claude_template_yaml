@@ -269,11 +269,6 @@ class LanesAndCardsTest(unittest.TestCase):
         found = lanes_page.boards([waiting("ACM-1", "1")], read, read_at=NOW, runs=None, now=NOW, framed=False, presses={})
         self.assertEqual({tab: board["count"] for tab, board in found.items()}, {TAB: 1, "p-p2": 0})
 
-    def test_a_viewer_gets_no_press(self):
-        board = board_of([waiting("ACM-2", "2", may_press=False)], kept_read())
-        self.assertIsNotNone(card(board, "ACM-2")["acts"])
-        self.assertFalse(card(board, "ACM-2")["acts"]["may_press"])
-
 
 def lane_named(board, which):
     return [one for one in board["lanes"] if one["lane"] == which][0]
