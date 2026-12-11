@@ -1050,6 +1050,16 @@ test("W-J6: a page narrowed to a phase asks the poll, the fragment and a block f
   assert.deepEqual(h.replaced.slice(-1), ["/?tab=planning&phase=goal-2"]);
 });
 
+test("W-J6: narrowed, a tab that has gone is said to have no ticket waiting in this phase (the whole board may have)", async () => {
+  const h = harness({ html: FIX("lanes_phase_page.html") });
+  h.answers.board = () => ({ status: 200, body: FIX("lanes_phase_fragment_no_app.html") });
+  const poll = h.timers.filter((one) => !one.cleared).sort((a, b) => a.ms - b.ms).pop();
+  poll.fn();
+  await settle();
+  assert.deepEqual(h.replaced.slice(-1), ["/?tab=planning&phase=goal-2"]);
+  assert.match(said(h.doc), /App has no ticket waiting in this phase now, so this is Planning\.$/);
+});
+
 test("W-J6: a page drawn with no phase asks as before", async () => {
   const h = harness();
   const poll = h.timers.filter((one) => !one.cleared).sort((a, b) => a.ms - b.ms).pop();
