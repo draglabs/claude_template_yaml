@@ -131,3 +131,22 @@ class NoneTest(OneCountCase):
             text = self.page(path=path)
             self.assertEqual(current(text), ["planning"], path)
             self.assertIn('<p class="qa-empty">Nothing is waiting for you. No ticket carries fdr_qa_1 or fdr_qa_2.</p>', head(text), path)
+
+
+class PlanningAnswerTest(OneCountCase):
+    """A ticket he must answer in the Planning project, with no planning ticket of the Strategist's: the Planning tab counts it."""
+
+    def test_it_opens_planning_and_the_head_says_only_the_labels_sentence(self):
+        for row in self.board.open_rows:
+            if row["identifier"] == "ACM-46":
+                row["projectId"] = "pp"
+        self.board.issues["id-46"]["projectId"] = "pp"
+        self.again()
+        for path in ("/", "/?frame=1"):
+            text = self.page(path=path)
+            self.assertEqual(tt.tab_counts(text)["planning"], "1", path)
+            self.assertEqual(current(text), ["planning"], path)
+            self.assertIn('<p class="qa-empty">No ticket carries fdr_qa_1 or fdr_qa_2.</p>', head(text), path)
+            self.assertNotIn("Nothing is waiting for you", text, path)
+            # True as worded, and kept: the ticket is a builder's question, not a planning ticket (view.NOTHING_PLANNING).
+            self.assertIn(view.NOTHING_PLANNING, panel(text, "planning"), path)

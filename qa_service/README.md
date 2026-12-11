@@ -571,7 +571,9 @@ and protected release tags that only the service's release token may create. Wha
   `planning`, or `unknown` (a ticket with no project, or one whose project the board gave no name, in a tab that says "Project not
   known"); two projects with one name are two tabs, and a project named like Planning is not the Planning tab. A tab's count is the
   tickets waiting in it; a pressed ticket that has left the lists keeps its section and its tab and is not counted. With no tab
-  asked for the view opens on the tab whose ticket has waited longest (Planning when nothing waits); a `tab` that is not one of
+  asked for the view opens on the tab whose ticket has waited longest (W-J18: by the count the tabs show; with no round or planning
+  ticket waiting, the tab whose ticket he must answer has waited longest in its lane; Planning when nothing waits). With only tickets
+  he must answer waiting, the head says "No ticket carries fdr_qa_1 or fdr_qa_2." without "Nothing is waiting for you."; a `tab` that is not one of
   the page's is not an error, it opens that default. The value is only ever looked up among the page's own ids and is never echoed:
   every link and redirect is built from the service's id, URL-encoded. The tabs are plain links. Every tab's section is in the
   page (the others `hidden`), so with script a click only shows another panel and updates the address with `history.replaceState`:
