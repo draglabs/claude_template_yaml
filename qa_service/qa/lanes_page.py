@@ -280,16 +280,18 @@ def _lane_of_entry(entry: Mapping[str, Any], ticket: Optional[lanes.OpenTicket])
 
 
 def boards(entries: Sequence[Mapping[str, Any]], kept: Optional[lanes.Kept], *, read_at: Optional[float], runs: Any, now: float,
-           presses: Mapping[str, Mapping[str, Any]], phases: Optional[Mapping[str, str]] = None) -> Dict[str, Dict[str, Any]]:
+           presses: Mapping[str, Mapping[str, Any]], phases: Optional[Mapping[str, str]] = None,
+           standing: Optional[lanes.Kept] = None) -> Dict[str, Dict[str, Any]]:
     """Each tab's board, by tab id: its six lanes in order, each with its cards (the longest-waiting first), the head's count and its
     parts by lane, how many presses are settling, and what is said of the open list. `entries`: today's sections (view.build's waiting
     and planning entries); `presses`: ticket id -> the newest press of it that stands (first line, by, when), for a card with no section;
-    `read_at`: when the kept read was made; `phases`: ticket id -> its phase's title (W-J6, phases.titles_of), for those with one."""
+    `read_at`: when the kept read was made; `phases`: ticket id -> its phase's title (W-J6, phases.titles_of), for those with one;
+    `standing`: the whole kept read when `kept` is narrowed to a phase (W-J6): where a ticket waited on stands is looked up in it."""
     phases = phases or {}
     read_at = read_at if read_at is not None else now
     tickets = list(kept.tickets) if kept is not None else []
     by_id = {one.id: one for one in tickets}
-    by_identifier = {one.identifier: one for one in tickets}
+    by_identifier = {one.identifier: one for one in (standing.tickets if standing is not None else tickets)}
     cards: List[Dict[str, Any]] = []
     sectioned = set()
     for entry in entries:

@@ -683,7 +683,8 @@ def build(registration: "Registration", kept: Optional["KeptList"], rows: Mappin
     if waiting["state"] == "list":
         entries = list(waiting["tickets"]) + list(planning.get("tickets", [])) + team
         boards = lanes_page.boards(entries, lanes_kept, read_at=lanes_in.read_at, runs=lanes_in.runs, now=now,
-                                   presses=_pressed_words(viewer), phases=phases.titles_of(lanes_kept))
+                                   presses=_pressed_words(viewer), phases=phases.titles_of(lanes_kept),
+                                   standing=lanes_in.kept)
         board_tabs = lanes_page.tab_of_ticket(lanes_kept)
         opened = _opened(entries, lanes_in.card, viewer)
         if opened is not None:

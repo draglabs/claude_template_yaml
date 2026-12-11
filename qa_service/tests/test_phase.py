@@ -181,13 +181,18 @@ class NarrowTest(PhaseCase):
         def version(path):
             return json.loads(self.client.get(path, HOST).text)["version"]
         narrowed, whole = version("/view/version?phase=goal-2"), version("/view/version")
-        self.board.open_rows[3] = tl.open_row(41, "in_review", "a-ref", goalId="goal-1")          # outside: ACM-41 moves lane
+        self.board.open_rows[4] = tl.open_row(42, "in_progress", "a-par")                       # outside: ACM-42 moves lane
         self.refresh()
         self.assertEqual(version("/view/version?phase=goal-2"), narrowed)
         self.assertNotEqual(version("/view/version"), whole)
         self.board.open_rows.append(tl.open_row(46, "in_progress", "a-par"))                    # outside: a ticket arrives
         self.refresh()
         self.assertEqual(version("/view/version?phase=goal-2"), narrowed)
+        # Outside, but the ticket ACM-43 waits on: its card says where that one stands, so it moves (drawn, said once).
+        self.board.open_rows[3] = tl.open_row(41, "in_review", "a-ref", goalId="goal-1")
+        self.refresh()
+        self.assertNotEqual(version("/view/version?phase=goal-2"), narrowed)
+        narrowed = version("/view/version?phase=goal-2")
         self.board.open_rows[5] = tl.open_row(43, "in_review", "a-ref", goalId="goal-2")          # inside: ACM-43 moves lane
         self.refresh()
         self.assertNotEqual(version("/view/version?phase=goal-2"), narrowed)
