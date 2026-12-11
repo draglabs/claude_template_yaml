@@ -830,6 +830,10 @@ and protected release tags that only the service's release token may create. Wha
     (`closing`: the "By" line and the commit line(s), no note text);
   - `superseded`: a `done` press that the ticket has since come back from, or a held press whose button was given back (`given_back_at`),
     or one whose comment did not reach the ticket though the label went (`given_back_at` and `unsent_at`): history, still counted.
+  How a press ended is a code on the record (`outcome`, W-J2: one list, `presses.OUTCOMES`), written by the store call that records it;
+  every rule that tells presses apart by how they ended reads the code, and `answer` keeps its words for the log. A store written before
+  the code is carried over when it is opened, once for each row with none, by the sentence its answer ends with
+  (`presses.carried_over`); a row whose answer matches none is `unknown`, which no rule takes, as before; nothing else of a row changes.
   A refused update takes the record back, so it can be pressed again. Before any board call, a `done` record of the stay the kept
   list shows refuses a second press, and a press from a page that is out of date is refused, one sentence and no write: a page drawn
   before an earlier press of that round, or drawn in an earlier stay of the ticket (it left and came back by another hand, so no
@@ -884,8 +888,8 @@ and protected release tags that only the service's release token may create. Wha
     the ticket, so the notes ...": how the ticket stood is said as of that read, never as the present, since another hand may move it
     while the sentence is shown. That is what was seen, and all that is claimed: a ticket another hand put in that state while the
     press's update was lost reads the same. A planning press names no agent of its own, so that is never said of it. Both endings, and
-    the one below, are kept in the store and read back by their words (`presses.APPLIED`, `presses.NOT_IN_HAND`): a change of those
-    words has to carry the kept rows over. **That second press landed, so it stands as done (W-H16):**
+    the one below, are words of the record's answer; which of them a press ended with is its `outcome` code (W-J2, below), and that is
+    what is read back. **That second press landed, so it stands as done (W-H16):**
     its row is `done` with the remark kept (`unsent_at`, its answer ending as above), so it has its pressed section and "where it is"
     line like any landed press, says that sentence there (to others without the part about the notes) for as long as the section stands,
     never offers Finish this press (no comment of it was seen), and is watched for its comment as the first is; the first stays

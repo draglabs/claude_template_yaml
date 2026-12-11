@@ -7,7 +7,7 @@ import os
 import sqlite3
 
 import helpers
-from qa import switches
+from qa import presses, switches
 from qa.store import Store
 from test_view_page import HOST, PageCase, row
 
@@ -39,7 +39,7 @@ class OldStoreTest(PageCase):
             conn.execute("insert into rundown_list (id, read_at, body) values (1, 1, '[{\"id\": \"id-9\"}]')")
         done = store.record_press(ticket="id-9", round="rundown", since=1.0, kind="rundown", username="alice",
                                   now=self.clock() - 600, commit="", identifier="ACM-9", title="Closed one", project_id="p1")
-        store.finish_press(done, "done")
+        store.finish_press(done, "done", presses.ENDED_LANDED)
         held = store.record_press(ticket="id-8", round="rundown", since=1.0, kind="rundown", username="alice",
                                   now=self.clock() - 300, commit="", identifier="ACM-8", title="Held one", project_id="p1")
         store.mark_unconfirmed(held, gave_up_at=self.clock() - 290, answer="the update: no answer after 30 s")

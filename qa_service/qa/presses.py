@@ -35,17 +35,105 @@ LANDED, NOT_LANDED, WAIT = "landed", "not landed", "wait"
 # way the notes that rode in it did not reach the board, and are the person's unsent drafts again.
 LEFT = "left the round"
 # Kept at the end of such a press's answer when the read that settled it had the ticket in hand and it stood as the press sets it. W-H16:
-# such a press landed, and is recorded `done` with this remark kept (landed_unsent); its notes are given back all the same.
-# These two endings are kept in the store and read back by their words (landed_unsent, settle.upgrade, view.unsent_words): changing either
-# re-judges every kept row without a sound, so a change has to carry the rows over (tests/test_landed_stands_done.py holds them as written).
+# such a press landed, and is recorded `done` with this remark kept (ENDED_LANDED_WITHOUT_COMMENT); its notes are given back all the same.
+# The endings here are words for the log and the record; what is decided is decided by the record's code (W-J2, OUTCOMES below).
 APPLIED = "the ticket stood as the press sets it"
 # W-H16: kept at the end of a LEFT press's answer when the read that settled it had only the lists (the board step), so how the ticket
-# stood was not seen. Only such a record is upgraded by a later read that has the ticket in hand (settle.upgrade); one recorded before
-# W-H16 carries no such end, and is not judged again.
+# stood was not seen (ENDED_DID_NOT_REACH_UNSEEN). Only such a record is upgraded by a later read that has the ticket in hand
+# (settle.upgrade); one recorded before W-H16 carries no such end, and is not judged again.
 NOT_IN_HAND = "the ticket itself was not in hand to see how it stood"
 # Kept at the end of a landed press's answer when a note that went with it is not in its comment (settle.take_sent_drafts): it did not go
 # with the press, and stays his draft.
 NOTE_KEPT = "a note that went with it is not in its comment, and is kept as a draft"
+
+# W-J2: how a press ended, kept on its record (`outcome`), written by the same statement of the store that records it (with its answer,
+# where there is one). The answer stays what it was, for the log and the record; every rule that tells presses apart by how they ended
+# reads this code, never the answer.
+ENDED_PENDING = "pending"                    # recorded, in flight: no answer yet (or a crash left it so)
+ENDED_LANDED = "landed"                      # the board answered the update; the answer is what it said
+ENDED_HELD = "held"                          # no answer: the answer is what is known (person_words)
+ENDED_GIVEN_BACK = "given_back"              # held, and no sign of it two minutes after the give-up: the button came back
+ENDED_COMMENT_SEEN = "comment_seen"          # settled by a read: its own comment on the ticket
+ENDED_COMMENT_SEEN_NOTE_KEPT = "comment_seen_note_kept"      # so, with a note that went with it not in that comment (NOTE_KEPT)
+ENDED_LABEL_GONE = "label_gone"              # settled by a read: the label gone, its comment not to be looked for, and no notes with it
+ENDED_LABEL_GONE_NOTES_HELD = "label_gone_notes_held"        # so, with notes, kept as may have been sent (settle.BLIND)
+ENDED_DID_NOT_REACH = "did_not_reach"        # W-H15: the label gone, its comment not on the ticket, the ticket in hand and not as it sets it
+ENDED_DID_NOT_REACH_UNSEEN = "did_not_reach_unseen"          # so, read from the lists alone (NOT_IN_HAND): a later read may upgrade it
+ENDED_LANDED_WITHOUT_COMMENT = "landed_without_comment"      # W-H16: the ticket stood as the press sets it, its comment not there (APPLIED)
+ENDED_LANDED_LATE = "landed_late"            # given back, or said not to have reached the ticket, and its comment found after all
+ENDED_LANDED_LATE_NOTE_KEPT = "landed_late_note_kept"        # so, with a note that went with it not in that comment (NOTE_KEPT)
+ENDED_UNKNOWN = "unknown"                    # carried over from a store written before the code, by an answer no rule wrote
+OUTCOMES = (ENDED_PENDING, ENDED_LANDED, ENDED_HELD, ENDED_GIVEN_BACK, ENDED_COMMENT_SEEN, ENDED_COMMENT_SEEN_NOTE_KEPT, ENDED_LABEL_GONE,
+            ENDED_LABEL_GONE_NOTES_HELD, ENDED_DID_NOT_REACH, ENDED_DID_NOT_REACH_UNSEEN, ENDED_LANDED_WITHOUT_COMMENT, ENDED_LANDED_LATE,
+            ENDED_LANDED_LATE_NOTE_KEPT, ENDED_UNKNOWN)
+# A press refused by the board leaves no record (it is taken back), and one whose ticket came back into the round keeps the code of how it
+# ended: its state says it is history.
+
+
+def outcome(code: str) -> str:
+    """A code from the one list, or ValueError: a code is always said, and never one the rules do not know."""
+    if code not in OUTCOMES:
+        raise ValueError("not a press outcome: %r" % (code,))
+    return code
+
+
+def landed_without_comment(press: Any) -> bool:
+    """W-H16: the read that settled it (or a later one) found the ticket standing as the press sets it, and its comment not there."""
+    return getattr(press, "outcome", None) == ENDED_LANDED_WITHOUT_COMMENT
+
+
+def not_seen_in_hand(press: Any) -> bool:
+    """W-H16: its comment did not reach the ticket, and the read that found so had only the lists: a later read may upgrade it."""
+    return getattr(press, "outcome", None) == ENDED_DID_NOT_REACH_UNSEEN
+
+
+def note_kept(press: Any) -> bool:
+    """It landed with its comment, and a note that went with it is not in that comment: the note stays his draft."""
+    return getattr(press, "outcome", None) in (ENDED_COMMENT_SEEN_NOTE_KEPT, ENDED_LANDED_LATE_NOTE_KEPT)
+
+
+def kept_as_maybe_sent(press: Any) -> bool:
+    """The label went, and whether its comment is there could not be told: its notes are kept as may have been sent."""
+    return getattr(press, "outcome", None) == ENDED_LABEL_GONE_NOTES_HELD
+
+
+# The carry-over (W-J2): the endings each rule of an earlier version wrote, as it wrote them, and the code each one means. Literals on
+# purpose: they are what is in a store written before the code, whatever the constants above say later.
+_CARRIED_ENDINGS = (
+    ("settled by a read: the press's own comment was on the ticket after the button had come back, so it landed late; a note that went "
+     "with it is not in its comment, and is kept as a draft", ENDED_LANDED_LATE_NOTE_KEPT),
+    ("a note that went with it is not in its comment, and is kept as a draft", ENDED_COMMENT_SEEN_NOTE_KEPT),
+    ("the ticket stood as the press sets it", ENDED_LANDED_WITHOUT_COMMENT),
+    ("the ticket itself was not in hand to see how it stood", ENDED_DID_NOT_REACH_UNSEEN),
+    ("the ticket no longer carried the label, and the press's comment could not be looked for, so its notes are kept as may have been "
+     "sent", ENDED_LABEL_GONE_NOTES_HELD),
+    ("the ticket no longer carried the label and the press's own comment was not on it", ENDED_DID_NOT_REACH),
+    ("the press's own comment was on the ticket after the button had come back, so it landed late", ENDED_LANDED_LATE),
+    ("the press's own comment was on the ticket", ENDED_COMMENT_SEEN),
+    ("the ticket no longer carried the label", ENDED_LABEL_GONE),
+)
+
+
+def carried_over(answer: str, state: str, given_back: bool, unsent: bool) -> str:
+    """The code of a press recorded before the code was kept, from the sentence its answer ends with (an ending a rule wrote, tried in
+    the order above: a whole late answer with its kept note before the note alone), then from what else its record says: the board's
+    answer (JSON) landed it; in flight it is pending, held it is held, and a held one the service gave back is given back. Any other is
+    unknown, which no rule takes. The one place a stored answer's words are read to decide anything, once for each such row."""
+    for ending, code in _CARRIED_ENDINGS:
+        if answer == ending if code == ENDED_LANDED_LATE_NOTE_KEPT else answer.endswith(ending):
+            return code
+    if state == "inflight" and not answer:
+        return ENDED_PENDING
+    if state == "unconfirmed":
+        return ENDED_HELD
+    if state == "superseded" and given_back and not unsent:
+        return ENDED_GIVEN_BACK
+    try:
+        if isinstance(json.loads(answer), dict):
+            return ENDED_LANDED
+    except ValueError:
+        pass
+    return ENDED_UNKNOWN
 PLANNING_ROUND = "planning"
 START_ROUND = "start"                        # W-J1: a ticket carrying fdr_start, before it is built (behind the start-press switch)
 START_SWITCH = "start-press"
@@ -238,7 +326,7 @@ def landed_unsent(press: Any) -> bool:
     """W-H16: a press the service knows landed (the ticket stood as it sets it) whose comment did not reach the ticket: done, its remark
     kept, its notes given back (their words are on no comment). A done row with `unsent_at` and any other answer is one whose comment
     was found after all (W-H15's "reached after all"), and so is one whose comment was seen since (reached_after_all)."""
-    return press.state == "done" and press.unsent_at is not None and press.answer.endswith(APPLIED) and press.comment_seen_at is None
+    return press.state == "done" and press.unsent_at is not None and landed_without_comment(press) and press.comment_seen_at is None
 
 
 def reached_after_all(press: Any) -> bool:

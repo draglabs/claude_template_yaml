@@ -4,7 +4,7 @@ import unittest
 
 import helpers
 import test_view_page as tv
-from qa import pressed, refresh, waiting
+from qa import pressed, presses, refresh, waiting
 from qa.answer import Answer
 from qa.board import Identity
 from qa.fakes.services import FakeServices
@@ -605,7 +605,7 @@ class PressedRunsTest(RefreshCase):
                                  now=self.clock.now - 60 if at is None else at, commit="", identifier=identifier,
                                  title="Nine", project="App", summary="")
         if state == "done":
-            store.finish_press(pid, "ok")
+            store.finish_press(pid, "ok", presses.ENDED_LANDED)
         else:
             store.mark_unconfirmed(pid)
         return pid

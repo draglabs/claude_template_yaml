@@ -9,7 +9,7 @@ import helpers
 import switch_help
 import test_notes_presses as n
 import test_view_page as tv
-from qa import fresh, refresh, switches
+from qa import fresh, presses, refresh, switches
 from qa.githost import OPEN, PullRequest
 from qa.handlers import fresh as fresh_handlers
 
@@ -403,7 +403,7 @@ class TheFragmentTest(RefreshCase):
         press = self.registry_store().latest_press("id-1", "1")
         self.assertEqual(press.state, "unconfirmed")
         self.clock.forward(60)
-        self.registry_store().finish_held(press.id, "settled by a read")      # as the board step would
+        self.registry_store().finish_held(press.id, "settled by a read", presses.ENDED_COMMENT_SEEN)      # as the board step would
         self.fragment()
         self.assertEqual(self.registry_store().latest_press("id-1", "1").told, 0)
 

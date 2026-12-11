@@ -12,7 +12,7 @@ import unittest
 import helpers
 import test_notes_presses as n
 from test_slow_press import NEVER, Slow
-from qa import comments, stays
+from qa import comments, presses, stays
 from qa.answer import Answer
 from qa.store import Store
 from qa.times import parse_time
@@ -420,7 +420,7 @@ class OldStoreTest(n.Case):
                                       commit=SHA, identifier="ACM-" + ticket[3:], title="T", comment_end="\n".join(CLOSING), seen_ids="[]")
         # A done press on a blocked row: its comment is on the ticket, the label is still there (Finish this press is due).
         one = pressed("id-1", "1", "complete", parse_time(B1))
-        store.finish_press(one, "{}")
+        store.finish_press(one, "{}", presses.ENDED_LANDED)
         store.mark_comment_seen(one, now - 60)
         self.board.comments_by_issue["id-1"].append(press_comment("c-1", "QA complete"))
         # A held press on a row with no blocked time, recorded under its updatedAt: its comment has landed since, moving updatedAt.
@@ -434,10 +434,10 @@ class OldStoreTest(n.Case):
         self.board.comments_by_issue["id-3"].append(press_comment("c-3", "QA complete"))
         # A press of an earlier stay of a ticket that has come back since (blocked again, at B2).
         four = pressed("id-4", "1", "complete", parse_time(B_OLD), now=now - 86400 * 5)
-        store.finish_press(four, "{}")
+        store.finish_press(four, "{}", presses.ENDED_LANDED)
         # A press the board answered, on a row with no blocked time: the label went, so the one there now came back.
         five = pressed("id-5", "1", "complete", parse_time(U_OLD), now=now - 86400 * 5)
-        store.finish_press(five, "{}")
+        store.finish_press(five, "{}", presses.ENDED_LANDED)
 
     def press(self, ticket, kind):
         return self.post("/press", ticket=ticket, kind=kind, inplace=True).text

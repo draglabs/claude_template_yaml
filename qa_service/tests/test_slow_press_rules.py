@@ -125,7 +125,7 @@ class RecordTest(unittest.TestCase):
     def test_settling_acts_only_on_a_row_still_held(self):
         press = self.record()
         self.store.mark_unconfirmed(press, NOW + 28, "x")
-        self.assertTrue(self.store.finish_held(press, "landed"))
+        self.assertTrue(self.store.finish_held(press, "landed", presses.ENDED_COMMENT_SEEN))
         self.assertFalse(self.store.give_back_press(press, NOW + 200))        # settled already: it is not given back after
         self.assertEqual(self.store.live_press("id-1", "1").state, "done")
 
