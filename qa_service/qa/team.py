@@ -59,6 +59,14 @@ SAYS = {ASK: ("It has been In progress a long time with no run seen on it. Notif
               "wakes the agent that holds it; nothing else on the ticket is changed."),
         ANSWER: ("It waits for your answer. Notify the team posts your note as one comment on it, which wakes the agent that holds it; the "
                  "label is not changed by this page.")}
+# W-J17: the same, for a ticket whose kept row SAYS nobody holds it (lanes.nobody_holds): a comment wakes nobody. A row that does not say
+# is taken as held, as the Archive takes it.
+UNHELD_SAYS = {ASK: ("It has been In progress a long time with no run seen on it. Nobody holds this ticket, so Notify the team posts your "
+                     "note as one comment on it and nobody is woken; nothing else on the ticket is changed."),
+               ANSWER: ("It waits for your answer. Nobody holds this ticket, so Notify the team posts your note as one comment on it and "
+                        "nobody is woken; the label is not changed by this page.")}
+# After a send whose own fresh read of the ticket says nobody holds it.
+NOBODY_WOKEN = archive.NOBODY_WOKEN + "."
 LINE = "Needs your answer"
 # Under the notes on tickets no longer waiting: a team round's note is not sent from there (it could reach a closed ticket and reopen it).
 NOT_SENT_HERE = ("A note to the team is sent only from the ticket's own section, while it asks; here it can be deleted. Where the ticket "
@@ -81,6 +89,12 @@ class TeamTicket:
     status: str = ""                # as the kept open list has it: what an Ask the team post's fresh read must still find
     round: str = ROUND
     summary: str = ""
+    unheld: bool = False            # W-J17: the row it was read from said nobody holds it (lanes.nobody_holds)
+
+    @property
+    def says(self) -> str:
+        """What the panel says of it, above the notes box."""
+        return (UNHELD_SAYS if self.unheld else SAYS)[self.kind]
 
 
 def kind_of(ticket: lanes.OpenTicket, runs: Any, read_at: float) -> Optional[str]:
@@ -96,9 +110,11 @@ def kind_of(ticket: lanes.OpenTicket, runs: Any, read_at: float) -> Optional[str
     return None
 
 
-def candidates(kept: Optional[lanes.Kept], runs: Any, read_at: Optional[float], sectioned: Collection[str]) -> Tuple[TeamTicket, ...]:
+def candidates(kept: Optional[lanes.Kept], runs: Any, read_at: Optional[float], sectioned: Collection[str],
+               unheld: Collection[str] = ()) -> Tuple[TeamTicket, ...]:
     """The tickets of the kept open list that would have a team round, in the list's order: no ticket in `sectioned` (the ids with a waiting
-    or planning section). A pressed section is decided over by the view (view.team_rounds)."""
+    or planning section). A pressed section is decided over by the view (view.team_rounds). `unheld` (W-J17): the ids whose row said
+    nobody holds them (store.load_unheld)."""
     if kept is None:
         return ()
     at = read_at if read_at is not None else 0.0
@@ -106,7 +122,8 @@ def candidates(kept: Optional[lanes.Kept], runs: Any, read_at: Optional[float], 
     for one in kept.tickets:
         kind = kind_of(one, runs, at) if one.id not in sectioned else None
         if kind:
-            found.append(TeamTicket(id=one.id, identifier=one.identifier, title=one.title, tab=one.tab, kind=kind, holder=one.holder, status=one.status))
+            found.append(TeamTicket(id=one.id, identifier=one.identifier, title=one.title, tab=one.tab, kind=kind, holder=one.holder, status=one.status,
+                                    unheld=one.id in unheld))
     return tuple(found)
 
 

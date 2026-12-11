@@ -43,6 +43,7 @@ from dataclasses import asdict, dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Collection, Dict, Mapping, Optional, Sequence, Tuple
 
 from . import tabs as tab_rules
+from .archive import holder_of
 from .times import parse_time
 from .agent_names import BUILDERS, LEAD, REFACTOR          # whose a ticket is: its assignee's name on the board (the spec)
 from .presses import RESOLVED as CLOSED_STATUSES            # a closed ticket's statuses: not kept, and not a row that could not be read
@@ -336,6 +337,24 @@ def read(rows: Sequence[Any], dropped: Sequence[Tuple[str, str]], *, company: st
                 goals=tuple(goals), goals_problem=goals_problem,
                 projects=tuple(sorted((project_id, _words(name)) for project_id, name in projects.items() if project_id in placed)),
                 projects_asked_at=projects_asked_at, unplaced=tuple(sorted(unplaced)), absent=absent)
+
+
+def nobody_holds(row: Mapping[str, Any]) -> Optional[bool]:
+    """W-J17: whether a board row says nobody holds the ticket, by the Archive's rule for its agent (archive.holder_of: null or blank text
+    is nobody; no key, or not text, does not say) and with no person assigned (`assigneeUserId` text that is not blank is somebody;
+    anything else is no person). True: nobody; False: somebody; None: the row does not say, taken as held."""
+    agent = holder_of(row)
+    if agent is None:
+        return None
+    person = row.get("assigneeUserId")
+    return not agent and not (isinstance(person, str) and person.strip())
+
+
+def unheld(rows: Sequence[Any], limit: int) -> Tuple[str, ...]:
+    """W-J17: the ids of the rows of an open list that SAY nobody holds them (nobody_holds), for the store to keep beside the read
+    (store.save_open). Not a field of the kept ticket: the version before refuses a kept ticket with a field it does not know, and a
+    rollback would start every lane stay afresh."""
+    return tuple(sorted({_id(row.get("id")) for row in rows[:limit] if isinstance(row, Mapping) and nobody_holds(row) is True} - {""}))
 
 
 def child_of(row: Mapping[str, Any]) -> Optional[str]:

@@ -423,3 +423,40 @@ class TeamRoundTest(tt.TeamCase):
         self.assertIn('<a href="/?tab=p-p1&amp;phase=goal-2&amp;card=ACM-46">ACM-46</a>', line)
         self.assertIn("<bdi>exec-second</bdi>", line)
         self.assertEqual(tt.tab_counts(text)["p-p1"], "1")             # Open to answer is counted, of the phase
+
+
+class SentOnceTest(PhaseCase):
+    """W-J17 on a narrowed board, without script: the refusal of a note already sent, and the New Ticket box's answer, land on the
+    narrowed board and are drawn there, whatever phase the ticket is in."""
+
+    def setUp(self):
+        super().setUp()
+        self.goals({2: "goal-2"})
+
+    def twice(self, ticket, round_, phase):
+        first = self.post("/notify", ticket=ticket, round=round_, note="the same words", tab="p-p1", phase=phase)
+        self.page(path=first.header("Location").split("#")[0])              # its answer is read
+        self.clock.forward(5)
+        return first, self.post("/notify", ticket=ticket, round=round_, note="the same words", tab="p-p1", phase=phase)
+
+    def test_a_refused_duplicate_is_said_on_the_narrowed_board_for_a_ticket_in_the_phase_and_for_one_outside_it(self):
+        for ticket, round_, identifier in (("id-2", "2", "ACM-2"), ("id-1", "1", "ACM-1")):          # ACM-1 is outside exec-second
+            first, again = self.twice(ticket, round_, "goal-2")
+            for answer in (first, again):
+                self.assertEqual(answer.header("Location"), "/?tab=p-p1&phase=goal-2#acts-t-" + identifier)
+            text = self.page(path="/?tab=p-p1&phase=goal-2")
+            section = re.search(r'<article [^>]*data-qa-unit="t-%s".*?</article>' % identifier, text, re.S)
+            self.assertIsNotNone(section, identifier)
+            self.assertIn("This note was already sent to %s" % identifier, section.group(0))
+            self.assertIn("Showing phase <bdi>exec-second</bdi>", head_of(text))
+
+    def test_a_new_tickets_answer_and_its_refused_duplicate_land_on_the_narrowed_planning_tab(self):
+        for expected in ("", "already"):
+            answer = self.post("/notify", ticket="", round="new", note="a new ticket's words", tab="planning", phase="goal-2")
+            self.assertEqual(answer.header("Location"), "/?tab=planning&phase=goal-2#acts-new")
+            text = self.page(path="/?tab=planning&phase=goal-2")
+            said = re.search(r'id="acts-new".*?<p class="qa-result"[^>]*>(.*?)</p>', text, re.S)
+            self.assertIsNotNone(said)
+            self.assertIn(expected, said.group(1))
+            self.assertIn("Showing phase", head_of(text))
+            self.clock.forward(5)

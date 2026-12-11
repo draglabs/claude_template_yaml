@@ -724,7 +724,7 @@ def _team_entries(registration: "Registration", snapshot: Snapshot, viewer: View
     window) an Open to answer one is a single line linking to the full page's panel, and an Ask the team one is not shown."""
     board = registration.board
     return [{"ticket": one, "acts": sections[key_of(one.identifier)], "tab": one.tab, "pressed_only": False, "waited": "", "since": None,
-             "team": one.kind, "says": team_rules.SAYS[one.kind], "url": issue_url(board.base_url, board.ticket_prefix, one.identifier),
+             "team": one.kind, "says": one.says, "url": issue_url(board.base_url, board.ticket_prefix, one.identifier),
              "full": tab_rules.address(one.tab, False, extra=(("card", one.identifier),), phase=phase)}
             for one in team_rounds(snapshot, viewer)]
 
