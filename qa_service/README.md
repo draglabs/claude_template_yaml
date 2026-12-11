@@ -1733,7 +1733,12 @@ W-J1; no switch since W-J14.
 - **Not started.** A new ticket is not built until a presser presses Start. `fdr_start` is one more wanted label: its
   id is asked for with the others (asked again within the hour when the board has none, as a missing waiting label is; asked at once on
   a service's first read of a list kept without it), and its list is read beside the waiting labels' lists, one more call a read. A board with no
-  such label has no such tickets: nothing is drawn and nothing is said. Each ticket carrying it (in the registered ticket prefix, and
+  such label has no such tickets: nothing is drawn and nothing is said. Such a board costs one `labels` call an hour, which before W-J14
+  only a board with a waiting list empty at that read was asked. **For the installer:** after a board first gets the label, Start tickets
+  show within an hour, or at once after a restart. With `lanes` on they show sooner, at the second refresh after the open list first
+  holds a ticket carrying a label of that name (its card says "Its Start button will be here when this page has next read the board."
+  till then): the labels are asked at the lists' next read, once for that label id (`Refresher._start_seen`), and a label ask that fails
+  then is the hourly one again. A failed or refused label ask leaves the kept ids in use and the page as it was. Each ticket carrying it (in the registered ticket prefix, and
   not already waiting in a QA round) is drawn in its board project's tab in a stage "Not started", before the QA stage, and counted in
   the tab's number. Its comments are not read: the section shows the title, the `**What:**` summary, how long it has waited (its stay
   under `fdr_start`, as the waiting labels' stays), and, when the list row's `blockerAttention.unresolvedBlockerCount` is above 0 and its
@@ -1920,7 +1925,8 @@ are in `qa/lanes_page.py`, the page's part in `_lanes.html`, `_card.html`, `_car
   what matters now from what today's section already reads (the first line of the newest `## What to try`, else the `**What:**` line;
   "The Strategist asks: ..." on a planning ticket; no read of its own), two lane labels said in words, for a card waiting on a blocked-by
   link the ticket it waits for, where that one stands (its lane and holder, from the open list), and that it starts by itself (a Not
-  started one: "Once started, it begins by itself when that one closes."), the
+  started one: "Once started, it begins by itself when that one closes.", until a Start of it stands: pressed with that blocker open, and
+  the lists not read again yet, it says "It starts by itself when that one closes." as it will in the Blocked lane), the
   holder on the team's lanes (its name, `FW_` left off, "Held by nobody", "a run is on it now", how long in the lane), how long it has
   waited, and his one button: **Start** or **Accept** (pressed from the card, below), **Open to try**, **Open to answer** (a planning
   ticket). A press not yet answered shows "Accept sent <when>, settling. The board has not answered yet. Do not press again." in place of

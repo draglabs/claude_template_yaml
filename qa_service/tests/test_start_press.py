@@ -6,6 +6,7 @@ open blocker; with one open it leaves the status alone. Through the WSGI app aga
 import os
 import re
 import shutil
+import sqlite3
 import tempfile
 
 import helpers
@@ -411,6 +412,178 @@ class InstallTest(Case):
         self.clock.forward(61)
         self.page()
         self.fake.run_behind()
+        self.assertEqual(self.board.count("labels"), 1)
+        self.assertIn("ACM-30", self.page())
+
+
+def _reads_and_writes(board):
+    return [name for name, _ in board.calls if name in ("issue", "comments", "update_issue", "add_comment")] + list(board.writes)
+
+
+class ForgedStartTest(Case):
+    """W-J14 refactor pass: with no switch to refuse it, a Start is refused by what refuses any forged press: the round's own list
+    (section.locate), the page's stay token, and the fresh read (presses.decide). None of these reaches the board."""
+
+    def forged(self, **fields):
+        self.board.calls.clear()
+        response = self.post("/press", inplace=True, kind="start", **fields)
+        self.assertEqual(_reads_and_writes(self.board), [], fields)
+        self.assertEqual(self.registry_store().all_presses(), [], fields)
+        return response.text
+
+    def test_for_a_ticket_that_does_not_carry_fdr_start_or_is_not_this_projects_nothing_is_read_or_sent(self):
+        self.page()
+        own = helpers.drawn_stay(self.registry_store(), "id-1", "1")              # ACM-1 waits in round 1: its own page's token
+        for ticket, stay in (("id-1", own), ("id-1", "0:1"), ("id-20", "0:1"), ("id-999", "0:1"), ("", "0:1")):
+            self.assertIn("Nothing was", self.forged(ticket=ticket, drawn=stay))
+
+    def test_with_a_token_that_is_not_the_pages_nothing_is_read_or_sent(self):
+        self.page()
+        real = helpers.drawn_stay(self.registry_store(), "id-30", "start")
+        for stay in ("", "0:", "0:0", "1:" + real.split(":", 1)[1], real + "0", "x" * 5000):
+            self.assertIn("Nothing was sent", self.forged(ticket="id-30", drawn=stay))
+
+    def test_on_a_board_with_no_fdr_start_label_nothing_is_read_or_sent(self):
+        del self.board.label_ids["fdr_start"]
+        self.page()
+        self.assertEqual([one for one in waiting.snapshot_of(self.registry_store().load_list().body).tickets if one.is_start], [])
+        for ticket in ("id-30", "id-1"):
+            self.assertIn("Nothing was", self.forged(ticket=ticket, drawn="0:1"))
+
+    def test_a_ticket_whose_label_went_since_the_list_was_read_is_refused_at_the_fresh_read_with_nothing_written(self):
+        self.page()
+        self.board.issues["id-30"] = start_issue(30, labels=[], labelIds=[])
+        self.assertIn("Nothing was sent", self.press(30).text)
+        self.assertEqual(self.board.writes, [])
+
+
+class OthersNotesTest(Case):
+    """W-J14 refactor pass: a note written in the Not started stage is its writer's alone, as in every other stage."""
+
+    def test_a_pressers_draft_on_a_start_ticket_is_shown_to_him_and_to_no_other_presser_or_viewer(self):
+        self.page()
+        self.save(ticket="id-30", round_="start", note=tn.SECRET)
+        self.assertIn(tn.SECRET, self.page())
+        for other in ("carol", "bob"):
+            for path in ("/", "/?tab=planning"):
+                self.assertNotIn(tn.SECRET, self.page(self.sign_in(other), path), (other, path))
+
+    def test_a_viewer_cannot_save_a_note_or_notify_for_a_start_ticket(self):
+        viewer = self.sign_in("bob")
+        for do in ("save", "send"):
+            response = self.post("/note", client=viewer, ticket="id-30", round="start", note=tn.SECRET, do=do)
+            self.assertEqual(response.status, 403)
+        self.assertEqual((self.drafts("bob"), self.board.writes), ([], []))
+
+
+class OldStoreInstallTest(Case):
+    """W-J14 refactor pass: a store that kept the removed switch's row (on or off), a draft of the stage and a Start held while the
+    switch was off. Started on it, the service opens, drops the row, writes nothing to the board, and settles the held Start by the
+    reads any held press gets."""
+
+    def restart(self, state):
+        with sqlite3.connect(self.registry_store().path) as conn:
+            conn.execute("insert into feature_switches (name, state) values ('start-press', ?)", (state,))
+        self.app = App(self.load_registry(), self.clock, self.fake.services)
+        self.client = self.sign_in("alice")
+        with sqlite3.connect(self.registry_store().path) as conn:
+            self.assertEqual(conn.execute("select name from feature_switches where name = 'start-press'").fetchall(), [])
+
+    def held(self, n, kind):
+        self.board.write_lost.add("update_issue")
+        said = (self.press(n) if kind == "start" else self.post("/press", inplace=True, ticket="id-%d" % n, kind=kind)).text
+        self.assertIn("has not landed yet", said)
+        self.board.write_lost.clear()
+
+    def test_the_removed_switchs_row_is_dropped_and_the_install_writes_nothing(self):
+        for state in (0, 1):
+            self.page()
+            self.save(ticket="id-30", round_="start", note="written before")
+            self.restart(state)
+            self.clock.forward(61)
+            self.assertIn("written before", tn.section(self.page(), "t-ACM-30"))
+            self.fake.run_behind()
+            self.assertEqual((self.board.writes, self.registry_store().all_presses()), ([], []))
+
+    def test_a_start_held_before_the_install_settles_on_open_by_the_reads_a_held_qa_complete_gets(self):
+        def reads_on_open(n, kind):
+            self.page()
+            self.held(n, kind)
+            self.restart(0)
+            self.clock.forward(131)
+            self.board.calls.clear()
+            wrote = len(self.board.writes)
+            text = self.page()                        # the open alone: nothing is run behind it
+            self.assertEqual(len(self.board.writes), wrote)
+            return text, sorted(name for name, args in self.board.calls if args and args[0] == "id-%d" % n)
+        start, start_reads = reads_on_open(30, "start")
+        _, complete_reads = reads_on_open(1, "complete")
+        self.assertEqual(start_reads, complete_reads)
+        self.assertEqual(start_reads, ["comments", "issue"])
+        self.assertIn('name="kind" value="start"', tn.section(start, "t-ACM-30"))       # never landed: the button is back
+
+
+class LabelMadeLaterTest(Case):
+    """W-J14 refactor pass: fdr_start made on the board after the labels were last asked (a board's first Start ticket). With the lanes
+    on, the open list shows a ticket carrying a label of that name whose id is not kept: the labels are asked at the next read of the
+    lists, once for that id, not at the hourly recheck. No call is added to a refresh otherwise."""
+
+    def setUp(self):
+        super().setUp()
+        del self.board.label_ids["fdr_start"]
+        self.registry_store().set_switch("lanes", True)
+        self.open_rows = [dict(start_row(30), companyId="acme"), dict(tv.row(1, (tv.L1,)), companyId="acme", status="blocked")]
+        self.refresh()
+        self.refresh()
+        self.board.calls.clear()
+
+    def refresh(self):
+        self.page()
+        self.fake.run_behind()
+        self.clock.forward(61)
+
+    def test_the_labels_are_asked_at_the_next_read_and_the_start_button_is_there_well_inside_the_hour(self):
+        self.board.label_ids["fdr_start"] = "label-5"
+        self.board.open_rows = self.open_rows
+        self.refresh()                                    # the open list shows it
+        self.assertEqual(self.board.count("labels"), 0)
+        self.refresh()                                    # the lists' next read asks the labels, and reads fdr_start's list
+        self.assertEqual(self.board.count("labels"), 1)
+        self.assertIn('name="kind" value="start">Start</button>', tn.section(self.page(), "t-ACM-30"))
+        for _ in range(5):
+            self.refresh()
+        self.assertEqual(self.board.count("labels"), 1)
+
+    def test_a_label_the_board_does_not_then_give_is_asked_once_for_that_id_not_at_every_refresh(self):
+        self.board.open_rows = self.open_rows             # the row names it; the board's labels do not hold it
+        for _ in range(8):
+            self.refresh()
+        self.assertEqual(self.board.count("labels"), 1)
+        self.board.open_rows = [dict(self.open_rows[0], labels=[{"id": "label-6", "name": "fdr_start"}])] + self.open_rows[1:]
+        for _ in range(8):
+            self.refresh()
+        self.assertEqual(self.board.count("labels"), 2)   # made again under another id: once more
+
+    def test_a_row_that_is_not_this_boards_or_whose_label_has_no_usable_id_asks_nothing(self):
+        mine = self.open_rows[0]
+        self.board.open_rows = [dict(mine, companyId="other"), dict(mine, identifier="ZZZ-30"), dict(mine, status="done"),
+                                dict(mine, labels=[{"id": 7, "name": "fdr_start"}, {"name": "fdr_start"}, "fdr_start", None,
+                                                   {"id": "x" * 5000, "name": "fdr_start"}, {"id": " label-5\n", "name": "fdr_start"}]),
+                                dict(mine, labels="fdr_start")]
+        for _ in range(3):
+            self.refresh()
+        self.assertEqual(self.board.count("labels"), 0)
+        self.assertIn("ACM-1<", self.page())
+
+    def test_with_the_lanes_off_no_list_shows_it_and_the_hourly_recheck_finds_it(self):
+        self.registry_store().set_switch("lanes", False)
+        self.board.label_ids["fdr_start"] = "label-5"
+        self.board.open_rows = self.open_rows
+        for _ in range(5):
+            self.refresh()
+        self.assertEqual((self.board.count("labels"), self.board.count("open_tickets")), (0, 0))
+        self.clock.forward(3600)
+        self.refresh()
         self.assertEqual(self.board.count("labels"), 1)
         self.assertIn("ACM-30", self.page())
 
