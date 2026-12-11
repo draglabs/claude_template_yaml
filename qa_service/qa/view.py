@@ -29,7 +29,7 @@ SHORT = 7
 NO_QA_TICKETS = "No ticket carries fdr_qa_1 or fdr_qa_2. A planning ticket is waiting for you: see the Planning tab."
 NOTHING_PLANNING = "No planning ticket is waiting for you."
 # W-J6: the same sentences of a board narrowed to a phase, where the plain ones would say of the whole board what is true of the phase.
-NOTHING_WAITING_PHASE = "Nothing in this phase is waiting for you."
+NOTHING_WAITING_PHASE = "Nothing in this phase is waiting for you. No ticket in it carries fdr_qa_1 or fdr_qa_2."
 NO_QA_TICKETS_PHASE = "No ticket in this phase carries fdr_qa_1 or fdr_qa_2. A planning ticket in it is waiting for you: see the Planning tab."
 NOTHING_PLANNING_PHASE = "No planning ticket in this phase is waiting for you."
 NEW_KEY, TOP_KEY, ORPHANS_KEY = "new", "top", "orphans"
