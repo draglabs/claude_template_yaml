@@ -107,6 +107,8 @@ def _ago(seconds: float) -> str:
     return "%d second%s" % (whole, "" if whole == 1 else "s")
 
 
+# Before one of the four, when his other drafts of the section went (or were tried) in the same post: one answer says both.
+TYPED_APART = "What you typed in the box was not one of them. "
 NEW_TICKET = "the team as a new ticket"          # where a note of the New Ticket box went, in the four sentences above
 
 
@@ -221,10 +223,9 @@ def notify(request: Request) -> Response:
         drafts, found = store.claim_notes(user, ticket_id, draft_round, token, typed=_typed(request),
                                           typed_draft=getattr(request, "typed_draft", None), now=request.app.clock(),
                                           within=fresh.NOTE_ONCE_S, include_held=resend)
-        if found is not None:
-            return section.answer(request, key, once_words(found, ticket, request.app.clock()))
+        typed_said = once_words(found, ticket, request.app.clock()) if found is not None else ""
         if not drafts:
-            return section.answer(request, key, NOTHING_TO_SEND)
+            return section.answer(request, key, typed_said or NOTHING_TO_SEND)
         # The same words twice among his drafts (two requests saved them while a send of the first was refused) are one note.
         bodies, shown = list(dict.fromkeys(one.body for one in drafts)), section.commits(request)
         board = section.board_for_press(request)
@@ -253,7 +254,7 @@ def notify(request: Request) -> Response:
             store.hold_claim(token, request.app.clock())
         else:
             store.release_claim(token)
-        sentence += landed_too
+        sentence += landed_too + (" " + TYPED_APART + typed_said if typed_said else "")
     except BaseException:
         # Something failed on our side. Before the board answered nothing went: the drafts are his again. After, they may
         # have gone: they are held, never released to be sent twice and never hidden.

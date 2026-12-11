@@ -864,7 +864,10 @@ and protected release tags that only the service's release token may create. Wha
   ticket leaves its round) is answered the same, before any draft is kept (read only: nothing is sent on that path). The New Ticket
   box is under the rule per person (no ticket yet: the record is kept under that person's box, `store.once_ticket`): the same words
   typed there twice within the minute, ten at once or a replay, open one ticket, and the answer says "This note was already sent to
-  the team as a new ticket 12 seconds ago..."; another presser's same words open their own. A press's note is not under this rule.
+  the team as a new ticket 12 seconds ago..."; another presser's same words open their own. A press's note is not under this rule. When he has
+  other saved drafts in the section, they are sent as one comment without the typed words (a saved draft of the same words stays his
+  draft), and the one answer says both: the result for the drafts, then "What you typed in the box was not one of them." and the
+  sentence above. A draft saved and then sent with an empty box is never refused, whatever was sent before.
 - **The first lines** are alone on the first line: `QA notes`, `QA complete`, `Accept`, `Accept, keep the flag`,
   `Write the ticket`, `Cut the ticket`. Under it his drafts, every line quoted (`> `), so a line of his starting `#`
   stays his line. Then two closing lines: `By: <username>` and `Deployed commit: <sha>`. When a dev status is not

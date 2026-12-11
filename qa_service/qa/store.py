@@ -1254,9 +1254,9 @@ class Store:
                     within: float, include_held: bool = False) -> Tuple[List[Draft], Optional[NoteSend]]:
         """W-J17: Notify the team's claim (claim_drafts), deciding in the same transaction whether the note typed with it goes. `typed`:
         the text typed in the box as it is posted ("" for none). When a note of that text on this ticket is being sent now, or was sent
-        or is held as may have been sent less than `within` ago, by anyone, nothing is claimed, the draft this request made of it
-        (`typed_draft`) is deleted when nothing has claimed it since (the same words are on the ticket, on their way, or held), and that
-        note is returned. Else the drafts are claimed and each text is recorded as being sent under `token` at `now`, so a second request
+        or is held as may have been sent less than `within` ago, by anyone, that note is returned, the draft this request made of it
+        (`typed_draft`) is deleted when nothing has claimed it since (the same words are on the ticket, on their way, or held), and no
+        draft of those words is claimed: his other drafts of the section are, and go without it. Else the drafts are claimed and each text is recorded as being sent under `token` at `now`, so a second request
         finds it; a held draft claimed again replaces its own held record. Records past `within` are pruned here. With no ticket (the New
         Ticket box) the rule is per person (once_ticket)."""
         where = once_ticket(ticket, username)
@@ -1264,16 +1264,13 @@ class Store:
             conn.execute("begin immediate")
             try:
                 conn.execute("delete from note_sends where at <= ?", (now - within,))
-                if typed:
-                    found = conn.execute(NOTE_SEND_FOUND, (where, note_digest(typed), now - within)).fetchone()
-                    if found is not None:
-                        if typed_draft is not None:
-                            conn.execute("delete from drafts where id = ? and username = ? and claim = '' and held = 0", (typed_draft, username))
-                        conn.execute("commit")
-                        return [], NoteSend(found[0], found[1], found[2] == username)
+                found = conn.execute(NOTE_SEND_FOUND, (where, note_digest(typed), now - within)).fetchone() if typed else None
+                if found is not None and typed_draft is not None:
+                    conn.execute("delete from drafts where id = ? and username = ? and claim = '' and held = 0", (typed_draft, username))
                 rows = conn.execute("select id, username, ticket, round, body, created, held from drafts where username = ? and ticket = ? "
                                     "and round = ? and claim = '' and (held = 0 or ?) order by created, id",
                                     (username, ticket, round_, int(include_held))).fetchall()
+                rows = [row for row in rows if found is None or row[4] != typed]
                 for row in rows:
                     conn.execute("update drafts set claim = ?, held = 0 where id = ?", (token, row[0]))
                 for digest in dict.fromkeys(note_digest(row[4]) for row in rows):
@@ -1285,7 +1282,7 @@ class Store:
             except BaseException:
                 conn.execute("rollback")
                 raise
-        return [Draft(*row[:6]) for row in rows], None
+        return [Draft(*row[:6]) for row in rows], NoteSend(found[0], found[1], found[2] == username) if found is not None else None
 
     def note_send(self, ticket: str, text: str, now: float, within: float, username: str) -> Optional[NoteSend]:
         """The newest note of this text on the ticket being sent now, or sent or held less than `within` ago (claim_notes' rule, read
