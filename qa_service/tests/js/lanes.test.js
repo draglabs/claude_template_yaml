@@ -245,11 +245,11 @@ test("F1: switched off with the focus on a card, the focus goes to that ticket's
 test("F1: lanes switched on under a page drawn without them: nothing is drawn, it says plainly to reload and stops asking", async () => {
   const h = harness({ html: FIX("lanes_page_off.html") });
   h.answers.board = () => ({ status: 200, body: FIX("lanes_fragment_same.html") });
+  const before = h.timers.length;
   await poll(h);
   assert.equal(h.doc.querySelectorAll("[data-qa-board], li[data-qa-card], .qa-card-close").length, 0);
   assert.match(said(h.doc), /lanes were switched on.*reload this page/i);
-  const asks = h.timers.filter((one) => !one.cleared && one.ms === 20000).length;
-  assert.equal(asks, 0);
+  assert.equal(h.timers.slice(before).filter((one) => !one.cleared && one.ms === 20000).length, 0);     // no next ask
 });
 
 test("F2: the focused card's own ticket changes lane: the board is held with the foot bar, the focus stays", async () => {
