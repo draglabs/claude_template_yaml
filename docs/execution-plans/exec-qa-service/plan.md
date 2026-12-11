@@ -79,11 +79,15 @@ Items started before 2026-12-04 (through W-H4 and W-H6) ran the earlier cycle: a
 | W-J6 | [A card names its phase; the board narrows to one](w-j6.md) | S | — | pending | — | W-J5 |
 | W-J7 | [A planning ticket and what it became link both ways; a board identifier is a link](w-j7.md) | S | ⚠️ | pending | — | W-J4 |
 | W-J8 | [A floor under the board reads a request can cause](w-j8.md) | S | ⚠️ | done | Orchestrator (template orchestrator) | W-J1 |
-| W-J9 | [A press on its way says so](w-j9.md) | XS | — | pending | — | W-J1, W-J2 |
+| W-J9 | [A press on its way says so](w-j9.md) | XS | — | merged | Orchestrator (template orchestrator) | W-J1, W-J2 |
 | W-J10 | [The feature switches are first on the settings page](w-j10.md) | XS | — | done | Orchestrator (template orchestrator) | — |
 | W-J11 | [A refused press repeated at once is answered from the last refusal](w-j11.md) | XS | ⚠️ | pending | — | W-J9 |
 
 ## Notes
+
+### W-J9 — 2026-12-10
+
+`flag: none`. While a press's request is on its way, a line by the buttons says the pressed button "is on its way to this service" (the buttons were already disabled); a screen reader is told once, through the foot bar's live line when `self-refresh` is on and the page is asking, else through the section's own line. A request that fails gives the buttons back with "it is not known whether it was sent", his text still in the box, nothing retried. `showSending(form, button, deps)` in `view.js` is the one function, for the lanes' cards too. Run it again is a plain form post: it gets the line on submit, and a second press while the first is on its way is now blocked (a double click sent two posts before). With it: Notify and Send to team make no board call when there is nothing to send; a settle made by the service's own read marks a change (one extra read of the lists per settle, shown not to chain); the settings page says the view follows a switch within the lists' floor, the number from `fresh.lists_floor_s`. Changed on the way, for the refactor pass to weigh: an empty Notify on a ticket whose given-back press has since landed no longer reads the board to say so; a section whose press is on its way is not marked held back; a disabled Accept or QA complete button still looks active (today's CSS).
 
 ### W-J4 — 2026-12-10
 
