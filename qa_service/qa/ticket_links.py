@@ -3,7 +3,8 @@ the Markdown renderer (markdown.py) is the one place that draws the link. Decide
 handed in (`index_of`), and `Lazy` builds the index only when a text holds an identifier.
 
 - **An identifier** is the project's own ticket prefix, a dash and a number as the board writes one: 1 to 9 digits, no leading zero
-  (`ACM-12`; not `ACM-012`, `ACM-0`, `acm-12`, `ACM-1.2`). Case-exact. Where it stands alone in a text is the renderer's rule.
+  (`<PREFIX>-12`; not `<PREFIX>-012`, `<PREFIX>-0`, the prefix in another case, `<PREFIX>-1.2`). Case-exact. Where it stands alone in a
+  text is the renderer's rule.
 - **Its target**, by what is kept: an OPEN ticket the service keeps (the kept open list, and the waiting and planning lists for one the open
   list does not hold yet) is its card, on the tab it is in (`card=<identifier>`); a CLOSED ticket the kept Archive holds is the Archive of
   its tab, opened at it, with as many shown as reach it; any other ticket of the prefix is the ticket on the registered board, in a new tab.

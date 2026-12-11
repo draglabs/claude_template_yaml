@@ -129,7 +129,7 @@ _TICKET_NAME = re.compile(r"[A-Za-z][A-Za-z0-9]{0,15}-[0-9]{1,9}")
 def is_ticket_name(value: Any) -> bool:
     """W-J7 (ruled 2026-12-10): whether a ticket's own identifier, as a list row sends it, is a ticket name exactly (no outer whitespace):
     every list refuses a row whose identifier is not, and counts it as unreadable. Within the shape two identifiers never share a section
-    key (view.key_of), as `ACM-1.2` and `ACM-1-2` would."""
+    key (view.key_of), as `<PREFIX>-1.2` and `<PREFIX>-1-2` would."""
     return isinstance(value, str) and _TICKET_NAME.fullmatch(value) is not None
 
 
