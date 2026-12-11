@@ -63,8 +63,12 @@ class StartTest(Shared):
         self.try_run.ctl("ticket", {"project": "north", "identifier": "NTH-81", "round": "1", "set": {"title": "Not read yet"}, "read": False})
         self.assertNotIn("Not read yet", self.signed_in().request("/")[1])
 
+    def test_the_archive_is_no_switch_the_control_refuses_the_name_in_a_sentence(self):
+        status, body = self.try_run.ctl("switch", {"project": "south", "name": "archive", "on": True})
+        self.assertEqual(status, 400)
+        self.assertIn("'archive' is not a declared switch", body["error"])
+
     def test_read_of_the_archive_shows_a_ticket_closed_after_the_list_was_read(self):
-        self.try_run.ctl("switch", {"project": "south", "name": "archive", "on": True})
         page = self.signed_in("south")
         page.request("/?tab=p-p1&sub=archive")
         self.try_run.ctl("read", {"project": "south", "kinds": ["archive"]})

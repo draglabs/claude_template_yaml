@@ -352,9 +352,9 @@ class KeptDataIsNotRunForwardTest(PressedCase):
 
     def test_a_ticket_waiting_is_measured_to_when_the_list_was_read(self):
         self.page()
-        first = re.search(r"Waiting (?!for)[^.<]*", self.page()).group(0)
+        first = re.search(r"Waiting (?!for|tickets or)[^.<]*", self.page()).group(0)
         self.clock.forward(2 * 3600)
-        later = re.search(r"Waiting (?!for)[^.<]*", self.page()).group(0)
+        later = re.search(r"Waiting (?!for|tickets or)[^.<]*", self.page()).group(0)
         self.assertTrue(later.startswith(first), (first, later))
         self.assertIn("as of 2 hours ago", later)
 

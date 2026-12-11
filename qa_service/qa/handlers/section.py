@@ -50,8 +50,8 @@ ROUNDS = ("1", "2", view.PLANNING_ROUND)
 
 
 def rounds(request: Request) -> Tuple[str, ...]:
-    """The rounds a post may name: with the `archive` switch on (W-H11), the Archive's too; with `start-press` (W-J1), Start's."""
-    return (ROUNDS + ((archive.ROUND,) if switches.is_on(request.project, archive.SWITCH) else ())
+    """The rounds a post may name: the Archive's too (W-H11); with `start-press` (W-J1), Start's."""
+    return (ROUNDS + (archive.ROUND,)
             + ((presses.START_ROUND,) if switches.is_on(request.project, presses.START_SWITCH) else ()))
 # How many drafts one user may hold for tickets no list held and the board has not confirmed.
 MAX_UNVERIFIED_DRAFTS = 50
@@ -142,11 +142,9 @@ def viewer_for(request: Request, said: Optional[Dict[str, str]] = None) -> view.
         count, live = pressed.get((one.ticket, one.round), (0, None))
         pressed[(one.ticket, one.round)] = (count + (one.state in ("done", "unconfirmed", "superseded")),
                                             one if one.state != "superseded" else live)
-    archived = frozenset()
-    if switches.is_on(request.project, archive.SWITCH):
-        kept = request.store.load_archive()
-        listed = archive.Kept.from_json(kept.body if kept else None)
-        archived = frozenset(one.id for one in listed.entries) if listed else frozenset()
+    kept = request.store.load_archive()
+    listed = archive.Kept.from_json(kept.body if kept else None)
+    archived = frozenset(one.id for one in listed.entries) if listed else frozenset()
     return view.Viewer(
         archived=archived,
         user=request.user or "", may_press=mine, start=started,
@@ -188,8 +186,8 @@ def answer(request: Request, key: str, sentence: str) -> Response:
 
 
 def archive_acts(request: Request, key: str) -> Dict[str, Dict]:
-    """The block of an archived ticket (W-H11), by its key, when the switch is on and the kept Archive holds it; else nothing."""
-    if not key.startswith(archive.KEY_PREFIX) or not switches.is_on(request.project, archive.SWITCH):
+    """The block of an archived ticket (W-H11), by its key, when the kept Archive holds it; else nothing."""
+    if not key.startswith(archive.KEY_PREFIX):
         return {}
     kept = request.store.load_archive()
     listed = archive.Kept.from_json(kept.body if kept else None)
@@ -209,10 +207,10 @@ def archive_acts(request: Request, key: str) -> Dict[str, Dict]:
 
 def sub_of_answer(request: Request, sections, target: str) -> str:
     """The sub-tab a no-script answer goes back to: the Archive for an archived ticket's block; at the top of the page, the one the form
-    came from, when the switch is on."""
+    came from."""
     if sections[target].get("sub"):
         return sections[target]["sub"]
-    if target == view.TOP_KEY and switches.is_on(request.project, archive.SWITCH):
+    if target == view.TOP_KEY:
         return archive.sub_of(request.form.get(archive.SUB))
     return ""
 

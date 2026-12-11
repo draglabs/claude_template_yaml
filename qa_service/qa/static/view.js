@@ -1236,7 +1236,7 @@
              elsewhere: function (form, fresh) { return savedElsewhere(doc, ctx, form, fresh); } };
   }
 
-  // --- W-H11: the Archive (the `archive` switch; with it off the page has no [data-qa-archives] and none of this runs) ---
+  // --- W-H11: the Archive (a page without [data-qa-archives] runs none of this) ---
   // Each tab has two sub-tabs, its waiting tickets and its Archive, in the address (`sub=archive`). They are plain links; with script a
   // click shows the other one in place (the waiting tickets stay in the page, hidden, with anything typed in them), and a tab's Archive is
   // fetched the first time it is shown. An open Archive shows ten closed tickets; reaching its end (the "Show 10 more" link at its foot

@@ -50,9 +50,6 @@ class Case(n.Case):
     def store(self):
         return self.registry_store()
 
-    def on(self, state=True):
-        self.store().set_switch(archive.SWITCH, state)
-
     def names(self, method):
         return [name for name, _ in self.board.calls if name == method]
 
@@ -61,7 +58,6 @@ class Case(n.Case):
 
     def opened(self):
         """The Archive of App opened, its list read behind the open, and the page drawn again."""
-        self.on()
         self.archive()
         self.fake.run_behind()
         text = self.archive()
@@ -72,34 +68,6 @@ class Case(n.Case):
         return re.findall(r'data-qa-archived="a-(ACM-\d+)"', text)
 
 
-class OffTest(Case):
-    def test_off_the_view_its_routes_and_its_board_calls_are_as_without_the_item(self):
-        before = self.page(path="/?tab=p-p1")
-        self.assertNotIn("Archive", before)
-        self.assertEqual(self.page(path="/?tab=p-p1&sub=archive"), before)
-        self.assertNotIn("sub=", before)
-        for path in ("/archive/items?tab=p-p1", "/archive/rundown?ticket=id-125"):
-            response = self.client.get(path, HOST)
-            self.assertEqual(response.status, 404, path)
-            self.assertEqual(response.text, self.client.get("/no-such-address", HOST).text)
-        self.fake.run_behind()
-        self.assertEqual(self.names("closed_tickets"), [])
-
-
-class OffRoundTest(Case):
-    def test_off_a_note_or_notify_for_the_archives_round_is_answered_as_main_answers_it_and_keeps_nothing(self):
-        from qa.handlers import notes, section
-        self.opened()                                                    # switched on, its list kept, then off again
-        self.on(False)
-        saved = self.post("/note", ticket="id-125", round=archive.ROUND, note="typed", do="save", inplace=True)
-        self.assertIn(section.LEFT_THE_LIST, saved.text)
-        self.post("/notify", ticket="id-125", round=archive.ROUND, note="typed")
-        self.assertEqual(self.store().drafts_of("alice"), [])
-        sent = self.post("/notify", ticket="id-1", round="1", draft_round=archive.ROUND, inplace=True)
-        self.assertIn(notes.NOT_A_NOTE, sent.text)
-        self.assertEqual(self.board.writes, [])
-
-
 class SubTabsTest(Case):
     def calls_of_an_open(self):
         self.clock.forward(60)
@@ -108,11 +76,8 @@ class SubTabsTest(Case):
         self.fake.run_behind()
         return text, list(self.board.calls)
 
-    def test_on_and_not_open_each_tab_has_two_sub_tabs_and_nothing_archived_is_read_or_drawn(self):
-        _, off = self.calls_of_an_open()
-        self.on()
-        text, on = self.calls_of_an_open()
-        self.assertEqual(on, off)                                        # not one board call more than with the switch off
+    def test_not_open_each_tab_has_two_sub_tabs_and_nothing_archived_is_read_or_drawn(self):
+        text, _ = self.calls_of_an_open()
         self.assertEqual(self.names("closed_tickets"), [])
         self.assertIn('aria-label="Waiting tickets or the Archive"', text)
         self.assertRegex(text, r'<a href="/\?tab=p-p1" data-qa-sub="waiting" aria-current="page">')
@@ -132,7 +97,6 @@ class SubTabsTest(Case):
         self.assertIn('href="/?frame=1&amp;tab=p-p1&amp;sub=archive" data-qa-sub="archive" aria-current="page"', framed)
 
     def test_a_sub_value_that_is_not_one_of_the_two_is_the_waiting_tickets(self):
-        self.on()
         for asked in ("ARCHIVE", "archive%00", "x", "<b>"):
             text = self.page(path="/?tab=p-p1&sub=" + asked)
             self.assertRegex(text, r'data-qa-sub="waiting" aria-current="page"', asked)
@@ -141,7 +105,6 @@ class SubTabsTest(Case):
 
 class ListTest(Case):
     def test_the_first_open_says_it_is_being_read_reads_once_behind_and_shows_the_newest_ten(self):
-        self.on()
         first = self.archive()
         self.assertIn(archive.BEING_READ, first)
         self.assertEqual(self.shown(first), [])
@@ -171,7 +134,6 @@ class ListTest(Case):
         self.assertEqual(len(self.shown(self.archive("/?tab=p-p1&sub=archive&shown=15"))), 20)       # a `shown` that is no number: test_whole_number
 
     def test_newest_accepted_first_by_completed_at_falling_back_to_updated_at(self):
-        self.on()
         self.board.rows_by_status["done"] = [closed(201, day=3), closed(202, day=9, completedAt=None, updatedAt="2026-11-09T10:00:00Z"),
                                              closed(203, day=5), closed(204, completedAt="never", updatedAt="never")]
         self.archive()
@@ -179,7 +141,6 @@ class ListTest(Case):
         self.assertEqual(self.shown(self.archive()), ["ACM-202", "ACM-203", "ACM-201", "ACM-204"])
 
     def test_a_row_that_is_not_closed_not_this_boards_or_another_companys_is_not_listed(self):
-        self.on()
         self.board.rows_by_status["done"] = [closed(201), closed(202, status="in_progress"), closed(203, identifier="OTH-203"),
                                              closed(204, companyId="other"), "not a row", closed(201)]
         self.archive()
@@ -189,7 +150,6 @@ class ListTest(Case):
         self.assertNotIn("OTH-203", text)
 
     def test_a_list_cut_at_the_bound_says_so_on_the_page(self):
-        self.on()
         self.board.rows_by_status["done"] = [closed(1000 + number, day=1) for number in range(archive.LIST_BOUND + 5)]
         self.archive()
         self.fake.run_behind()
@@ -199,7 +159,6 @@ class ListTest(Case):
 
     def test_a_board_that_ignores_the_limit_is_cut_at_the_bound_after_sorting(self):
         """260 closed tickets sent whatever was asked, the oldest first: the newest 200 are kept, paged and counted, and no more."""
-        self.on()
         rows = [closed(1000 + number, day=1, completedAt="2026-11-01T10:%02d:%02dZ" % divmod(number, 60)) for number in range(260)]
         self.board.rows_by_status["done"] = rows
         self.board.closed_tickets = lambda limit: Answer(value=[dict(one) for one in rows])
@@ -246,7 +205,6 @@ class TabsTest(Case):
         self.clock.forward(60)
         self.page()
         self.fake.run_behind()
-        self.on()
         first = self.archive("/?tab=p-p1&sub=archive")
         self.assertIn('data-qa-archive="p-p1"', first)
         self.assertIn('data-qa-tab="p-p1" aria-current="page"', first)
@@ -258,7 +216,6 @@ class TabsTest(Case):
         self.assertEqual(self.client.get("/archive/items?tab=p-nope", HOST).status, 404)
 
     def test_planning_has_an_archive_and_a_ticket_with_no_project_is_in_project_not_known(self):
-        self.on()
         self.board.rows_by_status["done"] = [closed(201, project="pp"), closed(202, project=""), closed(203, project="p9")]
         self.board.project_names["p9"] = "Quiet project"
         self.archive()
@@ -694,14 +651,7 @@ class TwoProjectsTest(helpers.Workspace):
         return self.client.get(path, "qa.%s.example.test" % host)
 
     def test_each_project_has_its_own_archive_and_acts_only_for_itself(self):
-        self.store("alpha").set_switch(archive.SWITCH, True)
         self.get("alpha", "/?tab=p-p1&sub=archive")
-        self.get("beta", "/?tab=p-p1&sub=archive")
-        self.fake.run_behind()
-        self.assertEqual(self.beta.count("closed_tickets"), 0)                  # beta's switch is off: nothing of it is read
-        self.assertNotIn("Archive", self.get("beta", "/?tab=p-p1&sub=archive").text)
-        self.assertEqual(self.get("beta", "/archive/items?tab=p-p1").status, 404)
-        self.store("beta").set_switch(archive.SWITCH, True)
         self.get("beta", "/?tab=p-p1&sub=archive")
         self.fake.run_behind()
         alpha = self.get("alpha", "/?tab=p-p1&sub=archive").text

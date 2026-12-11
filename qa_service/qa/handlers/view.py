@@ -17,7 +17,7 @@ def get(request: Request) -> Response:
     kept = project.store.load_list()
     said = project.store.take_results(request.session_token, request.now)       # what a press without script came back with
     said.update(_told_on_open(request))
-    sub = archive_handlers.sub_of(request)          # W-H11: the Archive sub-tab; "" with its switch off
+    sub = archive_handlers.sub_of(request)          # W-H11: the Archive sub-tab
     refused = archive_handlers.refused_number(request, sub)
     if refused is not None:
         return refused
@@ -27,9 +27,7 @@ def get(request: Request) -> Response:
                       archive_tabs=archive_handlers.tabs_for(request, section.snapshot(request), archive_handlers.asked_tab(request)), sub=sub,
                       lanes_in=lanes_part.lanes_in(request, request.query.get("card", "")), **harness_runs.parts_for_view(request, said))
     refresh = fresh_handlers.page_part(request, page) if fresh_handlers.on(project) else None       # W-H7: the page keeps itself current
-    archive_part = archive_handlers.view_part(request, page, sub, said)
-    if archive_part is not None:
-        page["archive"] = archive_part
+    page["archive"] = archive_handlers.view_part(request, page, sub, said)
     return Response.html(pages.render_for(request, "view.html", nav=True, project=project.registration.project, user=request.user,
                                       host=request.host, csrf=request.session.csrf, page=page, chat=_chat(project), refresh=refresh))
 

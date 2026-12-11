@@ -134,7 +134,7 @@ class Viewer:
     runs: Optional["KeptList"] = None                                                      # the board's runs as last kept, for where a pressed ticket is
     # (ticket id, round) -> the newest press record, when it is one whose button was given back: the section says why it is back
     given_back: Mapping[Tuple[str, str], "PressRow"] = field(default_factory=dict)
-    # W-H11, with the `archive` switch on: the tickets the kept Archive holds. His drafts on them are in the Archive, not with the notes on
+    # W-H11: the tickets the kept Archive holds. His drafts on them are in the Archive, not with the notes on
     # tickets that are no longer waiting.
     archived: frozenset = frozenset()
     # W-H15: ticket id -> the newest press record of it whose comment did not reach the ticket (the label gone without it), or which landed
@@ -654,8 +654,7 @@ def build(registration: "Registration", kept: Optional["KeptList"], rows: Mappin
             "site_url": registration.dev_origins[0] if registration.dev_origins else "",
             "release_url": "https://%s/release" % registration.qa_host if registration.releases else "",
             "no_result": NO_RESULT, "rerun": rerun or {"state": "absent"}, "harness_said": harness_said or {},
-            **_tabs(registration, snapshot, waiting, planning, tab, framed, archive_tabs, sub, boards, board_tabs),
-            **({"archive_on": True} if archive_tabs is not None else {})}       # W-H11: with the switch on, a tab may have only an Archive
+            **_tabs(registration, snapshot, waiting, planning, tab, framed, archive_tabs, sub, boards, board_tabs)}
     if lanes_in is not None and not framed:
         page["lanes_on"] = True        # W-J5 fix-1: the page says the switch is on, the board drawn or not (a board that cannot be read)
     if boards is not None:

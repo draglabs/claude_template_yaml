@@ -1,4 +1,4 @@
-"""The Archive (W-H11), behind the `archive` switch: each tab's accepted tickets, newest accepted first, ten at a time, each reopenable
+"""The Archive (W-H11): each tab's accepted tickets, newest accepted first, ten at a time, each reopenable
 by a note. Decides only: no request, no file, no clock.
 
 - **The list** is ONE read of the board, `issues?status=done&limit=LIST_BOUND`, for the whole company: the board is not known to sort
@@ -24,7 +24,6 @@ from . import comments, redact, tabs as tab_rules
 from .times import parse_time
 from .wellformed import as_kept, whole_number
 
-SWITCH = "archive"
 # The sub-tab in the address, beside `tab`: absent (or anything else) is the waiting tickets.
 SUB = "sub"
 SUB_ARCHIVE = "archive"

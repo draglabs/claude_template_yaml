@@ -311,7 +311,7 @@ class MarkerTest(BoardCase):
         style = re.search(r"<style>\n/\* W-J5: the six-lane board.*?</style>", page, re.S).group(0)
         for rule in re.findall(r"[^{}]*\{[^{}]*display: none[^{}]*\}", style):
             selectors = rule.split("{")[0]
-            if "data-qa-card-of" in selectors or "qa-stack-only" in selectors:
+            if "data-qa-card-of" in selectors:
                 for one in selectors.split(","):
                     self.assertIn(".qa-has-lanes", one, rule)
 

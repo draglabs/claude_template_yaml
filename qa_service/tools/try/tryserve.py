@@ -332,7 +332,7 @@ class Run:
 
     def held_closed(self, name: str, identifier: str, note: str, reached: str = ""):
         """A round-2 Accept, with a note saved first, whose answer was lost while the re-read failed (so the press is held, the note
-        riding with it); reading that one ticket goes on failing. The Archive is switched on and its list read. `reached` names what of
+        riding with it); reading that one ticket goes on failing. The Archive's list is read. `reached` names what of
         the update reached the board (W-H15; the board writes the update first and its comment after):
         - "" (held-closed): nothing (`write_lost`), and then another hand closed the ticket: it is in the closed list and in no label's
           list. A read begun two minutes after the service stopped waiting (`clock {"forward": 130}`, then `read` or an open) finds no
@@ -345,7 +345,6 @@ class Run:
         board, store = self.boards[name], self.project(name).store
         tid, now = trydata.ticket_id(identifier), self.clock.now
         trydata.waiting(board, now, identifier, "2")
-        store.set_switch("archive", True)
         self.read_now(name)
         client = self.client(name)
         if note:

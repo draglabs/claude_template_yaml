@@ -67,9 +67,8 @@
         {% with pulls = entry.pulls %}{% include "_pulls.html" %}{% endwith %}
         {% with acts = entry.acts, card_feet = boards is not none %}{% include "_acts.html" %}{% endwith %}
       </article>
-      {% endfor %}{% if page.get("archive_on") and tab.id != "planning" and not (waiting.tickets|selectattr("tab", "equalto", tab.id)|list) %}
-      <p class="qa-empty">Nothing of this board project is waiting for you. Its closed tickets are under Archive.</p>{% elif boards and tab.id != "planning" and not (waiting.tickets|selectattr("tab", "equalto", tab.id)|list) %}
-      <p class="qa-empty qa-stack-only">Nothing of this board project is waiting for you.</p>{% endif %}
+      {% endfor %}{% if tab.id != "planning" and not (waiting.tickets|selectattr("tab", "equalto", tab.id)|list) %}
+      <p class="qa-empty">Nothing of this board project is waiting for you. Its closed tickets are under Archive.</p>{% endif %}
 
   {% endif %}
   {% if tab.id == "planning" %}

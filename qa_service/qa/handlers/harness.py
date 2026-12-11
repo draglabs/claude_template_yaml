@@ -121,7 +121,7 @@ def _asked_run(query: str):
 def tab_ids(request: Request):
     """The tabs the view has, which is all a posted tab may select among."""
     found = section.snapshot(request)
-    extra = sorted(archive_handlers.tabs_for(request, found) or ())          # W-H11: a project whose tickets are all in the Archive
+    extra = sorted(archive_handlers.tabs_for(request, found))          # W-H11: a project whose tickets are all in the Archive
     return sorted(set(view.tab_ids(view.all_acts(found, section.viewer_for(request), request.project.registration))) | set(extra))
 
 
@@ -131,7 +131,7 @@ def _answer(request: Request, app: str, back: str, sentence: str) -> Response:
     if back == "harness":
         return Response.redirect("/harness/" + request.frame_suffix)
     return Response.redirect(tabs.address(tabs.chosen(request.form.get("tab", ""), tab_ids(request), ""), bool(request.frame_suffix), "harness-" + app,
-                                          sub=archive.sub_of(request.form.get(archive.SUB)) if archive_handlers.on(request.project) else ""))
+                                          sub=archive.sub_of(request.form.get(archive.SUB))))
 
 
 def again(request: Request) -> Response:
