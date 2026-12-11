@@ -1699,10 +1699,12 @@ board and nothing is written (the store's `open_tickets` table is made, empty, w
   no `reason` at all, as the Start press counts them, `waiting._blockers`; an open child, `active_child`, is no blocker, so such a `blocked` ticket with no label is stopped; the name,
   `sampleBlockerIdentifier`, only in a ticket name's shape); its goal's id; whether a run is active (`activeRun` not null: its fields
   are unseen on a live board, so nothing else of it is read); the latest read of this service that saw a run active on it; its lane
-  (`lanes.lane_of`, the spec's table, tested as a table; two lane labels whose order neither the spec nor today's page gives, such as
-  `fdr_blocked` with `fdr_qa_1`, decide no lane: W-J5's to rule); and how long it has been in that lane. Per read: how many rows came,
-  whether the list came back **full** (as many as its limit: the board may hold more), the rows dropped as malformed, the rows of this
-  board in no registered board project, and the goals (id and title) with why their last read failed, if it did.
+  (`lanes.lane_of`, the spec's table, tested as a table); its tab (below); and how long it has been in that lane. **Two lane labels**
+  on one ticket are a fault (the framework puts one on): what stops the work wins, first in `lanes.LABEL_ORDER`, `fdr_blocked`,
+  `fdr_question`, `fdr_qa_2`, `fdr_qa_1`, `fdr_start`, `lead_review`, which agrees with today's page where it has an order (round 2
+  over round 1, a QA round over `fdr_start`, any label over `lead_review`); the ticket names them all (`OpenTicket.lane_labels`,
+  `several_lane_labels`), for the card to say so. Per read: how many rows came, whether the list came back **full** (as many as its
+  limit: the board may hold more), the rows dropped as malformed, and the goals (id and title) with why their last read failed, if it did.
 - **What the list row cannot say.** When a run last touched a ticket, and whether one ever did: the row carries only `activeRun`. So
   "not picked up" and "slow" (In progress six hours with no run) can be said only from this service's own reads, which see a run only
   while it is active at a read and only while a page asks: a run that began and ended between two reads is not seen. The one read that
@@ -1714,16 +1716,21 @@ board and nothing is written (the store's `open_tickets` table is made, empty, w
   the entry, and a ticket first seen today has not waited "less than a minute"). A ticket today's page shows waiting in a round (a W-H10
   stay), in that round's lane, shows the wait today's page shows. A list that came back full ends nothing for a ticket it did not hold:
   that ticket, back in a later read, is a new sighting (still "at least" from its `updatedAt`).
-- **Whose.** The list is the company's, the store is the project's: a row is kept only with the registration's ticket prefix, its
-  `companyId` (when it says one) the registration's company, and its board project one the registration names (a repo's
-  `board_project`, or `planning_project`). A ticket with no project, or in a board project no repo names, is not kept: today's view gives
-  such a ticket a tab; the lanes, as built here, do not. A kept read of another company (a registration changed) is not used.
+- **Whose.** The list is the company's, the store is the project's: a row is kept when it has the registration's ticket prefix and its
+  `companyId` (when it says one) is the registration's company; nothing of another company is kept, and a kept read of another company
+  (a registration changed) is not used. Every such open ticket is kept, in the tab today's view gives a labelled ticket (`tabs.tab_of`,
+  `OpenTicket.tab`): the Planning tab, its board project's own (`p-<id>`, whether or not a repo names it), or the unknown tab ("Project
+  not known") for a ticket with no project or one whose project the board gives no name, so a tab is one thing with a label or without.
+  The board's project names are asked when a row names a project not known; when that read fails, such a ticket is in the unknown tab
+  until a read names it. Two registrations of one company (one ticket prefix) keep the same open tickets: each ticket shows in both, as
+  today's view shows a labelled ticket in both, and none is lost between them.
 - **Malformed and outside text** (W-H12, W-H14): a row the board reader left out, or with no identifier, or a status that is not text,
   is dropped and counted; a goal whose id cannot be used, or of another company, is not kept. Text is made well-formed in `board_http`.
-- **The board failing for the two.** A list that fails, or a project name it needs that cannot be read, leaves what was kept and keeps
-  the failure beside it; goals the board does not answer leave the goals last read, and goals it refuses (401, 403, 404) are none for
+- **The board failing for the two.** A list that fails leaves what was kept and keeps the failure beside it; goals the board does not answer leave the goals last read, and goals it refuses (401, 403, 404) are none for
   this key. Neither is said on a page, and neither touches today's reads.
-- **Kept** in the project's store (`open_tickets`, one row: the read as JSON, `lanes.Kept`), through a restart. With the switch on the
+- **Kept** in the project's store (`open_tickets`, one row: the read as JSON, `lanes.Kept`), through a restart. A field added later
+  with a default (as `tab`) is read from a body kept before it with that default, so adding one loses no lane stay; a body with a field
+  this code does not know, or without one that has no default, is not used and is read again. With the switch on the
   view's version (`/view/version`, W-H7) takes in what a lane would draw (each ticket's lane and card facts, the list's fullness and
   counts, the goals; never when a run was last seen or when a read was made), so it moves when a lane's content would, and a read that
   found nothing new does not move it. Nothing is drawn for such a move: the units of the page are unchanged (as with a label recheck).
@@ -2442,7 +2449,7 @@ variable into words):
 - *The lanes' read* (W-J4; start with `--with w_j3`): `c switch '{"project":"north","name":"lanes","on":true}'`, `c read
   '{"project":"north"}'`, then what the service keeps of it with `c 'kept?project=north&table=open_tickets'`: its `body` is the kept
   JSON as text (`tickets`, each with `lane`, `holder`, `blockers` and `blocker`, `goal`, `run_active`, `run_seen_at`, `lane_since`,
-  `waited_from` and `at_least`; `came`, `full`, `unreadable`, `elsewhere`, `goals`, `goals_problem`); `c counts` shows its two calls (`open_tickets`, `goals`) beside today's, and `c read
+  `waited_from`, `at_least` and `tab`; `came`, `full`, `unreadable`, `goals`, `goals_problem`); `c counts` shows its two calls (`open_tickets`, `goals`) beside today's, and `c read
   '{"project":"north","kinds":["lanes"]}'` reads it alone. The page does not change. Fail one: `c board '{"project":"north","fail":
   {"open_tickets":"words"}}'` (or `"sleep":{"open_tickets":5,"goals":5}` for a board that does not answer them): today's list, apps and
   page are read as before, and `kept` keeps the last read with the failure beside it.

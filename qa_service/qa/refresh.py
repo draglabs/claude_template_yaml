@@ -639,14 +639,13 @@ class Refresher:
             if asked.ok:
                 names.update(asked.value)
                 asked_at, unplaced = began, {one for one in unknown if one not in names}
-            else:
-                problem = "the board's projects could not be read, so the open tickets cannot be placed: %s" % asked.problem
+            # Not read: a ticket of a project not known is placed in the unknown tab, as today's view places one, and asked again next read.
         if goals_answer.ok:
             goals_kept = lanes.goals_from(goals_answer.value, company)
         else:          # refused: none for this key; silent or failing: the goals last read stand
             goals_kept = () if goals_answer.status in (401, 403, 404) else (previous.goals if previous else ())
         if not problem:
-            found = lanes.read(answer.value, answer.dropped, company=company, prefix=prefix, registered=lanes.registered_ids(names, registration),
+            found = lanes.read(answer.value, answer.dropped, company=company, prefix=prefix, planning_project_id=snapshot.planning_project_id,
                                agents={agent_id: name for name, agent_id in snapshot.agents.items()}, previous=previous, began=began,
                                waiting=_waiting_lanes(snapshot),
                                goals=goals_kept, goals_problem="" if goals_answer.ok else goals_answer.problem or NO_WORDS, projects=names,

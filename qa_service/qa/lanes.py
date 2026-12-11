@@ -19,24 +19,26 @@ Decides only (but `kept_of`, which reads the project's store): no request, no cl
   not waited "less than a minute"; entering a lane changes the ticket, so `updatedAt` is no earlier than the entry). A ticket that changed
   lane and back between two reads is one stay to the service. A ticket that today's page shows waiting in a round (a W-H10 stay: fdr_qa_1,
   fdr_qa_2, fdr_question, fdr_start), in the lane of that round, shows the wait today's page shows.
-- **Whose.** The list is the company's; the store is the project's: a row is kept only when its identifier has the registration's ticket
-  prefix, its `companyId` (when it says one) is the registration's company, and its board project is one the registration names (a
-  repo's `board_project`, or `planning_project`). Others of this prefix are counted in `elsewhere`, never kept.
+- **Whose.** The list is the company's; the store is the project's: a row is kept when its identifier has the registration's ticket
+  prefix and its `companyId` (when it says one) is the registration's company. Every such open ticket is kept, in the tab today's view
+  gives a labelled ticket (`tabs.tab_of`): the Planning tab, its board project's own, or the unknown tab for one with no project or a
+  project the board gives no name. Two registrations of one company (one prefix) keep the same tickets: each shows in both.
 - **Malformed rows** (W-H12): a row the board reader left out (`Answer.dropped`), or with no identifier, or a status that is not text, is
   dropped and counted in `unreadable`. Text is made well-formed where it enters (board_http, W-H14).
 """
 from __future__ import annotations
 
 import json
-from dataclasses import asdict, dataclass, field, fields
+from dataclasses import MISSING, asdict, dataclass, field, fields
 from typing import TYPE_CHECKING, Any, Collection, Dict, Mapping, Optional, Sequence, Tuple
 
+from . import tabs as tab_rules
 from .times import parse_time
 from .waiting import _blockers, _label_names, _text, dropped_count
 from .wellformed import as_kept, usable_id
 
 if TYPE_CHECKING:
-    from .registry import Project, Registration
+    from .registry import Project
 
 SWITCH = "lanes"
 # The statuses of an open ticket, as the board's list is asked for them (read on the live board, 2026-12-10).
@@ -47,31 +49,25 @@ OPEN_LIMIT = 500
 
 NOT_STARTED, BLOCKED, IN_PROGRESS, QA, IN_REVIEW, ACCEPTANCE = "not_started", "blocked", "in_progress", "qa", "in_review", "acceptance"
 LANES = (NOT_STARTED, BLOCKED, IN_PROGRESS, QA, IN_REVIEW, ACCEPTANCE)
-# Two lane labels on one ticket whose order neither the spec nor today's page gives: no lane is decided (W-J5's to rule).
-UNDECIDED = ""
 # Whose a ticket is: its assignee's name on the board (the spec, "Whose a ticket is").
 REFACTOR, LEAD = "FW_Refactor_Developer", "FW_Paperclip_Lead"
 BUILDERS = ("FW_Parallel_Developer", "FW_Orchestrator")
 LANE_OF_LABEL = {"fdr_start": NOT_STARTED, "fdr_blocked": BLOCKED, "fdr_question": BLOCKED, "fdr_qa_1": QA, "fdr_qa_2": ACCEPTANCE,
                  "lead_review": ACCEPTANCE}
-# Where two lane labels meet, today's page decides: round 2 over round 1 (waiting.tickets_from), a QA round over fdr_start
-# (waiting.start_tickets_from), any of them over lead_review (today's page draws the ticket by the other). First wins.
-TODAYS_ORDER = ("fdr_qa_2", "fdr_qa_1", "fdr_start", "lead_review")
+# Two lane labels on one ticket (a fault: the framework puts one on): what stops the work wins, first in this order (the spec's owner,
+# 2026-12-10). It agrees with today's page where that has an order: round 2 over round 1 (waiting.tickets_from), a QA round over fdr_start
+# (waiting.start_tickets_from), any of them over lead_review (today's page draws the ticket by the other).
+LABEL_ORDER = ("fdr_blocked", "fdr_question", "fdr_qa_2", "fdr_qa_1", "fdr_start", "lead_review")
 BLOCKED_STATUS = "blocked"
 
 
 def lane_of(labels: Collection[str], status: str, blockers: int, holder: str) -> str:
     """The lane of a ticket, by the spec's table: a lane label wins over a blocked-by link; with none, `blocked` with an open link is
     Blocked; else the refactor developer's is In review, the Lead's Acceptance, anyone else's or nobody's In progress (a `blocked` one
-    with no link among them, stopped). The status decides nothing but `blocked`. UNDECIDED for two lane labels no rule orders."""
-    carried = [name for name in labels if name in LANE_OF_LABEL]
+    with no link among them, stopped). The status decides nothing but `blocked`. Two lane labels: the first in LABEL_ORDER."""
+    carried = lane_labels(labels)
     if carried:
-        found = {LANE_OF_LABEL[name] for name in carried}
-        if len(found) == 1:
-            return found.pop()
-        if any(name not in TODAYS_ORDER for name in carried):
-            return UNDECIDED
-        return LANE_OF_LABEL[next(name for name in TODAYS_ORDER if name in carried)]
+        return LANE_OF_LABEL[carried[0]]
     if status == BLOCKED_STATUS and blockers > 0:
         return BLOCKED
     if holder == REFACTOR:
@@ -79,6 +75,11 @@ def lane_of(labels: Collection[str], status: str, blockers: int, holder: str) ->
     if holder == LEAD:
         return ACCEPTANCE
     return IN_PROGRESS
+
+
+def lane_labels(labels: Collection[str]) -> Tuple[str, ...]:
+    """The lane labels among `labels`, in LABEL_ORDER: more than one is a fault the card says in words (W-J5)."""
+    return tuple(name for name in LABEL_ORDER if name in labels)
 
 
 def stopped(labels: Collection[str], status: str, blockers: int) -> bool:
@@ -106,10 +107,20 @@ class OpenTicket:
     lane_updated: Optional[float]    # the row's updatedAt at that sighting
     waited_from: float               # what its time in the lane is shown from
     at_least: bool                   # waited_from is a lower bound
+    # Added later, each with a default: a body kept before it is read with that default (Kept.from_json), so no lane stay is lost.
+    tab: str = ""                    # the view's tab for it, as today's view places a labelled ticket (tabs.tab_of)
 
     @property
     def is_stopped(self) -> bool:
         return stopped(self.labels, self.status, self.blockers)
+
+    @property
+    def lane_labels(self) -> Tuple[str, ...]:
+        return lane_labels(self.labels)
+
+    @property
+    def several_lane_labels(self) -> bool:
+        return len(self.lane_labels) > 1
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -125,11 +136,10 @@ class OpenTicket:
 class Kept:
     """What one read of the open list and the goals found, for one project, as the store keeps it (`open_tickets`)."""
     company: str
-    tickets: Tuple[OpenTicket, ...] = ()
+    tickets: Tuple[OpenTicket, ...]
     came: int = 0                    # how many rows the board answered, kept or not
     full: bool = False               # as many as the limit: the board may hold more open tickets than came
     unreadable: int = 0              # rows dropped as malformed (W-H12)
-    elsewhere: int = 0               # rows of this ticket prefix in no board project the registration names
     goals: Tuple[Tuple[str, str], ...] = ()       # (id, title) of the company's goals
     goals_problem: str = ""          # why the latest goals read failed (no error: the goals kept are the last read)
     projects: Tuple[Tuple[str, str], ...] = field(default_factory=tuple)      # the board's project names it was read with
@@ -148,12 +158,13 @@ class Kept:
             return None
         try:
             data = as_kept(body)
-            if not isinstance(data, dict) or set(data) != {one.name for one in fields(cls)}:
+            # Every field without a default must be there, and none this code does not know; one with a default may be missing.
+            if not isinstance(data, dict) or not _required(cls) <= set(data) <= {one.name for one in fields(cls)}:
                 return None
             data["tickets"] = tuple(OpenTicket.from_dict(one) for one in data["tickets"])
-            data["goals"] = tuple((one[0], one[1]) for one in data["goals"])
-            data["projects"] = tuple((one[0], one[1]) for one in data["projects"])
-            data["unplaced"] = tuple(data["unplaced"])
+            data["goals"] = tuple((one[0], one[1]) for one in data.get("goals", ()))
+            data["projects"] = tuple((one[0], one[1]) for one in data.get("projects", ()))
+            data["unplaced"] = tuple(data.get("unplaced", ()))
             return cls(**data)
         except (ValueError, RecursionError, TypeError, KeyError, AttributeError, IndexError):
             return None
@@ -162,10 +173,8 @@ class Kept:
         return dict(self.goals).get(goal_id, "")
 
 
-def registered_ids(names: Mapping[str, str], registration: "Registration") -> set:
-    """The ids of the board projects the registration names (its repos' board projects and its Planning project), by the names read."""
-    wanted = {repo.board_project for repo in registration.repos} | {registration.board.planning_project}
-    return {project_id for project_id, name in names.items() if name in wanted}
+def _required(cls) -> set:
+    return {one.name for one in fields(cls) if one.default is MISSING and one.default_factory is MISSING}
 
 
 def _ours(row: Mapping[str, Any], company: str, prefix: str) -> bool:
@@ -210,17 +219,17 @@ def _waited(lane_since: float, updated: Optional[float]) -> float:
     return min(updated, lane_since) if updated is not None else lane_since
 
 
-def read(rows: Sequence[Any], dropped: Sequence[Tuple[str, str]], *, company: str, prefix: str, registered: Collection[str],
+def read(rows: Sequence[Any], dropped: Sequence[Tuple[str, str]], *, company: str, prefix: str, planning_project_id: str,
          agents: Mapping[str, str], previous: Optional[Kept], began: float, waiting: Mapping[str, Tuple[str, Optional[float], bool]],
          goals: Tuple[Tuple[str, str], ...], goals_problem: str, projects: Mapping[str, str], limit: int = OPEN_LIMIT,
          projects_asked_at: Optional[float] = None, unplaced: Collection[str] = ()) -> Kept:
-    """What one read keeps. `rows` and `dropped`: the board's answer to the open list (Answer.value, Answer.dropped); `registered`: the ids
-    of the board projects the registration names; `agents`: agent id -> name; `previous`: the read kept before (its stays and runs carry
+    """What one read keeps. `rows` and `dropped`: the board's answer to the open list (Answer.value, Answer.dropped); `planning_project_id`:
+    the Planning project's id as the kept list has it (its tab); `agents`: agent id -> name; `previous`: the read kept before (its stays and runs carry
     over); `began`: when this read began; `waiting`: ticket id -> (the lane today's page has it waiting in, the time it shows the wait
     from, whether that is "at least"), for the tickets in a W-H10 stay."""
     before = {one.id: one for one in previous.tickets} if previous is not None else {}
     found, seen = [], set()
-    unreadable, elsewhere = dropped_count(dropped, prefix), 0
+    unreadable = dropped_count(dropped, prefix)
     for row in rows:
         if not isinstance(row, Mapping) or not _ours(row, company, prefix):
             continue
@@ -228,10 +237,7 @@ def read(rows: Sequence[Any], dropped: Sequence[Tuple[str, str]], *, company: st
         if not usable_id(identifier) or not usable_id(issue_id) or not isinstance(status, str):
             unreadable += 1
             continue
-        project_id = row.get("projectId")
-        if not (usable_id(project_id) and project_id in registered):
-            elsewhere += 1
-            continue
+        project_id = row.get("projectId") if usable_id(row.get("projectId")) else ""
         if status not in OPEN_STATUSES or issue_id in seen:
             continue
         seen.add(issue_id)
@@ -255,9 +261,10 @@ def read(rows: Sequence[Any], dropped: Sequence[Tuple[str, str]], *, company: st
             assignee_id=assignee, holder=holder, labels=labels, blockers=blockers, blocker=blocker,
             goal=row["goalId"] if usable_id(row.get("goalId")) else "", run_active=run_active,
             run_seen_at=began if run_active else (earlier.run_seen_at if earlier is not None else None),
-            lane=lane, lane_since=since, lane_updated=updated, waited_from=waited, at_least=at_least))
+            lane=lane, lane_since=since, lane_updated=updated, waited_from=waited, at_least=at_least,
+            tab=tab_rules.tab_of(project_id, projects.get(project_id, ""), planning_project_id)))
     came = len(rows) + len(dropped)
-    return Kept(company=company, tickets=tuple(found), came=came, full=came >= limit, unreadable=unreadable, elsewhere=elsewhere,
+    return Kept(company=company, tickets=tuple(found), came=came, full=came >= limit, unreadable=unreadable,
                 goals=tuple(goals), goals_problem=goals_problem, projects=tuple(sorted(projects.items())),
                 projects_asked_at=projects_asked_at, unplaced=tuple(sorted(unplaced)))
 
@@ -268,7 +275,8 @@ def version_part(kept: Optional[Kept]) -> Any:
     if kept is None:
         return None
     return (tuple((one.id, one.identifier, one.title, one.project_id, one.status, one.assignee_id, one.holder, one.labels, one.blockers,
-                   one.blocker, one.goal, one.run_active, one.lane, one.lane_since, one.waited_from, one.at_least) for one in kept.tickets),
+                   one.blocker, one.goal, one.run_active, one.lane, one.lane_since, one.waited_from, one.at_least, one.tab)
+                  for one in kept.tickets),
             kept.came, kept.full, kept.unreadable, kept.goals)
 
 
