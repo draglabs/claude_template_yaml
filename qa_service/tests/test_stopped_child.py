@@ -59,3 +59,13 @@ class CardTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TryDataTest(unittest.TestCase):
+    def test_the_try_boards_child_ticket_is_read_as_one(self):
+        import test_try_lanes as tt
+        for name, prefix in (("north", "NTH"), ("south", "STH")):
+            rows = tt.open_rows(tt.world("w_j3").boards[name], name)
+            self.assertEqual(lanes.child_of(rows["%s-416" % prefix]), "%s-417" % prefix)
+            self.assertIsNone(lanes.child_of(rows["%s-409" % prefix]))            # a blocked-by link
+            self.assertIsNone(lanes.child_of(rows["%s-408" % prefix]))            # stopped, no link and no child

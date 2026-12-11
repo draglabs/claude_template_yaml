@@ -46,7 +46,7 @@ from .times import parse_time
 from .agent_names import BUILDERS, LEAD, REFACTOR          # whose a ticket is: its assignee's name on the board (the spec)
 from .presses import RESOLVED as CLOSED_STATUSES            # a closed ticket's statuses: not kept, and not a row that could not be read
 from .waiting import MORE, blockers_of, label_names
-from .wellformed import as_kept, usable_id
+from .wellformed import as_kept, ticket_name, usable_id
 
 if TYPE_CHECKING:
     from .registry import Project
@@ -122,6 +122,9 @@ class OpenTicket:
     # W-J5: the row's `startedAt` is set (True) or null (False); None when the row does not carry the key. Its meaning was not read on a
     # live ticket: the card says "not picked up" only where this service's own sightings agree (lanes_page.not_picked_up).
     started: Optional[bool] = None
+    # Ruled 2026-12-11: the open child ticket the row names when its `blockerAttention.reason` is `active_child` (counted 1 or more):
+    # its identifier in a ticket name's shape, "" for one not in that shape; None when the row names no open child.
+    child: Optional[str] = None
 
     @property
     def is_stopped(self) -> bool:
@@ -322,7 +325,7 @@ def read(rows: Sequence[Any], dropped: Sequence[Tuple[str, str]], *, company: st
             goal=_id(row.get("goalId")), run_active=run_active, run_seen_at=began if run_active else run_seen,
             lane=lane, lane_since=since, lane_updated=updated, waited_from=waited, at_least=at_least,
             tab=tab_rules.tab_of(project_id, projects.get(project_id, ""), planning_project_id),
-            started=(row.get("startedAt") is not None) if "startedAt" in row else None))
+            started=(row.get("startedAt") is not None) if "startedAt" in row else None, child=child_of(row)))
     came = len(rows) + len(dropped)
     full = came >= limit
     # A full list says of no ticket that it left: those kept before and not in it are remembered (the latest seen first, as many as a list).
@@ -334,13 +337,25 @@ def read(rows: Sequence[Any], dropped: Sequence[Tuple[str, str]], *, company: st
                 projects_asked_at=projects_asked_at, unplaced=tuple(sorted(unplaced)), absent=absent)
 
 
+def child_of(row: Mapping[str, Any]) -> Optional[str]:
+    """The open child the row's `blockerAttention` names (reason `active_child`, counted): its identifier when it reads as a ticket's
+    (wellformed.ticket_name), else ""; None when the row says no open child is what holds it."""
+    attention = row.get("blockerAttention")
+    if not isinstance(attention, Mapping) or attention.get("reason") != "active_child":
+        return None
+    count = attention.get("unresolvedBlockerCount")
+    if not isinstance(count, int) or isinstance(count, bool) or count < 1:
+        return None
+    return ticket_name(attention.get("sampleBlockerIdentifier"))
+
+
 def version_part(kept: Optional[Kept]) -> Any:
     """What of a kept read moves the view's version (W-H7's /view/version): every ticket's lane and what its card would say, the list's
     fullness and counts, the goals. Never a time that a read moves by itself (when a run was last seen, the read's own time)."""
     if kept is None:
         return None
     return (tuple((one.id, one.identifier, one.title, one.project_id, one.status, one.assignee_id, one.holder, one.labels, one.blockers,
-                   one.blocker, one.goal, one.run_active, one.lane, one.lane_since, one.waited_from, one.at_least, one.tab)
+                   one.blocker, one.goal, one.run_active, one.lane, one.lane_since, one.waited_from, one.at_least, one.tab, one.child)
                   for one in kept.tickets),
             kept.came, kept.full, kept.unreadable, kept.goals)
 

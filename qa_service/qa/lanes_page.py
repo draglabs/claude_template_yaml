@@ -64,6 +64,9 @@ FULL = "The board's list of open tickets came back full (%d tickets): it may hol
 UNDER = ("A lane shows a ticket of this tab's board project by its label; a label names who must act, so the two lanes where the team is "
          "working have none.")
 STOPPED = "Blocked, with no label and no ticket it waits on: nothing will start it by itself."
+# Ruled 2026-12-11: a stopped ticket whose row says an open child holds it (lanes.child_of).
+STOPPED_CHILD, STOPPED_CHILD_UNNAMED = ("It has an open child ticket, %s. Nothing will start it by itself.",
+                                        "It has an open child ticket. Nothing will start it by itself.")
 NOT_PICKED_UP = "No run has picked it up yet."
 SLOW = "No run seen on it for %s."
 TWO_LABELS = "It carries two lane labels, %s, which it should not; it is shown in %s."
@@ -199,7 +202,7 @@ def _card(ticket: Optional[lanes.OpenTicket], entry: Optional[Mapping[str, Any]]
         lines.append(NOT_PICKED_UP)
     if ticket is not None and ticket.is_stopped:
         chips.append("Stopped")
-        lines.append(STOPPED)
+        lines.append(STOPPED if ticket.child is None else STOPPED_CHILD % ticket.child if ticket.child else STOPPED_CHILD_UNNAMED)
     if lane == NOT_STARTED and not section:
         lines.append(START_NOT_READ)
     if len(carried) > 1:

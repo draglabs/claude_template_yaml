@@ -1810,7 +1810,7 @@ stay as reads: the presses go by them.
   status; its assignee's id (`assignee_id`) and whose it is, `holder`: that agent's name among the agents the board step reads ("" for
   nobody, and for an agent not among them); its labels' names; the open
   blockers and the one named (`blockerAttention.unresolvedBlockerCount` when its `reason` is `active_dependency`, or when the row gives
-  no `reason` at all, as the Start press counts them, `waiting.blockers_of`; an open child, `active_child`, is no blocker, so such a `blocked` ticket with no label is stopped; the name,
+  no `reason` at all, as the Start press counts them, `waiting.blockers_of`; an open child, `active_child`, is no blocker, so such a `blocked` ticket with no label is stopped; that child is kept, `OpenTicket.child` (ruled 2026-12-11: the identifier `sampleBlockerIdentifier` names when `reason` is `active_child` and the count is 1 or more, "" for a name not in a ticket's shape, none otherwise), and the stopped card then says "It has an open child ticket, <identifier>. Nothing will start it by itself." ("It has an open child ticket. Nothing will start it by itself." unnamed), today's sentence otherwise; the name,
   `sampleBlockerIdentifier`, only in a ticket name's shape); its goal's id; whether a run is active (`activeRun` not null: its fields
   are unseen on a live board, so nothing else of it is read); the latest read of this service that saw a run active on it; its lane
   (`lanes.lane_of`, the spec's table, tested as a table); its tab (below); and how long it has been in that lane. **Two lane labels**
