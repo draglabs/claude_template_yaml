@@ -12,7 +12,7 @@ from chat_case import ALPHA, ChatCase
 def rules(text, selector):
     """The declarations of every rule of the page's stylesheets whose selector list holds `selector` exactly."""
     found = []
-    for selectors, body in re.findall(r"([^{}]+)\{([^{}]*)\}", text):
+    for selectors, body in re.findall(r"([^{}]+)\{([^{}]*)\}", re.sub(r"/\*.*?\*/", "", text, flags=re.S)):
         if selector in [one.strip() for one in selectors.split(",")]:
             found.append(body.strip())
     return found
@@ -33,7 +33,7 @@ class LaneHeadsTest(tc.Case):
         lanes = re.findall(r'<section class="qa-lane[^"]*"[^>]*>(.*?)</section>', board, re.S)
         self.assertEqual(len(lanes), 7)
         for lane in lanes:
-            self.assertRegex(lane, r'^\s*<div class="qa-lane-head[^"]*">.*?</div>\s*<div class="qa-lane-body">.*</div>\s*$')
+            self.assertRegex(lane, re.compile(r'^\s*<div class="qa-lane-head[^"]*">.*?</div>\s*<div class="qa-lane-body">.*</div>\s*$', re.S))
             body = re.search(r'<div class="qa-lane-body">(.*)</div>\s*$', lane, re.S).group(1)
             self.assertIn('class="qa-lane-fill"', body)
 
