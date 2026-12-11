@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import secrets
 
 from .. import comments, fresh, presses, refusals, settle, switches, tabs, view
@@ -42,15 +43,20 @@ WRONG_STAGE = "This planning ticket is not at that stage: it is waiting for %s. 
 
 
 # W-J11: a press that left no record, repeated on the same ticket and of the same kind inside fresh.REFUSED_FLOOR_S, is answered with
-# what the last one answered, how long ago, and that a press in a moment asks the board again. No board call is made for it.
-FLOORED = "%s The board %s %s ago, so it was not asked again now; pressing again in a moment asks it again."
-FLOORED_WHAT = {refusals.REFUSED: "refused this press", refusals.UNREAD: "could not be read for this press"}
+# what the last one answered, how long ago that was (whoever pressed it), and from when a press asks the board again. No board call is
+# made for it.
+FLOORED = "%s The board %s %s on %s %s ago, so this press did not ask it again; pressing again in %s or more asks it."
+FLOORED_WHAT = {refusals.REFUSED: "refused", refusals.UNREAD: "could not be read for"}
 
 
-def floored_words(last: refusals.Refusal, now: float) -> str:
+def _seconds(count: int) -> str:
+    return "%d second%s" % (count, "" if count == 1 else "s")
+
+
+def floored_words(last: refusals.Refusal, now: float, floor_s: float, first_line: str, identifier: str) -> str:
     age = max(0.0, now - last.at)
-    ago = "less than a second" if age < 1 else "%d second%s" % (int(age), "" if int(age) == 1 else "s")
-    return FLOORED % (last.sentence, FLOORED_WHAT[last.what], ago)
+    ago = "less than a second" if age < 1 else _seconds(int(age))
+    return FLOORED % (last.sentence, FLOORED_WHAT[last.what], first_line, identifier, ago, _seconds(max(1, math.ceil(floor_s - age))))
 
 
 def _refusal_key(request: Request, kind: presses.Kind, ticket) -> refusals.Key:
@@ -58,8 +64,7 @@ def _refusal_key(request: Request, kind: presses.Kind, ticket) -> refusals.Key:
 
 
 def _remember(request: Request, kind: presses.Kind, ticket, what: str, sentence: str) -> None:
-    request.app.refusals.remember(_refusal_key(request, kind, ticket), what, sentence, request.app.clock(),
-                                  fresh.refused_floor_s(request.app.services.page_periods))
+    request.app.refusals.remember(_refusal_key(request, kind, ticket), what, sentence, request.app.clock())
 
 
 START_STARTED = "fdr_start is cleared and the ticket is in progress with its builder."
@@ -178,11 +183,19 @@ def press(request: Request) -> Response:
     try:
         sentence = _press_locked(request, kind, where, ticket)
     finally:
+        asked = getattr(request, "board_asked", False)
+        same = asked and _record(request.store, ticket.id, kind.round) == before
+        if asked and not same:
+            # W-J11: the round's record changed (a press recorded, or a held one settled): it answers the next press of any kind of the
+            # round (Accept and Accept, keep the flag are one round), and no refusal remembered before it does.
+            for one in presses.KINDS.values():
+                if one.round == kind.round:
+                    request.app.refusals.forget(_refusal_key(request, one, ticket))
         lock.release()
-        if getattr(request, "board_asked", False):
+        if asked:
             # W-J8: what the press did is waited on: the next read of the lists is not floored. One that left the record as it was
             # (refused, not read, still held) can be posted again at once: it lifts the floor at most once a floor.
-            request.app.refresher.changed(request.project, free=_record(request.store, ticket.id, kind.round) == before)
+            request.app.refresher.changed(request.project, free=same)
     return section.answer(request, key, sentence)
 
 
@@ -200,10 +213,10 @@ def _press_locked(request: Request, kind: presses.Kind, where: str, ticket) -> s
         return (OUT_OF_DATE_STAY if earlier_stay else OUT_OF_DATE) % ticket.identifier
     # W-J11: the same press refused a moment ago, with no record left, is answered from that refusal: no board call, no record. Under
     # the ticket's lock, so pressers at once share it. Everything above (pressed already, out of date) is still said first.
-    last = request.app.refusals.answer(_refusal_key(request, kind, ticket), request.app.clock(),
-                                       fresh.refused_floor_s(request.app.services.page_periods))
+    now, floor_s = request.app.clock(), fresh.refused_floor_s(request.app.services.page_periods)
+    last = request.app.refusals.answer(_refusal_key(request, kind, ticket), now, floor_s)
     if last is not None:
-        return floored_words(last, request.app.clock())
+        return floored_words(last, now, floor_s, kind.first_line, ticket.identifier)
 
     board = section.board_for_press(request)
     request.board_asked = True                  # W-J8: from here the press may change the board, whatever it comes to
@@ -270,7 +283,6 @@ def _press_locked(request: Request, kind: presses.Kind, where: str, ticket) -> s
                                       project_id=tabs.writable_id(getattr(ticket, "project_id", "")),
                                       comment_end="\n".join(comments.closing_lines(user, commits)), seen_ids=seen,
                                       waits_on=plan.waits_on if kind.name == "start" else None)
-        request.app.refusals.forget(_refusal_key(request, kind, ticket))      # W-J11: this press leaves a record
         if recorded is None:
             settled = True
             store.release_claim(token)

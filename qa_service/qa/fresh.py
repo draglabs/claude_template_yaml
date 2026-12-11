@@ -159,8 +159,10 @@ def ticket_floor_s(shorter=None) -> float:
 
 
 def refused_floor_s(shorter=None) -> float:
-    """The refused-press floor in seconds: REFUSED_FLOOR_S, or a try run's shorter one."""
-    return shorter.refused_floor_ms / 1000 if shorter is not None and shorter.refused_floor_ms is not None else REFUSED_FLOOR_S
+    """The refused-press floor in seconds: REFUSED_FLOOR_S, or a try run's shorter one. Never longer: no setting holds a press back more."""
+    if shorter is None or shorter.refused_floor_ms is None:
+        return REFUSED_FLOOR_S
+    return min(REFUSED_FLOOR_S, shorter.refused_floor_ms / 1000)
 
 
 def config(shorter=None) -> Dict[str, int]:

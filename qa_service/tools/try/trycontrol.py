@@ -275,7 +275,8 @@ class Control:
             raise Refused("kinds is a list of %s" % ", ".join(self.run.READ_KINDS))
         if not self.run.read_now(name, tuple(kinds)):
             raise Refused("the reads behind the pages had not ended within 30 s (a slow or dead board?)")
-        return {"project": name, "kept": self.run.project(name).store.load_list().read_at}
+        kept = self.run.project(name).store.load_list()          # None: no waiting list is kept (after `forget`, a read of other kinds)
+        return {"project": name, "kept": kept.read_at if kept is not None else None}
 
     def switch(self, body):
         name = self._project(body)
