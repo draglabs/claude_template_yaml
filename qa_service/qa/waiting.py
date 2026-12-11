@@ -141,7 +141,7 @@ _KEPT_ONLY_WHEN_SET = ("blockers", "blocker")
 _DEFAULTS = {one.name: one.default for one in fields(Ticket)}
 
 
-def _label_names(row: Mapping[str, Any]) -> List[str]:
+def label_names(row: Mapping[str, Any]) -> List[str]:
     found = row.get("labels")
     if not isinstance(found, list):
         return []
@@ -168,7 +168,7 @@ def wanted_rows(rows: Sequence[Mapping[str, Any]], prefix: str) -> List[Mapping[
     found, seen = [], set()
     for row in rows:
         identifier, issue_id = _text(row.get("identifier")), _text(row.get("id"))
-        carried = any(name in LABELS for name in _label_names(row))
+        carried = any(name in LABELS for name in label_names(row))
         if carried and identifier.startswith(prefix + "-") and issue_id and issue_id not in seen:
             seen.add(issue_id)
             found.append(row)
@@ -185,7 +185,7 @@ def tickets_from(rows: Sequence[Mapping[str, Any]], comments: Mapping[str, Answe
     unreadable = 0
     seen = set()
     for row in rows:
-        carried = [LABELS[name] for name in _label_names(row) if name in LABELS]
+        carried = [LABELS[name] for name in label_names(row) if name in LABELS]
         identifier, issue_id = _text(row.get("identifier")), _text(row.get("id"))
         if not carried or (identifier and not identifier.startswith(prefix + "-")):
             continue
@@ -212,7 +212,7 @@ def tickets_from(rows: Sequence[Mapping[str, Any]], comments: Mapping[str, Answe
     return found, unreadable
 
 
-def _blockers(row: Mapping[str, Any]) -> Tuple[int, str]:
+def blockers_of(row: Mapping[str, Any]) -> Tuple[int, str]:
     """(open blockers, the one named) as the list row's `blockerAttention` says them; (0, "") for what is not a count of them."""
     attention = row.get("blockerAttention")
     if not isinstance(attention, Mapping):
@@ -236,7 +236,7 @@ def start_tickets_from(rows: Sequence[Mapping[str, Any]], project_names: Mapping
     unreadable, seen = 0, set(taken)
     for row in rows:
         identifier, issue_id = _text(row.get("identifier")), _text(row.get("id"))
-        if START_LABEL not in _label_names(row) or (identifier and not identifier.startswith(prefix + "-")):
+        if START_LABEL not in label_names(row) or (identifier and not identifier.startswith(prefix + "-")):
             continue
         if not identifier or not issue_id:
             unreadable += 1
@@ -245,7 +245,7 @@ def start_tickets_from(rows: Sequence[Mapping[str, Any]], project_names: Mapping
             continue
         seen.add(issue_id)
         project_id = _text(row.get("projectId"))
-        count, named = _blockers(row)
+        count, named = blockers_of(row)
         found.append(Ticket(id=issue_id, identifier=identifier, title=_text(row.get("title")) or identifier, round=START,
                             project_id=project_id, project=project_names.get(project_id, "") if project_id else "",
                             summary=summary_of(row.get("description")), blockers=count, blocker=named))
