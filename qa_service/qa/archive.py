@@ -67,6 +67,7 @@ SENDING_SAYS = ("Send to team posts your note as one comment on this closed tick
 UNHELD_SAYS = ("Send to team posts your note as one comment on this closed ticket and changes nothing else on it. Nobody holds this "
                "ticket, so nobody is woken and it will not come back to the waiting list by itself.")
 UNHELD_SENT = "Nobody holds %s, so nobody was woken and it stays closed: it will not come back to the waiting list by itself."
+HOLDER_MAX = 100                    # what is kept of an assigneeAgentId, at most
 NO_LONGER_CLOSED = "%s was no longer closed when this page read it before sending: someone had reopened it, so this note is on an open ticket."
 
 
@@ -74,9 +75,20 @@ def _text(raw: Any) -> str:
     return raw.strip() if isinstance(raw, str) else ""
 
 
+def holder_of(row: Mapping[str, Any]) -> Optional[str]:
+    """Who holds a ticket, as its board row says it: its assigneeAgentId (an id, cut at HOLDER_MAX: kept, never drawn); "" only when the
+    row SAYS nobody does (null, or blank text); None when it does not say (no such key, or not text): not known, never "nobody"."""
+    if "assigneeAgentId" not in row:
+        return None
+    raw = row["assigneeAgentId"]
+    if raw is None:
+        return ""
+    return raw.strip()[:HOLDER_MAX] if isinstance(raw, str) else None
+
+
 def unheld_row(row: Mapping[str, Any]) -> bool:
-    """A board row of a ticket nobody holds (no assigneeAgentId): a person's comment does not reopen it."""
-    return not _text(row.get("assigneeAgentId"))
+    """A board row that says nobody holds the ticket: a person's comment does not reopen it. A row that does not say is not one."""
+    return holder_of(row) == ""
 
 
 @dataclass(frozen=True)
@@ -87,7 +99,7 @@ class Entry:
     project_id: str = ""
     completed_at: str = ""          # the board's completedAt, as written
     updated_at: str = ""            # the board's updatedAt, as written: a kept rundown is good while this is the same
-    assignee: Optional[str] = None  # the board's assigneeAgentId ("" when nobody holds it); None in a list kept before it was kept
+    assignee: Optional[str] = None  # holder_of its row: "" when the row said nobody holds it; None when it did not say, or in a list kept before
 
     @property
     def unheld(self) -> bool:
@@ -152,7 +164,7 @@ def select(rows: Iterable[Any], prefix: str, company: str) -> List[Entry]:
         seen.add(issue_id)
         project = _text(row.get("projectId"))
         found.append(Entry(issue_id, identifier, _text(row.get("title")) or identifier, tab_rules.writable_id(project),
-                           _text(row.get("completedAt")), _text(row.get("updatedAt")), _text(row.get("assigneeAgentId"))))
+                           _text(row.get("completedAt")), _text(row.get("updatedAt")), holder_of(row)))
     return sorted(found, key=lambda one: (one.accepted is None, -(one.accepted or 0.0), one.identifier))[:LIST_BOUND]
 
 

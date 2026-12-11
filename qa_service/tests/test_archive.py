@@ -569,15 +569,57 @@ class UnheldTest(Case):
         self.assertIn("Sent to the team: 1 note on ACM-124 as one comment. Nothing else on the ticket was changed.", held.text)
         self.assertNotIn("Nobody holds", held.text)
 
-    def test_the_kept_list_keeps_who_holds_each_ticket_and_a_list_kept_before_that_says_nothing_of_it(self):
+    def test_only_a_row_that_says_nobody_holds_it_is_unheld_and_one_that_does_not_say_is_as_held(self):
         bare = closed(103)
         del bare["assigneeAgentId"]
-        entries = archive.select([closed(101), closed(102, assigneeAgentId=None), bare], "ACM", "acme")
-        self.assertEqual([(one.identifier, one.unheld) for one in entries], [("ACM-103", True), ("ACM-102", True), ("ACM-101", False)])
+        rows = [closed(101), closed(102, assigneeAgentId=None), bare, closed(104, assigneeAgentId="  "), closed(105, assigneeAgentId=0),
+                closed(106, assigneeAgentId="a" * 5000)]
+        entries = archive.select(rows, "ACM", "acme")
+        self.assertEqual({one.identifier: one.unheld for one in entries},
+                         {"ACM-101": False, "ACM-102": True, "ACM-103": False, "ACM-104": True, "ACM-105": False, "ACM-106": False})
+        self.assertEqual([archive.unheld_row(row) for row in rows], [False, True, False, True, False, False])
+        self.assertLessEqual(max(len(one.assignee or "") for one in entries), archive.HOLDER_MAX)     # an id, kept bounded and never drawn
         kept = archive.Kept.from_json(archive.Kept(tuple(entries)).to_json())
-        self.assertEqual([one.unheld for one in kept.entries], [True, True, False])
+        self.assertEqual([one.unheld for one in kept.entries], [one.unheld for one in entries])
         old = archive.Kept.from_json('{"entries": [{"id": "id-1", "identifier": "ACM-1", "title": "t"}]}')
         self.assertFalse(old.entries[0].unheld)          # kept before the holder was: today's words until the next read
+
+    def test_a_list_kept_before_the_holder_was_kept_draws_todays_words(self):
+        kept = self.store().load_archive()
+        body = json.loads(kept.body)
+        for one in body["entries"]:
+            del one["assignee"]
+        self.store().save_archive(kept.read_at, json.dumps(body))
+        text = self.archive()
+        self.assertIn(str(escape(archive.SENDING_SAYS)), self.block(text, "ACM-125"))
+        self.assertNotIn("Nobody holds", text)
+
+    def test_a_fresh_read_that_does_not_say_who_holds_it_claims_nothing(self):
+        del self.board.issues["id-125"]["assigneeAgentId"]
+        answer = self.send("id-125")
+        self.assertIn("Sent to the team: 1 note on ACM-125", answer.text)
+        self.assertNotIn("Nobody holds ACM-125", answer.text)
+
+    def test_a_fresh_read_that_fails_sends_nothing_and_claims_nothing(self):
+        self.board.issues.pop("id-125")           # the board does not return it
+        answer = self.send("id-125")
+        self.assertEqual(self.board.writes, [])
+        for word in ("Sent to the team", "Nobody holds ACM-125", "reopen"):
+            self.assertNotIn(word, answer.text, word)
+
+    def test_the_answer_follows_the_fresh_read_not_the_page(self):
+        # Held when the list was read, nobody holds it at the send: the sentence and the block both say so.
+        self.board.issues["id-124"]["assigneeAgentId"] = None
+        answer = self.send("id-124")
+        self.assertIn(str(escape(archive.UNHELD_SENT % "ACM-124")), answer.text)
+        self.assertIn(str(escape(archive.UNHELD_SAYS)), answer.text)
+        self.assertNotIn(str(escape(archive.SENDING_SAYS)), answer.text)
+        # Nobody held it when the list was read, an agent holds it at the send: nothing says nobody does.
+        self.board.issues["id-125"]["assigneeAgentId"] = "a-lead"
+        answer = self.send("id-125")
+        self.assertIn("Sent to the team: 1 note on ACM-125", answer.text)
+        self.assertNotIn("Nobody holds", answer.text)
+        self.assertIn(str(escape(archive.SENDING_SAYS)), answer.text)
 
 
 class CostTest(Case):

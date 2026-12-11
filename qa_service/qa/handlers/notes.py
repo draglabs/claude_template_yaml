@@ -131,7 +131,7 @@ def notify(request: Request) -> Response:
             store.confirm_ticket(user, ticket.id, confirmed)
         elif row.get("status") != archive_handlers.archive.CLOSED:
             reopened = " " + archive_handlers.archive.NO_LONGER_CLOSED % confirmed
-        elif archive_handlers.archive.unheld_row(row):
+        elif archive_handlers.read_holder(request, row):
             reopened = " " + archive_handlers.archive.UNHELD_SENT % confirmed       # nobody holds it: the note does not reopen it
     if too_long:
         return section.answer(request, key, too_long)

@@ -3,6 +3,7 @@ ticket goes. Every GET here answers from what is kept and never calls the board 
 """
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any, Dict, Optional, Tuple
 
 from .. import archive, archive_page, fresh, pages, switches, tabs, view
@@ -154,6 +155,16 @@ def locate(request: Request, ticket_id: str, round_: str) -> Optional[Tuple[str,
         return None
     request.archive_entry = entry          # its block is answered from this, whatever a read made during the post keeps (section.archive_acts)
     return ("archive", section.PressedHead(entry.id, entry.identifier))
+
+
+def read_holder(request: Request, row: Dict[str, Any]) -> bool:
+    """The ticket a note is being sent on was read fresh and is still closed: whether that read says nobody holds it. Its block in the
+    answer is drawn with what this read said of the holder, not what the kept list did (section.archive_acts)."""
+    holder = archive.holder_of(row)
+    entry = getattr(request, "archive_entry", None)
+    if entry is not None and holder is not None:
+        request.archive_entry = replace(entry, assignee=holder)
+    return holder == ""
 
 
 def entry_of(request: Request, ticket_id: str) -> Optional[archive.Entry]:

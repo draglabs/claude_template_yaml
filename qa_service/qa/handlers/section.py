@@ -199,6 +199,9 @@ def archive_acts(request: Request, key: str) -> Dict[str, Dict]:
         entry = held if held is not None and held.key == key else None
     if entry is None:
         return {}
+    located = getattr(request, "archive_entry", None)
+    if located is not None and located.id == entry.id:
+        entry = replace(entry, assignee=located.assignee)       # W-J15: who holds it, as the send's own fresh read said (read_holder)
     found = snapshot(request)
     names, planning = archive_page.names_of(found, listed)
     things = archive_page.Held(kept, {}, request.store.archive_sent())
