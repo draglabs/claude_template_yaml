@@ -142,11 +142,38 @@ class ReplayTest(Case):
         self.assertIn("was already sent to ACM-1", self.notify(client=carol))
         self.assertEqual(len(comments_made(self.board)), 1)
 
-    def test_a_refused_post_leaves_his_other_drafts_as_they_were(self):
+    # Ruled from the browser QA of the build: his other saved drafts go, and the one answer says both what was sent and that what he typed
+    # was not sent again.
+    def test_with_another_saved_draft_that_draft_is_sent_and_the_answer_says_both(self):
         self.notify()
         self.save(note="something else")
-        self.assertIn("was already sent to ACM-1", self.notify())
-        self.assertEqual(len(comments_made(self.board)), 1)
+        self.clock.forward(12)
+        answer = self.notify()
+        self.assertIn("Sent 1 note on ACM-1 as one comment. Neither a press nor a decision was made. What you typed in the box was not one "
+                      "of them. This note was already sent to ACM-1 12 seconds ago, so it was not sent again and nothing new was saved.",
+                      answer)
+        self.assertEqual(len(comments_made(self.board)), 2)
+        self.assertIn("something else", comments_made(self.board)[1]["body"])
+        self.assertNotIn(TEXT, comments_made(self.board)[1]["body"])
+        self.assertEqual(self.drafts(), [])
+
+    def test_the_same_words_he_had_saved_stay_his_draft_and_are_not_sent_with_the_others(self):
+        self.notify()
+        self.save(note=TEXT)
+        self.save(note="something else")
+        answer = self.notify()
+        self.assertIn("Sent 1 note on ACM-1", answer)
+        self.assertIn("This note was already sent to ACM-1", answer)
+        self.assertNotIn(TEXT, comments_made(self.board)[1]["body"])
+        self.assertEqual([one.body for one in self.drafts()], [TEXT])
+
+    def test_the_board_refusing_the_other_draft_says_both_too(self):
+        self.notify()
+        self.save(note="something else")
+        self.board.problems["add_comment"] = "adding the comment could not be done: the board answered HTTP 422: locked"
+        answer = self.notify()
+        self.assertIn("Nothing was sent", answer)
+        self.assertIn("This note was already sent to ACM-1", answer)
         self.assertEqual([one.body for one in self.drafts()], ["something else"])
 
 
@@ -229,6 +256,41 @@ class HeldTest(Case):
         self.assertIn("This note was sent to ACM-1 0 seconds ago by another presser and the board did not answer, so it may be there; it "
                       "was not sent again and nothing new was saved.", said)
         self.assertEqual(self.drafts("carol"), [])
+
+
+class NothingSendsAHeldNoteTest(HeldTest):
+    """Between a lost answer and Send again nothing posts the held note: not the page's polls or the refresher over three minutes, not
+    the same text typed again inside the minute, not a Notify with an empty box, not a restart of the service."""
+
+    def looked_at(self, minutes):
+        for _ in range(minutes * 6):
+            self.clock.forward(10)
+            self.page()
+            for path in ("/view/version", "/view/board"):
+                self.client.get(path, tn.HOST)
+            self.fake.run_behind()
+
+    def of_it(self):
+        return [one for one in self.board.writes if TEXT in repr(one)]
+
+    def test_only_send_again_posts_it_and_once(self):
+        self.held()
+        self.assertIn("The same note is held", self.notify())
+        self.looked_at(3)
+        self.assertNotIn("Sent", self.post("/notify", ticket="id-1", round="1", inplace=True).text)
+        self.app = tn.App(self.load_registry(), self.clock, self.fake.services)          # the service stops and starts
+        self.client = self.sign_in("alice")
+        self.looked_at(3)
+        self.assertNotIn("Sent", self.post("/notify", ticket="id-1", round="1", inplace=True).text)
+        self.assertEqual(self.of_it(), [])
+        self.assertEqual([(one.body, one.held) for one in self.drafts()], [(TEXT, True)])
+        self.assertIn("Sent 1 note on ACM-1", self.post("/notify", ticket="id-1", round="1", resend="yes", inplace=True).text)
+        self.assertEqual([one["call"] for one in self.of_it()], ["add_comment"])
+
+    def test_a_press_of_the_ticket_does_not_carry_it(self):
+        self.held()
+        self.post("/press", ticket="id-1", kind="complete", inplace=True)
+        self.assertEqual(self.of_it(), [])
 
 
 class RefusedByTheBoardTest(Case):
