@@ -791,9 +791,10 @@
   // A unit he has left is drawn now from the newer copy kept for it; a ticket that had left, and that he has left, goes. A tab kept only
   // for him goes when its last unit has (and the page shows the tab the service would open, if that one was on view).
   function release(doc, ctx, win) {
-    // W-J5 fix-1: the focus on the foot bar's button (he went there to press it) draws nothing yet: drawn, the button would go from under him.
+    // W-J5 fix-1: a board held back while the focus is on the foot bar's button (he went there to press it) is not drawn yet: drawn, the
+    // button would go from under him, and the focus to the page. Only a board: with lanes off, release is as before.
     var on = doc.activeElement;
-    if (on && on.matches && on.matches("button[data-qa-show-newer]")) return;
+    if (on && on.matches && on.matches("button[data-qa-show-newer]") && doc.querySelectorAll("[data-qa-board][data-qa-newer]").length) return;
     cardsAfter(doc);
     var anchor = anchorOf(doc);
     ctx.moved = null;
