@@ -16,8 +16,8 @@ from .times import parse_time  # noqa: F401  (kept here: callers read it as wait
 
 FIRST, SECOND = "1", "2"
 LABELS = {"fdr_qa_1": FIRST, "fdr_qa_2": SECOND}
-# W-J1, behind the start-press switch: a ticket carrying fdr_start waits for Start, in a stage of its own before the QA stage. Its label is
-# read only with the switch on, so it is not one of LABELS.
+# W-J1: a ticket carrying fdr_start waits for Start, in a stage of its own before the QA stage. A board may have no such label, so it is
+# not one of LABELS.
 START, START_LABEL = "start", "fdr_start"
 ROUND_WORDS = {FIRST: "First look", SECOND: "Final accept", START: "Not started"}
 WHAT_TO_TRY = "## What to try"

@@ -30,8 +30,8 @@ from .times import parse_time
 QA_LABELS = ("fdr_qa_1", "fdr_qa_2")
 PLANNING_LABEL = "fdr_question"
 LABELS = QA_LABELS + (PLANNING_LABEL,)
-# W-J1: fdr_start has stays as the waiting labels do, but only from a read that read its list (the start-press switch on): it is not one of
-# LABELS, which every read reads.
+# W-J1: fdr_start has stays as the waiting labels do, but only from a read that read its list (a board may have no such label): it is not
+# one of LABELS, which every read reads.
 START_LABEL = "fdr_start"
 # The label a round's ticket waits on: the one its press takes off (presses.KINDS[...].remove).
 LABEL_OF_ROUND = {"1": "fdr_qa_1", "2": "fdr_qa_2", "planning": PLANNING_LABEL, "start": START_LABEL}

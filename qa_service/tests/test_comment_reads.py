@@ -55,7 +55,8 @@ class IdleTest(ReadsCase):
         # Three tickets, each read again by the safety net at least once in SAFETY_S and at most once in half of it.
         self.assertGreaterEqual(kinds["comments"], 3 * 3600 // comment_reads.SAFETY_S)
         self.assertLessEqual(kinds["comments"], 3 * 3600 // (comment_reads.SAFETY_S // 2))
-        self.assertEqual(set(kinds), {"who_am_i", "issues_with_label", "agents", "comments"})
+        self.assertEqual(kinds["labels"], 1)                   # W-J1: this board has no fdr_start, which is asked for again each hour
+        self.assertEqual(set(kinds), {"who_am_i", "issues_with_label", "agents", "comments", "labels"})
         self.assertEqual(self.version(), version)             # nothing new was found, so nothing is drawn again
 
     def test_the_safety_nets_reads_are_spread_over_the_refreshes(self):

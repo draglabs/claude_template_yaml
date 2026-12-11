@@ -15,7 +15,7 @@ import logging
 import math
 import secrets
 
-from .. import comments, fresh, presses, refusals, settle, switches, tabs, view
+from .. import comments, fresh, presses, refusals, settle, tabs, view
 from ..answer import Answer, Deadline
 from ..web import Request, Response
 from . import section
@@ -69,9 +69,6 @@ def _remember(request: Request, kind: presses.Kind, ticket, what: str, sentence:
 
 START_STARTED = "fdr_start is cleared and the ticket is in progress with its builder."
 START_WAITS = "fdr_start is cleared. %s still open, so the ticket stays as it is and begins by itself when %s closes."
-# W-J1 fix-1: a Start posted from a page drawn while its switch was on, after it went off.
-START_OFF = ("Start is switched off for this project, so this press is not made here now. Nothing was sent, and nothing typed here was "
-             "kept. Reload to see the page without it.")
 START_LEFT = "That ticket no longer waits for Start: it has already been started or moved by another hand. Nothing was sent."
 
 
@@ -151,10 +148,6 @@ def press(request: Request) -> Response:
     if name == "accept" and form.get("keep_flag", "").strip() == "yes":
         name = "accept_keep"
     kind = presses.KINDS.get(name)
-    if kind is not None and kind.name == "start" and not switches.is_on(request.project, presses.START_SWITCH):
-        # W-J1: Start is a press of this page only with its switch on. A page drawn before it went off is told so, at the top of the page:
-        # the page no longer draws the stage (view.shown_to).
-        return section.answer(request, "", START_OFF)
     if kind is None:
         return section.answer(request, "", "That is not a press this page makes. Nothing was sent.")
     ticket_id = form.get("ticket", "").strip()
