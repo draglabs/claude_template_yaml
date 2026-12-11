@@ -51,7 +51,7 @@ class _Kept:
     revision: Tuple[str, int]
     after: float
     before: float
-    answer: Answer
+    result: Answer
 
 
 def window(turns: Sequence[float], now: float) -> Optional[Tuple[float, float]]:
@@ -80,7 +80,7 @@ class Memo:
                 return None
             self._projects[project].move_to_end(key)
             self.used += 1
-            return kept.answer
+            return kept.result
 
     def keep(self, project: str, key: Hashable, registration: Any, revision: Tuple[str, int], between: Tuple[float, float],
              answer: Answer) -> None:

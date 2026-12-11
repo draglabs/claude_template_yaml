@@ -71,7 +71,7 @@ class UsedTest(Case):
         memo = self.memo()
         (key, kept), = [(key, kept) for key, kept in memo._projects["alpha"].items() if key[0] == "bob"]
         memo._projects["alpha"][key] = kept.__class__(kept.registration, kept.revision, kept.after, kept.before,
-                                                       version_memo.Answer("not-the-version", kept.answer.listed, kept.answer.boards))
+                                                       version_memo.Answer("not-the-version", kept.result.listed, kept.result.boards))
         self.assertEqual(self.viewer.get("/view/version", HOST).status, 500)        # checked: a difference is an error
         with mock.patch.dict("os.environ", {version_memo.CHECK_ENV: "0"}):
             self.assertEqual(self.poll(self.viewer)["version"], "not-the-version")  # unchecked: that it is what answers
