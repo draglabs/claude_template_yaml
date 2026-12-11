@@ -502,10 +502,12 @@ class Posted(NamedTuple):
 
 class NoteSend(NamedTuple):
     """W-J17: a note of the same text on the ticket, as note_sends keeps it: its state (sending, sent, held), when, and whether it is the
-    asking person's own."""
+    asking person's own. W-J20: `riding`, held because it went with a press the board has not answered (press_token): its press settles
+    it, never Send again or Discard."""
     state: str
     at: float
     mine: bool
+    riding: bool = False
 
 
 def note_digest(text: str) -> str:
@@ -522,7 +524,20 @@ def once_ticket(ticket: str, username: str) -> str:
 # The newest record of a text on a ticket that refuses it: on its way, sent or held inside the minute. A send on its way lasts as long as
 # one call of the board (services.BOARD_TIMEOUT_S): one still recorded so after the minute lost its request (this service failed after the
 # board answered and could not record it), and refuses nothing more.
-NOTE_SEND_FOUND = "select state, at, username from note_sends where ticket = ? and digest = ? and at > ? order by at desc, rowid desc limit 1"
+NOTE_SEND_FOUND = ("select state, at, username, token from note_sends where ticket = ? and digest = ? and at > ? "
+                   "order by at desc, rowid desc limit 1")
+
+
+def press_token(press_id: int) -> str:
+    """W-J20: what note_sends keeps the notes of a held press under, once its request has let them go (they ride the press): its press
+    settles them by it. No claim token is this (secrets.token_hex writes no colon)."""
+    return "press:%d" % press_id
+
+
+def _note_send(found, username: str) -> Optional["NoteSend"]:
+    if found is None:
+        return None
+    return NoteSend(found[0], found[1], found[2] == username, found[0] == "held" and found[3].startswith("press:"))
 
 
 # What Notify the team posted is shown from here until the board has been read again, and kept no longer than this.
@@ -1309,14 +1324,14 @@ class Store:
             except BaseException:
                 conn.execute("rollback")
                 raise
-        return [Draft(*row[:6]) for row in rows], NoteSend(found[0], found[1], found[2] == username) if found is not None else None
+        return [Draft(*row[:6]) for row in rows], _note_send(found, username)
 
     def note_send(self, ticket: str, text: str, now: float, within: float, username: str) -> Optional[NoteSend]:
         """The newest note of this text on the ticket being sent now, or sent or held less than `within` ago (claim_notes' rule, read
         only: what it says decides nothing that is sent); None when there is none."""
         with closing(self._connect()) as conn:
             found = conn.execute(NOTE_SEND_FOUND, (once_ticket(ticket, username), note_digest(text), now - within)).fetchone()
-        return NoteSend(found[0], found[1], found[2] == username) if found is not None else None
+        return _note_send(found, username)
 
     def release_claim(self, token: str) -> None:
         """The board refused: the drafts are the user's again, as they were, and their texts are no longer being sent (W-J17)."""
@@ -1334,6 +1349,31 @@ class Store:
             conn.execute("update note_sends set state = 'sent', at = coalesce(?, at) where token = ?", (at, token))
             conn.execute("commit")
         return gone
+
+    def ride_claim(self, token: str, press_id: int, at: float) -> None:
+        """W-J20: a press the board has not answered (held): the drafts it carried are no longer claimed by the request, they ride the
+        press (its draft_ids, riding_draft_ids), and their texts are recorded as held under the press (press_token), from `at`, until the
+        press settles them (settle_press_notes)."""
+        with closing(self._connect()) as conn:
+            conn.execute("begin immediate")
+            conn.execute("update drafts set claim = '' where claim = ?", (token,))
+            conn.execute("update note_sends set state = 'held', token = ?, at = ? where token = ? and state = 'sending'",
+                         (press_token(press_id), at, token))
+            conn.execute("commit")
+
+    def settle_press_notes(self, press_id: int, at: float, sent: Sequence[str] = (), held: Sequence[str] = ()) -> None:
+        """W-J20: a held press settled. Of the texts that rode it: those `sent` (its comment is on the ticket with their words) are
+        recorded as sent at `at`; those `held` (it landed and whether its comment is there could not be told: his to Send again or
+        Discard) as held, no longer riding; every other is no longer recorded (it did not land: his drafts again)."""
+        token = press_token(press_id)
+        with closing(self._connect()) as conn:
+            conn.execute("begin immediate")
+            conn.executemany("update note_sends set state = 'sent', at = ?, token = ? where token = ? and digest = ?",
+                             [(at, "sent-" + token, token, note_digest(text)) for text in dict.fromkeys(sent)])
+            conn.executemany("update note_sends set token = ? where token = ? and digest = ?",
+                             [("held-" + token, token, note_digest(text)) for text in dict.fromkeys(held)])
+            conn.execute("delete from note_sends where token = ?", (token,))
+            conn.execute("commit")
 
     def hold_drafts(self, username: str, ids: Sequence[int]) -> None:
         """Exactly these drafts of the user's may have been sent, and it cannot be told: they stay, held back from a blind resend."""

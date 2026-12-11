@@ -18,7 +18,7 @@ import secrets
 from .. import comments, fresh, presses, refusals, settle, tabs, view
 from ..answer import Answer, Deadline
 from ..web import Request, Response
-from . import section
+from . import notes, section
 
 log = logging.getLogger("qa")
 
@@ -87,6 +87,10 @@ def _done(kind: presses.Kind, waits=None) -> str:
     if kind.add:
         return "fdr_qa_2 is replaced by %s and the ticket is handed to %s, in progress." % (kind.add, kind.agent)
     return "fdr_question is cleared and the ticket stays with its holder, in progress."
+
+
+# W-J20: before the once rule's sentence (notes.once_words), when the press went without what was typed with it.
+TYPED_APART = "What you typed in the box did not go with it."
 
 
 def _with_notes(sent: int) -> str:
@@ -175,6 +179,9 @@ def press(request: Request) -> Response:
     before = _record(request.store, ticket.id, kind.round)
     try:
         sentence = _press_locked(request, kind, where, ticket)
+        typed_said = getattr(request, "typed_said", "")
+        if typed_said:
+            sentence += " %s %s" % (TYPED_APART, typed_said)       # W-J20: one answer, both facts
     finally:
         asked = getattr(request, "board_asked", False)
         same = asked and _record(request.store, ticket.id, kind.round) == before
@@ -261,7 +268,13 @@ def _press_locked(request: Request, kind: presses.Kind, where: str, ticket) -> s
     token = secrets.token_hex(8)
     recorded, settled = None, False
     try:
-        drafts = store.claim_drafts(user, ticket.id, kind.round, token)
+        # W-J20: the claim records the notes it takes as Notify's does (W-J17's once rule, one transaction): a typed note already sent,
+        # on its way or held for this ticket within the minute does not go with the press, and the press goes all the same.
+        drafts, found = store.claim_notes(user, ticket.id, kind.round, token, typed=notes.typed_of(request),
+                                          typed_draft=getattr(request, "typed_draft", None), now=request.app.clock(),
+                                          within=fresh.NOTE_ONCE_S)
+        if found is not None:
+            request.typed_said = notes.once_words(found, ticket, request.app.clock())
         commits = section.commits(request)
         seen, _ = settle.ids_now(board, ticket.id)         # what was on the ticket when this press began: never its own comment
         planned = presses.decide(kind.name, row, snapshot.labels, snapshot.agents, [one.body for one in drafts], user, commits)
@@ -288,7 +301,7 @@ def _press_locked(request: Request, kind: presses.Kind, where: str, ticket) -> s
             store.finish_press(recorded, json.dumps(answered.value)[:ANSWER_KEPT_MAX], presses.ENDED_LANDED)
             store.end_stay(ticket.id, kind.remove, request.app.clock())        # the board took the update that takes the label off
             settled = True
-            sent = store.delete_claimed(token)
+            sent = store.delete_claimed(token, request.app.clock())
             carried_note = _with_notes(sent)
             return "%s posted on %s.%s %s" % (plan.first_line, ticket.identifier, carried_note, _done(kind, plan.waits_on))
         gave_up = request.app.clock()                      # when the service stopped waiting: the two minutes are counted from here
@@ -318,7 +331,7 @@ def _press_locked(request: Request, kind: presses.Kind, where: str, ticket) -> s
             known += "; " + _known("the re-read", again)
             store.mark_unconfirmed(recorded, gave_up, known)
             store.note_read(recorded, request.app.clock())          # W-J8: the press's own read counts for the ticket's floor
-            store.release_claim(token)
+            store.ride_claim(token, recorded, gave_up)              # W-J20: its notes ride it, held, until it settles
             settled = True
             _not_done(kind, ticket, known, "held, to be settled by a read")
             return "It is not known whether %s landed." % plan.first_line         # what is known is said once, in the section
@@ -340,10 +353,10 @@ def _press_locked(request: Request, kind: presses.Kind, where: str, ticket) -> s
             settled = True
             if not found:
                 # The label went, and whether its comment is there cannot be told: never said sent, never lost (Send again, Discard).
-                store.hold_claim(token)
+                store.hold_claim(token, request.app.clock())
                 return ("%s was recorded: the board's answer was lost and the ticket no longer carries %s, but whether its comment is on "
                         "the ticket could not be told.%s" % (plan.first_line, kind.remove, KEPT_AS_MAYBE if drafts else ""))
-            carried_note = _with_notes(store.delete_claimed(token))
+            carried_note = _with_notes(store.delete_claimed(token, request.app.clock()))
             if carried:
                 return ("%s was recorded: the board's answer was lost, but its comment is on the ticket, so it landed.%s"
                         % (plan.first_line, carried_note))
@@ -354,7 +367,7 @@ def _press_locked(request: Request, kind: presses.Kind, where: str, ticket) -> s
         known += "; the re-read: the ticket %s %s" % ("still carried" if carried else "no longer carried", kind.remove) + ("; " + why if found is None else "")
         store.mark_unconfirmed(recorded, gave_up, known)
         store.note_read(recorded, request.app.clock())              # W-J8: the press's own read counts for the ticket's floor
-        store.release_claim(token)
+        store.ride_claim(token, recorded, gave_up)                  # W-J20: its notes ride it, held, until it settles
         settled = True
         _not_done(kind, ticket, known, "held, to be settled by a read")
         return "%s has not landed yet." % plan.first_line                       # what is known is said once, in the section

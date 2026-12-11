@@ -4,8 +4,9 @@ the press) until the press settles: landed, sent; not landed, released. A press 
 that was already sent, on its way or held for that ticket within the minute, and its one answer says both facts. Through the WSGI app against
 the fake board, on a fake clock; every value is made up."""
 import test_note_once as no
-from qa import fresh, presses, settle
+from qa import comments, fresh, presses, settle
 from qa.fakes.board import BOTH
+from qa.handlers import notes, section
 
 TEXT = no.TEXT
 
@@ -80,6 +81,9 @@ class PressThenNotifyTest(Case):
         self.assertIsNotNone(found)
         self.assertEqual(found.state, "held")
         self.assertTrue(found.riding)
+        said = notes.once_words(found, section.PressedHead("id-1", "ACM-1"), self.clock())
+        self.assertEqual(said, "This note went to ACM-1 5 seconds ago with a press the board has not answered yet, so it was not sent again "
+                               "and nothing new was saved: it is on the ticket if that press lands.")
 
     def test_a_held_press_found_landed_by_its_comment_is_sent(self):
         self.board.answer_lost["update_issue"] = BOTH          # the board wrote it and its comment; the answer was lost
@@ -88,7 +92,7 @@ class PressThenNotifyTest(Case):
         found = self.registry_store().note_send("id-1", TEXT, self.clock(), fresh.NOTE_ONCE_S, "alice")
         self.assertEqual(found.state, "sent")
 
-    def test_a_held_press_settled_landed_inside_the_minute_is_sent_and_not_landed_is_released(self):
+    def test_a_held_press_settled_landed_inside_the_minute_is_sent(self):
         store = self.registry_store()
         self.board.write_lost.add("update_issue")
         self.press()
@@ -96,7 +100,7 @@ class PressThenNotifyTest(Case):
         held = store.live_press("id-1", "1")
         self.assertEqual(held.state, "unconfirmed")
         self.assertEqual(store.note_send("id-1", TEXT, self.clock(), fresh.NOTE_ONCE_S, "alice").state, "held")
-        signs = settle.Signs(carries=False, commented=True, blind=False, body="")
+        signs = settle.Signs(carries=False, commented=True, blind=False, body="QA complete\n\n" + comments.quoted(TEXT))
         self.clock.forward(10)
         self.assertEqual(settle.apply(store, held, signs, self.clock(), self.clock()), presses.LANDED)
         self.assertEqual(store.note_send("id-1", TEXT, self.clock(), fresh.NOTE_ONCE_S, "alice").state, "sent")

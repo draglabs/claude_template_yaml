@@ -866,7 +866,14 @@ and protected release tags that only the service's release token may create. Wha
   ticket leaves its round) is answered the same, before any draft is kept (read only: nothing is sent on that path). The New Ticket
   box is under the rule per person (no ticket yet: the record is kept under that person's box, `store.once_ticket`): the same words
   typed there twice within the minute, ten at once or a replay, open one ticket, and the answer says "This note was already sent to
-  the team as a new ticket 12 seconds ago..."; another presser's same words open their own. A press's note is not under this rule. When he has
+  the team as a new ticket 12 seconds ago..."; another presser's same words open their own. **A press's note is under the rule
+  too (W-J20)**: a press's claim records the notes it takes as Notify's does (`store.claim_notes`), so a note sent with QA complete or
+  Accept and typed into Notify within the minute is refused, and the reverse. A press itself is never refused by the rule: it goes
+  without a typed note already sent, on its way or held for that ticket, and its one answer says both ("QA complete posted on NTH-1. ...
+  What you typed in the box did not go with it. This note was already sent to NTH-1 12 seconds ago, ..."). Each outcome of the press
+  settles its record: landed, sent; refused, freed; held, held under the press (`store.ride_claim`, "This note went to NTH-1 N seconds
+  ago with a press the board has not answered yet, ..."), until the press settles (`settle.apply`): landed with its comment, sent;
+  landed with its comment not to be looked for, held for Send again or Discard; not landed, freed. When he has
   other saved drafts in the section, they are sent as one comment without the typed words (a saved draft of the same words stays his
   draft), and the one answer says both: the result for the drafts, then "What you typed in the box was not one of them." and the
   sentence above. A draft saved and then sent with an empty box is never refused, whatever was sent before.
