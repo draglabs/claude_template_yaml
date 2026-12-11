@@ -1699,11 +1699,12 @@ in `qa/handlers/archive.py`, the templates `_subtabs.html`, `_archive*.html`.
   (Paperclip v2026.1207.0: it moves to `todo` and wakes that agent; a comment on a closed ticket nobody held was seen posted live, the
   ticket left `done`). Every ticket the cycle closes is held by the Lead. A ticket that is not reopened stays in the Archive marked as
   sent; the service never changes a ticket's status. The view neither shows nor changes `fdr_review_pending`.
-- **A closed ticket nobody holds** (W-J15: its row's `assigneeAgentId` null or absent, kept with the list, no call more). Beside its box
+- **A closed ticket nobody holds** (W-J15: its row SAYS so, `assigneeAgentId` null or blank, kept with the list, no call more; a row
+  with no such key, or one that is not text, is "not known" and drawn as held: `archive.holder_of`). Beside its box
   `archive.UNHELD_SAYS` stands in place of `SENDING_SAYS`: the note is posted on the ticket; nobody holds it, so nobody is woken and it
   will not come back to the waiting list by itself. After Send to team the answer adds `archive.UNHELD_SENT` ("Nobody holds NTH-110, so
-  nobody was woken and it stays closed: ..."), from the fresh read of the ticket the send makes anyway. A held ticket's words are as
-  before. A list kept before W-J15 does not know who holds its tickets: they are drawn as held until the next read of the list.
+  nobody was woken and it stays closed: ..."), from the fresh read of the ticket the send makes anyway; the box drawn in that answer follows the same read, whatever the kept list
+  said. A held ticket's words are as before. A list kept before W-J15 does not know who holds its tickets: they are drawn as held until the next read of the list.
 - **Drafts.** A note saved in the Archive is a draft of the round `archive`: it is in that ticket's box in the Archive, follows the
   ticket like any round's ("written in the Archive of ...", with Notify the team) when it is waiting again, and is under "Notes on
   tickets that are no longer waiting" only when the Archive does not hold the ticket (it has left it, or the list has not been read).

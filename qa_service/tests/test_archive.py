@@ -428,6 +428,25 @@ class SendTest(Case):
         self.assertEqual(bad.status, 403)
         self.assertEqual(self.board.writes, [])
 
+    def test_signed_out_the_archives_addresses_give_nothing_of_it(self):
+        import helpers as h
+        anyone = h.Client(self.app)
+        for path in ("/archive/items?tab=p-p1", "/archive/items?tab=p-p1&after=a-ACM-116&count=10", "/archive/rundown?ticket=id-125"):
+            answer = anyone.get(path, HOST)
+            self.assertEqual(answer.status, 401, path)
+            self.assertNotIn("ACM-", answer.text, path)
+        self.fake.run_behind()
+        self.assertEqual(self.board.calls, [])
+
+    def test_a_post_for_the_archive_naming_a_ticket_its_kept_list_does_not_hold_sends_nothing(self):
+        # W-J15, always on: an open ticket of this project, an id no list holds, markup: none is the Archive's to send on.
+        for ticket in ("id-1", "id-999", '"><script>alert(1)</script>'):
+            answer = self.post("/notify", ticket=ticket, round=archive.ROUND, note="forged", tab="p-p1", sub="archive", inplace=True)
+            self.assertNotIn("Sent to the team", answer.text, ticket)
+            self.assertNotIn("<script>alert(1)", answer.text)
+        self.assertEqual(self.board.writes, [])
+        self.assertEqual(self.names("add_comment"), [])
+
     def test_once_reopened_on_the_board_it_leaves_the_archive_and_comes_back_waiting_with_its_note(self):
         self.send()
         self.board.comments_by_issue["id-125"] = [{"id": "c-1", "body": self.board.writes[0]["body"], "createdAt": "2026-12-02T10:00:00Z",
