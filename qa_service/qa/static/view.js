@@ -1200,6 +1200,8 @@
     var later = function (event) {
       var left = event && event.type === "focusout" && event.target && event.target.closest ? event.target.closest("[data-qa-unit]") : null;
       if (left) ctx.last = keyOf(left);                      // the unit he was in last: where the foot bar's button puts the focus
+      // A control the page rested the focus on is his once the focus has left it: back on it, he is on it (holdsHim).
+      if (left && event.target.matches && event.target.matches("a[data-qa-rest], button[data-qa-rest]")) event.target.removeAttribute("data-qa-rest");
       if (left) { var onCard = cardHolding(event.target); ctx.lastCard = onCard ? onCard.getAttribute("data-qa-card") : null; }
       win.setTimeout(function () { release(doc, ctx, win); }, 0);
     };
@@ -1633,8 +1635,8 @@
 
   // W-J13: the focus the page put on a card's answer (data-qa-rest) rests, as on a section's heading: a board drawn again under it
   // puts it back on that ticket's card in its new place, the card keeping what the press said (as cardActs keeps it), else on the
-  // card's first control, or on the board's head if the ticket left. What a resting focus in this board is on: the card and its words
-  // (no card: the head it was put back on, which it stays on).
+  // card's first control (resting too, until he leaves it), or on the board's head if the ticket left. What a resting focus in this
+  // board is on: the card and its words (no card: the head it was put back on, which it stays on).
   function restingOnCard(active, board) {
     if (!(active && active.matches && active.matches("[data-qa-rest]") && board.contains(active))) return null;
     var card = cardHolding(active);
@@ -1649,7 +1651,7 @@
     var sentence = part ? part.querySelector("[tabindex]") : null;
     var target = sentence || boardSpot(board, rest.key);
     if (!target) return;
-    if (sentence || !card) target.setAttribute("data-qa-rest", "");
+    target.setAttribute("data-qa-rest", "");              // on a card with no part of its own, its link: his again once he leaves it
     target.focus({ preventScroll: true });
     ctx.moved = { from: rest.from, to: target };          // the page keeps its place (keepPlace)
   }
