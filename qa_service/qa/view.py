@@ -744,6 +744,12 @@ def build(registration: "Registration", kept: Optional["KeptList"], rows: Mappin
         opened = _opened(entries, lanes_in.card, viewer)
         if opened is not None:
             tab = opened["tab"]           # the open card's own tab: a link to a card lands on it
+    if phase:
+        # W-J21: narrowed, a tab is drawn for an open ticket of the phase (and Planning, always): one the Archive alone would add, or one
+        # whose open tickets are all of other phases, only while it is the tab on view (W-J6's rule; W-J19 had every board read the
+        # Archive's list, whose tabs then came back drawn with 0).
+        archive_tabs = {ident: label for ident, label in {**lanes_page.tab_of_ticket(lanes_in.kept), **(archive_tabs or {})}.items()
+                        if ident == tab}
     page = {"apps": apps, "waiting": waiting, "footer": footer, "planning": planning, "top": sections[TOP_KEY],
             "site_url": registration.dev_origins[0] if registration.dev_origins else "",
             "release_url": "https://%s/release" % registration.qa_host if registration.releases else "",
