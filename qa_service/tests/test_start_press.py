@@ -1,4 +1,4 @@
-"""W-J1: the Start press, on today's page, behind the `start-press` switch.
+"""W-J1: the Start press, on today's page.
 
 A ticket carrying `fdr_start` waits in a stage "Not started" in its project's tab until a presser presses Start: the press posts a
 comment whose first line is `Start` with his notes, clears `fdr_start`, and sets `in_progress` when the fresh read of the ticket shows no
@@ -11,13 +11,12 @@ import tempfile
 import helpers
 import test_notes_presses as tn
 import test_view_page as tv
-from qa import presses, waiting
+from qa import presses, switches, waiting
 from qa.answer import Answer
 from qa.fakes.board import BOTH
 from qa.fakes.services import FakeServices
 from qa.wsgi import App
 
-SWITCH = "start-press"
 HOST = tn.HOST
 L5 = {"id": "label-5", "name": "fdr_start"}
 AGENTS = tn.AGENTS + [{"id": "a-builder", "name": "FW_Parallel_Developer"}]
@@ -48,8 +47,7 @@ DONE_40 = dict(OPEN_40, status="done")
 
 class Case(tn.Case):
     """The board of test_notes_presses, with fdr_start on it and two tickets carrying it: ACM-30 with no blocker, ACM-31 waiting on
-    ACM-40, which is open. The switch is on unless a test says otherwise."""
-    switch_on = True
+    ACM-40, which is open."""
 
     def setUp(self):
         super().setUp()
@@ -57,7 +55,6 @@ class Case(tn.Case):
         self.board.agent_rows = list(AGENTS)
         self.board.rows_by_label["label-5"] = [start_row(30), start_row(31, blockers=1, blocker="ACM-40")]
         self.board.issues.update({"id-30": start_issue(30), "id-31": start_issue(31, blocked_by=[OPEN_40], blockers=1, blocker="ACM-40")})
-        self.registry_store().set_switch(SWITCH, self.switch_on)
         self.board.calls.clear()
 
     def press(self, n=30, note="", inplace=True, **kw):
@@ -359,98 +356,7 @@ class HeldTest(Case):
         self.assertIn("The comment of Start reached ACM-30 after all", self.page())
 
 
-class SwitchedOffAfterUseTest(Case):
-    def test_a_held_start_is_left_held_and_nothing_of_it_is_drawn_while_the_switch_is_off(self):
-        self.page()
-        self.board.write_lost.add("update_issue")
-        self.press(30, note="riding")
-        self.registry_store().set_switch(SWITCH, False)
-        self.board.write_lost.clear()
-        self.clock.forward(131)
-        self.page()
-        self.fake.run_behind()
-        self.clock.forward(61)
-        text = self.page()
-        self.fake.run_behind()
-        self.assertEqual(self.registry_store().live_press("id-30", "start").state, "unconfirmed")
-        self.assertNotIn("ACM-30", self.page())
-        self.assertNotIn("Start</strong>", text)
-        self.registry_store().set_switch(SWITCH, True)                       # on again, it is settled as the rules say
-        self.clock.forward(61)
-        self.page()
-        self.fake.run_behind()
-        self.assertIn('name="kind" value="start"', tn.section(self.page(), "t-ACM-30"))
-        self.assertEqual([d.body for d in self.drafts()], ["riding"])
-
-    def test_off_the_stage_is_no_round_of_the_page_nothing_is_saved_sent_or_finished_for_it(self):
-        # Refactor pass (security): with the list kept while it was on still in the store, a note saved, Notify the team and Finish this
-        # press named for the stage each reached the board or the store with the switch off.
-        self.save(ticket="id-30", round_="start", note="written while on")
-        self.page()
-        self.registry_store().set_switch(SWITCH, False)
-        self.board.calls.clear()
-        for path, fields in (("/notify", {}), ("/note", {"do": "save", "note": "typed while off"}), ("/finish", {})):
-            response = self.post(path, inplace=True, ticket="id-30", round="start", **fields)
-            self.assertIn("That ticket is not in the list this page was drawn from.", response.text, path)
-        self.assertEqual((self.board.writes, self.board.calls), ([], []))
-        self.assertEqual([one.body for one in self.drafts()], ["written while on"])       # kept, and his again when it is on
-
-    def test_off_a_finish_of_a_start_whose_comment_is_on_the_ticket_sends_nothing(self):
-        self.page()
-        self.board.write_lost.add("update_issue")
-        self.press(30)
-        self.board.write_lost.clear()
-        mine = "Start\n\nBy: alice\nDeployed commit: %s\n" % tn.SHA          # its comment arrives, the label still on
-        self.board.comments_by_issue.setdefault("id-30", []).insert(0, dict(tn.user_comment(mine, "2026-12-01T12:00:00Z"), id="late-1"))
-        self.clock.forward(20)
-        self.page()
-        self.fake.run_behind()
-        self.clock.forward(presses.FINISH_AFTER_S + 61)
-        self.page()
-        self.fake.run_behind()
-        self.assertIn("Finish this press", tn.section(self.page(), "t-ACM-30"))
-        self.registry_store().set_switch(SWITCH, False)
-        self.board.calls.clear()
-        self.post("/finish", inplace=True, ticket="id-30", round="start")
-        self.assertEqual(self.board.calls, [])
-        self.registry_store().set_switch(SWITCH, True)
-        self.assertIn("Finished:", self.post("/finish", inplace=True, ticket="id-30", round="start").text)
-
-    def test_off_a_note_sent_in_a_qa_round_does_not_look_for_a_start_given_back(self):
-        self.page()
-        self.board.write_lost.add("update_issue")
-        self.press(30)
-        self.board.write_lost.clear()
-        self.clock.forward(131)
-        self.page()
-        self.fake.run_behind()                                            # given back: watched for its comment for an hour
-        both = start_row(30, labels=[tv.L1, L5], labelIds=["label-1", "label-5"])
-        self.board.rows_by_label["label-1"].append(both)                  # the same ticket now waits in round one
-        self.board.issues["id-30"] = dict(both, blockedBy=[])
-        self.clock.forward(61)
-        self.page()
-        self.fake.run_behind()
-        for on, reads in ((False, 0), (True, 1)):
-            self.registry_store().set_switch(SWITCH, on)
-            self.board.calls.clear()
-            said = self.post("/notify", inplace=True, ticket="id-30", round="1", note="a note, switch %s" % on).text
-            self.assertIn("Sent 1 note on ACM-30", said)
-            self.assertEqual(self.board.count("comments"), reads, on)
-
-    def test_off_after_use_the_boards_reads_are_as_before_it(self):
-        self.page()
-        self.press(30)                                                    # a Start that stands, its section kept for a day
-        self.fake.run_behind()
-        self.registry_store().set_switch(SWITCH, False)
-        self.board.calls.clear()
-        for _ in range(2):
-            self.clock.forward(61)
-            self.page()
-            self.fake.run_behind()
-        self.assertNotIn(("issues_with_label", ("label-5",)), self.board.calls)       # the label's id is still kept: its list is not read
-        self.assertEqual([args for name, args in self.board.calls if name == "issue"], [])    # nor the started ticket, for its section
-        self.assertNotIn("fdr_start", self.registry_store().load_list().body.replace('"fdr_start": "label-5"', ""))
-
+class CarriedTest(Case):
     def test_a_note_from_the_stage_carried_elsewhere_names_the_stage(self):
         self.save(ticket="id-30", round_="start", note="carried")
         self.board.rows_by_label["label-5"] = [start_row(31, blockers=1, blocker="ACM-40")]
@@ -483,22 +389,35 @@ class LabelMissingTest(Case):
         self.assertIn("ACM-30", self.page())
 
 
-class SwitchOffTest(Case):
-    switch_on = False
+class NoSwitchTest(helpers.unittest.TestCase):
+    def test_start_is_no_feature_switch(self):
+        self.assertNotIn("start-press", switches.names())
+        self.assertFalse(hasattr(presses, "START_SWITCH"))
 
-    def test_switched_on_the_labels_are_asked_at_once_and_the_tickets_drawn_on_the_next_read(self):
+
+class InstallTest(Case):
+    """W-J14: a list kept before Start was part of the page (by main, or while the label was missing) holds no fdr_start id. The first
+    read of a service started on it asks the labels at once, not within the hour, so the Start tickets come with the next read."""
+
+    def test_a_restart_on_a_list_kept_without_fdr_start_asks_the_labels_at_once_and_draws_the_tickets(self):
+        del self.board.label_ids["fdr_start"]
         self.page()
         self.fake.run_behind()
-        self.registry_store().set_switch(SWITCH, True)
+        self.assertNotIn("fdr_start", self.registry_store().load_list().body)
+        self.board.label_ids["fdr_start"] = "label-5"
+        self.app = App(self.load_registry(), self.clock, self.fake.services)           # the service started again on that list
+        self.client = self.sign_in("alice")
+        self.board.calls.clear()
         self.clock.forward(61)
         self.page()
         self.fake.run_behind()
+        self.assertEqual(self.board.count("labels"), 1)
         self.assertIn("ACM-30", self.page())
 
 
-def _world(root, start_on_board, switch_on):
-    """One whole service on its own directories, its board with or without fdr_start and its tickets; the page, the list kept and the
-    board's calls, after a first open, a read behind it, and a second open a minute later."""
+def _world(root, start_on_board):
+    """One whole service on its own directories, its board with no fdr_start, with the label and no ticket carrying it, or with the
+    label and its tickets; the pages, after a first open, a read behind it, and a second open a minute later."""
     work = tn.Case("run")
     work.tmp = root
     for name in ("projects", "secrets", "data"):
@@ -517,12 +436,9 @@ def _world(root, start_on_board, switch_on):
     board.issues = {"id-1": tn.fresh(1, tv.L1), "id-2": tn.fresh(2, tv.L2), "id-20": tn.prow(20)}
     if start_on_board:
         board.label_ids["fdr_start"] = "label-5"
-        board.rows_by_label["label-5"] = [start_row(30), start_row(31, blockers=1, blocker="ACM-40")]
+        board.rows_by_label["label-5"] = [start_row(30), start_row(31, blockers=1, blocker="ACM-40")] if start_on_board == "tickets" else []
         board.issues.update({"id-30": start_issue(30), "id-31": start_issue(31, blocked_by=[OPEN_40])})
     app = App(work.load_registry(), clock, fake.services)
-    store = app.registry._projects["alpha"].store
-    if switch_on is not None:
-        store.set_switch(SWITCH, switch_on)
     work.app, work.clock = app, clock
     client = work.sign_in("alice")
     pages = []
@@ -530,29 +446,21 @@ def _world(root, start_on_board, switch_on):
         pages.append(re.sub(r'name="csrf_token" value="[^"]+"', "", client.get("/", HOST).text))
         fake.run_behind()
         clock.forward(61)
-    kept = store.load_list()
-    return pages, kept.body, [name for name, _ in board.calls], [row for row in store.all_presses()]
+    return pages
 
 
-class OffIsAsTodayTest(helpers.unittest.TestCase):
-    """With the switch off, a board carrying fdr_start and its tickets gives the page, the board reads and the kept list of a board that
-    has none, which is what main gives."""
+class NoStartTicketTest(helpers.unittest.TestCase):
+    """W-J14: a board whose tickets carry no fdr_start (with the label or without it) draws no stage and says nothing of it."""
 
-    def test_off_the_page_the_reads_and_the_store_are_as_on_a_board_without_the_label(self):
+    def test_no_ticket_carrying_it_no_stage_and_no_sentence(self):
         roots = [tempfile.mkdtemp() for _ in range(3)]
         for root in roots:
             self.addCleanup(shutil.rmtree, root)
-        plain = _world(roots[0], False, None)
-        for root, switch in ((roots[1], None), (roots[2], False)):
-            with self.subTest(switch=switch):
-                self.assertEqual(_world(root, True, switch), plain)
-
-    def test_on_the_same_board_draws_them(self):
-        root = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, root)
-        pages, body, calls, _ = _world(root, True, True)
-        self.assertIn("ACM-30", pages[-1])
-        self.assertIn("fdr_start", body)
+        plain = _world(roots[0], False)
+        self.assertEqual(_world(roots[1], "label"), plain)
+        for words in ("Not started", "fdr_start", "ACM-30", "waits to be started"):
+            self.assertNotIn(words, plain[-1])
+        self.assertIn("ACM-30", _world(roots[2], "tickets")[-1])
 
 
 if __name__ == "__main__":

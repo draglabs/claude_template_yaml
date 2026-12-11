@@ -87,7 +87,7 @@ class StartChildOnThePageTest(unittest.TestCase):
 
 
 class RunTest(unittest.TestCase):
-    """One real run with the layer: the page draws the stage with the switch on, and the control opens a blocker."""
+    """One real run with the layer: the page draws the stage (no switch to turn on), and the control opens a blocker."""
 
     @classmethod
     def setUpClass(cls):
@@ -98,9 +98,7 @@ class RunTest(unittest.TestCase):
         self.assertEqual(browser.sign_in("presser", self.try_run.users["north"]["presser"]), 303)
         return browser.request("/")[1]
 
-    def test_with_the_switch_on_north_draws_the_tickets_not_started_and_the_control_gives_one_a_blocker(self):
-        self.assertNotIn("NTH-60", self.page())
-        self.try_run.ctl("switch", {"project": "north", "name": "start-press", "on": True})
+    def test_north_draws_the_tickets_not_started_and_the_control_gives_one_a_blocker(self):
         self.try_run.ctl("read", {"project": "north"})
         text = self.page()
         self.assertIn("NTH-60", text)
@@ -110,6 +108,11 @@ class RunTest(unittest.TestCase):
         self.assertEqual(self.page().count("It waits on NTH-62, which is still open."), 2)
         status, _ = self.try_run.ctl("ticket", {"project": "north", "identifier": "NTH-60", "blocked_by": "NTH-62"})
         self.assertEqual(status, 400)
+
+    def test_start_press_is_no_switch_the_control_knows(self):
+        status, answer = self.try_run.ctl("switch", {"project": "north", "name": "start-press", "on": True})
+        self.assertEqual(status, 400)
+        self.assertIn("'start-press' is not a declared switch", answer.get("error", ""))
 
 
 if __name__ == "__main__":
