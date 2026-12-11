@@ -19,10 +19,10 @@ ONLY_DELETE = ("Notes that may already have been sent can only be deleted from h
 NOT_A_DRAFT_NUMBER = "That is not the number of a draft. Nothing was changed."
 NOT_A_NOTE = "That is not something this page does to a note. Nothing was changed."
 # W-J11: a draft another request is sending (Notify the team, or a press, from another tab) is neither deleted nor changed.
-SENDING_NOT_DELETED = ("That note is being sent to the team just now, so it was not deleted. Look again in a moment: once it is sent it "
-                       "is gone from here, and if the board refuses it, it is back as a draft and can be deleted.")
-SENDING_NOT_CHANGED = ("That note is being sent to the team just now, as it was, so your change was not made. Look again in a moment: "
-                       "if the board refuses it, it is back as a draft and can be changed.")
+SENDING_ENDS = ("Look again in a moment: sent, it is gone from here; refused by the board, it is a draft again; and with no answer from "
+                "the board, it is kept as may have been sent.")
+SENDING_NOT_DELETED = "That note is being sent to the team just now, so it was not deleted. " + SENDING_ENDS
+SENDING_NOT_CHANGED = "That note is being sent to the team just now, as it was, so your change was not made. " + SENDING_ENDS
 DELETED = {"done": "Draft deleted. Nothing had gone to the team.", "sending": SENDING_NOT_DELETED, "absent": "That draft is not there."}
 CHANGED = {"done": "Draft changed. It has still gone nowhere.", "sending": SENDING_NOT_CHANGED, "absent": "That draft is not there."}
 MAY_HAVE_BEEN_SENT = ("The board did not answer, so this may have been sent: it is not known. Nothing was deleted: your notes are "
