@@ -97,6 +97,29 @@ class PanelTest(TeamCase):
         self.page(path="/?tab=p-p1&card=ACM-46")
         self.assertEqual(self.comments_reads(), 2)
 
+    def test_what_is_kept_is_drawn_only_in_the_open_panel(self):
+        # A page holds at most one ticket's kept comment (20,000 characters each): the open card's. Every other panel says it is being
+        # read, and its own fetch, when it is opened, answers from what is kept inside the floor.
+        self.page(path="/?tab=p-p1&card=ACM-46")
+        for path in ("/?tab=p-p1", "/?tab=p-p1&card=ACM-47", "/?tab=p-p1&frame=1", "/view/board?tab=p-p1"):
+            section = article(self.client.get(path, tn.HOST).text, "ACM-46")
+            self.assertNotIn("Which of the", section, path)
+            self.assertIn(team.ASKED_BEING_READ, section, path)
+        self.assertIn("Which of the <strong>two</strong>", self.client.get("/view/asked?key=t-ACM-46", tn.HOST).text)
+        self.assertEqual(self.comments_reads(), 1)
+
+    def test_a_ticket_that_no_longer_asks_him_has_its_kept_comment_dropped(self):
+        # The kept comments are those of the tickets asking him now: never a table that grows with every ticket that ever asked.
+        self.page(path="/?tab=p-p1&card=ACM-46")
+        self.assertEqual(sorted(self.store().team_reads()), ["id-46"])
+        self.board.open_rows[-2] = tl.open_row(46, "in_progress", "a-par", activeRun={"id": "run-46"})       # answered on the board
+        self.board.open_rows.append(tl.open_row(50, "blocked", "a-par", (BLOCKED_LABEL,)))
+        self.refresh()
+        self.refresh()
+        self.assertEqual(sorted(self.store().team_reads()), ["id-46"])                # nothing asked, nothing read, nothing dropped yet
+        self.page(path="/?tab=p-p1&card=ACM-50")
+        self.assertEqual(sorted(self.store().team_reads()), ["id-50"])
+
     def test_ask_the_team_reads_nothing_when_opened(self):
         self.page(path="/?tab=p-p1&card=ACM-47")
         self.assertEqual(self.board.calls, [])
