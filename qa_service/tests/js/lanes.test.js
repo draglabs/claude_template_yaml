@@ -174,3 +174,21 @@ test("self-refresh: nothing of the board is drawn under his focus on a card, nor
   assert.ok(before.hasAttribute("data-qa-newer"));
   assert.ok(article(h.doc, "ACM-1").hasAttribute("data-qa-open-card"));
 });
+
+test("the card's part drawn again (its hidden section's block redrawn) keeps what the press said and the focus resting on it", async () => {
+  const h = harness();
+  const button = card(h.doc, "ACM-2").querySelector("button[data-qa-card-press]");
+  h.doc.dispatchEvent({ type: "submit", target: h.doc.getElementById(button.getAttribute("form")), submitter: button });
+  await settle();
+  const said = card(h.doc, "ACM-2").querySelector(".qa-card-said");
+  assert.equal(h.doc.activeElement, said);
+  // the block drawn again without the sentence (as the refresh's fragment draws it)
+  const block = h.doc.getElementById("acts-t-ACM-2");
+  const again = block.cloneNode(true);
+  again.querySelectorAll(".qa-card-said").forEach((one) => one.remove());
+  block.replaceWith(again);
+  api.cardActs(h.doc, again, null);
+  const now = card(h.doc, "ACM-2").querySelector(".qa-card-said");
+  assert.ok(now);
+  assert.equal(h.doc.activeElement, now);
+});
