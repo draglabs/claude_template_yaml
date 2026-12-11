@@ -79,8 +79,21 @@ AGENTS = {"a-par": "FW_Parallel_Developer", "a-ref": "FW_Refactor_Developer", "a
 class StillTest(unittest.TestCase):
     """The post's fresh read: what each case of a ticket that moved since the page answers ("" when it still asks the same)."""
 
-    def moved(self, kind, data):
-        return team.moved_on_board(kind, data, "ACM-7", planning_project_id="pp", agents=AGENTS)
+    def moved(self, kind, data, was=""):
+        return team.moved_on_board(kind, data, "ACM-7", planning_project_id="pp", agents=AGENTS, was=was)
+
+    def test_ask_the_team_is_refused_once_the_status_left_what_the_page_had_whoever_holds_it(self):
+        # QA of the build: set to in_review with its builder still on it, the lane rule alone (the status decides nothing but blocked)
+        # still read In progress and the note was posted.
+        in_review = row((), status="in_review")
+        self.assertEqual(self.moved(team.ASK, in_review, was="in_progress"), team.STATUS_NOW % ("ACM-7", "in progress", "in review"))
+        self.assertEqual(self.moved(team.ASK, row((), status="blocked"), was="in_progress"), team.STATUS_NOW % ("ACM-7", "in progress", "blocked"))
+        self.assertEqual(self.moved(team.ASK, row((), status="in_progress"), was="blocked"), team.STATUS_NOW % ("ACM-7", "blocked", "in progress"))
+        self.assertEqual(self.moved(team.ASK, row((), status="blocked"), was="blocked"), "")           # a stopped one, slow, as the page had it
+        self.assertEqual(self.moved(team.ASK, row((), status="in_review", assignee="a-ref"), was="in_progress"),
+                         team.LANE_NOW % ("ACM-7", "In review"))                                       # the lane, where it left it
+        self.assertEqual(self.moved(team.ANSWER, row(BLOCKED_LABEL, status="in_progress"), was="blocked"), "")   # the label asks, not the status
+        self.assertIn("nothing was sent", team.STATUS_NOW)
 
     def test_still_the_same(self):
         self.assertEqual(self.moved(team.ANSWER, row(BLOCKED_LABEL)), "")

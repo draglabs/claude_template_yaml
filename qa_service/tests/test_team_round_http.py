@@ -272,6 +272,36 @@ class NotifyTest(TeamCase):
     def test_changed_lane_since_the_page(self):
         self.moved("id-47", team.LANE_NOW % ("ACM-47", "In review"), status="in_review", assigneeAgentId="a-ref")
 
+    def test_changed_status_since_the_page_with_the_same_holder(self):
+        self.moved("id-47", team.STATUS_NOW % ("ACM-47", "in progress", "in review"), status="in_review")
+
+    def test_a_team_draft_of_an_open_ticket_with_no_team_round_now_is_with_the_notes_no_longer_waiting(self):
+        # Lost its label, or stopped being slow: the ticket is open, with a card and no section. Its draft is never without a place:
+        # under "Notes on tickets that are no longer waiting" (the Planning tab), where it can be deleted and is not sent.
+        self.post("/note", ticket="id-46", round="team", note="answer never sent", do="save", inplace=True)
+        self.post("/note", ticket="id-47", round="team", note="question never sent", do="save", inplace=True)
+        self.board.open_rows[-2] = tl.open_row(46, "blocked", "a-par")                               # the label off: a stopped card
+        self.board.open_rows[-1]["activeRun"] = {"id": "run-47b"}                                    # a run picked it up: not slow
+        self.refresh()
+        self.refresh()
+        text = self.page(path="/?tab=planning")
+        self.assertIsNone(article(text, "ACM-46"))
+        self.assertIsNone(article(text, "ACM-47"))
+        block = tn.section(text, "orphans")
+        for identifier, words in (("ACM-46", "answer never sent"), ("ACM-47", "question never sent")):
+            self.assertIn(">%s</a>" % identifier, block)
+            self.assertIn(words, block)
+        self.assertEqual(block.count("Written in the team round."), 2)
+        self.assertEqual(block.count(">Delete this note</button>"), 2)
+        self.assertNotIn('action="/notify"', block)
+        self.assertIn(team.NOT_SENT_HERE, block)
+        self.board.calls.clear()
+        answer = self.notify(note="typed in the stale panel", identifier="ACM-46")
+        self.assertIn(team.NOT_ASKING_NOW % ("ACM-46", "In progress") + team.DRAFT_KEPT, answer.text)
+        self.assertIn("Notes on tickets that are no longer waiting", team.DRAFT_KEPT)
+        self.assertEqual(self.board.calls, [])
+        self.assertIn("typed in the stale panel", tn.section(self.page(path="/?tab=planning"), "orphans"))
+
     def test_another_projects_ticket_is_never_written(self):
         self.board.issues["id-46"]["companyId"] = "other-company"
         answer = self.notify(note="kept please")
