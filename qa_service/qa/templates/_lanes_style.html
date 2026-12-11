@@ -32,6 +32,7 @@ body.qa-framed main.qa article.qa-team-answer > :not(.qa-team-line) { display: n
     position: fixed; top: 0; right: 0; bottom: var(--qa-bar, 0px); width: min(38rem, 44vw); max-width: none; margin: 0; z-index: 20;
     box-sizing: border-box; overflow-y: auto; overscroll-behavior: contain; border-radius: 0; border-width: 0 0 0 4px;
     background: #fff; color: #12161C; box-shadow: -10px 0 28px rgba(18,22,28,.22); padding: 1rem 1.25rem 6rem;   /* room to scroll clear of the chat button */
+    scroll-padding-bottom: 4.75rem;      /* W-J21: and what Tab moves to in it is scrolled clear of that button (1 rem up, 3 rem tall) */
   }
   body:not(.qa-framed) main.qa article[data-qa-open-card] .qa-card-close { display: block; margin: 0 0 .5rem; text-align: right; }
 }
