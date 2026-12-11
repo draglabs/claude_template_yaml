@@ -576,8 +576,10 @@ class LayerRunTest(unittest.TestCase):
         return page.request("/")[1]
 
     def test_todays_page_shows_the_same_tickets_with_the_layer(self):
-        for project in ("north", "south"):
-            self.assertEqual(page_identifiers(self.page(self.try_run, project)), page_identifiers(self.page(self.plain, project)), project)
+        # W-J14: but the layer's one ticket carrying fdr_start (NTH-418, north), drawn Not started.
+        for project, more in (("north", ["NTH-418"]), ("south", [])):
+            self.assertEqual(page_identifiers(self.page(self.try_run, project)),
+                             sorted(page_identifiers(self.page(self.plain, project)) + more), project)
 
     def ticket(self, **given):
         return self.try_run.ctl("ticket", dict({"project": "north", "identifier": "NTH-401"}, **given))
