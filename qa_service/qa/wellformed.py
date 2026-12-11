@@ -108,11 +108,18 @@ def _changed(value: Any) -> Optional[List[str]]:
     return None
 
 
+# W-J11: the longest identifier `usable_id` takes, checked before any character is read (a 3 MB one cost about 1.6 s of CPU in the
+# scan). The board's ids are UUIDs (36 characters) and its identifiers a prefix and a number; a git host's branch name is a ref, each
+# of whose parts a host keeps as a file name (255 bytes on common file systems). 1000 refuses none of these.
+ID_LONGEST = 1000
+
+
 def usable_id(value: Any) -> bool:
     """Whether an identifier an address is built from (a ticket id or identifier, a branch) may be used as it was sent: non-empty
-    text that the cleaning would not change, with no outer whitespace and no control character, and not `.` or `..`."""
-    return (isinstance(value, str) and value != "" and value.strip() == value and value not in _DOT_NAMES and text(value) == value
-            and not any(unicodedata.category(one) == "Cc" for one in value))
+    text of at most ID_LONGEST characters that the cleaning would not change, with no outer whitespace and no control character, and
+    not `.` or `..`. The length is checked first: a longer one is refused without a character of it being read."""
+    return (isinstance(value, str) and value != "" and len(value) <= ID_LONGEST and value.strip() == value and value not in _DOT_NAMES
+            and text(value) == value and not any(unicodedata.category(one) == "Cc" for one in value))
 
 
 # Another ticket's identifier as a board writes one (a prefix, a dash, a number), and nothing else: no markup, no address, no length.
