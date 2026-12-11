@@ -92,20 +92,29 @@
   // Whether a press or a note of this unit (or section) is on its way.
   function sendingIn(el) { return Boolean(el) && list(el.querySelectorAll("form")).some(function (form) { return inFlight.has(form); }); }
 
+  // The buttons a request on its way turns off. The function it returns turns back on exactly those: one that was off stays off.
+  function turnOff(buttons) {
+    var off = buttons.filter(function (one) { return !one.disabled; });
+    off.forEach(function (one) { one.disabled = true; });
+    return function () { off.forEach(function (one) { one.disabled = false; }); };
+  }
+
   // W-J9: a press on its way says so. From the press until the service answers, a line after the row of buttons names the pressed
   // button and says it is on its way. A screen reader is told once, politely: through the page's live line where it has one (`say`,
   // the self-refresh switch on), else by this line itself, which is put in the page empty and given its words a moment later (a polite
   // region that arrives with its words is often not read). Nothing here knows the section's markup: it takes the form and the pressed
   // button, so a lane's card uses it as it is. `end(failed)`: the line goes, the live line is cleared if it still says it, and after a
   // failure the focus goes back to the pressed button, enabled again by then, when it was left nowhere.
+  // How long a form post the browser follows (Run it again) keeps its button off when no page comes: past any answer of the service's.
+  var RERUN_BACK_MS = 30000;
   var ON_ITS_WAY = "\u201c%s\u201d is on its way to this service. This section will show what it did when the service answers.";
   function showSending(form, submitter, deps) {
     var doc = deps.doc;
     var button = submitter || list(form.querySelectorAll("button")).filter(function (one) { return one.type === "submit"; })[0] || null;
     var label = button ? String(button.textContent).replace(/\s+/g, " ").trim() : "";
-    var words = ON_ITS_WAY.replace("%s", label || "This");
+    var words = ON_ITS_WAY.replace("%s", function () { return label || "This"; });      // as it is: a "$&" in a name is no pattern
     var line = doc.createElement("p");
-    line.className = "qa-sub";
+    line.className = "qa-pressed";                 // read as the section's other status lines are
     line.setAttribute("data-qa-sending", "");
     var row = button && button.parentNode !== form && form.contains(button.parentNode) ? button.parentNode : button;
     if (row && row.parentNode) insertAfter(row.parentNode, line, row); else form.appendChild(line);
@@ -126,33 +135,36 @@
     };
   }
 
-  // Posts the form with fetch and puts the one section that comes back in the old one's place. The buttons are off
-  // while the request is out. Whatever goes wrong, the form is not posted again (the press may have gone through) and
-  // nothing typed is lost: the section says so, and for a refusal by sign-in offers the way back in, in a new tab.
+  // Posts the form with fetch and puts the one section that comes back in the old one's place. The buttons of every form of the
+  // section are off while the request is out: its answer draws the whole section, so a second post from it meanwhile (a draft deleted
+  // while Notify is sending it) would be answered about a state the first is changing. Whatever goes wrong, the form is not posted
+  // again (the press may have gone through) and nothing typed is lost: the section says so (once: the note of an earlier failure
+  // goes), and for a refusal by sign-in offers the way back in, in a new tab.
   function submitInPlace(form, submitter, deps) {
     if (inFlight.has(form)) return undefined;
     var doc = deps.doc;
+    var section = form.closest(".qa-acts");
     var seen = 0;
     var failure = null;
     var failed = function (kind) {
       failure = kind;
-      var section = form.closest(".qa-acts");
       if (!section) return;
+      list(section.querySelectorAll("[data-qa-failed]")).forEach(function (one) { one.remove(); });
       var note = doc.createElement("p");
       note.className = "qa-result";
       note.setAttribute("role", "alert");
+      note.setAttribute("data-qa-failed", "");
       note.textContent = NOTES[kind];
       if (kind === "refused") note.appendChild(signInLink(doc));
       section.prepend(note);
     };
     var request = requestFor(form, submitter, deps);
     inFlight.add(form);
-    var buttons = Array.prototype.slice.call(form.querySelectorAll("button"));
-    buttons.forEach(function (one) { one.disabled = true; });
+    var giveBack = turnOff(list((section || form).querySelectorAll("button")).filter(function (one) { return one.closest("form"); }));
     var shown = deps.sending ? deps.sending(form, submitter) : null;      // W-J9: it says it is on its way
     var done = function () {
       inFlight.delete(form);
-      buttons.forEach(function (one) { one.disabled = false; });
+      giveBack();
       if (shown) shown.end(Boolean(failure));
       if (deps.after) deps.after();          // a unit held back while this was in flight may be drawn now (W-H7)
     };
@@ -1565,22 +1577,29 @@
     };
     // Run it again is a form post the browser follows (the page goes to its answer): it says it is on its way until the next page comes,
     // and a second press meanwhile is not sent. Its button is turned off a moment after the submit, once the browser has the form's
-    // fields. Brought back from the browser's history (Back from the next page), the page is as it was before the press.
+    // fields. The form is never left dead: it is his again when the page is shown again (Back from the next page, however the browser
+    // kept it: a button it restored turned off is turned on), and RERUN_BACK_MS after the press if the page is still here (he stopped
+    // the load, or the answer was no page). A second post is harmless: the service answers "Already asked".
     var leaving = [];
+    var back = function (one) {
+      var at = leaving.indexOf(one);
+      if (at === -1) return;
+      leaving.splice(at, 1);
+      win.clearTimeout(one.timer);
+      one.give();
+      one.shown.end(false);
+    };
     var navigate = function (event, form) {
       if (leaving.some(function (one) { return one.form === form; })) { event.preventDefault(); return; }
-      var shown = showSending(form, event.submitter || null, sendDeps());
-      var buttons = list(form.querySelectorAll("button"));
-      leaving.push({ form: form, shown: shown, buttons: buttons });
-      win.setTimeout(function () { buttons.forEach(function (one) { one.disabled = true; }); }, 0);
+      var one = { form: form, shown: showSending(form, event.submitter || null, sendDeps()), give: function () {} };
+      leaving.push(one);
+      win.setTimeout(function () { if (leaving.indexOf(one) !== -1) one.give = turnOff(list(form.querySelectorAll("button"))); }, 0);
+      one.timer = win.setTimeout(function () { back(one); }, RERUN_BACK_MS);
     };
     if (win.addEventListener) {
-      win.addEventListener("pageshow", function (event) {
-        if (!event.persisted) return;
-        leaving.splice(0).forEach(function (one) {
-          one.buttons.forEach(function (button) { button.disabled = false; });
-          one.shown.end(false);
-        });
+      win.addEventListener("pageshow", function () {
+        leaving.slice().forEach(back);
+        list(doc.querySelectorAll(".qa-rerun form button")).forEach(function (button) { button.disabled = false; });
       });
     }
     doc.addEventListener("submit", function (event) {

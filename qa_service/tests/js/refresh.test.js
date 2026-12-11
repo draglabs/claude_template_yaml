@@ -1655,6 +1655,73 @@ test("W-J9: Run it again, a form post the browser follows, says it is on its way
   }
 });
 
+test("W-J9 refactor: Run it again is never left dead: the button is back when no page has come, and when the page is shown again with it restored off", async () => {
+  const h = start(harness({ html: OFF_PAGE().replace("</main>", RERUN + "</main>") }));
+  const form = h.doc.querySelector(".qa-rerun form");
+  const button = form.querySelector("button");
+  h.doc.dispatchEvent({ type: "submit", target: form, submitter: button });
+  await h.wait(29000);
+  assert.equal(button.disabled, true);                                   // still on its way
+  assert.equal(sending(h.doc).length, 1);
+  await h.wait(2000);                                                    // he stopped the load, or the answer was no page: the page is still here
+  assert.equal(button.disabled, false);
+  assert.equal(sending(h.doc).length, 0);
+  const again = { type: "submit", target: form, submitter: button };
+  h.doc.dispatchEvent(again);
+  assert.equal(again.defaultPrevented, false);                           // and it can be pressed
+  // A page the browser brings back from its history with the button restored off (no script state kept): it is turned on.
+  const back = start(harness({ html: OFF_PAGE().replace("</main>", RERUN + "</main>") }));
+  const restored = back.doc.querySelector(".qa-rerun form button");
+  restored.disabled = true;
+  (back.listeners.pageshow || []).forEach((fn) => fn({ type: "pageshow", persisted: false }));
+  assert.equal(restored.disabled, false);
+});
+
+test("W-J9 refactor: the pressed button's name is said as it is written, whatever it holds", async () => {
+  const label = "Notify $& the $' team $1 ($`)";
+  const h = start(harness({ html: OFF_PAGE().replace(">QA complete</button>", () => ">" + label + "</button>") }));
+  onItsWay(h);
+  press(h, "t-ACM-1", label);
+  await h.wait(0);
+  assert.equal(sending(h.doc)[0].textContent, WAY(label));
+  assert.equal(sending(h.doc)[0].children.length, 0);                    // text, never markup
+});
+
+// A draft's own form, as _acts.html draws it above the section's main form.
+const DRAFT_FORM = '<form class="qa-form" method="post" action="/note" data-qa-inplace="1"><input type="hidden" name="note_id" value="7">'
+  + '<textarea id="edit-t-ACM-1-7" name="note">a draft</textarea><div class="qa-buttons"><button class="qa-btn" type="submit" name="do" value="update">Save the change</button>'
+  + '<button class="qa-btn" type="submit" name="do" value="delete">Delete this draft</button></div></form>';
+const WITH_DRAFT = (html) => html.replace(/(id="acts-t-ACM-1"[^>]*>)/, "$1" + DRAFT_FORM);
+
+test("W-J9 refactor: while a press or a send of a section is on its way, the buttons of its other forms are off too, and all are back after a failure", async () => {
+  for (const html of [WITH_DRAFT(OFF_PAGE()), WITH_DRAFT(FIX("page.html"))]) {
+    const h = start(harness({ html }));
+    const post = onItsWay(h);
+    const acts = h.doc.getElementById("acts-t-ACM-1");
+    const other = h.doc.getElementById("acts-t-ACM-2").querySelectorAll("button");
+    press(h, "t-ACM-1", "QA complete");
+    await settle();
+    assert.deepEqual(acts.querySelectorAll("button").map((one) => one.disabled), [true, true, true, true]);   // the draft's two, Save note, QA complete
+    assert.ok(other.every((one) => !one.disabled));                      // another ticket's are his to press
+    assert.equal(sending(h.doc).length, 1);                              // one line, by the pressed button
+    await post.answer("throw");
+    assert.ok(acts.querySelectorAll("button").every((one) => !one.disabled));
+  }
+});
+
+test("W-J9 refactor: a press that fails again says so once: the sentence of the earlier failure goes", async () => {
+  const h = start(harness({ html: OFF_PAGE() }));
+  const post = onItsWay(h);
+  press(h, "t-ACM-1", "QA complete");
+  await post.answer({ status: 403, body: "" });
+  press(h, "t-ACM-1", "QA complete");
+  await post.answer("throw");
+  const notes = h.doc.getElementById("acts-t-ACM-1").querySelectorAll('[role="alert"]');
+  assert.equal(notes.length, 1);
+  assert.match(notes[0].textContent, /No answer came back/);
+  assert.equal(post.posted.length, 2);
+});
+
 test("W-J9, switch on but the page no longer asking (signed out, the switch turned off): a press leaves the foot bar's lasting sentence as it is", async () => {
   for (const [status, words] of [[401, /signed out/], [404, /no longer looks for changes/]]) {
     const h = start(harness());
