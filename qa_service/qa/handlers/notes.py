@@ -80,6 +80,9 @@ def note(request: Request) -> Response:
 
 
 SENT_TO_TEAM = "Sent to the team: %d note%s on %s as one comment. Nothing else on the ticket was changed."
+# W-J21: a held closed ticket the board reopened on the comment (its rule), as the read after the send shows it.
+SENT_REOPENED = ("Sent to the team: %d note%s on %s as one comment. The board reopened it for the team: it leaves the Archive and comes "
+                 "back to the board.")
 ALREADY_SAVED = "That note is already saved as a draft, so nothing new was saved. Nothing has gone to the team."
 
 
@@ -162,7 +165,7 @@ def notify(request: Request) -> Response:
         found = store.note_send(ticket_id, typed, request.now, fresh.NOTE_ONCE_S, user) if typed else None
         return section.answer(request, key, once_words(found, ticket, request.now) if found is not None
                               else _held_words(store, user, ticket_id, round_, draft_round) or NOTHING_TO_SEND)
-    reopened = ""
+    reopened, held_closed = "", False
     if kind in ("orphan", "archive"):
         # No list holds this ticket, or only the Archive's (a closed ticket, W-H11): it is read fresh from the board first, and written to
         # only if it is this project's. An archived ticket found no longer closed still gets the note, and the answer says so.
@@ -179,6 +182,8 @@ def notify(request: Request) -> Response:
             reopened = " " + archive_handlers.archive.NO_LONGER_CLOSED % confirmed
         elif archive_handlers.read_holder(request, row):
             reopened = " " + archive_handlers.archive.UNHELD_SENT % confirmed       # nobody holds it: the note does not reopen it
+        else:
+            held_closed = True          # W-J21: an agent holds it (or the row does not say): the comment may reopen it
     if too_long:
         return section.answer(request, key, too_long)
     # A held press of the round the drafts were written in holds them too, whichever section asks to send them (the Archive's block shows
@@ -247,7 +252,8 @@ def notify(request: Request) -> Response:
                 store.add_posted(ticket.id, round_, "\n\n".join(bodies), request.now)
             if kind == "archive":
                 archive_handlers.sent(request, ticket.id)
-                sentence = SENT_TO_TEAM % (len(bodies), "" if len(bodies) == 1 else "s", ticket.identifier) + reopened
+                words = SENT_REOPENED if held_closed and archive_handlers.reopened(request, ticket.id, ticket.identifier) else SENT_TO_TEAM
+                sentence = words % (len(bodies), "" if len(bodies) == 1 else "s", ticket.identifier) + reopened
             elif kind == "team" and lanes.nobody_holds(row):
                 sentence += " " + team.NOBODY_WOKEN % ticket.identifier       # the send's own fresh read says nobody holds it
         elif result == "unknown":

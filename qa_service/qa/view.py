@@ -678,6 +678,7 @@ def build(registration: "Registration", kept: Optional["KeptList"], rows: Mappin
     today = datetime.fromtimestamp(now, timezone.utc).date()
     viewer = viewer or Viewer()
     phase = phases.chosen(lanes_in.phase, lanes_in.kept)          # W-J6: a kept goal's id, or "" (no filter)
+    asked = tab                   # as the address names it: an open card moves `tab` to its own
     snapshot = snapshot_of(kept.body if kept else None)
     sections = all_acts(snapshot, viewer, registration)
     left = standing_presses(snapshot, viewer)
@@ -744,6 +745,12 @@ def build(registration: "Registration", kept: Optional["KeptList"], rows: Mappin
         opened = _opened(entries, lanes_in.card, viewer)
         if opened is not None:
             tab = opened["tab"]           # the open card's own tab: a link to a card lands on it
+    if phase:
+        # W-J21: narrowed, a project's closed tickets bring no tab into the row (W-J6's rule is of the open tickets; W-J19 had every
+        # board read the Archive's list, whose tabs then came back drawn with 0). What an open Archive's address adds by the open list's
+        # own names stays, as on a board with no closed ticket.
+        archive_tabs = tab_rules.asked_project(asked if sub == archive_rules.SUB_ARCHIVE else "", snapshot.projects if snapshot else {},
+                                               snapshot.planning_project_id if snapshot else "")
     page = {"apps": apps, "waiting": waiting, "footer": footer, "planning": planning, "top": sections[TOP_KEY],
             "site_url": registration.dev_origins[0] if registration.dev_origins else "",
             "release_url": "https://%s/release" % registration.qa_host if registration.releases else "",

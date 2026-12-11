@@ -121,9 +121,15 @@ body { max-width: none; margin: 0; padding: 0; }
    view.js's one test of the wide layout reads the same. */
 .qa-board, .qa-card-close { display: none; }
 /* W-J12: a team round's section. In the stacked list (the bubble's window at any width, a narrow page) an Open to answer one is its one
-   line, linking to the full page's panel, and an Ask the team one is not shown; wide, it is the open card's panel, without the line. */
-body.qa-framed main.qa article.qa-team-ask { display: none; }
-body.qa-framed main.qa article.qa-team-answer > :not(.qa-team-line) { display: none; }
+   line, linking to the full page's panel, and an Ask the team one is not shown; wide, it is the open card's panel, without the line.
+   W-J21: one he is writing in (view.js marks it while it holds typed text or the focus) stays shown there whole, as its panel's content,
+   with the line saying why it is there. The line is `hidden` in the markup too: a page opened under an older stylesheet, with no rule
+   for it, draws it in no section it gets; here the marked section's rule shows it over the attribute. */
+body.qa-framed main.qa article.qa-team-ask:not([data-qa-writing]) { display: none; }
+body.qa-framed main.qa article.qa-team-answer:not([data-qa-writing]) > :not(.qa-team-line) { display: none; }
+.qa-team-writing { display: none; }
+main.qa article[data-qa-writing] > .qa-team-writing { display: block; }
+main.qa article[data-qa-writing] > .qa-team-line { display: none; }
 /* W-J19: seven lanes from 1100 px; below 1280 a lane is about 136 px, so the row is tightened and a lane's name is never broken inside a
    word. The board is shown only wide and outside the window, so this touches nothing else. */
 @media (max-width: 1279px) {
@@ -131,10 +137,12 @@ body.qa-framed main.qa article.qa-team-answer > :not(.qa-team-line) { display: n
   body:not(.qa-framed) main.qa .qa-lane-head { padding: .5rem .45rem; gap: 0 .3rem; }
   body:not(.qa-framed) main.qa .qa-lane-head h3 { font-size: .9rem; }
   body:not(.qa-framed) main.qa .qa-lane-count { font-size: 1.3rem; }
+  /* W-J21: a card's button keeps its label on one line ("Open to answer" in a lane of about 137 px), in the tightened row's type. */
+  body:not(.qa-framed) main.qa .qa-card-act .qa-btn { padding: .3rem .4rem; font-size: .76rem; white-space: nowrap; }
 }
 @media not all and (min-width: 1100px) {
-  main.qa article.qa-team-ask { display: none; }
-  main.qa article.qa-team-answer > :not(.qa-team-line) { display: none; }
+  main.qa article.qa-team-ask:not([data-qa-writing]) { display: none; }
+  main.qa article.qa-team-answer:not([data-qa-writing]) > :not(.qa-team-line) { display: none; }
 }
 @media (min-width: 1100px) {
   body:not(.qa-framed) main.qa .qa-team-line { display: none; }
@@ -147,6 +155,7 @@ body.qa-framed main.qa article.qa-team-answer > :not(.qa-team-line) { display: n
     position: fixed; top: 0; right: 0; bottom: var(--qa-bar, 0px); width: min(38rem, 44vw); max-width: none; margin: 0; z-index: 20;
     box-sizing: border-box; overflow-y: auto; overscroll-behavior: contain; border-radius: 0; border-width: 0 0 0 4px;
     background: #fff; color: #12161C; box-shadow: -10px 0 28px rgba(18,22,28,.22); padding: 1rem 1.25rem 6rem;   /* room to scroll clear of the chat button */
+    scroll-padding-bottom: 4.75rem;      /* W-J21: and what Tab moves to in it is scrolled clear of that button (1 rem up, 3 rem tall) */
   }
   body:not(.qa-framed) main.qa article[data-qa-open-card] .qa-card-close { display: block; margin: 0 0 .5rem; text-align: right; }
 }
@@ -162,17 +171,22 @@ body.qa-framed main.qa article.qa-team-answer > :not(.qa-team-line) { display: n
 .qa-board .qa-btn-go:disabled { background: #4a4a4a; border-color: #4a4a4a; }
 .qa-board .qa-btn:not(.qa-btn-go):disabled { background: #e4e6ea; color: #4a4a4a; border: 1px dashed #4a4a4a; }
 .qa-board .qa-problem { background: #fff; }
-.qa-lanes { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .75rem; align-items: start; }
-.qa-lane { min-width: 0; display: flex; flex-direction: column; gap: .5rem; }
-.qa-lane-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 0 .5rem; background: #fff; border: 1.5px solid #12161C; border-radius: 8px; padding: .55rem .7rem; }
-.qa-lane-whose { grid-column: 1; margin: 0; font: 600 .7rem/1.3 system-ui, sans-serif; letter-spacing: .07em; text-transform: uppercase; color: #3F4651; }
-.qa-lane-head h3 { grid-column: 1; margin: 0; font: 600 1rem/1.3 system-ui, sans-serif; }
+/* W-J21: a lane is its head and its body, and the lanes' grid has the two as its rows (each lane a subgrid of them): every head of the row
+   is as tall as its tallest, whatever its words wrap to or its count. In a head, who the lane is for has the whole width at the top; the
+   name and its count share the line at the foot, so the names of a row stand on one line. */
+.qa-lanes { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); grid-template-rows: auto auto; gap: .75rem; align-items: start; }
+.qa-lane { min-width: 0; display: grid; grid-row: span 2; grid-template-rows: subgrid; row-gap: .5rem; }
+.qa-lane-body { min-width: 0; display: flex; flex-direction: column; gap: .5rem; }
+.qa-lane-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto 1fr; align-items: end; gap: 0 .5rem; background: #fff; border: 1.5px solid #12161C; border-radius: 8px; padding: .55rem .7rem; }
+.qa-lane-whose { grid-column: 1 / -1; align-self: start; margin: 0; font: 600 .7rem/1.3 system-ui, sans-serif; letter-spacing: .07em; text-transform: uppercase; color: #3F4651; }
+.qa-lane-head h3 { grid-column: 1; grid-row: 2; margin: 0; font: 600 1rem/1.3 system-ui, sans-serif; }
 .qa-lane-n { font: 500 .75rem ui-monospace, SFMono-Regular, Menlo, monospace; color: #5A626E; margin-right: .2rem; }
-.qa-lane-count { grid-column: 2; grid-row: 1 / span 2; margin: 0; font: 500 1.6rem/1 ui-monospace, SFMono-Regular, Menlo, monospace; }
+.qa-lane-count { grid-column: 2; grid-row: 2; margin: 0; font: 500 1.6rem/1 ui-monospace, SFMono-Regular, Menlo, monospace; }
 /* A count of three digits leaves a lane's name too little room beside it ("Acceptance" broke inside the word): the name then has the
    whole head, and the count stands beside the line above it. */
 .qa-lane-head-long h3 { grid-column: 1 / -1; }
 .qa-lane-head-long .qa-lane-count { grid-row: 1; }
+.qa-lane-head-long .qa-lane-whose { grid-column: 1; }
 .qa-lane-fill { margin: 0 .1rem; font-size: .78rem; color: #3F4651; overflow-wrap: anywhere; }
 .qa-lane-fill code, .qa-lanes-under code { font: .74rem ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 .3rem; border: 1px solid #D3D8DF; border-radius: 4px; background: #fff; color: #12161C; }
 .qa-lane-empty, .qa-lane-closing { margin: 0 .1rem; font-size: .8rem; color: #3F4651; }
@@ -292,9 +306,11 @@ main.qa { padding-bottom: calc(var(--qa-bar-room, 0px) + 2rem); }
           <h3 id="qa-lane-0-1"><span class="qa-lane-n">1</span> Not started</h3>
           <p class="qa-lane-count">0<span class="qa-sr"> tickets</span></p>
         </div>
+        <div class="qa-lane-body">
         <p class="qa-lane-fill"><code>fdr_start</code> until you press Start</p>
         <p class="qa-empty qa-lane-empty">Empty: no ticket is in this lane.</p>
         
+        </div>
       </section>
     
       <section class="qa-lane" aria-labelledby="qa-lane-0-2">
@@ -303,9 +319,11 @@ main.qa { padding-bottom: calc(var(--qa-bar-room, 0px) + 2rem); }
           <h3 id="qa-lane-0-2"><span class="qa-lane-n">2</span> Blocked</h3>
           <p class="qa-lane-count">0<span class="qa-sr"> tickets</span></p>
         </div>
+        <div class="qa-lane-body">
         <p class="qa-lane-fill"><code>fdr_blocked</code> <code>fdr_question</code> wait for you. No label: a blocker link to another ticket</p>
         <p class="qa-empty qa-lane-empty">Empty: no ticket is in this lane.</p>
         
+        </div>
       </section>
     
       <section class="qa-lane" aria-labelledby="qa-lane-0-3">
@@ -314,9 +332,11 @@ main.qa { padding-bottom: calc(var(--qa-bar-room, 0px) + 2rem); }
           <h3 id="qa-lane-0-3"><span class="qa-lane-n">3</span> In progress</h3>
           <p class="qa-lane-count">0<span class="qa-sr"> tickets</span></p>
         </div>
+        <div class="qa-lane-body">
         <p class="qa-lane-fill">No label: a builder is working on it</p>
         <p class="qa-empty qa-lane-empty">Empty: no ticket is in this lane.</p>
         
+        </div>
       </section>
     
       <section class="qa-lane" aria-labelledby="qa-lane-0-4">
@@ -325,6 +345,7 @@ main.qa { padding-bottom: calc(var(--qa-bar-room, 0px) + 2rem); }
           <h3 id="qa-lane-0-4"><span class="qa-lane-n">4</span> QA</h3>
           <p class="qa-lane-count">1<span class="qa-sr"> ticket</span></p>
         </div>
+        <div class="qa-lane-body">
         <p class="qa-lane-fill"><code>fdr_qa_1</code></p>
         <ol class="qa-cards">
         <li class="qa-card" data-qa-card="t-ACM-1" data-qa-card-mark="6d74507c70e2">
@@ -336,6 +357,7 @@ main.qa { padding-bottom: calc(var(--qa-bar-room, 0px) + 2rem); }
         </li><!-- /card -->
         </ol>
         
+        </div>
       </section>
     
       <section class="qa-lane" aria-labelledby="qa-lane-0-5">
@@ -344,9 +366,11 @@ main.qa { padding-bottom: calc(var(--qa-bar-room, 0px) + 2rem); }
           <h3 id="qa-lane-0-5"><span class="qa-lane-n">5</span> In review</h3>
           <p class="qa-lane-count">0<span class="qa-sr"> tickets</span></p>
         </div>
+        <div class="qa-lane-body">
         <p class="qa-lane-fill">No label: the Refactor Developer is working on it</p>
         <p class="qa-empty qa-lane-empty">Empty: no ticket is in this lane.</p>
         
+        </div>
       </section>
     
       <section class="qa-lane" aria-labelledby="qa-lane-0-6">
@@ -355,6 +379,7 @@ main.qa { padding-bottom: calc(var(--qa-bar-room, 0px) + 2rem); }
           <h3 id="qa-lane-0-6"><span class="qa-lane-n">6</span> Acceptance</h3>
           <p class="qa-lane-count">1<span class="qa-sr"> ticket</span></p>
         </div>
+        <div class="qa-lane-body">
         <p class="qa-lane-fill"><code>fdr_qa_2</code> then <code>lead_review</code> once accepted</p>
         <ol class="qa-cards">
         <li class="qa-card" data-qa-card="t-ACM-2" data-qa-card-mark="5667b1aec6ae">
@@ -366,6 +391,7 @@ main.qa { padding-bottom: calc(var(--qa-bar-room, 0px) + 2rem); }
         </li><!-- /card -->
         </ol>
         
+        </div>
       </section>
     
       <section class="qa-lane qa-lane-complete" aria-labelledby="qa-complete-0" data-qa-complete="p-p1">
@@ -373,9 +399,11 @@ main.qa { padding-bottom: calc(var(--qa-bar-room, 0px) + 2rem); }
           <p class="qa-lane-whose">Closed</p>
           <h3 id="qa-complete-0"><span class="qa-lane-n">7</span> Complete</h3>
         </div>
+        <div class="qa-lane-body">
         <p class="qa-lane-fill">The ten most recently closed, newest first. Not counted.</p>
         <p class="qa-empty qa-lane-empty">No closed ticket of this board project is in the Archive.</p>
         <p class="qa-lane-closing"><a href="/?tab=p-p1&amp;sub=archive">The whole Archive</a></p>
+        </div>
       </section><!-- /complete -->
     </div>
     <p class="qa-lanes-under">A lane shows a ticket of this tab&#39;s board project by its label; a label names who must act, so the two lanes where the team is working have none.</p>
@@ -522,9 +550,11 @@ main.qa { padding-bottom: calc(var(--qa-bar-room, 0px) + 2rem); }
           <h3 id="qa-lane-1-1"><span class="qa-lane-n">1</span> Not started</h3>
           <p class="qa-lane-count">0<span class="qa-sr"> tickets</span></p>
         </div>
+        <div class="qa-lane-body">
         <p class="qa-lane-fill"><code>fdr_start</code> until you press Start</p>
         <p class="qa-empty qa-lane-empty">Empty: no ticket is in this lane.</p>
         
+        </div>
       </section>
     
       <section class="qa-lane" aria-labelledby="qa-lane-1-2">
@@ -533,6 +563,7 @@ main.qa { padding-bottom: calc(var(--qa-bar-room, 0px) + 2rem); }
           <h3 id="qa-lane-1-2"><span class="qa-lane-n">2</span> Blocked</h3>
           <p class="qa-lane-count">1<span class="qa-sr"> ticket</span></p>
         </div>
+        <div class="qa-lane-body">
         <p class="qa-lane-fill"><code>fdr_blocked</code> <code>fdr_question</code> wait for you. No label: a blocker link to another ticket</p>
         <ol class="qa-cards">
         <li class="qa-card" data-qa-card="t-ACM-20" data-qa-card-mark="bba51b23b5c2">
@@ -544,6 +575,7 @@ main.qa { padding-bottom: calc(var(--qa-bar-room, 0px) + 2rem); }
         </li><!-- /card -->
         </ol>
         <p class="qa-lane-closing">One waits for your answer.</p>
+        </div>
       </section>
     
       <section class="qa-lane" aria-labelledby="qa-lane-1-3">
@@ -552,9 +584,11 @@ main.qa { padding-bottom: calc(var(--qa-bar-room, 0px) + 2rem); }
           <h3 id="qa-lane-1-3"><span class="qa-lane-n">3</span> In progress</h3>
           <p class="qa-lane-count">0<span class="qa-sr"> tickets</span></p>
         </div>
+        <div class="qa-lane-body">
         <p class="qa-lane-fill">No label: a builder is working on it</p>
         <p class="qa-empty qa-lane-empty">Empty: no ticket is in this lane.</p>
         
+        </div>
       </section>
     
       <section class="qa-lane" aria-labelledby="qa-lane-1-4">
@@ -563,9 +597,11 @@ main.qa { padding-bottom: calc(var(--qa-bar-room, 0px) + 2rem); }
           <h3 id="qa-lane-1-4"><span class="qa-lane-n">4</span> QA</h3>
           <p class="qa-lane-count">0<span class="qa-sr"> tickets</span></p>
         </div>
+        <div class="qa-lane-body">
         <p class="qa-lane-fill"><code>fdr_qa_1</code></p>
         <p class="qa-empty qa-lane-empty">Empty: no ticket is in this lane.</p>
         
+        </div>
       </section>
     
       <section class="qa-lane" aria-labelledby="qa-lane-1-5">
@@ -574,9 +610,11 @@ main.qa { padding-bottom: calc(var(--qa-bar-room, 0px) + 2rem); }
           <h3 id="qa-lane-1-5"><span class="qa-lane-n">5</span> In review</h3>
           <p class="qa-lane-count">0<span class="qa-sr"> tickets</span></p>
         </div>
+        <div class="qa-lane-body">
         <p class="qa-lane-fill">No label: the Refactor Developer is working on it</p>
         <p class="qa-empty qa-lane-empty">Empty: no ticket is in this lane.</p>
         
+        </div>
       </section>
     
       <section class="qa-lane" aria-labelledby="qa-lane-1-6">
@@ -585,9 +623,11 @@ main.qa { padding-bottom: calc(var(--qa-bar-room, 0px) + 2rem); }
           <h3 id="qa-lane-1-6"><span class="qa-lane-n">6</span> Acceptance</h3>
           <p class="qa-lane-count">0<span class="qa-sr"> tickets</span></p>
         </div>
+        <div class="qa-lane-body">
         <p class="qa-lane-fill"><code>fdr_qa_2</code> then <code>lead_review</code> once accepted</p>
         <p class="qa-empty qa-lane-empty">Empty: no ticket is in this lane.</p>
         
+        </div>
       </section>
     
       <section class="qa-lane qa-lane-complete" aria-labelledby="qa-complete-1" data-qa-complete="planning">
@@ -595,9 +635,11 @@ main.qa { padding-bottom: calc(var(--qa-bar-room, 0px) + 2rem); }
           <p class="qa-lane-whose">Closed</p>
           <h3 id="qa-complete-1"><span class="qa-lane-n">7</span> Complete</h3>
         </div>
+        <div class="qa-lane-body">
         <p class="qa-lane-fill">The ten most recently closed, newest first. Not counted.</p>
         <p class="qa-empty qa-lane-empty">No closed ticket of this board project is in the Archive.</p>
         <p class="qa-lane-closing"><a href="/?tab=planning&amp;sub=archive">The whole Archive</a></p>
+        </div>
       </section><!-- /complete -->
     </div>
     <p class="qa-lanes-under">A lane shows a ticket of this tab&#39;s board project by its label; a label names who must act, so the two lanes where the team is working have none.</p>

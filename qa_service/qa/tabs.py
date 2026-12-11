@@ -38,6 +38,15 @@ def tab_of(project_id: str, name: str, planning_project_id: str) -> str:
     return UNKNOWN_TAB
 
 
+def asked_project(asked: str, names: Mapping[str, str], planning_project_id: str) -> Dict[str, str]:
+    """The tab an address names, with its label, when it is the tab of a board project the kept list names; {} for anything else. What
+    an open Archive's address adds to the row (handlers/archive.tabs_for), and all it adds on a page narrowed to a phase (view.build)."""
+    project_id = asked[len(PROJECT_PREFIX):] if asked.startswith(PROJECT_PREFIX) else ""
+    if project_id and names.get(project_id) and tab_of(project_id, names[project_id], planning_project_id) == asked:
+        return {asked: names[project_id]}
+    return {}
+
+
 def tab_of_press(project_id: str, words: str, round_is_planning: bool, names: Mapping[str, str], planning_project_id: str) -> str:
     """The tab of a pressed ticket that has left the lists. A row made before the project id was kept has only the name's words:
     it is placed by the one project that name belongs to, and in the unknown tab when there is not exactly one."""
