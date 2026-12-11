@@ -1,4 +1,5 @@
 ---
+flag: none
 touches:
   - qa_service/
 references:
@@ -24,4 +25,4 @@ references:
 ## Contingencies
 
 - No board has a goal yet: "no phase" is the common case at first, and must look finished.
-- Behind `lanes`. Phase applies to both views: a section of the stacked list names its phase too, and the filter narrows it.
+- `flag: none` (the user's ruling, spec `b217d11`): QA and the security pass on the branch before it merges. After W-J16. Phase applies to both views: a section of the stacked list names its phase too, and the filter narrows it; the bubble's window draws the stacked form by the same code, with no branch of its own.

@@ -83,8 +83,24 @@ Items started before 2026-12-04 (through W-H4 and W-H6) ran the earlier cycle: a
 | W-J10 | [The feature switches are first on the settings page](w-j10.md) | XS | — | done | Orchestrator (template orchestrator) | — |
 | W-J11 | [A refused press repeated at once is answered from the last refusal](w-j11.md) | XS | ⚠️ | done | Orchestrator (template orchestrator) | W-J9 |
 | W-J12 | [Ask the team and Open to answer open a panel with a notes box](w-j12.md) | S | — | pending | — | W-J5 |
+| W-J13 | [The view keeps itself current, always (`self-refresh` removed)](w-j13.md) | S | ⚠️ | pending | — | W-J5 |
+| W-J14 | [Start is a press, always (`start-press` removed)](w-j14.md) | S | — | pending | — | W-J5 |
+| W-J15 | [The Archive is part of the board, always (`archive` removed)](w-j15.md) | S | — | pending | — | W-J5; the live check |
+| W-J16 | [The six lanes are the only full page (`lanes` removed; the window by the shared code)](w-j16.md) | L | ⚠️ | pending | — | W-J13, W-J14, W-J15 |
 
 ## Notes
+
+### No switches until the new structure is live — 2026-12-10
+
+The user (spec `b217d11`): "make the new structure irreversible… no new switches, and the existing ones (lanes, Start, auto-refresh) get removed, with their features on for good. Don't keep the old layout around as a fallback. Delete the code it leaves behind." The Template Developer reads `archive` as included. FWADR-049 decision 4a is set aside for this service for that time.
+
+**The cycle changes for this plan.** Every item is `flag: none`. An item is built, gated, QA'd in a real browser and passed by its Refactor Developer (the security review, with QA of that pass) ON ITS BRANCH with `main` merged in; one PR carries all of it and merges only when all of it has passed. So `main` is always the next image, and an item that has not passed is not on it. Fix-forward becomes fix-on-the-branch; the retry caps are unchanged. Rollback after an install is the previous image and the W-J2 step; nothing is turned off.
+
+**Order.** W-J5's refactor pass (the last work behind a switch) → W-J13 and W-J14 (in parallel: the refresher; the Start stage) → W-J15 (when the live check of reopen-by-comment is in) → W-J16 (deletes what they leave; the window by the shared code) → W-J12 → W-J6 → W-J7. W-J4's switch-kept status, W-H7's, W-J1's and W-H11's end with the item that removes their switch; each then reads `done`.
+
+**Not ready to be always on, as known at the ruling:** the Archive (the live check; the user has never used it on the real board); Start's board side (the Template Developer confirms no board is half-way); on the lanes, Ask the team and Open to answer outside Planning lead to the board until W-J12, no phase until W-J6, identifiers are text until W-J7. The user has seen none of the four on the live service: with no switch, his first look is the install, or the try harness before it.
+
+Superseded by this: "a soft-switched feature stays `merged` with its switch kept until the installer's word"; the claim "for the item that removes `lanes`" about the bubble's window is W-J16's criterion now; the lanes' "switched under an open page" handling (fix-1's F1, "reload to see the lanes"), the start-off wording and the ten-seconds sentence are deleted by W-J13 to W-J16, not kept.
 
 ### W-J11 — 2026-12-10
 
