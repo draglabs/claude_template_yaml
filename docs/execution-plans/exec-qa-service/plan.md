@@ -80,6 +80,7 @@ Items started before 2026-12-04 (through W-H4 and W-H6) ran the earlier cycle: a
 | W-J7 | [A planning ticket and what it became link both ways; a board identifier is a link](w-j7.md) | S | ⚠️ | pending | — | W-J4 |
 | W-J8 | [A floor under the board reads a request can cause](w-j8.md) | S | ⚠️ | merged | Orchestrator (template orchestrator) | W-J1 |
 | W-J9 | [A press on its way says so](w-j9.md) | XS | — | pending | — | W-J1, W-J2 |
+| W-J10 | [The feature switches are first on the settings page](w-j10.md) | XS | — | pending | — | — |
 
 ## Notes
 
@@ -105,6 +106,7 @@ From the specification at `cf645d9` (§"The board": six lanes, Start is a press,
 - **Order.** W-J1 and W-J3 start together. W-J2 follows W-J1 (Start adds a press; the column replaces the four stored sentence endings of W-H15 and W-H16, and Start's, in one move). W-J4 after W-J3, so its reads are tried against a stand-in that has such tickets. W-J5 is the large one and waits for the narrow drawings only for its narrow layouts. W-J6 and W-J7 can overlap W-J5's refactor pass.
 - **Cost, to be measured in W-J4 before W-J5 is built:** today one refresh of a project is about five list calls and one read per waiting ticket (about 306 board calls an hour with 3 tickets while a page is open). The lanes add the open tickets with no label and the goals: two list calls a refresh if a list row carries assignee, status, blocked-by and goal, about 120 an hour more; one read per such ticket if it does not, which would not be acceptable and goes back to the Template Developer.
 - **W-H7 and the lanes.** The self-refresh script draws sections in place and guards them by focus; W-J5 replaces sections with cards. W-J5 carries the in-place draw for cards, behind both switches, and its QA tries `lanes` with `self-refresh` on and off.
+- **For W-J5's wording, from QA of W-H7 and W-J1 (Template Developer, 2026-12-10; none a fault):** a pending press's line "Where it is now is being read." stays after sign-out; after a held press settles with `self-refresh` on, the block carries a second sentence beside the first; the foot bar says "while you are in it" when a section is held only by typed text. Claim for W-J5: the one-day take-back sentence is page-level and shows on every tab; the block of returned notes stays where it is, with a pointer from the tab the ticket left.
 - **In this rebuild from earlier notes:** the "Finish this press" question (W-J5, needs a ruling), the code column (W-J2), the three try-harness gaps (W-J3).
 
 ### W-H7 re-try and fix-forward 4 — 2026-12-08
