@@ -370,7 +370,7 @@ class FramedLinksTest(AppCase):
             if tag.startswith('<a href="/settings"'):
                 # The settings are never framed (W-H6): the entry opens in the whole tab, so it carries no frame marker.
                 self.assertIn('target="_top"', tag)
-            elif 'href="/' in tag:
+            elif 'href="/' in tag and 'target="_top"' not in tag:      # W-J7: a link into the view from the window opens the full page
                 self.assertIn("?frame=1", tag)
 
 

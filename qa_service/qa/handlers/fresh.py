@@ -59,7 +59,7 @@ def version(request: Request) -> Response:
     request.app.refresher.on_poll(request.project)
     # `read`: the board head's "Read N ago.", which the page re-words with every answer (W-H7 fix 3)
     return Response.json(dict({"version": version_of(request, page), "ages": fresh.ages(request.now), "heard": words, "board_ok": ok,
-                               "read": page["waiting"].get("age", ""), "signed_in": True}, **archive_handlers.poll(request)))
+                               "read": page["waiting"].get("age", ""), "signed_in": True}, **archive_handlers.poll(request, page)))
 
 
 def board(request: Request) -> Response:

@@ -31,6 +31,10 @@ from .waiting import how_long
 # columns need about 160 px each to keep an identifier, a two-line title and a button readable: 6 x 160 + 5 gaps + the page's margins.
 WIDE_PX = 1100
 WIDE_QUERY = "(min-width: %dpx)" % WIDE_PX
+# W-J19: seven lanes share the row (Complete ends it). Below this width a lane is under about 160 px, and the stylesheet tightens the row
+# (gaps, a lane head's padding and type) so a lane's name breaks between words, never inside one ("Acceptance" at exactly 1100).
+ROOMY_PX = 1280
+TIGHT_QUERY = "(max-width: %dpx)" % (ROOMY_PX - 1)
 # A ticket In progress whose last run known ended this long ago, with none now, is slow (the spec: "six hours with no run").
 SLOW_AFTER_S = 6 * 3600
 

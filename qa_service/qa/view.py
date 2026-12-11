@@ -559,6 +559,17 @@ def sections_of(snapshot: Optional[Snapshot], viewer: Viewer) -> Dict[str, Tuple
     return found
 
 
+def link_sections(snapshot: Optional[Snapshot], viewer: Viewer) -> Dict[str, Tuple[str, str]]:
+    """The sections a link to a ticket can land on (ticket_links.index_of): every one of `sections_of` but an Ask the team round's,
+    which is drawn only as the wide page's panel, never in the stacked list or the window: a slow In progress ticket links to the board,
+    at every width, as an ordinary team card does (ruled 2026-12-11). Its card's Ask the team and panel are as they are."""
+    found = sections_of(snapshot, viewer)
+    for one in team_rounds(snapshot, viewer):
+        if one.kind == team_rules.ASK:
+            found.pop(one.id, None)
+    return found
+
+
 def _shown(snapshot: Snapshot, viewer: Viewer) -> set:
     """The tickets that have a section of their own on the page."""
     return set(sections_of(snapshot, viewer))
@@ -739,11 +750,15 @@ def build(registration: "Registration", kept: Optional["KeptList"], rows: Mappin
             "no_result": NO_RESULT, "rerun": rerun or {"state": "absent"}, "harness_said": harness_said or {},
             **_tabs(registration, snapshot, waiting, planning, tab, framed, archive_tabs, sub, boards, board_tabs, phase, lanes_kept)}
     # W-J7: which tickets have a section, for where a link to one leads (pages._index); no part of any print
-    page["sections"] = sections_of(snapshot, viewer) if waiting["state"] == "list" else {}
+    page["sections"] = link_sections(snapshot, viewer) if waiting["state"] == "list" else {}
     if boards is not None:
         # W-J5: every tab's board, a tab with no card drawn with its six lanes empty; the open card is not part of any print (open_key).
-        page["boards"] = {one["id"]: dict(boards.get(one["id"]) or lanes_page.empty_board(lanes_in.kept), label=one["label"])
-                          for one in page["tabs"]}
+        # W-J19: each board ends with its Complete lane, from the Archive's kept closed list: in the board's print, never in a count.
+        from . import archive_page          # it draws on this module (acts, when_words): imported here, where it is used
+        closed = archive_page.complete(snapshot, lanes_in.closed, now, [one["id"] for one in page["tabs"]], phase, lanes_in.kept,
+                                       page["sections"], api_base(registration.board.base_url), registration.board.ticket_prefix)
+        page["boards"] = {one["id"]: dict(boards.get(one["id"]) or lanes_page.empty_board(lanes_in.kept), label=one["label"],
+                                          complete=closed[one["id"]]) for one in page["tabs"]}
         page["open_key"] = opened["acts"]["key"] if opened is not None else ""
         page["new_ticket_href"] = tab_rules.address(tab_rules.PLANNING_TAB, framed, "acts-" + NEW_KEY, phase=phase)
         shown = phases.part(everyone, lanes_in.kept, phase, lanes_in.phase, page["tab"], framed, sub)
@@ -788,6 +803,7 @@ class LanesIn:
     asked: Mapping[str, Any] = field(default_factory=dict)        # W-J12: ticket id -> what is kept of what it asks him (store.TeamRead)
     phase: str = ""            # W-J6: the filter the address asks for, as the request gave it: only ever compared (phases.chosen)
     cut_from: Mapping[str, str] = field(default_factory=dict)     # W-J7: ticket id -> the planning ticket it was cut from (store.load_cut_from)
+    closed: Any = None         # W-J19: the Archive's kept closed list (store.ArchiveList, or None): the Complete lane is drawn from it
 
 
 def _opened(entries: Sequence[Dict[str, Any]], asked: str, viewer: Viewer) -> Optional[Dict[str, Any]]:

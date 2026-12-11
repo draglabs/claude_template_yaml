@@ -75,6 +75,18 @@ class LanesFixturesTest(tl.LanesCase):
         self.assertIn('data-qa-card-open="t-ACM-2">Open to accept</a>', self.found["lanes_fragment_draft.html"])
         self.check()
 
+    def test_a_ticket_closes_into_complete(self):
+        # W-J19: ACM-301 is closed (on another board project's ticket list nothing moves): the closed list read again holds it, and the
+        # board's Complete lane is all that changes.
+        import test_archive as ta
+        self.board.rows_by_status = {"done": [ta.closed(301, day=31)]}
+        self.clock.forward(ta.archive.LIST_EVERY_S)
+        self.client.get("/view/version", tl.HOST)
+        self.fake.run_behind()
+        self.keep("lanes_fragment_closed.html", self.client.get("/view/board?tab=p-p1", tl.HOST))
+        self.assertIn('data-qa-closed="a-ACM-301"', self.found["lanes_fragment_closed.html"])
+        self.check()
+
     def test_the_bubbles_window(self):
         # W-J16: the window is the page drawn by the same code, its frame's body class the one hook of its layout.
         self.keep("lanes_page_framed.html", self.client.get("/?tab=p-p1&frame=1", tl.HOST))

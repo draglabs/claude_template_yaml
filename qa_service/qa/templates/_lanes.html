@@ -11,7 +11,7 @@
     {% endfor %}<div class="qa-lanes">
     {% for lane in board.lanes %}{% set heading = "qa-lane-" ~ tab.index ~ "-" ~ loop.index %}
       <section class="qa-lane" aria-labelledby="{{ heading }}">
-        <div class="qa-lane-head">
+        <div class="qa-lane-head{% if lane.count > 99 %} qa-lane-head-long{% endif %}">
           <p class="qa-lane-whose">{{ lane.whose }}</p>
           <h3 id="{{ heading }}"><span class="qa-lane-n">{{ loop.index }}</span> {{ lane.name }}</h3>
           <p class="qa-lane-count">{{ lane.count }}<span class="qa-sr"> {% if lane.count == 1 %}ticket{% else %}tickets{% endif %}</span></p>
@@ -22,6 +22,7 @@
         {% endfor %}</ol>{% else %}<p class="qa-empty qa-lane-empty">Empty: no ticket is in this lane.</p>{% endif %}
         {% if lane.closing %}<p class="qa-lane-closing">{{ lane.closing }}</p>{% endif %}
       </section>
-    {% endfor %}</div>
+    {% endfor %}{% with c = board.complete %}{% include "_lane_complete.html" %}{% endwith %}
+    </div>
     <p class="qa-lanes-under">{{ lanes_under }}</p>
   </div><!-- /board -->

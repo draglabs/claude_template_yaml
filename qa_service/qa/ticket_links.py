@@ -6,7 +6,8 @@ handed in (`index_of`), and `Lazy` builds the index only when a text holds an id
   (`<PREFIX>-12`; not `<PREFIX>-012`, `<PREFIX>-0`, the prefix in another case, `<PREFIX>-1.2`). Case-exact. Where it stands alone in a
   text is the renderer's rule.
 - **Its target**, by what is kept: an open ticket the page draws a SECTION for (a waiting round, a planning section, a team round, a
-  pressed ticket's: `view.sections_of`, the page's own rule, handed in) is its card, on the tab the section is in (`card=<identifier>`);
+  pressed ticket's: `view.link_sections`, the page's own rule, handed in; an Ask the team round's is drawn only as the wide page's
+  panel, so it is none for a link, ruled 2026-12-11) is its card, on the tab the section is in (`card=<identifier>`);
   an open ticket with no section (an ordinary card of the team's) is the ticket on the registered board, in a new tab, as one that is
   not kept is; a CLOSED ticket the kept Archive holds is the Archive of its tab, opened at it, with as many shown as reach it; any other
   ticket of the prefix is the ticket on the board. Never a board call per identifier: the index is built once per page from the kept
@@ -68,7 +69,7 @@ class Index:
 def index_of(open_kept: Any, archive_kept: Optional[archive.Kept], sections: Mapping[str, Tuple[str, str]],
              projects: Optional[Mapping[str, str]] = None, planning_project: str = "", framed: bool = False, phase: Any = "") -> Index:
     """The index of one page, from the kept open list (`lanes.Kept`, or None), the kept Archive (`archive.Kept`, or None) and the
-    sections the page draws (`view.sections_of`: ticket id -> (identifier, tab)). `projects` (the board's project names as the kept
+    sections the page draws (`view.link_sections`: ticket id -> (identifier, tab)). `projects` (the board's project names as the kept
     waiting list has them) and `planning_project` place a closed ticket in its tab, as the Archive does."""
     from . import phases            # here: phases reads lanes, which reads this module
     chosen = phases.chosen(phase, open_kept)

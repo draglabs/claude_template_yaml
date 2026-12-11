@@ -1734,9 +1734,10 @@ in `qa/handlers/archive.py`, the templates `_subtabs.html`, `_archive*.html`.
   and draws again each one nobody is in; a new one is put where the service has it; one that left the Archive goes, or, while he is in
   it (text, focus, its opener open), stays marked as having left until he leaves it. Below the first ten nothing is drawn again.
   Nothing else is read for it: the list on the poll is read only when it is 5 minutes old.
-- **What it costs the board** (the one cost; measured with the try harness's `counts`, W-J15). No Archive shown: nothing (an open of
-  the view, 18 calls cold, and each open minute, 8, are the same as before the Archive was part of the board).
-  An Archive shown: one list call (plus the project names when one is new) when the kept list is 5 minutes old, and one
+- **What it costs the board** (the one cost; measured with the try harness's `counts`, W-J15). Since W-J19 a board shown makes the
+  list's read due as an Archive shown does (its Complete lane is drawn from it: "The Complete lane", below): the two share one kept
+  list and one floor, so showing both never costs two reads.
+  An Archive or a board shown: one list call (plus the project names when one is new) when the kept list is 5 minutes old, and one
   after each note sent from it, so at most about 12 an hour while it is open, however many tickets are paged; one comments read per
   ticket opened whose rundown is not kept for it (at most ten side by side, and for a ticket whose read fails, one a minute at most);
   Send to team: one ticket read and one comment.
@@ -1925,8 +1926,8 @@ are in `qa/lanes_page.py`, the page's part in `_lanes.html`, `_card.html`, `_car
 `view.js` (its W-J5 block).
 
 - **Wide or stacked.** From 1100 CSS pixels wide (`lanes_page.WIDE_PX`, one media query the stylesheet and `view.js` share: six equal
-  columns of about 160 px keep an identifier, a two-line title and a button readable, with no horizontal scroll), outside the bubble's
-  window, each tab is a board of six lanes. Narrower, the page is the stacked list of the tickets waiting for him, exactly today's
+  columns of about 160 px keep an identifier, a two-line title and a button readable, with no horizontal scroll; W-J19 added a seventh,
+  Complete, in the same row), outside the bubble's window, each tab is a board of six lanes and Complete. Narrower, the page is the stacked list of the tickets waiting for him, exactly today's
   sections, the Not started stage included. **The bubble's window** (`frame=1`) is the same page, drawn by the same code (W-J16: no
   branch draws other content for it): the same sections, tabs and counts (the board's), sub-tabs, Start stage, presses and foot bar.
   Its one difference is a layout hook, the frame's body class `qa-framed`: every wide rule of `_lanes_style.html` is
@@ -2146,6 +2147,60 @@ are in `qa/lanes_page.py`, the page's part in `_lanes.html`, `_card.html`, `_car
   (no kept goal of this registration's company: another company's goals are never kept): the whole board, with "The phase this
   address asks for is not one this board knows, so the whole board is shown."; the asked value is only compared, never drawn, escaped
   or not, nor put in a link, a form or an attribute. An empty `phase=` is no filter.
+- **The Complete lane** (W-J19; `archive_page.complete`, `_lane_complete.html`). A seventh lane ends each tab's board: that tab's ten
+  most recently closed tickets (`archive.COMPLETE`) from the Archive's kept closed list, by the Archive's own tab rule and order
+  (newest accepted first), each a card in the cards' classes: its identifier, its phase chip when its goal is a kept goal, its title
+  (cut at 300 characters, in `<bdi>`) and when it closed in the Archive's words ("Accepted <when>, <how long> before this was drawn.").
+  The identifier links where `ticket_links.target` (W-J7's one rule) leads: for a closed ticket the Archive keeps, its tab's Archive
+  opened at it (`sub=archive&shown=<rounded up>&open=<id>#a-<id>`); one reopened since leads where an open ticket does. Under the cards,
+  "The whole Archive" (the tab's Archive sub-tab). Fewer than ten: those; none: the Archive's own "No closed ticket of this board project
+  is in the Archive."; not read yet, or the read failed: the Archive's own sentences. *Not counted, no press, no panel:* the lane is a
+  key of its own beside the six (`board["complete"]`), so no count, tab number, "N waiting", default tab or open card reads it; its
+  cards carry `data-qa-closed`, never `data-qa-card`, so `view.js` neither opens them nor says they arrived, changed or left (a ticket
+  that closes is said once, as "left", by the lane it leaves; its arrival in Complete says nothing more); `card=` of a closed ticket
+  opens nothing. A viewer sees it as a presser does. *Wide only:* it is inside the board, which the stacked list and the bubble's
+  window do not show; their visible text is as before, and its links are drawn unframed (the window's board prints as the page's).
+  Seven lanes share the row at 1100 px and up (`repeat(7, ...)`; `WIDE_PX` unchanged). From 1100 to 1279 px the row is tightened
+  for every lane (gaps, a lane head's padding, the name's and the count's type; `TIGHT_QUERY`): measured in Chromium, without it
+  "Acceptance" breaks inside the word at 1100; from 1280 px the six lanes' rules are as they were. A lane that counts a hundred or more
+  gives its name the whole head, with the count beside the line above it (`qa-lane-head-long`): beside three digits "Acceptance"
+  broke inside the word (measured at 1100, 1120, 1280 and 1300 px; on six lanes at 1100 and 1120). *A page open through the install of this lane* gets, at its next redraw,
+  seven lanes under the six-column stylesheet it was opened with: Complete stands alone on a second row under Not started, whole and
+  readable, until the page is loaded again (measured: old page, new fragment; no overlap, no horizontal scroll). *Narrowed* (`phase=`): the phase's closed
+  tickets; the closed list keeps each ticket's goal beside its entries (`archive.Kept.goals`, never in an `Entry`: the Archive's prints
+  are as they were, and a reader of an earlier version, which takes only the keys it knows, reads the list as before; a goal is
+  kept only from the row its entry was made from, `archive._ours`, so a row the list refuses writes none, and only as the open list
+  keeps one: usable as sent and at most 100 characters; it is compared and looked up among the kept goals, never drawn); a list kept
+  before has no goals, and the narrowed lane then shows every phase and says so (`archive.EVERY_PHASE`) until the next read. Its links
+  keep the phase. *Kept current:* the lane is in the board's print, so the version moves for it only when the kept closed list is read
+  again and differs (a read that finds the same list moves nothing). A ticket that closes leaves its lane at the next read of the open
+  list (a minute) and arrives in Complete at the next read of the closed list (five minutes at most).
+- **What Complete costs the board** (the read is the Archive's own step, `archive.due`: one kept list, one floor; measured with the
+  try harness's `counts`, standard data, no `--short-periods`, one page of north open at 1440 px; before is `fc8ab10`):
+
+  | Board calls, north, one page open | before (`fc8ab10`) | after |
+  |---|---|---|
+  | first show (the closed list missing or 5 minutes old) | no `closed_tickets` | 1 `closed_tickets`, behind the page (none when the list is younger: the harness reads it at start) |
+  | each open minute, steady | 10 | 10, and 1 `closed_tickets` in one minute of five |
+  | over the first 6 minutes (counts reset at the open) | 88 | 91: 1 `closed_tickets`; the other 2 (1 `comments`, 1 `issue`) appear in minute 2 and stay level, not the lane's kind: reads of tickets that landed in another minute of the two runs |
+  | a board and an Archive both shown | 1 `closed_tickets` a period (the Archive's) | 1 a period: the same read (`tests/test_complete_lane.py`) |
+  | every tab hidden | 0 | 0 (no poll, no read) |
+  | the closed list failing | (Archive shown only) 1 try a minute | 1 try a minute (`archive.LIST_RETRY_S`) while any board or Archive is open |
+  | a Complete card clicked | (none) | the Archive at it: 1 `comments` read for its rundown when none is kept for it (the Archive's own open) |
+
+  So **+1 `closed_tickets` call per project per 5 open minutes, about 12 an hour**, and 1 at a first show when the list is missing or old.
+  However many pages, tabs and people ask (measured: 500 requests of `/` and `/view/version` from 10 sessions of 2 people at once, with
+  the list due: 1 call), and 60 tries an hour per project while the closed list fails and a board or an Archive is open.
+  The read is behind the page, as the lanes' reads are, and takes the project's read lock as an open Archive's did. *With the closed
+  read hanging* (measured, the read held for 30 s; the real board call gives up after 5): the page, the poll, the fragment, a press
+  and a saved note answer in their usual time (24 to 65 ms), a press calls the board itself and waits for nothing; the lists' own
+  refresh that falls due is queued and runs when the closed read ends. *No board drawn, no read:* while no waiting list is kept (the
+  board has never answered) the page draws no board, and neither it nor its poll has the closed list read (`board_shown`): an open
+  then reads the board in its request under the same lock, and would otherwise wait for a hanging closed read (measured before this
+  rule: 12 s). An Archive opened reads the list as before.
+  *Trying it:* `ctl ticket '{"project":"north","identifier":"NTH-401","round":"closed"}'` (the stand-in stamps a ticket closed now with
+  the run's time): it leaves its lane at the next read of the open list and heads Complete at the next read of the closed list, at
+  most five minutes later (`ctl clock '{"forward":300}'` to see it at once; `--short-periods` does not shorten it).
 
 ### The board chat
 

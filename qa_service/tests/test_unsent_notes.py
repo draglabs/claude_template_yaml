@@ -357,6 +357,7 @@ class WhereItIsShownTest(Held):
 
     def test_under_notes_on_tickets_that_are_no_longer_waiting_and_notify_sends_the_returned_note_from_there(self):
         self.closed_by_another_hand()
+        self.board.problems["closed_tickets"] = "the closed list is not read in this test"     # W-J19: the Archive not read since it closed
         self.page()
         self.fake.run_behind()
         orphans = n.section(self.page(), "orphans")
@@ -464,6 +465,8 @@ class WhereItIsShownTest(Held):
         self.section_now(key=KEY2)
         self.not_sent()
         path = "/?tab=p-p1&sub=archive" if archive else "/"          # the Archive read, or not yet
+        if not archive:          # W-J19: a board shown reads the closed list too; "not yet" is a list not read again since the ticket closed
+            self.board.problems["closed_tickets"] = "the closed list is not read in this test"
         self.page(path=path)
         self.fake.run_behind()
         self.page(path=path)

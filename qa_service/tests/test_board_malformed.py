@@ -111,7 +111,8 @@ class PageTest(n.Case):
                    "companies/acme/issues?labelId=label-2": [], "companies/acme/heartbeat-runs?limit=200": [],
                    "issues/id-1/comments?limit=20": [{"id": "c1", "body": "## What to try\ntry " + LONE, "createdAt": "2026-12-01T09:00:00Z",
                                                       "authorName": "Someone" + LONE}],
-                   "issues/id-2/comments?limit=20": []}
+                   "issues/id-2/comments?limit=20": [],
+                   "companies/acme/issues?status=done&limit=200": []}       # W-J19: a board shown reads the closed list (Complete)
         for path, value in replies.items():
             self.transport.replies[API + path] = ok(value)
         self.listed([self.row(1, title="Title " + LONE), self.row(2)])

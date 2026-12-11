@@ -38,6 +38,7 @@ ENVIRONMENT.filters["board_print"] = fresh.board_print
 ENVIRONMENT.globals["card_href"] = lambda tab, identifier, framed, phase="": tabs.address(tab, framed, extra=(("card", identifier),),
                                                                                          phase=phase if isinstance(phase, str) else "")
 ENVIRONMENT.globals["lanes_wide"] = lanes_page.WIDE_QUERY
+ENVIRONMENT.globals["lanes_tight"] = lanes_page.TIGHT_QUERY
 ENVIRONMENT.globals["ticket_on_board"] = issue_url          # a card with no section leads to its ticket on the registered board
 ENVIRONMENT.globals["lanes_under"] = lanes_page.UNDER
 ENVIRONMENT.globals["starts_words"] = lanes_page.starts_words
@@ -79,7 +80,7 @@ def _index(request, phase, page=None) -> "ticket_links.Index":
     held = request.project.store.load_archive()
     found = section.snapshot(request)
     # The sections the page draws: the built page's own (view.build) when this is one, else by the same rule from what is kept.
-    sections = page["sections"] if isinstance(page, dict) and "sections" in page else view.sections_of(found, section.viewer_for(request))
+    sections = page["sections"] if isinstance(page, dict) and "sections" in page else view.link_sections(found, section.viewer_for(request))
     return ticket_links.index_of(lanes.kept_of(request.project), archive.Kept.from_json(held.body if held else None), sections,
                                  found.projects if found is not None else None, found.planning_project_id if found is not None else "",
                                  framed=bool(request.frame_suffix), phase=phase if isinstance(phase, str) else "")
