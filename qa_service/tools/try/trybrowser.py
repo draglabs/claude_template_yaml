@@ -132,7 +132,11 @@ class Opened:
 
     def tickets(self) -> list:
         """The identifiers of the tickets shown now, in order: the first identifier in each visible article (one with none, such as
-        the New Ticket box, is left out)."""
+        the New Ticket box, is left out). On the six-lane board (W-J5, wide) a person sees cards, and a section only while its card
+        is open: there, the identifiers of the cards shown, in the lanes' order."""
+        cards = self.visible(self.view.locator("li[data-qa-card] a.qa-card-id"))
+        if cards:
+            return [one.inner_text().strip() for one in cards]
         found = (re.search(r"\b[A-Z][A-Z0-9]*-\d+\b", one.inner_text()) for one in self.visible(self.view.get_by_role("article")))
         return [one.group(0) for one in found if one]
 
@@ -140,7 +144,9 @@ class Opened:
         """The visible article of one ticket (waiting, planning or archived)."""
         found = self.visible(self.view.get_by_role("article").filter(has_text=identifier))
         if not found:
-            raise NoBrowser("no ticket %s is shown now (is its tab or sub-tab the one on view?)" % identifier)
+            lanes = bool(self.visible(self.view.locator("li[data-qa-card]")))
+            raise NoBrowser("no ticket %s is shown now (%s)" % (identifier, "on the six-lane board a ticket's section is shown only "
+                            "while its card is open: open_card(%r) first" % identifier if lanes else "is its tab or sub-tab the one on view?"))
         return found[0]
 
     def card(self, identifier: str):
@@ -150,6 +156,13 @@ class Opened:
         if not found:
             raise NoBrowser("no card %s is shown now (is the window wide, and its tab the one on view?)" % identifier)
         return found[0]
+
+    def card_button(self, identifier: str, name: str):
+        """W-J5: a card's own button (Start, Accept), by its name. "Open to try" and "Open to answer" are links: open_card."""
+        found = self.card(identifier).get_by_role("button", name=name, exact=True)
+        if found.count() == 0:
+            raise NoBrowser("the card %s has no button %r (Open to try and Open to answer are links: open_card(%r))" % (identifier, name, identifier))
+        return found.first
 
     def open_card(self, identifier: str, wait_ms: int = 300):
         """Opens a card as a person does, by its identifier; the open section (the panel)."""

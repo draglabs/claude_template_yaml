@@ -1863,7 +1863,8 @@ are in `qa/lanes_page.py`, the page's part in `_lanes.html`, `_card.html`, `_car
   where the drawing has one and it is true of the cards (fix-1: none in an empty lane; Not started's only with `start-press` on; the
   Blocked lane's counted from its cards, "One waits for your answer. The other waits for another ticket and starts by itself.").
   With `start-press` off a Not started card says "It waits to be started, and starting is not switched on here." and the lane's line
-  promises no Start ("`fdr_start` until it is started"). A card's lines are cut on screen after four (CSS line clamp); the whole text
+  promises no Start ("`fdr_start` until it is started"); such a ticket does not wait for him, so the head says "2 waiting to be
+  started" of them and leaves them out of its number, and of the tab's count (ruled 2026-12-10). A card's lines are cut on screen after four (CSS line clamp); the whole text
   stays in the page and in the open card. A row of the open list whose status is neither open nor closed is counted among the rows that
   could not be read. A line under the lanes says how a lane is filled. What belongs to no project stays below, as before.
 - **Which tickets, which lane, which tab.** Every ticket of the kept open list, in the lane `lanes.lane_of` gives it, and every ticket
@@ -1877,15 +1878,17 @@ are in `qa/lanes_page.py`, the page's part in `_lanes.html`, `_card.html`, `_car
   board, in a new tab), chips in words (Longest wait, Needs your answer, Slow, Not picked up, Stopped, Accepted, Not counted), the title,
   what matters now from what today's section already reads (the first line of the newest `## What to try`, else the `**What:**` line;
   "The Strategist asks: ..." on a planning ticket; no read of its own), two lane labels said in words, for a card waiting on a blocked-by
-  link the ticket it waits for, where that one stands (its lane and holder, from the open list), and that it starts by itself, the
+  link the ticket it waits for, where that one stands (its lane and holder, from the open list), and that it starts by itself (a Not
+  started one: "It has to be started first; then it begins by itself when that one closes.", true with Start switched on or off), the
   holder on the team's lanes (its name, `FW_` left off, "Held by nobody", "a run is on it now", how long in the lane), how long it has
   waited, and his one button: **Start** or **Accept** (pressed from the card, below), **Open to try**, **Open to answer** (a planning
   ticket). A press not yet answered shows "Accept sent <when>, settling. The board has not answered yet. Do not press again." in place of
   the button; one that stands, "Accept, pressed by <who> on <when>." A viewer sees the board and no press button.
 - **What a card cannot know is not said.** "Not picked up" (an In progress card): only where the row's `startedAt` is null (W-J4 keeps
   it as `OpenTicket.started`) and this service saw no run on it (none active at a read, none in the runs it read); `startedAt`'s
-  meaning was not read on a live ticket, and `lastActivityAt` is not used (whether a comment moves it is not known). "Slow": an In
-  progress card with no run now whose last run known (a run the runs read names: it keeps every queued or running run and the pressed
+  meaning was not read on a live ticket, and `lastActivityAt` is not used (whether a comment moves it is not known). "Slow": a card
+  that has been In progress six hours (this service's first sighting of it in the lane: one sent back from QA an hour ago is not slow,
+  however old its last run) with no run now, whose last run known (a run the runs read names: it keeps every queued or running run and the pressed
   tickets' own, only while a pressed ticket has a section; else this service's own sighting of a run active) is six hours old
   (`lanes_page.SLOW_AFTER_S`); where neither knows, nothing. Not drawn, as nothing kept says them: "New on the board", "Second time in
   QA", where a ticket came from and its acceptance criteria; the phase (W-J6) has its place after the identifier.
@@ -1900,7 +1903,8 @@ are in `qa/lanes_page.py`, the page's part in `_lanes.html`, `_card.html`, `_car
   does, what he typed kept in its box; on another card's control that control acts too (an opener moves the panel, a press presses),
   so a card the panel covers is reached in two clicks (ruled 2026-12-10). Narrow and in the bubble's window nothing opens. An answer the
   service draws outside the section (the page's top: "That ticket is not in the list ...") to a press from a card or the panel is said
-  there at wide width, with the focus, as an alert; narrow, where today's page draws it.
+  there at wide width, with the focus, as a status (the service's sentences are `role="status"` wherever they are drawn; `alert` is
+  only for this script's own "the request did not get through" notes); narrow, where today's page draws it.
 - **Pressing from a card.** Start and Accept on a card are buttons of the section's own form (`form="qa-form-<key>"`), so the post is
   today's, with the section's notes box as it is: no press, record or sentence changes. With text typed in that box, or drafts kept,
   the card opens instead (the note is seen and goes with the press there). The block of notes and buttons carries its card's part in a
@@ -1916,9 +1920,25 @@ are in `qa/lanes_page.py`, the page's part in `_lanes.html`, `_card.html`, `_car
   seconds); a board drawn again by Show the newer state puts the focus on the same card, else on the board's head (fix-1). The page and
   the fragment carry `data-qa-lanes` while the switch is on: switched off under an open page, the page becomes today's stack in place at
   the next draw (boards and card marks taken away, the open card's section left with its text and focus); switched on under a page drawn
-  without it, the page says "The lanes were switched on for this board: reload this page to see them." and stops asking.
+  without it, the page says "The lanes were switched on for this board: reload this page to see them." once, in the foot bar, and
+  stops asking (the head says only that it stopped; what he typed stays).
+- **What the board says is the board's.** A card's link to the board is `board.issue_url`: the registration's board address, the
+  ticket prefix and the identifier as ONE quoted path segment, so an identifier holding `/`, `..`, `?`, `#` or `@` cannot lead
+  elsewhere on the board or off it; `target="_blank" rel="noopener noreferrer"`. A title, a holder's name, a card's lines and the
+  project's name in the head are each in a `<bdi>`, so a right-to-left override in one turns only that name about; a monogram is
+  letters and digits. The script writes text only as text (no `innerHTML`); what it inserts is the service's own HTML.
+- **Where the focus goes when a pressed section is drawn again** (ruled 2026-12-10; with `lanes` off too). A few seconds after a
+  press the page asks for that section again and it comes back without the sentence the press was answered with (said once). The
+  focus that was in the section then goes to the ticket's title (its `h3`, focusable by script, not scrolled to), never to the
+  page; a focus anywhere else is not moved. The refresh treats focus resting there as it treats one on a result sentence: the
+  section is not held back for it, and the focus is put on the new title when the head is drawn again. On the board the same in
+  the open panel; a press from a card keeps the focus in the card's part (on what it says, else on its button).
 - **500 cards in one lane** (a list that came back full): drawn server-side once, linear; the script's work on a draw is a map of the
-  cards by key, linear. Tried in the harness: open 0.13 s, a card opened 0.09 s.
+  cards by key, linear. Tried in the harness: open 0.13 s, a card opened 0.09 s. Measured in the refactor pass (500 cards, each a
+  300-character title, in process): the page 455 KB in 76 ms, the fragment 437 KB in 68 ms (sent whole, and only when the version
+  moved), a poll 162 bytes in 48 ms (15 ms with `lanes` off); none of the three reads the board in its request, and a `card=` value,
+  valid or forged, adds no call. In Chromium with 478 cards a poll's round trip is 50 ms, the fragment's 76 ms, and a board drawn
+  again makes no task over 50 ms.
 - **Not built (open for the spec's owner):** Ask the team on a slow card, and Open to answer on a `fdr_blocked` or `fdr_question` ticket
   that is not a planning ticket (W-J12): neither has a section or a round a note can be sent in. Such a card says where its link leads,
   in a new tab: "Answer on the board" on a `fdr_blocked` or `fdr_question` card, "Open on the board" on a slow In progress card.
@@ -2494,12 +2514,17 @@ with TryBrowser("<scratch>/run1") as browser:                 # PLAYWRIGHT_BROWS
     opened.show_tab("Planning"); opened.show_archive(); opened.send_to_team("NTH-125")
     opened.hide(); opened.show()                              # a hidden tab, emulated (headless Chromium never hides one)
     opened.card("NTH-4"); opened.open_card("NTH-2")           # W-J5: a card on the six-lane board (wide), by its WHOLE identifier
+    opened.card_button("NTH-4", "Accept")                     # a card's Start or Accept (buttons); "Open to try" is a link: open_card
     opened.shot("after")                                      # <dir>/shots/after.png
 ```
 
 Every `open` has a fresh profile (`<dir>/browser/<project>-<user>-...-<n>`), so it signs in afresh however many scripts ran before;
 `profile=opened.profile` opens one again, already signed in. The tickets and buttons are found by role and name (an article holding
-the identifier; the button's name), so the helper is about what a person sees, not the markup. `tickets()` and `count_tickets()`
+the identifier; the button's name), so the helper is about what a person sees, not the markup. On the six-lane board (wide, `lanes` on) a
+person sees cards, and a ticket's section only while its card is open: there `tickets()` gives the identifiers of the cards shown, in
+the lanes' order, `ticket(identifier)` (and so `press`, `note`, `notify`) finds the open card's section and says to `open_card` it
+when it is not open, `open_card(identifier)` opens one by its identifier link ("Open to try" and "Open to answer" are links, not
+buttons, so no role lookup for a button finds them), and `card_button(identifier, name)` is a card's own Start or Accept. `tickets()` and `count_tickets()`
 count tickets (articles carrying an identifier), a pressed or held section's ticket among them: the tab's own count is of the tickets
 waiting, so it may be less (the standard data's App tab on `north` says 5 where `count_tickets()` is 6: `NTH-6` is pressed);
 `count_visible(locator)` counts whatever the locator matches that is visible, so

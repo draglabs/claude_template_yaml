@@ -61,6 +61,7 @@ class ReadOnlyBoardTest(BoardCase):
         self.assertIn("on <bdi>App</bdi>: 1 to try, 1 to accept.", app)
         counts = dict(re.findall(r'data-qa-tab="([^"]+)"[^>]*>[^<]*<span class="qa-count">(\d+)<', text))
         self.assertEqual(counts, {"p-p1": "2", "p-p2": "0", "planning": "1"})     # Website has only a ticket of the team's: a tab, counting 0
+        self.assertIn('data-qa-tab="p-p2">Website <span class="qa-count">0<', text)                 # named as the board names the project
 
     def test_what_fills_each_lane_is_said_with_the_labels_by_name(self):
         app = board_of(self.page(path="/?tab=p-p1"), "p-p1")
@@ -215,6 +216,26 @@ class VersionTest(BoardCase):
                 tab = re.search(r"tab=([^&]+)", path).group(1)
                 fragment = re.search(r'data-qa-version="([^"]+)"', self.client.get("/view/board?tab=" + tab, HOST).text).group(1)
                 self.assertEqual((drawn, polled), (fragment, fragment))
+
+    def test_the_version_moves_for_what_only_the_board_says(self):
+        # Start switched on changes no ticket and no section here (none carries fdr_start): only the Not started lane's own words.
+        self.store().set_switch(fresh.SWITCH, True)
+        polled = lambda: __import__("json").loads(self.client.get("/view/version", HOST).text)["version"]
+        before = polled()
+        self.assertEqual(polled(), before)
+        self.store().set_switch(presses.START_SWITCH, True)
+        self.assertNotEqual(polled(), before)
+
+    def test_a_tab_with_no_card_has_its_six_lanes_empty_and_says_what_every_board_says(self):
+        self.board.rows_by_label["label-4"] = []
+        del self.board.open_rows[2]                                              # the planning ticket leaves: the Planning tab has no card
+        self.refresh()
+        self.store().save_open(self.clock(), self.kept().__class__(**dict(self.kept().__dict__, full=True, came=500)).to_json())
+        planning = board_of(self.page(path="/?tab=planning"), "planning")
+        self.assertEqual(planning.count("Empty: no ticket is in this lane."), 6)
+        self.assertIn("came back full (500 tickets)", planning)
+        self.assertNotIn(str(escape(lanes_page.NOT_READ)), planning)
+        self.assertIn("<code>fdr_start</code> until it is started", planning)   # start-press off here, on this board too
 
     def test_the_fragment_draws_the_boards_as_units(self):
         self.store().set_switch(fresh.SWITCH, True)
