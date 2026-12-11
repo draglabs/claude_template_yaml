@@ -17,6 +17,7 @@ from . import signin, switches
 from . import stays as stay_rules
 from .runs import Case, RunDetail, RunRow, Suite
 from .signin import LockState
+from .wellformed import ticket_name, usable_id
 
 if TYPE_CHECKING:
     from .runs import Run
@@ -52,6 +53,13 @@ create table if not exists open_unheld (
     id        integer primary key check (id = 1),
     read_at   real not null,
     ids       text not null       -- a JSON list
+);
+-- W-J7: ticket id -> the identifier of the planning ticket its description says it was cut from (`Cut from <identifier>`), in the read
+-- `open_tickets` keeps from `read_at`. Beside that body and not in it, as `open_unheld` is.
+create table if not exists open_cut_from (
+    id        integer primary key check (id = 1),
+    read_at   real not null,
+    pairs     text not null       -- a JSON object
 );
 create table if not exists accepted_list (
     id        integer primary key check (id = 1),
@@ -908,14 +916,33 @@ class Store:
             row = conn.execute("select read_at, body, problem, tried_at from open_tickets where id = 1").fetchone()
         return KeptList(*row) if row else None
 
-    def save_open(self, read_at: float, body: str, unheld: Sequence[str] = ()) -> None:
+    def save_open(self, read_at: float, body: str, unheld: Sequence[str] = (), cut_from: Optional[Mapping[str, Any]] = None) -> None:
         """A good read: replaces what was kept and forgets any earlier failure. `unheld` (W-J17): the ids of its tickets whose row said
-        nobody holds them, kept beside the body."""
+        nobody holds them, kept beside the body; `cut_from` (W-J7): ticket id -> the planning ticket its description names (lanes.cut_from),
+        beside it too."""
         with closing(self._connect()) as conn:
             conn.execute("begin immediate")
             conn.execute("insert or replace into open_tickets values (1, ?, ?, '', ?)", (read_at, body, read_at))
             conn.execute("insert or replace into open_unheld values (1, ?, ?)", (read_at, json.dumps(sorted(unheld))))
+            conn.execute("insert or replace into open_cut_from values (1, ?, ?)", (read_at, json.dumps(dict(cut_from or {}), sort_keys=True)))
             conn.execute("commit")
+
+    def load_cut_from(self) -> Dict[str, str]:
+        """W-J7: ticket id -> the identifier of the planning ticket it was cut from, for the kept open tickets, as kept with the list now kept
+        (none for a list kept by another version). Refused at the read: an id that may not be used, an identifier not in a ticket name's
+        shape (wellformed.ticket_name); at most lanes.OPEN_LIMIT, as many as a read keeps tickets."""
+        from . import lanes                 # what a kept ticket's id may be, and how many a read keeps
+        with closing(self._connect()) as conn:
+            row = conn.execute("select pairs from open_cut_from where id = 1 and read_at = (select read_at from open_tickets where id = 1)").fetchone()
+        try:
+            pairs = json.loads(row[0]) if row else {}
+        except ValueError:
+            return {}
+        if not isinstance(pairs, dict):
+            return {}
+        good = sorted((key, value) for key, value in pairs.items()
+                      if isinstance(key, str) and len(key) <= lanes.ID_MAX and usable_id(key) and isinstance(value, str) and ticket_name(value) == value)
+        return dict(good[:lanes.OPEN_LIMIT])
 
     def load_unheld(self) -> FrozenSet[str]:
         """W-J17: the ids of the kept open tickets whose row said nobody holds them. None for a list kept by another version of the

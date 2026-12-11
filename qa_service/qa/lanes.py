@@ -39,11 +39,13 @@ from __future__ import annotations
 
 import functools
 import json
+import re
 from dataclasses import asdict, dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Collection, Dict, Mapping, Optional, Sequence, Tuple
 
 from . import tabs as tab_rules
 from .archive import holder_of
+from .ticket_links import is_identifier
 from .times import parse_time
 from .agent_names import BUILDERS, LEAD, REFACTOR          # whose a ticket is: its assignee's name on the board (the spec)
 from .presses import RESOLVED as CLOSED_STATUSES            # a closed ticket's statuses: not kept, and not a row that could not be read
@@ -355,6 +357,31 @@ def unheld(rows: Sequence[Any], limit: int) -> Tuple[str, ...]:
     (store.save_open). Not a field of the kept ticket: the version before refuses a kept ticket with a field it does not know, and a
     rollback would start every lane stay afresh."""
     return tuple(sorted({_id(row.get("id")) for row in rows[:limit] if isinstance(row, Mapping) and nobody_holds(row) is True} - {""}))
+
+
+# W-J7: the line the board cycle writes in a ticket cut from a planning ticket (the framework's commit): `Cut from <identifier>`, alone on
+# its line, with whitespace around it and a full stop after it tolerated. Only the first CUT_FROM_SCAN characters of a description are
+# looked at (the live board cuts a list row's description at 1,200).
+_CUT_FROM = re.compile(r"^[ \t]*Cut from[ \t]+(\S+?)[ \t]*\.?[ \t]*\r?$", re.MULTILINE)
+CUT_FROM_SCAN = 20000
+
+
+def cut_from(rows: Sequence[Any], limit: int, company: str, prefix: str) -> Tuple[Tuple[str, str], ...]:
+    """W-J7: (ticket id, the planning ticket it was cut from) for each row of this board, of the first `limit`, whose description holds a
+    `Cut from <identifier>` line naming an identifier of this board (ticket_links.is_identifier); the first such line. For the store to keep
+    beside the read (store.save_open), as `unheld`: not a field of the kept ticket."""
+    found: Dict[str, str] = {}
+    for row in rows[:limit]:
+        if not isinstance(row, Mapping) or not _ours(row, company, prefix) or not _id(row.get("id")):
+            continue
+        description = row.get("description")
+        if not isinstance(description, str) or "Cut from" not in description:
+            continue
+        for line in _CUT_FROM.finditer(description[:CUT_FROM_SCAN]):
+            if is_identifier(line.group(1), prefix):
+                found.setdefault(row["id"], line.group(1))
+                break
+    return tuple(sorted(found.items()))
 
 
 def child_of(row: Mapping[str, Any]) -> Optional[str]:

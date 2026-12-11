@@ -686,9 +686,13 @@ def build(registration: "Registration", kept: Optional["KeptList"], rows: Mappin
     boards, board_tabs, opened = None, None, None
     if waiting["state"] == "list":
         entries = list(waiting["tickets"]) + list(planning.get("tickets", [])) + team
+        cut = cut_from_of(lanes_in.cut_from, registration.board.ticket_prefix)
+        for entry in entries:
+            if entry["ticket"].id in cut:
+                entry["cut_from"] = cut[entry["ticket"].id]       # W-J7: only when it has one: a section with none is as it was
         boards = lanes_page.boards(entries, lanes_kept, read_at=lanes_in.read_at, runs=lanes_in.runs, now=now,
                                    presses=_pressed_words(viewer), phases=phases.titles_of(lanes_kept),
-                                   standing=lanes_in.kept)
+                                   standing=lanes_in.kept, cut_from=cut)
         board_tabs = lanes_page.tab_of_ticket(lanes_kept)
         opened = _opened(entries, lanes_in.card, viewer)
         if opened is not None:
@@ -729,6 +733,12 @@ def _team_entries(registration: "Registration", snapshot: Snapshot, viewer: View
             for one in team_rounds(snapshot, viewer)]
 
 
+def cut_from_of(kept: Mapping[str, str], prefix: str) -> Dict[str, str]:
+    """W-J7: of what is kept beside the open list, the planning tickets of THIS board (its prefix as registered now)."""
+    from .ticket_links import is_identifier
+    return {ticket: identifier for ticket, identifier in kept.items() if is_identifier(identifier, prefix)}
+
+
 @dataclass(frozen=True)
 class LanesIn:
     """What the six-lane board is drawn from (W-J5): the lanes' kept read and when it was made, the runs as last read, the card the
@@ -739,6 +749,7 @@ class LanesIn:
     card: str = ""
     asked: Mapping[str, Any] = field(default_factory=dict)        # W-J12: ticket id -> what is kept of what it asks him (store.TeamRead)
     phase: str = ""            # W-J6: the filter the address asks for, as the request gave it: only ever compared (phases.chosen)
+    cut_from: Mapping[str, str] = field(default_factory=dict)     # W-J7: ticket id -> the planning ticket it was cut from (store.load_cut_from)
 
 
 def _opened(entries: Sequence[Dict[str, Any]], asked: str, viewer: Viewer) -> Optional[Dict[str, Any]]:

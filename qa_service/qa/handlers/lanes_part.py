@@ -14,4 +14,4 @@ def lanes_in(request: Request, card: str = "") -> view.LanesIn:
     runs = pressed.RunsRead.from_json(runs_row.body) if runs_row is not None and runs_row.body else None
     return view.LanesIn(kept=kept, read_at=row.read_at if row is not None else None, runs=runs, card=card,
                         asked=project.store.team_reads() if card else {},        # W-J12: only an open card's panel draws what is kept
-                        phase=request.query.get(phases.PARAM, ""))
+                        phase=request.query.get(phases.PARAM, ""), cut_from=project.store.load_cut_from())

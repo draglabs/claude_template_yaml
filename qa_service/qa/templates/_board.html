@@ -32,7 +32,8 @@
           <a href="{{ entry.url }}" target="_blank" rel="noopener noreferrer">{{ t.identifier }}</a>
           <span class="qa-tag qa-project">{{ t.project_words }}</span>{% with phased = entry.get("phase") %}{% include "_phase.html" %}{% endwith %}
           {{ t.title }}
-        </h3>
+        </h3>{% if entry.get("cut_from") %}
+        <p class="qa-sub qa-cut-from">Cut from {{ entry.cut_from|markdown(3, waiting.board_base, waiting.ticket_prefix, inline=True) }}</p>{% endif %}
         {% if t.is_start %}{# W-J1: the stage before the QA stage. Where it stands (Not started, or what its
            press did) is said at the top of its block (view.start_stage), which a press's answer draws again: never "Not started." of a ticket
            whose Start stands (W-J1 fix-1). #}
@@ -74,7 +75,8 @@
       <article class="qa-ticket qa-ticket-team qa-team-{{ entry.team }}" data-qa-unit="{{ entry.acts.key }}" data-qa-fp="{{ entry|head_print }}" data-qa-team="{{ entry.team }}"{% if boards %} data-qa-card-of="{{ entry.acts.key }}"{% if page.open_key == entry.acts.key %} data-qa-open-card{% endif %}{% endif %}>{% if entry.team == "answer" %}
         <p class="qa-team-line"><span class="qa-tag">{{ team_line }}</span> <a href="{{ entry.full }}"{% if qa.framed %} target="_top"{% endif %}>{{ t.identifier }}</a>{% with phased = entry.get("phase") %}{% include "_phase.html" %}{% endwith %} <bdi>{{ t.title }}</bdi></p>{% endif %}{% if boards %}
         <form class="qa-card-close" method="get" action="/"><input type="hidden" name="tab" value="{{ tab.id }}">{% include "_phase_field.html" %}<button class="qa-btn" type="submit" data-qa-card-close="{{ tab.href }}">Close {{ t.identifier }}</button></form>{% endif %}
-        <h3><a href="{{ entry.url }}" target="_blank" rel="noopener noreferrer">{{ t.identifier }}</a>{% with phased = entry.get("phase") %}{% include "_phase.html" %}{% endwith %} <bdi>{{ t.title }}</bdi></h3>
+        <h3><a href="{{ entry.url }}" target="_blank" rel="noopener noreferrer">{{ t.identifier }}</a>{% with phased = entry.get("phase") %}{% include "_phase.html" %}{% endwith %} <bdi>{{ t.title }}</bdi></h3>{% if entry.get("cut_from") %}
+        <p class="qa-sub qa-cut-from">Cut from {{ entry.cut_from|markdown(3, waiting.board_base, waiting.ticket_prefix, inline=True) }}</p>{% endif %}
         <p class="qa-sub">{{ entry.says }}</p>{% if entry.team == "answer" %}
         {% with key = entry.acts.key, asked = page.asked[t.id], board_base = waiting.board_base, ticket_prefix = waiting.ticket_prefix %}{% include "_team_asked.html" %}{% endwith %}{% endif %}
         {% with acts = entry.acts %}{% include "_acts.html" %}{% endwith %}
@@ -99,7 +101,8 @@
       {% for entry in planning.tickets %}{% set t = entry.ticket %}
       <article class="qa-ticket qa-ticket-planning" data-qa-unit="{{ entry.acts.key }}" data-qa-fp="{{ entry|head_print }}"{% if boards %} data-qa-card-of="{{ entry.acts.key }}"{% if page.open_key == entry.acts.key %} data-qa-open-card{% endif %}{% endif %}>{% if boards %}
         <form class="qa-card-close" method="get" action="/"><input type="hidden" name="tab" value="{{ tab.id }}">{% include "_phase_field.html" %}<button class="qa-btn" type="submit" data-qa-card-close="{{ tab.href }}">Close {{ t.identifier }}</button></form>{% endif %}
-        <h3><a href="{{ entry.url }}" target="_blank" rel="noopener noreferrer">{{ t.identifier }}</a>{% with phased = entry.get("phase") %}{% include "_phase.html" %}{% endwith %} {{ t.title }}</h3>
+        <h3><a href="{{ entry.url }}" target="_blank" rel="noopener noreferrer">{{ t.identifier }}</a>{% with phased = entry.get("phase") %}{% include "_phase.html" %}{% endwith %} {{ t.title }}</h3>{% if entry.get("cut_from") %}
+        <p class="qa-sub qa-cut-from">Cut from {{ entry.cut_from|markdown(3, waiting.board_base, waiting.ticket_prefix, inline=True) }}</p>{% endif %}
         {% if entry.pressed_only %}
         <p class="qa-sub">Pressed. Its next check is not ready yet.</p>
         {% else %}

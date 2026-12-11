@@ -665,7 +665,8 @@ class Refresher:
             if not current:
                 return
             if answer.ok:
-                store.save_open(began, found.to_json(), lanes.unheld(answer.value, lanes.OPEN_LIMIT))
+                store.save_open(began, found.to_json(), lanes.unheld(answer.value, lanes.OPEN_LIMIT),
+                                dict(lanes.cut_from(answer.value, lanes.OPEN_LIMIT, company, prefix)))
             else:
                 store.save_open_problem(began, answer.problem or NO_WORDS, found.to_json() if found is not None else None)
 

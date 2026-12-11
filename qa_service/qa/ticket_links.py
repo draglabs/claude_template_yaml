@@ -20,7 +20,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, Mapping, Optional, Tuple
 
-from . import archive, phases, tabs as tab_rules
+from . import archive, tabs as tab_rules
 from . import text as address_rule
 from .board import issue_url
 
@@ -61,6 +61,7 @@ class Index:
 def index_of(open_kept: Any, snapshot: Any, archive_kept: Optional[archive.Kept], framed: bool = False, phase: Any = "") -> Index:
     """The index of one page, from the kept open list (`lanes.Kept`, or None), the kept waiting and planning lists (`waiting.Snapshot`, or
     None) and the kept Archive (`archive.Kept`, or None)."""
+    from . import phases            # here: phases reads lanes, which reads this module
     opened: Dict[str, Tuple[str, str]] = {}
     planning_project = snapshot.planning_project_id if snapshot is not None else ""
     for one in open_kept.tickets if open_kept is not None else ():
