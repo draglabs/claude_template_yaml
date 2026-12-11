@@ -2,9 +2,10 @@
 one landed after all, or the accepted read upgrading one) marks a change, as a settle made by a request does (W-J8): the next request
 inside the lists' floor reads the lists once, so it is not answered from lists older than the settle. One read, not a loop: the read
 after the settle settles nothing more, and the request after it is floored again. Fake board, fake clock; nothing sleeps."""
+import test_archive as ta
 import test_landed_stands_done as ls
 import test_slow_press as sp
-from qa import fresh, presses
+from qa import archive, fresh, presses
 
 
 def lists_reads(case):
@@ -68,6 +69,15 @@ class OwnReadSettlesTest(Opens, sp.Slow):
         self.assertEqual(self.row().state, "unconfirmed")
         self.assertEqual(self.opens_read(), 0)
 
+    def test_a_settle_lifts_the_floor_even_right_after_something_that_lifts_it_once_a_floor(self):
+        """A settle is not one of the events that can be made again at once for nothing: a switch changed (or a refused press) a
+        moment before it does not use up its lift."""
+        self.held_past_the_give_back()
+        self.app.refresher.changed(self.project(), free=True)
+        self.own_read()
+        self.assertEqual(self.row().state, "superseded")
+        self.assertEqual(self.opens_read(), 1)
+
     def test_the_lift_is_one_read_whatever_number_of_reads_follow(self):
         self.held_past_the_give_back()
         self.own_read()
@@ -90,6 +100,23 @@ class OwnReadLandedLateTest(Opens, sp.Slow):
         self.assertEqual(self.opens_read(), 1)
 
 
+    def test_a_late_landing_that_leaves_a_note_he_changed_since_lifts_it_too(self):
+        self.page()
+        self.slow(160, 300)
+        self.press(note="the first words")
+        self.clock.now = self.row().gave_up_at + 121
+        self.section_now()
+        self.assertEqual(self.row().state, "superseded")
+        draft = self.drafts()[0]
+        self.post("/note", ticket="id-1", round="1", do="update", note_id=str(draft.id), note="other words", inplace=True)
+        self.clock.now = self.row().pressed_at + 170
+        self.board._tick()
+        self.own_read("board")
+        self.assertEqual(self.row().state, "done")
+        self.assertEqual([one.body for one in self.drafts()], ["other words"])      # not in the press's comment: still his
+        self.assertEqual(self.opens_read(), 1)
+
+
 class OwnReadUpgradesTest(Opens, ls.Applied):
     def test_the_accepted_read_upgrading_a_press_lifts_it_once(self):
         held = self.applied()
@@ -98,6 +125,9 @@ class OwnReadUpgradesTest(Opens, ls.Applied):
         self.page()
         self.fake.run_behind()
         del self.board.problems["issue"]
+        self.page()                                                  # the lift of the board step's own settle is used up by this open,
+        self.fake.run_behind()                                       # so what is counted below is the upgrade's
+        self.assertEqual(self.opens_read(), 0)
         self.board.rows_by_label["label-3"] = [dict(self.board.issues["id-2"])]
         self.own_read("accepted")
         self.stands()
@@ -116,3 +146,14 @@ class OwnReadUpgradesTest(Opens, ls.Applied):
         self.assertIn("Nothing was sent", self.post("/notify", ticket="id-2", round="2", draft_round="2", inplace=True).text)
         self.stands()
         self.assertEqual(self.opens_read(), 1)
+
+
+class NotifyLiftsNothingTest(Opens, ta.Case):
+    def test_a_confirming_read_that_upgrades_nothing_with_a_note_the_board_refuses_lifts_nothing(self):
+        """Send to team posted over and over with a note the board refuses reads one ticket each time, and never the lists."""
+        self.opened()
+        self.fake.run_behind()
+        self.board.problems["add_comment"] = "adding a comment could not be done: the board answered HTTP 422: locked"
+        answer = self.post("/notify", ticket="id-125", round=archive.ROUND, note="please look", tab="p-p1", sub="archive", inplace=True)
+        self.assertIn("Nothing was sent", answer.text)
+        self.assertEqual(self.opens_read(), 0)
