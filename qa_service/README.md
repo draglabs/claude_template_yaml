@@ -2675,7 +2675,8 @@ their own start scripts, proxy or test data. It is test support: not in the imag
   The standard tickets are in the open list too, with no goal (but P-2), no run and no link. `fdr_start` tickets are W-J1's (`--with w_j1`); the two layers go together (`--with w_j1 --with w_j3`), and W-J1's
   tickets then carry the same shapes. With `w_j3` alone, north's board has `fdr_start` too, for NTH-418.
 - **Ticket identifiers in text** (`--with w_j7`, W-J7, with `--with w_j3`): on each board P-1's newest `## What to try` names an open
-  ticket (P-401), a closed one the Archive keeps (P-440), one not kept (P-9999), the other board's 401, look-alikes, one in code and
+  ticket with a section (P-2: its card), an open one of the team's with none (P-401: the board), a closed one the Archive keeps
+  (P-440), one not kept (P-9999), the other board's 401, look-alikes, one in code and
   one in a link's words, and hostile text around P-401; P-1's description ends `Cut from P-440.`; P-1.2 and P-1-2 wait in round 1 and
   are refused and counted ("2 tickets from the board could not be read.").
 - **Its own directory.** Everything is written under the directory given (registrations, secrets, stores, log, pid, certificate,

@@ -15,7 +15,7 @@ class LayerTest(unittest.TestCase):
             board = self.world.boards[name]
             body = board.comments_by_issue["id-%s-1" % prefix][-1]["body"]
             self.assertTrue(body.startswith("## What to try\n"))
-            for named in ("%s-401" % prefix, "%s-440" % prefix, "%s-9999" % prefix, "%s-401" % other, "X%s-401" % prefix, "`%s-401`" % prefix,
+            for named in ("%s-2 (open, with a section" % prefix, "%s-401 (open, the team's" % prefix, "%s-440" % prefix, "%s-9999" % prefix, "%s-401" % other, "X%s-401" % prefix, "`%s-401`" % prefix,
                           "[%s-401](https://docs.example.test/" % prefix, "<script>%s-401</script>" % prefix, "%s-" % prefix + "4" * 5000):
                 self.assertIn(named, body, (name, named))
 
