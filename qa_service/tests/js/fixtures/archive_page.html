@@ -134,7 +134,7 @@ body { max-width: none; margin: 0; padding: 0; }
   body:not(.qa-framed) main.qa article[data-qa-open-card] .qa-card-close { display: block; margin: 0 0 .5rem; text-align: right; }
 }
 .qa-card-close button { margin: 0; }
-.qa-board { background: #EDEFF2; color: #12161C; border-radius: 8px; padding: 1rem; }
+.qa-board { background: #EDEFF2; color: #12161C; border-radius: 8px; padding: 1rem 1rem 5rem; }   /* the last cards scroll clear of the chat button */
 .qa-board-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: .75rem 1.5rem; margin-bottom: 1rem; }
 .qa-board-count { margin: 0; font: 600 1.4rem/1.1 system-ui, sans-serif; }
 .qa-board-number { font: 500 2.6rem/1 ui-monospace, SFMono-Regular, Menlo, monospace; margin-right: .4rem; }
@@ -245,8 +245,8 @@ main.qa { padding-bottom: calc(var(--qa-bar-room, 0px) + 2rem); }
     
   </ul></nav>
 
-  <nav class="qa-subtabs" aria-label="Waiting tickets or the Archive" data-qa-subtabs><ul>
-    <li><a href="/?tab=p-p1" data-qa-sub="waiting">Waiting</a></li>
+  <nav class="qa-subtabs" aria-label="The board or the Archive" data-qa-subtabs><ul>
+    <li><a href="/?tab=p-p1" data-qa-sub="waiting">Board</a></li>
     <li><a href="/?tab=p-p1&amp;sub=archive" data-qa-sub="archive" aria-current="page">Archive</a></li>
   </ul></nav>
   <div class="qa-waiting" data-qa-waiting hidden>

@@ -61,6 +61,20 @@ class StoreTest(helpers.Workspace):
             self.assertEqual(again.output, ["INFO:qa:opened again"])
 
 
+class LanesRowTest(helpers.Workspace):
+    def test_a_store_that_kept_the_lanes_switch_on_or_off_opens_clean(self):
+        # W-J16: the live stores hold `lanes` (off, or on where it was tried); the install drops the row and draws the lanes regardless.
+        for state in (1, 0):
+            path = os.path.join(self.data, "lanes-%d.sqlite3" % state)
+            Store(path)
+            with sqlite3.connect(path) as conn:
+                conn.execute("insert into feature_switches (name, state) values ('lanes', ?)", (state,))
+            with self.assertLogs("qa", level="INFO"):
+                Store(path)
+            with sqlite3.connect(path) as conn:
+                self.assertEqual(conn.execute("select name from feature_switches").fetchall(), [])
+
+
 class PageTest(SettingsCase):
     def setUp(self):
         super().setUp()

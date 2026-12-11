@@ -34,7 +34,6 @@ class LanesFixturesTest(tl.LanesCase):
 
     def test_the_fixtures_are_what_the_service_draws(self):
         self.keep("lanes_page.html", self.client.get("/?tab=p-p1", tl.HOST))
-        self.keep("lanes_fragment_same.html", self.client.get("/view/board?tab=p-p1", tl.HOST))
         # ACM-41 moves to In review, ACM-45 arrives In progress, ACM-43 leaves.
         rows = self.board.open_rows
         rows[3] = tl.open_row(41, "in_review", "a-ref")
