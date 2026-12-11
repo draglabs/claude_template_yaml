@@ -307,7 +307,7 @@ RUN_STATES = ("active", "finished", "none")
 # The builders the framework names, added to the agents by the layer w_j3 (the standard data has only FW_Developer as a builder).
 BUILDERS = [{"id": "a-par", "name": "FW_Parallel_Developer"}, {"id": "a-orch", "name": "FW_Orchestrator"}]
 # A list row's blockerAttention with no link, as the live board sends it (its most common form; a labelled blocked ticket may carry
-# the needs_attention form instead, NEEDS_ATTENTION). The product decides by unresolvedBlockerCount only.
+# the needs_attention form instead, `needs_attention`). The product decides by unresolvedBlockerCount only.
 NO_ATTENTION: Dict[str, Any] = {"attentionBlockerCount": 0, "blockingTreeLive": False, "coveredBlockerCount": 0, "directBlockerIssueId": None,
                                 "pendingFinalizeBlockerIssueIds": [], "reason": None, "sampleBlockerIdentifier": None,
                                 "sampleStalledBlockerIdentifier": None, "stalledBlockerCount": 0, "state": "none", "terminalBlocker": None,
@@ -401,17 +401,17 @@ def lanes(board, now: float, identifier: str, assignee: Any = _UNSET, status: An
     kids = tickets(children, "children") if children is not _UNSET else None
     if run is not _UNSET and run not in RUN_STATES:
         raise ValueError("run is %s, not %r" % (", ".join(RUN_STATES), run))
-    ticket = put_ticket(board, now, identifier, fields={key: value for key, value in changes.items() if value is not None})
-    for key in ("assigneeAgentId", "goalId"):
-        if key in changes and changes[key] is None:
-            board.issues[tid][key] = None
+    # Nobody and no goal are null on the board, not a missing field (put_ticket takes None as "remove the field"): set first, so the
+    # ticket's rows in the label lists, which put_ticket writes again, say null as its row in the open list does.
+    board.issues[tid] = dict(board.issues[tid], **{key: None for key, value in changes.items() if value is None})
+    put_ticket(board, now, identifier, fields={key: value for key, value in changes.items() if value is not None})
     if blockers is not None:
         board.blocked_by[tid] = blockers
     if kids is not None:
         board.children[tid] = kids
     if run is not _UNSET:
         _set_run(board, now, tid, run, run_hours)
-    return board.issues[tid] if ticket is not None else ticket
+    return board.issues[tid]
 
 
 def lane_ticket(board, now: float, identifier: str, status: str, assignee: Optional[str], hours: float, title: str,

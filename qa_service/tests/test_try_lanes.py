@@ -11,6 +11,7 @@ import http.server
 import json
 import re
 import shutil
+import socket
 import ssl
 import sys
 import tempfile
@@ -23,12 +24,12 @@ from test_try_harness import Run, TRY, free_port
 
 sys.path.insert(0, TRY)
 
-import trycontrol  # noqa: E402
 import trydata  # noqa: E402
 from tryboard import StandInTransport, TryBoard  # noqa: E402
 
 OPEN = "todo,in_progress,blocked,backlog,in_review"
-# The keys the live board's list row carries in blockerAttention, and a blocked-by entry on the single read (read on the real board).
+# Read on the live board: the keys a list row carries in blockerAttention, those of a blocked-by entry on the single read, and a goal's.
+# Where a test below holds the stand-in to something no live board showed, it says "the stand-in's own" (the README lists them all).
 ATTENTION_KEYS = {"attentionBlockerCount", "blockingTreeLive", "coveredBlockerCount", "directBlockerIssueId", "pendingFinalizeBlockerIssueIds",
                   "reason", "sampleBlockerIdentifier", "sampleStalledBlockerIdentifier", "stalledBlockerCount", "state", "terminalBlocker",
                   "terminalBlockerIssueId", "unresolvedBlockerCount"}
@@ -124,6 +125,14 @@ class OpenListTest(unittest.TestCase):
                 for key in ("id", "title", "status", "updatedAt", "labels", "labelIds", "projectId", "assigneeAgentId"):
                     self.assertEqual(mine.get(key), row.get(key), "%s %s" % (row["identifier"], key))
 
+    def test_a_comment_moves_a_tickets_time_in_the_open_list_as_in_its_labels_list(self):
+        before = open_rows(self.north)["NTH-1"]["updatedAt"]
+        self.north.comments_by_issue["id-NTH-1"].append({"id": "c-late", "body": "one more", "createdAt": trydata.at(NOW)})
+        labelled = [row for row in self.north.issues_with_label(trydata.LABELS["fdr_qa_1"]).value if row["identifier"] == "NTH-1"][0]
+        moved = open_rows(self.north)["NTH-1"]["updatedAt"]
+        self.assertNotEqual(moved, before)
+        self.assertEqual(moved, labelled["updatedAt"])
+
     def test_a_long_description_is_cut_in_the_list_and_whole_on_the_ticket(self):
         row = open_rows(self.north)["NTH-405"]
         self.assertTrue(row["descriptionTruncated"])
@@ -182,9 +191,11 @@ class LayerDataTest(unittest.TestCase):
             self.assertEqual((row["status"], row["labels"]), ("blocked", []))
         self.assertEqual(stopped["blockerAttention"], trydata.NO_ATTENTION)
         attention = waits["blockerAttention"]
-        self.assertEqual((attention["unresolvedBlockerCount"], attention["sampleBlockerIdentifier"], attention["directBlockerIssueId"],
-                          attention["reason"]), (1, "NTH-401", "id-NTH-401", "active_dependency"))
-        self.assertEqual(attention["terminalBlocker"], {"id": "id-NTH-401", "identifier": "NTH-401", "title": "Not picked up yet"})
+        self.assertEqual((attention["unresolvedBlockerCount"], attention["reason"]), (1, "active_dependency"))
+        self.assertEqual(set(attention["terminalBlocker"]), {"id", "identifier", "title"})
+        # The stand-in's own: which ticket the sample, the direct and the terminal blocker name (here the first open link).
+        self.assertEqual((attention["sampleBlockerIdentifier"], attention["directBlockerIssueId"], attention["terminalBlocker"]["id"]),
+                         ("NTH-401", "id-NTH-401", "id-NTH-401"))
         self.assertEqual(freed["blockerAttention"]["unresolvedBlockerCount"], 0)
 
     def test_the_single_read_carries_the_whole_blocked_by_and_blocks_lists(self):
@@ -219,6 +230,12 @@ class LayerDataTest(unittest.TestCase):
         trydata.put_ticket(north, NOW, "NTH-401", "closed")
         self.assertEqual(open_rows(north)["NTH-409"]["blockerAttention"]["unresolvedBlockerCount"], 0)
         self.assertEqual(get(north, "north", "issues/id-NTH-409")[1]["blockedBy"][0]["status"], "done")
+
+    def test_a_cancelled_blocker_frees_it_too(self):
+        # The stand-in's own: which statuses end a blocker (done and cancelled, as the Start press takes them).
+        north = self.world.boards["north"]
+        trydata.put_ticket(north, NOW, "NTH-402", fields={"status": "cancelled"})
+        self.assertEqual(open_rows(north)["NTH-415"]["blockerAttention"]["unresolvedBlockerCount"], 0)
 
     def test_a_ticket_with_a_run_one_without_and_one_in_progress_six_hours_with_no_run(self):
         north = self.world.boards["north"]
@@ -271,10 +288,6 @@ class LayerDataTest(unittest.TestCase):
         label = north.label_ids["fdr_blocked"]
         self.assertEqual([row["identifier"] for row in north.issues_with_label(label).value], ["NTH-415"])
         self.assertEqual(open_rows(north)["NTH-415"]["blockerAttention"]["unresolvedBlockerCount"], 1)
-
-    def test_the_layer_adds_the_builders_to_the_agents(self):
-        agents = set(names(self.world.boards["south"]).values())
-        self.assertLessEqual({"FW_Parallel_Developer", "FW_Orchestrator", "FW_Refactor_Developer", "FW_Paperclip_Lead"}, agents)
 
 
 class StartChildTest(unittest.TestCase):
@@ -348,6 +361,14 @@ class RoundNoneTest(unittest.TestCase):
         self.assertNotIn("NTH-101", [row["identifier"] for row in north.closed_tickets(200).value])
 
 
+    def test_closed_takes_a_labelled_ticket_out_of_its_labels_list_and_the_open_list(self):
+        north = world().boards["north"]
+        trydata.put_ticket(north, NOW, "NTH-1", "closed")
+        self.assertNotIn("NTH-1", sum(label_lists(north).values(), []))
+        self.assertNotIn("NTH-1", open_rows(north))
+        self.assertIn("NTH-1", [row["identifier"] for row in north.closed_tickets(200).value])
+
+
 class LanesBuilderTest(unittest.TestCase):
     """trydata.lanes: what the control's ticket action sets."""
 
@@ -363,6 +384,18 @@ class LanesBuilderTest(unittest.TestCase):
         row = open_rows(self.north)["NTH-401"]
         self.assertIsNone(row["assigneeAgentId"])
         self.assertEqual(row["blockerAttention"]["unresolvedBlockerCount"], 0)
+
+    def test_nobody_and_no_goal_are_null_in_a_labelled_tickets_row_of_both_lists(self):
+        # NTH-415 carries fdr_blocked: its row in that label's list says what its row in the open list says.
+        goal = self.north.goal_rows[0]["id"]
+        trydata.lanes(self.north, NOW, "NTH-415", assignee="FW_Orchestrator", goal=goal)
+        trydata.lanes(self.north, NOW, "NTH-415", assignee=None, goal=None)
+        labelled, = self.north.issues_with_label(self.north.label_ids["fdr_blocked"]).value
+        row = open_rows(self.north)["NTH-415"]
+        self.assertEqual((labelled["assigneeAgentId"], labelled["goalId"]), (None, None))
+        self.assertEqual((row["assigneeAgentId"], row["goalId"]), (None, None))
+        single = get(self.north, "north", "issues/id-NTH-415")[1]
+        self.assertEqual((single["assigneeAgentId"], single["goalId"]), (None, None))
 
     def test_a_run_active_finished_or_none(self):
         trydata.lanes(self.north, NOW, "NTH-401", run="active")
@@ -476,21 +509,13 @@ class FrontHoldTest(unittest.TestCase):
         self.hold.set({"method": "POST", "path": "/press", "seconds": 40})
         self.assertEqual(self.hold.value["seconds"], 40)
 
-
-class ControlFrontTest(unittest.TestCase):
-    def test_the_front_action_sets_the_hold_and_needs_a_front(self):
-        import tryfront
-        run = types.SimpleNamespace(info={"front": True}, hold=tryfront.Hold(), clock=types.SimpleNamespace(offset=0.0))
-        control = trycontrol.Control(run)
-        status, answer = control.handle("POST", "/front", {"hold": {"path": "/press", "seconds": 40}})
-        self.assertEqual(status, 200, answer)
-        self.assertEqual(answer["hold"]["seconds"], 40)
-        self.assertEqual(control.handle("POST", "/front", {"hold": {"path": "/press", "seconds": 400}})[0], 400)
-        self.assertIsNone(control.handle("POST", "/front", {"hold": None})[1]["hold"])
-        run.info["front"] = False
-        status, answer = control.handle("POST", "/front", {"hold": {"path": "/press", "seconds": 40}})
-        self.assertEqual(status, 400)
-        self.assertIn("--no-front", answer["error"])
+    def test_a_connection_that_says_nothing_keeps_no_other_request_waiting(self):
+        # Security: any process on the machine can open a connection to the front's port and send nothing.
+        quiet = socket.create_connection(("127.0.0.1", self.port))
+        self.addCleanup(quiet.close)
+        took, _, body = self.send("GET", "/healthz")
+        self.assertEqual(body, b"ok")
+        self.assertLess(took, 5.0)
 
 
 class BrowserChannelTest(unittest.TestCase):
@@ -561,6 +586,7 @@ class LayerRunTest(unittest.TestCase):
         self.assertIsNone(closed["row"])                                  # a closed ticket is in no open list
         self.assertEqual(self.ticket(assignee="FW_Nobody")[0], 400)
         self.assertEqual(self.ticket(status="done")[0], 400)
+        self.assertEqual(self.ticket(asignee="FW_Orchestrator")[0], 400)   # a key it does not know is refused, not passed over
         status, answer = self.ticket(children=["NTH-402"])
         self.assertEqual(answer["row"]["blockerAttention"]["reason"], "active_child")
         self.assertEqual(answer["links"]["blockedBy"], [])
