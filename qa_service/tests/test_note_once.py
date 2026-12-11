@@ -339,13 +339,15 @@ class OursFailedAfterTheBoardTest(Case):
         self.assertIn("Sent 1 note on ACM-1", self.notify())
 
 
-class PressUnchangedTest(Case):
-    def test_a_press_with_the_same_text_goes_as_today(self):
+class PressTest(Case):
+    def test_a_press_with_the_same_text_goes_without_it(self):
+        # W-J20 (was: the press carried it again): the press goes, its note does not; tests/test_press_note_once.py has the rest.
         self.notify()
         answer = self.post("/press", ticket="id-1", kind="complete", note=TEXT, inplace=True).text
-        self.assertIn("Sent, with your note.", answer)
+        self.assertNotIn("Sent, with your note.", answer)
+        self.assertIn("This note was already sent to ACM-1", answer)
         self.assertEqual(len(comments_made(self.board)), 1)
-        self.assertIn(TEXT, self.board.writes[-1]["body"])
+        self.assertNotIn(TEXT, self.board.writes[-1]["body"])
 
 
 class NewTicketTest(Case):
