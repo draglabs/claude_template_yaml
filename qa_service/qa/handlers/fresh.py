@@ -29,8 +29,7 @@ def board_page(request: Request, tab: str) -> Dict[str, Any]:
 
 def version_of(request: Request, page: Dict[str, Any]) -> str:
     """The version the page, the poll and the fragment share: with the `lanes` switch on, the lanes' kept read is part of it (W-J4)."""
-    kept = lanes.kept_of(request.project)
-    return fresh.version(page) if kept is None else fresh.version(page, lanes.version_part(kept))
+    return fresh.version(page, lanes.version_part(lanes.kept_of(request.project)))
 
 
 def page_part(request: Request, page: Dict[str, Any]) -> Dict[str, Any]:

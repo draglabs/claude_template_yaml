@@ -169,7 +169,8 @@ class WhatIsKeptTest(unittest.TestCase):
 class WhichRowsAreKeptTest(unittest.TestCase):
     def test_every_open_ticket_of_this_board_and_company_in_the_tab_todays_view_gives_it(self):
         kept = read([row(1), row(2, projectId="pp"), row(3, projectId="p2"), row(4, projectId="px"), row(5, projectId=None),
-                     row(6, identifier="OTH-6"), row(7, companyId="other-company"), row(8, projectId="p-unknown"), row(9, projectId=7)])
+                     row(6, identifier="OTH-6"), row(7, companyId="other-company"), row(8, projectId="p-unknown"), row(9, projectId=7),
+                     row(10, identifier="ACMX-10")])                 # a prefix that only begins like this one is another board's
         tabs = {ticket.identifier: ticket.tab for ticket in kept.tickets}
         # tabs.tab_of, as today's view places a labelled ticket: the Planning tab, a named project's own, else the unknown tab
         self.assertEqual(tabs, {"ACM-1": "p-p1", "ACM-2": "planning", "ACM-3": "p-p2", "ACM-4": "p-px", "ACM-5": "unknown",
@@ -234,6 +235,8 @@ class FullListTest(unittest.TestCase):
         first = read([row(n) for n in range(1, 7)], began=NOW)
         cut = read([row(7), row(8)], previous=first, began=NOW + 60, limit=2)
         self.assertEqual([ticket.identifier for ticket in cut.absent], ["ACM-1", "ACM-2"])
+        again = read([row(9), row(10)], previous=cut, began=NOW + 120, limit=2)
+        self.assertEqual([ticket.identifier for ticket in again.absent], ["ACM-7", "ACM-8"])          # the latest seen first
         # what is remembered is not drawn, so it does not move the version
         self.assertEqual(lanes.version_part(cut), lanes.version_part(lanes.Kept(COMPANY, cut.tickets, cut.came, cut.full, projects=cut.projects)))
 
@@ -247,6 +250,9 @@ class BoundedTest(unittest.TestCase):
                          (["ACM-%d" % n for n in range(1, 6)], 10, True, 0))
         self.assertEqual(lanes.unknown_projects([row(1), row(2, projectId="p9")], COMPANY, PREFIX, NAMES, 1), set())
         self.assertEqual(lanes.unknown_projects([row(1), row(2, projectId="p9")], COMPANY, PREFIX, NAMES, 2), {"p9"})
+        # a row of another board or company asks nothing of this one's
+        self.assertEqual(lanes.unknown_projects([row(1, identifier="OTH-1", projectId="p9"), row(2, companyId="other", projectId="p8")],
+                                                COMPANY, PREFIX, NAMES), set())
 
     def test_a_title_and_a_name_are_cut_and_marked(self):
         long = "<b>" + "T" * 1_000_000
@@ -343,6 +349,9 @@ class TimeInLaneTest(unittest.TestCase):
         self.assertEqual((one(kept, 1).waited_from, one(kept, 1).at_least), (NOW - 7200, False))
         # its lane is not the one today's page has it waiting in: the lane's own sighting
         self.assertEqual((one(kept, 2).waited_from, one(kept, 2).at_least), (min(lanes.parse_time("2027-01-15T06:00:00Z"), NOW), True))
+        # today's page has no time for it (a planning ticket with no blocked time): the lane's own sighting
+        unknown = one(read([row(3, "blocked", labels=("fdr_question",))], waiting={"id-3": (lanes.BLOCKED, None, False)}), 3)
+        self.assertEqual((unknown.waited_from, unknown.at_least), (min(lanes.parse_time("2027-01-15T06:00:00Z"), NOW), True))
 
 
 class RunsTest(unittest.TestCase):
@@ -403,6 +412,8 @@ class KeptTest(unittest.TestCase):
         self.assertNotEqual(lanes.version_part(again), lanes.version_part(moved))
         goal = read([row(1, activeRun={})], previous=first, began=NOW + 60, goals=(("goal-1", "exec"),))
         self.assertNotEqual(lanes.version_part(first), lanes.version_part(goal))
+        renamed = read([row(1, activeRun={}, title="Another title")], previous=first, began=NOW + 60)
+        self.assertNotEqual(lanes.version_part(first), lanes.version_part(renamed))
 
 
 if __name__ == "__main__":

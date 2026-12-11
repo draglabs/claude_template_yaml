@@ -107,12 +107,21 @@ class ReadTest(LanesCase):
         self.assertEqual(self.kept().goals, (("goal-1", "exec-first"), ("goal-2", "exec-second")))
         self.assertFalse(self.kept().full)
         self.assertEqual(self.kept().came, 7)
+        self.assertEqual(self.store().load_open().read_at, built.lane_since)          # when the read began
 
     def test_the_waiting_tickets_show_the_wait_todays_page_shows(self):
         self.refresh()
+        # a ticket whose row says when it was blocked: today's page knows its wait exactly, the lane's own sighting does not
+        self.board.rows_by_label["label-1"].append(tv.row(3, (tv.L1,), blockedTransitionAt="2026-11-30T08:00:00Z"))
+        self.board.open_rows.append(open_row(3, "blocked", "a-builder", (tv.L1,)))
+        self.refresh()
         snapshot = waiting.snapshot_of(self.store().load_list().body)
-        mine = [one for one in snapshot.tickets if one.id == "id-1"][0]
-        self.assertEqual((self.ticket(1).waited_from, self.ticket(1).at_least), (mine.waiting_since, mine.waited_at_least))
+        mine = [one for one in snapshot.tickets if one.id == "id-3"][0]
+        self.assertFalse(mine.waited_at_least)
+        self.assertEqual((self.ticket(3).lane, self.ticket(3).waited_from, self.ticket(3).at_least), (lanes.QA, mine.waiting_since, False))
+        planned = snapshot.planning[0]
+        self.assertEqual((self.ticket(20).waited_from, self.ticket(20).at_least), (planned.since, planned.waited_at_least))
+        self.assertNotEqual(self.ticket(20).waited_from, self.ticket(20).lane_since)
 
     def test_a_refresh_costs_todays_calls_and_two_more(self):
         self.store().set_switch(SWITCH, False)
@@ -332,6 +341,23 @@ class WhoseTest(LanesCase):
         self.store().save_open(self.clock(), json.dumps(body))
         self.assertIsNone(self.kept())
 
+    def test_what_another_company_kept_here_is_never_carried_into_a_read(self):
+        # the registration's company was changed: the read kept is another company's, and a goals call that fails must not keep its goals
+        self.refresh()
+        body = json.loads(self.store().load_open().body)
+        body.update(company="another-company", goals=[["goal-theirs", "their secret goal"]])
+        self.store().save_open(self.clock(), json.dumps(body))
+        self.board.problems["goals"] = "the goals failed"
+        self.refresh()
+        self.assertEqual(self.kept().goals, ())
+        self.assertNotIn("their secret goal", self.store().load_open().body)
+        body.update(tickets=[dict(body["tickets"][0], title="their secret ticket")])
+        self.store().save_open(self.clock(), json.dumps(body))
+        self.board.problems["open_tickets"] = "the open list failed"
+        self.refresh()
+        self.assertIsNone(self.kept())
+        self.assertEqual(self.store().load_open().problem, "the open list failed")
+
     def test_a_ticket_kept_under_another_ticket_prefix_is_not_this_boards(self):
         # the registration's prefix was changed after a read: what is kept of the old one is not shown, before any new read
         self.refresh()
@@ -392,6 +418,9 @@ class StepsTest(LanesCase):
         self.assertEqual(self.counted(), {"open_tickets": 2, "goals": 2})
 
     def test_the_status_page_reads_nothing_of_it(self):
+        self.client.get("/status", HOST)               # a first open, with no list kept
+        self.fake.run_behind()
+        self.assertEqual(self.counted(), {"open_tickets": 0, "goals": 0})
         self.refresh()
         self.board.calls.clear()
         self.client.get("/status", HOST)
@@ -432,6 +461,17 @@ class VersionTest(LanesCase):
         page = self.page()
         self.assertIn('data-qa-version="%s"' % self.version(), page)
         self.assertIn('data-qa-version="%s"' % self.version(), self.client.get("/view/board", HOST).text)
+
+    def test_it_is_a_digest_and_says_nothing_of_what_is_kept(self):
+        self.board.open_rows[3] = open_row(41, title="SECRET-TITLE")
+        self.board.goal_rows = [{"id": "goal-1", "title": "SECRET-GOAL"}]
+        self.refresh()
+        self.assertEqual(self.ticket(41).title, "SECRET-TITLE")
+        answer = self.client.get("/view/version", HOST).text
+        self.assertNotIn("SECRET", answer)
+        self.assertRegex(self.version(), r"\A[0-9a-f]{16,64}\Z")
+        self.assertNotIn("SECRET", self.page())
+        self.assertNotIn("SECRET", self.client.get("/view/board", HOST).text)
 
     def test_off_it_does_not_move_for_the_same_change(self):
         self.store().set_switch(SWITCH, False)

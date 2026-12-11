@@ -37,7 +37,7 @@ Decides only (but `kept_of`, which reads the project's store): no request, no cl
 from __future__ import annotations
 
 import json
-from dataclasses import MISSING, asdict, dataclass, field, fields, replace
+from dataclasses import asdict, dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Collection, Dict, Mapping, Optional, Sequence, Tuple
 
 from . import tabs as tab_rules
@@ -166,9 +166,8 @@ class Kept:
             return None
         try:
             data = as_kept(body)
-            # Every field without a default must be there, and none this code does not know; one with a default may be missing.
-            if not isinstance(data, dict) or not _required(cls) <= set(data) <= {one.name for one in fields(cls)}:
-                return None
+            # Every field without a default must be there, and none this code does not know (the constructor refuses both); one with a
+            # default may be missing.
             data["tickets"] = tuple(OpenTicket.from_dict(one) for one in data["tickets"])
             data["absent"] = tuple(OpenTicket.from_dict(one) for one in data.get("absent", ()))
             data["goals"] = tuple((one[0], one[1]) for one in data.get("goals", ()))
@@ -180,10 +179,6 @@ class Kept:
 
     def goal_title(self, goal_id: str) -> str:
         return dict(self.goals).get(goal_id, "")
-
-
-def _required(cls) -> set:
-    return {one.name for one in fields(cls) if one.default is MISSING and one.default_factory is MISSING}
 
 
 def _ours(row: Mapping[str, Any], company: str, prefix: str) -> bool:
