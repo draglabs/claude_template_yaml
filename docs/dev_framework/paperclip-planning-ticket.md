@@ -76,8 +76,8 @@ new ticket is for work with no running home.
   `## Added work`, with the work item's path and its acceptance criteria verbatim. The
   comment wakes its holder, which builds it on that ticket.
 - **A new ticket:** in the board project of the code repo it belongs to, class *work*,
-  the work item's path and acceptance criteria verbatim in the description, then the
-  line `Cut from <this planning ticket's identifier>`, assigned straight to
+  the description's first line `Cut from <this planning ticket's identifier>`, then the
+  work item's path and acceptance criteria verbatim, assigned straight to
   `FW_Parallel_Developer` (`FW_Orchestrator` only for big work). Several pieces are
   several tickets, each named in your closing comment.
 - **It waits for the founder's Start:** create it with status `blocked` and the label
