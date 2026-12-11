@@ -664,7 +664,9 @@ and protected release tags that only the service's release token may create. Wha
   press" after a failed read), with no board call and no record, and marks no change (the lists' floor is not lifted). Checked under
   the ticket's lock, after every sentence a press says without the board (already pressed, out of date, not at that stage): two
   pressers at once share it, and a typed note is kept as a draft first, as for any press. Measured with the fake board, 20 refused
-  presses in a burst: 60 board calls before, 3 after; 79 before and 7 after when the refusal is a 422, which drops the kept ids.
+  presses in a burst: 60 board calls before, 3 after; 79 before and 7 after when the refusal is a 422, which drops the kept ids. On
+  a try run (`--board http`, a 422 refusal), 20 clicks in a browser about 2.2 s apart (37 s): 8 updates, one a floor, where every
+  click was one before; 20 posts at once after that: none.
   - **Never floored:** the first press of a kind on a ticket; another kind (Accept and Accept, keep the flag are two); another
     ticket; any press after the 5 seconds. A press of that kind on that ticket that leaves a record (landed or held) drops the
     memory, so a refusal, then a press that lands by anyone, then a press is answered as today ("has already been pressed").
