@@ -99,6 +99,14 @@ class DrawnTest(tp.Case):
         self.refresh()
         self.assertNotEqual(json.loads(before)["version"], json.loads(self.client.get("/view/version", tp.HOST).text)["version"])
 
+    def test_a_pair_kept_under_another_prefix_is_not_drawn(self):
+        store = self.store()                # kept before the registration's prefix was changed: not this board's planning ticket
+        listed = store.load_open()
+        store.save_open(listed.read_at, listed.body, (), {"id-41": "OTH-12", "id-1": "ACM-20"})
+        text = self.page(path="/?tab=p-p1")
+        self.assertNotIn("OTH-12", text)
+        self.assertIn("Cut from " + LINK_CARD, text)
+
     def test_another_boards_planning_ticket_is_no_link(self):
         self.board.open_rows[3]["description"] = "Cut from OTH-12"
         self.refresh()

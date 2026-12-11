@@ -83,8 +83,10 @@ class TargetTest(unittest.TestCase):
         # the Archive shows every closed ticket whatever the phase, and keeps the filter for the way back (W-J6)
         self.assertEqual(ticket_links.target("ACM-100", built, BOARD, "ACM").href,
                          "/?tab=p-p1&sub=archive&phase=goal-1&shown=10&open=ACM-100#a-ACM-100")
-        forged = index(phase="goal-9", goals=goals, opened=opened)
+        # a phase the address asked for that is no kept goal's id is put in no address (W-J6)
+        forged = index(phase="goal-9", goals=goals, opened=opened, closed=[closed_entry("ACM-100")])
         self.assertEqual(ticket_links.target("ACM-5", forged, BOARD, "ACM").href, "/?tab=p-p1&card=ACM-5")
+        self.assertEqual(ticket_links.target("ACM-100", forged, BOARD, "ACM").href, "/?tab=p-p1&sub=archive&shown=10&open=ACM-100#a-ACM-100")
 
     def test_an_open_ticket_with_no_section_leads_to_the_board_as_one_not_kept_does(self):
         opened = (open_ticket("ACM-5"), open_ticket("ACM-6"))
@@ -97,6 +99,18 @@ class TargetTest(unittest.TestCase):
     def test_only_an_identifier_of_the_boards_shape_and_prefix_has_a_target(self):
         for text in ("ACM-0", "ACM-012", "acm-5", "XACM-5", "ACM-5a", "ACM-1234567890", "OTH-5", "ACM-5 ", "ACM-1.2", "ACM-1-2", ""):
             self.assertIsNone(ticket_links.target(text, index(), BOARD, "ACM"), text)
+        self.assertEqual(ticket_links.target("ACM-123456789", index(), BOARD, "ACM").href, BOARD + "/ACM/issues/ACM-123456789")
+        # the prefix is the registered text, character for character: never a pattern
+        self.assertIsNone(ticket_links.target("AxM-5", None, BOARD, "A.M"))
+        self.assertEqual(ticket_links.target("A.M-5", None, BOARD, "A.M").href, BOARD + "/A.M/issues/A.M-5")
+
+    def test_a_board_address_the_link_rule_refuses_is_no_link(self):
+        # the board's link is passed by text.link_target as every address the Markdown path draws is: a prefix that makes it no plain
+        # address (the registry takes any text) leaves the identifier as text
+        for prefix in ('A"M', "A M", "A<M", "A\\M"):
+            self.assertIsNone(ticket_links.target(prefix + "-5", None, BOARD, prefix), prefix)
+            self.assertNotIn("<a ", str(markdown.render(prefix + "-5", board=BOARD, prefix=prefix)))
+        self.assertIsNone(ticket_links.target("ACM-5", None, "", "ACM"))
 
     def test_a_section_of_a_ticket_the_open_list_does_not_hold_leads_to_it(self):
         built = ticket_links.index_of(None, None, {"id-9": ("ACM-9", "p-p2")})
@@ -141,7 +155,7 @@ class DrawnTest(unittest.TestCase):
     def test_at_most_max_links_per_text_and_the_rest_as_text(self):
         text = " ".join(["ACM-5"] * (ticket_links.MAX_LINKS + 3))
         out = R(text, index())
-        self.assertEqual(out.count("<a "), ticket_links.MAX_LINKS)
+        self.assertEqual((out.count("<a "), ticket_links.MAX_LINKS), (100, 100))
         self.assertTrue(out.endswith(" ACM-5 ACM-5 ACM-5</p>"))
 
     def test_without_an_index_the_board_link_of_before(self):
