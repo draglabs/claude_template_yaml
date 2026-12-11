@@ -470,8 +470,10 @@ class VersionTest(LanesCase):
         answer = self.client.get("/view/version", HOST).text
         self.assertNotIn("SECRET", answer)
         self.assertRegex(self.version(), r"\A[0-9a-f]{16,64}\Z")
-        self.assertNotIn("SECRET", self.page())
-        self.assertNotIn("SECRET", self.client.get("/view/board", HOST).text)
+        # W-J5 draws the lanes: the card's title is on the page and the fragment (the version still says nothing of it).
+        self.assertIn("SECRET-TITLE", self.page())
+        self.assertIn("SECRET-TITLE", self.client.get("/view/board", HOST).text)
+        self.assertNotIn("SECRET-GOAL", self.page())                 # the phase is W-J6's to draw
 
     def test_off_it_does_not_move_for_the_same_change(self):
         self.store().set_switch(SWITCH, False)
