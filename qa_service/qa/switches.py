@@ -45,6 +45,9 @@ SWITCHES: tuple = (
     Switch("start-press", "Shows each ticket that carries fdr_start in a stage Not started in its project's tab, with a Start button: the "
            "press posts his notes under the line Start, clears fdr_start, and sets the ticket in progress, or, while it waits on an open "
            "blocker, leaves it to begin by itself when that one closes.", "W-J1", "2026-12-10"),
+    Switch("lanes", "The six-lane board: draws each tab's open tickets, labelled or not, as cards in six lanes (Not started, Blocked, "
+           "In progress, QA, In review, Acceptance). For now it only reads them: each refresh of the view reads the company's open tickets "
+           "in one list and its goals in one more, and keeps them; nothing on the page changes yet.", "W-J4", "2026-12-10"),
 )
 
 

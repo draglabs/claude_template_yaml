@@ -46,7 +46,7 @@ SAID_KEPT_S = 60
 LISTS_FLOOR_S = 10
 TICKET_FLOOR_S = 5
 # The apps' status addresses are not the board, and a release followed from an open needs them as they are: they are not floored.
-FLOORED_STEPS = ("board", "runs", "accepted")
+FLOORED_STEPS = ("board", "runs", "accepted", "lanes")
 
 # The words waiting.how_long writes: an age, taken out of the first half of a print, with the "as of ... ago" a kept read is drawn with.
 _AS_OF = re.compile(r" as of (?:less than a minute|\d+ (?:minute|hour|day)s?) ago")
@@ -78,9 +78,10 @@ def _stable(value: Any) -> str:
     return print_of(value).split(".")[0]
 
 
-def version(page: Mapping[str, Any]) -> str:
+def version(page: Mapping[str, Any], lanes: Any = None) -> str:
     """The version of the board part of a page (view.build's value): its head, its tabs and their counts, and each unit's head and block,
-    every one without its ages. The tab on view is not part of it."""
+    every one without its ages. The tab on view is not part of it. `lanes`: what of the lanes' kept read would be drawn (lanes.version_part),
+    given only with the `lanes` switch on; None leaves the version as it was without it."""
     waiting, planning = page["waiting"], page["planning"]
     parts = [
         _stable(tuple(sorted((key, value) for key, value in waiting.items() if key != "tickets"))),
@@ -92,6 +93,8 @@ def version(page: Mapping[str, Any]) -> str:
     for key in ("new", "orphans"):
         if key in planning:
             parts.append((key, acts_print(planning[key]).split(".")[0]))
+    if lanes is not None:
+        parts.append(("lanes", _digest(repr(lanes))))
     return _digest(repr(parts))
 
 

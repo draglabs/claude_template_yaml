@@ -16,7 +16,7 @@ import json
 from dataclasses import asdict
 from typing import Any, Callable, Collection, ContextManager, Dict, Iterator, List, Mapping, Optional, Set, Tuple
 
-from . import accepted, archive, comment_reads, fresh, planning, presses, pressed, pulls, redact, release_follow, release_read, releases, settle, stays, waiting
+from . import accepted, archive, comment_reads, fresh, lanes, planning, presses, pressed, pulls, redact, release_follow, release_read, releases, settle, stays, waiting
 from .appsite import DEV, PRODUCTION
 from .answer import Answer, Deadline
 from .board import Board, Identity
@@ -64,7 +64,10 @@ FOLLOW_STEPS = ("apps", "follow")
 # The Archive (W-H11) is its own step, asked for only by a page that shows an Archive, by a note sent from it, or by a rundown opened in it:
 # never part of a step list above, so a view with the Archive closed (or its switch off) reads nothing of it.
 ARCHIVE_STEPS = ("archive",)
-ALL_STEPS = ("board", "runs", "apps", "accepted", "git", "pulls", "release", "follow", "archive")
+# W-J4, behind the `lanes` switch: the company's open tickets and its goals, a step of the view's read (view_steps) and the poll's, last, so
+# a slow or dead board for it takes nothing from the steps before it. Never in a first open's request, never on the status page.
+LANES_STEPS = ("lanes",)
+ALL_STEPS = ("board", "runs", "apps", "accepted", "git", "pulls", "release", "follow", "archive", "lanes")
 # A release in flight is followed this often, off any page, until it is live, failed or no longer followed.
 FOLLOW_EVERY_S = 30
 
@@ -73,6 +76,11 @@ NOT_ONE_COMPANY = ("The board key for this project reaches more than one company
 INSTANCE_ADMIN = "The board key for this project is an instance admin's, so the view does not use it and shows nothing from the board."
 OTHER_COMPANY = ("The board key for this project does not reach this project's company, so the view does not use it "
                  "and shows nothing from the board.")
+
+
+def view_steps(project: Project) -> Tuple[str, ...]:
+    """The view's steps: VIEW_STEPS, and the lanes' read while the `lanes` switch is on (off: exactly VIEW_STEPS)."""
+    return VIEW_STEPS + (LANES_STEPS if switches.is_on(project, lanes.SWITCH) else ())
 
 
 def key_refusal(identity: Identity, company: str) -> str:
@@ -203,6 +211,18 @@ def read_board(board: Board, company: str, prefix: str, previous: Optional[Snaps
         agents=agent_ids,
         planning=tuple(planning.tickets_from(final, planning_comments, agent_ids.get(planning.STRATEGIST, ""))),
         planning_project_id=_project_id(names, planning_project), planning_problem=planning_problem))
+
+
+# The lane of each round of today's page: a ticket shown waiting in it, and in that lane, shows the wait today's page shows (W-J4).
+_LANE_OF_ROUND = {waiting.FIRST: lanes.QA, waiting.SECOND: lanes.ACCEPTANCE, waiting.START: lanes.NOT_STARTED}
+
+
+def _waiting_lanes(snapshot: Snapshot) -> Dict[str, Tuple[str, Optional[float], bool]]:
+    """Ticket id -> (the lane of the round today's page has it waiting in, the time its wait is shown from, whether that is "at least")."""
+    found = {one.id: (_LANE_OF_ROUND[one.round], one.waiting_since, one.waited_at_least) for one in snapshot.tickets}
+    for one in snapshot.planning:
+        found.setdefault(one.id, (lanes.BLOCKED, one.since or None, one.waited_at_least))
+    return found
 
 
 def _project_id(names: Dict[str, str], wanted: str) -> str:
@@ -588,6 +608,51 @@ class Refresher:
                 else:
                     store.keep_rundown(one.ticket, tried, entry.updated_at, None, answer.problem)
 
+    def _keep_lanes(self, project: Project, deadline: Deadline) -> None:
+        """The lanes' tickets (W-J4): the company's open list and its goals, side by side, then the project names only when a row names
+        one not known. Nothing at all with the `lanes` switch off (asked again here: a step queued while it was on may run after), with no
+        usable list kept, or with the key refused. A list that fails leaves what was kept and keeps the failure beside it; goals that fail
+        leave the goals last read, and say why only in what is kept: a board with no goals, or refusing them, is no error."""
+        if not switches.is_on(project, lanes.SWITCH):
+            return
+        store, registration = project.store, project.registration
+        listed = store.load_list()
+        snapshot = waiting.snapshot_of(listed.body if listed else None)
+        if snapshot is None or snapshot.refusal:
+            return
+        company, prefix = registration.board.company, registration.board.ticket_prefix
+        kept_row = store.load_open()
+        previous = lanes.Kept.from_json(kept_row.body if kept_row else None)
+        previous = previous if previous is not None and previous.company == company else None
+        board, began = self._services.board_for(project, deadline), self._clock()
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            listing = pool.submit(_one_ask, lambda: board.open_tickets(lanes.OPEN_STATUSES, lanes.OPEN_LIMIT), "reading the open tickets")
+            goals = pool.submit(_one_ask, board.goals, "reading the goals")
+            answer, goals_answer = listing.result(), goals.result()
+        names = dict(previous.projects) if previous else {}
+        names.update(snapshot.projects)
+        problem = answer.problem if not answer.ok else ""
+        if answer.ok and lanes.unknown_projects(answer.value, company, prefix, names):
+            asked = _one_ask(board.projects, "reading the board's projects")
+            if asked.ok:
+                names.update(asked.value)
+            else:
+                problem = "the board's projects could not be read, so the open tickets cannot be placed: %s" % asked.problem
+        if not problem:
+            found = lanes.read(answer.value, answer.dropped, company=company, prefix=prefix, registered=lanes.registered_ids(names, registration),
+                               agents={agent_id: name for name, agent_id in snapshot.agents.items()}, previous=previous, began=began,
+                               waiting=_waiting_lanes(snapshot),
+                               goals=lanes.goals_from(goals_answer.value, company) if goals_answer.ok else (previous.goals if previous else ()),
+                               goals_problem="" if goals_answer.ok else goals_answer.problem or NO_WORDS, projects=names,
+                               limit=lanes.OPEN_LIMIT)
+        with self._held(project) as current:
+            if not current:
+                return
+            if problem:
+                store.save_open_problem(began, problem)
+            else:
+                store.save_open(began, found.to_json())
+
     def _keep_statuses(self, project: Project, deadline: Deadline) -> None:
         """Asks every status address the registration names, side by side, and keeps each answer or failure."""
         sites = self._services.appsite_for(project, deadline)
@@ -806,7 +871,8 @@ class Refresher:
         deadline = Deadline(budget_s, self._services.monotonic)
         for name, step in (("board", self._keep_board), ("runs", self._keep_runs), ("apps", self._keep_statuses),
                            ("accepted", self._keep_accepted), ("git", self._keep_aheads), ("pulls", self._keep_pulls),
-                           ("release", self._keep_release), ("follow", self._keep_follow), ("archive", self._keep_archive)):
+                           ("release", self._keep_release), ("follow", self._keep_follow), ("archive", self._keep_archive),
+                           ("lanes", self._keep_lanes)):
             if name in steps:
                 self._stamp(project, name)
                 try:
@@ -927,11 +993,11 @@ class Refresher:
         if waiting.snapshot_of(kept.body if kept else None) is None:
             self.read_first(project, FIRST_OPEN_STEPS)
             behind = (("runs",) if any(one.state in pressed.STANDING for one in project.store.all_presses()) else ()) \
-                + (("accepted", "git") if with_git else ())
+                + (("accepted", "git") if with_git else ()) + (view_steps(project)[len(VIEW_STEPS):] if with_pulls else ())
             if behind:
                 self.read_asked(project, behind)
         else:
-            self.read_asked(project, STATUS_PAGE_STEPS if with_git else VIEW_STEPS if with_pulls else PAGE_STEPS)
+            self.read_asked(project, STATUS_PAGE_STEPS if with_git else view_steps(project) if with_pulls else PAGE_STEPS)
 
     def on_poll(self, project: Project) -> bool:
         """A page of this project asked for the view's version (W-H7). The board is read behind the request, by the view's steps, when it
@@ -952,7 +1018,7 @@ class Refresher:
             if (claimed is not None and now - claimed < fresh.BOARD_EVERY_S) or reading:
                 return False
             self._polled[name] = now
-        return self.read_behind(project, VIEW_STEPS)
+        return self.read_behind(project, view_steps(project))
 
     def on_open_release(self, project: Project) -> None:
         """What opening the Release Manager does. With no release registered nothing is read at all. Otherwise the board and the

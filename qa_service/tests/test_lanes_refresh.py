@@ -166,11 +166,13 @@ class ReadTest(LanesCase):
         first = self.ticket(41).lane_since
         self.refresh()
         self.assertEqual(self.ticket(41).lane_since, first)
+        seen = self.ticket(41).run_seen_at
+        self.assertGreater(seen, first)
         self.board.open_rows[3] = open_row(41, "in_review", "a-ref", goalId="goal-1")
         self.refresh()
         self.assertEqual(self.ticket(41).lane, lanes.IN_REVIEW)
         self.assertGreater(self.ticket(41).lane_since, first)
-        self.assertEqual(self.ticket(41).run_seen_at, first)          # the read that saw its run
+        self.assertEqual(self.ticket(41).run_seen_at, seen)          # the latest read that saw its run
 
 
 class GoalsTest(LanesCase):
@@ -200,6 +202,7 @@ class BoardFailsForTheNewCallsTest(LanesCase):
     def test_refusing_failing_or_silent_for_both_leaves_todays_reads_and_page_alone(self):
         self.refresh()
         kept_before = self.store().load_open().body
+        statuses = {key: row.problem for key, row in self.store().load_statuses().items()}
         silent = Answer(problem="reading the open tickets could not be done: the board did not answer within 5 seconds",
                         cause="no answer after 5 s")
 
@@ -219,8 +222,7 @@ class BoardFailsForTheNewCallsTest(LanesCase):
                 self.assertEqual(self.store().load_open().body, kept_before)
                 self.assertNotEqual(self.store().load_open().problem, "")
                 self.assertEqual(self.store().load_list().problem, "")
-                for (app, environment, source), row in self.store().load_statuses().items():
-                    self.assertEqual(row.problem, "", (app, environment))
+                self.assertEqual({key: row.problem for key, row in self.store().load_statuses().items()}, statuses)
                 text = self.page()
                 self.assertIn("ACM-1", text)
                 self.assertNotIn("open tickets", text)
@@ -390,7 +392,7 @@ def _world(root, lanes_on_board, switch_on):
     fake = FakeServices(clock)
     board = fake.board("alpha")
     board.label_ids["fdr_question"] = "label-4"
-    board.project_names = {"p1": "App", "pp": "Planning"}
+    board.project_names = {"p1": "App", "pp": "Planning", "p2": "Website"}
     board.agent_rows = list(AGENTS)
     board.blocked_at = "2026-12-01T10:00:00Z"
     fake.appsite("alpha").set("app", tn.SHA)

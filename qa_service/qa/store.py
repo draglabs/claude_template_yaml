@@ -37,6 +37,15 @@ create table if not exists board_list (
     problem   text not null default '',   -- why the latest try failed; empty after a good read
     tried_at  real
 );
+-- W-J4 (the `lanes` switch, qa/lanes.py): the company's open tickets and goals as last read for this project (one row); written only
+-- with the switch on.
+create table if not exists open_tickets (
+    id        integer primary key check (id = 1),
+    read_at   real,               -- when the read of the list in `body` began; null while none has been
+    body      text,               -- lanes.Kept as JSON
+    problem   text not null default '',   -- why the latest try failed; empty after a good read
+    tried_at  real
+);
 create table if not exists accepted_list (
     id        integer primary key check (id = 1),
     read_at   real,               -- when the list in `body` was read
@@ -794,6 +803,26 @@ class Store:
             conn.execute("begin immediate")
             conn.execute("insert or ignore into board_list (id) values (1)")
             conn.execute("update board_list set problem = ?, tried_at = ? where id = 1", (problem, tried_at))
+            conn.execute("commit")
+
+    # --- the open tickets and the goals, for the lanes (W-J4) ---
+
+    def load_open(self) -> Optional[KeptList]:
+        with closing(self._connect()) as conn:
+            row = conn.execute("select read_at, body, problem, tried_at from open_tickets where id = 1").fetchone()
+        return KeptList(*row) if row else None
+
+    def save_open(self, read_at: float, body: str) -> None:
+        """A good read: replaces what was kept and forgets any earlier failure."""
+        with closing(self._connect()) as conn:
+            conn.execute("insert or replace into open_tickets values (1, ?, ?, '', ?)", (read_at, body, read_at))
+
+    def save_open_problem(self, tried_at: float, problem: str) -> None:
+        """A failed read: what was kept stays as it was, and the failure is kept beside it."""
+        with closing(self._connect()) as conn:
+            conn.execute("begin immediate")
+            conn.execute("insert or ignore into open_tickets (id) values (1)")
+            conn.execute("update open_tickets set problem = ?, tried_at = ? where id = 1", (problem, tried_at))
             conn.execute("commit")
 
     # --- the accepted tickets (the status page only) ---
