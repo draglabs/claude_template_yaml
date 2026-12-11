@@ -20,7 +20,7 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
-from . import lanes, tabs as tab_rules
+from . import agent_names, lanes, tabs as tab_rules
 from .lanes import ACCEPTANCE, BLOCKED, IN_PROGRESS, IN_REVIEW, LANES, NOT_STARTED, QA
 from .times import parse_time
 from .waiting import how_long
@@ -158,7 +158,7 @@ def _card(ticket: Optional[lanes.OpenTicket], entry: Optional[Mapping[str, Any]]
     chips, lines = [], []
     if lane == BLOCKED and asks_him and carried[0] in ANSWERED_BY_HIM:
         chips.append("Needs your answer")
-    accepted = lane == ACCEPTANCE and (carried[:1] == ("lead_review",) or (not carried and ticket is not None and ticket.holder == lanes.LEAD))
+    accepted = lane == ACCEPTANCE and (carried[:1] == ("lead_review",) or (not carried and ticket is not None and ticket.holder == agent_names.LEAD))
     if accepted:
         chips += ["Accepted", "Not counted"]
         lines.append(ACCEPTED)

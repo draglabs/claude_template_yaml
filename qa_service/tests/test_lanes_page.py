@@ -262,6 +262,22 @@ class StartedFromTheRowTest(unittest.TestCase):
         self.assertNotIn("started", body)
         self.assertEqual([one.started for one in lanes.Kept.from_json(body).tickets], [None, None, None])
 
+    def test_a_ticket_that_fell_off_a_full_list_keeps_it_and_is_never_drawn(self):
+        rows = [{"id": "id-%d" % n, "identifier": "ACM-%d" % n, "title": "T", "status": "todo", "startedAt": None, "projectId": "p1"}
+                for n in (1, 2)]
+        first = lanes.read(rows, (), company="acme", prefix="ACM", planning_project_id="pp", agents={}, previous=None, began=NOW,
+                           waiting={}, goals=(), goals_problem="", projects={"p1": "App"})
+        full = lanes.read(rows[:1], (), company="acme", prefix="ACM", planning_project_id="pp", agents={}, previous=first, began=NOW + 60,
+                          waiting={}, goals=(), goals_problem="", projects={"p1": "App"}, limit=1)
+        self.assertEqual([(one.identifier, one.started) for one in full.absent], [("ACM-2", False)])
+        again = lanes.Kept.from_json(full.to_json())
+        self.assertEqual([(one.identifier, one.started) for one in again.absent], [("ACM-2", False)])
+        old = full.to_json().replace(', "started": false', "")
+        self.assertEqual([one.started for one in lanes.Kept.from_json(old).absent], [None])
+        drawn = lanes_page.boards((), again, read_at=NOW, runs=None, now=NOW, framed=False, presses={})
+        identifiers = [card["identifier"] for board in drawn.values() for lane in board["lanes"] for card in lane["cards"]]
+        self.assertEqual(identifiers, ["ACM-1"])                     # what fell off the list is remembered, never drawn or counted
+
 
 if __name__ == "__main__":
     unittest.main()
