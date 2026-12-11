@@ -13,7 +13,8 @@ POST /board                      {"project", and any of: "fail": {call: sentence
                                   "reopens_on_comment": bool, "blocked_at": time | null, "lands_late": identifier (the last
                                   update sent for that ticket lands now, with its comment; one the board
                                   applied already is not applied again), "goals": [{"id", "title", ...}] (the company's goals),
-                                  "filler": n (n open filler tickets, so the open list comes back full at a limit; 0: none)}
+                                  "filler": n (n open filler tickets, so the open list comes back full at a limit; 0: none),
+                                  "label": "fdr_start" | "fdr_blocked" (W-J14: the label is made on the board, joining its own labels)}
 GET  /ticket?project=P&identifier=I   a ticket as the board holds it, with its comments
 POST /ticket                     {"project", "identifier", "round": 1|2|planning|closed|none (to add or move it), "set": {field: value},
                                   "comment": {"body", "authorType", ...}, "read": false}: adds or changes a ticket (trydata.put_ticket),
@@ -176,6 +177,11 @@ class Control:
                 raise Refused("goals is a list of goals, each with id and title (text) and any other of %s; the rest are made up"
                               % ", ".join(trydata.GOAL_KEYS[2:]))
             board.goal_rows = [trydata.goal_row(trydata.PROJECTS[name]["company"], self.run.clock.now, one) for one in goals]
+        if "label" in body:
+            # W-J14: a label made on the board while the service runs (one a layer would put there): it joins the board's own labels.
+            if not isinstance(body["label"], str) or body["label"] not in trydata.LAYER_LABELS:
+                raise Refused("label is one of %s: it is added to the board's labels" % ", ".join(sorted(trydata.LAYER_LABELS)))
+            board.label_ids[body["label"]] = trydata.LAYER_LABELS[body["label"]]
         if "filler" in body:
             try:
                 trydata.filler(board, self.run.clock.now, body["filler"])

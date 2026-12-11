@@ -341,7 +341,7 @@ class TryBoard(FakeBoard):
                 "answer_lost": dict(self.answer_lost), "write_lost": sorted(self.write_lost), "sleep": dict(self.sleep),
                 "comments_land": self.comments_land, "answers_whole": self.answers_whole, "issue_fails": dict(self.issue_fails), "reopens_on_comment": self.reopens_on_comment, "blocked_at": self.blocked_at,
                 "applies_updates": self.applies_updates, "goals": [dict(one) for one in self.goal_rows], "filler": self.filler_count,
-                "blocked_by": {key: list(one) for key, one in self.blocked_by.items()},
+                "blocked_by": {key: list(one) for key, one in self.blocked_by.items()}, "labels": dict(self.label_ids),
                 "children": {key: list(one) for key, one in self.children.items()}}
 
 
