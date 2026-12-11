@@ -161,10 +161,12 @@ def apply(store: Store, press: PressRow, signs: Signs, began: float, now: float)
     if not signs.carries:
         end_stay(store, press, began)
     if outcome == presses.LANDED:
-        how = COMMENT_THERE if signs.commented else BLIND if signs.blind and press.draft_ids else LABEL_GONE
+        how, ended = ((COMMENT_THERE, presses.ENDED_COMMENT_SEEN) if signs.commented
+                      else (BLIND, presses.ENDED_LABEL_GONE_NOTES_HELD) if signs.blind and press.draft_ids
+                      else (LABEL_GONE, presses.ENDED_LABEL_GONE))
         if signs.commented and take_sent_drafts(store, press, signs.body):
-            how += "; " + NOTE_KEPT
-        store.finish_held(press.id, "%s; settled by a read: %s" % (press.answer, how) if press.answer else "settled by a read: " + how)
+            how, ended = how + "; " + NOTE_KEPT, presses.ENDED_COMMENT_SEEN_NOTE_KEPT
+        store.finish_held(press.id, "%s; settled by a read: %s" % (press.answer, how) if press.answer else "settled by a read: " + how, ended)
         if signs.carries and signs.commented:
             store.mark_comment_seen(press.id, now)
         if not signs.commented:
@@ -174,7 +176,9 @@ def apply(store: Store, press: PressRow, signs: Signs, began: float, now: float)
         said = "%s; settled by a read: %s" % (press.answer, found) if press.answer else "settled by a read: " + found
         # W-H16: the ticket stands as the press sets it, so the press landed: it stands as done, the remark kept. Its notes are given
         # back all the same (their words are on no comment). Otherwise the record is W-H15's: its comment did not reach the ticket.
-        if (store.landed_unsent if signs.applied else store.unsent_press)(press.id, now, said):
+        landed = (store.landed_unsent(press.id, now, said) if signs.applied else
+                  store.unsent_press(press.id, now, said, presses.ENDED_DID_NOT_REACH if signs.in_hand else presses.ENDED_DID_NOT_REACH_UNSEEN))
+        if landed:
             log.warning("press comment not on the ticket: kind=%s ticket=%s the label is gone%s", press.kind,
                         ascii(press.identifier)[1:-1], ", and " + presses.APPLIED if signs.applied else "")
     elif outcome == presses.NOT_LANDED:
@@ -224,7 +228,7 @@ def upgrade(store: Store, rows: Sequence[Mapping[str, Any]], agents: Optional[Ma
     for press in store.all_presses() if by_id else ():
         row, kind = by_id.get(press.ticket), presses.KINDS.get(press.kind)
         if (row is None or kind is None or press.state != "superseded" or press.unsent_at is None
-                or not press.answer.endswith(presses.NOT_IN_HAND) or carries_label(row, kind.remove) or not applied_by(row, press, agents)):
+                or not presses.not_seen_in_hand(press) or carries_label(row, kind.remove) or not applied_by(row, press, agents)):
             continue
         latest = store.latest_press(press.ticket, press.round)
         if latest is None or latest.id != press.id or of_another_stay(store, press, row):
@@ -263,7 +267,8 @@ def settle_late(store: Store, board: Board, ticket_id: str, round_: str, now: fl
             store.mark_comment_seen(latest.id, now)    # it was said not to have reached the ticket: that is taken back (presses.reached_after_all)
         return ""
     kept = take_sent_drafts(store, latest, body)
-    if not store.restore_done(latest.id, LATE_ANSWER + "; " + NOTE_KEPT if kept else LATE_ANSWER):
+    if not store.restore_done(latest.id, LATE_ANSWER + "; " + NOTE_KEPT if kept else LATE_ANSWER,
+                              presses.ENDED_LANDED_LATE_NOTE_KEPT if kept else presses.ENDED_LANDED_LATE):
         return ""
     if carries:
         store.mark_comment_seen(latest.id, now)          # the comment with the label still on: Finish is offered ten minutes from here

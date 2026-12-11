@@ -4,7 +4,7 @@ import stat
 import unittest
 
 import helpers
-from qa import signin
+from qa import presses, signin
 from qa.store import Store
 
 
@@ -299,7 +299,7 @@ class PressRecordTest(helpers.Workspace):
     def test_a_press_is_in_flight_until_the_board_answers_and_then_it_stands(self):
         first = self.record()
         self.assertEqual(self.store.live_press("t1", "1").state, "inflight")
-        self.store.finish_press(first, '{"ok": 1}')
+        self.store.finish_press(first, '{"ok": 1}', presses.ENDED_LANDED)
         found = self.store.live_press("t1", "1")
         self.assertEqual((found.state, found.username, found.pressed_at, found.commit, found.kind, found.answer, found.since),
                          ("done", "alice", 100.0, "abc", "complete", '{"ok": 1}', 5.0))
@@ -313,7 +313,7 @@ class PressRecordTest(helpers.Workspace):
 
     def test_a_standing_press_that_is_superseded_lets_the_ticket_be_pressed_again_and_is_still_counted(self):
         first = self.record()
-        self.store.finish_press(first, "a")
+        self.store.finish_press(first, "a", presses.ENDED_LANDED)
         self.assertEqual(self.store.stay_count("t1", "1"), 1)
         self.store.supersede_press(first)
         self.assertIsNone(self.store.live_press("t1", "1"))
@@ -321,7 +321,7 @@ class PressRecordTest(helpers.Workspace):
         self.assertIsNotNone(second)
         self.assertEqual(self.store.live_press("t1", "1").since, 9.0)
         self.assertEqual(self.store.stay_count("t1", "1"), 1)        # the new one is still in flight
-        self.store.finish_press(second, "b")
+        self.store.finish_press(second, "b", presses.ENDED_LANDED)
         self.assertEqual(self.store.stay_count("t1", "1"), 2)
 
     def test_a_press_whose_answer_was_lost_is_kept_unconfirmed_and_counts(self):

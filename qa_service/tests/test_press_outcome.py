@@ -52,8 +52,8 @@ CLOSING = "By: alice\nDeployed commit: abc123"
 
 def main_wrote(path):
     """A store file as main left it: its schema and its press rows (fixtures/store_main.sql)."""
-    with closing_conn(path) as conn:
-        conn.executescript(open(FIXTURE, encoding="utf-8").read())
+    with closing_conn(path) as conn, open(FIXTURE, encoding="utf-8") as dump:
+        conn.executescript(dump.read())
     return path
 
 
@@ -376,7 +376,8 @@ class NoStoredSentenceDecidesTest(unittest.TestCase):
             for name in files:
                 if name.endswith(".py"):
                     path = os.path.join(folder, name)
-                    found += stored_sentence_tests(open(path, encoding="utf-8").read(), os.path.relpath(path, QA))
+                    with open(path, encoding="utf-8") as source:
+                        found += stored_sentence_tests(source.read(), os.path.relpath(path, QA))
         self.assertEqual(found, [])
 
     def test_the_check_finds_each_way_it_could_be_done(self):

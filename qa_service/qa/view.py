@@ -297,7 +297,7 @@ def unsent_words(press: "PressRow", notes: bool, earlier: bool = False) -> str:
     """The one sentence for a press whose comment did not reach the ticket; `notes`: it speaks of the notes that went with it, which the
     reader still keeps; `earlier`: said where the ticket waits again, in a section that is not its own, as an earlier press."""
     first, ticket, end = comments.FIRST_LINES.get(press.kind, press.kind), press.identifier or "the ticket", UNSENT_NOTES if notes else "."
-    if not press.answer.endswith(press_rules.APPLIED):
+    if not press_rules.landed_without_comment(press):
         return UNSENT_EARLIER % (ticket, first, end) if earlier else UNSENT_SAID % (first, ticket, end)
     how = HOW_STARTED if press.kind == "start" else HOW_HANDED_ON
     return UNSENT_APPLIED_EARLIER % (ticket, first, how, end) if earlier else UNSENT_APPLIED % (first, ticket, how, end)
@@ -346,7 +346,7 @@ def unsent_for(ticket_id: str, viewer: Viewer, waiting: Optional[Tuple[str, Opti
     mine = [one for one in viewer.drafts if one.id in set(press.draft_ids)] if viewer.may_press and viewer.user == press.username else []
     earlier = waiting is not None and (press.round, press.since) != waiting
     if _comment_there(press):                      # W-H16's press is said as W-H15's, below
-        if mine and press.answer.endswith(press_rules.NOTE_KEPT):
+        if mine and press_rules.note_kept(press):
             return note_kept_words(press)          # that sentence says the press is on the ticket: the other is not said beside it
         taken_back = press.unsent_at is not None and viewer.user == press.username and viewer.now - press.unsent_at < pressed_rules.PRESSED_KEPT_S
         return reached_words(press, earlier or press.state == "superseded") if taken_back else ""

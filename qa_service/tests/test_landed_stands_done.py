@@ -429,13 +429,15 @@ NOT_SEEN = "; the ticket itself was not in hand to see how it stood"
 
 class CarriedOverTest(Applied):
     def kept(self, state, answer_end):
-        """A store an earlier version wrote: the press settled as one whose comment did not reach the ticket, its answer ending so."""
+        """A store an earlier version wrote: the press settled as one whose comment did not reach the ticket, its answer ending so. It has
+        no `outcome` column (W-J2): reopened, the row is carried over by the words it was written with."""
         held = self.applied()
         store = self.registry_store()
         at = held.gave_up_at + 130
         with sqlite3.connect(store.path) as conn:
             conn.execute("update presses set state = ?, given_back_at = ?, unsent_at = ?, answer = ? where id = ?",
                          (state, at, at, held.answer + "; settled by a read: " + settle.NO_COMMENT + answer_end, held.id))
+            conn.execute("alter table presses drop column outcome")              # as a file made before W-J2
         self.clock.now = held.gave_up_at + 200
         self.assertEqual(Store(store.path).latest_press("id-2", "2").state, state)
         self.board.rows_by_label["label-3"] = [dict(self.board.issues["id-2"])]          # a read with the ticket in hand, standing so
