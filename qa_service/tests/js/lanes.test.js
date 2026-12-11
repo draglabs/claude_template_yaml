@@ -192,3 +192,15 @@ test("the card's part drawn again (its hidden section's block redrawn) keeps wha
   assert.ok(now);
   assert.equal(h.doc.activeElement, now);
 });
+
+test("Accept from the open card's own section keeps the focus in the section, on what the press said", async () => {
+  const h = harness();
+  click(h.doc, card(h.doc, "ACM-2").querySelector("a[data-qa-card-open]"));
+  const block = h.doc.getElementById("acts-t-ACM-2");
+  const form = h.doc.getElementById("qa-form-t-ACM-2");
+  const button = form.querySelectorAll("button").filter((one) => one.getAttribute("value") === "accept")[0];
+  h.doc.dispatchEvent({ type: "submit", target: form, submitter: button });
+  await settle();
+  assert.ok(!block.isConnected);
+  assert.ok(article(h.doc, "ACM-2").contains(h.doc.activeElement));
+});

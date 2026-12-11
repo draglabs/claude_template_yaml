@@ -1480,6 +1480,7 @@
     var source = (template.content || template).firstElementChild;
     var old = byAttr(doc, "[data-qa-card-act]", "data-qa-card-act", template.getAttribute("data-qa-card-act-of"));
     if (!source || !old) return;
+    var fromCard = Boolean(submitter && submitter.closest && submitter.closest("li[data-qa-card]"));     // before its part is replaced
     var drawn = doc.importNode(source, true);
     // What the press came back with is said once, as a block's sentence is (keepSentences): drawn again, the card keeps it, and the
     // focus resting in the card's part stays in it.
@@ -1487,7 +1488,7 @@
     if (kept && !drawn.querySelector(".qa-card-said")) drawn.insertBefore(doc.importNode(kept, true), drawn.firstChild);
     var resting = old.contains(doc.activeElement);
     old.replaceWith(drawn);
-    if ((submitter && !acts.contains(submitter)) || resting) {
+    if (fromCard || resting) {
       var said = drawn.querySelector("[tabindex]");
       if (said) said.focus({ preventScroll: true });
     }
