@@ -150,3 +150,31 @@ class PlanningAnswerTest(OneCountCase):
             self.assertNotIn("Nothing is waiting for you", text, path)
             # True as worded, and kept: the ticket is a builder's question, not a planning ticket (view.NOTHING_PLANNING).
             self.assertIn(view.NOTHING_PLANNING, panel(text, "planning"), path)
+
+
+class HeldRoundTest(OneCountCase):
+    """A round ticket whose press the board has not answered is not counted (its tab says 0): it does not decide where the page opens
+    while a ticket he must answer is counted elsewhere, however long it has waited."""
+
+    def test_a_held_round_ticket_does_not_open_its_tab_over_a_counted_ticket_he_must_answer(self):
+        self.round_ticket(when="2026-10-01T10:00:00Z")
+        self.again()
+        self.board.write_lost.add("update_issue")
+        self.post("/press", ticket="id-3", kind="complete", tab="p-p2")
+        self.fake.run_behind()
+        self.clock.forward(11)
+        for path in ("/", "/?frame=1"):
+            text = self.page(path=path)
+            self.assertIn("settling", panel(text, "p-p2"), path)
+            self.assertEqual(tt.tab_counts(text), {"p-p1": "1", "p-p2": "0", "planning": "0"}, path)
+            self.assertEqual(current(text), ["p-p1"], path)
+
+    def test_with_only_a_held_round_ticket_and_nothing_counted_it_opens_as_before(self):
+        self.board.open_rows = [one for one in self.board.open_rows if one["identifier"] != "ACM-46"]
+        self.round_ticket(when="2026-10-01T10:00:00Z")
+        self.again()
+        self.board.write_lost.add("update_issue")
+        self.post("/press", ticket="id-3", kind="complete", tab="p-p2")
+        self.fake.run_behind()
+        self.clock.forward(11)
+        self.assertEqual(current(self.page()), ["p-p2"])          # main's rule: the held ticket's tab, as before this item
