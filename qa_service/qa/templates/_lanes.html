@@ -1,9 +1,9 @@
 {# W-J5: a tab's board of six lanes (lanes_page.boards), drawn wide outside the bubble's window; the stacked list is today's sections, below. #}
-  <div class="qa-board" data-qa-board="{{ tab.id }}" data-qa-wide="{{ lanes_wide }}"{% if refresh %} data-qa-unit="board-{{ tab.id }}" data-qa-fp="{{ board|board_print }}"{% endif %}>
+  <div class="qa-board" data-qa-board="{{ tab.id }}"{% if refresh %} data-qa-unit="board-{{ tab.id }}" data-qa-fp="{{ board|board_print }}"{% endif %}>
     <div class="qa-board-head">
       <div>
         <p class="qa-board-count"><span class="qa-board-number">{{ board.count }}</span> waiting for you</p>
-        <p class="qa-board-says">{% if board.parts %}on {{ board.label }}: {{ board.parts|join(", ") }}.{% else %}Nothing on {{ board.label }} waits for you.{% endif %}{% if board.settling %} {% if board.settling == 1 %}One press is still settling, and is not counted.{% else %}{{ board.settling }} presses are still settling, and are not counted.{% endif %}{% endif %}</p>
+        <p class="qa-board-says">{% if board.parts %}on <bdi>{{ board.label }}</bdi>: {{ board.parts|join(", ") }}.{% else %}Nothing on <bdi>{{ board.label }}</bdi> waits for you.{% endif %}{% if board.settling %} {% if board.settling == 1 %}One press is still settling, and is not counted.{% else %}{{ board.settling }} presses are still settling, and are not counted.{% endif %}{% endif %}</p>
       </div>
       <a class="qa-btn qa-board-new" href="{{ page.new_ticket_href }}" data-qa-goto-new>New ticket</a>
     </div>

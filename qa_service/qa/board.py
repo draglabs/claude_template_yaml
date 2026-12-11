@@ -5,6 +5,8 @@ answer. The real side is board_http.py, the fake is fakes/board.py.
 """
 from __future__ import annotations
 
+from urllib.parse import quote
+
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -25,8 +27,10 @@ def api_base(base_url: str) -> str:
 
 
 def issue_url(base_url: str, prefix: str, identifier: str) -> str:
-    """Where a person reads a ticket; the board's links carry the ticket prefix."""
-    return "%s/%s/issues/%s" % (api_base(base_url), prefix, identifier)
+    """Where a person reads a ticket; the board's links carry the ticket prefix. The identifier is the board's word: it is one
+    segment of the path whatever it holds (a `/`, `..`, `?` or `#` in it is quoted), so the link is to that ticket's place on the
+    registered board and nowhere else on it."""
+    return "%s/%s/issues/%s" % (api_base(base_url), prefix, quote(identifier, safe=""))
 
 
 # The only statuses the service sets on a ticket it updates. `blocked` is not one: the board refuses it

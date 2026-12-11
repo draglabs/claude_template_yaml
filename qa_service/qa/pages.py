@@ -5,7 +5,7 @@ import os
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
 from . import archive, comments, fresh, lanes_page, markdown, tabs, text
-from .board import api_base
+from .board import api_base, issue_url
 
 TEMPLATES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "templates")
 
@@ -24,6 +24,7 @@ ENVIRONMENT.filters["acts_print"] = fresh.acts_print
 ENVIRONMENT.filters["board_print"] = fresh.board_print
 ENVIRONMENT.globals["card_href"] = lambda tab, identifier, framed: tabs.address(tab, framed, extra=(("card", identifier),))
 ENVIRONMENT.globals["lanes_wide"] = lanes_page.WIDE_QUERY
+ENVIRONMENT.globals["ticket_on_board"] = issue_url          # a card with no section leads to its ticket on the registered board
 ENVIRONMENT.globals["lanes_under"] = lanes_page.UNDER
 # The Archive's fixed sentences (W-H11), from the one place they are written.
 ENVIRONMENT.globals["archive_words"] = {"being_read": archive.BEING_READ, "rundown_being_read": archive.RUNDOWN_BEING_READ,
