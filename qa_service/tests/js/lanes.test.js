@@ -899,3 +899,38 @@ test("W-J13: after the answer, focus he moves himself onto a card's control hold
   assert.ok(boardOf(h.doc).hasAttribute("data-qa-newer"));
   assert.ok(h.doc.querySelector("[data-qa-lines] button"), "the foot bar offers the newer state");
 });
+
+// A ticket that went to a lane where its card has no part of its own (nothing of it waits for him): the fragment's card without it.
+const NO_PART = (name) => FIX(name).replace(/(<li[^>]*data-qa-card="t-ACM-2"[\s\S]*?)<div class="qa-card-act" data-qa-card-act="t-ACM-2">[\s\S]*?<\/div>/, "$1");
+
+test("W-J13: the pressed ticket's card has no part in its new lane: the focus the page puts on its link rests, and the board is drawn under it", async () => {
+  const h = harness();
+  await answered(h, "lanes_fragment_moved.html");
+  h.answers.board = () => ({ status: 200, body: NO_PART("lanes_fragment_lane.html") });
+  await poll(h);
+  const link = () => card(h.doc, "ACM-2").querySelector("a");
+  assert.equal(card(h.doc, "ACM-2").querySelector("[data-qa-card-act]"), null);
+  assert.equal(h.doc.activeElement, link(), "on the card's link, never the page");
+  h.answers.board = () => ({ status: 200, body: NO_PART("lanes_fragment_moved.html") });     // another hand's change
+  await poll(h);
+  assert.ok(card(h.doc, "ACM-45"), "drawn under the resting focus");
+  assert.ok(!boardOf(h.doc).hasAttribute("data-qa-newer"), "not held back");
+  assert.equal(h.doc.activeElement, link(), "back on the card's link");
+});
+
+test("W-J13: a link the page rested the focus on, left and come back to by him, is his: the board is held", async () => {
+  const h = harness();
+  await answered(h, "lanes_fragment_moved.html");
+  h.answers.board = () => ({ status: 200, body: NO_PART("lanes_fragment_lane.html") });
+  await poll(h);
+  const link = card(h.doc, "ACM-2").querySelector("a");
+  assert.equal(h.doc.activeElement, link);
+  card(h.doc, "ACM-1").querySelector("a").focus();                     // he tabs away
+  link.focus();                                                        // and back
+  await zero(h);
+  h.answers.board = () => ({ status: 200, body: NO_PART("lanes_fragment_moved.html") });
+  await poll(h);
+  assert.equal(card(h.doc, "ACM-45"), undefined, "not drawn under him");
+  assert.ok(boardOf(h.doc).hasAttribute("data-qa-newer"));
+  assert.equal(h.doc.activeElement, link, "the same link, untouched");
+});
