@@ -81,10 +81,14 @@ Items started before 2026-12-04 (through W-H4 and W-H6) ran the earlier cycle: a
 | W-J8 | [A floor under the board reads a request can cause](w-j8.md) | S | ⚠️ | done | Orchestrator (template orchestrator) | W-J1 |
 | W-J9 | [A press on its way says so](w-j9.md) | XS | — | done | Orchestrator (template orchestrator) | W-J1, W-J2 |
 | W-J10 | [The feature switches are first on the settings page](w-j10.md) | XS | — | done | Orchestrator (template orchestrator) | — |
-| W-J11 | [A refused press repeated at once is answered from the last refusal](w-j11.md) | XS | ⚠️ | pending | — | W-J9 |
+| W-J11 | [A refused press repeated at once is answered from the last refusal](w-j11.md) | XS | ⚠️ | merged | Orchestrator (template orchestrator) | W-J9 |
 | W-J12 | [Ask the team and Open to answer open a panel with a notes box](w-j12.md) | S | — | pending | — | W-J5 |
 
 ## Notes
+
+### W-J11 — 2026-12-10
+
+`flag: none`. A press that left no record (the board refused the update, or the press's own read failed) is remembered in memory per project, ticket and kind (`qa/refusals.py`, capped at 1000, lost at a restart); the same press inside `fresh.REFUSED_FLOOR_S` (5 s; 1 s on a try run) is answered with the refusal, its age, and that pressing again in a moment asks the board again, with no board call. Never floored: another kind, another ticket, a first press, anything after the floor; a press that leaves a record drops the entry. A 400, 404 or 422 refusal drops the kept ids, so the press after it looks them up and reaches the board: floored answers start from the third. Measured, 20 refused presses in a burst: 60 calls → 3, and with a 422, 79 → 7. With it: `wellformed.usable_id` refuses an id over 1000 characters before it scans (a clean id that long was accepted before; real ids are 36); Delete this draft and Save the change on a draft another request is sending say so (Save the change said "That draft is not there" and lost the edit silently; the edit is still not kept: a second draft could post the words twice). Judged inside the ruling, for the spec's owner to confirm: a held press pressed again whose own read fails is floored like any failed read (its watch goes on under its own floor); a board mended by another hand inside the 5 s still waits them out.
 
 ### W-J5 — 2026-12-10
 
