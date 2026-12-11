@@ -106,7 +106,7 @@ class StyleTest(PhaseCase):
         self.goals({41: "goal-1"})
         fragment = self.client.get("/view/board?tab=p-p1", HOST).text
         self.assertIn(".qa-chip.qa-phase {", head_of(fragment))
-        self.assertEqual(self.page(path="/?tab=p-p1").count(".qa-chip.qa-phase {"), 1)
+        self.assertEqual(self.page(path="/?tab=p-p1").count("/* W-J6: drawn with the head"), 1)
 
 
 class ArchiveItemsTest(PhaseCase):

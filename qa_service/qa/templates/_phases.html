@@ -1,4 +1,4 @@
-{# W-J6: the phases (phases.part), where the board's head is: on every tab and in both layouts. Plain links: each choice is an address. #}{% set p = page.phase %}
+{# W-J6: the phases (phases.part), where the board's head is: on every tab and in both layouts. Plain links: each choice is an address. #}{% set p = page.phase %}{% include "_phase_style.html" %}
     {% if p.unknown %}<p class="qa-problem">{{ p.unknown }}</p>
     {% endif %}{% if p.narrowed %}<p class="qa-phase-said">Showing phase <bdi>{{ p.narrowed.title }}</bdi>: {{ p.narrowed.shown }} of {{ p.narrowed.total }} ticket{% if p.narrowed.total != 1 %}s{% endif %}. The numbers on the tabs count this phase only. <a href="{{ p.narrowed.widen }}">Show all</a></p>
     {% endif %}{% if p.control %}<nav class="qa-phases" aria-label="Phases"><span class="qa-phases-name">Phase</span><ul>
