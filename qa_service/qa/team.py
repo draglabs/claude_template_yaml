@@ -1,5 +1,6 @@
 """W-J12: the "team" round. Two of the lanes' buttons had no place to post a note, because their tickets wait in no round of his: Ask the
-team on a slow In progress card, and Open to answer on a card carrying fdr_blocked or fdr_question outside Planning. Each now opens a
+team on a slow In progress card, and Open to answer on a card carrying fdr_blocked or fdr_question that is not the Strategist's
+planning ticket (that one has its section in Planning). Each now opens a
 section of its own (a panel at wide width): the notes box, Save note and Notify the team, no press. The note goes by Notify the team's
 own path, one comment; the service writes no label and no status. On the board a person's comment on a ticket with an assigned agent
 wakes that agent: that is the whole mechanism.
@@ -19,7 +20,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Collection, Mapping, Optional, Sequence, Tuple
 
-from . import archive, comments, lanes, lanes_page, tabs as tab_rules
+from . import archive, comments, lanes, lanes_page, planning, tabs as tab_rules
 from .presses import open_blockers
 from .times import parse_time
 from .waiting import label_names
@@ -74,11 +75,13 @@ class TeamTicket:
 
 
 def kind_of(ticket: lanes.OpenTicket, runs: Any, read_at: float) -> Optional[str]:
-    """ANSWER: it carries fdr_blocked or fdr_question (the label that wins) and is not in the Planning tab; ASK: it is In progress and slow
-    (lanes_page.is_slow, as its card says Slow); None for every other ticket."""
+    """ANSWER: it carries fdr_blocked or fdr_question (the label that wins) and is not the Strategist's planning ticket, which has its
+    own section in Planning (ruled 2026-12-11: every other ticket he must answer gets the team round, in the Planning tab too); ASK: it
+    is In progress and slow (lanes_page.is_slow, as its card says Slow); None for every other ticket."""
     carried = ticket.lane_labels
     if ticket.lane == lanes.BLOCKED and carried and carried[0] in lanes_page.ANSWERED_BY_HIM:
-        return ANSWER if ticket.tab != tab_rules.PLANNING_TAB else None
+        planned = ticket.tab == tab_rules.PLANNING_TAB and planning.is_planning(ticket.labels, ticket.holder)
+        return None if planned else ANSWER
     if ticket.lane == lanes.IN_PROGRESS and lanes_page.is_slow(ticket, lanes_page.runs_of(runs, ticket.id), read_at)[0]:
         return ASK
     return None
@@ -108,13 +111,13 @@ def moved_on_board(kind: str, row: Mapping[str, Any], identifier: str, *, planni
     for label, words in WAITING_LABELS:
         if label in labels:
             return WAITS_NOW % (identifier, words)
-    if "fdr_question" in labels and planning_project_id and row.get("projectId") == planning_project_id:
+    assignee = row.get("assigneeAgentId")
+    holder = agents.get(assignee, "") if isinstance(assignee, str) else ""
+    if planning_project_id and row.get("projectId") == planning_project_id and planning.is_planning(labels, holder):
         return WAITS_NOW % (identifier, "Planning")
     asks = bool(labels & set(lanes_page.ANSWERED_BY_HIM))
     if kind == ANSWER:
         return "" if asks else NO_LONGER_ASKS % identifier
-    assignee = row.get("assigneeAgentId")
-    holder = agents.get(assignee, "") if isinstance(assignee, str) else ""
     lane = lanes.lane_of(labels, status, len(open_blockers(row) or ()), holder)
     return "" if lane == lanes.IN_PROGRESS else LANE_NOW % (identifier, lanes_page.LANE_NAMES[lane])
 

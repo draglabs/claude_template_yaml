@@ -7,7 +7,7 @@ else of it, and one button: Write the ticket, then Cut the ticket.
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
-from typing import Any, Dict, List, Mapping, Optional, Sequence
+from typing import Any, Collection, Dict, List, Mapping, Optional, Sequence
 
 from . import comments
 from .answer import Answer
@@ -44,6 +44,12 @@ class PlanningTicket:
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> "PlanningTicket":
         return cls(**data)
+
+
+def is_planning(labels: Collection[str], holder: str) -> bool:
+    """Whether a ticket of the Planning project carrying these labels, held by the agent of this name, is a planning ticket (W-J12: the
+    one kind of ticket asking him that has Planning's own section, and so no team round)."""
+    return LABEL in labels and holder == STRATEGIST
 
 
 def select(rows: Sequence[Mapping[str, Any]], project_id: str, strategist_id: str, prefix: str) -> List[Mapping[str, Any]]:
