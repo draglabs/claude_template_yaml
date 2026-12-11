@@ -1,7 +1,7 @@
 """W-H7 fix 2: a board refresh reads a ticket's comments only when they may have changed (comment_reads.may_have_changed: its
 `updatedAt` moved since they were read), always for a ticket with a held press, a ticket new to the lists, and one whose last read
 failed, and at least once every comment_reads.SAFETY_S whatever (spread over the tickets). Through the WSGI app against the fake board
-on the fake clock, the page asking every 20 seconds with the self-refresh switch on. Every value is made up; nothing opens a connection."""
+on the fake clock, the page asking every 20 seconds. Every value is made up; nothing opens a connection."""
 import json
 from collections import Counter
 
@@ -24,7 +24,6 @@ class ReadsCase(n.Case):
             self.board.comments_by_issue["id-%d" % (100 + i)] = [tv.comment("## What to try\ntry %d" % i)]
         self.page()
         self.fake.run_behind()
-        self.app.registry._projects["alpha"].store.set_switch(fresh.SWITCH, True)
         self.board.calls.clear()
 
     def ask(self, seconds):

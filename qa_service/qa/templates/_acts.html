@@ -1,7 +1,7 @@
-<div class="qa-acts" id="acts-{{ acts.key }}" tabindex="-1"{% if acts.get("press") and acts.press.unconfirmed %} data-qa-pending="held"{% elif acts.place and acts.place.pending %} data-qa-pending="1"{% endif %}{% if refresh %}{% if acts.kind == "orphans" %} data-qa-unit="{{ acts.key }}"{% endif %} data-qa-fp="{{ acts|acts_print }}"{% endif %}>
+<div class="qa-acts" id="acts-{{ acts.key }}" tabindex="-1"{% if acts.get("press") and acts.press.unconfirmed %} data-qa-pending="held"{% elif acts.place and acts.place.pending %} data-qa-pending="1"{% endif %}{% if acts.kind == "orphans" %} data-qa-unit="{{ acts.key }}"{% endif %} data-qa-fp="{{ acts|acts_print }}">
 {% if acts.get("stage") %}  <p class="qa-sub">{{ acts.stage.line }}</p>{% if acts.stage.blocker %}
   <p class="qa-sub">{{ acts.stage.blocker }}</p>{% endif %}
-{% endif %}{% if acts.said %}  <p class="qa-result" role="status" tabindex="-1"{% if refresh and acts.get("draft_saved") %} data-qa-draft-saved{% endif %}>{{ acts.said|addresses }}</p>
+{% endif %}{% if acts.said %}  <p class="qa-result" role="status" tabindex="-1"{% if acts.get("draft_saved") %} data-qa-draft-saved{% endif %}>{{ acts.said|addresses }}</p>
 {% endif %}
 {% if acts.get("unsent") and acts.unsent not in acts.said %}  <p class="qa-problem" role="status">{{ acts.unsent }}</p>
 {% endif %}{% if acts.kind == "orphans" %}

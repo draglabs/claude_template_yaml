@@ -4,7 +4,6 @@ Through the WSGI app against the fake board. Every value is made up; nothing ope
 import re
 
 import test_notes_presses as n
-from qa import fresh
 
 
 class OneDraftTest(n.Case):
@@ -59,13 +58,12 @@ class OneDraftTest(n.Case):
 
 
 class SavedElsewhereMarkTest(n.Case):
-    """With the switch on, the answer to a save from a ticket that left marks its sentence as a draft saved, so the page can say it in
+    """The answer to a save from a ticket that left marks its sentence as a draft saved, so the page can say it in
     the section it came from; a refusal is not so marked."""
 
-    def test_the_mark_is_on_with_the_switch_and_only_for_a_saved_draft(self):
+    def test_the_mark_is_only_for_a_saved_draft(self):
         self.page()
         self.fake.run_behind()
-        self.registry_store().set_switch(fresh.SWITCH, True)
         self.board.rows_by_label["label-2"] = []
         self.clock.forward(60)
         self.page()
@@ -74,6 +72,3 @@ class SavedElsewhereMarkTest(n.Case):
         self.assertRegex(saved.text, r'<p class="qa-result"[^>]* data-qa-draft-saved')
         nothing = self.post("/note", ticket="id-77", round="2", note="", do="save", inplace=True)
         self.assertNotIn("data-qa-draft-saved", nothing.text)
-        self.registry_store().set_switch(fresh.SWITCH, False)
-        off = self.post("/note", ticket="id-2", round="2", note="kept again", do="save", identifier="ACM-2", inplace=True)
-        self.assertNotIn("data-qa-draft-saved", off.text)

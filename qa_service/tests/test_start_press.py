@@ -164,7 +164,7 @@ class StartTicketsTest(helpers.unittest.TestCase):
         plain = waiting.Ticket(id="id-1", identifier="ACM-1", title="T", round="1")
         self.assertNotIn("blockers", plain.to_dict())
         self.assertNotIn("blocker", plain.to_dict())
-        self.assertNotIn("blocker", repr(plain))                 # the self-refresh page's prints of it are as before (fresh.print_of)
+        self.assertNotIn("blocker", repr(plain))                 # the open view's prints of it are as before (fresh.print_of)
         started = waiting.Ticket(id="id-31", identifier="ACM-31", title="T", round="start", blockers=1, blocker="ACM-40")
         self.assertEqual(waiting.Ticket.from_dict(started.to_dict()), started)
 

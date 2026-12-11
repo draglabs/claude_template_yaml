@@ -712,7 +712,7 @@ and protected release tags that only the service's release token may create. Wha
   moves its ticket's `updatedAt`. It rests on a read of a real board (2026-12-04): a new comment moved `updatedAt` on 251 of 251 tickets
   read (none had an `updatedAt` older than its newest comment; 90 within 2 seconds of it). Whether an EDITED or a DELETED comment moves it
   is not known: that is covered by the safety net alone, so such a change shows within 30 minutes. This applies to every refresh: an open
-  of the view, with the self-refresh switch off too, reads fewer comments behind it and draws the same page. The fake board moves a row's
+  of the view reads fewer comments behind it and draws the same page. The fake board moves a row's
   `updatedAt` by a millisecond for each change to its comments, the comment a press writes itself included, as the real board does.
   The reads for accepted tickets are not part of it (see "What is running where"). `updatedAt` decides here which comments are read
   again, and on the status page which accepted tickets changed after a deploy; it never says which stay a ticket is in (below).
@@ -770,7 +770,7 @@ and protected release tags that only the service's release token may create. Wha
   is read (see "Text from outside"). **A ticket row whose id or identifier cannot be used** (an id that fails `wellformed.usable_id`,
   or an identifier that is text and fails it) is left out of the label lists, the accepted list
   and the Archive's closed list, and the rest of the list stays and presses. The waiting page says once "N tickets from the board could
-  not be read." (`Snapshot.unreadable`, kept with the list, so the page and the self-refresh fragment say the same; it also counts a
+  not be read." (`Snapshot.unreadable`, kept with the list, so the page and the open view's fragment say the same; it also counts a
   row with no identifier; a row whose identifier names another prefix, or one in two lists, is not counted twice or at all); the
   Archive says the same of its closed list (`archive.Kept.unreadable`); the accepted list drops it silently. The single-ticket read
   refuses such a row, so a press or a finish says "Nothing was sent: …" and sends nothing.
@@ -1207,8 +1207,8 @@ and protected release tags that only the service's release token may create. Wha
   the press until the service answers, a line after the row of buttons says "“QA complete” is on its way to this service. This section
   will show what it did when the service answers." (the pressed button's own name: Start, QA complete, Accept, Save note, Notify the
   team, Send to team, Finish this press, a draft's Save the change or Delete, ...). A screen reader is told it once, politely: by the
-  foot bar's live line with `self-refresh` on (the bar is cleared when the answer comes, so it never still says it), else by the line
-  itself. The function (`showSending(form, button, deps)`) takes the form and the button, not the section, for the lanes' cards. When
+  foot bar's live line while the page asks (the bar is cleared when the answer comes, so it never still says it), else (the page has stopped
+  asking: signed out) by the line itself. The function (`showSending(form, button, deps)`) takes the form and the button, not the section, for the lanes' cards. When
   the script cannot get a section back (a refusal, a lost connection, the front's 502, 503 or 504, an error, an answer that is not a
   section), nothing is posted again and nothing typed is lost: the button is back, with the focus, and the section says it is not known
   whether it was sent (it may have gone through, or not), that the text is still in the box and to copy it before reloading or signing
@@ -1459,11 +1459,9 @@ each project's store is deleted at the next start.
 
 ### The open view keeps itself current
 
-Behind the `self-refresh` feature switch (W-H7). It ships off; off, every response the service gives (the view, a section, a
-press's answer, their headers) is byte for byte as before, `/view/version` and `/view/board` answer as any unknown address does,
-and `view.js`, whose file did change, behaves as before: it finds no `#qa-refresh` on the page, so it starts no timer and asks for
-nothing more than it did. On, a presser switched it
-on for the project on the settings page. The numbers are in one place, `qa/fresh.py`, and reach the page from the service.
+Always on (W-H7; the feature switch it shipped behind was removed by W-J13, with the page that was drawn once and never asked). A
+page drawn by the old code with that switch off and left open through the install polls nothing: it is simply an old page, and a
+reload is the new one. The numbers are in one place, `qa/fresh.py`, and reach the page from the service.
 
 - **The page asks.** While the view is in front (Page Visibility), `view.js` asks `GET /view/version` every 20 seconds
   (`fresh.POLL_EVERY_S`). The answer is small JSON from the store: the version, the ages period, when the board was last heard from in
@@ -1542,18 +1540,18 @@ on for the project on the settings page. The numbers are in one place, `qa/fresh
   `data-qa-pending="held"`, so its once-only sentence ("Sent, with your note.") is said by that watch and then kept through later draws.
   After that watch has run out (W-H7 fix 4) the held line says "This page no longer asks the board about this press by itself; it keeps
   looking for changes, and will show here how the press ended." (W-H4's "reload" sentence again once the page stops asking: signed out,
-  the switch turned off, the overlay closed), and a draw whose fragment has the press settled asks for that block as the held watch does
+  the overlay closed), and a draw whose fragment has the press settled asks for that block as the held watch does
   (`/section?key=...&held=1`), so it is drawn with the same words, landed or not; a block he is in is tried again at the next ask.
   The fragment says nothing once-only (no `tell_once`, no kept result sentence). A block drawn with `data-qa-pending` starts that watch.
+  A block the watch drew from an answer, answered the same again, is left as it is: nothing in it is rebuilt at each ask (W-J13).
   While the page asks by itself it shows only its own held line: the block's own "Reload this page to ask the board again." is hidden
   (put in a `[data-qa-reload]` span by the script; the template and the page without script are unchanged), and shown again when the
   page stops asking (W-H7 fix 5). Not in front, the held watch asks nothing either (below).
 - **Two status lines, each true whenever it is shown** (W-H7 fix 1). The live line (one polite live region) says an event once: what a
   draw changed, in one sentence ("1 ticket arrived and 1 left.", "1 ticket is held back while you are in it."), and a state beginning or
-  ending ("The board has stopped answering…", "The board is answering again.", the same for this service, signed out, the switch turned
-  off). It says nothing for a poll that brought nothing or a draw of ages only. It is cleared, silently, a minute after it was said
+  ending ("The board has stopped answering…", "The board is answering again.", the same for this service, signed out). It says nothing for a poll that brought nothing or a draw of ages only. It is cleared, silently, a minute after it was said
   (`fresh.SAID_KEPT_S`), and at once when a section it said was held back is released, so it never stays as a present claim; signed out
-  and switched off stay, as they stay true. The held line, not live, says what is held back now ("2 tickets are held back while you are
+  stays, as it stays true. The held line, not live, says what is held back now ("2 tickets are held back while you are
   in them."), counted from the page each time a section is drawn, marked or released, and is empty when none is; correcting it is not
   announced. While the live line is saying that same thing the held line leaves it to it, so the bar says it once; when the live line
   is cleared the held line carries it, silently. Focus resting on a result sentence (where a press or a note puts it) holds nothing
@@ -1572,7 +1570,7 @@ on for the project on the settings page. The numbers are in one place, `qa/fresh
   the bar is in the page, after the heard line under the heading; pressing it puts the focus back in the unit he was in.
 - **No age is claimed while the page does not ask** (W-H7 fix 3). While the page asks, the heard line and the head's "Read N ago." are
   the service's words of the last answer (every 20 seconds), and the sections' ages are drawn again at least every 5 minutes. When it
-  stops or cannot ask (signed out, the switch turned off, this service not answering, the page not in front), every line that says an
+  stops or cannot ask (signed out, this service not answering, the page not in front), every line that says an
   age (the heard line, the head's "Read N ago.", a pull request list's age, a place's "as of N ago") is replaced by words true without a
   clock ("This page stopped looking for changes when you were signed out, so what it shows may be old.", "Read earlier; may be old.",
   "…, as of some time ago."). The last two, and the heard line's words for a hidden tab, are no longer than what they cover, so a tab
@@ -1583,8 +1581,7 @@ on for the project on the settings page. The numbers are in one place, `qa/fresh
   request at all, with no exception (W-H7 fix 5 and the security pass): the held and pending watches keep their next ask instead of
   making it, and make it at once when the tab is shown again, so time hidden uses none of their asks; an answer that arrives after
   the tab was hidden starts nothing further (no board part is fetched or drawn, no held press asked about), and the ask on coming
-  back draws afresh; and the Archive's short retries (a list or a rundown still being read) and its next ten wait the same way. The
-  Archive's waiting is only with this switch on: with it off the Archive asks as it did. The held line says "This page has stopped asking the board about this press while it is not in front, and will
+  back draws afresh; and the Archive's short retries (a list or a rundown still being read) and its next ten wait the same way. The held line says "This page has stopped asking the board about this press while it is not in front, and will
   ask again when it is." (after the held watch has run out: "This page has stopped looking for changes while it is not in front; when it
   is, it looks again and will show here how the press ended."). In the bubble's
   overlay the frame's visibility follows the tab; closing the overlay posts `qa:close` (already), on which the page stops asking, the
@@ -1596,10 +1593,7 @@ on for the project on the settings page. The numbers are in one place, `qa/fresh
   page its `/section` ask was redirected to, which `fetch` follows: `response.redirected` with a `/signin` address), or an Archive
   retry's 401. Every one of them then stops at once (the poll, both watches, the Archive's retries: no further request of any kind),
   and a held press says W-H4's "This page has stopped asking the board; reload it to ask again." with the block's own "Reload this
-  page..." shown again, so nothing on the page claims to be asking beside the signed-out sentence. With the switch off the same
-  answer ends the watches the same way (they would only be sent to the sign-in page again, twice a request, until their schedule
-  ran out); nothing else of W-H4's watch differs with the switch off.
-  The switch turned off while a page is open: the poll answers 404, and the page stops and says to reload.
+  page..." shown again, so nothing on the page claims to be asking beside the signed-out sentence.
 - **Two projects.** The version, the claim and the reads are per project (the Host header); one project's pages never cause or see the
   other's reads.
 - **Who can make the service read the board.** Only a signed-in poll: signed out, with another project's session or with a made-up
@@ -1610,7 +1604,7 @@ on for the project on the settings page. The numbers are in one place, `qa/fresh
 - **Not proven without a real browser:** the scroll anchoring against the browser's own (CSS scroll anchoring may already have moved the
   page; the script then measures nothing to move), `toggle` heard on the capture phase, the frame's visibility following the top tab,
   and a screen reader saying the region's sentence once. `tests/js/refresh.test.js` runs the real `view.js` against the service's own
-  pages and fragments (`tests/js/fixtures`, checked against the templates by `test_self_refresh_fixtures.py`) in a stand-in document.
+  pages and fragments (`tests/js/fixtures`, checked against the templates by `test_refresh_fixtures.py`) in a stand-in document.
 
 ### The Archive
 
@@ -1708,13 +1702,13 @@ in `qa/handlers/archive.py`, the templates `_subtabs.html`, `_archive*.html`.
 - **Drafts.** A note saved in the Archive is a draft of the round `archive`: it is in that ticket's box in the Archive, follows the
   ticket like any round's ("written in the Archive of ...", with Notify the team) when it is waiting again, and is under "Notes on
   tickets that are no longer waiting" only when the Archive does not hold the ticket (it has left it, or the list has not been read).
-- **The open view keeps it current** (with `self-refresh` on too). The poll names the open Archive (`/view/version?tab=<id>&sub=archive`)
+- **The open view keeps it current**. The poll names the open Archive (`/view/version?tab=<id>&sub=archive`)
   and its answer carries `archive`, a print of that tab's first ten and their sent marks. When it moved, the page fetches the first ten
   and draws again each one nobody is in; a new one is put where the service has it; one that left the Archive goes, or, while he is in
   it (text, focus, its opener open), stays marked as having left until he leaves it. Below the first ten nothing is drawn again.
   Nothing else is read for it: the list on the poll is read only when it is 5 minutes old.
 - **What it costs the board** (the one cost; measured with the try harness's `counts`, W-J15). No Archive shown: nothing (an open of
-  the view, 18 calls cold, and each open minute with `self-refresh`, 8, are the same as before the Archive was part of the board).
+  the view, 18 calls cold, and each open minute, 8, are the same as before the Archive was part of the board).
   An Archive shown: one list call (plus the project names when one is new) when the kept list is 5 minutes old, and one
   after each note sent from it, so at most about 12 an hour while it is open, however many tickets are paged; one comments read per
   ticket opened whose rundown is not kept for it (at most ten side by side, and for a ticket whose read fails, one a minute at most);
@@ -1728,8 +1722,7 @@ in `qa/handlers/archive.py`, the templates `_subtabs.html`, `_archive*.html`.
 
 **Trying it.** With the try harness (see "How to try it" under Developing): its standard data has 25 closed tickets with rundowns on one
 project (two board projects among them) and 12 on the other, a pull request on a waiting ticket, and a board that reopens a closed ticket
-on a comment on one project and one that does not on the other. Switch `self-refresh` on for the project (`ctl switch`) to see it kept
-current.
+on a comment on one project and one that does not on the other. The view keeps it current.
 
 ### The Start press
 
@@ -1895,8 +1888,8 @@ the service reads and keeps what the lanes need (`lanes.kept_of(project)`), and 
 
 ### The six-lane board
 
-Behind the `lanes` switch (W-J5), on what W-J4 reads and keeps. Off, every page, fragment, answer and header is as before (with
-`self-refresh` either way, and after the switch was on: `tests/test_lanes_board.py`, `OffIsAsTodayTest`). The rules
+Behind the `lanes` switch (W-J5), on what W-J4 reads and keeps. Off, every page, fragment, answer and header is as before (after
+the switch was on too: `tests/test_lanes_board.py`, `OffIsAsTodayTest`). The rules
 are in `qa/lanes_page.py`, the page's part in `_lanes.html`, `_card.html`, `_card_act.html` and `_lanes_style.html`, the script's in
 `view.js` (its W-J5 block).
 
@@ -1971,14 +1964,16 @@ are in `qa/lanes_page.py`, the page's part in `_lanes.html`, `_card.html`, `_car
 - **A fresh Not started ticket.** Until its section (its Start button) has been read (the open list may have it before the label
   lists do), its card says "It waits to be started. Its Start button will be here when this page has next read the board." and the
   head counts it "to start" with the others. No read is added.
-- **Kept current** (`self-refresh` on too). Each tab's board is a unit of W-H7's draw (`data-qa-unit="board-<tab>"`, its print
+- **Kept current**. Each tab's board is a unit of W-H7's draw (`data-qa-unit="board-<tab>"`, its print
   `fresh.board_print`): it is drawn again when its print moves, never while the focus is in it (marked, and drawn when he leaves it,
   or by Show the newer state); an open card's section is never drawn while it is open. The live line says once what the cards did ("1
   ticket arrived, 1 left and 1 changed.": changed is a card that moved lane). The page, the poll and the fragment take the board from one
-  place (`handlers/lanes_part.lanes_in`) and the version holds each board's print, never the open card. With `self-refresh` off the board
-  is drawn at each open. A card's part is never drawn under his focus on its button or link (the board is held with the foot bar; the
+  place (`handlers/lanes_part.lanes_in`) and the version holds each board's print, never the open card. A card's part is never drawn under his focus on its button or link (the board is held with the foot bar; the
   part is drawn when he leaves it), and is not drawn at all when nothing in it changed (the held watch draws its block every few
-  seconds); a board drawn again by Show the newer state puts the focus on the same card, else on the board's head (fix-1). The page and
+  seconds); a board drawn again by Show the newer state puts the focus on the same card, else on the board's head (fix-1). The focus
+  the page puts on a card's answer after a press from that card rests there, as on a section's heading (W-J13): another hand's change,
+  and the pressed ticket's own move, are drawn under it at the next ask, the focus put back on that ticket's card in its new lane (its
+  answer kept on it; on the card's link where the card has no part of its own there), or on the board's head if it left; focus he moved himself onto a card's control still holds the board, a link the page rested it on included once he has left it. The page and
   the fragment carry `data-qa-lanes` while the switch is on: switched off under an open page, the page becomes today's stack in place at
   the next draw (boards and card marks taken away, the open card's section left with its text and focus); switched on under a page drawn
   without it, the page says "The lanes were switched on for this board: reload this page to see them." once, in the foot bar, and
@@ -2556,7 +2551,7 @@ its own with Playwright (`pip install playwright`) and an installed Chromium it 
 ```
 PY=<the service's venv>/bin/python; T=qa_service/tools/try/tryrun.py
 $PY $T start --dir <scratch>/run1 --short-periods [--board http --githost http --apps http --webhook http] [--with <scratch>/mine.py]
-$PY $T ctl --dir <scratch>/run1 switch '{"project":"north","name":"self-refresh","on":true}'
+$PY $T ctl --dir <scratch>/run1 switch '{"project":"north","name":"lanes","on":true}'
 $PY $T ctl --dir <scratch>/run1 ticket '{"project":"north","identifier":"NTH-60","round":"2"}'
 $PY $T stop --dir <scratch>/run1
 ```
@@ -2734,8 +2729,8 @@ variable into words):
   '{"project":"north","kinds":["lanes"]}'` reads it alone. The page does not change. Fail one: `c board '{"project":"north","fail":
   {"open_tickets":"words"}}'` (or `"sleep":{"open_tickets":5,"goals":5}` for a board that does not answer them): today's list, apps and
   page are read as before, and `kept` keeps the last read with the failure beside it.
-- *The six-lane board* (W-J5; start with `--with w_j3 --with w_j1`): `c switch '{"project":"north","name":"lanes","on":true}'`
-  (and `self-refresh`), `c read '{"project":"north"}'`, open the view at 1100 px or wider. A card on the move:
+- *The six-lane board* (W-J5; start with `--with w_j3 --with w_j1`): `c switch '{"project":"north","name":"lanes","on":true}'`,
+  `c read '{"project":"north"}'`, open the view at 1100 px or wider. A card on the move:
   `c ticket '{"project":"north","identifier":"NTH-404","status":"in_review","assignee":"FW_Refactor_Developer"}'`, then `c clock
   '{"forward":70}'` for the poll's next read. A list that comes back full: `c board '{"project":"north","filler":600}'`.
 - *A board that first gets `fdr_start`* (W-J14; a run without `--with w_j1`): `c board '{"project":"north","label":"fdr_start"}'`, `c ticket
@@ -2810,8 +2805,7 @@ variable into words):
   `NTH-121` to `NTH-125` on the Website tab; `STH-101` to `STH-112` on south). A ticket "made" with one of those identifiers is that
   ticket changed, not a new one: it stays on the tab it had (so `NTH-121` to `NTH-125` turn up under Website) and keeps what it had.
   For a new ticket take an identifier no layer uses (`NTH-300`).
-- An Archive already open updates by itself only with `self-refresh` on for the project; without it, reload (or reopen the sub-tab)
-  after `c read '{"project":"north","kinds":["archive"]}'`.
+- An Archive already open updates by itself at the poll's next ask after `c read '{"project":"north","kinds":["archive"]}'`.
 - The seeded held presses (`NTH-7`, `STH-7`) stay held while their ticket keeps its round-2 label and none of the press shows on the
   board. Your own actions can end them: a `read` once the run's clock has moved 2 minutes past the press gives the button back ("The
   earlier press (Accept) showed no sign on the board two minutes after the service stopped waiting for it, so it can be pressed

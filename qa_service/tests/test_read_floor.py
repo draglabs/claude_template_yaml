@@ -17,10 +17,13 @@ from test_two_projects_flows import Flows
 from twin_case import ALPHA, BETA
 from release_case import PAGE, RELEASE, ReleaseCase
 import settings_case
-from qa import fresh, presses
+import switch_help
+from qa import fresh, presses, switches
 from qa.services import PagePeriods
 
 HOST = n.HOST
+# A switch turned on and off is an event that lifts the floor: one declared for these tests alone (switch_help.declared).
+SWITCH = "a-floor-test"
 VIEW_JS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "qa", "static", "view.js")
 TRY_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools", "try")
 
@@ -42,6 +45,10 @@ def gaps_between_asks(pending, held):
 class FloorCase(PressedCase):
     def setUp(self):
         super().setUp()
+        if switches.find(SWITCH) is None:           # (a test that sets up again inside itself declares it once)
+            declared = switch_help.declared(SWITCH)
+            declared.__enter__()
+            self.addCleanup(declared.__exit__, None, None, None)
         self.page()                     # the first open reads the board in its request
         self.fake.run_behind()
         self.clock.forward(fresh.LISTS_FLOOR_S)
@@ -121,12 +128,12 @@ class OpensTest(FloorCase):
         self.assertEqual(self.reads(), 2)
 
     def test_a_clock_set_back_does_not_hold_back_the_lift_of_a_switch_changed(self):
-        self.post("/settings/switch", name=fresh.SWITCH, state="on")
+        self.post("/settings/switch", name=SWITCH, state="on")
         self.opened()
         self.clock.now -= 3600
         self.opened()
         self.board.calls.clear()
-        self.post("/settings/switch", name=fresh.SWITCH, state="off")
+        self.post("/settings/switch", name=SWITCH, state="off")
         self.opened()
         self.assertEqual(self.reads(), 1)
 
@@ -257,16 +264,16 @@ class EventsLiftTest(FloorCase):
         self.assertEqual(self.reads(), 0)
 
     def test_a_switch_changed(self):
-        self.post("/settings/switch", name=fresh.SWITCH, state="on")
+        self.post("/settings/switch", name=SWITCH, state="on")
         self.lifted_once()
 
     def test_a_switch_set_as_it_was_is_no_event(self):
-        self.post("/settings/switch", name=fresh.SWITCH, state="off")
+        self.post("/settings/switch", name=SWITCH, state="off")
         self.opened()
         self.assertEqual(self.reads(), 0)
 
     def test_each_event_that_reached_the_board_lifts_it_however_close_together(self):
-        self.post("/settings/switch", name=fresh.SWITCH, state="on")
+        self.post("/settings/switch", name=SWITCH, state="on")
         self.lifted_once()
         self.post("/press", ticket="id-1", kind="complete", inplace=True)
         self.lifted_once()
@@ -290,7 +297,7 @@ class EventsLiftTest(FloorCase):
         press = lambda: self.post("/press", ticket="id-1", kind="complete", inplace=True)      # noqa: E731
         cases = (("a press the board refuses", {"update_issue": refused}, press),
                  ("a press whose ticket cannot be read", {"issue": "the board did not answer"}, press),
-                 ("a switch turned on and off", {}, lambda: self.post("/settings/switch", name=fresh.SWITCH, state=next(states))))
+                 ("a switch turned on and off", {}, lambda: self.post("/settings/switch", name=SWITCH, state=next(states))))
         floors = 30 // fresh.LISTS_FLOOR_S
         for name, problems, post in cases:
             with self.subTest(name):
@@ -485,7 +492,6 @@ class PollTest(FloorCase):
 
     def setUp(self):
         super().setUp()
-        self.project().store.set_switch(fresh.SWITCH, True)
         self.opened()
         self.board.calls.clear()
 
@@ -558,12 +564,12 @@ class ShortPeriodsTest(FloorCase):
         self.app.services = services
         self.app.refresher._services = services
         floor = periods.lists_floor_ms / 1000
-        self.post("/settings/switch", name=fresh.SWITCH, state="on")
+        self.post("/settings/switch", name=SWITCH, state="on")
         self.clock.forward(floor * 0.9)
         self.opened()                                     # the read the first change lifted the floor for
         self.clock.forward(floor * 0.1)
         self.board.calls.clear()
-        self.post("/settings/switch", name=fresh.SWITCH, state="off")
+        self.post("/settings/switch", name=SWITCH, state="off")
         self.opened()
         self.assertEqual(self.reads(), 1)
 

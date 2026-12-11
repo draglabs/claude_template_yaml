@@ -372,7 +372,6 @@ class WhoseTest(LanesCase):
         self.assertEqual(self.version_now(), before)          # and it does not move this project's version
 
     def version_now(self):
-        self.store().set_switch(fresh.SWITCH, True)
         return json.loads(self.client.get("/view/version", HOST).text)["version"]
 
     def test_a_key_that_is_refused_reads_nothing_new_and_shows_nothing_kept(self):
@@ -426,7 +425,6 @@ class StepsTest(LanesCase):
         self.assertEqual(self.counted(), {"open_tickets": 0, "goals": 0})
 
     def test_the_poll_reads_it_with_the_view(self):
-        self.store().set_switch(fresh.SWITCH, True)
         self.refresh()
         self.board.calls.clear()
         self.clock.forward(fresh.BOARD_EVERY_S)
@@ -438,7 +436,6 @@ class StepsTest(LanesCase):
 class VersionTest(LanesCase):
     def setUp(self):
         super().setUp()
-        self.store().set_switch(fresh.SWITCH, True)
 
     def version(self):
         return json.loads(self.client.get("/view/version", HOST).text)["version"]
@@ -499,7 +496,6 @@ class OffAfterUseTest(LanesCase):
             self.refresh()
             return (json.loads(self.client.get("/view/version", HOST).text)["version"],
                     re.sub(r'name="csrf_token" value="[^"]+"', "", self.client.get("/view/board", HOST).text))
-        self.store().set_switch(fresh.SWITCH, True)
         self.store().set_switch(SWITCH, False)
         before = seen()
         self.store().set_switch(SWITCH, True)
@@ -524,7 +520,7 @@ class OffAfterUseTest(LanesCase):
         self.assertEqual(refresh.view_steps(self.project()), refresh.VIEW_STEPS + ("lanes",))
 
 
-def _world(root, lanes_on_board, switch_on, refresh=True):
+def _world(root, lanes_on_board, switch_on):
     """One whole service on its own directories, its board with or without open rows and goals; the pages, the version answers, the list
     kept, the board's calls and the store's table of the open list, after a first open, a read behind it, and more opens a minute apart."""
     work = tn.Case("run")
@@ -548,7 +544,6 @@ def _world(root, lanes_on_board, switch_on, refresh=True):
         lane_board(board)
     app = App(work.load_registry(), clock, fake.services)
     store = app.registry._projects["alpha"].store
-    store.set_switch(fresh.SWITCH, refresh)
     if switch_on == "after":          # W-J5: on for a first open and the reads behind it, then off: what is left drawn must be nothing
         store.set_switch(SWITCH, True)
         work.app, work.clock = app, clock

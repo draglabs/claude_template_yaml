@@ -339,13 +339,12 @@ class ChatPageKindsTest(PolicyCase):
         self.check(self.client.post("/settings/chat-ceiling", rc.QA, {"ceiling": "9", "csrf_token": self.csrf()}), "ceiling", "'none'")
 
 
-class SelfRefreshKindsTest(PolicyCase):
-    """The open view keeping itself current (W-H7), with its switch on: the view and window that carry it, the poll's JSON, the part of
+class OpenViewKindsTest(PolicyCase):
+    """The open view keeping itself current (W-H7): the view and window that carry it, the poll's JSON, the part of
     the view it draws again, and both signed out. The same one policy; what the fragment draws loads nothing from elsewhere."""
 
     def setUp(self):
         super().setUp()
-        self.registry.by_host(rc.QA).store.set_switch("self-refresh", True)
         self.client.get("/", rc.QA)                       # the first open keeps the list the fragment is drawn from
 
     def test_the_view_the_window_the_poll_and_the_fragment(self):
@@ -370,8 +369,6 @@ class ArchiveKindsTest(PolicyCase):
     def setUp(self):
         super().setUp()
         import test_archive as ta
-        store = self.registry.by_host(rc.QA).store
-        store.set_switch("self-refresh", True)
         self.board.rows_by_status = {"done": [ta.closed(number) for number in range(101, 125)]}
         self.board.comments_by_issue["id-124"] = [ta.rundown("## Rundown\n[a](https://a.example.test/) ![i](https://a.example.test/i.png) <img src=x>")]
         self.client.get("/?tab=p-p1&sub=archive", rc.QA)

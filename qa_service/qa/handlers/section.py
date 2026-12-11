@@ -10,7 +10,7 @@ import threading
 from dataclasses import dataclass, replace
 from typing import Dict, List, Optional, Tuple
 
-from .. import archive, archive_page, comments, fresh, pages, presses, pressed as pressed_module, pulls, switches, tabs, view
+from .. import archive, archive_page, comments, fresh, pages, presses, pressed as pressed_module, pulls, tabs, view
 from ..answer import Deadline
 from ..board import Board, issue_url
 from ..services import BOARD_TIMEOUT_S
@@ -170,7 +170,7 @@ def answer(request: Request, key: str, sentence: str) -> Response:
         # A draft kept from a ticket no list holds is marked as such (W-H7 fix 3): the page says so in the section it came from.
         return Response.html(pages.render_for(request, "_acts.html", acts=dict(sections[target], said=sentence,
                                                                                 draft_saved=sentence.endswith(SAVED_AS_DRAFT)),
-                                              csrf=request.session.csrf, refresh=switches.is_on(request.project, fresh.SWITCH),
+                                              csrf=request.session.csrf,
                                               card_feet=lanes_part.card_feet(request)))
     request.store.put_result(request.session_token, target, sentence, request.now)
     return Response.redirect(tabs.address(where, bool(request.frame_suffix), "acts-" + target, sub=sub_of_answer(request, sections, target)))

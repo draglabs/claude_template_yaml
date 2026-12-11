@@ -39,12 +39,6 @@ def plain(html):
 
 
 class Case(ts.Case):
-    refresh_on = False
-
-    def setUp(self):
-        super().setUp()
-        self.registry_store().set_switch("self-refresh", self.refresh_on)
-
     def lose_the_comment(self, n, note="riding zzq"):
         self.page()
         self.board.answer_lost["update_issue"] = "update without its comment"     # the board's first write only
@@ -58,7 +52,6 @@ class Case(ts.Case):
 
     def board_step(self):
         """The read of the board behind an open page's poll (W-H7): the board step, with no open of the page before it."""
-        self.registry_store().set_switch("self-refresh", True)
         self.assertEqual(self.client.get("/view/version", tn.HOST).status, 200)
         self.assertGreater(self.fake.run_behind(), 0)
 
@@ -188,7 +181,6 @@ class HeadPointerTest(NotConfirmedTest):
         self.assertNotIn("could not be confirmed", self.head())
 
     def test_the_page_that_keeps_itself_current_draws_it_and_knows_it_changed(self):
-        self.registry_store().set_switch("self-refresh", True)
         self.page()
         before = self.client.get("/view/version", tn.HOST).text
         self.settle_unsent(31)
@@ -225,15 +217,8 @@ class OutcomeTest(Case):
         found += [("redraw after a read", self.client.get("/section?key=t-ACM-%d" % n, tn.HOST).text), ("reload after a read", self.page())]
         return found
 
-    def draws_with_and_without_refresh(self, n):
-        for refresh in (False, True):                  # the page that keeps itself current draws the same block with its prints
-            self.setUp()
-            self.registry_store().set_switch("self-refresh", refresh)
-            for name, text in self.draws(n):
-                yield "%s, self-refresh %s" % (name, refresh), text
-
     def test_no_blocker_it_says_started_on_every_draw(self):
-        for name, text in self.draws_with_and_without_refresh(30):
+        for name, text in self.draws(30):
             with self.subTest(name):
                 self.assertIn(STARTED_SAID, plain(text))
                 self.assertNotIn(WAITS_SAID, plain(text))
@@ -243,7 +228,7 @@ class OutcomeTest(Case):
                 self.assertNotIn("Waiting", head)
 
     def test_open_blocker_it_says_it_waits_on_the_blocker_on_every_draw(self):
-        for name, text in self.draws_with_and_without_refresh(31):
+        for name, text in self.draws(31):
             with self.subTest(name):
                 self.assertIn(WAITS_SAID, plain(text))
                 self.assertNotIn(STARTED_SAID, plain(text))

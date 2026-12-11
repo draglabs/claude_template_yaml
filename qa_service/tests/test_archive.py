@@ -12,7 +12,7 @@ from markupsafe import escape
 import helpers
 import test_notes_presses as n
 import test_view_page as tv
-from qa import archive, fresh
+from qa import archive
 from qa.answer import Answer, Deadline
 from qa.board_http import HttpBoard
 from qa.fakes.transport import FakeTransport
@@ -643,7 +643,6 @@ class UnheldTest(Case):
 
 class CostTest(Case):
     def test_the_poll_reads_the_list_of_an_open_archive_once_a_period_and_nothing_else(self):
-        self.store().set_switch(fresh.SWITCH, True)
         self.opened()
         self.fake.run_behind()
         self.board.calls.clear()
@@ -661,7 +660,6 @@ class CostTest(Case):
         self.assertEqual(self.names("closed_tickets"), ["closed_tickets"])
 
     def test_the_poll_answer_says_when_the_first_ten_moved(self):
-        self.store().set_switch(fresh.SWITCH, True)
         self.opened()
         before = json.loads(self.client.get("/view/version?tab=p-p1&sub=archive", HOST).text)["archive"]
         self.board.rows_by_status["done"] = self.rows + [closed(126)]

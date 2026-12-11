@@ -99,7 +99,7 @@ class Ticket:
     blocker: str = ""
 
     def __repr__(self) -> str:
-        """As the dataclass writes it, with the Start fields only when set: the self-refresh page's prints (fresh.print_of) of a list with
+        """As the dataclass writes it, with the Start fields only when set: the open view's prints (fresh.print_of) of a list with
         no Start ticket are then the prints they were before them."""
         shown = [(one.name, getattr(self, one.name)) for one in fields(self)
                  if one.name not in _KEPT_ONLY_WHEN_SET or getattr(self, one.name) != one.default]

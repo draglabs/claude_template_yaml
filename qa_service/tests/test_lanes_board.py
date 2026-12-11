@@ -10,7 +10,7 @@ from markupsafe import escape
 import test_lanes_refresh as tl
 import test_notes_presses as tn
 import test_view_page as tv
-from qa import fresh, lanes, lanes_page
+from qa import lanes, lanes_page
 
 HOST = tn.HOST
 
@@ -174,7 +174,6 @@ class OpenCardTest(BoardCase):
                 self.assertNotIn("<script>", page.replace('<script src="/view.js" defer></script>', ""))
 
     def test_the_fragment_never_opens_a_card(self):
-        self.store().set_switch(fresh.SWITCH, True)
         self.assertNotIn("data-qa-open-card", self.client.get("/view/board?tab=p-p1&card=ACM-1", HOST).text)
 
     def test_a_card_of_another_tab_opens_on_its_own_tab(self):
@@ -198,7 +197,8 @@ class StackedTest(tl.LanesCase):
         def framed(on):
             self.store().set_switch(lanes.SWITCH, on)
             text = self.page(path="/?frame=1&tab=p-p1") + self.client.get("/section?key=t-ACM-2&frame=1", HOST).text     # and a section's answer
-            return re.sub(r'name="csrf_token" value="[^"]+"', "", text)
+            # The version the page is drawn at holds the lanes' kept read while they are on (W-J4): the one thing that differs.
+            return re.sub(r'data-qa-version="[^"]+"', "", re.sub(r'name="csrf_token" value="[^"]+"', "", text))
         self.refresh()
         self.refresh()
         self.assertEqual(framed(True), framed(False))
@@ -209,7 +209,6 @@ class StackedTest(tl.LanesCase):
 
 class VersionTest(BoardCase):
     def test_the_page_the_poll_and_the_fragment_have_one_version(self):
-        self.store().set_switch(fresh.SWITCH, True)
         for path in ("/?tab=p-p1", "/?tab=p-p2", "/?tab=p-p1&card=ACM-1", "/?tab=planning&card=ACM-20"):
             with self.subTest(path):
                 page = self.page(path=path)
@@ -231,7 +230,6 @@ class VersionTest(BoardCase):
         self.assertIn("<code>fdr_start</code> until you press Start", planning)
 
     def test_the_fragment_draws_the_boards_as_units(self):
-        self.store().set_switch(fresh.SWITCH, True)
         fragment = self.client.get("/view/board?tab=p-p1", HOST).text
         self.assertIn('data-qa-unit="board-p-p1"', fragment)
         self.assertIn('form="qa-form-t-ACM-2"', fragment)
@@ -256,39 +254,35 @@ class CostTest(tl.LanesCase):
 
 
 class OffIsAsTodayTest(helpers.unittest.TestCase):
-    """`lanes` off is the page of main, with `self-refresh` off or on: never set, set off, and switched off after use give the page a
-    board without the open list gives (W-J4's world, its pages drawn with lanes never set)."""
+    """`lanes` off is the page of main: never set, set off, and switched off after use give the page a board without the open list
+    gives (W-J4's world, its pages drawn with lanes never set)."""
 
     def test_off_whatever_the_other_switches(self):
         import os
         import shutil
         import tempfile
-        for refresh in (False, True):
-            with self.subTest(refresh=refresh):
-                roots = [tempfile.mkdtemp() for _ in range(3)]
-                for root in roots:
-                    self.addCleanup(shutil.rmtree, root)
-                plain = tl._world(roots[0], False, None, refresh=refresh)[0]
-                for root, switch in zip(roots[1:], (False, "after")):
-                    pages = tl._world(root, True, switch, refresh=refresh)[0]
-                    drawn = pages if refresh else pages[0::2]
-                    self.assertEqual(drawn, plain if refresh else plain[0::2], switch)
-                    self.assertTrue(all('class="qa-board"' not in one and "data-qa-card" not in one and "qa-form-" not in one
-                                        for one in pages))
+        roots = [tempfile.mkdtemp() for _ in range(3)]
+        for root in roots:
+            self.addCleanup(shutil.rmtree, root)
+        plain = tl._world(roots[0], False, None)[0]
+        for root, switch in zip(roots[1:], (False, "after")):
+            with self.subTest(switch=switch):
+                pages = tl._world(root, True, switch)[0]
+                self.assertEqual(pages, plain, switch)
+                self.assertTrue(all('class="qa-board"' not in one and "data-qa-card" not in one and "qa-form-" not in one
+                                    for one in pages))
 
 
 class MarkerTest(BoardCase):
     """Fix-1: the page and the fragment say that the switch is on (`data-qa-lanes`, only then), so a page whose switch is turned under
     it knows; every rule of the lanes' style that hides a section hangs on that mark."""
     def test_the_page_and_the_fragment_say_the_switch_is_on(self):
-        self.store().set_switch(fresh.SWITCH, True)
         page = self.page(path="/?tab=p-p1")
         self.assertIn('<main class="qa qa-has-lanes" data-qa-lanes="%s">' % lanes_page.WIDE_QUERY, page)
         fragment = self.client.get("/view/board?tab=p-p1", HOST).text
         self.assertRegex(fragment, r'^<div data-qa-fragment data-qa-version="[^"]+" data-qa-ages="\d+" data-qa-lanes>')
 
     def test_off_neither_says_it(self):
-        self.store().set_switch(fresh.SWITCH, True)
         self.store().set_switch(lanes.SWITCH, False)
         self.refresh()
         page = self.page(path="/?tab=p-p1")
@@ -328,17 +322,16 @@ class ClampTest(BoardCase):
 class FourSwitchesTest(tl.LanesCase):
     switch_on = None
 
-    def test_lanes_on_with_self_refresh_off_and_on(self):
-        self.store().set_switch(lanes.SWITCH, True)
-        for refresh in (False, True):
-            with self.subTest(refresh=refresh):
-                self.store().set_switch(fresh.SWITCH, refresh)
+    def test_lanes_off_and_on(self):
+        for on in (False, True):
+            with self.subTest(lanes=on):
+                self.store().set_switch(lanes.SWITCH, on)
                 self.refresh()
                 text = self.page(path="/?tab=p-p1")
-                self.assertIn('class="qa-board"', text)
-                self.assertEqual('data-qa-unit="board-p-p1"' in text, refresh)     # off: drawn at each open, nothing kept current
-                self.assertEqual("id=\"qa-refresh\"" in text or 'id="qa-refresh"' in text, refresh)
-                self.assertIn('form="qa-form-t-ACM-2"', text)
+                self.assertEqual('class="qa-board"' in text, on)
+                self.assertEqual('data-qa-unit="board-p-p1"' in text, on)
+                self.assertIn('id="qa-refresh"', text)
+
 
 
 if __name__ == "__main__":

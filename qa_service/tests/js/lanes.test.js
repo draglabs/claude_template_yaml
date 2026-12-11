@@ -150,7 +150,7 @@ test("narrowed with the focus on a card, it goes to that ticket's section; widen
   assert.equal(h.doc.activeElement, h.doc.getElementById("note-t-ACM-2"));   // the focus stays where he is
 });
 
-test("self-refresh: the board is drawn again in place and what the cards did is said once", async () => {
+test("kept current: the board is drawn again in place and what the cards did is said once", async () => {
   const h = harness();
   const ask = h.timers.filter((one) => !one.cleared && one.ms === 20000).slice(-1)[0];
   ask.fn();
@@ -164,7 +164,7 @@ test("self-refresh: the board is drawn again in place and what the cards did is 
   assert.equal(h.doc.querySelector("[data-qa-said]").textContent, "1 ticket arrived, 1 left and 1 changed.");
 });
 
-test("self-refresh: nothing of the board is drawn under his focus on a card, nor an open card's section", async () => {
+test("kept current: nothing of the board is drawn under his focus on a card, nor an open card's section", async () => {
   const h = harness();
   click(h.doc, card(h.doc, "ACM-1").querySelector("a[data-qa-card-open]"));
   card(h.doc, "ACM-43").querySelector("a").focus();
@@ -829,4 +829,121 @@ test("a press from the open panel on its way: a draw of the board leaves the car
   post.answer(FIX("lanes_answer_accept.html"));
   await settle();
   assert.match(card(h.doc, "ACM-2").querySelector("[data-qa-card-act]").textContent, /Accept, pressed by alice/);
+});
+
+// --- W-J13: the focus the page put on a card's answer after a press rests there, as on a section's heading: the board is drawn under
+// it (another hand's change, the pressed ticket's own move) and the focus is put back on that ticket's card in its new place, or on the
+// board's head if it left. Focus he moved himself onto a card's control still holds the board. ---
+
+const answered = async (h, board) => {
+  const post = flying(h);
+  h.answers.board = () => ({ status: 200, body: FIX(board) });
+  const button = await pressCard(h, "ACM-2");
+  button.blur();                                                       // as the browser does to a focused button that is turned off
+  await zero(h);
+  await poll(h);                                                       // another hand's change, seen while the press is on its way
+  assert.ok(card(h.doc, "ACM-43"), "not drawn under the press");
+  post.answer(FIX("lanes_answer_accept.html"));
+  await settle();
+  await zero(h);
+  const sentence = card(h.doc, "ACM-2").querySelector(".qa-card-said");
+  assert.equal(h.doc.activeElement, sentence, "the page put the focus on the card's answer");
+};
+
+test("W-J13 (d): after a card's press is answered, another hand's change is drawn at the next ask, the focus back on the card's answer", async () => {
+  const h = harness();
+  await answered(h, "lanes_fragment_moved.html");
+  await poll(h);                                                       // he touches nothing
+  assert.equal(card(h.doc, "ACM-43"), undefined, "the other ticket's move is drawn");
+  assert.ok(card(h.doc, "ACM-45"));
+  assert.ok(!boardOf(h.doc).hasAttribute("data-qa-newer"), "not held back");
+  const now = card(h.doc, "ACM-2").querySelector(".qa-card-said");
+  assert.ok(now, "the card still says what the press did");
+  assert.equal(h.doc.activeElement, now);
+  assert.match(said(h.doc), /arrived/);                                // told once, as any change
+  await poll(h);
+  assert.equal(h.doc.activeElement, card(h.doc, "ACM-2").querySelector(".qa-card-said"), "still resting there");
+});
+
+test("W-J13 (e): the pressed ticket itself moved during the press: the card ends in the lane the board has, the focus on it", async () => {
+  const h = harness();
+  await answered(h, "lanes_fragment_lane.html");
+  await poll(h);
+  const lanes = boardOf(h.doc).querySelectorAll("section.qa-lane");
+  const at = lanes.findIndex((lane) => lane.querySelectorAll("li[data-qa-card]").some((one) => one.getAttribute("data-qa-card") === "t-ACM-2"));
+  assert.equal(at, 3, "in the QA lane, as the board has it");
+  assert.match(card(h.doc, "ACM-2").querySelector("[data-qa-card-act]").textContent, /Open to try/);
+  assert.ok(card(h.doc, "ACM-2").contains(h.doc.activeElement), "the focus is on the ticket's card in its new place");
+  assert.ok(!boardOf(h.doc).hasAttribute("data-qa-newer"));
+});
+
+test("W-J13: the pressed ticket left the board during the press: the focus goes to the board's head, never to the page", async () => {
+  const h = harness();
+  await answered(h, "lanes_fragment_gone.html");
+  await poll(h);
+  assert.equal(card(h.doc, "ACM-2"), undefined);
+  assert.equal(h.doc.activeElement, boardOf(h.doc).querySelector(".qa-board-count"));
+  h.answers.board = () => ({ status: 200, body: FIX("lanes_fragment_moved.html") });     // another change while it rests on the head
+  await poll(h);
+  assert.ok(card(h.doc, "ACM-45"), "drawn under the head");
+  assert.equal(h.doc.activeElement, boardOf(h.doc).querySelector(".qa-board-count"), "still on the head, never the page");
+});
+
+test("W-J13: after the answer, focus he moves himself onto a card's control holds the board, with the foot bar", async () => {
+  const h = harness();
+  await answered(h, "lanes_fragment_moved.html");
+  card(h.doc, "ACM-1").querySelector("a").focus();
+  await zero(h);
+  await poll(h);
+  assert.ok(card(h.doc, "ACM-43"), "held while he is on a card");
+  assert.ok(boardOf(h.doc).hasAttribute("data-qa-newer"));
+  assert.ok(h.doc.querySelector("[data-qa-lines] button"), "the foot bar offers the newer state");
+});
+
+// A ticket that went to a lane where its card has no part of its own (nothing of it waits for him): the fragment's card without it.
+const NO_PART = (name) => FIX(name).replace(/(<li[^>]*data-qa-card="t-ACM-2"[\s\S]*?)<div class="qa-card-act" data-qa-card-act="t-ACM-2">[\s\S]*?<\/div>/, "$1");
+
+test("W-J13: the pressed ticket's card has no part in its new lane: the focus the page puts on its link rests, and the board is drawn under it", async () => {
+  const h = harness();
+  await answered(h, "lanes_fragment_moved.html");
+  h.answers.board = () => ({ status: 200, body: NO_PART("lanes_fragment_lane.html") });
+  await poll(h);
+  const link = () => card(h.doc, "ACM-2").querySelector("a");
+  assert.equal(card(h.doc, "ACM-2").querySelector("[data-qa-card-act]"), null);
+  assert.equal(h.doc.activeElement, link(), "on the card's link, never the page");
+  h.answers.board = () => ({ status: 200, body: NO_PART("lanes_fragment_moved.html") });     // another hand's change
+  await poll(h);
+  assert.ok(card(h.doc, "ACM-45"), "drawn under the resting focus");
+  assert.ok(!boardOf(h.doc).hasAttribute("data-qa-newer"), "not held back");
+  assert.equal(h.doc.activeElement, link(), "back on the card's link");
+});
+
+test("W-J13: a link the page rested the focus on, left and come back to by him, is his: the board is held", async () => {
+  const h = harness();
+  await answered(h, "lanes_fragment_moved.html");
+  h.answers.board = () => ({ status: 200, body: NO_PART("lanes_fragment_lane.html") });
+  await poll(h);
+  const link = card(h.doc, "ACM-2").querySelector("a");
+  assert.equal(h.doc.activeElement, link);
+  card(h.doc, "ACM-1").querySelector("a").focus();                     // he tabs away
+  link.focus();                                                        // and back
+  await zero(h);
+  h.answers.board = () => ({ status: 200, body: NO_PART("lanes_fragment_moved.html") });
+  await poll(h);
+  assert.equal(card(h.doc, "ACM-45"), undefined, "not drawn under him");
+  assert.ok(boardOf(h.doc).hasAttribute("data-qa-newer"));
+  assert.equal(h.doc.activeElement, link, "the same link, untouched");
+});
+
+test("W-J13: the answer to a card's press on a ticket that left rests too: the board is drawn under it, the focus on the board's head", async () => {
+  const h = harness();
+  h.answers.post = () => ({ status: 200, body: FIX("lanes_answer_gone.html") });
+  h.answers.board = () => ({ status: 200, body: FIX("lanes_fragment_gone.html") });
+  await pressCard(h, "ACM-2");
+  await zero(h);
+  assert.match(h.doc.activeElement.textContent, /That ticket is not in the list/);
+  await poll(h);
+  assert.equal(card(h.doc, "ACM-2"), undefined, "drawn: the ticket is gone from the board");
+  assert.ok(!boardOf(h.doc).hasAttribute("data-qa-newer"), "not held back");
+  assert.equal(h.doc.activeElement, boardOf(h.doc).querySelector(".qa-board-count"));
 });

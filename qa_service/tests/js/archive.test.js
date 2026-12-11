@@ -254,9 +254,8 @@ test("Send again on a held note in the Archive draws the ticket's own block back
   assert.equal(doc.getElementById("acts-top").textContent.trim(), "");       // nothing said out of view
 });
 
-// --- W-H7's security pass: a hidden tab asks nothing (the self-refresh switch on), and a closed opener's summary holds nothing ---
+// --- W-H7's security pass: a hidden tab asks nothing, and a closed opener's summary holds nothing ---
 
-const REFRESH_BLOCK = /<!-- refresh -->[\s\S]*?<!-- \/refresh -->/;
 function hide(h) { h.doc.visibilityState = "hidden"; h.doc.dispatchEvent({ type: "visibilitychange" }); }
 function show(h) { h.doc.visibilityState = "visible"; h.doc.dispatchEvent({ type: "visibilitychange" }); }
 async function readingRundown(h) {
@@ -267,9 +266,8 @@ async function readingRundown(h) {
   return () => h.fetched.filter((url) => url.startsWith("/archive/rundown")).length;
 }
 
-test("self-refresh on: the Archive's short retries wait while the tab is hidden, and are made when it is in front again", async () => {
+test("the Archive's short retries wait while the tab is hidden, and are made when it is in front again", async () => {
   const h = harness({ routes: { "/archive/rundown?ticket=id-125": () => FIX("archive_rundown_reading.html") } });
-  assert.ok(h.doc.getElementById("qa-refresh"), "the fixture page has the switch on");
   const asks = await readingRundown(h);
   assert.equal(asks(), 1);
   hide(h);
@@ -284,15 +282,6 @@ test("self-refresh on: the Archive's short retries wait while the tab is hidden,
   await settle();
   assert.equal(asks(), 2);                                                  // made at once, and the next retry is set
   assert.equal(h.timers.length, 1);
-});
-
-test("self-refresh off: the Archive's retries are made while hidden, as before", async () => {
-  const h = harness({ html: FIX("archive_page.html").replace(REFRESH_BLOCK, ""), routes: { "/archive/rundown?ticket=id-125": () => FIX("archive_rundown_reading.html") } });
-  const asks = await readingRundown(h);
-  hide(h);
-  h.timers.shift().fn();
-  await settle();
-  assert.equal(asks(), 2);
 });
 
 test("focus on a closed opener's summary does not keep an archived ticket that left: it goes, and the focus is on the next one's title link", async () => {
@@ -318,7 +307,7 @@ test("focus on a closed opener's summary of an archived ticket that changed: it 
   assert.equal(h.doc.activeElement, now.querySelector("summary"));
 });
 
-test("self-refresh on: a retry that finds him signed out is the last, and the page is told", async () => {
+test("a retry that finds him signed out is the last, and the page is told", async () => {
   let told = 0;
   const doc = dom.page(FIX("archive_page.html"));
   const fetched = [], timers = [];
@@ -340,4 +329,33 @@ test("self-refresh on: a retry that finds him signed out is the last, and the pa
   assert.equal(told, 1);
   while (timers.length) { timers.shift().fn(); await settle(); }
   assert.equal(fetched.length, 2);                                          // no retry after that
+});
+
+test("signed out, learned by the page's own poll: an Archive retry that falls due afterwards is not made", async () => {
+  const doc = dom.page(FIX("archive_page.html"));
+  const fetched = [], timers = [];
+  const win = { document: doc, location: { search: "?tab=p-p1&sub=archive" }, history: { replaceState: () => undefined }, DOMParser: dom.DOMParser,
+    IntersectionObserver: FakeObserver, addEventListener: () => undefined, scrollBy: () => undefined,
+    setTimeout: (fn, ms) => { const one = { fn, ms, cleared: false }; timers.push(one); return one; },
+    clearTimeout: (one) => { if (one) one.cleared = true; },
+    fetch: (url) => {
+      fetched.push(url);
+      if (url.startsWith("/view/version")) return Promise.resolve({ ok: false, status: 401, json: () => Promise.resolve({ signed_in: false }), text: () => Promise.resolve('{"signed_in": false}') });
+      return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(url.startsWith("/archive/rundown") ? FIX("archive_rundown_reading.html") : "") });
+    } };
+  win.parent = win;
+  api.start(win, doc);
+  const details = doc.querySelector("details[data-qa-rundown=id-125]");
+  details.open = true;
+  details.dispatchEvent({ type: "toggle", target: details });
+  await settle();
+  const rundowns = () => fetched.filter((url) => url.startsWith("/archive/rundown")).length;
+  assert.equal(rundowns(), 1);                                              // being read: a retry is set
+  const poll = JSON.parse(doc.querySelector("#qa-refresh").getAttribute("data-qa-refresh")).poll_ms;
+  timers.filter((one) => one.ms === poll && !one.cleared)[0].fn();          // the poll is told he is signed out
+  await settle();
+  assert.match(doc.querySelector("[data-qa-said]").textContent, /You have been signed out/);
+  for (let i = 0; i < timers.length; i += 1) { if (!timers[i].cleared && !timers[i].ran && timers[i].ms !== poll) { timers[i].ran = true; timers[i].fn(); await settle(); } }
+  assert.equal(rundowns(), 1, "the retry is not made");
+  assert.equal(fetched.filter((url) => url.startsWith("/view/")).length, 1, "nor another poll");
 });
