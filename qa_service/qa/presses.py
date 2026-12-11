@@ -13,6 +13,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 from . import comments
 from .answer import Answer
 from .comments import Commits
+from .wellformed import ticket_name
 
 IN_PROGRESS = "in_progress"
 # A press is sent at once, in the request: its board calls share this much time, and its update is given all that is left of it.
@@ -115,18 +116,14 @@ NO_BLOCKERS_SAID = ("The board's read of %s did not say which tickets it waits o
 
 def open_blockers(row: Mapping[str, Any]) -> Optional[Tuple[str, ...]]:
     """The open blockers of a ticket as its single read gives them (`blockedBy`: the list rows do not carry it), each by its identifier
-    (its id when it has none); None when the read does not carry the list. Open: any status but the resolved ones, a status not said
-    included. The one place Start's outcome is decided from (decide)."""
+    ("a ticket" for one whose identifier does not read as one, wellformed.ticket_name); None when the read does not carry the list, or
+    an entry of it is not a ticket's row (then what it waits on is not known, and nothing is sent). Open: any status but the resolved
+    ones, a status not said included. The one place Start's outcome is decided from (decide)."""
     listed = row.get("blockedBy")
-    if not isinstance(listed, list):
+    if not isinstance(listed, list) or not all(isinstance(one, Mapping) for one in listed):
         return None
-    found = []
-    for one in listed:
-        if not isinstance(one, Mapping) or (isinstance(one.get("status"), str) and one["status"].strip() in RESOLVED):
-            continue
-        name = one.get("identifier") if isinstance(one.get("identifier"), str) and one["identifier"].strip() else one.get("id")
-        found.append(name.strip() if isinstance(name, str) and name.strip() else "a ticket")
-    return tuple(found)
+    return tuple(ticket_name(one.get("identifier")) or "a ticket" for one in listed
+                 if not (isinstance(one.get("status"), str) and one["status"].strip() in RESOLVED))
 
 
 def decide(kind_name: str, row: Mapping[str, Any], board_labels: Mapping[str, str], board_agents: Mapping[str, str],
@@ -200,6 +197,12 @@ def joined(names: Sequence[str]) -> str:
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
 
+def waited(waits: Sequence[str]) -> str:
+    """What a Start that wrote no status found, as of the press: the one clause every later line says it by."""
+    return ("when Start was pressed it waited on %s, which %s still open, and it begins by itself when %s closes"
+            % (joined(waits), "was" if len(waits) == 1 else "were", "that one" if len(waits) == 1 else "the last of them"))
+
+
 def start_outcome(waits: Optional[Sequence[str]]) -> str:
     """What a Start press did, said in its pressed section for as long as the section is shown: as of the press, never as the present (the
     blocker may close and the board start the ticket meanwhile; the "where it is" line says that)."""
@@ -207,18 +210,17 @@ def start_outcome(waits: Optional[Sequence[str]]) -> str:
         return "fdr_start was cleared."
     if not waits:
         return "Started: fdr_start was cleared and the ticket set in progress with its builder."
-    return ("fdr_start was cleared and the ticket left as it was: when Start was pressed it waited on %s, which %s still open, and it "
-            "begins by itself when %s closes." % (joined(waits), "was" if len(waits) == 1 else "were",
-                                                   "that one" if len(waits) == 1 else "the last of them"))
+    return "fdr_start was cleared and the ticket left as it was: %s." % waited(waits)
 
 
 def start_head(waits: Optional[Sequence[str]]) -> str:
-    """The sub-line of a Start's pressed ticket, under its title."""
+    """The stage line of a Start's pressed ticket, at the top of its block. As of the press, like start_outcome, and so in the past: the
+    line is drawn for a day, and the blocker may close in it (what the ticket does now is the "where it is" line's to say)."""
     if waits is None:
         return "Start pressed."
     if not waits:
         return "Started."
-    return "Start pressed, to begin when %s closes." % (waits[0] if len(waits) == 1 else "the last of " + joined(waits))
+    return "Start pressed while it waited on %s." % joined(waits)
 
 
 def start_applied(row: Optional[Mapping[str, Any]], press: Any) -> bool:

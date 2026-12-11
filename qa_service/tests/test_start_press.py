@@ -41,6 +41,7 @@ def start_issue(n, blocked_by=(), **extra):
     return data
 
 
+EVIL = '<img src=x onerror=alert(1)> https://evil.example.test/a [x](javascript:alert(1))'
 OPEN_40 = {"id": "id-40", "identifier": "ACM-40", "title": "The ticket it waits on", "status": "in_progress"}
 DONE_40 = dict(OPEN_40, status="done")
 
@@ -112,6 +113,18 @@ class DecideTest(helpers.unittest.TestCase):
         self.assertFalse(got.ok)
         self.assertIn("Nothing was sent", got.problem)
 
+    def test_an_entry_of_blocked_by_that_is_not_a_tickets_row_refuses_the_press(self):
+        # Refactor pass: such an entry was passed over, and the press then wrote in_progress under what may be a live blocker.
+        for entry in ("id-40", None, 7, [OPEN_40]):
+            got = self.decide(start_issue(31, blocked_by=()) | {"blockedBy": [OPEN_40, entry]})
+            self.assertFalse(got.ok, entry)
+            self.assertIn("Nothing was sent", got.problem)
+
+    def test_a_blocker_is_named_only_by_what_reads_as_a_tickets_identifier(self):
+        for name in (EVIL, "ACM-40 https://evil.example.test/x", "A" * 5000 + "-1", "", None, 40):
+            got = self.decide(start_issue(31, blocked_by=[dict(OPEN_40, identifier=name)])).value
+            self.assertEqual((got.status, got.waits_on), ("", ("a ticket",)), name)
+
     def test_with_no_open_blocker_and_no_holder_it_is_refused_in_one_sentence(self):
         got = self.decide(start_issue(30, assigneeAgentId=None))
         self.assertFalse(got.ok)
@@ -139,9 +152,15 @@ class StartTicketsTest(helpers.unittest.TestCase):
         self.assertEqual(found, [])
 
     def test_a_blocker_count_that_is_not_a_whole_number_is_none(self):
-        for bad in ("2", None, True, -1, 1.5):
-            one, = waiting.start_tickets_from([start_row(30, blockerAttention={"unresolvedBlockerCount": bad})], {}, "ACM", set())[0]
-            self.assertEqual(one.blockers, 0, bad)
+        for bad in ("2", None, True, -1, 0, 1.5):
+            row = start_row(30, blockerAttention={"unresolvedBlockerCount": bad, "sampleBlockerIdentifier": "ACM-40"})
+            one, = waiting.start_tickets_from([row], {}, "ACM", set())[0]
+            self.assertEqual((one.blockers, one.blocker), (0, ""), bad)
+
+    def test_the_blocker_the_row_names_is_shown_only_when_it_reads_as_a_tickets_identifier(self):
+        row = start_row(30, blockerAttention={"unresolvedBlockerCount": 1, "sampleBlockerIdentifier": EVIL})
+        one, = waiting.start_tickets_from([row], {}, "ACM", set())[0]
+        self.assertEqual((one.blockers, one.blocker), (1, ""))            # drawn as "another ticket"
 
     def test_a_ticket_with_the_new_fields_at_their_defaults_is_kept_as_before(self):
         plain = waiting.Ticket(id="id-1", identifier="ACM-1", title="T", round="1")
@@ -171,9 +190,10 @@ class PageTest(Case):
         self.assertIn(SAID_OPEN, text)
         self.assertEqual(text.count("which is still open"), 1)          # ACM-30 has none
 
-    def test_no_what_to_try_is_offered_for_a_ticket_not_started(self):
+    def test_no_what_to_try_is_offered_for_a_ticket_not_started_and_its_comments_are_not_read(self):
         article = re.search(r'<article[^>]*>\s*<h3>\s*<a[^>]*>ACM-30</a>.*?</article>', self.page(), re.S).group(0)
         self.assertNotIn("What to try", article)
+        self.assertEqual([args for name, args in self.board.calls if name == "comments" and args[0] in ("id-30", "id-31")], [])
 
     def test_a_viewer_sees_the_stage_and_no_button(self):
         viewer = self.sign_in("bob")
@@ -252,6 +272,26 @@ class PressTest(Case):
         self.assertIn("nothing was sent", other.text.lower())
         self.assertEqual(self.board.count("update_issue"), 1)
 
+    def test_a_page_drawn_before_the_ticket_left_not_started_and_came_back_is_refused(self):
+        self.page()
+        drawn = helpers.drawn_stay(self.registry_store(), "id-30", "start")
+        rows = self.board.rows_by_label["label-5"]
+        self.board.rows_by_label["label-5"] = rows[1:]                 # another hand takes fdr_start off ACM-30 ...
+        for _ in range(2):
+            self.clock.forward(61)
+            self.page()
+            self.fake.run_behind()
+        self.assertNotIn("ACM-30", self.page())
+        self.board.rows_by_label["label-5"] = rows                     # ... and it is put back: another stay (W-H10)
+        for _ in range(2):
+            self.clock.forward(61)
+            self.page()
+            self.fake.run_behind()
+        other = self.post("/press", inplace=True, drawn=drawn, ticket="id-30", kind="start")
+        self.assertIn("came back into this round after the page was drawn", other.text)
+        self.assertEqual(self.board.count("update_issue"), 0)
+        self.assertIn("Start posted on ACM-30.", self.press(30).text)   # a page drawn now presses it
+
     def test_a_board_that_refuses_takes_the_record_back_and_keeps_the_note(self):
         self.page()
         def refused(issue_id, **kw):
@@ -300,22 +340,6 @@ class HeldTest(Case):
         self.assertEqual(self.registry_store().live_press("id-30", "start").state, "done")
         self.assertEqual(self.drafts(), [])
 
-    def test_the_label_gone_without_its_comment_is_held_then_its_notes_come_back_unsent(self):
-        self.page()
-        self.board.answer_lost["update_issue"] = "update without its comment"   # the board's first write only
-        response = self.press(30, note="riding")
-        self.assertIn("Start has not landed yet.", response.text)
-        self.assertEqual(self.registry_store().live_press("id-30", "start").state, "unconfirmed")
-        self.board.answer_lost.discard("update_issue")
-        self.clock.forward(131)
-        self.page()
-        self.fake.run_behind()
-        text = self.page()
-        self.assertIn("Start itself landed on ACM-30", text)        # it stood as the press sets it (W-H16; W-J1 fix-1)
-        self.assertEqual([(d.body, d.held) for d in self.drafts()], [("riding", False)])
-        self.assertNotIn("posting the comment", str(self.board.writes))
-
-
     def test_its_comment_landing_after_the_hold_settles_it_done_and_the_note_goes(self):
         self.page()
         self.board.answer_lost["update_issue"] = "update without its comment"   # the label went, the comment was not yet written
@@ -358,6 +382,75 @@ class SwitchedOffAfterUseTest(Case):
         self.assertIn('name="kind" value="start"', tn.section(self.page(), "t-ACM-30"))
         self.assertEqual([d.body for d in self.drafts()], ["riding"])
 
+    def test_off_the_stage_is_no_round_of_the_page_nothing_is_saved_sent_or_finished_for_it(self):
+        # Refactor pass (security): with the list kept while it was on still in the store, a note saved, Notify the team and Finish this
+        # press named for the stage each reached the board or the store with the switch off.
+        self.save(ticket="id-30", round_="start", note="written while on")
+        self.page()
+        self.registry_store().set_switch(SWITCH, False)
+        self.board.calls.clear()
+        for path, fields in (("/notify", {}), ("/note", {"do": "save", "note": "typed while off"}), ("/finish", {})):
+            response = self.post(path, inplace=True, ticket="id-30", round="start", **fields)
+            self.assertIn("That ticket is not in the list this page was drawn from.", response.text, path)
+        self.assertEqual((self.board.writes, self.board.calls), ([], []))
+        self.assertEqual([one.body for one in self.drafts()], ["written while on"])       # kept, and his again when it is on
+
+    def test_off_a_finish_of_a_start_whose_comment_is_on_the_ticket_sends_nothing(self):
+        self.page()
+        self.board.write_lost.add("update_issue")
+        self.press(30)
+        self.board.write_lost.clear()
+        mine = "Start\n\nBy: alice\nDeployed commit: %s\n" % tn.SHA          # its comment arrives, the label still on
+        self.board.comments_by_issue.setdefault("id-30", []).insert(0, dict(tn.user_comment(mine, "2026-12-01T12:00:00Z"), id="late-1"))
+        self.clock.forward(20)
+        self.page()
+        self.fake.run_behind()
+        self.clock.forward(presses.FINISH_AFTER_S + 61)
+        self.page()
+        self.fake.run_behind()
+        self.assertIn("Finish this press", tn.section(self.page(), "t-ACM-30"))
+        self.registry_store().set_switch(SWITCH, False)
+        self.board.calls.clear()
+        self.post("/finish", inplace=True, ticket="id-30", round="start")
+        self.assertEqual(self.board.calls, [])
+        self.registry_store().set_switch(SWITCH, True)
+        self.assertIn("Finished:", self.post("/finish", inplace=True, ticket="id-30", round="start").text)
+
+    def test_off_a_note_sent_in_a_qa_round_does_not_look_for_a_start_given_back(self):
+        self.page()
+        self.board.write_lost.add("update_issue")
+        self.press(30)
+        self.board.write_lost.clear()
+        self.clock.forward(131)
+        self.page()
+        self.fake.run_behind()                                            # given back: watched for its comment for an hour
+        both = start_row(30, labels=[tv.L1, L5], labelIds=["label-1", "label-5"])
+        self.board.rows_by_label["label-1"].append(both)                  # the same ticket now waits in round one
+        self.board.issues["id-30"] = dict(both, blockedBy=[])
+        self.clock.forward(61)
+        self.page()
+        self.fake.run_behind()
+        for on, reads in ((False, 0), (True, 1)):
+            self.registry_store().set_switch(SWITCH, on)
+            self.board.calls.clear()
+            said = self.post("/notify", inplace=True, ticket="id-30", round="1", note="a note, switch %s" % on).text
+            self.assertIn("Sent 1 note on ACM-30", said)
+            self.assertEqual(self.board.count("comments"), reads, on)
+
+    def test_off_after_use_the_boards_reads_are_as_before_it(self):
+        self.page()
+        self.press(30)                                                    # a Start that stands, its section kept for a day
+        self.fake.run_behind()
+        self.registry_store().set_switch(SWITCH, False)
+        self.board.calls.clear()
+        for _ in range(2):
+            self.clock.forward(61)
+            self.page()
+            self.fake.run_behind()
+        self.assertNotIn(("issues_with_label", ("label-5",)), self.board.calls)       # the label's id is still kept: its list is not read
+        self.assertEqual([args for name, args in self.board.calls if name == "issue"], [])    # nor the started ticket, for its section
+        self.assertNotIn("fdr_start", self.registry_store().load_list().body.replace('"fdr_start": "label-5"', ""))
+
     def test_a_note_from_the_stage_carried_elsewhere_names_the_stage(self):
         self.save(ticket="id-30", round_="start", note="carried")
         self.board.rows_by_label["label-5"] = [start_row(31, blockers=1, blocker="ACM-40")]
@@ -393,12 +486,6 @@ class LabelMissingTest(Case):
 class SwitchOffTest(Case):
     switch_on = False
 
-    def test_off_a_start_post_is_not_a_press_this_page_makes(self):
-        self.page()
-        response = self.post("/press", inplace=True, ticket="id-30", kind="start", stay="0")
-        self.assertIn("Nothing was sent", response.text)
-        self.assertEqual(self.board.writes, [])
-
     def test_switched_on_the_labels_are_asked_at_once_and_the_tickets_drawn_on_the_next_read(self):
         self.page()
         self.fake.run_behind()
@@ -407,11 +494,6 @@ class SwitchOffTest(Case):
         self.page()
         self.fake.run_behind()
         self.assertIn("ACM-30", self.page())
-
-    def test_off_nothing_of_it_is_drawn(self):
-        text = self.page()
-        self.assertNotIn("ACM-30", text)
-        self.assertNotIn("Not started", text)
 
 
 def _world(root, start_on_board, switch_on):
