@@ -12,4 +12,5 @@ def lanes_in(request: Request, card: str = "") -> view.LanesIn:
     row = project.store.load_open()
     runs_row = project.store.load_board_runs()
     runs = pressed.RunsRead.from_json(runs_row.body) if runs_row is not None and runs_row.body else None
-    return view.LanesIn(kept=kept, read_at=row.read_at if row is not None else None, runs=runs, card=card)
+    return view.LanesIn(kept=kept, read_at=row.read_at if row is not None else None, runs=runs, card=card,
+                        asked=project.store.team_reads())

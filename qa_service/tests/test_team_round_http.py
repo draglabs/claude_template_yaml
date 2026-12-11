@@ -21,6 +21,10 @@ def article(text, identifier):
     return found.group(0) if found else None
 
 
+def tab_counts(text):
+    return dict(re.findall(r'data-qa-tab="([^"]+)"[^>]*>[^<]*<span class="qa-count">(\d+)<', text))
+
+
 class TeamCase(tl.LanesCase):
     """ACM-46 carries fdr_blocked (Open to answer); ACM-47 is In progress and slow (Ask the team): a run seen on it, then none for seven
     hours."""
@@ -70,7 +74,7 @@ class PanelTest(TeamCase):
     def test_the_head_counts_open_to_answer_and_not_ask_the_team(self):
         text = self.page(path="/?tab=p-p1")
         self.assertIn('<span class="qa-board-number">3</span> waiting for you', tb.board_of(text, "p-p1"))
-        self.assertIn('data-qa-tab="p-p1">App <span class="qa-count">3<', text)
+        self.assertEqual(tab_counts(text)["p-p1"], "3")
 
     def test_other_team_cards_stay_as_they_were(self):
         text = self.page(path="/?tab=p-p1")
@@ -206,8 +210,8 @@ class NotifyTest(TeamCase):
         self.board.open_rows = [one for one in self.board.open_rows if one["id"] != "id-46"]
         self.refresh()
         self.board.calls.clear()
-        answer = self.notify(note="kept please")
-        self.assertIn(team.NOT_OPEN_NOW % "ACM-46", answer.text)
+        answer = self.notify(note="kept please", identifier="ACM-46")              # what the panel's form carries
+        self.assertIn(team.NOT_OPEN_NOW % "ACM-46" + team.DRAFT_KEPT, answer.text)
         self.assertEqual(self.board.calls, [])
         self.assertEqual([(one.body, one.round) for one in self.drafts()], [("kept please", "team")])
 
@@ -263,7 +267,7 @@ class PressedBeforeTest(tl.LanesCase):
         self.assertIn("QA complete was pressed by alice", card)
         self.assertIn('name="round" value="team"', article(text, "ACM-1"))
         self.assertIn("on <bdi>App</bdi>: 1 to answer, 1 to accept.", tb.board_of(text, "p-p1"))
-        self.assertIn('data-qa-tab="p-p1">App <span class="qa-count">2<', text)
+        self.assertEqual(tab_counts(text)["p-p1"], "2")
 
 
 class StackTest(TeamCase):
@@ -283,3 +287,17 @@ class StackTest(TeamCase):
     def test_on_the_page_the_line_links_the_same_page_with_the_card(self):
         line = re.search(r'<p class="qa-team-line">.*?</p>', article(self.page(path="/?tab=p-p1"), "ACM-46"), re.S).group(0)
         self.assertIn('<a href="/?tab=p-p1&amp;card=ACM-46">ACM-46</a>', line)
+
+    def test_the_tabs_number_in_the_stack_is_the_sections_it_shows(self):
+        text = self.page(path="/?tab=p-p1&frame=1")
+        panel = re.search(r'data-qa-panel="p-p1".*?(?=data-qa-panel=|$)', text, re.S).group(0)
+        shown = re.findall(r'<article class="qa-ticket (?!qa-ticket-team qa-team-ask)[^"]*" data-qa-unit="([^"]+)"', panel)
+        self.assertEqual(shown, ["t-ACM-1", "t-ACM-2", "t-ACM-46"])
+        self.assertEqual(int(tab_counts(text)["p-p1"]), len(shown))
+
+    def test_the_stylesheet_shows_the_line_in_the_stack_and_the_panel_at_wide_width(self):
+        text = self.page(path="/?tab=p-p1")
+        self.assertIn("body.qa-framed main.qa article.qa-team-ask { display: none; }", text)
+        self.assertIn("body.qa-framed main.qa article.qa-team-answer > :not(.qa-team-line) { display: none; }", text)
+        self.assertIn("@media not all and (min-width: 1100px) {", text)
+        self.assertIn("body:not(.qa-framed) main.qa .qa-team-line { display: none; }", text)

@@ -1,0 +1,6 @@
+{# W-J12: what an Open to answer ticket asks him: the last comment an agent wrote on it, as read when its panel was opened (team.asked_of). #}
+<div class="qa-team-asked" data-qa-asked="{{ key }}">{% if asked.state == "read" %}
+  <p class="qa-sub">The last comment by an agent: <bdi>{{ asked.by }}</bdi>, {{ asked.when }}.</p>
+  <div class="qa-try">{{ asked.text|markdown(3, board_base, ticket_prefix) }}</div>{% else %}
+  <p class="{% if asked.state == "failed" %}qa-problem{% else %}qa-empty{% endif %}">{{ asked.sentence }}</p>{% endif %}
+</div>

@@ -37,11 +37,13 @@ WAITS_NOW = ("%s now waits for you in %s on the board, so nothing was sent to th
 NO_LONGER_ASKS = ("%s no longer asks for your answer on the board (neither fdr_blocked nor fdr_question is on it), so nothing was sent. "
                   "What you typed is kept as your draft.")
 LANE_NOW = "%s is no longer In progress on the board: it is in %s now, so nothing was sent. What you typed is kept as your draft."
-# Said of a ticket the kept lists no longer give a team round, from what they hold: no board call.
-NOT_OPEN_NOW = ("%s is not among the open tickets as this service last read them, so nothing was sent. What you typed is kept as your "
-                "draft.")
-IN_A_ROUND_NOW = "%s now waits for you in %s, so nothing was sent to the team here. What you typed is kept as your draft, under it there."
-NOT_ASKING_NOW = "%s is no longer a ticket the team is asked about here (it is in %s now), so nothing was sent. What you typed is kept as your draft."
+# Said of a ticket the kept lists no longer give a team round, from what they hold: no board call. What follows says where his note is,
+# when he has one (DRAFT_KEPT, or DRAFT_THERE where the ticket has a section that shows it).
+NOT_OPEN_NOW = "%s is not among the open tickets as this service last read them, so nothing was sent."
+IN_A_ROUND_NOW = "%s now waits for you in %s, so nothing was sent to the team here."
+NOT_ASKING_NOW = "%s is no longer a ticket the team is asked about here (it is in %s now), so nothing was sent."
+DRAFT_KEPT = " What you typed is kept as your draft."
+DRAFT_THERE = " What you typed is kept as your draft, under the ticket there."
 
 # What the panel says of each kind, above the notes box.
 SAYS = {ASK: ("It has been In progress a long time with no run seen on it. Notify the team posts your note as one comment on it, which "
@@ -49,10 +51,13 @@ SAYS = {ASK: ("It has been In progress a long time with no run seen on it. Notif
         ANSWER: ("It waits for your answer. Notify the team posts your note as one comment on it, which wakes the agent that holds it; the "
                  "label is not changed by this page.")}
 LINE = "Needs your answer"
+# Under the notes on tickets no longer waiting: a team round's note is not sent from there (it could reach a closed ticket and reopen it).
+NOT_SENT_HERE = ("A note to the team is sent only from the ticket's own section, while it asks; here it can be deleted. Where the ticket "
+                 "waits for you again, it is under it there.")
 # What he is asked (the last comment an agent wrote), as the panel says it.
 ASKED_BEING_READ = "What the team asks is being read from the board."
 ASKED_NONE = "No agent has commented on this ticket among its newest %d comments." % archive.RUNDOWN_COMMENTS
-ASKED_FAILED = "What the team asks could not be read just now: %s Your note can still be written and sent below."
+ASKED_FAILED = "What the team asks could not be read just now: %s. Your note can still be written and sent below."
 
 
 @dataclass(frozen=True)
@@ -114,16 +119,19 @@ def moved_on_board(kind: str, row: Mapping[str, Any], identifier: str, *, planni
     return "" if lane == lanes.IN_PROGRESS else LANE_NOW % (identifier, lanes_page.LANE_NAMES[lane])
 
 
-def where_now(ticket_id: str, identifier: str, waiting: Sequence[Tuple[str, str]], kept: Optional[lanes.Kept]) -> str:
-    """For a post naming the team round of a ticket the kept lists no longer give one: where they have it now, in one sentence, from
-    what is kept (no board call). `waiting`: (ticket id, the words of the round it waits in) of today's sections."""
-    for one, words in waiting:
+def where_now(ticket_id: str, identifier: str, waiting: Sequence[Tuple[str, str, str]], kept: Optional[lanes.Kept],
+              drafted: bool) -> Tuple[str, str]:
+    """For a post naming the team round of a ticket the kept lists no longer give one: (where they have it now, in one sentence, from
+    what is kept: no board call; the identifier they know it by, "" when neither holds it). `waiting`: (ticket id, identifier, the
+    words of the round it waits in) of today's sections; `drafted`: he has a note on it kept as a draft (what he typed, or saved before)."""
+    for one, named, words in waiting:
         if one == ticket_id:
-            return IN_A_ROUND_NOW % (identifier, words)
+            return IN_A_ROUND_NOW % (named, words) + (DRAFT_THERE if drafted else ""), named
     ticket = next((one for one in (kept.tickets if kept else ()) if one.id == ticket_id), None)
+    end = DRAFT_KEPT if drafted else ""
     if ticket is None:
-        return NOT_OPEN_NOW % identifier
-    return NOT_ASKING_NOW % (identifier, lanes_page.LANE_NAMES[ticket.lane])
+        return NOT_OPEN_NOW % (identifier or "That ticket") + end, ""
+    return NOT_ASKING_NOW % (ticket.identifier, lanes_page.LANE_NAMES[ticket.lane]) + end, ticket.identifier
 
 
 def last_by_agent(listed: Sequence[Any]) -> Optional[Mapping[str, Any]]:
@@ -139,7 +147,7 @@ def asked_of(kept: Any, agents_by_id: Mapping[str, str]) -> Mapping[str, Any]:
     if kept is None or kept.tried_at is None:
         return {"state": "unread", "sentence": ASKED_BEING_READ}
     if kept.problem:
-        return {"state": "failed", "sentence": ASKED_FAILED % kept.problem.rstrip(".").rstrip() + "."}
+        return {"state": "failed", "sentence": ASKED_FAILED % kept.problem.rstrip(". ")}
     if not kept.text:
         return {"state": "none", "sentence": ASKED_NONE}
     name = agents_by_id.get(kept.author, "") if kept.author else ""

@@ -8,9 +8,9 @@ from __future__ import annotations
 import re
 import threading
 from dataclasses import dataclass, replace
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
-from .. import archive, archive_page, comments, fresh, pages, presses, pressed as pressed_module, pulls, tabs, view
+from .. import archive, archive_page, comments, fresh, lanes, pages, presses, pressed as pressed_module, pulls, tabs, team, view
 from ..answer import Deadline
 from ..board import Board, issue_url
 from ..services import BOARD_TIMEOUT_S
@@ -49,8 +49,8 @@ ROUNDS = ("1", "2", view.PLANNING_ROUND)
 
 
 def rounds(request: Request) -> Tuple[str, ...]:
-    """The rounds a post may name: the Archive's too (W-H11), and Start's (W-J1)."""
-    return ROUNDS + (archive.ROUND, presses.START_ROUND)
+    """The rounds a post may name: the Archive's too (W-H11), Start's (W-J1) and the team round (W-J12)."""
+    return ROUNDS + (archive.ROUND, presses.START_ROUND, team.ROUND)
 # How many drafts one user may hold for tickets no list held and the board has not confirmed.
 MAX_UNVERIFIED_DRAFTS = 50
 TOO_MANY_UNVERIFIED = ("You already hold %d notes on tickets this page could not confirm, so this one was not saved. "
@@ -58,14 +58,18 @@ TOO_MANY_UNVERIFIED = ("You already hold %d notes on tickets this page could not
 SAVED_AS_DRAFT = " What you typed is saved as a draft, and is shown to you under the ticket or under the notes on tickets that are no longer waiting."
 
 
-def locate(found: Optional[Snapshot], ticket_id: str, round_: str, store=None, user: Optional[str] = None):
+def locate(found: Optional[Snapshot], ticket_id: str, round_: str, store=None, user: Optional[str] = None,
+           teamed: Sequence[team.TeamTicket] = ()):
     """(kind, ticket) of the section a post names: a waiting ticket in the round it is in, a planning ticket, the
-    New Ticket box, or, given the store, a ticket this service pressed that has left the lists ("pressed");
-    None when none holds it."""
+    New Ticket box, a team round's ticket (W-J12: `teamed`, view.team_rounds), or, given the store, a ticket this service pressed
+    that has left the lists ("pressed"); None when none holds it. A post naming the team round is that round's or none: a draft of it
+    is never sent from a section the ticket no longer has (it could reach a closed ticket and reopen it)."""
     if found is None:
         return None
     if not ticket_id:
         return ("new", None) if round_ == view.NEW_ROUND else None
+    if round_ == team.ROUND:
+        return next((("team", one) for one in teamed if one.id == ticket_id), None)
     for ticket in found.tickets:
         if ticket.id == ticket_id and ticket.round == round_:
             return "waiting", ticket
@@ -83,7 +87,9 @@ def locate(found: Optional[Snapshot], ticket_id: str, round_: str, store=None, u
 
 def located(request: Request, ticket_id: str, round_: str):
     """`locate` for a post that names its round, in the list the service keeps."""
-    return locate(snapshot(request), ticket_id, round_, request.store, request.user)
+    found = snapshot(request)
+    teamed = view.team_rounds(found, viewer_for(request)) if round_ == team.ROUND else ()
+    return locate(found, ticket_id, round_, request.store, request.user, teamed)
 
 
 def key_for(kind: str, ticket) -> str:
@@ -105,12 +111,34 @@ def left_the_list(request: Request, ticket_id: str, round_: str) -> str:
     """A post for a ticket no list and no press record holds. Nothing is sent, and what was typed in the note box is kept
     as a draft, never dropped."""
     body = request.form.get("note", "").replace("\r\n", "\n").replace("\r", "\n").strip()
+    if round_ == team.ROUND and ticket_id and request.user:
+        return _team_left(request, ticket_id, body)
     if not (body and ticket_id and round_ in rounds(request) and request.user):
         return LEFT_THE_LIST
     if request.store.count_unverified(request.user) >= MAX_UNVERIFIED_DRAFTS:
         return TOO_MANY_UNVERIFIED % MAX_UNVERIFIED_DRAFTS
     too_long = typed_note(request, ticket_id, round_, identifier_of(request, request.form.get("identifier", "")), verified=False)
     return too_long or LEFT_THE_LIST.replace("Nothing was done.", "Nothing was sent.") + SAVED_AS_DRAFT
+
+
+def _team_left(request: Request, ticket_id: str, body: str) -> str:
+    """W-J12: a post naming the team round of a ticket the kept lists no longer give one (it left the open list, waits in a round now, or
+    is no longer one of the two kinds; or the post was forged). Answered from what is kept, with no board call; what was typed is kept
+    as a draft first (as a ticket the board confirmed when the kept lists hold it, else as one not confirmed, bounded as any)."""
+    found = snapshot(request)
+    waiting = [(one.id, one.identifier, view.ROUND_WORDS.get(one.round, "round " + one.round)) for one in found.tickets] if found else []
+    waiting += [(one.id, one.identifier, "Planning") for one in found.planning] if found else []
+    asked = identifier_of(request, request.form.get("identifier", ""))
+    had = bool(request.store.drafts_for(request.user, ticket_id, team.ROUND))
+    _, known = team.where_now(ticket_id, asked, waiting, lanes.kept_of(request.project), False)
+    if body:
+        if not known and request.store.count_unverified(request.user) >= MAX_UNVERIFIED_DRAFTS:
+            return TOO_MANY_UNVERIFIED % MAX_UNVERIFIED_DRAFTS
+        too_long = typed_note(request, ticket_id, team.ROUND, known or asked, verified=bool(known))
+        if too_long:
+            return too_long
+    said, _ = team.where_now(ticket_id, asked, waiting, lanes.kept_of(request.project), bool(body) or had)
+    return said
 
 
 def forget_ids(request: Request) -> None:
@@ -137,6 +165,7 @@ def viewer_for(request: Request, said: Optional[Dict[str, str]] = None) -> view.
     listed = archive.Kept.from_json(kept.body if kept else None)
     archived = frozenset(one.id for one in listed.entries) if listed else frozenset()
     return view.Viewer(
+        team=team_candidates(request),
         archived=archived,
         user=request.user or "", may_press=mine,
         drafts=request.store.drafts_of(request.user) if mine and request.user else (),
@@ -148,6 +177,19 @@ def viewer_for(request: Request, said: Optional[Dict[str, str]] = None) -> view.
                 **{one.ticket: one for one in sorted(newest.values(), key=lambda row: row.unsent_at or 0.0)
                    if (one.state == "superseded" and one.unsent_at is not None)
                    or (one.state == "done" and (one.unsent_at is not None or presses.note_kept(one)))}})
+
+
+def team_candidates(request: Request) -> Tuple[team.TeamTicket, ...]:
+    """W-J12: the tickets of the kept open list that would have a team round (team.candidates), from what is kept: no board call."""
+    found = snapshot(request)
+    if found is None:
+        return ()
+    project = request.project
+    row = project.store.load_open()
+    runs_row = project.store.load_board_runs()
+    runs = pressed_module.RunsRead.from_json(runs_row.body) if runs_row is not None and runs_row.body else None
+    sectioned = {one.id for one in found.tickets} | {one.id for one in found.planning}
+    return team.candidates(lanes.kept_of(project), runs, row.read_at if row is not None else None, sectioned)
 
 
 def held_pulls(project) -> pulls.Held:

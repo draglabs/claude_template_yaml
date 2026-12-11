@@ -4,7 +4,8 @@ from typing import Optional
 from ..answer import Deadline
 
 from .. import chat, chat_flow, pages, presses as presses_rules, settle, view
-from . import archive as archive_handlers, fresh as fresh_handlers, harness as harness_runs, lanes_part, presses as press_handlers, section
+from . import archive as archive_handlers, fresh as fresh_handlers, harness as harness_runs, lanes_part, presses as press_handlers, section, \
+    team as team_handlers
 from ..web import Request, Response
 
 
@@ -15,6 +16,7 @@ def get(request: Request) -> Response:
     _settle_on_open(request)
     app.refresher.on_open(project, with_git=False, with_pulls=True)       # the git host is read behind this page, never in its request
     kept = project.store.load_list()
+    _read_asked(request, request.query.get("card", ""))
     said = project.store.take_results(request.session_token, request.now)       # what a press without script came back with
     said.update(_told_on_open(request))
     sub = archive_handlers.sub_of(request)          # W-H11: the Archive sub-tab
@@ -30,6 +32,14 @@ def get(request: Request) -> Response:
     page["archive"] = archive_handlers.view_part(request, page, sub, said)
     return Response.html(pages.render_for(request, "view.html", nav=True, project=project.registration.project, user=request.user,
                                       host=request.host, csrf=request.session.csrf, page=page, chat=_chat(project), refresh=refresh))
+
+
+def _read_asked(request: Request, card: str) -> None:
+    """W-J12: the page drawn with an Open to answer card open (`card=`, the panel without script, a reload, a link) reads what it asks him,
+    under the one-ticket floor, before it is drawn. Any other card, or none, reads nothing."""
+    ticket = team_handlers.answer_ticket(request, identifier=card) if card else None
+    if ticket is not None:
+        team_handlers.read_asked(request, ticket)
 
 
 def _chat(project):

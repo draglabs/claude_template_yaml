@@ -187,6 +187,16 @@ create table if not exists archive_sent (
     at         real not null,
     primary key (ticket, closed)
 );
+-- W-J12 (qa/team.py): what an Open to answer ticket asks him, the last comment an agent wrote on it, read when its panel is opened.
+create table if not exists team_reads (
+    ticket     text primary key,  -- the board's id of the ticket
+    claimed_at real,              -- when the latest read was begun: a read is begun at most once in the one-ticket floor
+    tried_at   real,              -- when the latest read ended; null while none has
+    text       text,              -- the comment, redacted and cut; '' when no agent's comment was among those read
+    author     text not null default '',  -- the agent's id that wrote it
+    written_at real,              -- when it was written, as the board said
+    problem    text not null default ''   -- why the latest read failed; '' after a good one
+);
 create table if not exists posted_notes (
     ticket    text not null,
     round     text not null,
@@ -329,6 +339,16 @@ class ArchiveRundown(NamedTuple):
     text: Optional[str]
     problem: str
     tried_at: Optional[float]
+
+
+class TeamRead(NamedTuple):
+    ticket: str
+    claimed_at: Optional[float]
+    tried_at: Optional[float]
+    text: Optional[str]
+    author: str
+    written_at: Optional[float]
+    problem: str
 
 
 class StatusRow(NamedTuple):
@@ -951,6 +971,30 @@ class Store:
             else:
                 conn.execute("update archive_rundowns set updated_at = ?, read_at = ?, text = ?, problem = '', tried_at = ? where ticket = ?",
                              (updated_at, tried_at, text, tried_at, ticket))
+
+    # --- W-J12: what an Open to answer ticket asks him ---
+
+    def claim_team_read(self, ticket: str, at: float, within: float) -> bool:
+        """Claims the right to read this ticket's comments: True when no read of them was begun in the last `within` seconds (and notes
+        this one), False when one was, so that however many ask, the board is read once in that time."""
+        with closing(self._connect()) as conn:
+            conn.execute("insert or ignore into team_reads (ticket) values (?)", (ticket,))
+            return conn.execute("update team_reads set claimed_at = ? where ticket = ? and (claimed_at is null or claimed_at <= ? "
+                                "or claimed_at > ?)", (at, ticket, at - within, at + within)).rowcount > 0
+
+    def keep_team_read(self, ticket: str, tried_at: float, text: Optional[str], author: str, written_at: Optional[float], problem: str) -> None:
+        """A read just ended: what it found (text '' for no agent's comment), or why it failed (what was read before is kept)."""
+        with closing(self._connect()) as conn:
+            if text is None:
+                conn.execute("update team_reads set tried_at = ?, problem = ? where ticket = ?", (tried_at, problem or "it failed", ticket))
+            else:
+                conn.execute("update team_reads set tried_at = ?, text = ?, author = ?, written_at = ?, problem = '' where ticket = ?",
+                             (tried_at, text, author, written_at, ticket))
+
+    def team_reads(self) -> Dict[str, TeamRead]:
+        with closing(self._connect()) as conn:
+            rows = conn.execute("select ticket, claimed_at, tried_at, text, author, written_at, problem from team_reads").fetchall()
+        return {row[0]: TeamRead(*row) for row in rows}
 
     def record_archive_sent(self, ticket: str, closed: str, username: str, at: float) -> None:
         with closing(self._connect()) as conn:

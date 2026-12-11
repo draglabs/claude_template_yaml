@@ -85,10 +85,11 @@ class ReadOnlyBoardTest(BoardCase):
         self.assertIn("In progress, held by Parallel Developer.", waits)
 
     def test_a_card_that_leads_to_the_board_says_so_and_opens_a_new_tab(self):
-        self.board.open_rows.append(tl.open_row(46, "blocked", "a-par", ({"id": "label-5", "name": "fdr_blocked"},)))
+        # W-J12: one outside Planning opens its team round; in the Planning tab, with no planning section of its own, it still leads there.
+        self.board.open_rows.append(tl.open_row(46, "blocked", "a-par", ({"id": "label-5", "name": "fdr_blocked"},), project="pp"))
         self.refresh()
         self.refresh()
-        blocked = card_of(self.page(path="/?tab=p-p1"), "ACM-46")
+        blocked = card_of(self.page(path="/?tab=planning"), "ACM-46")
         self.assertIn('href="https://board.example.test/ACM/issues/ACM-46" target="_blank" rel="noopener noreferrer">Answer on the board</a>',
                       blocked)
         self.assertNotIn("data-qa-card-open", blocked)
@@ -125,12 +126,12 @@ class ReadOnlyBoardTest(BoardCase):
         # no `/`, `..`, `?`, `#` or `@` in it can make "Open on the board" lead anywhere else on the board, or off it.
         odd = ["ACM-71/../../../evil?x=1#frag", "ACM-72@evil.example.test/x", "ACM-73 javascript:alert(1)", "ACM-74\\..\\x", 'ACM-75"><b>']
         for n, identifier in enumerate(odd):
-            row = tl.open_row(70 + n, "blocked", "a-par", ({"id": "label-5", "name": "fdr_blocked"},))
+            row = tl.open_row(70 + n, "blocked", "a-par", ({"id": "label-5", "name": "fdr_blocked"},), project="pp")     # W-J12: Planning's
             row["identifier"] = identifier
             self.board.open_rows.append(row)
         self.refresh()
         self.refresh()
-        app = board_of(self.page(path="/?tab=p-p1"), "p-p1")
+        app = board_of(self.page(path="/?tab=planning"), "planning")
         links = re.findall(r'<a class="qa-(?:card-id|btn)" href="(https://[^"]*)" target="_blank" rel="noopener noreferrer">', app)
         self.assertEqual(len([one for one in links if "ACM-7" in one]), 2 * len(odd))       # the identifier and "Answer on the board"
         for link in links:

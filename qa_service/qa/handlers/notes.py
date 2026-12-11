@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import secrets
 
-from .. import comments, planning, presses, settle, view
+from .. import comments, planning, presses, settle, team, view
 from ..web import Request, Response
 from ..wellformed import MAX_ID, whole_number
 from . import archive as archive_handlers, section
@@ -140,6 +140,18 @@ def notify(request: Request) -> Response:
     held_words = _held_words(store, user, ticket_id, round_, draft_round)
     if held_words:
         return section.answer(request, key, held_words)
+    if kind == "team":
+        # W-J12: the one ticket is read before anything is written to it, and the note goes only while it still asks what the page asked:
+        # anything that moved since is said, nothing is posted, and his note stays a draft (kept above, before this read).
+        confirmed, said, row = section.confirm_ticket_row(request, section.board_for_press(request), ticket.id)
+        if confirmed is None:
+            return section.answer(request, key, said)
+        found = section.snapshot(request)
+        moved = team.moved_on_board(ticket.kind, row, confirmed, planning_project_id=found.planning_project_id if found else "",
+                                    agents={agent_id: name for name, agent_id in (found.agents if found else {}).items()})
+        if moved:
+            request.app.refresher.changed(request.project, free=True)      # the lists are read again soon, at most once a floor
+            return section.answer(request, key, moved)
     landed_too = ""
     if ticket_id and kind != "new":
         # A press given back may have landed after all (its comment is looked for: one read): a note that comment holds is on the ticket

@@ -206,4 +206,8 @@ def stack(text):
     """A page or fragment without its boards of lanes (W-J5: drawn first in each tab, shown only wide): the stacked list a narrow
     window, and the bubble's, shows, in its own order."""
     import re
+    # W-J12: nor an Ask the team section (only ever the open card's panel); an Open to answer one is its one line there.
+    text = re.sub(r'<article class="qa-ticket qa-ticket-team qa-team-ask".*?</article>', "", text, flags=re.S)
+    text = re.sub(r'(<article class="qa-ticket qa-ticket-team qa-team-answer"[^>]*>\s*<p class="qa-team-line">.*?</p>).*?</article>', r"\1</article>",
+                  text, flags=re.S)
     return re.sub(r'<div class="qa-board" data-qa-board=.*?<!-- /board -->', "", text, flags=re.S)

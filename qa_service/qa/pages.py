@@ -4,7 +4,7 @@ import os
 
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
-from . import archive, comments, fresh, lanes_page, markdown, tabs, text
+from . import archive, comments, fresh, lanes_page, markdown, tabs, team, text
 from .board import api_base, issue_url
 
 TEMPLATES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "templates")
@@ -28,6 +28,9 @@ ENVIRONMENT.globals["ticket_on_board"] = issue_url          # a card with no sec
 ENVIRONMENT.globals["lanes_under"] = lanes_page.UNDER
 ENVIRONMENT.globals["starts_words"] = lanes_page.starts_words
 ENVIRONMENT.globals["not_counted"] = lanes_page.NOT_COUNTED
+ENVIRONMENT.globals["team_line"] = team.LINE                  # W-J12: an Open to answer section's one line in the stacked list
+ENVIRONMENT.globals["team_round"] = team.ROUND
+ENVIRONMENT.globals["team_not_here"] = team.NOT_SENT_HERE
 # The Archive's fixed sentences (W-H11), from the one place they are written.
 ENVIRONMENT.globals["archive_words"] = {"being_read": archive.BEING_READ, "rundown_being_read": archive.RUNDOWN_BEING_READ,
                                         "reload": archive.RUNDOWN_RELOAD, "no_rundown": archive.NO_RUNDOWN, "page": archive.PAGE}

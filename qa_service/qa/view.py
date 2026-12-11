@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
-from . import archive as archive_rules, comments, lanes_page, presses as press_rules, pressed as pressed_rules, pulls as pull_rules, statuses, tabs as tab_rules
+from . import archive as archive_rules, comments, lanes_page, team as team_rules, presses as press_rules, pressed as pressed_rules, pulls as pull_rules, statuses, tabs as tab_rules
 from .appsite import DEV
 from .board import api_base, issue_url
 from .planning import PlanningTicket
@@ -140,6 +140,8 @@ class Viewer:
     # W-H15: ticket id -> the newest press record of it whose comment did not reach the ticket (the label gone without it), or which landed
     # without a note that went with it, when it is the newest record of its round: wherever the ticket is shown, one sentence says so.
     unsent: Mapping[str, "PressRow"] = field(default_factory=dict)
+    # W-J12: the tickets of the kept open list that would have a team round (team.candidates); team_rounds decides which do.
+    team: Sequence[team_rules.TeamTicket] = ()
 
 
 def key_of(identifier: str) -> str:
@@ -202,7 +204,8 @@ def place_of(press: "PressRow", viewer: Viewer, agents: Mapping[str, str]) -> Di
 
 
 # The Archive's round (W-H11): a note written there follows its ticket like any other round's.
-ROUND_WORDS = dict(ROUND_WORDS_WAITING, planning="Planning", start="Not started stage", **{archive_rules.ROUND: archive_rules.ROUND_WORDS})
+ROUND_WORDS = dict(ROUND_WORDS_WAITING, planning="Planning", start="Not started stage", **{archive_rules.ROUND: archive_rules.ROUND_WORDS},
+                   **{team_rules.ROUND: team_rules.ROUND_WORDS})
 
 
 def _round_groups(drafts: Sequence["Draft"]) -> List[Dict[str, Any]]:
@@ -447,7 +450,23 @@ def acts(key: str, kind: str, ticket_id: str, identifier: str, round_: str, sinc
 
 def standing_presses(snapshot: Optional[Snapshot], viewer: Viewer) -> List["PressRow"]:
     """The pressed tickets that have left the lists and keep their section, one for each ticket (the latest press), in
-    the order they began waiting."""
+    the order they began waiting. W-J12: not one whose team round (Open to answer) has its section instead (team_rounds)."""
+    answered = {one.id for one in team_rounds(snapshot, viewer) if one.kind == team_rules.ANSWER}
+    return [one for one in _standing(snapshot, viewer) if one.ticket not in answered]
+
+
+def team_rounds(snapshot: Optional[Snapshot], viewer: Viewer) -> List[team_rules.TeamTicket]:
+    """W-J12: the tickets with a team round's section. Open to answer: every candidate but one whose press is held (it keeps its pressed
+    section, settling); a pressed section that stands is replaced, as a pressed ticket that waits again in a round is (ruled 2026-12-10:
+    it counts and has its Open to answer whatever he pressed on it before). Ask the team: a candidate with no pressed section."""
+    if snapshot is None or snapshot.refusal or not viewer.team:
+        return []
+    pressed = {one.ticket: one for one in _standing(snapshot, viewer)}
+    return [one for one in viewer.team
+            if one.id not in pressed or (one.kind == team_rules.ANSWER and pressed[one.id].state != "unconfirmed")]
+
+
+def _standing(snapshot: Optional[Snapshot], viewer: Viewer) -> List["PressRow"]:
     if snapshot is None or snapshot.refusal:
         return []
     read = pressed_rules.RunsRead.from_json(viewer.runs.body) if viewer.runs and viewer.runs.body else None
@@ -509,6 +528,10 @@ def all_acts(snapshot: Optional[Snapshot], viewer: Viewer, registration: "Regist
     for one in list(snapshot.tickets) + [one for one in standing_presses(snapshot, viewer) if one.round == START_ROUND]:
         if getattr(one, "is_start", False) or getattr(one, "kind", "") == "start":
             found[key_of(one.identifier)]["stage"] = start_stage(found[key_of(one.identifier)], one, viewer)
+    for one in team_rounds(snapshot, viewer):
+        found[key_of(one.identifier)] = dict(acts(
+            key_of(one.identifier), "team", one.id, one.identifier, team_rules.ROUND, None, viewer,
+            issue_url(board.base_url, board.ticket_prefix, one.identifier), (), None, agents=agents, tab=one.tab), team=one.kind)
     found[NEW_KEY] = acts(NEW_KEY, "new", "", "", NEW_ROUND, 0.0, viewer, tab=tab_rules.PLANNING_TAB)
     found[ORPHANS_KEY] = orphans(snapshot, viewer, registration, _shown(snapshot, viewer))
     return found
@@ -516,7 +539,8 @@ def all_acts(snapshot: Optional[Snapshot], viewer: Viewer, registration: "Regist
 
 def _shown(snapshot: Snapshot, viewer: Viewer) -> set:
     """The tickets that have a section of their own on the page."""
-    return {t.id for t in snapshot.tickets} | {p.id for p in snapshot.planning} | {p.ticket for p in standing_presses(snapshot, viewer)}
+    return ({t.id for t in snapshot.tickets} | {p.id for p in snapshot.planning} | {p.ticket for p in standing_presses(snapshot, viewer)}
+            | {one.id for one in team_rounds(snapshot, viewer)})
 
 
 def _planning(registration: "Registration", snapshot: Optional[Snapshot], sections: Mapping[str, Dict[str, Any]], now: float,
@@ -632,8 +656,9 @@ def build(registration: "Registration", kept: Optional["KeptList"], rows: Mappin
     for app in apps:
         app["tested"] = (tested or {}).get(app["name"]) or {"state": "none", "sentence": NO_RESULT}
     boards, board_tabs, opened = None, None, None
+    team = _team_entries(registration, snapshot, viewer, sections) if waiting["state"] == "list" else []
     if waiting["state"] == "list":
-        entries = list(waiting["tickets"]) + list(planning.get("tickets", []))
+        entries = list(waiting["tickets"]) + list(planning.get("tickets", [])) + team
         boards = lanes_page.boards(entries, lanes_in.kept, read_at=lanes_in.read_at, runs=lanes_in.runs, now=now,
                                    presses=_pressed_words(viewer))
         board_tabs = lanes_page.tab_of_ticket(lanes_in.kept)
@@ -651,7 +676,23 @@ def build(registration: "Registration", kept: Optional["KeptList"], rows: Mappin
                           for one in page["tabs"]}
         page["open_key"] = opened["acts"]["key"] if opened is not None else ""
         page["new_ticket_href"] = tab_rules.address(tab_rules.PLANNING_TAB, framed, "acts-" + NEW_KEY)
+        page["team"] = team
+        # What each Open to answer ticket asks him, from what is kept: no part of any print (read when a panel is opened, W-J12).
+        agents_by_id = {agent_id: name for name, agent_id in snapshot.agents.items()}
+        page["asked"] = {one["ticket"].id: team_rules.asked_of(lanes_in.asked.get(one["ticket"].id), agents_by_id)
+                         for one in team if one["team"] == team_rules.ANSWER}
     return page
+
+
+def _team_entries(registration: "Registration", snapshot: Snapshot, viewer: Viewer, sections: Mapping[str, Dict[str, Any]]
+                  ) -> List[Dict[str, Any]]:
+    """W-J12: each team round's section as the page draws it: the panel's content at wide width; in the stacked list (narrow, the bubble's
+    window) an Open to answer one is a single line linking to the full page's panel, and an Ask the team one is not shown."""
+    board = registration.board
+    return [{"ticket": one, "acts": sections[key_of(one.identifier)], "tab": one.tab, "pressed_only": False, "waited": "", "since": None,
+             "team": one.kind, "says": team_rules.SAYS[one.kind], "url": issue_url(board.base_url, board.ticket_prefix, one.identifier),
+             "full": tab_rules.address(one.tab, False, extra=(("card", one.identifier),))}
+            for one in team_rounds(snapshot, viewer)]
 
 
 @dataclass(frozen=True)
@@ -662,6 +703,7 @@ class LanesIn:
     read_at: Optional[float]
     runs: Any
     card: str = ""
+    asked: Mapping[str, Any] = field(default_factory=dict)        # W-J12: ticket id -> what is kept of what it asks him (store.TeamRead)
 
 
 def _opened(entries: Sequence[Dict[str, Any]], asked: str, viewer: Viewer) -> Optional[Dict[str, Any]]:

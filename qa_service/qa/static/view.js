@@ -658,7 +658,8 @@
 
   // A unit that is a ticket's section, not a tab's board of lanes: what a draw counts as arrived, left or changed (the cards are counted
   // apart, where they are shown: laneCounts).
-  function isTicket(unit) { return !unit.hasAttribute("data-qa-board"); }
+  // W-J12: an Ask the team section is shown nowhere but as the open card's panel (in the stack it is not drawn): never said there either.
+  function isTicket(unit) { return !unit.hasAttribute("data-qa-board") && unit.getAttribute("data-qa-team") !== "ask"; }
 
   // A unit the page has, against its fresh copy. Unchanged: left alone. Changed and he is in it: marked, and its newer copy kept for
   // when he leaves (only an age changed: left as it is, and not marked). Otherwise drawn again.
@@ -1587,9 +1588,11 @@
   function sectionOf(doc, key) { return key ? byAttr(doc, "article[data-qa-card-of]", "data-qa-card-of", key) : null; }
   function cardHolding(el) { return el && el.closest ? el.closest("li[data-qa-card]") : null; }
   // Where the focus goes from a card that is no longer shown (narrowed): its ticket's title, else the tab.
+  // W-J12: a team round's section shows no title in the stack: an Open to answer one's line, else the tab.
   function fromCard(doc, card) {
     var article = sectionOf(doc, card.getAttribute("data-qa-card"));
-    return (article ? article.querySelector("h3 a") : null) || tabOnView(doc);
+    var team = article && article.hasAttribute("data-qa-team");
+    return (article ? article.querySelector(team ? ".qa-team-line a" : "h3 a") : null) || tabOnView(doc);
   }
 
   // The card's part (its press or opener) drawn again from a block of notes and buttons placed on the page: the block carries it in a
@@ -1741,7 +1744,21 @@
       var close = article.querySelector("[data-qa-card-close]");
       if (close && wide() && !stay) close.focus();             // `stay`: opened for where he already is (a widened window)
       if (was && was !== article && cards.released) cards.released();
+      if (wide() && article.getAttribute("data-qa-team") === "answer") asked(article, key);
       return true;
+    };
+    // W-J12: an Open to answer panel opened asks the service for what he is asked (the last comment an agent wrote): the service reads that
+    // one ticket's comments, at most once in the one-ticket floor, and the answer is drawn in the panel. Nothing else of the panel changes,
+    // and nothing is said when it fails: the panel keeps what it showed, its notes box with it.
+    var asked = function (article, key) {
+      if (!win.fetch) return;
+      win.fetch("/view/asked?key=" + encodeURIComponent(key), { method: "GET", credentials: "same-origin" }).then(function (response) {
+        return response.ok ? response.text() : null;
+      }).then(function (html) {
+        var fresh = html ? new win.DOMParser().parseFromString(html, "text/html").body.querySelector("[data-qa-asked]") : null;
+        var old = article.isConnected ? article.querySelector("[data-qa-asked]") : null;
+        if (fresh && old && fresh.getAttribute("data-qa-asked") === key) old.replaceWith(doc.importNode(fresh, true));
+      }).catch(function () { return undefined; });
     };
     // Closed (Esc, Close, a click on the board outside it): the section is hidden again, nothing in it changed (what he typed stays in
     // its box, as before). `back`: the focus goes to the card it was opened from, else (its ticket has left) to the board's head.
@@ -1809,7 +1826,10 @@
         if (mine && !mine.hasAttribute("data-qa-open-card")) open(mine.getAttribute("data-qa-card-of"), null, true);
       } else {
         var card = cardHolding(active);
-        var to = card ? fromCard(doc, card) : null;
+        // W-J12: a team round's panel is not shown in the stack (an Open to answer one is its line): the focus leaves its hidden box for
+        // the line, else the tab; what he typed stays in the box, and the panel is open again when the window is widened.
+        var team = !card && active && active.closest ? active.closest("article[data-qa-team]") : null;
+        var to = card ? fromCard(doc, card) : team ? team.querySelector(".qa-team-line a") || tabOnView(doc) : null;
         if (to) to.focus();
       }
       var now = doc.activeElement;

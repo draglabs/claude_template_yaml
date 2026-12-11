@@ -25,7 +25,8 @@
       <div class="qa-buttons"><button class="qa-btn" type="submit" name="do" value="delete">Delete this note</button></div>
     </form>
     {% endfor %}
-    {% if round.drafts and acts.may_press %}
+    {% if round.round == team_round %}<p class="qa-sub">{{ team_not_here }}</p>
+    {% elif round.drafts and acts.may_press %}
     <form class="qa-form" method="post" action="/notify{{ qa.suffix }}" data-qa-inplace="1">
       <input type="hidden" name="csrf_token" value="{{ csrf }}">
       <input type="hidden" name="tab" value="{{ acts.tab }}">{% if acts.get("sub") %}<input type="hidden" name="sub" value="{{ acts.sub }}" data-qa-sub-field>{% endif %}
@@ -176,13 +177,13 @@
     <p class="qa-sub">{{ acts.says }}</p>{% endif %}
     <div class="qa-buttons">
       <button class="qa-btn" type="submit" name="do" value="save">Save note</button>
-      {% if acts.kind == "archive" %}<button class="qa-btn qa-btn-go" type="submit" formaction="/notify{{ qa.suffix }}">Send to team</button>{% elif acts.drafts and not acts.press %}<button class="qa-btn" type="submit" formaction="/notify{{ qa.suffix }}">Notify the team ({{ acts.drafts|length }})</button>{% endif %}
+      {% if acts.kind == "archive" %}<button class="qa-btn qa-btn-go" type="submit" formaction="/notify{{ qa.suffix }}">Send to team</button>{% elif acts.kind == "team" %}<button class="qa-btn qa-btn-go" type="submit" formaction="/notify{{ qa.suffix }}">Notify the team{% if acts.drafts %} ({{ acts.drafts|length }}){% endif %}</button>{% elif acts.drafts and not acts.press %}<button class="qa-btn" type="submit" formaction="/notify{{ qa.suffix }}">Notify the team ({{ acts.drafts|length }})</button>{% endif %}
       {% if acts.button and not acts.press %}<button class="qa-btn qa-btn-go" type="submit" formaction="/press{{ qa.suffix }}" name="kind" value="{{ acts.button.kind }}">{{ acts.button.label }}</button>{% endif %}
     </div>
   </form>
   {% endif %}
 {% endif %}
-{% endif %}{% if acts.kind in ("waiting", "planning") %}
+{% endif %}{% if acts.kind in ("waiting", "planning", "team") %}
 <template data-qa-card-act-of="{{ acts.key }}">{% include "_card_act.html" %}</template>{% if acts.get("stage") %}
 <template data-qa-card-starts-of="{{ acts.key }}"><p data-qa-card-starts="{{ acts.key }}">{{ starts_words(acts.stage.pressed) }}</p></template>{% endif %}{% endif %}
 </div>
