@@ -65,12 +65,12 @@ import trydata
 from qa.fakes.board import BOTH, LANDED_WORDS, UPDATE_ONLY, LostAnswers
 from qa.services import BOARD_TIMEOUT_S
 from qa.transport import TransportError
-from tryboard import StandInTransport
+from tryboard import API, WRITES, StandInTransport
 
 # The held scenarios, by what of the press's update reached the board (qa/fakes/board.py LANDED; "": nothing).
 HELD = {"held-closed": "", "held-landed": BOTH, "held-no-comment": UPDATE_ONLY}
 
-WRITE_CALLS = ("add_comment", "update_issue", "create_issue")
+WRITE_CALLS = tuple(WRITES)
 
 
 class Refused(Exception):
@@ -240,7 +240,9 @@ class Control:
         answer = {"project": name, "path": path}
         with board.looking():
             try:
-                reply = transport.get(trydata.BOARD_URL + "/api/" + path, {}, BOARD_TIMEOUT_S)
+                reply = transport.get(API + path, {}, BOARD_TIMEOUT_S)
+            except ValueError:
+                raise Refused("the stand-in board cannot read %s: a limit in a query is a whole number" % path)
             except TransportError:
                 return dict(answer, status=None, body=None, no_answer="the board did not answer (as the service's reader says it, "
                                                                       "\"the board did not answer within %g seconds\")" % BOARD_TIMEOUT_S)
