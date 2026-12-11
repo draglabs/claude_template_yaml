@@ -33,9 +33,19 @@ _EMPHASIS = re.compile(r"(\*\*|__|~~)(?=\S)(.+?)(?<=\S)\1|(?<![\w*])\*(?=[^\s*])
 _SENTENCE_ENDS = (". ", "! ", "? ")
 _AFTER_THE_END = "\"')]`*"
 MORE = "…"
+# The most characters of the board's words a kept list keeps of a title or a name (lanes' "Bounded", W-J4; the closed, waiting and planning
+# lists' titles too, W-J20): a longer one is cut, with MORE.
+TITLE_MAX = 300
 
 def _text(raw: Any) -> str:
     return raw.strip() if isinstance(raw, str) else ""
+
+
+def words(raw: Any, longest: int = TITLE_MAX) -> str:
+    """Words of the board as a kept list keeps them: text, without outer whitespace, cut at `longest` characters with MORE; "" for no
+    text. Cut where it is read, so no kept body holds more of a title than this, whatever the board sends (W-J20)."""
+    found = _text(raw)
+    return found if len(found) <= longest else found[:longest].rstrip() + MORE
 
 
 def how_long(seconds: float) -> str:
@@ -201,7 +211,7 @@ def tickets_from(rows: Sequence[Mapping[str, Any]], comments: Mapping[str, Answe
         listed = answer.value if answer is not None and answer.ok else []
         project_id = _text(row.get("projectId"))
         found.append(Ticket(
-            id=issue_id, identifier=identifier, title=_text(row.get("title")) or identifier, round=round_,
+            id=issue_id, identifier=identifier, title=words(row.get("title")) or identifier, round=round_,
             project_id=project_id, project=project_names.get(project_id, "") if project_id else "",
             summary=summary_of(row.get("description")),
             what_to_try=what_to_try(listed), review=review(listed) if round_ == SECOND else "",
@@ -247,7 +257,7 @@ def start_tickets_from(rows: Sequence[Mapping[str, Any]], project_names: Mapping
         seen.add(issue_id)
         project_id = _text(row.get("projectId"))
         count, named = blockers_of(row)
-        found.append(Ticket(id=issue_id, identifier=identifier, title=_text(row.get("title")) or identifier, round=START,
+        found.append(Ticket(id=issue_id, identifier=identifier, title=words(row.get("title")) or identifier, round=START,
                             project_id=project_id, project=project_names.get(project_id, "") if project_id else "",
                             summary=summary_of(row.get("description")), blockers=count, blocker=named))
     return found, unreadable

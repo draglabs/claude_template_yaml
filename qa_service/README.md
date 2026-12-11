@@ -1863,6 +1863,10 @@ stay as reads: the presses go by them.
   no history. Measured: 500 tickets as the live board writes them are kept in about 210 kB; 500 tickets and 500 remembered, every
   field at its most, in 2.3 MB of plain text (text outside ASCII is written as JSON escapes, up to six bytes a character: 14.8 MB at
   the very most), read back for a poll in under 0.05 s. Before these bounds one answer with a 1 MB title was kept whole.
+  W-J20: the kept closed, waiting (QA rounds and Start) and planning lists cut a title by the same rule where they read it
+  (`waiting.words`, `TITLE_MAX`, the same mark), so no kept body holds more of a title than this: 200 closed tickets with 5,000-character
+  titles were kept in 1.03 MB, now 95 kB; a title within the bound is kept, and drawn, as before. No field is added, so an earlier
+  version reads a list this code kept.
 - **What the list row cannot say.** When a run last touched a ticket, and whether one ever did: the row carries only `activeRun`. So
   "not picked up" and "slow" (In progress six hours with no run) can be said only from this service's own reads, which see a run only
   while it is active at a read and only while a page asks: a run that began and ended between two reads is not seen. The one read that

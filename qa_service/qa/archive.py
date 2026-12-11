@@ -24,7 +24,7 @@ import re
 from dataclasses import asdict, dataclass, fields
 from typing import Any, Dict, Iterable, Iterator, List, Mapping, Optional, Sequence, Tuple
 
-from . import comments, fresh, redact, tabs as tab_rules
+from . import comments, fresh, redact, tabs as tab_rules, waiting as waiting_rules
 from .times import parse_time
 from .wellformed import as_kept, is_ticket_name, usable_id, whole_number
 
@@ -191,7 +191,7 @@ def select(rows: Iterable[Any], prefix: str, company: str) -> List[Entry]:
     for row in _ours(rows, prefix, company):
         issue_id, identifier = _text(row.get("id")), _text(row.get("identifier"))
         project = _text(row.get("projectId"))
-        found.append(Entry(issue_id, identifier, _text(row.get("title")) or identifier, tab_rules.writable_id(project),
+        found.append(Entry(issue_id, identifier, waiting_rules.words(row.get("title")) or identifier, tab_rules.writable_id(project),
                            _text(row.get("completedAt")), _text(row.get("updatedAt")), holder_of(row)))
     return sorted(found, key=lambda one: (one.accepted is None, -(one.accepted or 0.0), one.identifier))[:LIST_BOUND]
 

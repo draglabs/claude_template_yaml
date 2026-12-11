@@ -49,7 +49,7 @@ from .ticket_links import is_identifier
 from .times import parse_time
 from .agent_names import BUILDERS, LEAD, REFACTOR          # whose a ticket is: its assignee's name on the board (the spec)
 from .presses import RESOLVED as CLOSED_STATUSES            # a closed ticket's statuses: not kept, and not a row that could not be read
-from .waiting import MORE, blockers_of, label_names
+from .waiting import TITLE_MAX, blockers_of, label_names, words as _words  # noqa: F401  (TITLE_MAX: read as lanes.TITLE_MAX)
 from .wellformed import as_kept, is_ticket_name, ticket_name, usable_id
 
 if TYPE_CHECKING:
@@ -63,9 +63,10 @@ OPEN_LIMIT = 500
 
 NOT_STARTED, BLOCKED, IN_PROGRESS, QA, IN_REVIEW, ACCEPTANCE = "not_started", "blocked", "in_progress", "qa", "in_review", "acceptance"
 LANES = (NOT_STARTED, BLOCKED, IN_PROGRESS, QA, IN_REVIEW, ACCEPTANCE)
-# What is kept of the board's words, at most (the module's "Bounded"): characters of a title, of a holder's, goal's or project's name;
+# What is kept of the board's words, at most (the module's "Bounded"): characters of a title, of a holder's, goal's or project's name (TITLE_MAX,
+# from qa/waiting.py, which the kept closed, waiting and planning lists cut by too, W-J20);
 # characters of an id that is used; labels of one ticket besides its lane labels, and characters of one; goals.
-TITLE_MAX, ID_MAX, LABELS_MAX, LABEL_MAX, GOALS_MAX = 300, 100, 12, 60, 200
+ID_MAX, LABELS_MAX, LABEL_MAX, GOALS_MAX = 100, 12, 60, 200
 LANE_OF_LABEL = {"fdr_start": NOT_STARTED, "fdr_blocked": BLOCKED, "fdr_question": BLOCKED, "fdr_qa_1": QA, "fdr_qa_2": ACCEPTANCE,
                  "lead_review": ACCEPTANCE}
 # Two lane labels on one ticket (a fault: the framework puts one on): what stops the work wins, first in this order (the spec's owner,
@@ -197,12 +198,6 @@ def _ours(row: Mapping[str, Any], company: str, prefix: str) -> bool:
     identifier, named = row.get("identifier"), row.get("companyId")
     return not (isinstance(identifier, str) and not identifier.strip().startswith(prefix + "-")) and not (
         isinstance(named, str) and named != company)
-
-
-def _words(raw: Any, longest: int = TITLE_MAX) -> str:
-    """Words of the board as they are kept: text, without outer whitespace, cut at `longest` characters with a mark; "" for no text."""
-    found = raw.strip() if isinstance(raw, str) else ""
-    return found if len(found) <= longest else found[:longest].rstrip() + MORE
 
 
 def _id(raw: Any) -> str:

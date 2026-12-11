@@ -12,7 +12,7 @@ from typing import Any, Collection, Dict, List, Mapping, Optional, Sequence
 from . import comments
 from .answer import Answer
 from .agent_names import STRATEGIST
-from .waiting import _text, label_names
+from .waiting import _text, label_names, words
 from .wellformed import is_ticket_name
 
 LABEL = "fdr_question"
@@ -84,7 +84,7 @@ def tickets_from(rows: Sequence[Mapping[str, Any]], read: Mapping[str, Answer], 
         listed = answer.value if answer is not None and answer.ok else []
         problem = answer.problem if answer is not None and not answer.ok else ("" if answer is not None else "its comments were not read")
         found.append(PlanningTicket(
-            id=issue_id, identifier=_text(row["identifier"]), title=_text(row.get("title")) or _text(row["identifier"]),
+            id=issue_id, identifier=_text(row["identifier"]), title=words(row.get("title")) or _text(row["identifier"]),
             written=comments.stakeholder_said(listed, comments.WRITE), strategist_last=comments.strategists_last(listed, strategist_id),
             comments_problem=problem))
     found.sort(key=lambda one: (one.since == 0.0, one.since, one.identifier))
