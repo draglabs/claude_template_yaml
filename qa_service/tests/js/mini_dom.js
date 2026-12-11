@@ -21,7 +21,16 @@ function escapeText(text) { return String(text).replace(/&/g, "&amp;").replace(/
 function escapeAttr(text) { return escapeText(text).replace(/"/g, "&quot;"); }
 
 class Node {
-  constructor(doc) { this.ownerDocument = doc; this.parentNode = null; this.childNodes = []; this.listeners = {}; }
+  // The links upward (the parent, the document) are not enumerable: a failed assertion about a node prints it with everything it can
+  // reach (node's assert inspects to any depth, and marks a cycle only along one path), and with them in reach that is every path
+  // through the whole document: a failing test then never ends and takes all the memory there is. Without them a node prints as its
+  // own subtree, once.
+  constructor(doc) {
+    Object.defineProperty(this, "ownerDocument", { value: doc, writable: true, enumerable: false });
+    Object.defineProperty(this, "parentNode", { value: null, writable: true, enumerable: false });
+    this.childNodes = [];
+    this.listeners = {};
+  }
   get children() { return this.childNodes.filter((one) => one.nodeType === 1); }
   get firstElementChild() { return this.children[0] || null; }
   get firstChild() { return this.childNodes[0] || null; }
@@ -133,6 +142,8 @@ class Element extends Node {
   blur() { const doc = this.ownerDocument; if (doc._active === this) { doc._active = null; this.dispatchEvent({ type: "focusout", target: this, relatedTarget: null }); } }
   click() { this.dispatchEvent({ type: "click", target: this, button: 0 }); }
   getBoundingClientRect() { return this.rect || { top: 0, bottom: 0, left: 0, right: 0, height: 0, width: 0 }; }
+  // The custom properties a script sets on the element (the CSSOM's setProperty): kept, to be read back by a test.
+  get style() { const el = this; el._style = el._style || new Map(); return { setProperty: (name, value) => el._style.set(name, String(value)), getPropertyValue: (name) => el._style.get(name) || "" }; }
   cloneNode(deep) {
     const made = new Element(this.ownerDocument, this.localName);
     this.attrs.forEach((value, name) => made.attrs.set(name, value));

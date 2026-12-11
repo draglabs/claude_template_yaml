@@ -28,6 +28,9 @@ import time
 # Headers that belong to one connection and are not passed on.
 HOP = {"connection", "keep-alive", "transfer-encoding", "content-length", "proxy-connection", "upgrade", "te", "trailer"}
 DEV_HOST = re.compile(r"^dev\.([a-z0-9-]+)\.example\.test$")
+# How long the front waits for the service's answer, and for a new connection's TLS handshake.
+SERVICE_WAIT_S = 120
+HANDSHAKE_S = 10
 
 FRAMING_PAGE = """<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>A made-up dev page of %(project)s</title>
@@ -45,7 +48,7 @@ class Hold:
     """The request the front holds, and for how long: `value` is {"method", "path", "seconds", "when"} or None; `held` counts the
     requests held since it was set, and is kept after a clear until the next hold is set. The path is matched without its query. A hold
     while one is in force is refused (clear it first)."""
-    MAX_S = 110         # under the front's own 120 s wait for the service
+    MAX_S = 110         # under the front's own wait for the service (SERVICE_WAIT_S)
     KEYS = {"method", "path", "seconds", "when"}
 
     def __init__(self):
@@ -126,7 +129,7 @@ def front(port: int, service_port: int, certificate: str, key: str, hold: "Hold"
             body = self.rfile.read(length) if length else None
             hold.wait(self.command, self.path, "before")
             headers = {name: value for name, value in self.headers.items() if name.lower() not in ("connection", "content-length")}
-            connection = http.client.HTTPConnection("127.0.0.1", service_port, timeout=120)
+            connection = http.client.HTTPConnection("127.0.0.1", service_port, timeout=SERVICE_WAIT_S)
             try:
                 connection.request(self.command, self.path, body=body, headers=headers)
                 answer = connection.getresponse()
@@ -159,9 +162,21 @@ def front(port: int, service_port: int, certificate: str, key: str, hold: "Hold"
     class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
         daemon_threads = True
 
+        def process_request_thread(self, request, client_address):
+            # The TLS handshake is made here, in the connection's own thread and within HANDSHAKE_S. Made as the connection is taken,
+            # one connection that says nothing (any process on this machine can open one) kept every later request waiting.
+            try:
+                request.settimeout(HANDSHAKE_S)
+                request.do_handshake()
+                request.settimeout(None)
+            except OSError:          # no handshake, or not TLS at all: the connection is dropped, as before
+                self.shutdown_request(request)
+                return
+            super().process_request_thread(request, client_address)
+
     server = Server(("127.0.0.1", port), Proxy)
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(certificate, key)
-    server.socket = context.wrap_socket(server.socket, server_side=True)
+    server.socket = context.wrap_socket(server.socket, server_side=True, do_handshake_on_connect=False)
     threading.Thread(target=server.serve_forever, daemon=True, name="try-front").start()
     return server

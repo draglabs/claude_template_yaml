@@ -1394,14 +1394,20 @@ on for the project on the settings page. The numbers are in one place, `qa/fresh
 - **Never under him.** A unit is not drawn while he is in it: text in its notes box (or any box he changed), focus in its notes box
   (`busy(section, {focus: true})`), a press or note of it in flight, an opener of it open, or the focus anywhere in it except on the
   summary of a closed opener (W-H7 fix 4): closing an opener releases its unit even while the focus stays on that summary, and the unit
-  is drawn with the focus on the same opener's summary, which stays where it was on screen. (A unit that left or moved tabs is kept while any focus is
-  in it, as it would go rather than be drawn.) It is marked
-  "This ticket has changed since you began here..." with a button, **Show the newer state**, which draws it at once and puts what he
-  typed back in the box of the same name, with the focus (with no such box any more, it is shown above, to copy). Otherwise it is drawn
-  when he leaves it: focus leaving with the box empty, the send completing, the opener closing. An age alone never marks a unit. A ticket
-  that left while he was typing in it keeps its section: "<the ticket> is no longer waiting for you. What you typed is still in the box: Save
+  is drawn with the focus on the same opener's summary, which stays where it was on screen. The same holds for a unit that goes rather
+  than being drawn again (a ticket that left, an archived ticket that left the Archive): focus on a closed opener's summary, or resting
+  on a result sentence, does not keep it, and as it goes the focus is handed on, never dropped to the page: to the title link of the
+  ticket after it (which takes its place), else of the one before it, else to the link of the tab (in the Archive, the sub-tab) on
+  view. A unit held back is marked on itself (`data-qa-newer`, drawn as a dashed outline): no line is put in it, so marking and
+  releasing move nothing in it, its summary included, at any scroll position. The foot bar (below) says how many are held back and
+  carries the one button, **Show the newer state**, which draws every unit held back at once and puts what he typed back in the box
+  of the same name, with the focus in the unit he was in last (with no such box any more, what he typed is shown at the top of the
+  unit, to copy). Otherwise a unit is drawn when he leaves it: focus leaving with the box empty, the send completing, the opener
+  closing. An age alone never marks a unit. A ticket that left while he was typing in it keeps its section, which says after its
+  block of notes and buttons (never above its summary): "<the ticket> is no longer waiting for you. What you typed is still in the box: Save
   note keeps it as a draft, shown under "Notes on tickets that are no longer waiting" beside the New Ticket box, from where Notify the
-  team can still send it to the ticket." A tab whose last ticket left while he typed stays until he is done. The chat panel is outside
+  team can still send it to the ticket." A ticket that moved to another tab while he was in it stays where he is, held back; the ask
+  after he leaves it puts it in its own tab. A tab whose last ticket left while he typed stays until he is done. The chat panel is outside
   every unit and is never touched. **Save note there** (W-H7 fix 3): the service keeps the draft and answers at the top of the page as
   before, its sentence marked `data-qa-draft-saved`; the page then says it in the section he was in, with the focus on it, the box
   gone (its words are the draft now, so nothing is left to lose and nothing to save twice), and a button, "Show Notes on tickets that
@@ -1424,24 +1430,37 @@ on for the project on the settings page. The numbers are in one place, `qa/fresh
   off). It says nothing for a poll that brought nothing or a draw of ages only. It is cleared, silently, a minute after it was said
   (`fresh.SAID_KEPT_S`), and at once when a section it said was held back is released, so it never stays as a present claim; signed out
   and switched off stay, as they stay true. The held line, not live, says what is held back now ("2 tickets are held back while you are
-  in them…"), counted from the page each time a section is drawn, marked or released, and is empty when none is; correcting it is not
-  announced. Focus resting on a result sentence (where a press or a note puts it) holds nothing back: the section is drawn and the focus
-  stays on the same sentence. The two lines sit in a bar fixed to the foot of the window (`[data-qa-lines]`, styled in `_refresh.html`;
-  W-H7 fix 5): they take no height above the content, so what he is in or reading does not move on screen when they appear or go, even
-  at the top of the page, where scrolling could not make up for it. Empty, the bar has no height (the live region stays rendered); its
-  words keep clear of the board chat's button in the same corner; the heard line stays under the heading.
+  in them."), counted from the page each time a section is drawn, marked or released, and is empty when none is; correcting it is not
+  announced. While the live line is saying that same thing the held line leaves it to it, so the bar says it once; when the live line
+  is cleared the held line carries it, silently. Focus resting on a result sentence (where a press or a note puts it) holds nothing
+  back: the section is drawn and the focus stays on the same sentence. The two lines sit in a bar fixed to the foot of the window
+  (`[data-qa-lines]`, styled in `_refresh.html`; W-H7 fix 5), one short line with the Show the newer state button after it while
+  something is held back (the button wraps under the sentence on a narrow window): they take no height above the content, so what he
+  is in or reading does not move on screen when they appear or go, even at the top of the page, where scrolling could not make up for
+  it. Empty, the bar has no height (the live region stays rendered); the heard line stays under the heading. `view.js` measures the
+  bar's real height whenever its words change and on a resize, and gives it to the page's rules as `--qa-bar` on the root element
+  (set through the style object, which the policy's `style-src-attr 'none'` allows; no style attribute is written in markup): the
+  scroll padding is that height and a little more, so whatever the keyboard moves to is scrolled clear of the bar at every width, in
+  the overlay too; the board chat's button and panel sit that much higher, above the bar; and the room kept under the content is the
+  tallest the bar has been (`--qa-bar-room`), which never shrinks, so nothing moves when the bar goes. A bar that grows over the
+  element that has the focus, or the focus moving to an element under the bar (a browser brings a text box's caret into view, not the
+  box), scrolls the page until that element's foot is 8 pixels above the bar. The button's place in the keyboard's order is where
+  the bar is in the page, after the heard line under the heading; pressing it puts the focus back in the unit he was in.
 - **No age is claimed while the page does not ask** (W-H7 fix 3). While the page asks, the heard line and the head's "Read N ago." are
   the service's words of the last answer (every 20 seconds), and the sections' ages are drawn again at least every 5 minutes. When it
   stops or cannot ask (signed out, the switch turned off, this service not answering, the page not in front), every line that says an
   age (the heard line, the head's "Read N ago.", a pull request list's age, a place's "as of N ago") is replaced by words true without a
-  clock ("This page stopped looking for changes when you were signed out, so what it shows may be old.", "Read when this page last
-  heard from this service; it may be old.", "…, as of when this page last heard from this service."). An answer puts them back and the
-  draw after it gives them afresh.
+  clock ("This page stopped looking for changes when you were signed out, so what it shows may be old.", "Read earlier; may be old.",
+  "…, as of some time ago."). The last two, and the heard line's words for a hidden tab, are no longer than what they cover, so a tab
+  hidden and shown again wraps no line and moves nothing. An answer puts them back and the draw after it gives them afresh.
 - **Hidden, closed, failing, signed out.** A hidden tab cancels the next ask and asks again at once when it is shown. Hidden, the heard
-  line says "This page has stopped looking for changes while it is not in front, so what it shows may be old."; only from its coming
-  back until the first answer does it say it "is asking again" (W-H7 fix 4). Hidden, the page makes no request at all (W-H7 fix 5): the
-  held and pending watches keep their next ask instead of making it, and make it at once when the tab is shown again, so time hidden
-  uses none of their asks; the held line says "This page has stopped asking the board about this press while it is not in front, and will
+  line says "Not asking while hidden: this may be old."; only from its coming back until the first answer does it say "Asking again:
+  this may be old for a moment." (W-H7 fix 4; both one line wherever the service's own heard sentence is). Hidden, the page makes no
+  request at all, with no exception (W-H7 fix 5 and the security pass): the held and pending watches keep their next ask instead of
+  making it, and make it at once when the tab is shown again, so time hidden uses none of their asks; an answer that arrives after
+  the tab was hidden starts nothing further (no board part is fetched or drawn, no held press asked about), and the ask on coming
+  back draws afresh; and the Archive's short retries (a list or a rundown still being read) and its next ten wait the same way. The
+  Archive's waiting is only with this switch on: with it off the Archive asks as it did. The held line says "This page has stopped asking the board about this press while it is not in front, and will
   ask again when it is." (after the held watch has run out: "This page has stopped looking for changes while it is not in front; when it
   is, it looks again and will show here how the press ended."). In the bubble's
   overlay the frame's visibility follows the tab; closing the overlay posts `qa:close` (already), on which the page stops asking, the
@@ -1449,9 +1468,21 @@ on for the project on the settings page. The numbers are in one place, `qa/fresh
   (40, 80, then every 120 seconds, `fresh.BACKOFF_CEILING_S`), says it could not reach the service, draws nothing and keeps everything;
   the first good answer brings it back to 20 seconds. Signed out, both addresses answer 401 with `{"signed_in": false}` (never the
   redirect a `fetch` would follow): the page says so once, with a sign-in link in a new tab, stops asking, and keeps everything typed.
+  Whichever of the page's own asks hears it first counts: the poll's 401, a held or pending watch's answer (a 401, or the sign-in
+  page its `/section` ask was redirected to, which `fetch` follows: `response.redirected` with a `/signin` address), or an Archive
+  retry's 401. Every one of them then stops at once (the poll, both watches, the Archive's retries: no further request of any kind),
+  and a held press says W-H4's "This page has stopped asking the board; reload it to ask again." with the block's own "Reload this
+  page..." shown again, so nothing on the page claims to be asking beside the signed-out sentence. With the switch off the same
+  answer ends the watches the same way (they would only be sent to the sign-in page again, twice a request, until their schedule
+  ran out); nothing else of W-H4's watch differs with the switch off.
   The switch turned off while a page is open: the poll answers 404, and the page stops and says to reload.
 - **Two projects.** The version, the claim and the reads are per project (the Host header); one project's pages never cause or see the
   other's reads.
+- **Who can make the service read the board.** Only a signed-in poll: signed out, with another project's session or with a made-up
+  one, both addresses answer 401 before anything is looked up or queued, however due a read is. Signed in, any number of polls in a
+  period queue one read: the claim holds even when a read broke before it kept anything, and a read still running is not followed by
+  a second. The fragment queues nothing. Both answers are `no-store`, carry the page's policy, and are built for the person asking
+  (a user who may only look gets no form and no token). The `tab` asked for is only looked up, never echoed.
 - **Not proven without a real browser:** the scroll anchoring against the browser's own (CSS scroll anchoring may already have moved the
   page; the script then measures nothing to move), `toggle` heard on the capture phase, the frame's visibility following the top tab,
   and a screen reader saying the region's sentence once. `tests/js/refresh.test.js` runs the real `view.js` against the service's own
@@ -2072,7 +2103,8 @@ their own start scripts, proxy or test data. It is test support: not in the imag
   port; a stand-in for each outside source; a control address; and a TLS front with a self-signed certificate made at start (with
   `openssl`: without it on PATH the run refuses to start and says so; `--no-front` leaves the front out). The front answers
   `qa.<project>.example.test` with the service (an answer sent as it is made, the board chat's, passed on piece by piece) and
-  `dev.<project>.example.test` with a made-up dev page that includes the bubble.
+  `dev.<project>.example.test` with a made-up dev page that includes the bubble. A connection to the front that does not finish
+  its TLS handshake within 10 seconds is dropped, in a thread of its own: it keeps no other request waiting.
 - **Each outside source, in memory or through its real reader.** `--board`, `--githost`, `--apps` and `--webhook` each take `fake`
   (the fakes of the tests, in memory: the default) or `http`: the source's real reader (`board_http.py`, `githost_http.py`,
   `appsite_http.py`, `webhook_http.py`) over a stand-in transport that answers only made-up addresses, from the same data, so what a
@@ -2109,9 +2141,35 @@ their own start scripts, proxy or test data. It is test support: not in the imag
   `assigneeAgentId`, `assigneeUserId`, `scheduledRetry`, `activeRecoveryAction`, resolved or not. A ticket with no link made here
   keeps a `blockedBy`, `blocks` or `blockerAttention` of its own (put there with `set` or by a layer). The layer's `blocked` tickets
   carry `blockedTransitionAt`, the time they were blocked (here their `updatedAt`), as the standard data's blocked waiting and planning
-  rows do; `ticket` with `"status": "blocked"` sets none (give it with `set`), and a ticket moved out of `blocked` keeps the one it had. Today's page, which ignores
-  the new fields, is as without the
-layer: the same tickets, the same counts on `north` and `south`. The layer adds, on both projects (P is `NTH` or `STH`; the other
+  rows do; `ticket` with `"status": "blocked"` sets none (give it with `set`), and a ticket moved out of `blocked` keeps the one it had.
+
+  *Read on the live board (v2026.1207.0), and held to by the stand-in:* the keys named above (a list row's, `blockerAttention`'s
+  thirteen, a `blockedBy` entry's ten, a goal's ten); the label lists' rows with the open list's keys; the two no-link forms; the
+  `reason` of a blocked-by link and of a child; a child's `state: "covered"`, counted and not in `blockedBy`; `terminalBlocker` as
+  `{id, identifier, title}` or null; `blockedBy` on every single read; `activeRun` on list rows only, null with none; `goalId` null
+  with none; the cut at 1,200 with `descriptionTruncated`; the one list's address.
+
+  *Made up by the stand-in, as no live board showed it; build nothing on these, and no test holds them as the board's:*
+  - in `blockerAttention` with a link or child open: `state: "blocked"` for a link, `blockingTreeLive: true`, `coveredBlockerCount`
+    (the open children), and which ticket `sampleBlockerIdentifier`, `directBlockerIssueId`, `terminalBlocker` and
+    `terminalBlockerIssueId` name (the first open link, else the first open child; `directBlockerIssueId` only for a link); a ticket
+    with both a link and a child open (the link's form, both counted); the `needs_attention` form's `terminalBlockerIssueId` (the
+    ticket's own id); `attentionBlockerCount`, `stalledBlockerCount`, `sampleStalledBlockerIdentifier` and
+    `pendingFinalizeBlockerIssueIds`, always 0, null and `[]`;
+  - which statuses end a blocker: `done` and `cancelled`;
+  - in a `blockedBy` entry: `displayStatus` (the status), `priority` (`medium` unless the ticket has one), `scheduledRetry` and
+    `activeRecoveryAction` (null); all of `blocks` (entries as `blockedBy`'s);
+  - `activeRun`'s fields, and that it is the newest queued or running run;
+  - a goal's values beyond the `id` and `title` given: `level: "team"`, `status: "active"`, `description: ""`, no parent, no owner;
+  - the open list's order (as the tickets were put on the board) and that the limit cuts it from the top; its answer to a status
+    that is not an open one beside its limit and to a status list with no limit (both go to the older per-status read: here an
+    empty list), and to a limit that is no number (`get` refuses that one in a sentence);
+  - the single read's `goalId`: there (null or the goal) once a ticket was given a goal or `"goal": null`, absent before; the single
+    read has no `blockerAttention`, `descriptionTruncated` or `activeRun` unless a ticket was given one with `set`;
+  - the closed list's rows (`status=done&limit=`), which carry none of what a list row has besides the ticket's own fields;
+  - `blockedTransitionAt` on the layer's blocked tickets (their `updatedAt`).
+
+  Today's page, which ignores the new fields, is as without the layer: the same tickets, the same counts on `north` and `south`. The layer adds, on both projects (P is `NTH` or `STH`; the other
   board's prefix is the other one), the agents `FW_Parallel_Developer` and `FW_Orchestrator`, the label `fdr_blocked`, two goals
   (`goal-<project>-1` "exec-try-first", `goal-<project>-2` "exec-try-second") and these tickets; with it on, the Archive and the
   accepted list also hold its two closed ones (P-411, P-440):
@@ -2187,7 +2245,9 @@ with TryBrowser("<scratch>/run1") as browser:                 # PLAYWRIGHT_BROWS
 Every `open` has a fresh profile (`<dir>/browser/<project>-<user>-...-<n>`), so it signs in afresh however many scripts ran before;
 `profile=opened.profile` opens one again, already signed in. The tickets and buttons are found by role and name (an article holding
 the identifier; the button's name), so the helper is about what a person sees, not the markup. `tickets()` and `count_tickets()`
-count tickets (articles carrying an identifier); `count_visible(locator)` counts whatever the locator matches that is visible, so
+count tickets (articles carrying an identifier), a pressed or held section's ticket among them: the tab's own count is of the tickets
+waiting, so it may be less (the standard data's App tab on `north` says 5 where `count_tickets()` is 6: `NTH-6` is pressed);
+`count_visible(locator)` counts whatever the locator matches that is visible, so
 `count_visible(view.get_by_role("article"))` also counts the New Ticket box, an article with no identifier (on the Planning tab, one
 more than `count_tickets()`). `chat(text)` uses the panel's dialog ("Ask about the board"), its text box and its
 Ask button, and returns the conversation's last entry once it has stopped growing for 1.5 seconds, as drawn: its speaker's label
@@ -2213,7 +2273,7 @@ the run's clock is ahead. The actions, named in `tools/try/trycontrol.py`:
 | `ticket` | `{"project", "identifier", "round": "1"\|"2"\|"planning"\|"start"\|"closed"\|"none", "set": {"title", "status", "updatedAt", "blockedTransitionAt", ...}, "comment": {"body", "authorType"}, "read": false}`; and (W-J3) any of `"assignee": "FW_Orchestrator"` (an agent's name; `null`: nobody), `"status": "in_progress"` (an open status), `"blocked_by": ["NTH-401"]` (W-J1, W-J3: the tickets it waits on, `[]` for none; its list row's `blockerAttention` and its single read's `blockedBy`, which the Start press reads again, follow where they stand), `"children": ["NTH-417"]` (the child tickets it waits on; `[]`: none), `"goal": "goal-north-1"` (`null`: none), `"run": "active"\|"finished"\|"none"` with `"run_hours"` | adds or changes a ticket (labels follow its round; `start` is `fdr_start`, which only the `w_j1` and `w_j3` layers put on north's board; `"none"` takes them off and leaves it open), then the service reads it (`"read": false`: not yet); the answer has the ticket as kept, its `row` in the open list (null when closed) and its `links` (`blockedBy`, `blocks`): those two are only under `links`, never in `ticket` or `row`, and are the links made here with `blocked_by` (a list a ticket was given with `set` or by a layer is in `ticket`; `get issues/<id>` is the single read as the service gets it, with both); GET `ticket?project=north&identifier=NTH-1` reads it with its comments |
 | `read` | `{"project", "kinds": ["view"]}` | the service reads now, in the control's own thread, and answers when every read has ended: `view` (what an open reads), or any of `board`, `runs`, `apps`, `pulls` and `archive` (these two whatever their age), `accepted`, `git` |
 | `switch` | `{"project", "name", "on"}` | a feature switch of one project, as the settings page sets it |
-| `counts` | (GET), `{"reset": true}` | the board's calls by name, per project |
+| `counts` | (GET), `{"reset": true}` | the board's calls by name, per project, since the start (the start's own reads are not counted) or the last reset. A name is there only once it was called: a run nobody has opened a page of answers `{}` for each project. To compare before and after, open a page or `read` first, so that "before" holds the calls you compare |
 | `raw` | `{"source": "board"\|"git"\|"app"\|"webhook", "project", "status", "body", ...}`, `{"source", "project", "clear": true}` | with that source on `http`, it answers exactly that status and body: the board a `"path"` (after `/api/`) for `"method"` GET, POST or PATCH; the git host a `"path"` after its API root without the query (`projects/north%2Fapp/merge_requests`); an app its `"app"` and `"environment"`; the webhook its POST |
 | `model` | `{"project", "pieces": ["A split ", "\ud83d", "\ude00", " pair."], "delay_s": 0.5, "sdk_encoding": true}` | the chat model's next answers, streamed one piece at a time (a pause before each); with `sdk_encoding` (the default) a conversation holding a lone half fails before it is sent, as the SDK does |
 | `pull` | `{"project", "repo", "number", "identifier", "state": "open"\|"merged"\|"closed"}` | a pull request on the stand-in git host, on the ticket by the prefix rule |
@@ -2318,8 +2378,11 @@ variable into words):
   front holds the POST 40 s before the service gets it (`"when":"after"`: the service presses at once, and the browser gets its answer
   40 s late); `c front '{}'` during or after says `held` (1 once the POST came), `c front '{"hold":null}'` after. While the press is
   held, the page shows the ticket's text unchanged and its buttons, disabled while the request is in flight, with no pending words:
-  that is the service's page as it is (`view.js`), the harness only delays the request. Playwright's own timeouts may need raising for
-  the press's click (or click with `no_wait_after=True`).
+  that is the service's page as it is (`view.js`), the harness only delays the request. With script on (the default), `opened.press`
+  returns 2 s after its click however long the hold: nothing of Playwright's needs raising. With `script=False` the press is a form
+  post the browser follows, and the click waits for it: under a hold longer than Playwright's 30 s, `opened.press` raises
+  `TimeoutError`. Click it yourself with a longer wait, `opened.ticket("STH-2").get_by_role("button", name="QA complete",
+  exact=True).click(timeout=60000)`, which returns when the held answer has come.
 - *A planning ticket:* `c scenario '{"name":"planning","project":"north","identifier":"NTH-90","blocked":true}'`.
 - *The Start press* (W-J1): start with `--with w_j1`, then `c switch '{"project":"north","name":"start-press","on":true}'` and
   `c read '{"project":"north"}'`. North's App tab shows NTH-60 (no blocker) and NTH-61 (waits on NTH-62, open) as Not started, before

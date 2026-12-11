@@ -47,15 +47,14 @@ from qa.fakes.board import FakeBoard
 from qa.pressed import RUN_FIELDS
 from qa.transport import Reply, Transport, TransportError
 
-from trydata import BOARD_URL, no_attention
+from trydata import BOARD_URL, OPEN_STATUSES, no_attention
 
 API = BOARD_URL + "/api/"
 # The three writes and what the real reader calls each in its sentences (qa/board_http.py).
 WRITES = {"add_comment": "posting the comment", "update_issue": "updating the ticket", "create_issue": "creating the ticket"}
 NO_ANSWER = "no answer after"
-# W-J3: the statuses of an open ticket (the live board's list of open tickets asks for these), the statuses that resolve a blocker, the
-# runs that are active, and where the live board cuts a description in a list row (1,200 characters, read on the real board).
-OPEN_STATUSES = ("todo", "in_progress", "blocked", "backlog", "in_review")
+# W-J3: the statuses that resolve a blocker, the runs that are active, and where the live board cuts a description in a list row (1,200
+# characters, read on the real board). The statuses of an open ticket are trydata.OPEN_STATUSES.
 RESOLVED = ("done", "cancelled")
 ACTIVE_RUN = ("queued", "running")
 LIST_DESCRIPTION_CHARS = 1200
