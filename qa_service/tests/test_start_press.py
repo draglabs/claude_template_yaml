@@ -416,6 +416,27 @@ class SwitchedOffAfterUseTest(Case):
         self.registry_store().set_switch(SWITCH, True)
         self.assertIn("Finished:", self.post("/finish", inplace=True, ticket="id-30", round="start").text)
 
+    def test_off_a_note_sent_in_a_qa_round_does_not_look_for_a_start_given_back(self):
+        self.page()
+        self.board.write_lost.add("update_issue")
+        self.press(30)
+        self.board.write_lost.clear()
+        self.clock.forward(131)
+        self.page()
+        self.fake.run_behind()                                            # given back: watched for its comment for an hour
+        both = start_row(30, labels=[tv.L1, L5], labelIds=["label-1", "label-5"])
+        self.board.rows_by_label["label-1"].append(both)                  # the same ticket now waits in round one
+        self.board.issues["id-30"] = dict(both, blockedBy=[])
+        self.clock.forward(61)
+        self.page()
+        self.fake.run_behind()
+        for on, reads in ((False, 0), (True, 1)):
+            self.registry_store().set_switch(SWITCH, on)
+            self.board.calls.clear()
+            said = self.post("/notify", inplace=True, ticket="id-30", round="1", note="a note, switch %s" % on).text
+            self.assertIn("Sent 1 note on ACM-30", said)
+            self.assertEqual(self.board.count("comments"), reads, on)
+
     def test_off_after_use_the_boards_reads_are_as_before_it(self):
         self.page()
         self.press(30)                                                    # a Start that stands, its section kept for a day
