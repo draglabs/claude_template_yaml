@@ -413,6 +413,7 @@ class Refresher:
             with self._guard:
                 self._start_asked.add(name)
         signs = self._read_signs(project, board, answer.value, began) if answer.ok else {}          # reads, so not under the swap lock
+        settled = False
         with self._held(project) as current:
             if not current:
                 return
@@ -423,11 +424,13 @@ class Refresher:
                 project.store.save_list(self._clock(), answer.value.to_json())
                 if not answer.value.refusal:
                     project.store.keep_comment_reads(reads.fresh, set(reads.fresh))
-                self._settle_presses(project, answer.value, began, signs)
+                settled = self._settle_presses(project, answer.value, began, signs)
             else:
                 project.store.save_problem(self._clock(), answer.problem)
         if current and answer.ok:
-            self._settle_late(project, board)
+            settled = self._settle_late(project, board) or settled
+        if current and answer.ok and settled:
+            self.changed(project)       # W-J9: a settle this read made is waited on, as one a request makes: the lists' floor lifts once
 
     def _held_presses(self, project: Project, snapshot: Snapshot, began: float):
         """The presses this read may speak for: held, or left in flight by a crash, whose round the kept list can speak for, and
@@ -457,26 +460,30 @@ class Refresher:
                 signs[one.id] = found.value[0]
         return signs
 
-    def _settle_presses(self, project: Project, snapshot: Snapshot, began: float, signs: Mapping[int, settle.Signs]) -> None:
+    def _settle_presses(self, project: Project, snapshot: Snapshot, began: float, signs: Mapping[int, settle.Signs]) -> bool:
         """A press the board did not answer, or one a crash left in flight, is settled by this read, by the rule settle.apply
         holds: the press's own comment on the ticket means it landed (the record stands, its drafts go); no comment, and the read begun
         two minutes or more after the service stopped waiting, means it did not: the button comes back (the label on), or its
         comment is recorded as not having reached the ticket and its drafts are his again (the label gone, W-H15). The list is as of when the read began, so a press is settled only by a read that began after it. A round this
-        read cannot speak for is left, and so is a press whose ticket or comments could not be read."""
-        now, store = self._clock(), project.store
+        read cannot speak for is left, and so is a press whose ticket or comments could not be read. Whether any record changed."""
+        now, store, settled = self._clock(), project.store, False
         for one, _ in self._held_presses(project, snapshot, began):
-            if one.id in signs:
-                settle.apply(store, one, signs[one.id], began, now)
+            if one.id in signs and settle.apply(store, one, signs[one.id], began, now) != presses.WAIT:
+                settled = True
+        return settled
 
-    def _settle_late(self, project: Project, board: Board) -> None:
+    def _settle_late(self, project: Project, board: Board) -> bool:
         """A press whose button was given back may have landed after all: its comment on the ticket, the label on or gone, settles
         it as done and takes the drafts it carried out of the page's unsent notes. One ticket read, then its comments, for each
-        such press, for an hour after it was given back."""
-        now = self._clock()
+        such press, for an hour after it was given back. Whether any stands as done again."""
+        now, settled = self._clock(), False
         for one in project.store.all_presses():
             back = settle.given_back_press(project.store, one.ticket, one.round, now)
             if back is not None and back.id == one.id:
-                _one_ask(lambda: Answer(value=settle.settle_late(project.store, board, one.ticket, one.round, now)), "reading a given-back press's ticket")
+                late = _one_ask(lambda: Answer(value=settle.settle_late(project.store, board, one.ticket, one.round, now)),
+                                "reading a given-back press's ticket")
+                settled = settled or (late.ok and late.value in (settle.LATE_WORDS, settle.LATE_KEPT))
+        return settled
 
     def _keep_runs(self, project: Project, deadline: Deadline) -> None:
         """Where the pressed tickets are: one read of the board's runs, and one read of each pressed ticket that has left
@@ -542,11 +549,14 @@ class Refresher:
         with self._held(project) as current:
             if not current:
                 return
+            upgraded = 0
             if answer.ok:
-                settle.upgrade(project.store, rows, snapshot.agents)      # W-H16: a press these rows show landed stands as done
+                upgraded = settle.upgrade(project.store, rows, snapshot.agents)      # W-H16: a press these rows show landed stands as done
                 project.store.save_accepted(self._clock(), json.dumps([asdict(one) for one in answer.value]))
             else:
                 project.store.save_accepted_problem(self._clock(), answer.problem)
+        if upgraded:
+            self.changed(project)       # W-J9: as any settle
 
     def _keep_archive(self, project: Project, deadline: Deadline) -> None:
         """The Archive (W-H11): the list of closed tickets, one call, when it is due (archive.list_due), with the project names when a row
