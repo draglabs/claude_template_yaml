@@ -167,7 +167,7 @@ def starts_words(started: bool) -> str:
 
 
 def _card(ticket: Optional[lanes.OpenTicket], entry: Optional[Mapping[str, Any]], lane: str, by_identifier: Mapping[str, lanes.OpenTicket],
-          runs: Any, read_at: float, presses: Mapping[str, Mapping[str, Any]]) -> Dict[str, Any]:
+          runs: Any, read_at: float, presses: Mapping[str, Mapping[str, Any]], phase: str = "") -> Dict[str, Any]:
     section = entry is not None
     acts = entry["acts"] if section else None
     shown = entry["ticket"] if section else None
@@ -258,12 +258,17 @@ def _card(ticket: Optional[lanes.OpenTicket], entry: Optional[Mapping[str, Any]]
     # or "Longest wait" (another ticket's doing, added by `boards`).
     said = (identifier, title, tuple(chips), tuple(one for one in lines if one is not timed),
             tuple(sorted(waits.items())) if waits else None, (holder["name"], holder["doing"]) if holder else None, board_link)
+    if phase:           # W-J6: only a card with a phase has it in what it says (a card with none is as it was before)
+        said += (phase,)
     mark = hashlib.sha256(repr(said).encode("utf-8")).hexdigest()[:12]
-    return {"mark": mark, "key": "t-" + re.sub(r"[^A-Za-z0-9_-]", "-", identifier), "identifier": identifier, "board_link": board_link,
+    card = {"mark": mark, "key": "t-" + re.sub(r"[^A-Za-z0-9_-]", "-", identifier), "identifier": identifier, "board_link": board_link,
             "waits_for": waits_for,
             "title": title, "lane": lane, "tab": entry["tab"] if section else ticket.tab,
             "section": section, "acts": acts, "chips": chips, "lines": lines, "waits": waits, "holder": holder, "waited": waited,
             "counted": counted, "held": held, "order": order}
+    if phase:
+        card["phase"] = phase
+    return card
 
 
 def _lane_of_entry(entry: Mapping[str, Any], ticket: Optional[lanes.OpenTicket]) -> str:
@@ -275,11 +280,12 @@ def _lane_of_entry(entry: Mapping[str, Any], ticket: Optional[lanes.OpenTicket])
 
 
 def boards(entries: Sequence[Mapping[str, Any]], kept: Optional[lanes.Kept], *, read_at: Optional[float], runs: Any, now: float,
-           presses: Mapping[str, Mapping[str, Any]]) -> Dict[str, Dict[str, Any]]:
+           presses: Mapping[str, Mapping[str, Any]], phases: Optional[Mapping[str, str]] = None) -> Dict[str, Dict[str, Any]]:
     """Each tab's board, by tab id: its six lanes in order, each with its cards (the longest-waiting first), the head's count and its
     parts by lane, how many presses are settling, and what is said of the open list. `entries`: today's sections (view.build's waiting
     and planning entries); `presses`: ticket id -> the newest press of it that stands (first line, by, when), for a card with no section;
-    `read_at`: when the kept read was made."""
+    `read_at`: when the kept read was made; `phases`: ticket id -> its phase's title (W-J6, phases.titles_of), for those with one."""
+    phases = phases or {}
     read_at = read_at if read_at is not None else now
     tickets = list(kept.tickets) if kept is not None else []
     by_id = {one.id: one for one in tickets}
@@ -292,10 +298,10 @@ def boards(entries: Sequence[Mapping[str, Any]], kept: Optional[lanes.Kept], *, 
             continue
         sectioned.add(shown.id)
         ticket = by_id.get(shown.id)
-        cards.append(_card(ticket, entry, _lane_of_entry(entry, ticket), by_identifier, runs, read_at, presses))
+        cards.append(_card(ticket, entry, _lane_of_entry(entry, ticket), by_identifier, runs, read_at, presses, phases.get(shown.id, "")))
     for ticket in tickets:
         if ticket.id not in sectioned:
-            cards.append(_card(ticket, None, ticket.lane, by_identifier, runs, read_at, presses))
+            cards.append(_card(ticket, None, ticket.lane, by_identifier, runs, read_at, presses, phases.get(ticket.id, "")))
     notes = notes_of(kept)
     found: Dict[str, Dict[str, Any]] = {}
     for one in cards:

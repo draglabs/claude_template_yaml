@@ -118,14 +118,14 @@ class NarrowTest(PhaseCase):
         self.assertIn('data-qa-unit="t-ACM-2"', text)
         head = head_of(text)
         # ACM-1, -2, -20, -41, -42, -43, -44: seven open tickets; three in the phase.
-        self.assertIn("Showing phase <bdi>exec-second</bdi>: 3 of 7 open tickets.", head)
+        self.assertIn("Showing phase <bdi>exec-second</bdi>: 3 of 7 tickets.", head)
         self.assertIn('<a href="/?tab=p-p1">Show all</a>', head)
         self.assertIn('aria-current="page"', re.search(r'<a [^>]*phase=goal-2[^>]*>', head).group(0))
 
     def test_counts_follow_the_filter_tab_numbers_included(self):
         whole, narrowed = self.page(path="/?tab=p-p1"), self.page(path="/?tab=p-p1&phase=goal-2")
         self.assertEqual(tabs_of(whole), {"p-p1": "2", "p-p2": "0", "planning": "1"})
-        self.assertEqual(tabs_of(narrowed), {"p-p1": "1", "p-p2": "0"})         # Planning: its tab and New Ticket box stay
+        self.assertEqual(tabs_of(narrowed), {"p-p1": "1", "p-p2": "0", "planning": "0"})       # Planning: its tab and New Ticket box stay
         self.assertIn('<span class="qa-board-number">1</span> waiting for you', tb.board_of(narrowed, "p-p1"))
         self.assertIn("in this phase", tb.board_of(narrowed, "p-p1"))
         self.assertIn("planning", re.findall(r'data-qa-tab="([^"]+)"', narrowed))
@@ -202,7 +202,7 @@ class NarrowTest(PhaseCase):
     def test_a_kept_goal_no_open_ticket_carries_narrows_to_an_empty_board_and_says_so(self):
         self.goals({41: None})
         text = self.page(path="/?tab=p-p1&phase=goal-1")
-        self.assertIn("Showing phase <bdi>exec-first</bdi>: 0 of 7 open tickets.", head_of(text))
+        self.assertIn("Showing phase <bdi>exec-first</bdi>: 0 of 7 tickets.", head_of(text))
 
 
 class ForgedTest(PhaseCase):

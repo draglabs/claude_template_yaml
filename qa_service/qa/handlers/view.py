@@ -31,7 +31,8 @@ def get(request: Request) -> Response:
     refresh = fresh_handlers.page_part(request, page)       # W-H7: the page keeps itself current
     page["archive"] = archive_handlers.view_part(request, page, sub, said)
     return Response.html(pages.render_for(request, "view.html", nav=True, project=project.registration.project, user=request.user,
-                                      host=request.host, csrf=request.session.csrf, page=page, chat=_chat(project), refresh=refresh))
+                                      host=request.host, csrf=request.session.csrf, page=page, chat=_chat(project), refresh=refresh,
+                                      phase=refresh["phase"]))
 
 
 def _read_asked(request: Request, card: str) -> None:
@@ -87,7 +88,8 @@ def one_section(request: Request) -> Response:
     shown = sections[key]
     if kept is not None and not (shown.get("press") or {}).get("unconfirmed"):
         request.app.refresher.read_asked(project, ("runs",))         # a held section has no place to look for: nothing is queued for it
-    return Response.html(pages.render_for(request, "_acts.html", acts=shown, csrf=request.session.csrf))
+    return Response.html(pages.render_for(request, "_acts.html", acts=shown, csrf=request.session.csrf,
+                                          phase=section.phase_of(request, request.query.get("phase", ""))))
 
 
 # All the reads a page open makes for held presses share this many seconds. What does not fit is left to the poll or the next open.

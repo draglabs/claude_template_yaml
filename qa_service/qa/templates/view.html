@@ -62,7 +62,7 @@ body { max-width: none; margin: 0; padding: 0; }
 @media (max-width: 34rem) { .qa dl { grid-template-columns: minmax(0, 1fr); } .qa dd { margin-bottom: .4rem; } }
 </style>
 {% endblock %}
-{% block head %}{% if chat %}{% include "_chat_style.html" %}{% endif %}{% if page.get("archive") %}{% include "_archive_style.html" %}{% endif %}{% include "_lanes_style.html" %}{% endblock %}
+{% block head %}{% if chat %}{% include "_chat_style.html" %}{% endif %}{% if page.get("archive") %}{% include "_archive_style.html" %}{% endif %}{% include "_lanes_style.html" %}{% if page.get("phase") %}{% include "_phase_style.html" %}{% endif %}{% endblock %}
 {% block body %}
 <main class="qa" data-qa-wide="{{ lanes_wide }}">
   <p class="qa-eyebrow">QA</p>

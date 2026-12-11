@@ -10,7 +10,7 @@ import threading
 from dataclasses import dataclass, replace
 from typing import Dict, List, Optional, Sequence, Tuple
 
-from .. import archive, archive_page, comments, fresh, lanes, pages, presses, pressed as pressed_module, pulls, tabs, team, view
+from .. import archive, archive_page, comments, fresh, lanes, pages, phases, presses, pressed as pressed_module, pulls, tabs, team, view
 from ..answer import Deadline
 from ..board import Board, issue_url
 from ..services import BOARD_TIMEOUT_S
@@ -207,13 +207,22 @@ def answer(request: Request, key: str, sentence: str) -> Response:
     sections.update(archive_acts(request, key))
     target = key if key in sections else view.TOP_KEY
     where = tab_of_answer(request, sections, target)
+    phase = phase_of(request, request.form.get(phases.PARAM, ""))       # W-J6: he lands on the board he pressed from
     if request.environ.get(IN_PLACE_HEADER) == "1":
         # A draft kept from a ticket no list holds is marked as such (W-H7 fix 3): the page says so in the section it came from.
         return Response.html(pages.render_for(request, "_acts.html", acts=dict(sections[target], said=sentence,
                                                                                 draft_saved=sentence.endswith(SAVED_AS_DRAFT)),
-                                              csrf=request.session.csrf))
+                                              csrf=request.session.csrf, phase=phase))
     request.store.put_result(request.session_token, target, sentence, request.now)
-    return Response.redirect(tabs.address(where, bool(request.frame_suffix), "acts-" + target, sub=sub_of_answer(request, sections, target)))
+    return Response.redirect(tabs.address(where, bool(request.frame_suffix), "acts-" + target, sub=sub_of_answer(request, sections, target),
+                                          phase=phase))
+
+
+def phase_of(request: Request, asked) -> str:
+    """W-J6: the filter a request carries (its address, or a form's hidden field) when it is a kept goal of this project's; else "".
+    What a block of notes and buttons drawn outside the page (a press's answer, a section drawn again) and a no-script answer's address
+    carry: never the asked value itself."""
+    return phases.chosen(asked, lanes.kept_of(request.project))
 
 
 def archive_acts(request: Request, key: str) -> Dict[str, Dict]:

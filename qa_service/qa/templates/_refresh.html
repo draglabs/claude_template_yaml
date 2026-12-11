@@ -13,7 +13,7 @@ html { scroll-padding-bottom: calc(var(--qa-bar, 0px) + .75rem); }
 main.qa { padding-bottom: calc(var(--qa-bar-room, 0px) + 2rem); }
 .qa-chat { bottom: calc(1rem + var(--qa-bar, 0px)); }
 .qa-chat-panel { max-height: min(32rem, calc(100vh - 6rem - var(--qa-bar, 0px))); }
-</style><div id="qa-refresh" hidden data-qa-refresh="{{ refresh.config }}" data-qa-version="{{ refresh.version }}" data-qa-ages="{{ refresh.ages }}"></div>
+</style><div id="qa-refresh" hidden data-qa-refresh="{{ refresh.config }}" data-qa-version="{{ refresh.version }}" data-qa-ages="{{ refresh.ages }}"{% if refresh.phase %} data-qa-phase="{{ refresh.phase }}"{% endif %}></div>
   <p class="qa-sub" data-qa-heard>{{ refresh.heard }}</p>
   <div data-qa-lines><p class="qa-sub" data-qa-said role="status" aria-live="polite"></p>
   <p class="qa-sub" data-qa-held></p></div><!-- /refresh -->
