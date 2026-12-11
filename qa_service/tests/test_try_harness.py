@@ -346,7 +346,7 @@ class ControlTest(unittest.TestCase):
         self.assertEqual(self.try_run.ctl("switch", {"project": "north", "name": "no-such-switch", "on": True})[0], 400)
         self.try_run.ctl("switch", {"project": "north", "name": "lanes", "on": False})
 
-    def test_the_view_keeps_itself_current_with_no_switch_and_self_refresh_is_no_name_it_knows(self):
+    def test_the_view_keeps_itself_current_with_no_switch_and_the_removed_switch_is_no_name_it_knows(self):
         self.assertEqual(self.signed_in().request("/view/version")[0], 200)
         status, answer = self.try_run.ctl("switch", {"project": "north", "name": "self-refresh", "on": True})
         self.assertEqual(status, 400)
