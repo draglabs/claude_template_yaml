@@ -1,0 +1,398 @@
+"""W-J2: the press record carries a code for how the press ended (`outcome`, one declared list, presses.OUTCOMES), written with its answer and
+nowhere else. The answer stays the sentence it was; nothing decides by its words. A store written before the column is carried over once,
+by the sentences it holds: a row whose sentence matches none is `unknown` and behaves as it did; no settled press is judged again.
+
+The store written by main is `fixtures/store_main.sql`, made by main's own code at 8e78206 (fixtures/make_store_main.py says how): every
+row in it was written by that commit's store and settling rule, none by hand. Everything here is the fake board on a fixed clock."""
+import ast
+import json
+import os
+import shutil
+import sqlite3
+import tempfile
+import threading
+import unittest
+
+import helpers  # noqa: F401  (puts the service on the path)
+import test_unsent_notes as u
+from qa import presses, settle, view
+from qa.fakes.board import FakeBoard
+from qa.store import Store
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+FIXTURE = os.path.join(HERE, "fixtures", "store_main.sql")
+QA = os.path.join(os.path.dirname(HERE), "qa")
+
+# The four endings behaviour keyed on before W-J2, as main wrote them: what the carried-over codes must agree with, row by row.
+APPLIED_WORDS = "the ticket stood as the press sets it"
+NOT_IN_HAND_WORDS = "the ticket itself was not in hand to see how it stood"
+NOTE_KEPT_WORDS = "a note that went with it is not in its comment, and is kept as a draft"
+BLIND_WORDS = ("the ticket no longer carried the label, and the press's comment could not be looked for, so its notes are kept as may have "
+               "been sent")
+
+# Each row of the store main wrote, and the code it is carried over to.
+CARRIED = {
+    "id-landed": presses.ENDED_LANDED, "id-start": presses.ENDED_LANDED, "id-start-waits": presses.ENDED_LANDED,
+    "id-inflight": presses.ENDED_PENDING, "id-held": presses.ENDED_HELD, "id-given-back": presses.ENDED_GIVEN_BACK,
+    "id-comment": presses.ENDED_COMMENT_SEEN, "id-note-kept": presses.ENDED_COMMENT_SEEN_NOTE_KEPT,
+    "id-label-gone": presses.ENDED_LABEL_GONE, "id-blind": presses.ENDED_LABEL_GONE_NOTES_HELD,
+    "id-not-reached": presses.ENDED_DID_NOT_REACH, "id-landed-itself": presses.ENDED_LANDED_WITHOUT_COMMENT,
+    "id-lists-only": presses.ENDED_DID_NOT_REACH_UNSEEN, "id-start-itself": presses.ENDED_LANDED_WITHOUT_COMMENT,
+    "id-upgraded": presses.ENDED_LANDED_WITHOUT_COMMENT, "id-late": presses.ENDED_LANDED_LATE,
+    "id-late-kept": presses.ENDED_LANDED_LATE_NOTE_KEPT, "id-reached-after": presses.ENDED_DID_NOT_REACH,
+    "id-crash": presses.ENDED_COMMENT_SEEN, "id-came-back": presses.ENDED_LANDED,
+    "id-unmatched": presses.ENDED_UNKNOWN, "id-cut": presses.ENDED_UNKNOWN,
+}
+
+NOW = 1_800_000_000.0
+LEAD = "agent-lead"
+AGENTS = {"FW_Paperclip_Lead": LEAD, "FW_Refactor_Developer": "agent-refactor"}
+CLOSING = "By: alice\nDeployed commit: abc123"
+
+
+def main_wrote(path):
+    """A store file as main left it: its schema and its press rows (fixtures/store_main.sql)."""
+    with closing_conn(path) as conn:
+        conn.executescript(open(FIXTURE, encoding="utf-8").read())
+    return path
+
+
+class closing_conn:
+    def __init__(self, path):
+        self.conn = sqlite3.connect(path)
+
+    def __enter__(self):
+        return self.conn
+
+    def __exit__(self, *exc):
+        self.conn.commit()
+        self.conn.close()
+
+
+def rows_of(path):
+    """Every column of every press row, by ticket, straight from the file."""
+    with closing_conn(path) as conn:
+        conn.row_factory = sqlite3.Row
+        return {row["ticket"]: dict(row) for row in conn.execute("select * from presses")}
+
+
+def without(rows, column):
+    return {ticket: {k: v for k, v in row.items() if k != column} for ticket, row in rows.items()}
+
+
+class Tmp(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.path = os.path.join(self.tmp, "store.sqlite3")
+
+
+class CarryOverTest(Tmp):
+    def test_each_row_main_wrote_gets_the_code_of_how_it_ended_by_the_sentence_it_holds(self):
+        main_wrote(self.path)
+        store = Store(self.path)
+        got = {one.ticket: one.outcome for one in store.all_presses()}
+        self.assertEqual(got, CARRIED)
+
+    def test_nothing_else_of_any_row_changes_no_settled_press_is_judged_again(self):
+        main_wrote(self.path)
+        before = rows_of(self.path)
+        self.assertNotIn("outcome", next(iter(before.values())))
+        Store(self.path)
+        self.assertEqual(without(rows_of(self.path), "outcome"), before)
+
+    def test_the_codes_say_what_the_four_endings_said_on_every_row_main_wrote(self):
+        main_wrote(self.path)
+        for row in Store(self.path).all_presses():
+            with self.subTest(row.ticket):
+                self.assertEqual(presses.landed_without_comment(row), row.answer.endswith(APPLIED_WORDS))
+                self.assertEqual(presses.not_seen_in_hand(row), row.answer.endswith(NOT_IN_HAND_WORDS))
+                self.assertEqual(presses.note_kept(row), row.answer.endswith(NOTE_KEPT_WORDS))
+                self.assertEqual(presses.kept_as_maybe_sent(row), row.answer.endswith(BLIND_WORDS))
+                # The rules built on them, as main had them.
+                self.assertEqual(presses.landed_unsent(row), row.state == "done" and row.unsent_at is not None
+                                 and row.answer.endswith(APPLIED_WORDS) and row.comment_seen_at is None)
+                self.assertEqual("itself landed" in view.unsent_words(row, True), row.answer.endswith(APPLIED_WORDS))
+
+    def test_a_row_whose_sentence_matches_none_is_unknown_and_none_of_the_rules_takes_it(self):
+        main_wrote(self.path)
+        store = Store(self.path)
+        for ticket in ("id-unmatched", "id-cut"):
+            row = store.latest_press(ticket, "2")
+            self.assertEqual(row.outcome, presses.ENDED_UNKNOWN)
+            self.assertEqual((row.state, presses.landed_unsent(row), presses.note_kept(row), presses.kept_as_maybe_sent(row),
+                              presses.not_seen_in_hand(row), presses.landed_without_comment(row)), ("done", False, False, False, False, False))
+
+    def test_it_runs_once_a_store_already_carried_over_is_left_as_it_is(self):
+        main_wrote(self.path)
+        Store(self.path)
+        first = rows_of(self.path)
+        with closing_conn(self.path) as conn:        # a code a later rule wrote is never carried over again from the sentence
+            conn.execute("update presses set outcome = ? where ticket = 'id-held'", (presses.ENDED_GIVEN_BACK,))
+        Store(self.path)
+        Store(self.path)
+        again = rows_of(self.path)
+        self.assertEqual(again["id-held"]["outcome"], presses.ENDED_GIVEN_BACK)
+        again["id-held"]["outcome"] = first["id-held"]["outcome"]
+        self.assertEqual(again, first)
+
+    def test_a_store_being_written_by_another_thread_is_carried_over_and_the_writes_keep_their_codes(self):
+        main_wrote(self.path)
+        writer_store = Store(self.path)
+        with closing_conn(self.path) as conn:        # as main left it again: the column is there now, and empty
+            conn.execute("update presses set outcome = null")
+        failures, written = [], []
+
+        def write():
+            try:
+                for one in range(40):
+                    pid = writer_store.record_press(ticket="w-%d" % one, round="1", since=NOW, kind="complete", username="bob", now=NOW,
+                                                    commit="abc123", comment_end=CLOSING, seen_ids="[]")
+                    writer_store.mark_unconfirmed(pid, NOW + 30, "the update: no answer after 30 s")
+                    if one % 2:
+                        writer_store.finish_held(pid, "settled by a read: " + settle.COMMENT_THERE, presses.ENDED_COMMENT_SEEN)
+                    written.append(pid)
+            except BaseException as error:        # noqa: BLE001  (said by the test below)
+                failures.append(error)
+
+        def reopen():
+            try:
+                for _ in range(5):
+                    Store(self.path)
+            except BaseException as error:        # noqa: BLE001
+                failures.append(error)
+
+        threads = [threading.Thread(target=write)] + [threading.Thread(target=reopen) for _ in range(4)]
+        for one in threads:
+            one.start()
+        for one in threads:
+            one.join(60)
+        self.assertEqual(failures, [])
+        self.assertEqual(len(written), 40)
+        got = {one.ticket: one.outcome for one in Store(self.path).all_presses()}
+        self.assertEqual({ticket: got[ticket] for ticket in CARRIED}, CARRIED)
+        self.assertEqual({got["w-%d" % one] for one in range(0, 40, 2)}, {presses.ENDED_HELD})
+        self.assertEqual({got["w-%d" % one] for one in range(1, 40, 2)}, {presses.ENDED_COMMENT_SEEN})
+
+
+class EachOutcomeTest(Tmp):
+    """Each way a press ends, made by this code's own rules: the code it is given, and the sentence word for word as main wrote it for the
+    same press (the fixture's answer)."""
+
+    def setUp(self):
+        super().setUp()
+        self.store = Store(self.path)
+        self.board = FakeBoard()
+        main_path = os.path.join(self.tmp, "main.sqlite3")
+        self.main = rows_of(main_wrote(main_path))
+
+    def record(self, ticket, kind="accept", notes=(), closing=CLOSING, waits_on=None):
+        round_ = presses.KINDS[kind].round
+        drafts = [self.store.save_draft("alice", ticket, round_, note, NOW) for note in notes]
+        return self.store.record_press(ticket=ticket, round=round_, since=NOW - 3600, kind=kind, username="alice", now=NOW,
+                                       commit="abc123", draft_ids=drafts, identifier=ticket.upper(), title="T " + ticket, project="App",
+                                       summary="S", project_id="p1", comment_end=closing, seen_ids="[]", waits_on=waits_on)
+
+    def held(self, ticket, kind="accept", notes=(), closing=CLOSING, known="the update: no answer after 30 s"):
+        pid = self.record(ticket, kind, notes, closing)
+        self.store.mark_unconfirmed(pid, NOW + 30, known)
+        return self.store.latest_press(ticket, presses.KINDS[kind].round)
+
+    def comment_of(self, press, notes=()):
+        lines = [presses.KINDS[press.kind].first_line, ""]
+        for note in notes:
+            lines += ["> " + note, ""]
+        return {"id": "c-%d" % press.id, "body": "\n".join(lines + CLOSING.split("\n")) + "\n", "createdAt": "2027-01-15T08:01:00Z",
+                "authorType": "user"}
+
+    def settled(self, press, carries, commented, body="", applied=False, in_hand=True, began=NOW + 200):
+        signs = settle.Signs(carries, commented, settle.blind(press), body, applied, in_hand)
+        return settle.apply(self.store, press, signs, began, began)
+
+    def check(self, ticket, code, round_="2"):
+        row = self.store.latest_press(ticket, round_)
+        self.assertEqual((row.answer, row.state, row.outcome), (self.main[ticket]["answer"], self.main[ticket]["state"], code))
+        self.assertIn(code, presses.OUTCOMES)
+        return row
+
+    def test_answered_in_flight_and_held(self):
+        for ticket, kind, waits in (("id-landed", "accept", None), ("id-start", "start", ()), ("id-start-waits", "start", ("ACM-62",))):
+            pid = self.record(ticket, kind, waits_on=waits)
+            self.store.finish_press(pid, json.dumps({"id": ticket, "status": "in_progress"}), presses.ENDED_LANDED)
+            self.assertEqual(self.check(ticket, presses.ENDED_LANDED, presses.KINDS[kind].round).waits_on, self.main[ticket]["waits_on"])
+        self.record("id-inflight")
+        self.check("id-inflight", presses.ENDED_PENDING)
+        self.held("id-held", known="the update: no answer after 30 s; the re-read: the ticket still carried fdr_qa_2")
+        self.check("id-held", presses.ENDED_HELD)
+        self.settled(self.held("id-given-back"), carries=True, commented=False)
+        self.check("id-given-back", presses.ENDED_GIVEN_BACK)
+
+    def test_settled_by_a_read(self):
+        one = self.held("id-comment")
+        self.settled(one, carries=False, commented=True, body=self.comment_of(one)["body"])
+        self.check("id-comment", presses.ENDED_COMMENT_SEEN)
+        one = self.held("id-note-kept", notes=("went with it",))
+        self.settled(one, carries=False, commented=True, body=self.comment_of(one)["body"])
+        self.check("id-note-kept", presses.ENDED_COMMENT_SEEN_NOTE_KEPT)
+        self.settled(self.held("id-label-gone", closing=""), carries=False, commented=False)
+        self.check("id-label-gone", presses.ENDED_LABEL_GONE)
+        self.settled(self.held("id-blind", notes=("may have gone",), closing=""), carries=False, commented=False)
+        self.check("id-blind", presses.ENDED_LABEL_GONE_NOTES_HELD)
+        self.record("id-crash")
+        one = self.store.latest_press("id-crash", "2")
+        self.settled(one, carries=False, commented=True, body=self.comment_of(one)["body"])
+        self.check("id-crash", presses.ENDED_COMMENT_SEEN)
+
+    def test_its_comment_did_not_reach_the_ticket(self):
+        self.settled(self.held("id-not-reached", notes=("rode with it",)), carries=False, commented=False)
+        self.check("id-not-reached", presses.ENDED_DID_NOT_REACH)
+        self.settled(self.held("id-landed-itself", notes=("rode with it",)), carries=False, commented=False, applied=True)
+        self.check("id-landed-itself", presses.ENDED_LANDED_WITHOUT_COMMENT)
+        self.settled(self.held("id-lists-only"), carries=False, commented=False, in_hand=False)
+        self.check("id-lists-only", presses.ENDED_DID_NOT_REACH_UNSEEN)
+        self.settled(self.held("id-start-itself", kind="start"), carries=False, commented=False, applied=True)
+        self.check("id-start-itself", presses.ENDED_LANDED_WITHOUT_COMMENT, presses.START_ROUND)
+        self.settled(self.held("id-upgraded"), carries=False, commented=False, in_hand=False)
+        standing = {"id": "id-upgraded", "identifier": "ID-UPGRADED", "labels": [{"id": "label-3", "name": "lead_review"}],
+                    "labelIds": ["label-3"], "status": "in_progress", "assigneeAgentId": LEAD}
+        self.assertEqual(settle.upgrade(self.store, [standing], AGENTS), 1)
+        self.check("id-upgraded", presses.ENDED_LANDED_WITHOUT_COMMENT)
+
+    def test_landed_after_all(self):
+        for ticket, notes, said in (("id-late", (), settle.LATE_WORDS), ("id-late-kept", ("not in its comment",), settle.LATE_KEPT)):
+            one = self.held(ticket, notes=notes)
+            self.settled(one, carries=True, commented=False)
+            self.board.comments_by_issue[ticket] = [self.comment_of(one)]
+            self.board.issues[ticket] = {"id": ticket, "labels": [], "status": "in_progress"}
+            self.assertEqual(settle.settle_late(self.store, self.board, ticket, "2", NOW + 300), said)
+        self.check("id-late", presses.ENDED_LANDED_LATE)
+        self.check("id-late-kept", presses.ENDED_LANDED_LATE_NOTE_KEPT)
+
+    def test_history_keeps_how_it_ended(self):
+        pid = self.record("id-came-back")
+        self.store.finish_press(pid, json.dumps({"id": "id-came-back"}), presses.ENDED_LANDED)
+        self.store.supersede_press(pid)
+        self.check("id-came-back", presses.ENDED_LANDED)
+        self.settled(self.held("id-reached-after"), carries=False, commented=False)
+        self.store.mark_comment_seen(self.store.latest_press("id-reached-after", "2").id, NOW + 400)
+        self.check("id-reached-after", presses.ENDED_DID_NOT_REACH)
+
+    def test_a_code_not_on_the_list_is_refused_and_none_is_never_assumed(self):
+        pid = self.record("id-x")
+        with self.assertRaises(ValueError):
+            self.store.finish_press(pid, "{}", "landed, probably")
+        with self.assertRaises(TypeError):
+            self.store.finish_press(pid, "{}")          # noqa  (a code is always said)
+        self.assertEqual(self.store.latest_press("id-x", "2").outcome, presses.ENDED_PENDING)
+
+
+class ThePressPathTest(u.Held):
+    """The press's own request writes the code with the answer: answered, held, and settled by its own re-read."""
+
+    def test_answered(self):
+        self.page()
+        self.press(ticket="id-2", kind="accept")
+        self.assertEqual(self.row("id-2", "2").outcome, presses.ENDED_LANDED)
+
+    def test_held(self):
+        self.assertEqual(self.hold().outcome, presses.ENDED_HELD)
+
+    def test_its_comment_found_by_its_own_re_read(self):
+        self.page()
+        self.board.answer_lost["update_issue"] = "comment and label"
+        self.press(ticket="id-2", kind="accept")
+        row = self.row("id-2", "2")
+        self.assertEqual((row.state, row.outcome), ("done", presses.ENDED_COMMENT_SEEN))
+        self.assertTrue(row.answer.endswith("settled by a read: " + settle.COMMENT_THERE))
+
+    def test_the_label_gone_where_its_comment_cannot_be_looked_for(self):
+        self.page()
+        self.save(ticket="id-2", round_="2", note="rode with the accept")
+        self.board.problems["comments"] = "reading the comments could not be done: the board answered HTTP 502"
+        self.board.answer_lost["update_issue"] = "update without its comment"
+        self.press(ticket="id-2", kind="accept")
+        row = self.row("id-2", "2")
+        self.assertEqual((row.state, row.outcome), ("done", presses.ENDED_LABEL_GONE_NOTES_HELD))
+        self.assertTrue(presses.kept_as_maybe_sent(row))
+
+
+# Calls that cut, search or compare a string: none of them is ever made on a press's stored answer.
+STRING_TESTS = {"endswith", "startswith", "find", "rfind", "index", "rindex", "count", "split", "rsplit", "partition", "rpartition",
+                "splitlines", "strip", "lstrip", "rstrip", "replace", "lower", "upper", "casefold", "removesuffix", "removeprefix"}
+# The one place that reads a stored answer's words to decide, by name: the carry-over of a store written before the code (it runs once
+# per row, on rows with no code, and is the code's only source for them).
+CARRY_OVER = {"carried_over"}
+# Read, never decided by: what is known of a held press (the terse form kept on the row, never how a press ended) is put in a person's
+# words for the page. Named here so it is a choice, not a gap: W-J2's code is how a press ended, and a held press has not ended.
+WORDS_OF_WHAT_IS_KNOWN = {"person_words"}
+# The sentence endings a press's answer is written with: used only to write an answer, never to test one.
+ENDINGS = {"APPLIED", "NOT_IN_HAND", "NOTE_KEPT", "BLIND", "NO_COMMENT", "LABEL_GONE", "COMMENT_THERE", "LATE_ANSWER"}
+
+
+def _is_answer(node):
+    """A press's stored answer: `x.answer` (not called), or `x["answer"]`."""
+    if isinstance(node, ast.Attribute) and node.attr == "answer":
+        return True
+    return (isinstance(node, ast.Subscript) and isinstance(node.slice, ast.Constant) and node.slice.value == "answer")
+
+
+def _name_of(func):
+    return func.attr if isinstance(func, ast.Attribute) else func.id if isinstance(func, ast.Name) else ""
+
+
+def stored_sentence_tests(source, where):
+    """Every place in `source` that compares, searches or cuts a press's stored answer, or tests anything against an answer's ending."""
+    tree = ast.parse(source)
+    parents = {child: parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
+    exempt = {id(node) for func in ast.walk(tree) if isinstance(func, (ast.FunctionDef, ast.AsyncFunctionDef)) and func.name in CARRY_OVER
+              for node in ast.walk(func)}
+    found = []
+    for node in ast.walk(tree):
+        if id(node) in exempt:
+            continue
+        parent = parents.get(node)
+        if _is_answer(node) and not (isinstance(parent, ast.Call) and parent.func is node):
+            if isinstance(parent, ast.Attribute) and parent.attr in STRING_TESTS:
+                found.append("%s:%d %s" % (where, node.lineno, parent.attr))
+            elif isinstance(parent, ast.Compare):
+                found.append("%s:%d compared" % (where, node.lineno))
+            elif isinstance(parent, ast.Subscript) and parent.value is node:
+                found.append("%s:%d cut" % (where, node.lineno))
+            elif isinstance(parent, ast.Call) and node in parent.args and _name_of(parent.func) not in WORDS_OF_WHAT_IS_KNOWN:
+                found.append("%s:%d given to %s" % (where, node.lineno, _name_of(parent.func)))
+        if isinstance(node, ast.Call) and _name_of(node.func) in STRING_TESTS:
+            said = [one for one in node.args if _name_of(one) in ENDINGS]
+            if said:
+                found.append("%s:%d %s(%s)" % (where, node.lineno, _name_of(node.func), _name_of(said[0])))
+        if isinstance(node, ast.Compare) and any(_name_of(one) in ENDINGS for one in [node.left] + node.comparators):
+            found.append("%s:%d compared with an ending" % (where, node.lineno))
+    return sorted(set(found))
+
+
+class NoStoredSentenceDecidesTest(unittest.TestCase):
+    def test_no_code_path_compares_searches_or_cuts_a_stored_answer(self):
+        found = []
+        for folder, _, files in os.walk(QA):
+            for name in files:
+                if name.endswith(".py"):
+                    path = os.path.join(folder, name)
+                    found += stored_sentence_tests(open(path, encoding="utf-8").read(), os.path.relpath(path, QA))
+        self.assertEqual(found, [])
+
+    def test_the_check_finds_each_way_it_could_be_done(self):
+        """The check itself, on code that does each: an ending tested, an answer searched, compared, cut or handed on."""
+        for bad in ("def f(press):\n    return press.answer.endswith(APPLIED)\n",
+                    "def f(press):\n    return APPLIED in press.answer\n",
+                    "def f(press):\n    return press.answer == 'x'\n",
+                    "def f(press):\n    return press.answer[-5:]\n",
+                    "def f(press):\n    return press.answer.split(';')\n",
+                    "def f(press):\n    return decide(press.answer)\n",
+                    "def f(text):\n    return text.endswith(presses.NOT_IN_HAND)\n",
+                    "def f(row):\n    return row['answer'].startswith('a')\n"):
+            with self.subTest(bad):
+                self.assertNotEqual(stored_sentence_tests(bad, "x.py"), [])
+        self.assertEqual(stored_sentence_tests("def f(press):\n    return '%s; x' % press.answer if press.answer else 'x'\n", "x.py"), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
