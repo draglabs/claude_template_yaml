@@ -29,10 +29,9 @@ def tabs_for(request: Request, snapshot: Optional[Snapshot], asked: str = "") ->
     open Archive's address names: a board project the board has named (in the kept list's names) has its tab even before its Archive is
     read, so the address lands on its own Archive. Anything else asked adds nothing."""
     found = archive_page.extra_tabs(snapshot, archive_page.Held(request.store.load_archive()))
-    project_id = asked[len(tabs.PROJECT_PREFIX):] if asked.startswith(tabs.PROJECT_PREFIX) else ""
-    names = snapshot.projects if snapshot is not None else {}
-    if project_id and names.get(project_id) and tabs.tab_of(project_id, names[project_id], snapshot.planning_project_id) == asked:
-        found.setdefault(asked, names[project_id])
+    if snapshot is not None:
+        for ident, label in tabs.asked_project(asked, snapshot.projects, snapshot.planning_project_id).items():
+            found.setdefault(ident, label)
     return found
 
 

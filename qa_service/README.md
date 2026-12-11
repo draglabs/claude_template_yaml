@@ -2133,10 +2133,12 @@ are in `qa/lanes_page.py`, the page's part in `_lanes.html`, `_card.html`, `_car
   address): the board is drawn as if the phase's open tickets were the only ones (`view.build`): the sections of the stacked list and
   the window, the cards, the lanes' counts, the head's ("on App in this phase: 1 to accept."), the tabs and every tab's number (one
   rule: on a narrowed page each tab's number counts the phase), the default tab, the open card (`card=` of a ticket outside the phase
-  opens nothing). *The tab row narrowed* (W-J21, restoring W-J6's rule after W-J19 had every board read the Archive's list): a tab is
-  drawn only when its board has an open ticket of the phase, or it is the tab on view (never dropped: it stays, counting 0), or it is
-  Planning; a tab the Archive alone adds, or one whose open tickets are all of other phases, is not drawn otherwise; a closed ticket of
-  the phase keeps no tab. The Planning tab, its New Ticket box, the notes on tickets no longer waiting, what was tested and the flags stay. The
+  opens nothing). *The tab row narrowed* (W-J6's rule; W-J21 put it back after W-J19 had every board read the Archive's list): a tab is
+  drawn only when its board has an open ticket of the phase, or it is Planning. A project's closed tickets bring no tab into a
+  narrowed row, of the phase or not (`view.build`), so the row and where an address lands are the same with closed tickets and
+  without (`tests/test_phase.py` `NarrowedTabRowTest`, a table). An address naming a tab with nothing of the phase lands on the tab
+  the service would open; with `sub=archive`, on that tab's Archive when the open list names its project (`tabs.asked_project`), so a
+  project that has ONLY closed tickets is not reached narrowed: its Archive is reached from the whole board. The Planning tab, its New Ticket box, the notes on tickets no longer waiting, what was tested and the flags stay. The
   head says "Showing phase <title>: N tickets. The numbers on the tabs count this phase only. Show all", and the control lists the
   phases without their numbers: N is the one number of the phases drawn on a narrowed page (below, its version). *Never narrowed
   away,* whatever its phase: a section holding a sentence that is said once (a press's answer without script; how a held press
@@ -2154,8 +2156,7 @@ are in `qa/lanes_page.py`, the page's part in `_lanes.html`, `_card.html`, `_car
   how many rows came only when the list is full): a ticket outside the phase that arrives, changes or leaves does not move it, so it
   draws and says nothing; one inside does, said once as any change. So nothing a narrowed page says may depend on a ticket outside
   the phase: it draws no number of the whole board or of another phase (the whole board's control has them; `tests/test_phase.py`),
-  and when the tab on view goes (now only un-narrowed: narrowed, it stays), the script's line is "<tab> has no ticket waiting in this
-  phase now, so this is <tab>." Which
+  and when the tab on view goes, the script's line is "<tab> has no ticket waiting in this phase now, so this is <tab>." Which
   phases the control lists is as of the last redraw (a phase first carried by a ticket outside is listed at the next). *A forged or stale id*
   (no kept goal of this registration's company: another company's goals are never kept): the whole board, with "The phase this
   address asks for is not one this board knows, so the whole board is shown."; the asked value is only compared, never drawn, escaped

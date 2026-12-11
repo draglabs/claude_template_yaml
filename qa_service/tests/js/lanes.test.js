@@ -1051,17 +1051,14 @@ test("W-J6: a page narrowed to a phase asks the poll, the fragment and a block f
   assert.deepEqual(h.replaced.slice(-1), ["/?tab=planning&phase=goal-2"]);
 });
 
-test("W-J21: narrowed, the tab on view whose tickets have all left the phase stays, counting 0; the page stays on it", async () => {
+test("W-J6: narrowed, a tab that has gone is said to have no ticket waiting in this phase (the whole board may have)", async () => {
   const h = harness({ html: FIX("lanes_phase_page.html") });
   h.answers.board = () => ({ status: 200, body: FIX("lanes_phase_fragment_no_app.html") });
   const poll = h.timers.filter((one) => !one.cleared).sort((a, b) => a.ms - b.ms).pop();
   poll.fn();
   await settle();
-  assert.deepEqual(h.replaced, []);
-  const app = h.doc.querySelectorAll("a[data-qa-tab]").filter((one) => one.getAttribute("data-qa-tab") === "p-p1")[0];
-  assert.equal(app.getAttribute("aria-current"), "page");
-  assert.match(app.textContent, /App 0/);
-  assert.equal(said(h.doc), "2 tickets left.");
+  assert.deepEqual(h.replaced.slice(-1), ["/?tab=planning&phase=goal-2"]);
+  assert.match(said(h.doc), /App has no ticket waiting in this phase now, so this is Planning\.$/);
 });
 
 test("W-J6: a goal id as the board may send it is one encoded value in the page's own asks", async () => {
