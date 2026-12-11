@@ -205,7 +205,7 @@ class HostFailureTest(PullsCase):
         text = self.page()
         self.assertEqual(self.links(text), [(DIFF % 7, "Pull request 7, open: the diff")])
         self.assertIn("Read 10 minutes ago.", text)
-        self.assertNotIn("502", text)
+        self.assertNotIn("HTTP 502", text)          # (the bare digits can be in a card's mark)
         self.assertNotIn("git host", text)
 
     def test_nonsense_and_a_refusal_are_the_same(self):
