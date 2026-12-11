@@ -449,6 +449,10 @@
   var BAR_GAP_PX = 8;
   var GONE = " is no longer waiting for you. What you typed is still in the box: Save note keeps it as a draft, shown under \"Notes on "
     + "tickets that are no longer waiting\" beside the New Ticket box, from where Notify the team can still send it to the ticket.";
+  // W-J12: a team round's section that left. Its draft is never sent from the notes no longer waiting (only deleted there), and where
+  // it is shown depends on where the ticket went: the service's answer to Save note or Notify the team says it.
+  var GONE_TEAM = " can no longer be sent a note from here: it has moved on the board. What you typed is still in the box: Save note or "
+    + "Notify the team keeps it as a draft, sends nothing, and says where the draft is shown.";
   var KEPT = "The newer state of this ticket has no box to put what you typed back in, so it is here: copy it before you reload.";
   var SIGNED_OUT = "You have been signed out, so this page has stopped looking for changes. What you typed is still on this page. Sign in "
     + "again in the new tab the link opens; the forms on this page will not send after that, so copy what you typed into the view there.";
@@ -566,7 +570,7 @@
     var note = doc.createElement("p");
     note.className = "qa-newer qa-problem";
     note.setAttribute("data-qa-gone-note", "");
-    note.textContent = (named ? named.textContent : "This ticket") + GONE;
+    note.textContent = (named ? named.textContent : "This ticket") + (unit.hasAttribute("data-qa-team") ? GONE_TEAM : GONE);
     unit.appendChild(note);
   }
 
@@ -963,6 +967,11 @@
   function savedElsewhere(doc, ctx, form, fresh) {
     var said = fresh.querySelector ? fresh.querySelector("[data-qa-draft-saved]") : null;
     var unit = form.closest ? form.closest("[data-qa-unit]") : null;
+    // W-J12: a team round's section that left, answered by the service (nothing sent, his note kept, where it is shown): that answer
+    // is the one sentence, so the page's own "it has moved" line goes. The section stays marked as gone, and leaves when he does.
+    if (unit && unit.hasAttribute("data-qa-gone") && unit.hasAttribute("data-qa-team")) {
+      list(unit.children).forEach(function (one) { if (one.hasAttribute("data-qa-gone-note")) one.remove(); });
+    }
     if (!said || !unit || !unit.hasAttribute("data-qa-gone")) return false;
     var acts = actsOf(unit);
     var block = doc.createElement("div");

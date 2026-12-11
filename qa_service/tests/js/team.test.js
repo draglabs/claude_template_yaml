@@ -11,6 +11,12 @@ const api = require("../../qa/static/view.js");
 const FIX = (name) => fs.readFileSync(path.join(__dirname, "fixtures", name), "utf8");
 const settle = async () => { for (let i = 0; i < 20; i += 1) await new Promise((resolve) => setImmediate(resolve)); };
 
+class FieldsOf {
+  constructor(form) { this.items = form.querySelectorAll("input, textarea").filter((one) => one.name).map((one) => [one.name, one.value]); }
+  append(name, value) { this.items.push([name, value]); }
+  [Symbol.iterator]() { return this.items[Symbol.iterator](); }
+}
+
 function harness(options = {}) {
   const doc = dom.page(options.html || FIX("lanes_team_page.html"));
   const fetched = [], replaced = [], timers = [];
@@ -22,7 +28,7 @@ function harness(options = {}) {
   };
   const win = {
     document: doc, location: { search: "?tab=p-p1" }, history: { replaceState: (s, t, url) => replaced.push(url) },
-    DOMParser: dom.DOMParser, URLSearchParams,
+    DOMParser: dom.DOMParser, FormData: FieldsOf, URLSearchParams,
     matchMedia: (query) => { media.query = query; return media; },
     setTimeout: (fn, ms) => { const one = { fn, ms, cleared: false }; timers.push(one); return one; },
     clearTimeout: (one) => { if (one) one.cleared = true; },

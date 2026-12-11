@@ -2061,7 +2061,11 @@ are in `qa/lanes_page.py`, the page's part in `_lanes.html`, `_card.html`, `_car
   under it in the Archive, where its button is the Archive's own, "Send to team (n)" (as for a draft of any other round there: the
   Archive's fresh read, one comment, the Archive's answer, and its sentence above the box says what a comment on a closed ticket
   does); a closed ticket the Archive does not list, with the notes no longer waiting, Delete only. Each refusal's sentence names the
-  place. A forged post for any ticket that is not one of the two kinds makes no board call. *Where it is drawn*: at
+  place. On an open page, a team round's section that leaves under him (its panel open, or his text in its box: the refresher never
+  draws over that) says "<identifier> can no longer be sent a note from here: it has moved on the board. What you typed is still in
+  the box: Save note or Notify the team keeps it as a draft, sends nothing, and says where the draft is shown." (`view.js`
+  `GONE_TEAM`; never a waiting ticket's sentence, which promises Notify from the notes block), and once the service has answered a
+  post from that section its answer is the one sentence shown. A forged post for any ticket that is not one of the two kinds makes no board call. *Where it is drawn*: at
   wide width the open card's panel; in the stacked list and the bubble's window (ruled 2026-12-11) an Open to answer ticket is a one-line
   section, "Needs your answer", its identifier and title, the identifier a link to the full page with `card=` (`target="_top"` in the
   window), so a tab's number there equals the sections it shows; Ask the team is not shown there (`_lanes_style.html`), and the stack's
