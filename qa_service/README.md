@@ -838,6 +838,10 @@ and protected release tags that only the service's release token may create. Wha
   every rule that tells presses apart by how they ended reads the code, and `answer` keeps its words for the log. A store written before
   the code is carried over when it is opened, once for each row with none, by the sentence its answer ends with
   (`presses.carried_over`); a row whose answer matches none is `unknown`, which no rule takes, as before; nothing else of a row changes.
+  A row with no code while the store is open (an earlier version wrote it: a restart that overlapped a shutdown, a rollback) is read as
+  the code its answer carries, and written at the next open. What that cannot mend is a row that HAS a code and whose answer an earlier
+  version then changed (it does not know the column): after running an earlier version on a store, empty the column before this one
+  starts again (`update presses set outcome = null`), and the open carries every row over from its answer.
   A refused update takes the record back, so it can be pressed again. Before any board call, a `done` record of the stay the kept
   list shows refuses a second press, and a press from a page that is out of date is refused, one sentence and no write: a page drawn
   before an earlier press of that round, or drawn in an earlier stay of the ticket (it left and came back by another hand, so no
@@ -2582,6 +2586,15 @@ variable into words):
   world.now, "NTH-300", "1", title="mine")`, given as `start --with <scratch>/mine.py`.
 
 **Things that are easy to miss.**
+- `tryrun.py old` takes no `--with`: it starts the old commit's harness with the standard data only. For an old run with a data
+  layer, start that commit's own harness from the code `old` would unpack, in the same places: `mkdir -p <scratch>/up/code`, `git
+  archive <commit> qa_service | tar -x -C <scratch>/up/code`, then `$PY <scratch>/up/code/qa_service/tools/try/tryrun.py start --dir
+  <scratch>/up/run --with <layer> [start options]` (a layer that commit has). Drive it with `$PY $T ctl --dir <scratch>/up/run ...`;
+  `$PY $T upgrade --dir <scratch>/up --with <layer> [start options]` then works as after `old` (it needs only `<scratch>/up/run`).
+- The standard data already holds `NTH-1` to `NTH-49` and the closed `NTH-101` to `NTH-125` (`NTH-101` to `NTH-120` on the App tab,
+  `NTH-121` to `NTH-125` on the Website tab; `STH-101` to `STH-112` on south). A ticket "made" with one of those identifiers is that
+  ticket changed, not a new one: it stays on the tab it had (so `NTH-121` to `NTH-125` turn up under Website) and keeps what it had.
+  For a new ticket take an identifier no layer uses (`NTH-300`).
 - An Archive already open updates by itself only with `self-refresh` on for the project; without it, reload (or reopen the sub-tab)
   after `c read '{"project":"north","kinds":["archive"]}'`.
 - The seeded held presses (`NTH-7`, `STH-7`) stay held while their ticket keeps its round-2 label and none of the press shows on the
