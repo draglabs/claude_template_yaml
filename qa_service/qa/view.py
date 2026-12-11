@@ -645,7 +645,7 @@ def build(registration: "Registration", kept: Optional["KeptList"], rows: Mappin
     if lanes_in is not None and not framed and waiting["state"] == "list":
         entries = list(waiting["tickets"]) + list(planning.get("tickets", []))
         boards = lanes_page.boards(entries, lanes_in.kept, read_at=lanes_in.read_at, runs=lanes_in.runs, now=now, framed=framed,
-                                   presses=_pressed_words(viewer))
+                                   presses=_pressed_words(viewer), start=lanes_in.start)
         board_tabs = lanes_page.tab_of_ticket(lanes_in.kept)
         opened = _opened(entries, lanes_in.card, viewer)
         if opened is not None:
@@ -656,9 +656,11 @@ def build(registration: "Registration", kept: Optional["KeptList"], rows: Mappin
             "no_result": NO_RESULT, "rerun": rerun or {"state": "absent"}, "harness_said": harness_said or {},
             **_tabs(registration, snapshot, waiting, planning, tab, framed, archive_tabs, sub, boards, board_tabs),
             **({"archive_on": True} if archive_tabs is not None else {})}       # W-H11: with the switch on, a tab may have only an Archive
+    if lanes_in is not None and not framed:
+        page["lanes_on"] = True        # W-J5 fix-1: the page says the switch is on, the board drawn or not (a board that cannot be read)
     if boards is not None:
         # W-J5: every tab's board, a tab with no card drawn with its six lanes empty; the open card is not part of any print (open_key).
-        page["boards"] = {one["id"]: dict(boards.get(one["id"]) or lanes_page.empty_board(lanes_in.kept), label=one["label"])
+        page["boards"] = {one["id"]: dict(boards.get(one["id"]) or lanes_page.empty_board(lanes_in.kept, lanes_in.start), label=one["label"])
                           for one in page["tabs"]}
         page["open_key"] = opened["acts"]["key"] if opened is not None else ""
         page["new_ticket_href"] = tab_rules.address(tab_rules.PLANNING_TAB, framed, "acts-" + NEW_KEY)
@@ -667,12 +669,13 @@ def build(registration: "Registration", kept: Optional["KeptList"], rows: Mappin
 
 @dataclass(frozen=True)
 class LanesIn:
-    """What the six-lane board is drawn from (W-J5): the lanes' kept read and when it was made, the runs as last read, and the card the
-    address asks to open (as the request gave it: only ever looked up among the page's own sections)."""
+    """What the six-lane board is drawn from (W-J5): the lanes' kept read and when it was made, the runs as last read, the card the
+    address asks to open (as the request gave it: only ever looked up among the page's own sections), and whether Start is switched on."""
     kept: Any
     read_at: Optional[float]
     runs: Any
     card: str = ""
+    start: bool = True              # the start-press switch (W-J5 fix-1: off, the Not started lane promises no Start)
 
 
 def _opened(entries: Sequence[Dict[str, Any]], asked: str, viewer: Viewer) -> Optional[Dict[str, Any]]:

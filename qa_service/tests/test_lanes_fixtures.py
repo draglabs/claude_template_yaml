@@ -4,7 +4,8 @@ import os
 
 import test_lanes_refresh as tl
 import test_self_refresh_fixtures as sf
-from qa import fresh
+import test_view_page as tv
+from qa import fresh, lanes
 
 FIXTURES = sf.FIXTURES
 
@@ -22,6 +23,16 @@ class LanesFixturesTest(tl.LanesCase):
         self.assertEqual(response.status, 200, name)
         self.found[name] = sf.normal(response.text)
 
+    def check(self):
+        writing = os.environ.get("QA_WRITE_FIXTURES") == "1"
+        for name, text in self.found.items():
+            path = os.path.join(FIXTURES, name)
+            if writing:
+                with open(path, "w", encoding="utf-8") as handle:
+                    handle.write(text)
+            with open(path, encoding="utf-8") as handle:
+                self.assertEqual(handle.read(), text, name + " is not what the service draws now: run with QA_WRITE_FIXTURES=1 and look at the diff")
+
     def test_the_fixtures_are_what_the_service_draws(self):
         self.keep("lanes_page.html", self.client.get("/?tab=p-p1", tl.HOST))
         self.keep("lanes_fragment_same.html", self.client.get("/view/board?tab=p-p1", tl.HOST))
@@ -33,11 +44,34 @@ class LanesFixturesTest(tl.LanesCase):
         self.keep("lanes_fragment_moved.html", self.client.get("/view/board?tab=p-p1", tl.HOST))
         # Accept pressed from ACM-2's card: the in-place answer (its block, with the card's part in it).
         self.keep("lanes_answer_accept.html", self.post("/press", ticket="id-2", round="2", kind="accept", identifier="ACM-2", inplace=True))
-        writing = os.environ.get("QA_WRITE_FIXTURES") == "1"
-        for name, text in self.found.items():
-            path = os.path.join(FIXTURES, name)
-            if writing:
-                with open(path, "w", encoding="utf-8") as handle:
-                    handle.write(text)
-            with open(path, encoding="utf-8") as handle:
-                self.assertEqual(handle.read(), text, name + " is not what the service draws now: run with QA_WRITE_FIXTURES=1 and look at the diff")
+        self.check()
+
+    def test_a_card_with_a_section_changes_lane(self):
+        # Fix-1 (F2): ACM-2 goes back from the final accept to round 1: its section's block changes, and its card moves from
+        # Acceptance to QA with "Open to try" in place of Accept.
+        self.board.rows_by_label = {"label-1": [tv.row(1, (tv.L1,)), tv.row(2, (tv.L1,))], "label-2": [],
+                                    "label-4": self.board.rows_by_label["label-4"]}
+        self.board.issues["id-2"]["labels"] = [tv.L1]
+        self.board.open_rows[1] = tl.open_row(2, "blocked", "a-builder", (tv.L1,))
+        self.refresh()
+        self.keep("lanes_fragment_lane.html", self.client.get("/view/board?tab=p-p1", tl.HOST))
+        self.check()
+
+    def test_a_ticket_with_a_section_leaves_the_board(self):
+        # Fix-1 (F2, F3): ACM-2 is closed by another hand: its card and its section go; a press from the page drawn before says, at
+        # the top of the page, that the ticket is not in the list (an answer drawn outside its section).
+        self.board.rows_by_label = {"label-1": self.board.rows_by_label["label-1"], "label-2": [],
+                                    "label-4": self.board.rows_by_label["label-4"]}
+        del self.board.open_rows[1]
+        self.refresh()
+        self.keep("lanes_fragment_gone.html", self.client.get("/view/board?tab=p-p1", tl.HOST))
+        self.keep("lanes_answer_gone.html", self.post("/press", ticket="id-2", round="2", kind="accept", identifier="ACM-2", inplace=True))
+        self.check()
+
+    def test_the_switch_turned_under_an_open_page(self):
+        # Fix-1 (F1): a page drawn with lanes on, then the fragment with it off; and a page drawn with it off, then the fragment with it on.
+        self.store().set_switch(lanes.SWITCH, False)
+        self.refresh()
+        self.keep("lanes_fragment_off.html", self.client.get("/view/board?tab=p-p1", tl.HOST))
+        self.keep("lanes_page_off.html", self.client.get("/?tab=p-p1", tl.HOST))
+        self.check()

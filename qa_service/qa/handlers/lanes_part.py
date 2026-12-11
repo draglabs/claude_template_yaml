@@ -2,7 +2,7 @@
 (handlers/fresh.board_page) take it from, so the three compute the same version. None with the `lanes` switch off: today's page."""
 from typing import Optional
 
-from .. import lanes, pressed, switches, view
+from .. import lanes, pressed, presses, switches, view
 from ..web import Request
 
 
@@ -16,7 +16,8 @@ def lanes_in(request: Request, card: str = "") -> Optional[view.LanesIn]:
     row = project.store.load_open()
     runs_row = project.store.load_board_runs()
     runs = pressed.RunsRead.from_json(runs_row.body) if runs_row is not None and runs_row.body else None
-    return view.LanesIn(kept=kept, read_at=row.read_at if row is not None else None, runs=runs, card=card)
+    return view.LanesIn(kept=kept, read_at=row.read_at if row is not None else None, runs=runs, card=card,
+                        start=switches.is_on(project, presses.START_SWITCH))
 
 
 def card_feet(request: Request) -> bool:

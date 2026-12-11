@@ -1,3 +1,3 @@
-<div data-qa-fragment data-qa-version="{{ version }}" data-qa-ages="{{ ages }}">
+<div data-qa-fragment data-qa-version="{{ version }}" data-qa-ages="{{ ages }}"{% if page.get("lanes_on") %} data-qa-lanes{% endif %}>
 {% include "_board.html" %}
 </div>
