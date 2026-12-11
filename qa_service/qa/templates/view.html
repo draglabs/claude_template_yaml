@@ -58,9 +58,9 @@ body { max-width: none; margin: 0; padding: 0; }
 @media (max-width: 34rem) { .qa dl { grid-template-columns: minmax(0, 1fr); } .qa dd { margin-bottom: .4rem; } }
 </style>
 {% endblock %}
-{% block head %}{% if chat %}{% include "_chat_style.html" %}{% endif %}{% if page.get("archive") %}{% include "_archive_style.html" %}{% endif %}{% if page.get("boards") is not none %}{% include "_lanes_style.html" %}{% endif %}{% endblock %}
+{% block head %}{% if chat %}{% include "_chat_style.html" %}{% endif %}{% if page.get("archive") %}{% include "_archive_style.html" %}{% endif %}{% if page.get("lanes_on") %}{% include "_lanes_style.html" %}{% endif %}{% endblock %}
 {% block body %}
-<main class="qa{% if page.get("boards") is not none %} qa-has-lanes{% endif %}">
+<main class="qa{% if page.get("lanes_on") %} qa-has-lanes{% endif %}"{% if page.get("lanes_on") %} data-qa-lanes="{{ lanes_wide }}"{% endif %}>
   <p class="qa-eyebrow">QA</p>
   <h1>Waiting for you</h1>
   <dl>

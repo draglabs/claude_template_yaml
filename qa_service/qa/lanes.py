@@ -27,7 +27,8 @@ Decides only (but `kept_of`, which reads the project's store): no request, no cl
   gives a labelled ticket (`tabs.tab_of`): the Planning tab, its board project's own, or the unknown tab for one with no project or a
   project the board gives no name. Two registrations of one company (one prefix) keep the same tickets: each shows in both.
 - **Malformed rows** (W-H12): a row the board reader left out (`Answer.dropped`: an id or identifier that cannot be used, or a row that
-  is no object), or with no identifier, or a status that is not text, is dropped and counted in `unreadable`. Text is made well-formed
+  is no object), or with no identifier, or a status that is not text or is no status the board has (neither open nor closed), is dropped
+  and counted in `unreadable`. Text is made well-formed
   where it enters (board_http, W-H14).
 - **Bounded.** The board's words are kept as data and never trusted for their size: at most `limit` rows of an answer are read (a board
   that sends more than was asked is kept as full), a title or a name is cut at TITLE_MAX, an id longer than ID_MAX is not used (the
@@ -43,6 +44,7 @@ from typing import TYPE_CHECKING, Any, Collection, Dict, Mapping, Optional, Sequ
 from . import tabs as tab_rules
 from .times import parse_time
 from .agent_names import BUILDERS, LEAD, REFACTOR          # whose a ticket is: its assignee's name on the board (the spec)
+from .presses import RESOLVED as CLOSED_STATUSES            # a closed ticket's statuses: not kept, and not a row that could not be read
 from .waiting import MORE, blockers_of, label_names
 from .wellformed import as_kept, usable_id
 
@@ -279,6 +281,9 @@ def read(rows: Sequence[Any], dropped: Sequence[Tuple[str, str]], *, company: st
             unreadable += 1
             continue
         project_id = _id(row.get("projectId"))
+        if status not in OPEN_STATUSES and status not in CLOSED_STATUSES:
+            unreadable += 1                     # W-J5 fix-1: a status the board has not is a row that could not be read, and is said
+            continue
         if status not in OPEN_STATUSES or issue_id in seen:
             continue
         seen.add(issue_id)

@@ -1,23 +1,25 @@
 <style>
 /* W-J5: the six-lane board. Below the stated width, and in the bubble's window at any width, the page is the stacked list: the board is
    not shown and today's sections are, as they are. From the width up, outside the window, the board is shown and the sections are not,
-   but the one open card's, laid out as a panel on the right over the board. One set of sections either way: nothing is drawn twice. */
+   but the one open card's, laid out as a panel on the right over the board. One set of sections either way: nothing is drawn twice.
+   Every rule that hides a section is under main.qa-has-lanes: the switch turned off under an open page takes that class away, and the
+   page is the stack at once (view.js). */
 .qa-board, .qa-card-close { display: none; }
 @media {{ lanes_wide }} {
   body:not(.qa-framed) main.qa.qa-has-lanes { max-width: 88rem; padding-left: 2rem; padding-right: 2rem; }
   body:not(.qa-framed) main.qa-has-lanes > :not(.qa-waiting, .qa-panel, nav.qa-tabs, .qa-subtabs, [data-qa-archives], [data-qa-lines]),
   body:not(.qa-framed) .qa-has-lanes .qa-panel > :not(.qa-board) { max-width: var(--qa-measure); }
-  body:not(.qa-framed) .qa-board { display: block; margin: 1.25rem 0 2rem; }
-  body:not(.qa-framed) .qa-stack-only { display: none; }
-  body:not(.qa-framed) article[data-qa-card-of]:not([data-qa-open-card]) { display: none; }
-  body:not(.qa-framed) article[data-qa-open-card] {
+  body:not(.qa-framed) main.qa-has-lanes .qa-board { display: block; margin: 1.25rem 0 2rem; }
+  body:not(.qa-framed) main.qa-has-lanes .qa-stack-only { display: none; }
+  body:not(.qa-framed) main.qa-has-lanes article[data-qa-card-of]:not([data-qa-open-card]) { display: none; }
+  body:not(.qa-framed) main.qa-has-lanes article[data-qa-open-card] {
     position: fixed; top: 0; right: 0; bottom: var(--qa-bar, 0px); width: min(38rem, 44vw); max-width: none; margin: 0; z-index: 20;
     box-sizing: border-box; overflow-y: auto; overscroll-behavior: contain; border-radius: 0; border-width: 0 0 0 4px;
     background: #fff; color: #12161C; box-shadow: -10px 0 28px rgba(18,22,28,.22); padding: 1rem 1.25rem 6rem;   /* room to scroll clear of the chat button */
   }
-  body:not(.qa-framed) article[data-qa-open-card] .qa-card-close { display: block; margin: 0 0 .5rem; text-align: right; }
+  body:not(.qa-framed) main.qa-has-lanes article[data-qa-open-card] .qa-card-close { display: block; margin: 0 0 .5rem; text-align: right; }
 }
-.qa-card-close a { font: 600 .95rem/1.4 system-ui, sans-serif; }
+.qa-card-close button { margin: 0; }
 .qa-board { background: #EDEFF2; color: #12161C; border-radius: 8px; padding: 1rem; }
 .qa-board-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: .75rem 1.5rem; margin-bottom: 1rem; }
 .qa-board-count { margin: 0; font: 600 1.4rem/1.1 system-ui, sans-serif; }
@@ -44,6 +46,8 @@
 .qa-chip { display: inline-block; padding: 0 .4rem; border: 1px solid #868E9A; border-radius: 4px; font: 500 .72rem/1.5 system-ui, sans-serif; color: #12161C; white-space: nowrap; }
 .qa-card-title { font: 600 .9rem/1.35 system-ui, sans-serif; }
 .qa-card-line, .qa-card-waits, .qa-card-holder { font-size: .8rem; color: #3F4651; }
+/* A long line is cut on screen after four lines; the whole of it stays in the page (a screen reader reads it) and in the open card. */
+.qa-card-line { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; overflow: hidden; }
 .qa-card-waits { padding: .4rem .55rem; border: 1px dashed #868E9A; border-radius: 6px; }
 .qa-card-waits strong { color: #12161C; }
 .qa-card-holder { display: flex; align-items: center; gap: .4rem; }
@@ -54,6 +58,6 @@
 .qa-card-act .qa-btn { min-height: 2.2rem; padding: .3rem .8rem; font-size: .85rem; margin: 0; }
 .qa-card-held { padding: .3rem .5rem; border: 1.5px dashed #12161C; border-radius: 6px; font-size: .8rem; font-weight: 600; }
 .qa-card-pressed, .qa-card-said { font-size: .8rem; }
-.qa-card :focus-visible, .qa-board-new:focus-visible, .qa-card-close a:focus-visible { outline: 3px solid #a33f00; outline-offset: 2px; }
+.qa-card :focus-visible, .qa-board-new:focus-visible, .qa-card-close button:focus-visible { outline: 3px solid #a33f00; outline-offset: 2px; }
 .qa-lanes-under { margin: 1rem 0 0; font-size: .8rem; color: #3F4651; }
 </style>
