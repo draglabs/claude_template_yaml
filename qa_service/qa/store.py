@@ -711,6 +711,22 @@ class Store:
                 conn.execute("rollback")
                 raise
 
+    def memo_inputs(self) -> Tuple[Tuple[str, int], List["PressRow"], Optional[KeptList], bool]:
+        """W-J20: in one read transaction, what the poll's memo keeps a version by: the revision, every press row and the runs read (the
+        clock's turns, view.clock_turns), and whether a kept list or open read has a body with no time of its own (drawn as of the clock:
+        not to be kept). One snapshot of the file, so the turns are those of that revision."""
+        with closing(self._connect()) as conn:
+            conn.execute("begin")
+            try:
+                revision = conn.execute("select nonce, n from store_revision where id = 1").fetchone()
+                presses = [_press(row) for row in conn.execute("select %s from presses" % PRESS_COLUMNS).fetchall()]
+                runs = conn.execute("select read_at, body, problem, tried_at from board_runs where id = 1").fetchone()
+                timeless = any(conn.execute("select 1 from %s where id = 1 and body is not null and read_at is null" % table).fetchone()
+                               for table in ("board_list", "open_tickets"))
+            finally:
+                conn.execute("commit")
+        return (revision[0], revision[1]), presses, KeptList(*runs) if runs else None, timeless
+
     def revision(self) -> Tuple[str, int]:
         """W-J20: (the file's nonce, the number every write of a drawn table moves): equal twice, nothing a page is drawn from was written
         between."""

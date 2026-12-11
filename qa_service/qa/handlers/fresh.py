@@ -90,15 +90,13 @@ def poll_answer(request: Request) -> version_memo.Answer:
     built = built_answer(request)
     if found is not None and found != built:
         raise AssertionError("the poll's remembered answer %r is not the one built now %r" % (found, built))
-    if found is None and store.revision() == revision:
-        kept = store.load_list()
-        lanes_row = store.load_open()
-        turns = view.clock_turns(store.all_presses(), store.load_board_runs())
+    if found is None:
+        # Kept only when what it was built from is the revision read before the build (nothing written during it), and the clock is not
+        # at a turn; a kept read with no time of its own is drawn as of the clock (never so in what this service writes): not kept.
+        after, presses, runs, timeless = store.memo_inputs()
+        turns = view.clock_turns(presses, runs)
         between = version_memo.window(turns, request.now) if turns is not None else None
-        # A kept read with no time of its own is drawn as of the clock: not remembered (never so in what this service writes).
-        timeless = (kept is not None and kept.body is not None and kept.read_at is None) or (
-            lanes_row is not None and lanes_row.body is not None and lanes_row.read_at is None)
-        if between is not None and not timeless and store.revision() == revision:
+        if after == revision and between is not None and not timeless:
             memo.keep(name, key, registration, revision, between, built)
     return built
 
