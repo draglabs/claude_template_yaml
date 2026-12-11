@@ -883,6 +883,10 @@ test("W-J13: the pressed ticket left the board during the press: the focus goes 
   await poll(h);
   assert.equal(card(h.doc, "ACM-2"), undefined);
   assert.equal(h.doc.activeElement, boardOf(h.doc).querySelector(".qa-board-count"));
+  h.answers.board = () => ({ status: 200, body: FIX("lanes_fragment_moved.html") });     // another change while it rests on the head
+  await poll(h);
+  assert.ok(card(h.doc, "ACM-45"), "drawn under the head");
+  assert.equal(h.doc.activeElement, boardOf(h.doc).querySelector(".qa-board-count"), "still on the head, never the page");
 });
 
 test("W-J13: after the answer, focus he moves himself onto a card's control holds the board, with the foot bar", async () => {
