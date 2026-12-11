@@ -9,7 +9,7 @@ import helpers
 import test_lanes_board as tb
 import test_lanes_refresh as tl
 import test_notes_presses as tn
-from qa import team
+from qa import archive, team
 from qa.wsgi import App
 
 BLOCKED_LABEL = {"id": "label-5", "name": "fdr_blocked"}
@@ -119,6 +119,18 @@ class PanelTest(TeamCase):
         self.assertEqual(sorted(self.store().team_reads()), ["id-46"])                # nothing asked, nothing read, nothing dropped yet
         self.page(path="/?tab=p-p1&card=ACM-50")
         self.assertEqual(sorted(self.store().team_reads()), ["id-50"])
+
+    def test_what_is_kept_is_the_rundowns_bound_redacted_and_never_a_deleted_comment(self):
+        key = helpers.SECRET_VALUES["board_key"]
+        self.board.comments_by_issue["id-46"] = [
+            dict(tn.agent_comment("The key is %s. " % key + "word " * 5000, "2026-12-01T09:00:00Z"), authorAgentId="a-par"),
+            dict(tn.agent_comment("taken back", "2026-12-01T11:00:00Z"), authorAgentId="a-par", deletedAt="2026-12-01T12:00:00Z")]
+        section = article(self.page(path="/?tab=p-p1&card=ACM-46"), "ACM-46")
+        kept = self.store().team_reads()["id-46"].text
+        self.assertNotIn(key, kept + section)
+        self.assertEqual(len(kept), archive.TEXT_MAX + len(archive.CUT_MARK))
+        self.assertNotIn("taken back", kept + section)
+        self.assertEqual([args for name, args in self.board.calls if name == "comments"], [("id-46", archive.RUNDOWN_COMMENTS)])
 
     def test_ask_the_team_reads_nothing_when_opened(self):
         self.page(path="/?tab=p-p1&card=ACM-47")
@@ -370,6 +382,40 @@ class PressedBeforeTest(tl.LanesCase):
         self.assertIn('name="round" value="team"', article(text, "ACM-1"))
         self.assertIn("on <bdi>App</bdi>: 1 to answer, 1 to accept.", tb.board_of(text, "p-p1"))
         self.assertEqual(tab_counts(text)["p-p1"], "2")
+
+
+class PressedSectionKeptTest(tl.LanesCase):
+    """A pressed section is replaced only by an Open to answer round, and not while its press is held."""
+
+    def test_a_held_press_keeps_its_section_while_it_settles(self):
+        self.refresh()
+        self.board.write_lost.add("update_issue")
+        self.post("/press", ticket="id-1", kind="complete")
+        self.board.rows_by_label["label-1"] = []
+        self.board.open_rows[0] = tl.open_row(1, "blocked", "a-par", (BLOCKED_LABEL,))
+        self.page(path="/?tab=p-p1")
+        self.fake.run_behind()
+        self.clock.forward(11)
+        section = article(self.page(path="/?tab=p-p1"), "ACM-1")
+        self.assertEqual(self.ticket(1).labels, ("fdr_blocked",))
+        self.assertNotIn("data-qa-team", section)
+        self.assertIn("The board has not said whether it landed.", section)
+
+    def test_a_slow_ticket_he_pressed_keeps_its_pressed_section(self):
+        self.refresh()
+        self.post("/press", ticket="id-1", kind="complete")
+        self.board.rows_by_label["label-1"] = []
+        self.board.open_rows[0] = tl.open_row(1, "in_progress", "a-par", activeRun={"id": "run-1b"})
+        self.refresh()
+        self.refresh()
+        self.board.open_rows[0]["activeRun"] = None
+        self.clock.forward(7 * HOUR)
+        self.refresh()
+        self.refresh()
+        text = self.page(path="/?tab=p-p1")
+        self.assertIn("Slow", tb.card_of(text, "ACM-1"))
+        self.assertNotIn("data-qa-team", article(text, "ACM-1"))
+        self.assertNotIn('name="round" value="team"', article(text, "ACM-1"))
 
 
 class StackTest(TeamCase):
