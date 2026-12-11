@@ -3,7 +3,7 @@ refresh (`lanes`, last, floored as the lists are). Through the WSGI app against 
 
 Off (never switched on, switched off, switched off after use, a step queued before it went off): no new call to the board, and the page,
 the kept list, its version and the store's tables are as on main. On: one list call and one goals call a refresh, nothing else of
-today's reads changed, and nothing a person sees changed either: the lanes are W-J5's to draw."""
+today's reads changed; W-J5 draws the lanes from it (tests/test_lanes_board.py)."""
 import json
 import os
 import re
