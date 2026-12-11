@@ -1727,9 +1727,10 @@ board and nothing is written (the store's `open_tickets` table is made, empty, w
   project, is asked about again only after an hour, `refresh.LABELS_RECHECK_S`, or when another unknown one appears). The label lists
   are read as before: see "What the one list costs" below. No ticket is read alone for the lanes.
 - **What is kept per ticket** (`lanes.OpenTicket`, from the list row and nothing else): id, identifier, title; its board project; its
-  status; its assignee's id and name (the name from the agents the board step reads; "" for nobody); its labels' names; the open
+  status; its assignee's id (`assignee_id`) and whose it is, `holder`: that agent's name among the agents the board step reads ("" for
+  nobody, and for an agent not among them); its labels' names; the open
   blockers and the one named (`blockerAttention.unresolvedBlockerCount` when its `reason` is `active_dependency`, or when the row gives
-  no `reason` at all, as the Start press counts them, `waiting._blockers`; an open child, `active_child`, is no blocker, so such a `blocked` ticket with no label is stopped; the name,
+  no `reason` at all, as the Start press counts them, `waiting.blockers_of`; an open child, `active_child`, is no blocker, so such a `blocked` ticket with no label is stopped; the name,
   `sampleBlockerIdentifier`, only in a ticket name's shape); its goal's id; whether a run is active (`activeRun` not null: its fields
   are unseen on a live board, so nothing else of it is read); the latest read of this service that saw a run active on it; its lane
   (`lanes.lane_of`, the spec's table, tested as a table); its tab (below); and how long it has been in that lane. **Two lane labels**
@@ -1738,6 +1739,20 @@ board and nothing is written (the store's `open_tickets` table is made, empty, w
   over round 1, a QA round over `fdr_start`, any label over `lead_review`); the ticket names them all (`OpenTicket.lane_labels`,
   `several_lane_labels`), for the card to say so. Per read: how many rows came, whether the list came back **full** (as many as its
   limit: the board may hold more), the rows dropped as malformed, and the goals (id and title) with why their last read failed, if it did.
+- **The lane goes by whose the ticket is, not by its status.** With no lane label, a ticket of a builder, of anyone else or of nobody
+  is in the In progress lane whatever its status: `todo` and `backlog` as much as `in_progress` or `in_review` (the board sets those
+  two by itself). The status decides one thing: a `blocked` ticket with an open blocked-by link is in Blocked. A `blocked` ticket with
+  no lane label and no open link is **stopped**: it is in its holder's lane, and is known by its status (`OpenTicket.is_stopped`),
+  not by a lane of its own.
+- **Bounded** (`lanes.py`, "Bounded"). What the board sends is kept as data, never as markup, and never trusted for its size: an
+  answer over 4 MB is refused whole (`transport.MAX_BODY_BYTES`); no more rows are read than were asked for (500: a board that sends
+  more is kept as full); a title, a holder's, a goal's or a project's name is cut at 300 characters with a mark (`TITLE_MAX`); an id
+  longer than 100 characters is not used (`ID_MAX`: the ticket's own id or identifier, and the row is malformed; its project's,
+  assignee's or goal's, and it has none); a ticket keeps its lane labels and 12 others, each cut at 60 characters; 200 goals are kept;
+  and of the board's project names only those a kept ticket is in. The store holds one row for a project, replaced by each read, with
+  no history. Measured: 500 tickets as the live board writes them are kept in about 210 kB; 500 tickets and 500 remembered, every
+  field at its most, in 2.3 MB of plain text (text outside ASCII is written as JSON escapes, up to six bytes a character: 14.8 MB at
+  the very most), read back for a poll in under 0.05 s. Before these bounds one answer with a 1 MB title was kept whole.
 - **What the list row cannot say.** When a run last touched a ticket, and whether one ever did: the row carries only `activeRun`. So
   "not picked up" and "slow" (In progress six hours with no run) can be said only from this service's own reads, which see a run only
   while it is active at a read and only while a page asks: a run that began and ended between two reads is not seen. The one read that
@@ -1748,19 +1763,27 @@ board and nothing is written (the store's `open_tickets` table is made, empty, w
   as it stood at that sighting, never later than the sighting (W-H12: entering a lane changes the ticket, so that time is no later than
   the entry, and a ticket first seen today has not waited "less than a minute"). A ticket today's page shows waiting in a round (a W-H10
   stay), in that round's lane, shows the wait today's page shows. A list that came back full ends nothing for a ticket it did not hold:
-  that ticket, back in a later read, is a new sighting (still "at least" from its `updatedAt`).
+  a ticket kept before and not in a full list is not drawn (the board may have closed it) and is remembered (`Kept.absent`, at most a
+  list's worth, the latest seen first), so that back in a later read, in the same lane, it is in the same stay; a list that is not
+  full says the tickets it lacks have left, and forgets them. A sighting later than the read that carries it on (the service's clock
+  was set back) becomes that read's start, so a wait is never less than nothing.
 - **Whose.** The list is the company's, the store is the project's: a row is kept when it has the registration's ticket prefix and its
   `companyId` (when it says one) is the registration's company; nothing of another company is kept, and a kept read of another company
-  (a registration changed) is not used. Every such open ticket is kept, in the tab today's view gives a labelled ticket (`tabs.tab_of`,
+  (a registration changed) is not used, nor a kept ticket of another ticket prefix than the registration's now (`lanes.kept_of`).
+  Every such open ticket is kept, in the tab today's view gives a labelled ticket (`tabs.tab_of`,
   `OpenTicket.tab`): the Planning tab, its board project's own (`p-<id>`, whether or not a repo names it), or the unknown tab ("Project
   not known") for a ticket with no project or one whose project the board gives no name, so a tab is one thing with a label or without.
   The board's project names are asked when a row names a project not known; when that read fails, such a ticket is in the unknown tab
   until a read names it. Two registrations of one company (one ticket prefix) keep the same open tickets: each ticket shows in both, as
   today's view shows a labelled ticket in both, and none is lost between them.
-- **Malformed and outside text** (W-H12, W-H14): a row the board reader left out, or with no identifier, or a status that is not text,
-  is dropped and counted; a goal whose id cannot be used, or of another company, is not kept. Text is made well-formed in `board_http`.
-- **The board failing for the two.** A list that fails leaves what was kept and keeps the failure beside it; goals the board does not answer leave the goals last read, and goals it refuses (401, 403, 404) are none for
-  this key. Neither is said on a page, and neither touches today's reads.
+- **Malformed and outside text** (W-H12, W-H14): a row the board reader left out (its id or identifier cannot be used, or it is no
+  object at all), or with no identifier, or a status that is not text, is dropped and counted, each one, so "how many came" is how
+  many the board sent; a goal whose id cannot be used, or of another company, is not kept. Text is made well-formed in `board_http`.
+- **The board failing for the two.** Each keeps its own last good value and its own reason. A list that fails leaves the tickets kept
+  and keeps the failure beside them (the row's `problem` and `tried_at`; `read_at` stays the list's), and the goals of that read are
+  kept all the same; goals the board does not answer leave the goals last read, with why in `goals_problem`, which is empty again
+  after the next goals read that goes well, whatever the list did; goals it refuses (401, 403, 404) are none for this key. With no
+  read kept at all, a failed list keeps only its failure. Neither is said on a page, and neither touches today's reads.
 - **Kept** in the project's store (`open_tickets`, one row: the read as JSON, `lanes.Kept`), through a restart. A field added later
   with a default (as `tab`) is read from a body kept before it with that default, so adding one loses no lane stay; a body with a field
   this code does not know, or without one that has no default, is not used and is read again. With the switch on the
@@ -2382,12 +2405,12 @@ the run's clock is ahead. The actions, named in `tools/try/trycontrol.py`:
 | `read` | `{"project", "kinds": ["view"]}` | the service reads now, in the control's own thread, and answers when every read has ended: `view` (what an open reads: with `lanes` on, its step too), or any of `board`, `runs`, `apps`, `pulls` and `archive` (these two whatever their age), `accepted`, `git`, `lanes` (W-J4: nothing with its switch off) |
 | `switch` | `{"project", "name", "on"}` | a feature switch of one project, as the settings page sets it |
 | `counts` | (GET), `{"reset": true}` | the board's calls by name, per project, since the start (the start's own reads are not counted) or the last reset. A name is there only once it was called: a run nobody has opened a page of answers `{}` for each project. To compare before and after, open a page or `read` first, so that "before" holds the calls you compare |
-| `raw` | `{"source": "board"\|"git"\|"app"\|"webhook", "project", "status", "body", ...}`, `{"source", "project", "clear": true}` | with that source on `http`, it answers exactly that status and body: the board a `"path"` (after `/api/`) for `"method"` GET, POST or PATCH; the git host a `"path"` after its API root without the query (`projects/north%2Fapp/merge_requests`); an app its `"app"` and `"environment"`; the webhook its POST |
+| `raw` | `{"source": "board"\|"git"\|"app"\|"webhook", "project", "status", "body", ...}`, `{"source", "project", "clear": true}` | with that source on `http`, it answers exactly that status and body (`body` is text, the bytes of the answer, not a JSON value): the board a `"path"` (after `/api/`) for `"method"` GET, POST or PATCH; the git host a `"path"` after its API root without the query (`projects/north%2Fapp/merge_requests`); an app its `"app"` and `"environment"`; the webhook its POST |
 | `model` | `{"project", "pieces": ["A split ", "\ud83d", "\ude00", " pair."], "delay_s": 0.5, "sdk_encoding": true}` | the chat model's next answers, streamed one piece at a time (a pause before each); with `sdk_encoding` (the default) a conversation holding a lone half fails before it is sent, as the SDK does |
 | `pull` | `{"project", "repo", "number", "identifier", "state": "open"\|"merged"\|"closed"}` | a pull request on the stand-in git host, on the ticket by the prefix rule |
 | `scenario` | `{"name": "planning", "project", "identifier", "blocked": true}`, `{"name": "held-closed" \| "held-landed" \| "held-no-comment", "project", "identifier", "note"}` | a planning ticket (the Strategist's, `fdr_question`, the Planning project), with or without a blocked time; a held Accept: nothing of it reached the board and another hand closed the ticket, all of it reached the board and another hand closed the ticket, or its update was applied and its comment never written (below) |
 | `forget` | `{"project", "tables": [...]}` (all by default) | deletes what the store keeps of what the service read (the waiting, accepted and Archive lists, pull requests, counts, branches, asked statuses, release facts, the lanes' read `open_tickets`): the next open finds no list kept, as on a first start. Posted statuses, presses, drafts, notes and sessions stay |
-| `kept` | `{"project", "table": "board_list"\|"accepted_list"\|"archive_list"\|"repo_pulls"\|"release_facts"\|"open_tickets", "key", "body"}` | **test only**: writes `body` (text, JSON or not) exactly as that kept list, read now (`key`: the repo, or the release's name, of the two kept per key), as an earlier version might have left it. Its answer says `read_as_kept`: whether the service reads that body as what is kept; `false` means the service treats it as nothing kept (not the shape it writes, or text the cleaning would change) and reads its source again. GET `kept?project=south&table=board_list` (`&key=app` for the two kept per key) answers the body kept now, as text, to change and write back |
+| `kept` | `{"project", "table": "board_list"\|"accepted_list"\|"archive_list"\|"repo_pulls"\|"release_facts"\|"open_tickets", "key", "body"}` | **test only**: writes `body` (text, JSON or not) exactly as that kept list, read now (`key`: the repo, or the release's name, of the two kept per key), as an earlier version might have left it. Its answer says `read_as_kept`: whether the service reads that body as what is kept; `false` means the service treats it as nothing kept (not the shape it writes, or text the cleaning would change) and reads its source again. GET `kept?project=south&table=board_list` (`&key=app` for the two kept per key) answers the body kept now, as text, to change and write back, with `read_at`, `problem` (why the latest try failed; `""` when it did not) and `tried_at` |
 | `get` | `{"project", "path"}` (W-J3 fix-1) | the stand-in board's answer to a GET of `path` (after `/api/`, with its query), through the same transport and reader path the service's `--board http` reader uses: `status` and `body` (the JSON as the board gives it; `text` instead when it is not JSON; `status` null and `no_answer` when the board did not answer, `dead` or a `sleep` as long as a read's 5 s). Read-only: a `method` other than GET is refused in a sentence. Not counted in `counts`, and it moves nothing the service reads, so a pass can look without changing what it measures; `fail`, `dead`, `sleep` and `issue_fails` apply as to the service. `--board fake` and `--board http` answer alike, except that a `raw` answer (which needs `http`) is what `get` shows there. The open list `c get '{"project":"north","path":"companies/co-north/issues?status=todo,in_progress,blocked,backlog,in_review&limit=500"}'`; a label's list `c get '{"project":"north","path":"companies/co-north/issues?labelId=label-1"}'`; one ticket (the single read, with `blockedBy` and `blocks`) `c get '{"project":"north","path":"issues/id-NTH-409"}'`; the goals `c get '{"project":"north","path":"companies/co-north/goals"}'`; its comments `c get '{"project":"north","path":"issues/id-NTH-415/comments"}'` (south: `co-south`, `STH`) |
 | `front` | `{"hold": {"path": "/press", "seconds": 40, "method": "POST", "when": "before"}}`, `{"hold": null}`, `{}` (or GET) | W-J3: the TLS front holds that request (the path without its query) for that many seconds (at most 110), really waiting: `before` sends it on to the service late, `after` gives the browser the service's answer late; a press's POST held past its own 30 s. Every answer says `hold` and `held`: how many requests it has held since that hold was set. A call with no `hold` key only reads and changes nothing; `{"hold": null}` clears it, and `held` then still says what the cleared hold held, until the next hold is set (from 0). A hold while one is in force is refused in a sentence: clear it first. A run started with `--no-front` refuses it |
 | `restart` | `{}` | the service built again from its files and store, as after a restart; the board, the clock and the options are kept, and a timer the old app had asked for does nothing |
@@ -2478,11 +2501,13 @@ variable into words):
   service's limit: `c board '{"project":"north","filler":600}'`, a number at least the limit the service asks (back with
   `"filler":0`); the service asks 500 (`lanes.OPEN_LIMIT`), and reads the open list only with `lanes` on (W-J4). To see a row as the service would be given it, read it with `get` (the control table above: the open list, a label's list,
   `issues/<id>`, the goals, the comments), in either board mode and without counting. A malformed list: start with `--board http` and `c raw` it at the path exactly as the service's reader asks it
-  (after `/api/`, its query as that reader writes it, commas quoted or not, and its limit), which `raw` matches letter for letter.
+  (after `/api/`, its query as that reader writes it, commas quoted or not, and its limit), which `raw` matches letter for letter. Its
+  `"body"` is text, the answer's bytes as written (a JSON list goes in as a string: `"body":"[{\"id\":\"x\"},7]"`), never a JSON value.
 - *The lanes' read* (W-J4; start with `--with w_j3`): `c switch '{"project":"north","name":"lanes","on":true}'`, `c read
   '{"project":"north"}'`, then what the service keeps of it with `c 'kept?project=north&table=open_tickets'`: its `body` is the kept
   JSON as text (`tickets`, each with `lane`, `holder`, `blockers` and `blocker`, `goal`, `run_active`, `run_seen_at`, `lane_since`,
-  `waited_from`, `at_least` and `tab`; `came`, `full`, `unreadable`, `goals`, `goals_problem`); `c counts` shows its two calls (`open_tickets`, `goals`) beside today's, and `c read
+  `waited_from`, `at_least` and `tab`; `came`, `full`, `unreadable`, `goals`, `goals_problem`, `absent`), and beside it `read_at`,
+  and `problem` and `tried_at`: why the latest read of the list failed ("" when it did not) and when it was tried; `c counts` shows its two calls (`open_tickets`, `goals`) beside today's, and `c read
   '{"project":"north","kinds":["lanes"]}'` reads it alone. The page does not change. Fail one: `c board '{"project":"north","fail":
   {"open_tickets":"words"}}'` (or `"sleep":{"open_tickets":5,"goals":5}` for a board that does not answer them): today's list, apps and
   page are read as before, and `kept` keeps the last read with the failure beside it.
@@ -2698,6 +2723,7 @@ qa_service/
     tabs.py                 the view's tabs: ids by board project, the default tab, the address of a tab
     archive.py              the Archive (W-H11): the closed tickets checked and sorted, paging, a rundown's text, when the list is due
     lanes.py                the lanes' tickets (W-J4): what is kept of the open list and the goals, a ticket's lane, its time there
+    agent_names.py          the framework's agents by name (the refactor developer, the Lead, the Strategist, the builders): the one place
     archive_page.py         the Archive's part of the view, assembled from what is kept
 
     --- touches; one interface each, with a fake ---
