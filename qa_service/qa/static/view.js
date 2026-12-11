@@ -714,7 +714,7 @@
       } else {
         at = doc.importNode(one, true);
         insertAfter(old, at, cursor);
-        if (key !== null && !ctx.page[key]) result.arrived += 1;
+        if (key !== null && !ctx.page[key] && isTicket(at)) result.arrived += 1;
         placed(at, ctx);
       }
       cursor = at;
@@ -734,7 +734,7 @@
         mark(one);
         return;
       }
-      if (!one.hasAttribute("data-qa-gone")) { result.left += 1; markGone(one, doc); }
+      if (!one.hasAttribute("data-qa-gone")) { if (isTicket(one)) result.left += 1; markGone(one, doc); }
     });
     return kept;
   }

@@ -1925,9 +1925,10 @@ are in `qa/lanes_page.py`, the page's part in `_lanes.html`, `_card.html`, `_car
   what its presses go by), one the open list does not hold is in its round's lane, a pressed one that left the lists is where the open
   list has it. A ticket is in the tab today's view gives it; a tab is shown for every board project with an open ticket. A tab's count
   is its head's: the tickets in his lanes by a label asking him (`fdr_start`, `fdr_blocked`, `fdr_question`, `fdr_qa_1`, `fdr_qa_2`),
-  not pressed, not settling. `lead_review` and the Lead's unlabelled tickets are drawn "Accepted, Not counted". Since W-J12 every
-  ticket a tab counts has a section in the stack too (an `fdr_blocked` or `fdr_question` ticket outside Planning: its team round's one
-  line): the count is the board's, in both layouts.
+  not pressed, not settling. `lead_review` and the Lead's unlabelled tickets are drawn "Accepted, Not counted". Since W-J12 a
+  ticket of a project's tab counted for `fdr_blocked` or `fdr_question` has a section in the stack too (its team round's one line). Not
+  yet in the Planning tab: an `fdr_blocked` ticket there, or an `fdr_question` one that is not the Strategist's planning ticket, is
+  counted with no section and its card links the board (open for the spec's owner). The count is the board's, in both layouts.
 - **A card**, alike in every lane: the identifier (a link that opens the card when the ticket has a section, else to the ticket on the
   board, in a new tab), chips in words (Longest wait, Needs your answer, Slow, Not picked up, Stopped, Accepted, Not counted), the title,
   what matters now from what today's section already reads (the first line of the newest `## What to try`, else the `**What:**` line;
@@ -2041,7 +2042,7 @@ are in `qa/lanes_page.py`, the page's part in `_lanes.html`, `_card.html`, `_car
   nothing to send answered before any read; one fresh read of the ticket, `issue`, checked as this project's; then one comment, recorded,
   held when the board does not answer and sent again by Send again; no label, no status: the comment wakes the ticket's assigned agent).
   What moved between the page and the post is said and nothing is posted, the note kept as a draft: from the fresh read, closed
-  ("ACM-7 is done on the board now..."), waiting for him in a round (`fdr_qa_1`, `fdr_qa_2`, `fdr_start`, or `fdr_question` in the
+  ("<identifier> is done on the board now..."), waiting for him in a round (`fdr_qa_1`, `fdr_qa_2`, `fdr_start`, or `fdr_question` in the
   Planning project), no longer asking him (Open to answer: neither label), no longer In progress (Ask the team: its lane by the read's
   labels, status, `blockedBy` and holder; slowness cannot be read from one ticket, so it is posted while the ticket is still In
   progress); from the kept lists with no board call, a ticket they no longer give a team round (not open as last read; waiting in a

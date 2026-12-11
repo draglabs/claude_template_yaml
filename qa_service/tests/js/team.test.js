@@ -140,3 +140,14 @@ test("narrowed while typing in a team panel: the focus leaves the hidden box (to
     assert.equal(h.doc.getElementById("note-t-" + id).value, "typed", id);
   }
 });
+
+test("the stacked list says an Open to answer section that arrives, and never an Ask the team one; wide, the cards are said", async () => {
+  for (const options of [{ wide: false }, { html: FIX("lanes_team_page_framed.html") }, {}]) {
+    const h = harness(options);
+    await poll(h);                                                   // both go
+    h.answers.board = () => ({ status: 200, body: FIX("lanes_team_fragment.html") });
+    await poll(h);                                                   // both come back
+    assert.ok(article(h.doc, "ACM-46") && article(h.doc, "ACM-47"));
+    assert.equal(said(h.doc), options.wide === false || options.html ? "1 ticket arrived." : "2 tickets changed.", JSON.stringify(Object.keys(options)));
+  }
+});

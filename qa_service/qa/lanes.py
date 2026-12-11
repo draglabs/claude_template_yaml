@@ -37,6 +37,7 @@ Decides only (but `kept_of`, which reads the project's store): no request, no cl
 """
 from __future__ import annotations
 
+import functools
 import json
 from dataclasses import asdict, dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Collection, Dict, Mapping, Optional, Sequence, Tuple
@@ -360,6 +361,13 @@ def version_part(kept: Optional[Kept]) -> Any:
             kept.came, kept.full, kept.unreadable, kept.goals)
 
 
+@functools.lru_cache(maxsize=8)
+def _parsed(body: str) -> Optional[Kept]:
+    """W-J12: a kept body parsed once (a request reads it for the board, the poll's version and the team rounds alike). Kept is frozen:
+    the one value is shared. Keyed by the body itself, so a new read is parsed anew."""
+    return Kept.from_json(body)
+
+
 def kept_of(project: "Project") -> Optional[Kept]:
     """What W-J5 draws the lanes from: the project's kept read, or None while nothing usable is kept, the kept list is a key's refusal, or what is kept is of another company than the registration's (a changed registration: read again). Of what is kept,
     only the tickets of the registration's ticket prefix as it is now (changed since the read: the others are another board's)."""
@@ -369,7 +377,7 @@ def kept_of(project: "Project") -> Optional[Kept]:
     if snapshot is None or snapshot.refusal:
         return None
     row = project.store.load_open()
-    found = Kept.from_json(row.body if row else None)
+    found = _parsed(row.body) if row is not None and row.body is not None else None
     registered = project.registration.board
     if found is None or found.company != registered.company:
         return None

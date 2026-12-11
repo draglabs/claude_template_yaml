@@ -102,6 +102,7 @@ class TeamFixturesTest(tt.TeamCase):
     def test_the_team_round(self):
         self.found = {}
         self.keep("lanes_team_page.html", self.client.get("/?tab=p-p1", tl.HOST))
+        self.keep("lanes_team_fragment.html", self.client.get("/view/board?tab=p-p1", tl.HOST))      # both team rounds there
         self.keep("lanes_team_page_framed.html", self.client.get("/?tab=p-p1&frame=1", tl.HOST))
         self.keep("lanes_team_asked.html", self.client.get("/view/asked?key=t-ACM-46", tl.HOST))
         # ACM-46 is answered on the board (its label off, a run on it) and a run picks ACM-47 up: both team rounds go.

@@ -252,7 +252,8 @@ class WhatTheScriptsFetchTest(unittest.TestCase):
         self.assertIsNone(re.search(r"https?://", re.sub(r"/\*.*?\*/|//[^\n]*", "", body, flags=re.S)))
         calls = re.findall(r"fetch\(([^,)]*)", body)
         self.assertTrue(calls)
-        self.assertEqual(sorted(set(calls)), ["deps.sectionUrl(key", "request.url", "url"], calls)
+        # W-J12: the Open to answer panel's one fetch, a path on this origin
+        self.assertEqual(sorted(set(calls)), ['"/view/asked?key=" + encodeURIComponent(key', "deps.sectionUrl(key", "request.url", "url"], calls)
         self.assertIn('"/section?key="', body)                      # sectionUrl is a path on this origin
         # `url` is the refresh's own GET (W-H7): only ever one of its two paths on this origin
         self.assertEqual(sorted(set(re.findall(r'get\("([^"?]*)', body))), ["/view/board", "/view/version"])
