@@ -189,7 +189,7 @@ def team_candidates(request: Request) -> Tuple[team.TeamTicket, ...]:
     runs_row = project.store.load_board_runs()
     runs = pressed_module.RunsRead.from_json(runs_row.body) if runs_row is not None and runs_row.body else None
     sectioned = {one.id for one in found.tickets} | {one.id for one in found.planning}
-    return team.candidates(lanes.kept_of(project), runs, row.read_at if row is not None else None, sectioned)
+    return team.candidates(lanes.kept_of(project), runs, row.read_at if row is not None else None, sectioned, project.store.load_unheld())
 
 
 def held_pulls(project) -> pulls.Held:

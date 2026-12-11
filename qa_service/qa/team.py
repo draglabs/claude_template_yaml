@@ -89,7 +89,7 @@ class TeamTicket:
     status: str = ""                # as the kept open list has it: what an Ask the team post's fresh read must still find
     round: str = ROUND
     summary: str = ""
-    unheld: bool = False            # W-J17: the kept row says nobody holds it (lanes.nobody_holds)
+    unheld: bool = False            # W-J17: the row it was read from said nobody holds it (lanes.nobody_holds)
 
     @property
     def says(self) -> str:
@@ -110,9 +110,11 @@ def kind_of(ticket: lanes.OpenTicket, runs: Any, read_at: float) -> Optional[str
     return None
 
 
-def candidates(kept: Optional[lanes.Kept], runs: Any, read_at: Optional[float], sectioned: Collection[str]) -> Tuple[TeamTicket, ...]:
+def candidates(kept: Optional[lanes.Kept], runs: Any, read_at: Optional[float], sectioned: Collection[str],
+               unheld: Collection[str] = ()) -> Tuple[TeamTicket, ...]:
     """The tickets of the kept open list that would have a team round, in the list's order: no ticket in `sectioned` (the ids with a waiting
-    or planning section). A pressed section is decided over by the view (view.team_rounds)."""
+    or planning section). A pressed section is decided over by the view (view.team_rounds). `unheld` (W-J17): the ids whose row said
+    nobody holds them (store.load_unheld)."""
     if kept is None:
         return ()
     at = read_at if read_at is not None else 0.0
@@ -121,7 +123,7 @@ def candidates(kept: Optional[lanes.Kept], runs: Any, read_at: Optional[float], 
         kind = kind_of(one, runs, at) if one.id not in sectioned else None
         if kind:
             found.append(TeamTicket(id=one.id, identifier=one.identifier, title=one.title, tab=one.tab, kind=kind, holder=one.holder, status=one.status,
-                                    unheld=one.nobody_holds is True))
+                                    unheld=one.id in unheld))
     return tuple(found)
 
 

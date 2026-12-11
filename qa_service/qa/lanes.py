@@ -127,9 +127,6 @@ class OpenTicket:
     # Ruled 2026-12-11: the open child ticket the row names when its `blockerAttention.reason` is `active_child` (counted 1 or more):
     # its identifier in a ticket name's shape, "" for one not in that shape; None when the row names no open child.
     child: Optional[str] = None
-    # W-J17: True when the row SAYS nobody holds it (nobody_holds); False when it says somebody does; None when it does not say, or in a
-    # list kept before: taken as held.
-    nobody_holds: Optional[bool] = None
 
     @property
     def is_stopped(self) -> bool:
@@ -330,8 +327,7 @@ def read(rows: Sequence[Any], dropped: Sequence[Tuple[str, str]], *, company: st
             goal=_id(row.get("goalId")), run_active=run_active, run_seen_at=began if run_active else run_seen,
             lane=lane, lane_since=since, lane_updated=updated, waited_from=waited, at_least=at_least,
             tab=tab_rules.tab_of(project_id, projects.get(project_id, ""), planning_project_id),
-            started=(row.get("startedAt") is not None) if "startedAt" in row else None, child=child_of(row),
-            nobody_holds=nobody_holds(row)))
+            started=(row.get("startedAt") is not None) if "startedAt" in row else None, child=child_of(row)))
     came = len(rows) + len(dropped)
     full = came >= limit
     # A full list says of no ticket that it left: those kept before and not in it are remembered (the latest seen first, as many as a list).
@@ -352,6 +348,13 @@ def nobody_holds(row: Mapping[str, Any]) -> Optional[bool]:
         return None
     person = row.get("assigneeUserId")
     return not agent and not (isinstance(person, str) and person.strip())
+
+
+def unheld(rows: Sequence[Any], limit: int) -> Tuple[str, ...]:
+    """W-J17: the ids of the rows of an open list that SAY nobody holds them (nobody_holds), for the store to keep beside the read
+    (store.save_open). Not a field of the kept ticket: the version before refuses a kept ticket with a field it does not know, and a
+    rollback would start every lane stay afresh."""
+    return tuple(sorted({_id(row.get("id")) for row in rows[:limit] if isinstance(row, Mapping) and nobody_holds(row) is True} - {""}))
 
 
 def child_of(row: Mapping[str, Any]) -> Optional[str]:

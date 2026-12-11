@@ -855,12 +855,16 @@ and protected release tags that only the service's release token may create. Wha
   of the text, never the text, who, the claim, when) before the board is called, so the second of two posts at once finds the first's
   record. Board took it: recorded sent, at the answer. Board refused it, or this service failed before it answered: the record goes
   with the claim, and the same text can be sent at once. No answer: recorded held; Send again replaces it, Discard these notes deletes
-  it. A send still on its way refuses whatever its age; every other record is pruned at the next claim once past the minute, and a
-  record left on its way by a stopped process is held at the next open. After the minute, or for a different text, a note is sent as
+  it. Every record is pruned at the next claim once past the minute, one still on its way too (a send is on its way for one call of the
+  board, 5 s: one recorded so for a minute lost its request, when this service failed after the board answered and could not record
+  it); a record left on its way by a stopped process is held at the next open; one recorded sent is never made held by a later failure
+  of this service. After the minute, or for a different text, a note is sent as
   before; a saved draft is never refused (it is consumed by its send), and the same words saved and typed are one note in one comment.
   A replay whose send moved the ticket out of its section (a held closed ticket reopened by the comment leaves the Archive; a team
   ticket leaves its round) is answered the same, before any draft is kept (read only: nothing is sent on that path). The New Ticket
-  box (no ticket yet) and a press's note are not under this rule.
+  box is under the rule per person (no ticket yet: the record is kept under that person's box, `store.once_ticket`): the same words
+  typed there twice within the minute, ten at once or a replay, open one ticket, and the answer says "This note was already sent to
+  the team as a new ticket 12 seconds ago..."; another presser's same words open their own. A press's note is not under this rule.
 - **The first lines** are alone on the first line: `QA notes`, `QA complete`, `Accept`, `Accept, keep the flag`,
   `Write the ticket`, `Cut the ticket`. Under it his drafts, every line quoted (`> `), so a line of his starting `#`
   stays his line. Then two closing lines: `By: <username>` and `Deployed commit: <sha>`. When a dev status is not
@@ -2064,7 +2068,9 @@ are in `qa/lanes_page.py`, the page's part in `_lanes.html`, `_card.html`, `_car
   nothing to send answered before any read; one fresh read of the ticket, `issue`, checked as this project's; then one comment, recorded,
   held when the board does not answer and sent again by Send again; no label, no status: the comment wakes the ticket's assigned agent).
   *Nobody holds it* (W-J17): when the kept open row SAYS nobody holds the ticket (`lanes.nobody_holds`: `assigneeAgentId` null or blank
-  text, by the Archive's `archive.holder_of`, and no person in `assigneeUserId`; kept as `OpenTicket.nobody_holds`), the sentence above
+  text, by the Archive's `archive.holder_of`, and no person in `assigneeUserId`; those ids are kept beside the kept list, in
+  `open_unheld`, by `store.save_open`, and not in its body, which the version before this one must still read: a field it does not know
+  there makes it start every lane stay afresh after a rollback), the sentence above
   the box is `team.UNHELD_SAYS` ("Nobody holds this ticket, so Notify the team posts your note as one comment on it and nobody is
   woken"); a row that does not say (no key, or a list kept before) is taken as held. After a send whose own fresh read says nobody holds
   it, the answer adds "Nobody holds <identifier>, so nobody was woken."

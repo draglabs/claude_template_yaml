@@ -10,7 +10,7 @@ import logging
 import os
 import sqlite3
 from contextlib import closing
-from typing import TYPE_CHECKING, Callable, Collection, Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple
+from typing import TYPE_CHECKING, Callable, Collection, Dict, FrozenSet, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
 from . import presses as press_rules
 from . import signin, switches
@@ -45,6 +45,13 @@ create table if not exists open_tickets (
     body      text,               -- lanes.Kept as JSON
     problem   text not null default '',   -- why the latest try failed; empty after a good read
     tried_at  real
+);
+-- W-J17: the ids of the open tickets whose row said nobody holds them, in the read `open_tickets` keeps from `read_at`. Beside that body
+-- and not in it: the version before reads the body, and refuses one with a field it does not know (every lane stay would start afresh).
+create table if not exists open_unheld (
+    id        integer primary key check (id = 1),
+    read_at   real not null,
+    ids       text not null       -- a JSON list
 );
 create table if not exists accepted_list (
     id        integer primary key check (id = 1),
@@ -204,9 +211,9 @@ create table if not exists posted_notes (
     at        real not null
 );
 -- W-J17: each note Notify the team is sending, sent or holds as may have been sent, by ticket, for the minute a typed note equal to it is
--- refused (claim_notes). A digest of the text, never the text. Pruned at the next claim once past the minute; a send on its way never is.
+-- refused (claim_notes). A digest of the text, never the text. Pruned at the next claim once past the minute.
 create table if not exists note_sends (
-    ticket    text not null,
+    ticket    text not null,      -- the ticket's id; for the New Ticket box, the box of one person (once_ticket)
     digest    text not null,      -- sha256 of the note's text as it is posted
     username  text not null,
     token     text not null,      -- the claim of the request that sends it
@@ -498,9 +505,16 @@ def note_digest(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-# The newest record of a text on a ticket that refuses it: on its way (whatever its age), or sent or held inside the minute.
-NOTE_SEND_FOUND = ("select state, at, username from note_sends where ticket = ? and digest = ? and (state = 'sending' or at > ?) "
-                   "order by at desc, rowid desc limit 1")
+def once_ticket(ticket: str, username: str) -> str:
+    """What note_sends keeps a note under: its ticket's id, or, for the New Ticket box (no ticket yet), that person's box. No id of the
+    board is that name (wellformed.usable_id refuses the control character)."""
+    return ticket or "\x00new ticket of " + username
+
+
+# The newest record of a text on a ticket that refuses it: on its way, sent or held inside the minute. A send on its way lasts as long as
+# one call of the board (services.BOARD_TIMEOUT_S): one still recorded so after the minute lost its request (this service failed after the
+# board answered and could not record it), and refuses nothing more.
+NOTE_SEND_FOUND = "select state, at, username from note_sends where ticket = ? and digest = ? and at > ? order by at desc, rowid desc limit 1"
 
 
 # What Notify the team posted is shown from here until the board has been read again, and kept no longer than this.
@@ -894,10 +908,21 @@ class Store:
             row = conn.execute("select read_at, body, problem, tried_at from open_tickets where id = 1").fetchone()
         return KeptList(*row) if row else None
 
-    def save_open(self, read_at: float, body: str) -> None:
-        """A good read: replaces what was kept and forgets any earlier failure."""
+    def save_open(self, read_at: float, body: str, unheld: Sequence[str] = ()) -> None:
+        """A good read: replaces what was kept and forgets any earlier failure. `unheld` (W-J17): the ids of its tickets whose row said
+        nobody holds them, kept beside the body."""
         with closing(self._connect()) as conn:
+            conn.execute("begin immediate")
             conn.execute("insert or replace into open_tickets values (1, ?, ?, '', ?)", (read_at, body, read_at))
+            conn.execute("insert or replace into open_unheld values (1, ?, ?)", (read_at, json.dumps(sorted(unheld))))
+            conn.execute("commit")
+
+    def load_unheld(self) -> FrozenSet[str]:
+        """W-J17: the ids of the kept open tickets whose row said nobody holds them. None for a list kept by another version of the
+        service (it keeps the list alone, so the two are not of one read): every ticket of it is then taken as held."""
+        with closing(self._connect()) as conn:
+            row = conn.execute("select ids from open_unheld where id = 1 and read_at = (select read_at from open_tickets where id = 1)").fetchone()
+        return frozenset(json.loads(row[0])) if row else frozenset()
 
     def save_open_problem(self, tried_at: float, problem: str, body: Optional[str] = None) -> None:
         """A failed read of the list: the failure is kept beside what was kept, which stays as it was. `body`: what was kept with the
@@ -1232,13 +1257,15 @@ class Store:
         or is held as may have been sent less than `within` ago, by anyone, nothing is claimed, the draft this request made of it
         (`typed_draft`) is deleted when nothing has claimed it since (the same words are on the ticket, on their way, or held), and that
         note is returned. Else the drafts are claimed and each text is recorded as being sent under `token` at `now`, so a second request
-        finds it; a held draft claimed again replaces its own held record. Records past `within` are pruned here, never one on its way."""
+        finds it; a held draft claimed again replaces its own held record. Records past `within` are pruned here. With no ticket (the New
+        Ticket box) the rule is per person (once_ticket)."""
+        where = once_ticket(ticket, username)
         with closing(self._connect()) as conn:
             conn.execute("begin immediate")
             try:
-                conn.execute("delete from note_sends where state != 'sending' and at <= ?", (now - within,))
+                conn.execute("delete from note_sends where at <= ?", (now - within,))
                 if typed:
-                    found = conn.execute(NOTE_SEND_FOUND, (ticket, note_digest(typed), now - within)).fetchone()
+                    found = conn.execute(NOTE_SEND_FOUND, (where, note_digest(typed), now - within)).fetchone()
                     if found is not None:
                         if typed_draft is not None:
                             conn.execute("delete from drafts where id = ? and username = ? and claim = '' and held = 0", (typed_draft, username))
@@ -1249,11 +1276,11 @@ class Store:
                                     (username, ticket, round_, int(include_held))).fetchall()
                 for row in rows:
                     conn.execute("update drafts set claim = ?, held = 0 where id = ?", (token, row[0]))
-                for digest in dict.fromkeys(note_digest(row[4]) for row in rows) if ticket else ():      # the New Ticket box has no ticket
+                for digest in dict.fromkeys(note_digest(row[4]) for row in rows):
                     if any(row[6] for row in rows if note_digest(row[4]) == digest):
                         conn.execute("delete from note_sends where ticket = ? and digest = ? and username = ? and state = 'held'",
-                                     (ticket, digest, username))
-                    conn.execute("insert into note_sends values (?, ?, ?, ?, 'sending', ?)", (ticket, digest, username, token, now))
+                                     (where, digest, username))
+                    conn.execute("insert into note_sends values (?, ?, ?, ?, 'sending', ?)", (where, digest, username, token, now))
                 conn.execute("commit")
             except BaseException:
                 conn.execute("rollback")
@@ -1264,7 +1291,7 @@ class Store:
         """The newest note of this text on the ticket being sent now, or sent or held less than `within` ago (claim_notes' rule, read
         only: what it says decides nothing that is sent); None when there is none."""
         with closing(self._connect()) as conn:
-            found = conn.execute(NOTE_SEND_FOUND, (ticket, note_digest(text), now - within)).fetchone()
+            found = conn.execute(NOTE_SEND_FOUND, (once_ticket(ticket, username), note_digest(text), now - within)).fetchone()
         return NoteSend(found[0], found[1], found[2] == username) if found is not None else None
 
     def release_claim(self, token: str) -> None:
@@ -1291,11 +1318,11 @@ class Store:
 
     def hold_claim(self, token: str, at: Optional[float] = None) -> None:
         """No answer came, so they may have been sent: they stay, held back from a blind resend, and their texts are recorded as held,
-        at `at` when given (W-J17)."""
+        at `at` when given (W-J17). A text already recorded as sent stays sent: its drafts are gone, and nothing is held to send again."""
         with closing(self._connect()) as conn:
             conn.execute("begin immediate")
             conn.execute("update drafts set claim = '', held = 1 where claim = ?", (token,))
-            conn.execute("update note_sends set state = 'held', at = coalesce(?, at) where token = ?", (at, token))
+            conn.execute("update note_sends set state = 'held', at = coalesce(?, at) where token = ? and state = 'sending'", (at, token))
             conn.execute("commit")
 
     def delete_all_drafts_of(self, username: str) -> int:
@@ -1312,7 +1339,7 @@ class Store:
             bodies = [row[0] for row in conn.execute("select body from drafts " + where, (username, ticket, round_)).fetchall()]
             gone = conn.execute("delete from drafts " + where, (username, ticket, round_)).rowcount
             conn.executemany("delete from note_sends where ticket = ? and digest = ? and username = ? and state = 'held'",
-                             [(ticket, note_digest(body), username) for body in dict.fromkeys(bodies)])
+                             [(once_ticket(ticket, username), note_digest(body), username) for body in dict.fromkeys(bodies)])
             conn.execute("commit")
         return gone
 
