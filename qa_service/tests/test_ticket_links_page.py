@@ -15,6 +15,25 @@ SAID = "see ACM-2, ACM-112 and ACM-999."
 DRAWN = "see %s, %s and %s." % (CARD, SHUT, OUT)
 
 
+def links_and_rule(case):
+    """Every open ticket named in ACM-1's What to try: the identifiers drawn as a link to a card, the sections the rule gives a link
+    (view.link_sections, as the page's own build called it), and the sections the page draws (articles of a card)."""
+    from unittest import mock
+    from qa import view
+    named = " ".join(one.identifier for one in case.kept().tickets)
+    case.board.comments_by_issue["id-1"] = [tv.comment("## What to try\n" + named)]
+    case.refresh()
+    case.refresh()
+    with mock.patch.object(view, "link_sections", wraps=view.link_sections) as rule:
+        text = case.page(path="/?tab=p-p1")
+    # the rule's answer for the very snapshot and viewer the page was built with (it decides only: asking it again gives the same)
+    ruled = {identifier for call in rule.mock_calls for identifier, _ in view.link_sections(*call.args).values()}
+    body = re.search(r'<div class="qa-try">(.*?)</div>', text, re.S).group(1)
+    named_set = set(named.split())
+    return (set(re.findall(r'card=(ACM-\d+)">', body)), ruled & named_set,
+            set(re.findall(r'<article [^>]*data-qa-card-of="t-(ACM-\d+)"', text)) & named_set)
+
+
 class Case(tb.BoardCase):
     def setUp(self):
         super().setUp()
@@ -96,18 +115,10 @@ class SurfacesTest(Case):
         self.assertIn("waits on " + on_board, self.client.get("/view/board?tab=p-p1", HOST).text)
 
     def test_every_section_the_page_draws_is_a_links_card_and_nothing_else_is(self):
-        """The one rule: a ticket has a card to link to exactly when the page draws a section for it that a link can land on
-        (view.link_sections: the sections, less an Ask the team one, which is drawn only as the wide page's panel; ruled 2026-12-11)."""
-        named = " ".join(one.identifier for one in self.kept().tickets)
-        self.board.comments_by_issue["id-1"] = [tv.comment("## What to try\n" + named)]
-        self.refresh()
-        self.refresh()
-        text = self.page(path="/?tab=p-p1")
-        body = re.search(r'<div class="qa-try">(.*?)</div>', text, re.S).group(1)
-        linked = set(re.findall(r'card=(ACM-\d+)">', body))
-        drawn = set(re.findall(r'<article [^>]*data-qa-card-of="t-(ACM-\d+)"', text))
-        self.assertEqual(linked, drawn - set(re.findall(r'<article [^>]*data-qa-team="ask"[^>]*data-qa-card-of="t-(ACM-\d+)"', text)))
-
+        """The one rule: a ticket has a card to link to exactly when the page draws a section a link can land on (view.link_sections)."""
+        linked, ruled, drawn = links_and_rule(self)
+        self.assertEqual(linked, ruled)
+        self.assertEqual(ruled, drawn)                       # no Ask the team round here: every section drawn is one
         self.assertTrue({"ACM-1", "ACM-2", "ACM-20"} <= linked and "ACM-41" not in linked, linked)
 
     def test_hostile_text_around_an_identifier_is_text_or_a_safe_link(self):
@@ -140,3 +151,8 @@ class TeamRoundTest(tt.TeamCase):
             body = re.search(r'<div class="qa-try">(.*?)</div>', text, re.S).group(1)
             self.assertIn(card + " " + board % (47, 47) + " " + board % (41, 41), body, path)
             self.assertRegex(text, r'<article [^>]*data-qa-card-of="t-ACM-47"', path)          # its panel is still drawn
+
+    def test_every_section_but_an_ask_the_team_one_is_a_links_card_by_the_rule(self):
+        linked, ruled, drawn = links_and_rule(self)
+        self.assertEqual(linked, ruled)
+        self.assertEqual(drawn - ruled, {"ACM-47"})          # the slow ticket's Ask the team panel is drawn, and is no link's card

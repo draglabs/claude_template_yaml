@@ -2181,6 +2181,11 @@ are in `qa/lanes_page.py`, the page's part in `_lanes.html`, `_card.html`, `_car
   | a Complete card clicked | (none) | the Archive at it: 1 `comments` read for its rundown when none is kept for it (the Archive's own open) |
 
   So **+1 `closed_tickets` call per project per 5 open minutes, about 12 an hour**, and 1 at a first show when the list is missing or old.
+  The read is behind the page, as the lanes' reads are, and takes the project's read lock as an open Archive's did: a read of the
+  board that falls due while it runs waits for it (a healthy board: well under a second; a slow one: up to the read's budget).
+  *Trying it:* `ctl ticket '{"project":"north","identifier":"NTH-401","round":"closed"}'` (the stand-in stamps a ticket closed now with
+  the run's time): it leaves its lane at the next read of the open list and heads Complete at the next read of the closed list, at
+  most five minutes later (`ctl clock '{"forward":300}'` to see it at once; `--short-periods` does not shorten it).
 
 ### The board chat
 

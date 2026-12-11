@@ -180,7 +180,7 @@ def _off_every_list(board, tid: str) -> None:
 def put_ticket(board, now: float, identifier: str, round_: Optional[str] = None, fields: Optional[Mapping[str, Any]] = None,
                comment: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
     """Adds a ticket, or changes one. `round_`: "1", "2", "planning" or "start" (it waits there, under that label), "closed" (status done, in
-    the Archive's list), "none" (open with no label: its labels are taken off, and a closed ticket is `todo` again) or None (where it is). `fields` are set on the ticket and its list row as they are (any
+    the Archive's list; an open ticket closed so is stamped `completedAt` and `updatedAt` now), "none" (open with no label: its labels are taken off, and a closed ticket is `todo` again) or None (where it is). `fields` are set on the ticket and its list row as they are (any
     field the board sends: title, status, updatedAt, blockedTransitionAt, projectId, description, ...; None removes one). `comment` is
     added to its comments: `body`, and `authorType` ("agent" or "user"), `createdAt`, `authorAgentId` when given. The ticket, as kept."""
     tid = ticket_id(identifier)
@@ -199,6 +199,8 @@ def put_ticket(board, now: float, identifier: str, round_: Optional[str] = None,
             if round_ == "planning":
                 ticket.update(projectId="pp", assigneeAgentId="a-strat")
         elif round_ == "closed":
+            if ticket["status"] != "done":          # closed now: the board stamps the time (W-J19: it heads the Archive and Complete)
+                ticket.update(completedAt=at(now), updatedAt=at(now))
             ticket.update(labels=[], labelIds=[], status="done")
             ticket.setdefault("completedAt", ticket["updatedAt"])
         elif round_ == "none":

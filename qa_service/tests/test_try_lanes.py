@@ -245,6 +245,17 @@ class LayerDataTest(unittest.TestCase):
         self.assertEqual(open_rows(north)["NTH-409"]["blockerAttention"]["unresolvedBlockerCount"], 0)
         self.assertEqual(get(north, "north", "issues/id-NTH-409")[1]["blockedBy"][0]["status"], "done")
 
+    def test_a_ticket_closed_now_is_the_newest_closed_as_a_board_stamps_it(self):
+        # W-J19: closing an open ticket stamps completedAt (and updatedAt) with the run's clock, so it heads the Archive and Complete;
+        # a ticket already closed keeps its time, and a time given with the close stands.
+        north = self.world.boards["north"]
+        closed = trydata.put_ticket(north, NOW + 60, "NTH-401", "closed")
+        self.assertEqual((closed["completedAt"], closed["updatedAt"]), (trydata.at(NOW + 60), trydata.at(NOW + 60)))
+        again = trydata.put_ticket(north, NOW + 120, "NTH-401", "closed")
+        self.assertEqual(again["completedAt"], trydata.at(NOW + 60))
+        given = trydata.put_ticket(north, NOW + 180, "NTH-402", "closed", {"completedAt": "2026-12-01T10:00:00Z"})
+        self.assertEqual(given["completedAt"], "2026-12-01T10:00:00Z")
+
     def test_a_cancelled_blocker_frees_it_too(self):
         # The stand-in's own: which statuses end a blocker (done and cancelled, as the Start press takes them).
         north = self.world.boards["north"]
