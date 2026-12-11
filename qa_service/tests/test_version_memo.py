@@ -4,16 +4,21 @@ is the one the build gives at that request, always. Proved here over generated b
 phase and frame after each event, with the suites' check on (tests/helpers.py: every remembered answer is built again and compared, and
 a difference is a 500); and the memo is shown to be used. Through the WSGI app against the fake board, on a fake clock; every value is
 made up; the random boards are seeded."""
-import dataclasses
 import json
+import os
 import random
+import shutil
+import sqlite3
 from unittest import mock
+
+import helpers
 
 import test_lanes_refresh as tl
 import test_notes_presses as tn
 from qa import pressed, presses, version_memo, view
 from qa.fakes.board import BOTH
 from qa.handlers import fresh as fresh_handlers
+from qa.store import Store
 
 HOST = tn.HOST
 STATUSES = ("in_progress", "in_review", "blocked", "todo")
@@ -229,3 +234,70 @@ class NotKeptTest(Case):
         self.assertIsNone(memo.find("alpha", "key", before, ("m", 1), 5.0))         # another file
         self.assertIsNone(memo.find("alpha", "key", before, ("n", 1), 10.0))        # the clock at a turn
         self.assertIsNone(memo.find("beta", "key", before, ("n", 1), 5.0))          # another project
+
+
+class StoreFileTest(helpers.Workspace):
+    """The connection the store keeps open for its revision (store.revision) changes nothing an installer does with the file: a copy
+    of the `.sqlite3` file alone holds every finished write, as it did when each call's close was the file's last; and a file put in
+    the store's place under the running service is another revision, followed from then on."""
+
+    def setUp(self):
+        super().setUp()
+        self.path = os.path.join(self.data, "alpha.sqlite3")
+        self.store = Store(self.path)
+
+    def drafts_in(self, path):
+        conn = sqlite3.connect("file:%s?mode=ro" % path, uri=True)
+        try:
+            return [row[0] for row in conn.execute("select body from drafts order by id")]
+        finally:
+            conn.close()
+
+    def test_a_copy_of_the_file_alone_holds_every_finished_write_while_the_revision_is_watched(self):
+        self.store.revision()
+        for number in range(3):
+            self.store.save_draft("alice", "id-1", "1", "note %d" % number, 1000.0 + number)
+            self.store.revision()
+        copy = os.path.join(self.tmp, "copy.sqlite3")
+        shutil.copyfile(self.path, copy)                    # the file alone: no -wal, no -shm
+        self.assertEqual(self.drafts_in(copy), ["note 0", "note 1", "note 2"])
+        self.assertEqual(os.path.getsize(self.path + "-wal"), 0)       # nothing an older file put beside it could have replayed
+
+    def test_a_write_moves_the_revision_and_a_read_or_a_rollback_does_not(self):
+        first = self.store.revision()
+        self.store.drafts_of("alice")
+        conn = sqlite3.connect(self.path, isolation_level=None)
+        conn.execute("begin immediate")
+        conn.execute("delete from drafts")
+        conn.execute("rollback")
+        conn.close()
+        self.assertEqual(self.store.revision(), first)
+        self.store.save_draft("alice", "id-1", "1", "a note", 1000.0)
+        second = self.store.revision()
+        self.assertNotEqual(second, first)
+        self.assertEqual(self.store.revision(), second)
+        other = sqlite3.connect(self.path)                  # another process's connection is any connection but the watched one
+        other.execute("delete from drafts")
+        other.commit()
+        other.close()
+        self.assertNotEqual(self.store.revision(), second)
+        self.assertNotEqual(Store(self.path).revision()[0], second[0])          # two Stores never share a number
+
+    def test_a_file_put_in_the_stores_place_is_another_revision_and_is_followed(self):
+        self.store.save_draft("alice", "id-1", "1", "before", 1000.0)
+        before = self.store.revision()
+        restored = os.path.join(self.tmp, "restored.sqlite3")
+        shutil.copyfile(self.path, restored)
+        with sqlite3.connect(restored) as conn:
+            conn.execute("update drafts set body = 'restored'")
+        conn.close()
+        for suffix in ("-wal", "-shm"):
+            if os.path.exists(self.path + suffix):
+                os.remove(self.path + suffix)
+        os.replace(restored, self.path)
+        self.assertEqual([one.body for one in self.store.drafts_of("alice")], ["restored"])
+        replaced = self.store.revision()
+        self.assertNotEqual(replaced, before)
+        self.assertEqual(self.store.revision(), replaced)
+        self.store.save_draft("alice", "id-1", "1", "after", 1001.0)
+        self.assertNotEqual(self.store.revision(), replaced)
