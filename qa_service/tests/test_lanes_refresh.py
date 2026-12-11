@@ -110,18 +110,16 @@ class ReadTest(LanesCase):
         self.assertEqual(self.store().load_open().read_at, built.lane_since)          # when the read began
 
     def test_the_waiting_tickets_show_the_wait_todays_page_shows(self):
-        self.refresh()
-        # a ticket whose row says when it was blocked: today's page knows its wait exactly, the lane's own sighting does not
-        self.board.rows_by_label["label-1"].append(tv.row(3, (tv.L1,), blockedTransitionAt="2026-11-30T08:00:00Z"))
-        self.board.open_rows.append(open_row(3, "blocked", "a-builder", (tv.L1,)))
+        # the rows say when each was blocked: today's page knows the wait exactly, the lane's own sighting would say "at least"
+        self.board.blocked_at = "2026-11-30T08:00:00Z"
         self.refresh()
         snapshot = waiting.snapshot_of(self.store().load_list().body)
-        mine = [one for one in snapshot.tickets if one.id == "id-3"][0]
+        mine = [one for one in snapshot.tickets if one.id == "id-1"][0]
         self.assertFalse(mine.waited_at_least)
-        self.assertEqual((self.ticket(3).lane, self.ticket(3).waited_from, self.ticket(3).at_least), (lanes.QA, mine.waiting_since, False))
+        self.assertEqual((self.ticket(1).lane, self.ticket(1).waited_from, self.ticket(1).at_least), (lanes.QA, mine.waiting_since, False))
         planned = snapshot.planning[0]
-        self.assertEqual((self.ticket(20).waited_from, self.ticket(20).at_least), (planned.since, planned.waited_at_least))
-        self.assertNotEqual(self.ticket(20).waited_from, self.ticket(20).lane_since)
+        self.assertEqual((self.ticket(20).waited_from, self.ticket(20).at_least), (planned.since, False))
+        self.assertTrue(self.ticket(41).at_least)             # no label: the lane's own sighting
 
     def test_a_refresh_costs_todays_calls_and_two_more(self):
         self.store().set_switch(SWITCH, False)
