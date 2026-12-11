@@ -300,6 +300,30 @@ class ArchiveTest(ta.Case):
         self.assertIn("This note was already sent to ACM-125", again)
         self.assertEqual(len(comments_made(self.board)), 1)
 
+    # The send moved the ticket out of the section it was sent from (a held closed ticket reopens on the comment and leaves the
+    # Archive): a replay names a section no list holds now, and is refused there too, with no draft kept.
+    def test_a_replayed_send_to_team_on_a_ticket_the_comment_reopened(self):
+        ta.SendTest.reopening_board_read_at_once(self)
+        token = self.token()
+        self.assertIn("Sent to the team", self.send(note=TEXT, token=token, identifier="ACM-125", inplace=True).text)
+        again = self.send(note=TEXT, token=token, identifier="ACM-125", inplace=True).text
+        self.assertIn("This note was already sent to ACM-125 0 seconds ago, so it was not sent again and nothing new was saved.", again)
+        self.assertEqual(len(comments_made(self.board)), 1)
+        self.assertEqual(self.drafts(), [])
+
+
+class TeamLeftTest(tt.TeamCase):
+    def test_a_replayed_team_note_on_a_ticket_that_left_its_round(self):
+        token = self.token()
+        self.notify(note=TEXT, token=token, identifier="ACM-46")
+        self.board.open_rows[-2]["labels"] = []
+        self.board.open_rows[-2]["labelIds"] = []
+        self.refresh()
+        again = self.notify(note=TEXT, token=token, identifier="ACM-46").text
+        self.assertIn("This note was already sent to ACM-46 0 seconds ago", again)
+        self.assertEqual(len(comments_made(self.board)), 1)
+        self.assertEqual(self.drafts(), [])
+
 
 class NoLongerWaitingTest(Case):
     def test_a_note_on_a_ticket_that_left_the_lists_is_sent_once(self):
