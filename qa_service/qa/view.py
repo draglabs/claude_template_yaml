@@ -24,13 +24,16 @@ if TYPE_CHECKING:       # only for the types of what is handed in: this module r
 BOARD_DOWN = ("The board cannot be reached, so the tickets waiting for you cannot be shown. "
               "A comment written on the ticket itself still works.")
 NO_RESULT = "There is no harness result for this commit. Nothing was tested on it, as far as this service knows: this is not a pass."
-NOTHING_WAITING = "Nothing is waiting for you. No ticket carries fdr_qa_1 or fdr_qa_2."
+# W-J18: with only tickets he must answer waiting, the head says the labels' sentence alone (the count says what waits).
+NO_ROUND_LABELS = "No ticket carries fdr_qa_1 or fdr_qa_2."
+NOTHING_WAITING = "Nothing is waiting for you. " + NO_ROUND_LABELS
 SHORT = 7
-NO_QA_TICKETS = "No ticket carries fdr_qa_1 or fdr_qa_2. A planning ticket is waiting for you: see the Planning tab."
+NO_QA_TICKETS = NO_ROUND_LABELS + " A planning ticket is waiting for you: see the Planning tab."
 NOTHING_PLANNING = "No planning ticket is waiting for you."
 # W-J6: the same sentences of a board narrowed to a phase, where the plain ones would say of the whole board what is true of the phase.
+NO_ROUND_LABELS_PHASE = "No ticket in this phase carries fdr_qa_1 or fdr_qa_2."
 NOTHING_WAITING_PHASE = "Nothing in this phase is waiting for you. No ticket in it carries fdr_qa_1 or fdr_qa_2."
-NO_QA_TICKETS_PHASE = "No ticket in this phase carries fdr_qa_1 or fdr_qa_2. A planning ticket in it is waiting for you: see the Planning tab."
+NO_QA_TICKETS_PHASE = NO_ROUND_LABELS_PHASE + " A planning ticket in it is waiting for you: see the Planning tab."
 NOTHING_PLANNING_PHASE = "No planning ticket in this phase is waiting for you."
 NEW_KEY, TOP_KEY, ORPHANS_KEY = "new", "top", "orphans"
 NEW_ROUND = "new"
@@ -596,10 +599,20 @@ def _longest_waiting(entries: Sequence[Dict[str, Any]]) -> str:
     return min(waiting)[3] if waiting else ""
 
 
+def _longest_counted(boards: Optional[Mapping[str, Dict[str, Any]]], kept: Any) -> str:
+    """W-J18: the tab of the card counted as waiting for him that has waited longest in its lane, by the open list's kept time there (what
+    such a card is ordered by, and its "Longest wait"; a card whose ticket is not kept comes last); "" when no board counts one. Asked
+    only when no round or planning ticket waits in a tab whose number is not 0."""
+    since = {one.identifier: one.waited_from for one in kept.tickets} if kept is not None else {}
+    counted = [(card["identifier"] not in since, since.get(card["identifier"], 0.0), card["identifier"], tab)
+               for tab, board in (boards or {}).items() for lane in board["lanes"] for card in lane["cards"] if card["counted"]]
+    return min(counted)[3] if counted else ""
+
+
 def _tabs(registration: "Registration", snapshot: Optional[Snapshot], waiting: Dict[str, Any], planning: Dict[str, Any],
           asked: str, framed: bool, extra: Optional[Mapping[str, str]] = None, sub: str = "",
           boards: Optional[Mapping[str, Dict[str, Any]]] = None, board_tabs: Optional[Mapping[str, str]] = None,
-          phase: str = "") -> Dict[str, Any]:
+          phase: str = "", kept: Any = None) -> Dict[str, Any]:
     """The row of tabs: each project that has a ticket on the page, and Planning last. A tab counts the tickets waiting in it
     (a pressed ticket that has left the lists keeps its section and its tab, and is not counted). W-J5, with the lanes drawn (`boards`):
     a tab for every board project with an open ticket (`board_tabs`, id -> the board's name), each counting what its board's head
@@ -629,7 +642,12 @@ def _tabs(registration: "Registration", snapshot: Optional[Snapshot], waiting: D
             tab["count"] = boards[tab["id"]]["count"] if tab["id"] in boards else 0
     ordered = tab_rules.order(found.values())
     ids = [tab["id"] for tab in ordered]
-    default = _longest_waiting(entries) or tab_rules.PLANNING_TAB
+    # W-J18: chosen by the count the tabs show: among the tabs whose number is not 0, the round or planning ticket that has waited
+    # longest decides, as before; with none in them, the counted card that has waited longest in its lane (a ticket he must answer).
+    # With every number 0, as before (Planning when nothing waits).
+    showing = {tab["id"] for tab in ordered if tab["count"]}
+    default = (_longest_waiting([entry for entry in entries if entry["tab"] in showing] if showing else entries)
+               or _longest_counted(boards, kept) or tab_rules.PLANNING_TAB)
     current = tab_rules.chosen(asked, ids, default)
     for index, tab in enumerate(ordered):
         tab.update(href=tab_rules.address(tab["id"], framed, sub=sub, phase=phase), current=tab["id"] == current, index=index)
@@ -708,6 +726,10 @@ def build(registration: "Registration", kept: Optional["KeptList"], rows: Mappin
                                    presses=_pressed_words(viewer), phases=phases.titles_of(lanes_kept),
                                    standing=lanes_in.kept, cut_from=cut)
         board_tabs = lanes_page.tab_of_ticket(lanes_kept)
+        if not waiting["tickets"] and waiting["empty"] in (NOTHING_WAITING, NOTHING_WAITING_PHASE) and any(
+                one["count"] for one in boards.values()):
+            # W-J18: a ticket he must answer is counted: the head does not say nothing is waiting above a count that says one is.
+            waiting["empty"] = NO_ROUND_LABELS_PHASE if phase else NO_ROUND_LABELS
         opened = _opened(entries, lanes_in.card, viewer)
         if opened is not None:
             tab = opened["tab"]           # the open card's own tab: a link to a card lands on it
@@ -715,7 +737,7 @@ def build(registration: "Registration", kept: Optional["KeptList"], rows: Mappin
             "site_url": registration.dev_origins[0] if registration.dev_origins else "",
             "release_url": "https://%s/release" % registration.qa_host if registration.releases else "",
             "no_result": NO_RESULT, "rerun": rerun or {"state": "absent"}, "harness_said": harness_said or {},
-            **_tabs(registration, snapshot, waiting, planning, tab, framed, archive_tabs, sub, boards, board_tabs, phase)}
+            **_tabs(registration, snapshot, waiting, planning, tab, framed, archive_tabs, sub, boards, board_tabs, phase, lanes_kept)}
     # W-J7: which tickets have a section, for where a link to one leads (pages._index); no part of any print
     page["sections"] = sections_of(snapshot, viewer) if waiting["state"] == "list" else {}
     if boards is not None:
