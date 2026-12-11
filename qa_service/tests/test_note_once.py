@@ -235,6 +235,15 @@ class PressUnchangedTest(Case):
         self.assertIn(TEXT, self.board.writes[-1]["body"])
 
 
+class NewTicketTest(Case):
+    def test_the_new_ticket_box_is_not_under_the_rule(self):
+        for _ in range(2):
+            self.assertIn("Opened", self.post("/notify", ticket="", round="new", note=TEXT, inplace=True).text)
+        self.assertEqual([one["call"] for one in self.board.writes], ["create_issue", "create_issue"])
+        with sqlite3.connect(self.registry_store().path) as conn:
+            self.assertEqual(conn.execute("select count(*) from note_sends").fetchone()[0], 0)
+
+
 class StoreTest(Case):
     def test_the_ledger_keeps_a_digest_never_the_text_and_is_pruned_after_the_minute(self):
         self.notify()

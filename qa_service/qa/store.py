@@ -203,6 +203,17 @@ create table if not exists posted_notes (
     text      text not null,      -- what Notify the team posted, so it can be shown before the board is read again
     at        real not null
 );
+-- W-J17: each note Notify the team is sending, sent or holds as may have been sent, by ticket, for the minute a typed note equal to it is
+-- refused (claim_notes). A digest of the text, never the text. Pruned at the next claim once past the minute; a send on its way never is.
+create table if not exists note_sends (
+    ticket    text not null,
+    digest    text not null,      -- sha256 of the note's text as it is posted
+    username  text not null,
+    token     text not null,      -- the claim of the request that sends it
+    state     text not null check (state in ('sending', 'sent', 'held')),
+    at        real not null       -- when it was claimed; when the board answered, once it has (or did not)
+);
+create index if not exists note_sends_by_ticket on note_sends (ticket, digest);
 create table if not exists results (
     session_hash text not null,   -- the session the sentence is for
     key       text not null,      -- the section it is shown in
@@ -474,6 +485,24 @@ class Posted(NamedTuple):
     at: float
 
 
+class NoteSend(NamedTuple):
+    """W-J17: a note of the same text on the ticket, as note_sends keeps it: its state (sending, sent, held), when, and whether it is the
+    asking person's own."""
+    state: str
+    at: float
+    mine: bool
+
+
+def note_digest(text: str) -> str:
+    """What note_sends keeps of a note's text: its sha256, never the text."""
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+# The newest record of a text on a ticket that refuses it: on its way (whatever its age), or sent or held inside the minute.
+NOTE_SEND_FOUND = ("select state, at, username from note_sends where ticket = ? and digest = ? and (state = 'sending' or at > ?) "
+                   "order by at desc, rowid desc limit 1")
+
+
 # What Notify the team posted is shown from here until the board has been read again, and kept no longer than this.
 POSTED_KEPT_S = 86400
 PRESS_COLUMNS = ("id, ticket, round, since, kind, username, pressed_at, commit_sha, answer, state, draft_ids, "
@@ -581,6 +610,7 @@ class Store:
             # A claim belongs to a request. One left by an earlier process may have been sent, and no one is sending it
             # now: it is held for its owner to choose, never released as if it had not gone and never hidden.
             conn.execute("update drafts set claim = '', held = 1 where claim != ''")
+            conn.execute("update note_sends set state = 'held' where state = 'sending'")      # W-J17: the same, for the refusal's minute
         self._carry_over()
         self._clean_switches()
         with closing(self._connect()) as conn, conn:
@@ -1114,6 +1144,11 @@ class Store:
                    verified: bool = True) -> int:
         """Keeps a draft, and returns its id. The same words already kept for this person, ticket and round (unsent, not held back, not
         being sent) are that draft: a second Save, a repeated post or a forged one never makes a second (W-H7 fix 3)."""
+        return self.keep_draft(username, ticket, round_, body, now, identifier, verified)[0]
+
+    def keep_draft(self, username: str, ticket: str, round_: str, body: str, now: float, identifier: str = "",
+                   verified: bool = True) -> Tuple[int, bool]:
+        """save_draft, and whether this call made the draft (False: the same words were kept already)."""
         with closing(self._connect()) as conn:
             conn.execute("begin immediate")
             same = conn.execute("select id from drafts where username = ? and ticket = ? and round = ? and body = ? and held = 0 and claim = ''",
@@ -1122,7 +1157,7 @@ class Store:
                 "insert into drafts (username, ticket, round, body, created, identifier, verified) values (?, ?, ?, ?, ?, ?, ?)",
                 (username, ticket, round_, body, now, identifier, int(verified))).lastrowid
             conn.execute("commit")
-            return found
+            return found, same is None
 
     def count_unverified(self, username: str) -> int:
         """How many of the user's drafts are for tickets no list held and the board has not confirmed."""
@@ -1190,25 +1225,78 @@ class Store:
             conn.execute("commit")
         return [Draft(*row) for row in rows]
 
-    def release_claim(self, token: str) -> None:
-        """The board refused: the drafts are the user's again, as they were."""
+    def claim_notes(self, username: str, ticket: str, round_: str, token: str, *, typed: str, typed_draft: Optional[int], now: float,
+                    within: float, include_held: bool = False) -> Tuple[List[Draft], Optional[NoteSend]]:
+        """W-J17: Notify the team's claim (claim_drafts), deciding in the same transaction whether the note typed with it goes. `typed`:
+        the text typed in the box as it is posted ("" for none). When a note of that text on this ticket is being sent now, or was sent
+        or is held as may have been sent less than `within` ago, by anyone, nothing is claimed, the draft this request made of it
+        (`typed_draft`) is deleted when nothing has claimed it since (the same words are on the ticket, on their way, or held), and that
+        note is returned. Else the drafts are claimed and each text is recorded as being sent under `token` at `now`, so a second request
+        finds it; a held draft claimed again replaces its own held record. Records past `within` are pruned here, never one on its way."""
         with closing(self._connect()) as conn:
-            conn.execute("update drafts set claim = '' where claim = ?", (token,))
+            conn.execute("begin immediate")
+            try:
+                conn.execute("delete from note_sends where state != 'sending' and at <= ?", (now - within,))
+                if typed:
+                    found = conn.execute(NOTE_SEND_FOUND, (ticket, note_digest(typed), now - within)).fetchone()
+                    if found is not None:
+                        if typed_draft is not None:
+                            conn.execute("delete from drafts where id = ? and username = ? and claim = '' and held = 0", (typed_draft, username))
+                        conn.execute("commit")
+                        return [], NoteSend(found[0], found[1], found[2] == username)
+                rows = conn.execute("select id, username, ticket, round, body, created, held from drafts where username = ? and ticket = ? "
+                                    "and round = ? and claim = '' and (held = 0 or ?) order by created, id",
+                                    (username, ticket, round_, int(include_held))).fetchall()
+                for row in rows:
+                    conn.execute("update drafts set claim = ?, held = 0 where id = ?", (token, row[0]))
+                for digest in dict.fromkeys(note_digest(row[4]) for row in rows) if ticket else ():      # the New Ticket box has no ticket
+                    if any(row[6] for row in rows if note_digest(row[4]) == digest):
+                        conn.execute("delete from note_sends where ticket = ? and digest = ? and username = ? and state = 'held'",
+                                     (ticket, digest, username))
+                    conn.execute("insert into note_sends values (?, ?, ?, ?, 'sending', ?)", (ticket, digest, username, token, now))
+                conn.execute("commit")
+            except BaseException:
+                conn.execute("rollback")
+                raise
+        return [Draft(*row[:6]) for row in rows], None
 
-    def delete_claimed(self, token: str) -> int:
-        """The board took them: these drafts, and no others, are gone."""
+    def note_send(self, ticket: str, text: str, now: float, within: float, username: str) -> Optional[NoteSend]:
+        """The newest note of this text on the ticket being sent now, or sent or held less than `within` ago (claim_notes' rule, read
+        only: what it says decides nothing that is sent); None when there is none."""
         with closing(self._connect()) as conn:
-            return conn.execute("delete from drafts where claim = ?", (token,)).rowcount
+            found = conn.execute(NOTE_SEND_FOUND, (ticket, note_digest(text), now - within)).fetchone()
+        return NoteSend(found[0], found[1], found[2] == username) if found is not None else None
+
+    def release_claim(self, token: str) -> None:
+        """The board refused: the drafts are the user's again, as they were, and their texts are no longer being sent (W-J17)."""
+        with closing(self._connect()) as conn:
+            conn.execute("begin immediate")
+            conn.execute("update drafts set claim = '' where claim = ?", (token,))
+            conn.execute("delete from note_sends where token = ?", (token,))
+            conn.execute("commit")
+
+    def delete_claimed(self, token: str, at: Optional[float] = None) -> int:
+        """The board took them: these drafts, and no others, are gone, and their texts are recorded as sent, at `at` when given (W-J17)."""
+        with closing(self._connect()) as conn:
+            conn.execute("begin immediate")
+            gone = conn.execute("delete from drafts where claim = ?", (token,)).rowcount
+            conn.execute("update note_sends set state = 'sent', at = coalesce(?, at) where token = ?", (at, token))
+            conn.execute("commit")
+        return gone
 
     def hold_drafts(self, username: str, ids: Sequence[int]) -> None:
         """Exactly these drafts of the user's may have been sent, and it cannot be told: they stay, held back from a blind resend."""
         with closing(self._connect()) as conn:
             conn.executemany("update drafts set held = 1 where id = ? and username = ? and claim = ''", [(one, username) for one in ids])
 
-    def hold_claim(self, token: str) -> None:
-        """No answer came, so they may have been sent: they stay, held back from a blind resend."""
+    def hold_claim(self, token: str, at: Optional[float] = None) -> None:
+        """No answer came, so they may have been sent: they stay, held back from a blind resend, and their texts are recorded as held,
+        at `at` when given (W-J17)."""
         with closing(self._connect()) as conn:
+            conn.execute("begin immediate")
             conn.execute("update drafts set claim = '', held = 1 where claim = ?", (token,))
+            conn.execute("update note_sends set state = 'held', at = coalesce(?, at) where token = ?", (at, token))
+            conn.execute("commit")
 
     def delete_all_drafts_of(self, username: str) -> int:
         """Every draft of a user who was removed: unsent, held, and any a request was sending."""
@@ -1216,9 +1304,17 @@ class Store:
             return conn.execute("delete from drafts where username = ?", (username,)).rowcount
 
     def discard_held(self, username: str, ticket: str, round_: str) -> int:
+        """His held drafts of the section are gone, and so is the held record of each text (W-J17): typed again, it is not said to be
+        held."""
         with closing(self._connect()) as conn:
-            return conn.execute("delete from drafts where username = ? and ticket = ? and round = ? and held = 1 and claim = ''",
-                                (username, ticket, round_)).rowcount
+            conn.execute("begin immediate")
+            where = "where username = ? and ticket = ? and round = ? and held = 1 and claim = ''"
+            bodies = [row[0] for row in conn.execute("select body from drafts " + where, (username, ticket, round_)).fetchall()]
+            gone = conn.execute("delete from drafts " + where, (username, ticket, round_)).rowcount
+            conn.executemany("delete from note_sends where ticket = ? and digest = ? and username = ? and state = 'held'",
+                             [(ticket, note_digest(body), username) for body in dict.fromkeys(bodies)])
+            conn.execute("commit")
+        return gone
 
     # --- what Notify the team posted ---
 

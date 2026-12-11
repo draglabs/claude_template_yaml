@@ -43,6 +43,7 @@ from dataclasses import asdict, dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Collection, Dict, Mapping, Optional, Sequence, Tuple
 
 from . import tabs as tab_rules
+from .archive import holder_of
 from .times import parse_time
 from .agent_names import BUILDERS, LEAD, REFACTOR          # whose a ticket is: its assignee's name on the board (the spec)
 from .presses import RESOLVED as CLOSED_STATUSES            # a closed ticket's statuses: not kept, and not a row that could not be read
@@ -126,6 +127,9 @@ class OpenTicket:
     # Ruled 2026-12-11: the open child ticket the row names when its `blockerAttention.reason` is `active_child` (counted 1 or more):
     # its identifier in a ticket name's shape, "" for one not in that shape; None when the row names no open child.
     child: Optional[str] = None
+    # W-J17: True when the row SAYS nobody holds it (nobody_holds); False when it says somebody does; None when it does not say, or in a
+    # list kept before: taken as held.
+    nobody_holds: Optional[bool] = None
 
     @property
     def is_stopped(self) -> bool:
@@ -326,7 +330,8 @@ def read(rows: Sequence[Any], dropped: Sequence[Tuple[str, str]], *, company: st
             goal=_id(row.get("goalId")), run_active=run_active, run_seen_at=began if run_active else run_seen,
             lane=lane, lane_since=since, lane_updated=updated, waited_from=waited, at_least=at_least,
             tab=tab_rules.tab_of(project_id, projects.get(project_id, ""), planning_project_id),
-            started=(row.get("startedAt") is not None) if "startedAt" in row else None, child=child_of(row)))
+            started=(row.get("startedAt") is not None) if "startedAt" in row else None, child=child_of(row),
+            nobody_holds=nobody_holds(row)))
     came = len(rows) + len(dropped)
     full = came >= limit
     # A full list says of no ticket that it left: those kept before and not in it are remembered (the latest seen first, as many as a list).
@@ -336,6 +341,17 @@ def read(rows: Sequence[Any], dropped: Sequence[Tuple[str, str]], *, company: st
                 goals=tuple(goals), goals_problem=goals_problem,
                 projects=tuple(sorted((project_id, _words(name)) for project_id, name in projects.items() if project_id in placed)),
                 projects_asked_at=projects_asked_at, unplaced=tuple(sorted(unplaced)), absent=absent)
+
+
+def nobody_holds(row: Mapping[str, Any]) -> Optional[bool]:
+    """W-J17: whether a board row says nobody holds the ticket, by the Archive's rule for its agent (archive.holder_of: null or blank text
+    is nobody; no key, or not text, does not say) and with no person assigned (`assigneeUserId` text that is not blank is somebody;
+    anything else is no person). True: nobody; False: somebody; None: the row does not say, taken as held."""
+    agent = holder_of(row)
+    if agent is None:
+        return None
+    person = row.get("assigneeUserId")
+    return not agent and not (isinstance(person, str) and person.strip())
 
 
 def child_of(row: Mapping[str, Any]) -> Optional[str]:

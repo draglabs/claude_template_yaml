@@ -66,7 +66,8 @@ SENDING_SAYS = ("Send to team posts your note as one comment on this closed tick
 # Paperclip v2026.1207.0: a person's comment reopens a closed ticket only when it has an assigned agent. One nobody holds stays closed.
 UNHELD_SAYS = ("Send to team posts your note as one comment on this closed ticket and changes nothing else on it. Nobody holds this "
                "ticket, so nobody is woken and it will not come back to the waiting list by itself.")
-UNHELD_SENT = "Nobody holds %s, so nobody was woken and it stays closed: it will not come back to the waiting list by itself."
+NOBODY_WOKEN = "Nobody holds %s, so nobody was woken"          # W-J17: the team round's answer says it too (team.NOBODY_WOKEN)
+UNHELD_SENT = NOBODY_WOKEN + " and it stays closed: it will not come back to the waiting list by itself."
 HOLDER_MAX = 100                    # what is kept of an assigneeAgentId, at most
 NO_LONGER_CLOSED = "%s was no longer closed when this page read it before sending: someone had reopened it, so this note is on an open ticket."
 

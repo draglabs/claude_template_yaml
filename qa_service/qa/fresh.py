@@ -47,6 +47,9 @@ TICKET_FLOOR_S = 5
 # W-J11: a press that left no record (the board refused its update, or its read of the ticket failed), repeated on the same ticket and of
 # the same kind within this long, is answered from that refusal with its age (qa/refusals.py). Any other press is sent at once.
 REFUSED_FLOOR_S = 5
+# W-J17: a note typed in Notify the team's box whose text equals one this service posted, is posting, or holds as may have been sent on
+# that ticket within this long is refused (store.claim_notes): nothing is posted. After it, the same text is sent as any.
+NOTE_ONCE_S = 60
 # The apps' status addresses are not the board, and a release followed from an open needs them as they are: they are not floored.
 FLOORED_STEPS = ("board", "runs", "accepted", "lanes")
 

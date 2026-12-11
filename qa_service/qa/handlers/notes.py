@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import secrets
 
-from .. import comments, planning, presses, settle, team, view
+from .. import comments, fresh, lanes, planning, presses, settle, team, view
+from ..store import NoteSend
 from ..web import Request, Response
 from ..wellformed import MAX_ID, whole_number
 from . import archive as archive_handlers, section
@@ -90,6 +91,33 @@ RIDING = ("That note went with a press the board has not answered yet, so it can
           "Nothing was changed.")
 
 
+# W-J17: a typed note whose text equals one this service posted, is posting, or holds on that ticket within fresh.NOTE_ONCE_S is not sent
+# again. As ALREADY_SAVED, nothing new is kept: the same words are on the ticket, on their way to it, or held as his draft.
+NOTE_SENT = "This note was already sent to %s %s ago, so it was not sent again and nothing new was saved."
+NOTE_ON_ITS_WAY = ("This note is on its way to %s (sent %s ago, and the board has not answered yet), so it was not sent again and nothing "
+                   "new was saved.")
+NOTE_HELD = ("The same note is held: it was sent to %s %s ago and the board did not answer, so it was not sent again; look at the ticket, "
+             "then use Send again or Discard these notes.")
+NOTE_HELD_ELSEWHERE = ("This note was sent to %s %s ago by another presser and the board did not answer, so it may be there; it was not "
+                       "sent again and nothing new was saved.")
+
+
+def _ago(seconds: float) -> str:
+    whole = int(max(0.0, seconds))
+    return "%d second%s" % (whole, "" if whole == 1 else "s")
+
+
+def once_words(found: NoteSend, identifier: str, now: float) -> str:
+    """The refusal of a typed note already sent, on its way, or held (store.claim_notes), with when."""
+    words = {"sent": NOTE_SENT, "sending": NOTE_ON_ITS_WAY}.get(found.state) or (NOTE_HELD if found.mine else NOTE_HELD_ELSEWHERE)
+    return words % (identifier or "that ticket", _ago(now - found.at))
+
+
+def _typed(request: Request, kind: str) -> str:
+    """The note typed with this post as it is posted, for the once rule: none for the New Ticket box (no ticket to compare on)."""
+    return "" if kind == "new" else _clean(request.form.get("note", ""))
+
+
 def notify(request: Request) -> Response:
     """Notify the team: the person's drafts of one section as ONE comment on its ticket, or, for the New Ticket box,
     as one new ticket."""
@@ -115,7 +143,11 @@ def notify(request: Request) -> Response:
     resend = request.form.get("resend") == "yes"
     if not too_long and not any(resend or not one.held for one in store.drafts_for(user, ticket_id, draft_round)):
         # W-J9: nothing it could send (claim_drafts' own rule): said before any read, so a post with nothing to send costs the board nothing.
-        return section.answer(request, key, _held_words(store, user, ticket_id, round_, draft_round) or NOTHING_TO_SEND)
+        # W-J17: what he typed was taken by another request sending the same words: that is said, as the claim would say it.
+        typed = _typed(request, kind)
+        found = store.note_send(ticket_id, typed, request.now, fresh.NOTE_ONCE_S, user) if typed else None
+        return section.answer(request, key, once_words(found, ticket.identifier, request.now) if found is not None
+                              else _held_words(store, user, ticket_id, round_, draft_round) or NOTHING_TO_SEND)
     reopened = ""
     if kind in ("orphan", "archive"):
         # No list holds this ticket, or only the Archive's (a closed ticket, W-H11): it is read fresh from the board first, and written to
@@ -172,10 +204,16 @@ def notify(request: Request) -> Response:
     token = secrets.token_hex(8)
     returned = False          # the board has answered: a failure after that may be of a comment that went
     try:
-        drafts = store.claim_drafts(user, ticket_id, draft_round, token, include_held=resend)
+        # W-J17: the once rule is decided in the claim's own transaction: the second of two posts at once finds the first's claim.
+        drafts, found = store.claim_notes(user, ticket_id, draft_round, token, typed=_typed(request, kind),
+                                          typed_draft=getattr(request, "typed_draft", None), now=request.now, within=fresh.NOTE_ONCE_S,
+                                          include_held=resend)
+        if found is not None:
+            return section.answer(request, key, once_words(found, ticket.identifier, request.now))
         if not drafts:
             return section.answer(request, key, NOTHING_TO_SEND)
-        bodies, shown = [one.body for one in drafts], section.commits(request)
+        # The same words twice among his drafts (two requests saved them while a send of the first was refused) are one note.
+        bodies, shown = list(dict.fromkeys(one.body for one in drafts)), section.commits(request)
         board = section.board_for_press(request)
         if kind == "new":
             result, sentence = _open_ticket(request, board, bodies, shown)
@@ -183,21 +221,23 @@ def notify(request: Request) -> Response:
             posted = board.add_comment(ticket.id, comments.notes_comment(bodies, user, shown))
             result = "sent" if posted.ok else "unknown" if posted.unknown else "refused"
             sentence = ("Sent %d note%s on %s as one comment. Neither a press nor a decision was made."
-                        % (len(drafts), "" if len(drafts) == 1 else "s", ticket.identifier or "that ticket") if result == "sent"
+                        % (len(bodies), "" if len(bodies) == 1 else "s", ticket.identifier or "that ticket") if result == "sent"
                         else MAY_HAVE_BEEN_SENT if result == "unknown"
                         else "Nothing was sent: %s Your notes are safe here." % posted.problem)
         returned = True
         if result in ("sent", "unknown"):
             request.app.refresher.changed(request.project)    # W-J8: a note sent (or maybe sent) is waited on: the lists' floor lifts once
         if result == "sent":
-            store.delete_claimed(token)          # exactly the drafts that went, and only because the board accepted them
+            store.delete_claimed(token, request.app.clock())          # exactly the drafts that went, and only because the board accepted them
             if kind != "new":
                 store.add_posted(ticket.id, round_, "\n\n".join(bodies), request.now)
             if kind == "archive":
                 archive_handlers.sent(request, ticket.id)
-                sentence = SENT_TO_TEAM % (len(drafts), "" if len(drafts) == 1 else "s", ticket.identifier) + reopened
+                sentence = SENT_TO_TEAM % (len(bodies), "" if len(bodies) == 1 else "s", ticket.identifier) + reopened
+            elif kind == "team" and lanes.nobody_holds(row):
+                sentence += " " + team.NOBODY_WOKEN % ticket.identifier       # the send's own fresh read says nobody holds it
         elif result == "unknown":
-            store.hold_claim(token)
+            store.hold_claim(token, request.app.clock())
         else:
             store.release_claim(token)
         sentence += landed_too

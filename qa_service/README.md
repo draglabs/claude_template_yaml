@@ -844,6 +844,21 @@ and protected release tags that only the service's release token may create. Wha
   answered. With no draft there is no button, and a forged post posts nothing. For the New Ticket box it creates one ticket
   in the registration's `board.planning_project` for `FW_Strategist` (the project's id and the agent's id are looked up by
   name), its description starting `New ticket`, its title the first line of the first draft.
+- **A typed note is sent once (W-J17).** A note typed in the box with Notify the team (every section that sends one: a waiting or
+  planning section, a team round, the Archive's Send to team, the notes on tickets no longer waiting) whose text, as it is posted (line
+  ends made `\n`, outer blanks trimmed), equals one this service is sending, sent, or holds as may have been sent on that ticket, by any
+  presser, less than `fresh.NOTE_ONCE_S` (60 s) ago is refused: nothing is posted and nothing new is saved (as "already saved as a
+  draft": the same words are on the ticket, on their way, or held), and the answer says which, with when ("This note was already sent
+  to NTH-1 12 seconds ago, so it was not sent again and nothing new was saved."; "...is on its way to..."; "The same note is held:
+  ... use Send again or Discard these notes."; another presser's held note: "...by another presser..."). It is decided in Notify's
+  own claim (`store.claim_notes`, one transaction): the claim records each text it takes as being sent (`note_sends`: ticket, a sha256
+  of the text, never the text, who, the claim, when) before the board is called, so the second of two posts at once finds the first's
+  record. Board took it: recorded sent, at the answer. Board refused it, or this service failed before it answered: the record goes
+  with the claim, and the same text can be sent at once. No answer: recorded held; Send again replaces it, Discard these notes deletes
+  it. A send still on its way refuses whatever its age; every other record is pruned at the next claim once past the minute, and a
+  record left on its way by a stopped process is held at the next open. After the minute, or for a different text, a note is sent as
+  before; a saved draft is never refused (it is consumed by its send), and the same words saved and typed are one note in one comment.
+  The New Ticket box (no ticket yet) and a press's note are not under this rule.
 - **The first lines** are alone on the first line: `QA notes`, `QA complete`, `Accept`, `Accept, keep the flag`,
   `Write the ticket`, `Cut the ticket`. Under it his drafts, every line quoted (`> `), so a line of his starting `#`
   stays his line. Then two closing lines: `By: <username>` and `Deployed commit: <sha>`. When a dev status is not
@@ -2046,6 +2061,11 @@ are in `qa/lanes_page.py`, the page's part in `_lanes.html`, `_card.html`, `_car
   that no longer asks him, so `team_reads` holds no more rows than tickets ask at one time. A viewer sees the panel and what is asked, and no notes box. *The post*: Notify the team's path (the typed note saved first;
   nothing to send answered before any read; one fresh read of the ticket, `issue`, checked as this project's; then one comment, recorded,
   held when the board does not answer and sent again by Send again; no label, no status: the comment wakes the ticket's assigned agent).
+  *Nobody holds it* (W-J17): when the kept open row SAYS nobody holds the ticket (`lanes.nobody_holds`: `assigneeAgentId` null or blank
+  text, by the Archive's `archive.holder_of`, and no person in `assigneeUserId`; kept as `OpenTicket.nobody_holds`), the sentence above
+  the box is `team.UNHELD_SAYS` ("Nobody holds this ticket, so Notify the team posts your note as one comment on it and nobody is
+  woken"); a row that does not say (no key, or a list kept before) is taken as held. After a send whose own fresh read says nobody holds
+  it, the answer adds "Nobody holds <identifier>, so nobody was woken."
   What moved between the page and the post is said and nothing is posted, the note kept as a draft: from the fresh read, closed
   ("<identifier> is done on the board now..."), waiting for him in a round (`fdr_qa_1`, `fdr_qa_2`, `fdr_start`, or the Strategist's
   `fdr_question` ticket in the Planning project), no longer asking him (Open to answer: neither label), no longer In progress (Ask the team: its lane by the read's
