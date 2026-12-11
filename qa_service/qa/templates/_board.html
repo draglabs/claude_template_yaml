@@ -15,7 +15,7 @@
   {% endif %}</div><!-- board head -->
 
   <nav class="qa-tabs" aria-label="Board projects"><ul>
-    {% for tab in page.tabs %}<li><a href="{{ tab.href }}" data-qa-tab="{{ tab.id }}"{% if tab.current %} aria-current="page"{% endif %}>{{ tab.label }} <span class="qa-count">{{ tab.count }}<span class="qa-sr"> waiting</span></span></a></li>
+    {% for tab in page.tabs %}<li><a href="{{ tab.href }}" data-qa-tab="{{ tab.id }}"{% if tab.current %} aria-current="page"{% endif %}><bdi>{{ tab.label }}</bdi> <span class="qa-count">{{ tab.count }}<span class="qa-sr"> waiting</span></span></a></li>
     {% endfor %}
   </ul></nav>{% set archived = page.get("archive") %}{% if archived %}
 {% include "_subtabs.html" %}
@@ -31,7 +31,7 @@
         <h3>
           <a href="{{ entry.url }}" target="_blank" rel="noopener noreferrer">{{ t.identifier }}</a>
           <span class="qa-tag qa-project">{{ t.project_words }}</span>{% with phased = entry.get("phase") %}{% include "_phase.html" %}{% endwith %}
-          {{ t.title }}
+          <bdi>{{ t.title }}</bdi>
         </h3>{% if entry.get("cut_from") %}
         <p class="qa-sub qa-cut-from">Cut from {{ entry.cut_from|markdown(3, waiting.board_base, waiting.ticket_prefix, inline=True) }}</p>{% endif %}
         {% if t.is_start %}{# W-J1: the stage before the QA stage. Where it stands (Not started, or what its
@@ -101,7 +101,7 @@
       {% for entry in planning.tickets %}{% set t = entry.ticket %}
       <article class="qa-ticket qa-ticket-planning" data-qa-unit="{{ entry.acts.key }}" data-qa-fp="{{ entry|head_print }}"{% if boards %} data-qa-card-of="{{ entry.acts.key }}"{% if page.open_key == entry.acts.key %} data-qa-open-card{% endif %}{% endif %}>{% if boards %}
         <form class="qa-card-close" method="get" action="/"><input type="hidden" name="tab" value="{{ tab.id }}">{% include "_phase_field.html" %}<button class="qa-btn" type="submit" data-qa-card-close="{{ tab.href }}">Close {{ t.identifier }}</button></form>{% endif %}
-        <h3><a href="{{ entry.url }}" target="_blank" rel="noopener noreferrer">{{ t.identifier }}</a>{% with phased = entry.get("phase") %}{% include "_phase.html" %}{% endwith %} {{ t.title }}</h3>{% if entry.get("cut_from") %}
+        <h3><a href="{{ entry.url }}" target="_blank" rel="noopener noreferrer">{{ t.identifier }}</a>{% with phased = entry.get("phase") %}{% include "_phase.html" %}{% endwith %} <bdi>{{ t.title }}</bdi></h3>{% if entry.get("cut_from") %}
         <p class="qa-sub qa-cut-from">Cut from {{ entry.cut_from|markdown(3, waiting.board_base, waiting.ticket_prefix, inline=True) }}</p>{% endif %}
         {% if entry.pressed_only %}
         <p class="qa-sub">Pressed. Its next check is not ready yet.</p>

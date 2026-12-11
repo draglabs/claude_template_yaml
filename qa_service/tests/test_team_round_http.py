@@ -22,7 +22,7 @@ def article(text, identifier):
 
 
 def tab_counts(text):
-    return dict(re.findall(r'data-qa-tab="([^"]+)"[^>]*>[^<]*<span class="qa-count">(\d+)<', text))
+    return dict(re.findall(r'data-qa-tab="([^"]+)"[^>]*><bdi>[^<]*</bdi> <span class="qa-count">(\d+)<', text))
 
 
 class TeamCase(tl.LanesCase):

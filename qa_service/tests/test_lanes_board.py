@@ -59,9 +59,9 @@ class ReadOnlyBoardTest(BoardCase):
         app = board_of(text, "p-p1")
         self.assertIn('<span class="qa-board-number">2</span> waiting for you', app)
         self.assertIn("on <bdi>App</bdi>: 1 to try, 1 to accept.", app)
-        counts = dict(re.findall(r'data-qa-tab="([^"]+)"[^>]*>[^<]*<span class="qa-count">(\d+)<', text))
+        counts = dict(re.findall(r'data-qa-tab="([^"]+)"[^>]*><bdi>[^<]*</bdi> <span class="qa-count">(\d+)<', text))
         self.assertEqual(counts, {"p-p1": "2", "p-p2": "0", "planning": "1"})     # Website has only a ticket of the team's: a tab, counting 0
-        self.assertIn('data-qa-tab="p-p2">Website <span class="qa-count">0<', text)                 # named as the board names the project
+        self.assertIn('data-qa-tab="p-p2"><bdi>Website</bdi> <span class="qa-count">0<', text)                 # named as the board names the project
 
     def test_what_fills_each_lane_is_said_with_the_labels_by_name(self):
         app = board_of(self.page(path="/?tab=p-p1"), "p-p1")
@@ -256,7 +256,7 @@ class WindowTest(BoardCase):
                 self.assertEqual(self.plain(framed), self.plain(page))
 
     def test_a_tab_counts_the_same_in_the_window_and_on_the_page(self):
-        tabs = r'data-qa-tab="([^"]+)"[^>]*>[^<]*<span class="qa-count">(\d+)<'
+        tabs = r'data-qa-tab="([^"]+)"[^>]*><bdi>[^<]*</bdi> <span class="qa-count">(\d+)<'
         page, framed = self.page(path="/?tab=p-p1"), self.page(path="/?tab=p-p1&frame=1")
         self.assertEqual(re.findall(tabs, framed), re.findall(tabs, page))
         self.assertIn(("p-p1", "2"), re.findall(tabs, framed))                  # the board's count: what its head says
