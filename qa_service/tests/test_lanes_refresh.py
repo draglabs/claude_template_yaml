@@ -1,0 +1,452 @@
+"""W-J4: the service reads a project's open tickets, labelled or not, and its company's goals, behind the `lanes` switch, as a step of its
+refresh (`lanes`, last, floored as the lists are). Through the WSGI app against the fake board; every value is made up.
+
+Off (never switched on, switched off, switched off after use, a step queued before it went off): no new call to the board, and the page,
+the kept list, its version and the store's tables are as on main. On: one list call and one goals call a refresh, nothing else of
+today's reads changed, and nothing a person sees changed either: the lanes are W-J5's to draw."""
+import json
+import os
+import re
+import shutil
+import sqlite3
+import tempfile
+from unittest import mock
+
+import helpers
+import test_notes_presses as tn
+import test_view_page as tv
+from qa import fresh, lanes, refresh, waiting
+from qa.answer import Answer
+from qa.board import Identity
+from qa.fakes.services import FakeServices
+from qa.wsgi import App
+
+HOST = tn.HOST
+SWITCH = lanes.SWITCH
+AGENTS = tn.AGENTS + [{"id": "a-par", "name": "FW_Parallel_Developer"}, {"id": "a-orch", "name": "FW_Orchestrator"}]
+NO_LINK = {"unresolvedBlockerCount": 0, "reason": None, "sampleBlockerIdentifier": None, "state": "none"}
+
+
+def open_row(n, status="in_progress", assignee="a-par", labels=(), project="p1", **extra):
+    """A row of the company's open list (the keys of the live board's list row, 2026-12-10)."""
+    data = tv.row(n, labels, labelIds=[one["id"] for one in labels], status=status, assigneeAgentId=assignee, projectId=project,
+                  goalId=None, blockerAttention=dict(NO_LINK), activeRun=None, descriptionTruncated=False, companyId="acme",
+                  description="**What:** ticket %d." % n)
+    data.update(extra)
+    return data
+
+
+def lane_board(board):
+    """The open list of tn.Case's board (its two waiting tickets and its planning ticket, as the open list has them) and tickets with no
+    label: a builder's in progress with a run, the refactor developer's, one blocked by an open ticket, one of another board project
+    the registration does not name; and two goals."""
+    board.agent_rows = list(AGENTS)
+    board.open_rows = [
+        open_row(1, "blocked", "a-builder", (tv.L1,)), open_row(2, "blocked", "a-builder", (tv.L2,)),
+        open_row(20, "blocked", "a-strat", (tn.L4,), project="pp"),
+        open_row(41, "in_progress", "a-par", goalId="goal-1", activeRun={"id": "run-1"}),
+        open_row(42, "in_review", "a-ref"),
+        open_row(43, "blocked", "a-orch", blockerAttention={"unresolvedBlockerCount": 1, "reason": "active_dependency",
+                                                            "sampleBlockerIdentifier": "ACM-41", "state": "blocked"}),
+        open_row(44, "todo", None, project="p2"),
+    ]
+    board.goal_rows = [{"id": "goal-1", "companyId": "acme", "title": "exec-first"}, {"id": "goal-2", "companyId": "acme", "title": "exec-second"}]
+
+
+class LanesCase(tn.Case):
+    switch_on = True
+
+    def setUp(self):
+        super().setUp()
+        lane_board(self.board)
+        self.board.project_names = {"p1": "App", "pp": "Planning", "p2": "Website"}
+        if self.switch_on is not None:
+            self.store().set_switch(SWITCH, self.switch_on)
+
+    def project(self):
+        return self.app.registry._projects["alpha"]
+
+    def store(self):
+        return self.project().store
+
+    def refresh(self):
+        """An open of the view and the reads behind it, then a minute on: past every floor."""
+        text = self.page()
+        self.fake.run_behind()
+        self.clock.forward(61)
+        return text
+
+    def kept(self):
+        return lanes.kept_of(self.project())
+
+    def ticket(self, n):
+        found = [one for one in self.kept().tickets if one.identifier == "ACM-%d" % n]
+        return found[0] if found else None
+
+    def counted(self):
+        return {name: self.board.count(name) for name in ("open_tickets", "goals")}
+
+
+class ReadTest(LanesCase):
+    def test_a_refresh_reads_the_open_list_and_the_goals_once_and_keeps_each_ticket(self):
+        self.refresh()
+        self.assertEqual(self.counted(), {"open_tickets": 1, "goals": 1})
+        asked = [args for name, args in self.board.calls if name == "open_tickets"][0]
+        self.assertEqual(asked, (lanes.OPEN_STATUSES, lanes.OPEN_LIMIT))
+        built = self.ticket(41)
+        self.assertEqual((built.project_id, built.status, built.assignee_id, built.holder), ("p1", "in_progress", "a-par", "FW_Parallel_Developer"))
+        self.assertEqual((built.goal, built.run_active, built.run_seen_at, built.lane), ("goal-1", True, built.lane_since, lanes.IN_PROGRESS))
+        self.assertEqual(self.ticket(42).lane, lanes.IN_REVIEW)
+        self.assertEqual((self.ticket(43).blockers, self.ticket(43).blocker, self.ticket(43).lane), (1, "ACM-41", lanes.BLOCKED))
+        self.assertEqual(self.ticket(1).labels, ("fdr_qa_1",))
+        self.assertEqual(self.ticket(1).lane, lanes.QA)
+        self.assertEqual(self.ticket(20).lane, lanes.BLOCKED)
+        self.assertIsNone(self.ticket(44))              # Website is no board project of this registration
+        self.assertEqual(self.kept().elsewhere, 1)
+        self.assertEqual(self.kept().goals, (("goal-1", "exec-first"), ("goal-2", "exec-second")))
+        self.assertFalse(self.kept().full)
+        self.assertEqual(self.kept().came, 7)
+
+    def test_the_waiting_tickets_show_the_wait_todays_page_shows(self):
+        self.refresh()
+        snapshot = waiting.snapshot_of(self.store().load_list().body)
+        mine = [one for one in snapshot.tickets if one.id == "id-1"][0]
+        self.assertEqual((self.ticket(1).waited_from, self.ticket(1).at_least), (mine.waiting_since, mine.waited_at_least))
+
+    def test_a_refresh_costs_todays_calls_and_two_more(self):
+        self.store().set_switch(SWITCH, False)
+        self.refresh()
+        self.board.calls.clear()
+        self.refresh()
+        today = dict(self.board_counts())
+        self.store().set_switch(SWITCH, True)
+        self.refresh()
+        self.board.calls.clear()
+        self.refresh()
+        on = dict(self.board_counts())
+        added = {name: on.get(name, 0) - today.get(name, 0) for name in set(on) | set(today)}
+        self.assertEqual({name: n for name, n in added.items() if n}, {"open_tickets": 1, "goals": 1})
+
+    def board_counts(self):
+        counts = {}
+        for name, _ in self.board.calls:
+            counts[name] = counts.get(name, 0) + 1
+        return counts
+
+    def test_project_names_not_known_are_asked_once_and_a_failure_keeps_what_was_kept(self):
+        self.refresh()
+        before = self.store().load_open().body
+        self.board.open_rows.append(open_row(45, project="p9"))
+        self.board.problems["projects"] = "the projects could not be read"
+        self.board.calls.clear()
+        self.refresh()
+        self.assertGreaterEqual(self.board.count("projects"), 1)
+        kept = self.store().load_open()
+        self.assertEqual(kept.body, before)
+        self.assertIn("projects", kept.problem)
+        del self.board.problems["projects"]
+        self.board.project_names["p9"] = "App"            # a second board project named App: the registration names it
+        self.refresh()
+        self.assertIsNotNone(self.ticket(45))
+
+    def test_a_list_as_long_as_its_limit_is_kept_full_with_how_many_came(self):
+        with mock.patch.object(lanes, "OPEN_LIMIT", 5):
+            self.refresh()
+        self.assertTrue(self.kept().full)
+        self.assertEqual(self.kept().came, 5)
+
+    def test_kept_through_a_restart(self):
+        self.refresh()
+        before = self.kept()
+        self.app = App(self.load_registry(), self.clock, self.fake.services)
+        self.assertEqual(lanes.kept_of(self.app.registry._projects["alpha"]), before)
+
+    def test_a_lane_stay_lasts_across_reads_and_begins_again_in_another_lane(self):
+        self.refresh()
+        first = self.ticket(41).lane_since
+        self.refresh()
+        self.assertEqual(self.ticket(41).lane_since, first)
+        self.board.open_rows[3] = open_row(41, "in_review", "a-ref", goalId="goal-1")
+        self.refresh()
+        self.assertEqual(self.ticket(41).lane, lanes.IN_REVIEW)
+        self.assertGreater(self.ticket(41).lane_since, first)
+        self.assertEqual(self.ticket(41).run_seen_at, first)          # the read that saw its run
+
+
+class GoalsTest(LanesCase):
+    def test_a_board_with_no_goals_or_refusing_them_is_no_error(self):
+        self.board.goal_rows = []
+        self.refresh()
+        self.assertEqual(self.kept().goals, ())
+        self.assertEqual(self.kept().goals_problem, "")
+        self.board.goal_rows = [{"id": "goal-1", "title": "exec-first"}]
+        self.refresh()
+        self.board.problems["goals"] = "reading the goals could not be done: the board refused this project's key (HTTP 403)"
+        text = self.refresh()
+        self.assertEqual(self.kept().goals, (("goal-1", "exec-first"),))         # the goals last read stand
+        self.assertIn("HTTP 403", self.kept().goals_problem)
+        self.assertEqual(self.store().load_open().problem, "")
+        self.assertNotIn("goals", text)
+        self.assertNotIn("HTTP 403", text)
+
+
+class BoardFailsForTheNewCallsTest(LanesCase):
+    """The board slow, dead or refusing for the two new calls: today's reads and pages are as they would be without them."""
+
+    def todays(self):
+        snapshot = json.loads(self.store().load_list().body)
+        return snapshot, self.store().load_statuses(), re.sub(r'name="csrf_token" value="[^"]+"', "", self.page())
+
+    def test_refusing_failing_or_silent_for_both_leaves_todays_reads_and_page_alone(self):
+        self.refresh()
+        kept_before = self.store().load_open().body
+        silent = Answer(problem="reading the open tickets could not be done: the board did not answer within 5 seconds",
+                        cause="no answer after 5 s")
+
+        def slow(*_):
+            self.clock.forward(5)          # as long as a read is let wait: what a dead board costs
+            return silent
+
+        for how in ("refused", "silent"):
+            with self.subTest(how=how):
+                if how == "refused":
+                    self.board.problems.update(open_tickets="the board refused this project's key (HTTP 403)",
+                                               goals="the board refused this project's key (HTTP 403)")
+                else:
+                    self.board.problems.clear()
+                    self.board.open_tickets, self.board.goals = slow, slow
+                self.refresh()
+                self.assertEqual(self.store().load_open().body, kept_before)
+                self.assertNotEqual(self.store().load_open().problem, "")
+                self.assertEqual(self.store().load_list().problem, "")
+                for (app, environment, source), row in self.store().load_statuses().items():
+                    self.assertEqual(row.problem, "", (app, environment))
+                text = self.page()
+                self.assertIn("ACM-1", text)
+                self.assertNotIn("open tickets", text)
+
+    def test_one_that_raises_is_that_steps_failure_alone(self):
+        def boom(*_):
+            raise RuntimeError("the reader broke")
+        self.board.open_tickets = boom
+        self.refresh()
+        self.assertEqual(self.store().load_list().problem, "")
+        self.assertIn("ACM-1", self.page())
+
+
+class WhoseTest(LanesCase):
+    def test_two_projects_of_one_company_each_keep_their_own_board_projects(self):
+        self.add_project("beta", users={name: helpers.hash_for(tn.PW[name]) for name in tn.PW}, pressers=self.pressers,
+                         repos=[{"name": "site", "git_project": "acme/site", "board_project": "Website"}],
+                         qa_host="qa.beta.example.test")
+        beta_board = self.fake.board("beta")
+        beta_board.project_names = dict(self.board.project_names)
+        lane_board(beta_board)
+        beta_board.label_ids["fdr_question"] = "label-4"
+        self.app = App(self.load_registry(), self.clock, self.fake.services)
+        beta = self.app.registry._projects["beta"]
+        beta.store.set_switch(SWITCH, True)
+        self.store().set_switch(SWITCH, True)
+        for project in (self.project(), beta):
+            self.app.refresher.read_behind(project, refresh.view_steps(project))
+            self.fake.run_behind()
+        alpha_ids = {one.identifier for one in lanes.kept_of(self.project()).tickets}
+        beta_ids = {one.identifier for one in lanes.kept_of(beta).tickets}
+        self.assertIn("ACM-41", alpha_ids)
+        self.assertNotIn("ACM-44", alpha_ids)
+        self.assertIn("ACM-44", beta_ids)
+        self.assertNotIn("ACM-41", beta_ids)
+        self.assertIn("ACM-20", beta_ids)            # both name the Planning project
+
+    def test_a_row_of_another_company_is_never_kept_and_a_kept_read_of_another_company_is_not_used(self):
+        self.board.open_rows.append(open_row(46, companyId="another-company"))
+        self.board.goal_rows.append({"id": "goal-9", "companyId": "another-company", "title": "theirs"})
+        self.refresh()
+        self.assertIsNone(self.ticket(46))
+        self.assertNotIn("goal-9", dict(self.kept().goals))
+        body = json.loads(self.store().load_open().body)
+        body["company"] = "another-company"
+        self.store().save_open(self.clock(), json.dumps(body))
+        self.assertIsNone(self.kept())
+
+    def test_a_key_that_is_refused_reads_nothing_new_and_shows_nothing_kept(self):
+        self.refresh()
+        self.board.identity = Answer(value=Identity(("another-company",), False))
+        self.board.calls.clear()
+        self.refresh()
+        self.assertEqual(self.counted(), {"open_tickets": 0, "goals": 0})
+        self.assertIsNone(self.kept())
+
+
+class StepsTest(LanesCase):
+    def test_the_first_open_reads_the_new_lists_behind_the_page_never_in_its_request(self):
+        self.page()
+        self.assertEqual(self.counted(), {"open_tickets": 0, "goals": 0})
+        self.fake.run_behind()
+        self.assertEqual(self.counted(), {"open_tickets": 1, "goals": 1})
+
+    def test_requests_inside_the_floor_read_it_once(self):
+        self.refresh()
+        self.board.calls.clear()
+        for _ in range(20):
+            self.page()
+            self.fake.run_behind()
+            self.clock.forward(0.2)
+        self.assertEqual(self.counted(), {"open_tickets": 1, "goals": 1})
+        self.clock.forward(fresh.LISTS_FLOOR_S)
+        self.page()
+        self.fake.run_behind()
+        self.assertEqual(self.counted(), {"open_tickets": 2, "goals": 2})
+
+    def test_the_status_page_reads_nothing_of_it(self):
+        self.refresh()
+        self.board.calls.clear()
+        self.client.get("/status", HOST)
+        self.fake.run_behind()
+        self.assertEqual(self.counted(), {"open_tickets": 0, "goals": 0})
+
+    def test_the_poll_reads_it_with_the_view(self):
+        self.store().set_switch(fresh.SWITCH, True)
+        self.refresh()
+        self.board.calls.clear()
+        self.clock.forward(fresh.BOARD_EVERY_S)
+        self.client.get("/view/version", HOST)
+        self.fake.run_behind()
+        self.assertEqual(self.counted(), {"open_tickets": 1, "goals": 1})
+
+
+class VersionTest(LanesCase):
+    def setUp(self):
+        super().setUp()
+        self.store().set_switch(fresh.SWITCH, True)
+
+    def version(self):
+        return json.loads(self.client.get("/view/version", HOST).text)["version"]
+
+    def board_part(self):
+        text = self.client.get("/view/board", HOST).text
+        return re.sub(r'data-qa-version="[^"]*"|name="csrf_token" value="[^"]+"', "", text)
+
+    def test_it_moves_when_a_lane_would_and_the_board_part_drawn_does_not_change(self):
+        self.refresh()
+        before, drawn = self.version(), self.board_part()
+        self.refresh()
+        self.assertEqual(self.version(), before)             # a read that found nothing new
+        self.board.open_rows[3] = open_row(41, "in_review", "a-ref")
+        self.refresh()
+        self.assertNotEqual(self.version(), before)
+        self.assertEqual(self.board_part(), drawn)
+        page = self.page()
+        self.assertIn('data-qa-version="%s"' % self.version(), page)
+        self.assertIn('data-qa-version="%s"' % self.version(), self.client.get("/view/board", HOST).text)
+
+    def test_off_it_does_not_move_for_the_same_change(self):
+        self.store().set_switch(SWITCH, False)
+        self.refresh()
+        before = self.version()
+        self.board.open_rows[3] = open_row(41, "in_review", "a-ref")
+        self.refresh()
+        self.assertEqual(self.version(), before)
+
+
+class OffAfterUseTest(LanesCase):
+    def test_switched_off_after_a_read_no_new_call_and_nothing_of_it_is_used(self):
+        self.refresh()
+        self.store().set_switch(SWITCH, False)
+        self.board.calls.clear()
+        self.refresh()
+        self.refresh()
+        self.assertEqual(self.counted(), {"open_tickets": 0, "goals": 0})
+        self.assertIsNone(self.kept())
+
+    def test_a_step_queued_while_on_and_run_after_it_went_off_calls_nothing(self):
+        self.refresh()
+        self.board.calls.clear()
+        project = self.project()
+        self.assertTrue(self.app.refresher.read_behind(project, refresh.PAGE_STEPS))           # holds the lock, not run yet
+        self.app.refresher.read_behind(project, refresh.view_steps(project))                   # queued behind it, lanes among them
+        self.store().set_switch(SWITCH, False)
+        self.fake.run_behind()
+        self.assertEqual(self.counted(), {"open_tickets": 0, "goals": 0})
+
+    def test_the_harness_read_of_the_view_is_todays_with_it_off(self):
+        self.store().set_switch(SWITCH, False)
+        self.assertEqual(refresh.view_steps(self.project()), refresh.VIEW_STEPS)
+        self.store().set_switch(SWITCH, True)
+        self.assertEqual(refresh.view_steps(self.project()), refresh.VIEW_STEPS + ("lanes",))
+
+
+def _world(root, lanes_on_board, switch_on):
+    """One whole service on its own directories, its board with or without open rows and goals; the pages, the version answers, the list
+    kept, the board's calls and the store's table of the open list, after a first open, a read behind it, and more opens a minute apart."""
+    work = tn.Case("run")
+    work.tmp = root
+    for name in ("projects", "secrets", "data"):
+        os.mkdir(os.path.join(root, name))
+        os.chmod(os.path.join(root, name), 0o700)
+    work.projects, work.secrets, work.data = (os.path.join(root, name) for name in ("projects", "secrets", "data"))
+    work.add_project("alpha", users={name: helpers.hash_for(tn.PW[name]) for name in tn.PW}, pressers=work.pressers)
+    clock = helpers.Clock()
+    fake = FakeServices(clock)
+    board = fake.board("alpha")
+    board.label_ids["fdr_question"] = "label-4"
+    board.project_names = {"p1": "App", "pp": "Planning"}
+    board.agent_rows = list(AGENTS)
+    board.blocked_at = "2026-12-01T10:00:00Z"
+    fake.appsite("alpha").set("app", tn.SHA)
+    board.rows_by_label = {"label-1": [tv.row(1, (tv.L1,))], "label-2": [tv.row(2, (tv.L2,))], "label-4": [tn.prow(20)]}
+    board.issues = {"id-1": tn.fresh(1, tv.L1), "id-2": tn.fresh(2, tv.L2), "id-20": tn.prow(20)}
+    if lanes_on_board:
+        lane_board(board)
+    app = App(work.load_registry(), clock, fake.services)
+    store = app.registry._projects["alpha"].store
+    store.set_switch(fresh.SWITCH, True)
+    if switch_on is not None:
+        store.set_switch(SWITCH, switch_on)
+    work.app, work.clock = app, clock
+    client = work.sign_in("alice")
+    pages, versions = [], []
+    for _ in range(3):
+        pages.append(re.sub(r'name="csrf_token" value="[^"]+"', "", client.get("/", HOST).text))
+        fake.run_behind()
+        clock.forward(61)
+        versions.append(client.get("/view/version", HOST).text)
+        fake.run_behind()
+        pages.append(re.sub(r'name="csrf_token" value="[^"]+"', "", client.get("/view/board", HOST).text))
+    with sqlite3.connect(store.path) as conn:
+        open_rows = conn.execute("select * from open_tickets").fetchall()
+    return pages, versions, store.load_list().body, [name for name, _ in board.calls], open_rows
+
+
+class OffIsAsTodayTest(helpers.unittest.TestCase):
+    """With the switch off, a board answering open rows and goals gives the pages, the version, the board reads, the kept list and the
+    store of a board that has none, with the switch never set: what main gives."""
+
+    def test_off_everything_is_as_on_a_board_without_them(self):
+        roots = [tempfile.mkdtemp() for _ in range(3)]
+        for root in roots:
+            self.addCleanup(shutil.rmtree, root)
+        plain = _world(roots[0], False, None)
+        self.assertEqual(plain[4], [])
+        for root, switch in ((roots[1], None), (roots[2], False)):
+            with self.subTest(switch=switch):
+                self.assertEqual(_world(root, True, switch), plain)
+
+    def test_on_the_pages_are_the_same_and_the_reads_add_the_two(self):
+        roots = [tempfile.mkdtemp() for _ in range(2)]
+        for root in roots:
+            self.addCleanup(shutil.rmtree, root)
+        off, on = _world(roots[0], True, False), _world(roots[1], True, True)
+
+        def drawn(pages):
+            return [re.sub(r'data-qa-version="[^"]*"', "", page) for page in pages]
+        self.assertEqual(drawn(on[0]), drawn(off[0]))          # what a person sees: the version alone differs
+        self.assertEqual(on[2], off[2])
+        self.assertEqual([name for name in on[3] if name not in ("open_tickets", "goals")], off[3])
+        self.assertGreater(on[3].count("open_tickets"), 0)
+        self.assertEqual(on[3].count("open_tickets"), on[3].count("goals"))
+        self.assertEqual(len(on[4]), 1)
+
+
+if __name__ == "__main__":
+    helpers.unittest.main()
