@@ -528,12 +528,16 @@ and protected release tags that only the service's release token may create. Wha
     open.
   An app's kept status is the one kept body that is cleaned instead (`Status.from_json`): a posted status is not asked for again,
   so there is no source to read. A rundown and every other kept text is a text column, which cannot hold a half at all.
-- **An identifier an address is built from is used only as it was sent** (`wellformed.usable_id`): non-empty text the cleaning
-  would not change, with no outer whitespace and no control character, and not `.` or `..`. A row whose identifier fails is
+- **An identifier an address is built from is used only as it was sent** (`wellformed.usable_id`): non-empty text of at most 1000
+  characters (`wellformed.ID_LONGEST`, checked before a character is read: a 3 MB id cost about 1.6 s of CPU per read in the scan;
+  W-J11) the cleaning would not change, with no outer whitespace and no control character, and not `.` or `..`. A row whose identifier fails is
   dropped and the rest are kept. That is a board ticket row (its id, and its identifier when it is text: said as in "How the view
   reads") and a pull request (its branch, and its number, which must be a whole JSON number from 0, not a boolean and not text:
   `"7"` is not 7; nothing is said, and its link is missing). A dropped pull request still counts toward a full page. A label id
-  goes only into a query value, percent-encoded, and is not checked; a flag's ticket is shown as text, not made a link.
+  goes only into a query value, percent-encoded, and is not checked; a flag's ticket is shown as text, not made a link. The 1000
+  refuses nothing real: the board's ids are UUIDs (36 characters), its identifiers a prefix and a number, and a branch's every part
+  is a file name to the git host (255 bytes on common file systems). An id longer than that was taken before W-J11 when it was
+  otherwise clean; it is now dropped and counted as any other.
 - **Every number a form or an address sends is read by one helper**, `wellformed.whole_number`: ASCII digits only (not
   `str.isdigit`, which takes `²` and `٠`), no sign, no leading zero, no longer than its highest value is written, within its range.
   Anything else is refused in words, each form its own way: a note's id (`note_id`, 1 to SQLite's largest row id) answers in the
@@ -606,7 +610,7 @@ and protected release tags that only the service's release token may create. Wha
     0.2; before the floor, about 1). A shorter claim for a failed read would bring the list back sooner by asking a struggling
     board more often, and was not chosen.
   - **Exempt:** a press (and Finish this press) reads the ticket and writes at once, inside a floor or not, and its own read of the
-    ticket counts for that ticket's floor. The service's own reads are not slowed: the open view's poll (one read a minute, W-H7),
+    ticket counts for that ticket's floor. One exception, below: a press refused a moment ago, pressed again. The service's own reads are not slowed: the open view's poll (one read a minute, W-H7),
     a release followed, the Archive's step (its own period) and the try harness's `read`. Their reads count for the floor.
   - **Nothing a person waits for is lost:** an event marks the project changed (`refresher.changed`), and a step last read before
     the latest change is read at the next request that asks for it, inside its floor or not; the floor holds again after that
@@ -648,10 +652,31 @@ and protected release tags that only the service's release token may create. Wha
     with a switch turned on and off between the presser's requests as well, 63 and 68. A viewer can post nothing that marks a
     change, and a signed-out or other-project request neither reads nor uses up a floor. **Not under a floor:** the apps' status
     addresses (not the board; asked at every open) and the git host's `release` and `follow` steps at a presser's open of
-    `/release`; a press's own reads, which a presser pays for with the post (a press the board refuses is 3 or 4 board calls a
-    post: the ticket, its comments, the update, and the labels when the refusal dropped their ids); Notify on an archived ticket
+    `/release`; a press's own reads, which a presser pays for with the post (a press the board refuses is 3 or 4 board calls:
+    the ticket, its comments, the update, and the agents or labels when the refusal dropped their ids; repeated, it is floored, below); Notify on an archived ticket
     (one read of the ticket a post). The pull requests' branch reads and the Archive are bounded by their own periods (10
     minutes; 5 minutes and the rundowns a person opened), as before.
+- **A refused press repeated at once is answered from the last refusal** (W-J11). A press that left no record (the board refused
+  its update, with no press recorded; or the press's own read of the ticket failed) is remembered per project, ticket and kind
+  (`qa/refusals.py`), with what it answered and when. The same kind on the same ticket within 5 seconds (`fresh.REFUSED_FLOOR_S`,
+  beside the other floors; 1 second with the try harness's short periods) is answered with that sentence and "The board refused
+  this press N seconds ago, so it was not asked again now; pressing again in a moment asks it again." ("could not be read for this
+  press" after a failed read), with no board call and no record, and marks no change (the lists' floor is not lifted). Checked under
+  the ticket's lock, after every sentence a press says without the board (already pressed, out of date, not at that stage): two
+  pressers at once share it, and a typed note is kept as a draft first, as for any press. Measured with the fake board, 20 refused
+  presses in a burst: 60 board calls before, 3 after; 79 before and 7 after when the refusal is a 422, which drops the kept ids.
+  - **Never floored:** the first press of a kind on a ticket; another kind (Accept and Accept, keep the flag are two); another
+    ticket; any press after the 5 seconds. A press of that kind on that ticket that leaves a record (landed or held) drops the
+    memory, so a refusal, then a press that lands by anyone, then a press is answered as today ("has already been pressed").
+  - **A refusal over an id** (400, 404, 422: the label and agent ids are dropped so the next press looks them up) is remembered only
+    when the press that got it sent ids it had just looked up itself; otherwise the next press, which looks them up, is another
+    request and goes to the board. The sentence it is answered with leaves out "looked up again at the next press": that press
+    looks nothing up.
+  - **Not floored, and not in W-J11:** a press the service refuses itself (`presses.decide`), a held press pressed again, Finish this
+    press, Notify, Save note, Run it again.
+  - **In memory only:** lost at a restart (the next press asks the board). At most 1000 entries (`refusals.CAP`): those past their
+    floor go first, then the oldest; one dropped only means a board call. Only a ticket the press found in the page's own list
+    reaches it, so a forged ticket name makes none.
 - **As few calls as the board allows.** One refresh is: who the key is; the labels' ids
   (`fdr_qa_1`, `fdr_qa_2`, `lead_review`, `fdr_question`; not asked for when the store has them,
   and asked again only after an hour when one of the three lists came back empty with the kept ids or one is
@@ -1057,7 +1082,12 @@ and protected release tags that only the service's release token may create. Wha
 - **Drafts are claimed.** The drafts a Notify or a press sends are marked as being sent by that request, in one transaction
   made inside the guarded block, so a second request at once finds none. They are deleted when the board accepts, released when
   it refuses or when something fails on the service's side before the board answered, and held when it did not answer or
-  something failed after it did. When the service starts, every claim an earlier process left is turned into held: it may have
+  something failed after it did. **A draft being sent is neither deleted nor changed** (W-J11, `store.delete_drafts` and
+  `store.drop_draft` / `store.change_draft` honour the claim): Delete this draft or Save the change from another tab while Notify
+  the team sends it says "That note is being sent to the team just now, so it was not deleted." (or "as it was, so your change was
+  not made"), "Look again in a moment"; what was claimed is what goes. Then as before: sent, it is gone; may have been sent, it is
+  kept held; refused, it is back as a draft and can be deleted or changed. A note riding a press in flight says, as before, that it
+  went with a press the board has not answered yet. When the service starts, every claim an earlier process left is turned into held: it may have
   been sent, so it is neither released nor hidden, and its owner sees the two choices. Text typed that equals a draft already
   saved in that section is not saved again, so it is not sent twice. **The same words are one draft** (W-H7 fix 3): Save note with
   the words of a draft he already keeps for that ticket and round (unsent, not held back, not being sent) keeps nothing new and says
@@ -2462,7 +2492,7 @@ their own start scripts, proxy or test data. It is test support: not in the imag
   at random at each start; nothing in it is a real secret, address or project.
 - **The page's own periods.** `--short-periods` has the page poll every 2 seconds, back off to at most 8, keep a said sentence 10,
   retry the Archive from 0.3 seconds, and watch a pressed section after 0.5, 1.5 and 4 seconds and a held one every 2, and
-  shortens the floors under what a request can cost (W-J8) to 1 second each, in step with those watches (`tryserve.SHORT_PERIODS`). They reach the app through the services the harness builds (`Services.page_periods`, which the real
+  shortens the floors under what a request can cost (W-J8) and the refused-press floor (W-J11) to 1 second each, in step with those watches (`tryserve.SHORT_PERIODS`). They reach the app through the services the harness builds (`Services.page_periods`, which the real
   services never set; the watches as the body's `data-qa-watch`): no setting, registration key or environment variable can change
   them, and without the harness the page is byte for byte as before. No period is under 100 milliseconds: a shorter one is
   refused, from the harness too, as a page with it would ask the service many times a second. The service's own clock-driven waits (the minute between board
@@ -2571,6 +2601,13 @@ variable into words):
 
 - *Refuse a write:* `c board '{"project":"north","refuse":{"update_issue":{"status":422,"body":{"message":"ticket is locked"}}}}'`,
   press, and `c board '{"project":"north","refuse":{}}'` after. The same for `add_comment` (Notify, Send to team) and `create_issue`.
+- *A refused press repeated at once* (W-J11): refuse `update_issue` as above, `c counts '{"reset":true}'`, press the same button
+  again and again: the first (and, for a 422, the second, which looks the ids up) reaches the board; the rest within the floor (1 s
+  with `--short-periods`, 5 s without) say "The board refused this press N seconds ago, so it was not asked again now" and `c counts`
+  shows no more calls. Then `c board '{"project":"north","refuse":{}}'` and press after the floor: it lands.
+- *Delete or change a draft being sent* (W-J11): `c board '{"project":"north","sleep":{"add_comment":8}}'`, two pages of the same
+  presser on one ticket with a saved note, Notify the team in one, Delete this draft (or Save the change) in the other within the 8
+  seconds: "That note is being sent to the team just now, so it was not deleted."; `c board '{"project":"north","sleep":{}}'` after.
 - *A raw body per source* (start with that source on `http`): board `c raw '{"source":"board","project":"north","path":"companies/co-north/issues?labelId=label-1","status":200,"body":"[{"}'`;
   git `c raw '{"source":"git","project":"north","path":"projects/north%2Fapp/merge_requests","status":200,"body":"[{\"iid\":9,\"state\":\"merged\",\"source_branch\":\"NTH-3-x\",\"title\":\"T\\ud800\",\"web_url\":\"https://git.example.test/north/app/-/merge_requests/9\"}]"}'`;
   app `c raw '{"source":"app","project":"north","app":"app","environment":"dev","status":200,"body":"{\"app\":\"app\",\"environment\":\"dev\",\"commit\":\"0123456789abcdef0123456789abcdef01234567\",\"committed_at\":\"2026-12-02T21:14:00Z\",\"deployed_at\":\"2026-12-03T06:40:00Z\",\"version\":null,\"flags\":[{\"name\":\"fl\\ud800ag\",\"ticket\":\"NTH-1\",\"added\":\"2026-12-01\"}]}"}'`
