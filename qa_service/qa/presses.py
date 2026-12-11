@@ -146,8 +146,7 @@ def carried_over(answer: str, state: str, given_back: bool, unsent: bool) -> str
             return ENDED_LANDED
     return ENDED_UNKNOWN
 PLANNING_ROUND = "planning"
-START_ROUND = "start"                        # W-J1: a ticket carrying fdr_start, before it is built (behind the start-press switch)
-START_SWITCH = "start-press"
+START_ROUND = "start"                        # W-J1: a ticket carrying fdr_start, before it is built
 ROUNDS = ("1", "2", PLANNING_ROUND, START_ROUND)          # the rounds a press is made in (KINDS)
 # A blocker the board has resolved. One in any other status, or whose status the single read does not say, is open: a wrong "open" only
 # leaves the ticket to begin by itself when the board resolves it, a wrong "resolved" would start work under a live blocker.

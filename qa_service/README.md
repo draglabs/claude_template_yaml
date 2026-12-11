@@ -1728,12 +1728,11 @@ to see it kept current.
 
 ### The Start press
 
-Behind the `start-press` feature switch (W-J1). It ships off; off, the page, the service's reads of the board and what it keeps are as
-they were: `fdr_start` is not asked for or read, and a post naming Start is "not a press this page makes".
+W-J1; no switch since W-J14.
 
-- **Not started.** A new ticket is not built until a presser presses Start. With the switch on, `fdr_start` is one more wanted label: its
+- **Not started.** A new ticket is not built until a presser presses Start. `fdr_start` is one more wanted label: its
   id is asked for with the others (asked again within the hour when the board has none, as a missing waiting label is; asked at once on
-  the first read after the switch goes on), and its list is read beside the waiting labels' lists, one more call a read. A board with no
+  a service's first read of a list kept without it), and its list is read beside the waiting labels' lists, one more call a read. A board with no
   such label has no such tickets: nothing is drawn and nothing is said. Each ticket carrying it (in the registered ticket prefix, and
   not already waiting in a QA round) is drawn in its board project's tab in a stage "Not started", before the QA stage, and counted in
   the tab's number. Its comments are not read: the section shows the title, the `**What:**` summary, how long it has waited (its stay
@@ -1788,13 +1787,6 @@ they were: `fdr_start` is not asked for or read, and a post naming Start is "not
   then left the tab he pressed in, the head of the board (above the tabs, so on whichever tab he is) says the same sentence to him for
   that day (`view.lost_starts`), and, when a note of his for that ticket is kept, "What you wrote for it is your unsent draft again,
   under Notes on tickets that are no longer waiting in the Planning tab.", the block's name a link to it. Start only.
-- **Switched off.** With the switch off, a list kept while it was on is drawn without its Start tickets (`view.shown_to`): the page, its
-  tab counts and the self-refresh page are as before W-J1 at once, not only after the next read. A Start posted from a page drawn
-  while the switch was on says at the top of the page "Start is switched off for this project, so this press is not made here now.
-  Nothing was sent, and nothing typed here was kept. Reload to see the page without it." The stage is no round of the page while
-  the switch is off (`section.located`): a note saved, Notify the team or Finish this press that names it finds no ticket ("That
-  ticket is not in the list this page was drawn from."), whatever the kept list or a press record from when it was on holds, and
-  nothing is saved, read or sent; a note written while it was on is kept and is his again when it is on.
 
 ### The lanes' tickets
 
@@ -1881,8 +1873,8 @@ the service reads and keeps what the lanes need (`lanes.kept_of(project)`), and 
   2026-12-10): the open list held 29 rows, 153 KB, about 5.3 KB a row. Measured with the try harness (`--with w_j3 --board http`, north,
   a warm view read, `counts`): switch off, 8 calls (who 1, label lists 3, agents 1, comments 1 for the safety net, the runs 1 and a
   pressed ticket 1); on, 10 (`open_tickets` 1, `goals` 1 added); the board step alone 6 both ways. Replacing the label lists with the
-  one list (not built) would be 7: the 3 label lists less, so 1 call a refresh fewer than today and 3 fewer than adding (4 fewer with
-  `start-press` on). It is not built because it would rework what today's page stands on, inside the board step: the stays
+  one list (not built) would be 7: the 3 label lists less, so 1 call a refresh fewer than today and 3 fewer than adding (4 fewer on
+  a board with `fdr_start`). It is not built because it would rework what today's page stands on, inside the board step: the stays
   (`stays.seen_in` takes every label list as whole, and a list cut at its limit could end no stay and would drop labelled tickets past
   the limit) and the label ids' checks (`confirmed`, the hourly recheck), which go by the label lists. And it risks a loss not yet
   known: a label list has no status filter, so if the board's label list holds a closed ticket still carrying a label, today's page shows
@@ -1893,7 +1885,7 @@ the service reads and keeps what the lanes need (`lanes.kept_of(project)`), and 
 ### The six-lane board
 
 Behind the `lanes` switch (W-J5), on what W-J4 reads and keeps. Off, every page, fragment, answer and header is as before (with
-`start-press` and `self-refresh` either way, and after the switch was on: `tests/test_lanes_board.py`, `OffIsAsTodayTest`). The rules
+`self-refresh` either way, and after the switch was on: `tests/test_lanes_board.py`, `OffIsAsTodayTest`). The rules
 are in `qa/lanes_page.py`, the page's part in `_lanes.html`, `_card.html`, `_card_act.html` and `_lanes_style.html`, the script's in
 `view.js` (its W-J5 block).
 
@@ -1910,11 +1902,9 @@ are in `qa/lanes_page.py`, the page's part in `_lanes.html`, `_card.html`, `_car
   (to the Planning tab's New Ticket box). What is said of the open list (not read yet, came back full with how many, rows that could not
   be read). The six lanes, each a named region (`section`, its heading `h3`) with whose it is, its number, name and count as text, what
   fills it (labels by name), its cards longest-waiting first, "Empty: no ticket is in this lane." when it has none, and a closing line
-  where the drawing has one and it is true of the cards (fix-1: none in an empty lane; Not started's only with `start-press` on; the
+  where the drawing has one and it is true of the cards (fix-1: none in an empty lane; the
   Blocked lane's counted from its cards, "One waits for your answer. The other waits for another ticket and starts by itself.").
-  With `start-press` off a Not started card says "It waits to be started, and starting is not switched on here." and the lane's line
-  promises no Start ("`fdr_start` until it is started"); such a ticket does not wait for him, so the head says "2 waiting to be
-  started" of them and leaves them out of its number, and of the tab's count (ruled 2026-12-10). A card's lines are cut on screen after four (CSS line clamp); the whole text
+  A card's lines are cut on screen after four (CSS line clamp); the whole text
   stays in the page and in the open card. A row of the open list whose status is neither open nor closed is counted among the rows that
   could not be read. A line under the lanes says how a lane is filled. What belongs to no project stays below, as before.
 - **Which tickets, which lane, which tab.** Every ticket of the kept open list, in the lane `lanes.lane_of` gives it, and every ticket
@@ -1929,7 +1919,7 @@ are in `qa/lanes_page.py`, the page's part in `_lanes.html`, `_card.html`, `_car
   what matters now from what today's section already reads (the first line of the newest `## What to try`, else the `**What:**` line;
   "The Strategist asks: ..." on a planning ticket; no read of its own), two lane labels said in words, for a card waiting on a blocked-by
   link the ticket it waits for, where that one stands (its lane and holder, from the open list), and that it starts by itself (a Not
-  started one: "It has to be started first; then it begins by itself when that one closes.", true with Start switched on or off), the
+  started one: "Once started, it begins by itself when that one closes."), the
   holder on the team's lanes (its name, `FW_` left off, "Held by nobody", "a run is on it now", how long in the lane), how long it has
   waited, and his one button: **Start** or **Accept** (pressed from the card, below), **Open to try**, **Open to answer** (a planning
   ticket). A press not yet answered shows "Accept sent <when>, settling. The board has not answered yet. Do not press again." in place of
@@ -1966,9 +1956,9 @@ are in `qa/lanes_page.py`, the page's part in `_lanes.html`, `_card.html`, `_car
   (the poll, a held press's watch on another ticket, a board held back being released because the button, turned off, lost the
   focus) leaves it. A newer copy of the board taken before or during the press is older than what the press did: it is never drawn,
   and the next ask draws the board afresh. A press that failed gives the same button back, with the focus.
-- **Start switched on under an open page.** The head and the cards change together: until a Not started ticket's section (its Start
-  button) has been read, its card says "It waits to be started. Its Start button will be here when this page has next read the
-  board." and the head counts it under "waiting to be started", not "to start". No read is added.
+- **A fresh Not started ticket.** Until its section (its Start button) has been read (the open list may have it before the label
+  lists do), its card says "It waits to be started. Its Start button will be here when this page has next read the board." and the
+  head counts it "to start" with the others. No read is added.
 - **Kept current** (`self-refresh` on too). Each tab's board is a unit of W-H7's draw (`data-qa-unit="board-<tab>"`, its print
   `fresh.board_print`): it is drawn again when its print moves, never while the focus is in it (marked, and drawn when he leaves it,
   or by Show the newer state); an open card's section is never drawn while it is open. The live line says once what the cards did ("1
@@ -2733,7 +2723,7 @@ variable into words):
   {"open_tickets":"words"}}'` (or `"sleep":{"open_tickets":5,"goals":5}` for a board that does not answer them): today's list, apps and
   page are read as before, and `kept` keeps the last read with the failure beside it.
 - *The six-lane board* (W-J5; start with `--with w_j3 --with w_j1`): `c switch '{"project":"north","name":"lanes","on":true}'`
-  (and `start-press`, `self-refresh`), `c read '{"project":"north"}'`, open the view at 1100 px or wider. A card on the move:
+  (and `self-refresh`), `c read '{"project":"north"}'`, open the view at 1100 px or wider. A card on the move:
   `c ticket '{"project":"north","identifier":"NTH-404","status":"in_review","assignee":"FW_Refactor_Developer"}'`, then `c clock
   '{"forward":70}'` for the poll's next read. A list that comes back full: `c board '{"project":"north","filler":600}'`.
 - *Take a ticket's labels off:* `c ticket '{"project":"north","identifier":"NTH-1","round":"none"}'`: open, in no label's list (off
@@ -2757,8 +2747,7 @@ variable into words):
   **Finish this press**. `write_lost` and `answer_lost` do not give it (no comment of the press with the label still on), and
   `"slow":[2,50]` lands by itself before the ten minutes.
 - *A planning ticket:* `c scenario '{"name":"planning","project":"north","identifier":"NTH-90","blocked":true}'`.
-- *The Start press* (W-J1): start with `--with w_j1`, then `c switch '{"project":"north","name":"start-press","on":true}'` and
-  `c read '{"project":"north"}'`. North's App tab shows NTH-60 (no blocker) and NTH-61 (waits on NTH-62, open) as Not started, before
+- *The Start press* (W-J1): start with `--with w_j1`, then `c read '{"project":"north"}'`. North's App tab shows NTH-60 (no blocker) and NTH-61 (waits on NTH-62, open) as Not started, before
   the QA tickets; the Website tab NTH-63. South's board has no `fdr_start` label: nothing of it is drawn there. Close the blocker:
   `c ticket '{"project":"north","identifier":"NTH-62","set":{"status":"done"}}'`; give a ticket one:
   `c ticket '{"project":"north","identifier":"NTH-60","blocked_by":["NTH-62"]}'` (the page drawn before it still says none, and the
