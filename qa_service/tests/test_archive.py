@@ -79,9 +79,10 @@ class SubTabsTest(Case):
     def test_not_open_each_tab_has_two_sub_tabs_and_nothing_archived_is_read_or_drawn(self):
         text, _ = self.calls_of_an_open()
         self.assertEqual(self.names("closed_tickets"), [])
-        self.assertIn('aria-label="Waiting tickets or the Archive"', text)
-        self.assertRegex(text, r'<a href="/\?tab=p-p1" data-qa-sub="waiting" aria-current="page">')
-        self.assertRegex(text, r'<a href="/\?tab=p-p1&amp;sub=archive" data-qa-sub="archive">')
+        # W-J16, ruled 2026-12-11: the sub-tabs are "Board" and "Archive", the Archive with no count (the address keeps `waiting`).
+        self.assertIn('aria-label="The board or the Archive"', text)
+        self.assertRegex(text, r'<a href="/\?tab=p-p1" data-qa-sub="waiting" aria-current="page">Board</a>')
+        self.assertRegex(text, r'<a href="/\?tab=p-p1&amp;sub=archive" data-qa-sub="archive">Archive</a>')
         self.assertEqual(self.shown(text), [])
         self.assertIn('<span class="qa-count">1<span class="qa-sr"> waiting</span>', text)      # the tab still counts what waits
 

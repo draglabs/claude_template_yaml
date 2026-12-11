@@ -115,23 +115,23 @@ body { max-width: none; margin: 0; padding: 0; }
 .qa-archive-foot { margin: 1rem 0 3rem; font-size: .95rem; }
 </style><style>
 /* W-J5: the six-lane board. Below the stated width, and in the bubble's window at any width, the page is the stacked list: the board is
-   not shown and today's sections are, as they are. From the width up, outside the window, the board is shown and the sections are not,
-   but the one open card's, laid out as a panel on the right over the board. One set of sections either way: nothing is drawn twice.
-   Every rule that hides a section is under main.qa-has-lanes: the switch turned off under an open page takes that class away, and the
-   page is the stack at once (view.js). */
+   not shown and the sections are, as they are. From the width up, outside the window, the board is shown and the sections are not, but
+   the one open card's, laid out as a panel on the right over the board. One set of sections either way: nothing is drawn twice. The
+   window is the same page; the frame's body class (qa-framed) is the one hook that keeps it the stack at any width (W-J16), and
+   view.js's one test of the wide layout reads the same. */
 .qa-board, .qa-card-close { display: none; }
 @media (min-width: 1100px) {
-  body:not(.qa-framed) main.qa.qa-has-lanes { max-width: 88rem; padding-left: 2rem; padding-right: 2rem; }
-  body:not(.qa-framed) main.qa-has-lanes > :not(.qa-waiting, .qa-panel, nav.qa-tabs, .qa-subtabs, [data-qa-archives], [data-qa-lines]),
-  body:not(.qa-framed) .qa-has-lanes .qa-panel > :not(.qa-board) { max-width: var(--qa-measure); }
-  body:not(.qa-framed) main.qa-has-lanes .qa-board { display: block; margin: 1.25rem 0 2rem; }
-  body:not(.qa-framed) main.qa-has-lanes article[data-qa-card-of]:not([data-qa-open-card]) { display: none; }
-  body:not(.qa-framed) main.qa-has-lanes article[data-qa-open-card] {
+  body:not(.qa-framed) main.qa { max-width: 88rem; padding-left: 2rem; padding-right: 2rem; }
+  body:not(.qa-framed) main.qa > :not(.qa-waiting, .qa-panel, nav.qa-tabs, .qa-subtabs, [data-qa-archives], [data-qa-lines]),
+  body:not(.qa-framed) main.qa .qa-panel > :not(.qa-board) { max-width: var(--qa-measure); }
+  body:not(.qa-framed) main.qa .qa-board { display: block; margin: 1.25rem 0 2rem; }
+  body:not(.qa-framed) main.qa article[data-qa-card-of]:not([data-qa-open-card]) { display: none; }
+  body:not(.qa-framed) main.qa article[data-qa-open-card] {
     position: fixed; top: 0; right: 0; bottom: var(--qa-bar, 0px); width: min(38rem, 44vw); max-width: none; margin: 0; z-index: 20;
     box-sizing: border-box; overflow-y: auto; overscroll-behavior: contain; border-radius: 0; border-width: 0 0 0 4px;
     background: #fff; color: #12161C; box-shadow: -10px 0 28px rgba(18,22,28,.22); padding: 1rem 1.25rem 6rem;   /* room to scroll clear of the chat button */
   }
-  body:not(.qa-framed) main.qa-has-lanes article[data-qa-open-card] .qa-card-close { display: block; margin: 0 0 .5rem; text-align: right; }
+  body:not(.qa-framed) main.qa article[data-qa-open-card] .qa-card-close { display: block; margin: 0 0 .5rem; text-align: right; }
 }
 .qa-card-close button { margin: 0; }
 .qa-board { background: #EDEFF2; color: #12161C; border-radius: 8px; padding: 1rem; }
@@ -188,7 +188,7 @@ body { max-width: none; margin: 0; padding: 0; }
 </ul></nav>
 
 
-<main class="qa qa-has-lanes" data-qa-lanes="(min-width: 1100px)">
+<main class="qa" data-qa-wide="(min-width: 1100px)">
   <p class="qa-eyebrow">QA</p>
   <h1>Waiting for you</h1>
   <dl>
@@ -287,7 +287,7 @@ main.qa { padding-bottom: calc(var(--qa-bar-room, 0px) + 2rem); }
         <li class="qa-card" data-qa-card="t-ACM-43">
           <p class="qa-card-top"><a class="qa-card-id" href="https://board.example.test/ACM/issues/ACM-43" target="_blank" rel="noopener noreferrer">ACM-43</a></p>
           <p class="qa-card-title"><bdi>Ticket 43</bdi></p>
-          <div class="qa-card-waits"><p><strong>Waits for ACM-41</strong></p><p><bdi>In progress, held by Parallel Developer.</bdi></p><p>It starts by itself when that one closes.</p></div>
+          <div class="qa-card-waits"><p><strong>Waits for ACM-41</strong></p><p><bdi>In progress, held by Parallel Developer.</bdi></p><p data-qa-card-starts="t-ACM-43">It starts by itself when that one closes.</p></div>
           <div class="qa-card-foot"><span class="qa-card-waited">waiting at least 44 days</span></div>
         </li><!-- /card -->
         </ol>

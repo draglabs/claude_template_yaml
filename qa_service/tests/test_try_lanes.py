@@ -26,6 +26,7 @@ sys.path.insert(0, TRY)
 
 import trydata  # noqa: E402
 from tryboard import StandInTransport, TryBoard  # noqa: E402
+import helpers
 
 OPEN = "todo,in_progress,blocked,backlog,in_review"
 # Read on the live board: the keys a list row carries in blockerAttention, those of a blocked-by entry on the single read, and a goal's.
@@ -575,11 +576,12 @@ class LayerRunTest(unittest.TestCase):
         page.sign_in("presser", run.users[project]["presser"])
         return page.request("/")[1]
 
-    def test_todays_page_shows_the_same_tickets_with_the_layer(self):
-        # W-J14: but the layer's one ticket carrying fdr_start (NTH-418, north), drawn Not started.
+    def test_the_stacked_list_shows_the_same_tickets_with_the_layer(self):
+        # W-J14: but the layer's one ticket carrying fdr_start (NTH-418, north), drawn Not started. The board's cards (W-J5) show the
+        # layer's other open tickets; the sections, the stacked list, are as without it.
         for project, more in (("north", ["NTH-418"]), ("south", [])):
-            self.assertEqual(page_identifiers(self.page(self.try_run, project)),
-                             sorted(page_identifiers(self.page(self.plain, project)) + more), project)
+            self.assertEqual(page_identifiers(helpers.stack(self.page(self.try_run, project))),
+                             sorted(page_identifiers(helpers.stack(self.page(self.plain, project))) + more), project)
 
     def ticket(self, **given):
         return self.try_run.ctl("ticket", dict({"project": "north", "identifier": "NTH-401"}, **given))

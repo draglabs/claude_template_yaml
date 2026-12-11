@@ -29,7 +29,9 @@ GONE = "it has already been started or moved by another hand"
 
 
 def article(text, identifier):
-    found = re.search(r'<article[^>]*>\s*<h3>\s*<a[^>]*>%s</a>.*?</article>' % re.escape(identifier), text, re.S)
+    # (a card's Close, shown only wide, comes first in a section)
+    found = re.search(r'<article[^>]*>\s*(?:<form class="qa-card-close"(?:(?!</article>).)*?</form>)?\s*<h3>\s*<a[^>]*>%s</a>.*?</article>' % re.escape(identifier),
+                      text, re.S)
     assert found, identifier
     return found.group(0)
 

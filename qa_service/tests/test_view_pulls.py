@@ -70,7 +70,7 @@ class LinksTest(PullsCase):
         self.board.rows_by_label = {"label-1": [row(1), row(2)]}
         self.board.issues["id-2"] = {"id": "id-2"}
         self.settle(pr(1, "ACM-1-a"), pr(2, "ACM-2-b"))
-        text = self.page()
+        text = helpers.stack(self.page())                       # the stacked list (the board's cards come first)
         first, second = text.index("ACM-1</a>"), text.index("ACM-2</a>")
         self.assertEqual(sorted((first, second)), [first, second])
         one, two = text.index(DIFF % 1), text.index(DIFF % 2)
@@ -82,6 +82,7 @@ class LinksTest(PullsCase):
 class NoCallInTheRequestTest(PullsCase):
     def test_opening_the_view_makes_no_call_to_the_git_host_and_the_read_behind_it_makes_one_per_repo(self):
         self.page()
+        self.fake.run_behind()                              # the first open's read behind it (the lanes' step)
         self.git.set_pulls("app", pr(7, "ACM-1-a"))
         self.page()
         self.assertEqual(self.git.pull_calls, [])                  # the open that scheduled the read did not make it

@@ -9,7 +9,7 @@ from typing import Any, Dict, Optional, Tuple
 from .. import archive, archive_page, pages, tabs, view
 from ..waiting import Snapshot
 from ..web import Request, Response
-from . import section
+from . import lanes_part, section
 
 SIGNED_OUT: Dict[str, Any] = {"signed_in": False}
 
@@ -74,7 +74,8 @@ def _page(request: Request, tab: str) -> Dict[str, Any]:
     snapshot = section.snapshot(request)
     return view.build(project.registration, project.store.load_list(), project.store.load_statuses(), request.now,
                       request.app.framework_commit, section.viewer_for(request), held=section.held_pulls(project), tab=tab,
-                      framed=bool(request.frame_suffix), archive_tabs=tabs_for(request, snapshot, tab), sub=archive.SUB_ARCHIVE)
+                      framed=bool(request.frame_suffix), archive_tabs=tabs_for(request, snapshot, tab), sub=archive.SUB_ARCHIVE,
+                      lanes_in=lanes_part.lanes_in(request))
 
 
 def _not_a_number(request: Request, detail: str) -> Response:

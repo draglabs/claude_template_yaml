@@ -216,9 +216,9 @@ class HeldPressTest(PressedCase):
 
     def test_the_hold_is_said_once_and_there_is_no_stray_space_before_a_full_stop(self):
         response = self.lost()
-        self.assertEqual(response.text.count("Do not press again"), 1)         # once: in the held section, not also in the sentence above it
+        self.assertEqual(helpers.no_card_copy(response.text).count("Do not press again"), 1)         # once: in the held section, not also in the sentence above it
         again = self.post("/press", ticket="id-1", kind="complete", inplace=True)
-        self.assertEqual(again.text.count("Do not press again"), 1)
+        self.assertEqual(helpers.no_card_copy(again.text).count("Do not press again"), 1)
         self.assertNotRegex(re.sub(r"<[^>]+>", "", again.text), r"\w \.")
         self.assertNotRegex(re.sub(r"<[^>]+>", "", self.page()), r"ACM-1 \.")
 

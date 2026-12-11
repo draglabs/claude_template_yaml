@@ -323,7 +323,7 @@ class WordsTest(Slow):
         self.clock.forward(35)                                     # landed; no board step has run
         text = n.section(self.page(), KEYS)
         self.assertEqual(self.row().state, "done")
-        self.assertEqual(text.count("Sent, with your note."), 1)
+        self.assertEqual(helpers.no_card_copy(text).count("Sent, with your note."), 1)
         self.assertIn("QA complete posted on ACM-1", text)
         self.assertNotIn("Sent, with your note.", n.section(self.page(), KEYS))       # once
         carol = self.sign_in("carol")
@@ -353,7 +353,7 @@ class WordsTest(Slow):
         self.press()
         self.clock.now = self.row().gave_up_at + 121
         text = self.section_now()
-        self.assertEqual(text.count("showed no sign"), 1)
+        self.assertEqual(helpers.no_card_copy(text).count("showed no sign"), 1)
         self.assertIn('name="kind" value="complete"', text)
         self.assertEqual(n.section(self.page(), KEYS).count("showed no sign"), 1)          # and a reload still says why
 

@@ -3,9 +3,9 @@ again, from the fake board, and must equal the file the JavaScript tests read. `
 import os
 
 import test_lanes_refresh as tl
+import test_start_press as tsp
 import test_refresh_fixtures as sf
 import test_view_page as tv
-from qa import lanes
 
 FIXTURES = sf.FIXTURES
 
@@ -75,10 +75,20 @@ class LanesFixturesTest(tl.LanesCase):
         self.assertIn('data-qa-card-open="t-ACM-2">Open to accept</a>', self.found["lanes_fragment_draft.html"])
         self.check()
 
-    def test_the_switch_turned_under_an_open_page(self):
-        # Fix-1 (F1): a page drawn with lanes on, then the fragment with it off; and a page drawn with it off, then the fragment with it on.
-        self.store().set_switch(lanes.SWITCH, False)
-        self.refresh()
-        self.keep("lanes_fragment_off.html", self.client.get("/view/board?tab=p-p1", tl.HOST))
-        self.keep("lanes_page_off.html", self.client.get("/?tab=p-p1", tl.HOST))
+    def test_the_bubbles_window(self):
+        # W-J16: the window is the page drawn by the same code, its frame's body class the one hook of its layout.
+        self.keep("lanes_page_framed.html", self.client.get("/?tab=p-p1&frame=1", tl.HOST))
         self.check()
+
+
+class StartFixturesTest(tsp.Case):
+    """W-J16 (b): a Start ticket waiting on an open blocker (ACM-31), its page and the in-place answer to its Start."""
+    keep, check = LanesFixturesTest.keep, LanesFixturesTest.check
+
+    def test_a_start_pressed_while_its_blocker_is_open(self):
+        self.found = {}
+        self.page()
+        self.keep("lanes_start_page.html", self.client.get("/?tab=p-p1", tl.HOST))
+        self.keep("lanes_start_answer.html", self.press(31))
+        self.check()
+

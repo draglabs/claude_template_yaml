@@ -1,5 +1,5 @@
 {% set s = page.archive.subtabs %}
-  <nav class="qa-subtabs" aria-label="Waiting tickets or the Archive" data-qa-subtabs><ul>
-    <li><a href="{{ s.waiting }}" data-qa-sub="waiting"{% if not s.sub %} aria-current="page"{% endif %}>Waiting</a></li>
+  <nav class="qa-subtabs" aria-label="The board or the Archive" data-qa-subtabs><ul>
+    <li><a href="{{ s.waiting }}" data-qa-sub="waiting"{% if not s.sub %} aria-current="page"{% endif %}>Board</a></li>
     <li><a href="{{ s.archive }}" data-qa-sub="archive"{% if s.sub %} aria-current="page"{% endif %}>Archive</a></li>
   </ul></nav>

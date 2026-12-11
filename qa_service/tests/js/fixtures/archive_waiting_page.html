@@ -113,6 +113,69 @@ body { max-width: none; margin: 0; padding: 0; }
 .qa-archive-list { list-style: none; margin: 0; padding: 0; }
 .qa-ticket-archived { border-left-color: #5b5b5b; }
 .qa-archive-foot { margin: 1rem 0 3rem; font-size: .95rem; }
+</style><style>
+/* W-J5: the six-lane board. Below the stated width, and in the bubble's window at any width, the page is the stacked list: the board is
+   not shown and the sections are, as they are. From the width up, outside the window, the board is shown and the sections are not, but
+   the one open card's, laid out as a panel on the right over the board. One set of sections either way: nothing is drawn twice. The
+   window is the same page; the frame's body class (qa-framed) is the one hook that keeps it the stack at any width (W-J16), and
+   view.js's one test of the wide layout reads the same. */
+.qa-board, .qa-card-close { display: none; }
+@media (min-width: 1100px) {
+  body:not(.qa-framed) main.qa { max-width: 88rem; padding-left: 2rem; padding-right: 2rem; }
+  body:not(.qa-framed) main.qa > :not(.qa-waiting, .qa-panel, nav.qa-tabs, .qa-subtabs, [data-qa-archives], [data-qa-lines]),
+  body:not(.qa-framed) main.qa .qa-panel > :not(.qa-board) { max-width: var(--qa-measure); }
+  body:not(.qa-framed) main.qa .qa-board { display: block; margin: 1.25rem 0 2rem; }
+  body:not(.qa-framed) main.qa article[data-qa-card-of]:not([data-qa-open-card]) { display: none; }
+  body:not(.qa-framed) main.qa article[data-qa-open-card] {
+    position: fixed; top: 0; right: 0; bottom: var(--qa-bar, 0px); width: min(38rem, 44vw); max-width: none; margin: 0; z-index: 20;
+    box-sizing: border-box; overflow-y: auto; overscroll-behavior: contain; border-radius: 0; border-width: 0 0 0 4px;
+    background: #fff; color: #12161C; box-shadow: -10px 0 28px rgba(18,22,28,.22); padding: 1rem 1.25rem 6rem;   /* room to scroll clear of the chat button */
+  }
+  body:not(.qa-framed) main.qa article[data-qa-open-card] .qa-card-close { display: block; margin: 0 0 .5rem; text-align: right; }
+}
+.qa-card-close button { margin: 0; }
+.qa-board { background: #EDEFF2; color: #12161C; border-radius: 8px; padding: 1rem; }
+.qa-board-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: .75rem 1.5rem; margin-bottom: 1rem; }
+.qa-board-count { margin: 0; font: 600 1.4rem/1.1 system-ui, sans-serif; }
+.qa-board-number { font: 500 2.6rem/1 ui-monospace, SFMono-Regular, Menlo, monospace; margin-right: .4rem; }
+.qa-board-says { margin: .3rem 0 0; color: #3F4651; font-size: .95rem; }
+.qa-board .qa-btn { text-decoration: none; display: inline-flex; align-items: center; border: 1px solid #868E9A; border-radius: 6px; background: #fff; color: #12161C; box-sizing: border-box; }
+.qa-board .qa-btn-go { background: #1D4ED8; border-color: #1D4ED8; color: #fff; }
+.qa-board .qa-btn-go:disabled { background: #4a4a4a; border-color: #4a4a4a; }
+.qa-board .qa-btn:not(.qa-btn-go):disabled { background: #e4e6ea; color: #4a4a4a; border: 1px dashed #4a4a4a; }
+.qa-board .qa-problem { background: #fff; }
+.qa-lanes { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: .75rem; align-items: start; }
+.qa-lane { min-width: 0; display: flex; flex-direction: column; gap: .5rem; }
+.qa-lane-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 0 .5rem; background: #fff; border: 1.5px solid #12161C; border-radius: 8px; padding: .55rem .7rem; }
+.qa-lane-whose { grid-column: 1; margin: 0; font: 600 .7rem/1.3 system-ui, sans-serif; letter-spacing: .07em; text-transform: uppercase; color: #3F4651; }
+.qa-lane-head h3 { grid-column: 1; margin: 0; font: 600 1rem/1.3 system-ui, sans-serif; }
+.qa-lane-n { font: 500 .75rem ui-monospace, SFMono-Regular, Menlo, monospace; color: #5A626E; margin-right: .2rem; }
+.qa-lane-count { grid-column: 2; grid-row: 1 / span 2; margin: 0; font: 500 1.6rem/1 ui-monospace, SFMono-Regular, Menlo, monospace; }
+.qa-lane-fill { margin: 0 .1rem; font-size: .78rem; color: #3F4651; overflow-wrap: anywhere; }
+.qa-lane-fill code, .qa-lanes-under code { font: .74rem ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 .3rem; border: 1px solid #D3D8DF; border-radius: 4px; background: #fff; color: #12161C; }
+.qa-lane-empty, .qa-lane-closing { margin: 0 .1rem; font-size: .8rem; color: #3F4651; }
+.qa-cards { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .6rem; }
+.qa-card { display: flex; flex-direction: column; gap: .35rem; padding: .7rem; background: #fff; border: 1px solid #D3D8DF; border-radius: 8px; overflow-wrap: anywhere; }
+.qa-card p { margin: 0; }
+.qa-card-top { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .4rem; }
+.qa-card-id { font: 500 .8rem ui-monospace, SFMono-Regular, Menlo, monospace; color: #173EA8; }
+.qa-chip { display: inline-block; padding: 0 .4rem; border: 1px solid #868E9A; border-radius: 4px; font: 500 .72rem/1.5 system-ui, sans-serif; color: #12161C; white-space: nowrap; }
+.qa-card-title { font: 600 .9rem/1.35 system-ui, sans-serif; }
+.qa-card-line, .qa-card-waits, .qa-card-holder { font-size: .8rem; color: #3F4651; }
+/* A long line is cut on screen after four lines; the whole of it stays in the page (a screen reader reads it) and in the open card. */
+.qa-card-line { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; overflow: hidden; }
+.qa-card-waits { padding: .4rem .55rem; border: 1px dashed #868E9A; border-radius: 6px; }
+.qa-card-waits strong { color: #12161C; }
+.qa-card-holder { display: flex; align-items: center; gap: .4rem; }
+.qa-mono { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 1.5rem; height: 1.5rem; border: 1.5px solid #3F4651; border-radius: 50%; font: 600 .6rem ui-monospace, SFMono-Regular, Menlo, monospace; }
+.qa-card-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .4rem; }
+.qa-card-waited { font: .75rem ui-monospace, SFMono-Regular, Menlo, monospace; color: #5A626E; }
+.qa-card-act { display: flex; flex-direction: column; align-items: flex-end; gap: .3rem; margin-left: auto; }
+.qa-card-act .qa-btn { min-height: 2.2rem; padding: .3rem .8rem; font-size: .85rem; margin: 0; }
+.qa-card-held { padding: .3rem .5rem; border: 1.5px dashed #12161C; border-radius: 6px; font-size: .8rem; font-weight: 600; }
+.qa-card-pressed, .qa-card-said { font-size: .8rem; }
+.qa-card :focus-visible, .qa-board-new:focus-visible, .qa-card-close button:focus-visible { outline: 3px solid #a33f00; outline-offset: 2px; }
+.qa-lanes-under { margin: 1rem 0 0; font-size: .8rem; color: #3F4651; }
 </style>
 </head>
 <body data-qa-origins="https://dev.alpha.example.test">
@@ -125,7 +188,7 @@ body { max-width: none; margin: 0; padding: 0; }
 </ul></nav>
 
 
-<main class="qa">
+<main class="qa" data-qa-wide="(min-width: 1100px)">
   <p class="qa-eyebrow">QA</p>
   <h1>Waiting for you</h1>
   <dl>
@@ -162,7 +225,7 @@ html { scroll-padding-bottom: calc(var(--qa-bar, 0px) + .75rem); }
 main.qa { padding-bottom: calc(var(--qa-bar-room, 0px) + 2rem); }
 .qa-chat { bottom: calc(1rem + var(--qa-bar, 0px)); }
 .qa-chat-panel { max-height: min(32rem, calc(100vh - 6rem - var(--qa-bar, 0px))); }
-</style><div id="qa-refresh" hidden data-qa-refresh="{&#34;ceiling_ms&#34;: 120000, &#34;poll_ms&#34;: 20000, &#34;said_ms&#34;: 60000}" data-qa-version="89b3f760132c777c" data-qa-ages="6000000"></div>
+</style><div id="qa-refresh" hidden data-qa-refresh="{&#34;ceiling_ms&#34;: 120000, &#34;poll_ms&#34;: 20000, &#34;said_ms&#34;: 60000}" data-qa-version="639c9f2b45cdb766" data-qa-ages="6000000"></div>
   <p class="qa-sub" data-qa-heard>Heard from the board less than a minute ago.</p>
   <div data-qa-lines><p class="qa-sub" data-qa-said role="status" aria-live="polite"></p>
   <p class="qa-sub" data-qa-held></p></div><!-- /refresh -->
@@ -190,9 +253,105 @@ main.qa { padding-bottom: calc(var(--qa-bar-room, 0px) + 2rem); }
   
   
   <div class="qa-panel" id="qa-tab-0" data-qa-panel="p-p1">
+
+  <div class="qa-board" data-qa-board="p-p1" data-qa-unit="board-p-p1" data-qa-fp="ef16327e5bfa8bc5.c564d56c0b61a4d8">
+    <div class="qa-board-head">
+      <div>
+        <p class="qa-board-count"><span class="qa-board-number">2</span> waiting for you</p>
+        <p class="qa-board-says">on <bdi>App</bdi>: 1 to try, 1 to accept.</p>
+      </div>
+      <a class="qa-btn qa-board-new" href="/?tab=planning#acts-new" data-qa-goto-new>New ticket</a>
+    </div>
+    <div class="qa-lanes">
+    
+      <section class="qa-lane" aria-labelledby="qa-lane-0-1">
+        <div class="qa-lane-head">
+          <p class="qa-lane-whose">Yours</p>
+          <h3 id="qa-lane-0-1"><span class="qa-lane-n">1</span> Not started</h3>
+          <p class="qa-lane-count">0<span class="qa-sr"> tickets</span></p>
+        </div>
+        <p class="qa-lane-fill"><code>fdr_start</code> until you press Start</p>
+        <p class="qa-empty qa-lane-empty">Empty: no ticket is in this lane.</p>
+        
+      </section>
+    
+      <section class="qa-lane" aria-labelledby="qa-lane-0-2">
+        <div class="qa-lane-head">
+          <p class="qa-lane-whose">Yours, or another ticket</p>
+          <h3 id="qa-lane-0-2"><span class="qa-lane-n">2</span> Blocked</h3>
+          <p class="qa-lane-count">0<span class="qa-sr"> tickets</span></p>
+        </div>
+        <p class="qa-lane-fill"><code>fdr_blocked</code> <code>fdr_question</code> wait for you. No label: a blocker link to another ticket</p>
+        <p class="qa-empty qa-lane-empty">Empty: no ticket is in this lane.</p>
+        
+      </section>
+    
+      <section class="qa-lane" aria-labelledby="qa-lane-0-3">
+        <div class="qa-lane-head">
+          <p class="qa-lane-whose">The team builds</p>
+          <h3 id="qa-lane-0-3"><span class="qa-lane-n">3</span> In progress</h3>
+          <p class="qa-lane-count">0<span class="qa-sr"> tickets</span></p>
+        </div>
+        <p class="qa-lane-fill">No label: a builder is working on it</p>
+        <p class="qa-empty qa-lane-empty">Empty: no ticket is in this lane.</p>
+        
+      </section>
+    
+      <section class="qa-lane" aria-labelledby="qa-lane-0-4">
+        <div class="qa-lane-head">
+          <p class="qa-lane-whose">Yours</p>
+          <h3 id="qa-lane-0-4"><span class="qa-lane-n">4</span> QA</h3>
+          <p class="qa-lane-count">1<span class="qa-sr"> ticket</span></p>
+        </div>
+        <p class="qa-lane-fill"><code>fdr_qa_1</code></p>
+        <ol class="qa-cards">
+        <li class="qa-card" data-qa-card="t-ACM-1">
+          <p class="qa-card-top"><a class="qa-card-id" href="/?tab=p-p1&amp;card=ACM-1" data-qa-card-open="t-ACM-1">ACM-1</a> <span class="qa-chip">Longest wait</span></p>
+          <p class="qa-card-title"><bdi>Ticket 1</bdi></p>
+          <p class="qa-card-line"><bdi>try one</bdi></p>
+          <div class="qa-card-foot"><span class="qa-card-waited">waiting at least 44 days</span>
+<div class="qa-card-act" data-qa-card-act="t-ACM-1"><a class="qa-btn qa-btn-go" href="/?tab=p-p1&amp;card=ACM-1" data-qa-card-open="t-ACM-1">Open to try</a></div></div>
+        </li><!-- /card -->
+        </ol>
+        
+      </section>
+    
+      <section class="qa-lane" aria-labelledby="qa-lane-0-5">
+        <div class="qa-lane-head">
+          <p class="qa-lane-whose">The team reviews</p>
+          <h3 id="qa-lane-0-5"><span class="qa-lane-n">5</span> In review</h3>
+          <p class="qa-lane-count">0<span class="qa-sr"> tickets</span></p>
+        </div>
+        <p class="qa-lane-fill">No label: the Refactor Developer is working on it</p>
+        <p class="qa-empty qa-lane-empty">Empty: no ticket is in this lane.</p>
+        
+      </section>
+    
+      <section class="qa-lane" aria-labelledby="qa-lane-0-6">
+        <div class="qa-lane-head">
+          <p class="qa-lane-whose">Yours</p>
+          <h3 id="qa-lane-0-6"><span class="qa-lane-n">6</span> Acceptance</h3>
+          <p class="qa-lane-count">1<span class="qa-sr"> ticket</span></p>
+        </div>
+        <p class="qa-lane-fill"><code>fdr_qa_2</code> then <code>lead_review</code> once accepted</p>
+        <ol class="qa-cards">
+        <li class="qa-card" data-qa-card="t-ACM-2">
+          <p class="qa-card-top"><a class="qa-card-id" href="/?tab=p-p1&amp;card=ACM-2" data-qa-card-open="t-ACM-2">ACM-2</a></p>
+          <p class="qa-card-title"><bdi>Ticket 2</bdi></p>
+          <p class="qa-card-line"><bdi>try two</bdi></p>
+          <div class="qa-card-foot"><span class="qa-card-waited">waiting at least 44 days</span>
+<div class="qa-card-act" data-qa-card-act="t-ACM-2"><button class="qa-btn qa-btn-go" type="submit" form="qa-form-t-ACM-2" formaction="/press" name="kind" value="accept" data-qa-card-press>Accept</button></div></div>
+        </li><!-- /card -->
+        </ol>
+        
+      </section>
+    </div>
+    <p class="qa-lanes-under">A lane shows a ticket of this tab&#39;s board project by its label; a label names who must act, so the two lanes where the team is working have none.</p>
+  </div><!-- /board -->
   
       
-      <article class="qa-ticket qa-ticket-1" data-qa-unit="t-ACM-1" data-qa-fp="a391ca754fbdc838.e3c50389d758db9b">
+      <article class="qa-ticket qa-ticket-1" data-qa-unit="t-ACM-1" data-qa-fp="a391ca754fbdc838.e3c50389d758db9b" data-qa-card-of="t-ACM-1">
+        <form class="qa-card-close" method="get" action="/"><input type="hidden" name="tab" value="p-p1"><button class="qa-btn" type="submit" data-qa-card-close="/?tab=p-p1">Close ACM-1</button></form>
         <h3>
           <a href="https://board.example.test/ACM/issues/ACM-1" target="_blank" rel="noopener noreferrer">ACM-1</a>
           <span class="qa-tag qa-project">App</span>
@@ -223,7 +382,7 @@ main.qa { padding-bottom: calc(var(--qa-bar-room, 0px) + 2rem); }
   
   
   
-  <form class="qa-form" method="post" action="/note" data-qa-inplace="1">
+  <form class="qa-form" method="post" action="/note" data-qa-inplace="1" id="qa-form-t-ACM-1">
     <input type="hidden" name="csrf_token" value="CSRF">
     <input type="hidden" name="tab" value="p-p1">
     <input type="hidden" name="ticket" value="id-1">
@@ -242,10 +401,13 @@ main.qa { padding-bottom: calc(var(--qa-bar-room, 0px) + 2rem); }
   
 
 
+<template data-qa-card-act-of="t-ACM-1">
+<div class="qa-card-act" data-qa-card-act="t-ACM-1"><a class="qa-btn qa-btn-go" href="/?tab=p-p1&amp;card=ACM-1" data-qa-card-open="t-ACM-1">Open to try</a></div></template>
 </div>
       </article>
       
-      <article class="qa-ticket qa-ticket-2" data-qa-unit="t-ACM-2" data-qa-fp="50adedb04295ed04.be59439792f4446a">
+      <article class="qa-ticket qa-ticket-2" data-qa-unit="t-ACM-2" data-qa-fp="50adedb04295ed04.be59439792f4446a" data-qa-card-of="t-ACM-2">
+        <form class="qa-card-close" method="get" action="/"><input type="hidden" name="tab" value="p-p1"><button class="qa-btn" type="submit" data-qa-card-close="/?tab=p-p1">Close ACM-2</button></form>
         <h3>
           <a href="https://board.example.test/ACM/issues/ACM-2" target="_blank" rel="noopener noreferrer">ACM-2</a>
           <span class="qa-tag qa-project">App</span>
@@ -281,7 +443,7 @@ main.qa { padding-bottom: calc(var(--qa-bar-room, 0px) + 2rem); }
   
   
   
-  <form class="qa-form" method="post" action="/note" data-qa-inplace="1">
+  <form class="qa-form" method="post" action="/note" data-qa-inplace="1" id="qa-form-t-ACM-2">
     <input type="hidden" name="csrf_token" value="CSRF">
     <input type="hidden" name="tab" value="p-p1">
     <input type="hidden" name="ticket" value="id-2">
@@ -300,6 +462,8 @@ main.qa { padding-bottom: calc(var(--qa-bar-room, 0px) + 2rem); }
   
 
 
+<template data-qa-card-act-of="t-ACM-2">
+<div class="qa-card-act" data-qa-card-act="t-ACM-2"><button class="qa-btn qa-btn-go" type="submit" form="qa-form-t-ACM-2" formaction="/press" name="kind" value="accept" data-qa-card-press>Accept</button></div></template>
 </div>
       </article>
       
@@ -309,6 +473,93 @@ main.qa { padding-bottom: calc(var(--qa-bar-room, 0px) + 2rem); }
   </div>
   
   <div class="qa-panel" id="qa-tab-1" data-qa-panel="planning" hidden>
+
+  <div class="qa-board" data-qa-board="planning" data-qa-unit="board-planning" data-qa-fp="d781ab92dedba435.fdfb7af3b6457266">
+    <div class="qa-board-head">
+      <div>
+        <p class="qa-board-count"><span class="qa-board-number">1</span> waiting for you</p>
+        <p class="qa-board-says">on <bdi>Planning</bdi>: 1 to answer.</p>
+      </div>
+      <a class="qa-btn qa-board-new" href="/?tab=planning#acts-new" data-qa-goto-new>New ticket</a>
+    </div>
+    <div class="qa-lanes">
+    
+      <section class="qa-lane" aria-labelledby="qa-lane-1-1">
+        <div class="qa-lane-head">
+          <p class="qa-lane-whose">Yours</p>
+          <h3 id="qa-lane-1-1"><span class="qa-lane-n">1</span> Not started</h3>
+          <p class="qa-lane-count">0<span class="qa-sr"> tickets</span></p>
+        </div>
+        <p class="qa-lane-fill"><code>fdr_start</code> until you press Start</p>
+        <p class="qa-empty qa-lane-empty">Empty: no ticket is in this lane.</p>
+        
+      </section>
+    
+      <section class="qa-lane" aria-labelledby="qa-lane-1-2">
+        <div class="qa-lane-head">
+          <p class="qa-lane-whose">Yours, or another ticket</p>
+          <h3 id="qa-lane-1-2"><span class="qa-lane-n">2</span> Blocked</h3>
+          <p class="qa-lane-count">1<span class="qa-sr"> ticket</span></p>
+        </div>
+        <p class="qa-lane-fill"><code>fdr_blocked</code> <code>fdr_question</code> wait for you. No label: a blocker link to another ticket</p>
+        <ol class="qa-cards">
+        <li class="qa-card" data-qa-card="t-ACM-20">
+          <p class="qa-card-top"><a class="qa-card-id" href="/?tab=planning&amp;card=ACM-20" data-qa-card-open="t-ACM-20">ACM-20</a> <span class="qa-chip">Needs your answer</span></p>
+          <p class="qa-card-title"><bdi>Ticket 20</bdi></p>
+          <p class="qa-card-line"><bdi>The Strategist asks: the LAST thing the Strategist said</bdi></p>
+          <div class="qa-card-foot"><span class="qa-card-waited">waiting at least 44 days</span>
+<div class="qa-card-act" data-qa-card-act="t-ACM-20"><a class="qa-btn qa-btn-go" href="/?tab=planning&amp;card=ACM-20" data-qa-card-open="t-ACM-20">Open to answer</a></div></div>
+        </li><!-- /card -->
+        </ol>
+        <p class="qa-lane-closing">One waits for your answer.</p>
+      </section>
+    
+      <section class="qa-lane" aria-labelledby="qa-lane-1-3">
+        <div class="qa-lane-head">
+          <p class="qa-lane-whose">The team builds</p>
+          <h3 id="qa-lane-1-3"><span class="qa-lane-n">3</span> In progress</h3>
+          <p class="qa-lane-count">0<span class="qa-sr"> tickets</span></p>
+        </div>
+        <p class="qa-lane-fill">No label: a builder is working on it</p>
+        <p class="qa-empty qa-lane-empty">Empty: no ticket is in this lane.</p>
+        
+      </section>
+    
+      <section class="qa-lane" aria-labelledby="qa-lane-1-4">
+        <div class="qa-lane-head">
+          <p class="qa-lane-whose">Yours</p>
+          <h3 id="qa-lane-1-4"><span class="qa-lane-n">4</span> QA</h3>
+          <p class="qa-lane-count">0<span class="qa-sr"> tickets</span></p>
+        </div>
+        <p class="qa-lane-fill"><code>fdr_qa_1</code></p>
+        <p class="qa-empty qa-lane-empty">Empty: no ticket is in this lane.</p>
+        
+      </section>
+    
+      <section class="qa-lane" aria-labelledby="qa-lane-1-5">
+        <div class="qa-lane-head">
+          <p class="qa-lane-whose">The team reviews</p>
+          <h3 id="qa-lane-1-5"><span class="qa-lane-n">5</span> In review</h3>
+          <p class="qa-lane-count">0<span class="qa-sr"> tickets</span></p>
+        </div>
+        <p class="qa-lane-fill">No label: the Refactor Developer is working on it</p>
+        <p class="qa-empty qa-lane-empty">Empty: no ticket is in this lane.</p>
+        
+      </section>
+    
+      <section class="qa-lane" aria-labelledby="qa-lane-1-6">
+        <div class="qa-lane-head">
+          <p class="qa-lane-whose">Yours</p>
+          <h3 id="qa-lane-1-6"><span class="qa-lane-n">6</span> Acceptance</h3>
+          <p class="qa-lane-count">0<span class="qa-sr"> tickets</span></p>
+        </div>
+        <p class="qa-lane-fill"><code>fdr_qa_2</code> then <code>lead_review</code> once accepted</p>
+        <p class="qa-empty qa-lane-empty">Empty: no ticket is in this lane.</p>
+        
+      </section>
+    </div>
+    <p class="qa-lanes-under">A lane shows a ticket of this tab&#39;s board project by its label; a label names who must act, so the two lanes where the team is working have none.</p>
+  </div><!-- /board -->
   
       
 
@@ -361,7 +612,8 @@ main.qa { padding-bottom: calc(var(--qa-bar-room, 0px) + 2rem); }
       
       
       
-      <article class="qa-ticket qa-ticket-planning" data-qa-unit="t-ACM-20" data-qa-fp="250c8f2fa7e2443e.1d0a9a0c025d9039">
+      <article class="qa-ticket qa-ticket-planning" data-qa-unit="t-ACM-20" data-qa-fp="250c8f2fa7e2443e.1d0a9a0c025d9039" data-qa-card-of="t-ACM-20">
+        <form class="qa-card-close" method="get" action="/"><input type="hidden" name="tab" value="planning"><button class="qa-btn" type="submit" data-qa-card-close="/?tab=planning">Close ACM-20</button></form>
         <h3><a href="https://board.example.test/ACM/issues/ACM-20" target="_blank" rel="noopener noreferrer">ACM-20</a> Ticket 20</h3>
         
         <p class="qa-sub">Planning. Waiting at least 44 days.</p>
@@ -381,7 +633,7 @@ main.qa { padding-bottom: calc(var(--qa-bar-room, 0px) + 2rem); }
   
   
   
-  <form class="qa-form" method="post" action="/note" data-qa-inplace="1">
+  <form class="qa-form" method="post" action="/note" data-qa-inplace="1" id="qa-form-t-ACM-20">
     <input type="hidden" name="csrf_token" value="CSRF">
     <input type="hidden" name="tab" value="planning">
     <input type="hidden" name="ticket" value="id-20">
@@ -400,6 +652,8 @@ main.qa { padding-bottom: calc(var(--qa-bar-room, 0px) + 2rem); }
   
 
 
+<template data-qa-card-act-of="t-ACM-20">
+<div class="qa-card-act" data-qa-card-act="t-ACM-20"><a class="qa-btn qa-btn-go" href="/?tab=planning&amp;card=ACM-20" data-qa-card-open="t-ACM-20">Open to answer</a></div></template>
 </div>
       </article>
       

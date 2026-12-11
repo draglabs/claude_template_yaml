@@ -112,13 +112,13 @@ class RunTest(unittest.TestCase):
     def test_start_press_is_no_switch_the_control_knows(self):
         status, answer = self.try_run.ctl("switch", {"project": "north", "name": "start-press", "on": True})
         self.assertEqual(status, 400)
-        self.assertIn("'start-press' is not a declared switch: the switches are lanes", answer.get("error", ""))
+        self.assertIn("'start-press' is not a declared switch: this version of the service declares none", answer.get("error", ""))
 
 
 class LabelMadeLaterRunTest(unittest.TestCase):
     """W-J14 refactor pass: a board that first gets fdr_start while the service runs (no layer puts it there: the control's
-    `board {"label"}` adds it to the board's own labels). On the stacked list its tickets show at the hourly labels ask, or after a
-    restart; with the lanes on, at the second read after the open list first holds one. Through both stand-in boards."""
+    `board {"label"}` adds it to the board's own labels). On a board whose open list does not hold it, its tickets show at the hourly
+    labels ask, or after a restart; once the open list holds one, at the second read. Through both stand-in boards."""
 
     def labels_asked(self, run, project):
         return run.ctl("counts")[1]["counts"][project].get("labels", 0)
@@ -130,18 +130,20 @@ class LabelMadeLaterRunTest(unittest.TestCase):
         self.assertEqual(browser.sign_in("presser", run.users[project]["presser"]), 303)
         return browser.request("/")[1]
 
-    def made(self, run, project, identifier):
+    def made(self, run, project, identifier, open_list=True):
+        if not open_list:          # the open list not read (failing): only the labels' own ask finds the new label
+            self.assertEqual(run.ctl("board", {"project": project, "fail": {"open_tickets": "the open list fails here"}})[0], 200)
         self.read(run, project)
         status, answer = run.ctl("board", {"project": project, "label": "fdr_start"})
         self.assertEqual((status, answer["labels"]["fdr_start"]), (200, trydata.START_LABEL_ID))
         self.assertEqual(run.ctl("ticket", {"project": project, "identifier": identifier, "round": "start", "read": False})[0], 200)
         run.ctl("counts", {"reset": True})
 
-    def test_the_stage_shows_at_the_hourly_ask_or_after_a_restart_and_with_the_lanes_on_at_the_second_read(self):
+    def test_the_stage_shows_at_the_hourly_ask_or_after_a_restart_and_once_the_open_list_holds_it_at_the_second_read(self):
         for mode in ("fake", "http"):
             with self.subTest(board=mode):
                 run = Run(self, "--board", mode)
-                self.made(run, "north", "NTH-70")
+                self.made(run, "north", "NTH-70", open_list=False)
                 for _ in range(3):
                     self.assertNotIn("NTH-70", self.read(run, "north"))
                 self.assertEqual(self.labels_asked(run, "north"), 0)
@@ -149,7 +151,6 @@ class LabelMadeLaterRunTest(unittest.TestCase):
                 self.assertIn('value="start">Start</button>', self.read(run, "north"))
                 self.assertEqual(self.labels_asked(run, "north"), 1)
 
-                self.assertEqual(run.ctl("switch", {"project": "south", "name": "lanes", "on": True})[0], 200)
                 self.made(run, "south", "STH-70")
                 first = self.read(run, "south")                     # the open list holds it: a card with no button yet
                 self.assertIn("Its Start button will be here when this page has next read the board.", first)
@@ -161,7 +162,7 @@ class LabelMadeLaterRunTest(unittest.TestCase):
 
     def test_after_a_restart_the_first_read_shows_it(self):
         run = Run(self)
-        self.made(run, "north", "NTH-70")
+        self.made(run, "north", "NTH-70", open_list=False)
         self.assertNotIn("NTH-70", self.read(run, "north"))
         self.assertEqual(run.ctl("restart", {})[0], 200)
         self.assertIn('value="start">Start</button>', self.read(run, "north"))

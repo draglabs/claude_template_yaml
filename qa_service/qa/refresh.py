@@ -20,7 +20,6 @@ from . import accepted, archive, comment_reads, fresh, lanes, planning, presses,
 from .appsite import DEV, PRODUCTION
 from .answer import Answer, Deadline
 from .board import Board, Identity
-from . import switches
 from .registry import Project, releases_of
 from . import statuses
 from .services import Services
@@ -64,8 +63,8 @@ FOLLOW_STEPS = ("apps", "follow")
 # The Archive (W-H11) is its own step, asked for only by a page that shows an Archive, by a note sent from it, or by a rundown opened in it:
 # never part of a step list above, so a view with the Archive closed reads nothing of it.
 ARCHIVE_STEPS = ("archive",)
-# W-J4, behind the `lanes` switch: the company's open tickets and its goals, a step of the view's read (view_steps) and the poll's, last, so
-# a slow or dead board for it takes nothing from the steps before it. Never in a first open's request, never on the status page.
+# W-J4: the company's open tickets and its goals, a step of the view's read (view_steps) and the poll's, last, so a slow or dead board for
+# it takes nothing from the steps before it. Never in a first open's request, never on the status page.
 LANES_STEPS = ("lanes",)
 ALL_STEPS = ("board", "runs", "apps", "accepted", "git", "pulls", "release", "follow", "archive", "lanes")
 # A release in flight is followed this often, off any page, until it is live, failed or no longer followed.
@@ -79,8 +78,8 @@ OTHER_COMPANY = ("The board key for this project does not reach this project's c
 
 
 def view_steps(project: Project) -> Tuple[str, ...]:
-    """The view's steps: VIEW_STEPS, and the lanes' read while the `lanes` switch is on (off: exactly VIEW_STEPS)."""
-    return VIEW_STEPS + (LANES_STEPS if switches.is_on(project, lanes.SWITCH) else ())
+    """The view's steps: VIEW_STEPS and the lanes' read (the open list and the goals), at every refresh of every project (W-J16)."""
+    return VIEW_STEPS + LANES_STEPS
 
 
 def key_refusal(identity: Identity, company: str) -> str:
@@ -616,12 +615,9 @@ class Refresher:
 
     def _keep_lanes(self, project: Project, deadline: Deadline) -> None:
         """The lanes' tickets (W-J4): the company's open list and its goals, side by side, then the project names only when a row names
-        one not known. Nothing at all with the `lanes` switch off (asked again here: a step queued while it was on may run after), with no
-        usable list kept, or with the key refused. Each of the two keeps its own last good value and its own reason: a list that fails
+        one not known. Nothing at all with no usable list kept, or with the key refused. Each of the two keeps its own last good value and its own reason: a list that fails
         leaves the tickets kept and keeps the failure beside them (the goals of that read are kept all the same); goals that fail leave
         the goals last read, and say why only in what is kept: a board with no goals, or refusing them, is no error."""
-        if not switches.is_on(project, lanes.SWITCH):
-            return
         store, registration = project.store, project.registration
         listed = store.load_list()
         snapshot = waiting.snapshot_of(listed.body if listed else None)
