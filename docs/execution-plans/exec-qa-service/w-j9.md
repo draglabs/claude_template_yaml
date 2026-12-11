@@ -20,6 +20,8 @@ references:
 - [ ] Nothing changes in what is posted or recorded; one press is still one request; with script off the page is as today
 - [ ] Both views: the stacked list (also in the bubble's window) and, once built, the lanes' cards use the same behaviour
 - [ ] With `self-refresh` on, a section whose press is on its way is not re-drawn under it (W-H7's rule already says "a press in flight"); the foot bar and the sending state do not contradict each other
+- [ ] Notify the team and Send to team check that there is something to send BEFORE the read that confirms the ticket: with nothing to send, no board call is made and the same sentence is said (W-J8's security review: one ticket read a post, with nothing to send)
+- [ ] A settle made by the service's own read (the timer, a list read that settles a held or given-back press) marks a change like any other, so the next ask is not answered from lists older than the settle
 - [ ] Tests: each press; the failed request; a slow answer (the try harness's `front` hold, 40 s) in a real browser
 
 ## Contingencies
