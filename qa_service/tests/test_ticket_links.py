@@ -28,9 +28,11 @@ def kept_open(*tickets, goals=()):
 SNAPSHOT = Snapshot(labels={}, projects={"p1": "App", "pp": "Planning"}, planning_project_id="pp")
 
 
-def index(framed=False, phase="", closed=(), opened=(open_ticket("ACM-5"),), goals=()):
-    return ticket_links.index_of(kept_open(*opened, goals=goals), SNAPSHOT,
-                                 archive.Kept(tuple(closed), (("p1", "App"), ("pp", "Planning"))), framed=framed, phase=phase)
+def index(framed=False, phase="", closed=(), opened=(open_ticket("ACM-5"),), goals=(), sectioned=None):
+    """`sectioned`: the open tickets that have a section on the page (view.sections_of); by default every one."""
+    sections = {one.id: (one.identifier, one.tab) for one in opened if sectioned is None or one.identifier in sectioned}
+    return ticket_links.index_of(kept_open(*opened, goals=goals), archive.Kept(tuple(closed), (("p1", "App"), ("pp", "Planning"))),
+                                 sections, SNAPSHOT.projects, SNAPSHOT.planning_project_id, framed=framed, phase=phase)
 
 
 def R(text, index=None, **options):
@@ -70,21 +72,34 @@ class TargetTest(unittest.TestCase):
         self.assertEqual((found.href, found.top), ("/?tab=p-p1&card=ACM-5", True))
         self.assertFalse(ticket_links.target("ACM-77", index(framed=True), BOARD, "ACM").top)
 
-    def test_a_kept_phase_is_carried_and_any_other_is_not(self):
-        built = index(phase="goal-1", goals=(("goal-1", "exec-one"),), opened=(open_ticket("ACM-5", goal="goal-1"),))
+    def test_a_link_keeps_the_pages_phase_only_when_its_ticket_is_in_that_phase(self):
+        goals = (("goal-1", "exec-one"), ("goal-2", "exec-two"))
+        opened = (open_ticket("ACM-5", goal="goal-1"), open_ticket("ACM-6", goal="goal-2"), open_ticket("ACM-7"))
+        built = index(phase="goal-1", goals=goals, opened=opened, closed=[closed_entry("ACM-100")])
         self.assertEqual(ticket_links.target("ACM-5", built, BOARD, "ACM").href, "/?tab=p-p1&phase=goal-1&card=ACM-5")
-        forged = index(phase="goal-9", goals=(("goal-1", "exec-one"),))
+        # a ticket of another phase, or of none: the link leaves the narrowing, so the page it leads to shows the ticket
+        self.assertEqual(ticket_links.target("ACM-6", built, BOARD, "ACM").href, "/?tab=p-p1&card=ACM-6")
+        self.assertEqual(ticket_links.target("ACM-7", built, BOARD, "ACM").href, "/?tab=p-p1&card=ACM-7")
+        # the Archive shows every closed ticket whatever the phase, and keeps the filter for the way back (W-J6)
+        self.assertEqual(ticket_links.target("ACM-100", built, BOARD, "ACM").href,
+                         "/?tab=p-p1&sub=archive&phase=goal-1&shown=10&open=ACM-100#a-ACM-100")
+        forged = index(phase="goal-9", goals=goals, opened=opened)
         self.assertEqual(ticket_links.target("ACM-5", forged, BOARD, "ACM").href, "/?tab=p-p1&card=ACM-5")
+
+    def test_an_open_ticket_with_no_section_leads_to_the_board_as_one_not_kept_does(self):
+        opened = (open_ticket("ACM-5"), open_ticket("ACM-6"))
+        built = index(opened=opened, sectioned={"ACM-5"}, closed=[closed_entry("ACM-6")], framed=True)
+        self.assertIn("card=ACM-5", ticket_links.target("ACM-5", built, BOARD, "ACM").href)
+        found = ticket_links.target("ACM-6", built, BOARD, "ACM")          # open by the list read last: never the Archive's older word
+        self.assertEqual((found.href, found.view, found.top), (BOARD + "/ACM/issues/ACM-6", False, False))
+        self.assertEqual(R("ACM-6", built), "<p>" + A % (BOARD + "/ACM/issues/ACM-6", "ACM-6") + "</p>")
 
     def test_only_an_identifier_of_the_boards_shape_and_prefix_has_a_target(self):
         for text in ("ACM-0", "ACM-012", "acm-5", "XACM-5", "ACM-5a", "ACM-1234567890", "OTH-5", "ACM-5 ", "ACM-1.2", "ACM-1-2", ""):
             self.assertIsNone(ticket_links.target(text, index(), BOARD, "ACM"), text)
 
-    def test_a_waiting_ticket_not_in_the_open_list_yet_leads_to_its_section(self):
-        from qa.waiting import Ticket
-        snapshot = Snapshot(labels={}, projects={"p2": "Website"}, planning_project_id="pp",
-                            tickets=(Ticket(id="id-9", identifier="ACM-9", title="t", round="1", project_id="p2"),))
-        built = ticket_links.index_of(None, snapshot, None)
+    def test_a_section_of_a_ticket_the_open_list_does_not_hold_leads_to_it(self):
+        built = ticket_links.index_of(None, None, {"id-9": ("ACM-9", "p-p2")})
         self.assertEqual(ticket_links.target("ACM-9", built, BOARD, "ACM").href, "/?tab=p-p2&card=ACM-9")
 
 
