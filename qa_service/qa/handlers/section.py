@@ -189,7 +189,7 @@ def team_candidates(request: Request) -> Tuple[team.TeamTicket, ...]:
     runs_row = project.store.load_board_runs()
     runs = pressed_module.RunsRead.from_json(runs_row.body) if runs_row is not None and runs_row.body else None
     sectioned = {one.id for one in found.tickets} | {one.id for one in found.planning}
-    return team.candidates(lanes.kept_of(project), runs, row.read_at if row is not None else None, sectioned)
+    return team.candidates(lanes.kept_of(project), runs, row.read_at if row is not None else None, sectioned, project.store.load_unheld())
 
 
 def held_pulls(project) -> pulls.Held:
@@ -280,8 +280,11 @@ def typed_note(request: Request, ticket_id: str, round_: str, identifier: str = 
         return None
     if len(body) > comments.MAX_NOTE:
         return "That note is %d characters and the most is %d. Nothing was sent or saved." % (len(body), comments.MAX_NOTE)
+    request.typed_draft = None          # W-J17: the draft this request made of it, if it made one (notes.notify's claim may take it back)
     if body not in [one.body for one in request.store.drafts_for(request.user, ticket_id, round_) if not one.held]:
-        request.store.save_draft(request.user, ticket_id, round_, body, request.now, identifier, verified)      # the same words saved already are not sent twice
+        # the same words saved already are not sent twice
+        draft_id, made = request.store.keep_draft(request.user, ticket_id, round_, body, request.now, identifier, verified)
+        request.typed_draft = draft_id if made else None
     return None
 
 

@@ -993,17 +993,21 @@ class ClaimsAfterAFailureTest(Case):
         from qa.store import Store
         self.page()
         self.save(note="kept")
-        real = Store.claim_drafts
+        real, real_notes = Store.claim_drafts, Store.claim_notes          # a press's claim; Notify's (W-J17)
 
         def claim_then_fail(store, *args, **kwargs):
             real(store, *args, **kwargs)
             raise RuntimeError("boom")
-        Store.claim_drafts = claim_then_fail
+
+        def claim_notes_then_fail(store, *args, **kwargs):
+            real_notes(store, *args, **kwargs)
+            raise RuntimeError("boom")
+        Store.claim_drafts, Store.claim_notes = claim_then_fail, claim_notes_then_fail
         try:
             self.assertEqual(self.post("/notify", ticket="id-1", round="1").status, 500)
             self.assertEqual(self.post("/press", ticket="id-1", kind="complete").status, 500)
         finally:
-            Store.claim_drafts = real
+            Store.claim_drafts, Store.claim_notes = real, real_notes
         self.assertEqual([d.body for d in self.drafts()], ["kept"])
         self.assertIsNone(self.registry_store().live_press("id-1", "1"))
 
