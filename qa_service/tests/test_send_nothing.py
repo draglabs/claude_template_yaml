@@ -4,6 +4,7 @@ import html
 import re
 
 import test_archive as ta
+import test_slow_press as sp
 from qa import archive
 from qa.handlers import notes
 from test_pressed_page import PressedCase
@@ -61,3 +62,17 @@ class OrphanNothingTest(PressedCase):
         self.board.calls.clear()
         self.post("/notify", ticket="id-30", round="1", inplace=True)
         self.assertEqual([name for name, _ in self.board.calls][:2], ["issue", "add_comment"])
+
+
+class HeldNothingTest(sp.Slow):
+    def test_notify_with_no_draft_on_a_ticket_whose_press_is_held_says_the_press_holds_it_and_reads_nothing(self):
+        self.page()
+        self.fake.run_behind()
+        self.slow(sp.NEVER, sp.NEVER)
+        self.press()
+        self.assertEqual(self.row().state, "unconfirmed")
+        self.fake.run_behind()
+        self.board.calls.clear()
+        answer = self.post("/notify", ticket="id-1", round="1", inplace=True)
+        self.assertIn(notes.HELD_PRESS, plain(answer.text))
+        self.assertEqual(self.board.calls, [])

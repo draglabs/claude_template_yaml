@@ -421,3 +421,45 @@ test("(i) narrow: a click on the page closes nothing and changes no address", as
   pointer(h.doc, boardOf(h.doc).querySelector(".qa-lanes-under"));
   assert.deepEqual(h.replaced, []);
 });
+
+test("W-J9 refactor: a press from the open panel on its way turns off the ticket's card button too, and a failure gives both back", async () => {
+  const h = harness();
+  let answer;
+  h.win.fetch = (url, init) => (init && init.method === "POST" ? new Promise((resolve, reject) => { answer = reject; })
+    : Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve("") }));
+  click(h.doc, card(h.doc, "ACM-2").querySelector("a[data-qa-card-open]"));
+  const onCard = card(h.doc, "ACM-2").querySelector("button[data-qa-card-press]");
+  const other = h.doc.querySelectorAll("button[data-qa-card-press]").filter((one) => one !== onCard);
+  const form = h.doc.getElementById("qa-form-t-ACM-2");
+  const button = form.querySelectorAll("button").filter((one) => one.getAttribute("value") === "accept")[0];
+  h.doc.dispatchEvent({ type: "submit", target: form, submitter: button });
+  await settle();
+  assert.ok(button.disabled);
+  assert.ok(onCard.disabled, "the card behind the panel does not offer the press again");
+  assert.ok(other.every((one) => !one.disabled));                // another ticket's card is his to press
+  answer(new Error("network"));
+  await settle();
+  assert.ok(!button.disabled);
+  assert.ok(!onCard.disabled);
+});
+
+test("fix-1 (i) with W-J9: while a press from the panel is on its way, a click on another card moves the panel; that ticket's button stays off", async () => {
+  const h = harness();
+  let answer;
+  h.win.fetch = (url, init) => (init && init.method === "POST" ? new Promise((resolve, reject) => { answer = reject; })
+    : Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve("") }));
+  click(h.doc, card(h.doc, "ACM-2").querySelector("a[data-qa-card-open]"));
+  const onCard = card(h.doc, "ACM-2").querySelector("button[data-qa-card-press]");
+  const form = h.doc.getElementById("qa-form-t-ACM-2");
+  const button = form.querySelectorAll("button").filter((one) => one.getAttribute("value") === "accept")[0];
+  h.doc.dispatchEvent({ type: "submit", target: form, submitter: button });
+  await settle();
+  const opener = card(h.doc, "ACM-1").querySelector("a[data-qa-card-open]");
+  assert.ok(pointer(h.doc, opener).defaultPrevented);
+  assert.ok(article(h.doc, "ACM-1").hasAttribute("data-qa-open-card"));
+  assert.ok(!article(h.doc, "ACM-2").hasAttribute("data-qa-open-card"));
+  assert.ok(onCard.disabled, "the ticket on its way still offers no second press");
+  answer(new Error("network"));
+  await settle();
+  assert.ok(!onCard.disabled);
+});

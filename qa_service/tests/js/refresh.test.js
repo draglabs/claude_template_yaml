@@ -1514,6 +1514,7 @@ test("W-J9, switch off: from the press until the answer the pressed button is di
   assert.equal(line.getAttribute("role"), "status");                    // the section's one voice, with no foot bar on the page
   assert.ok(line.closest("form") === button.closest("form"));
   assert.equal(line.parentNode, button.parentNode.parentNode);           // right after the row of buttons
+  assert.equal(line.textContent, "");                                    // a live line that arrives with its words is often not read
   await h.wait(0);                                                       // the words go into the live line a moment after it is in the page
   assert.equal(line.textContent, WAY("QA complete"));
   assert.equal(sending(h.doc).length, 1);
@@ -1653,6 +1654,129 @@ test("W-J9: Run it again, a form post the browser follows, says it is on its way
     h.doc.dispatchEvent(again);
     assert.equal(again.defaultPrevented, false);
   }
+});
+
+test("W-J9 refactor: Run it again is never left dead: the button is back when no page has come, and when the page is shown again with it restored off", async () => {
+  const h = start(harness({ html: OFF_PAGE().replace("</main>", RERUN + "</main>") }));
+  const form = h.doc.querySelector(".qa-rerun form");
+  const button = form.querySelector("button");
+  h.doc.dispatchEvent({ type: "submit", target: form, submitter: button });
+  await h.wait(29000);
+  assert.equal(button.disabled, true);                                   // still on its way
+  assert.equal(sending(h.doc).length, 1);
+  await h.wait(2000);                                                    // he stopped the load, or the answer was no page: the page is still here
+  assert.equal(button.disabled, false);
+  assert.equal(sending(h.doc).length, 0);
+  assert.notEqual(h.doc.activeElement, button);                          // nothing failed that he knows of: the focus is not moved
+  const again = { type: "submit", target: form, submitter: button };
+  h.doc.dispatchEvent(again);
+  assert.equal(again.defaultPrevented, false);                           // and it can be pressed
+  // A page the browser brings back from its history with the button restored off (no script state kept): it is turned on.
+  const back = start(harness({ html: OFF_PAGE().replace("</main>", RERUN + "</main>") }));
+  const restored = back.doc.querySelector(".qa-rerun form button");
+  restored.disabled = true;
+  (back.listeners.pageshow || []).forEach((fn) => fn({ type: "pageshow", persisted: false }));
+  assert.equal(restored.disabled, false);
+});
+
+test("W-J9 refactor: the pressed button's name is said as it is written, whatever it holds", async () => {
+  const label = "Notify $& the $' team $1 ($`)";
+  const h = start(harness({ html: OFF_PAGE().replace(">QA complete</button>", () => ">" + label + "</button>") }));
+  onItsWay(h);
+  press(h, "t-ACM-1", label);
+  await h.wait(0);
+  assert.equal(sending(h.doc)[0].textContent, WAY(label));
+  assert.equal(sending(h.doc)[0].children.length, 0);                    // text, never markup
+});
+
+// A draft's own form, as _acts.html draws it above the section's main form.
+const DRAFT_FORM = '<form class="qa-form" method="post" action="/note" data-qa-inplace="1"><input type="hidden" name="note_id" value="7">'
+  + '<textarea id="edit-t-ACM-1-7" name="note">a draft</textarea><div class="qa-buttons"><button class="qa-btn" type="submit" name="do" value="update">Save the change</button>'
+  + '<button class="qa-btn" type="submit" name="do" value="delete">Delete this draft</button></div></form>';
+const WITH_DRAFT = (html) => html.replace(/(id="acts-t-ACM-1"[^>]*>)/, "$1" + DRAFT_FORM);
+
+test("W-J9 refactor: while a press or a send of a section is on its way, the buttons of its other forms are off too, and all are back after a failure", async () => {
+  for (const html of [WITH_DRAFT(OFF_PAGE()), WITH_DRAFT(FIX("page.html"))]) {
+    const h = start(harness({ html }));
+    const post = onItsWay(h);
+    const acts = h.doc.getElementById("acts-t-ACM-1");
+    const other = h.doc.getElementById("acts-t-ACM-2").querySelectorAll("button");
+    press(h, "t-ACM-1", "QA complete");
+    await settle();
+    assert.deepEqual(acts.querySelectorAll("button").map((one) => one.disabled), [true, true, true, true]);   // the draft's two, Save note, QA complete
+    assert.ok(other.every((one) => !one.disabled));                      // another ticket's are his to press
+    assert.equal(sending(h.doc).length, 1);                              // one line, by the pressed button
+    await post.answer("throw");
+    assert.ok(acts.querySelectorAll("button").every((one) => !one.disabled));
+  }
+});
+
+test("W-J9 refactor: a press that fails again says so once: the sentence of the earlier failure goes", async () => {
+  const h = start(harness({ html: OFF_PAGE() }));
+  const post = onItsWay(h);
+  press(h, "t-ACM-1", "QA complete");
+  await post.answer({ status: 403, body: "" });
+  press(h, "t-ACM-1", "QA complete");
+  await post.answer("throw");
+  const notes = h.doc.getElementById("acts-t-ACM-1").querySelectorAll('[role="alert"]');
+  assert.equal(notes.length, 1);
+  assert.match(notes[0].textContent, /No answer came back/);
+  assert.equal(post.posted.length, 2);
+});
+
+test("W-J9 refactor: a failure does not take the focus from where he has gone meanwhile", async () => {
+  const h = start(harness({ html: OFF_PAGE() }));
+  const post = onItsWay(h);
+  press(h, "t-ACM-1", "QA complete");
+  const elsewhere = type(h.doc, "note-t-ACM-2", "the next ticket");
+  await post.answer("throw");
+  assert.equal(h.doc.activeElement, elsewhere);
+  assert.equal(elsewhere.value, "the next ticket");
+});
+
+test("W-J9 refactor, switch on: what a poll said while a press was on its way is not cut short by the answer", async () => {
+  const h = start(harness());
+  const post = onItsWay(h);
+  press(h, "t-ACM-1", "QA complete");
+  changeTo(h, "fragment_changed.html");                                  // ACM-2 changed and ACM-3 arrived; ACM-1 has left the list
+  await h.tick();
+  const told = said(h.doc);
+  assert.match(told, /arrived/);
+  await post.answer(actsAnswer("page.html", "t-ACM-1", "Pressed QA complete."));
+  assert.equal(said(h.doc), told);                                       // the answer clears only its own sentence
+});
+
+test("W-J9 refactor, switch on: the focus leaving a section whose press is on its way does not call it held back", async () => {
+  const h = start(harness());
+  onItsWay(h);
+  const box = type(h.doc, "note-t-ACM-1", "");
+  press(h, "t-ACM-1", "QA complete");
+  changeTo(h, "fragment_back.html");                                     // a newer state of ACM-1 is kept for when the press answers
+  await h.tick();
+  box.blur();                                                            // what was kept is looked at when the focus leaves a section
+  await h.wait(0);
+  assert.equal(isMarked(unit(h.doc, "t-ACM-1")), false);
+  assert.equal(showButton(h.doc), null);
+  assert.equal(sending(h.doc).length, 1);
+});
+
+test("W-J9 refactor, switch on: a ticket that moved tabs while its press is on its way is not drawn under the press by Show the newer state", async () => {
+  const h = start(harness());
+  const page = FIX("fragment_same.html");
+  const article = /<article class="qa-ticket qa-ticket-2" data-qa-unit="t-ACM-2"[\s\S]*?<\/article>/.exec(page)[0];
+  const moved = page.replace(article, "").replace(/(<div class="qa-panel"[^>]*data-qa-panel="planning"[^>]*>)/, "$1" + article)
+    .replace(/data-qa-version="[^"]+"/, 'data-qa-version="moved"');
+  const post = onItsWay(h);
+  const form = press(h, "t-ACM-2", "Accept").closest("form");
+  h.answers.version = () => ({ status: 200, body: JSON.stringify({ version: "moved", ages: Number(current(h.doc).ages), heard: "", board_ok: true, signed_in: true }) });
+  h.answers.board = () => ({ status: 200, body: moved });
+  await h.tick();
+  assert.deepEqual(units(h.doc, "p-p1"), ["t-ACM-1", "t-ACM-2"]);        // where he pressed
+  if (showButton(h.doc)) { showButton(h.doc).click(); await settle(); }
+  assert.ok(h.doc.contains(form), "the form he pressed is still the one in the page");
+  assert.equal(sending(h.doc).length, 1);
+  await post.answer(actsAnswer("page.html", "t-ACM-2", "Pressed Accept."));
+  assert.equal(sending(h.doc).length, 0);
 });
 
 test("W-J9, switch on but the page no longer asking (signed out, the switch turned off): a press leaves the foot bar's lasting sentence as it is", async () => {

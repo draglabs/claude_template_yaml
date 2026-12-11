@@ -69,13 +69,14 @@ function node(id) {
   return made;
 }
 
-function button(name) { return { name, value: "v", disabled: false, getAttribute: () => null }; }
+function button(name) { return { name, value: "v", disabled: false, getAttribute: () => null, closest: () => ({}) }; }
 
 function setup(options = {}) {
   const old = node("acts-t-ACM-1");
   const fresh = node("acts-t-ACM-1");
   fresh.result = node("result");
-  const section = { prepended: [], prepend(one) { this.prepended.push(one); }, querySelector: () => null };
+  const section = { prepended: [], prepend(one) { this.prepended.push(one); }, querySelector: () => null,
+                    querySelectorAll: (selector) => (selector === "button" ? form.buttons : []) };
   const form = {
     // An input named `action` shadows the form's `action` property, as in the real markup.
     action: { name: "action" },
