@@ -1972,7 +1972,7 @@ are in `qa/lanes_page.py`, the page's part in `_lanes.html`, `_card.html`, `_car
   seconds); a board drawn again by Show the newer state puts the focus on the same card, else on the board's head (fix-1). The focus
   the page puts on a card's answer after a press from that card rests there, as on a section's heading (W-J13): another hand's change,
   and the pressed ticket's own move, are drawn under it at the next ask, the focus put back on that ticket's card in its new lane (its
-  answer kept on it), or on the board's head if it left; focus he moved himself onto a card's control still holds the board. The page and
+  answer kept on it; on the card's link where the card has no part of its own there), or on the board's head if it left; focus he moved himself onto a card's control still holds the board, a link the page rested it on included once he has left it. The page and
   the fragment carry `data-qa-lanes` while the switch is on: switched off under an open page, the page becomes today's stack in place at
   the next draw (boards and card marks taken away, the open card's section left with its text and focus); switched on under a page drawn
   without it, the page says "The lanes were switched on for this board: reload this page to see them." once, in the foot bar, and
