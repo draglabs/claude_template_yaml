@@ -351,3 +351,40 @@ class NeverHiddenTest(PhaseCase):
         self.assertIsNotNone(section)
         self.assertIn("Do not press again", section.group(0))
         self.assertIn("settling. The board has not answered yet.", tb.card_of(text, "ACM-2"))
+
+
+class BoardsOwnIdTest(PhaseCase):
+    """A goal's id is the board's word: it may hold anything an id may (no control character). In an address it is one quoted value;
+    on the page it is escaped; it narrows by its quoted address and by no other reading of it."""
+    ODD = 'g&card=ACM-1#x"><b>é %2F'
+
+    def setUp(self):
+        super().setUp()
+        self.board.goal_rows.append({"id": self.ODD, "companyId": "acme", "title": "exec-odd"})
+        self.goals({2: self.ODD})
+        self.quoted = "g%26card%3DACM-1%23x%22%3E%3Cb%3E%C3%A9%20%252F"
+
+    def test_an_odd_goal_id_is_one_quoted_value_in_every_address_and_escaped_on_the_page(self):
+        whole = self.page(path="/?tab=p-p1")
+        self.assertIn('href="/?tab=p-p1&amp;phase=%s"' % self.quoted, head_of(whole))
+        text = self.page(path="/?tab=p-p1&phase=" + self.quoted)
+        self.assertIn("Showing phase <bdi>exec-odd</bdi>: 1 ticket.", head_of(text))
+        self.assertNotIn("data-qa-open-card>", text)                 # its `&card=` opened nothing
+        self.assertNotIn("<b>é", text)
+        self.assertNotIn('x"><b>', text)
+        self.assertIn('data-qa-phase="g&amp;card=ACM-1#x&#34;&gt;&lt;b&gt;é %2F"', text)
+        self.assertIn('<input type="hidden" name="phase" value="g&amp;card=ACM-1#x&#34;&gt;&lt;b&gt;é %2F">', text)
+        carried = [href for href in hrefs(re.sub(r'<nav class="qa-phases".*?</nav>', "", text, flags=re.S)) if "phase=" in href]
+        self.assertTrue(carried)
+        for href in carried:                                         # every address but the control's other choices
+            self.assertIn("phase=" + self.quoted, href)
+        answer = self.post("/note", ticket="id-2", round="2", note="a note", do="save", tab="p-p1", phase=self.ODD)
+        self.assertEqual(answer.header("Location"), "/?tab=p-p1&phase=%s#acts-t-ACM-2" % self.quoted)
+
+    def test_a_part_of_an_id_or_another_spelling_of_it_is_no_phase(self):
+        for asked in ("g", "g%26card", self.quoted.lower(), self.quoted + "%20", "%20" + self.quoted, self.quoted.replace("g", "G", 1),
+                      "goal-1%00", "GOAL-1", "goal-1%0A", "goal%2D1%20"):
+            text = self.page(path="/?tab=p-p1&phase=" + asked)
+            self.assertIn("not one this board knows", head_of(text), asked)
+            self.assertNotIn("Showing phase", text, asked)
+            self.assertNotIn("data-qa-phase", text, asked)
