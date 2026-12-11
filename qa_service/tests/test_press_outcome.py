@@ -229,7 +229,7 @@ class CarriedOverRuleTest(unittest.TestCase):
         self.assertEqual(presses.carried_over(self.CUT, "superseded", False, False), presses.ENDED_LANDED)
 
     def test_only_at_the_kept_maximum_and_only_from_a_brace(self):
-        whole = json.dumps({"id": "t", "d": "x" * 1985})
+        whole = json.dumps({"id": "t", "d": "x" * 1980})
         self.assertEqual(len(whole), 2000)
         self.assertEqual(presses.carried_over(whole, "done", False, False), presses.ENDED_LANDED)          # whole: it parses
         for odd in (self.CUT[:1999], self.CUT[:1000], '{"id": "x", "desc', "[" + self.CUT[1:], "x" + self.CUT[1:], self.CUT + "}"):

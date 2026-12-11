@@ -571,15 +571,18 @@ class Store:
         """W-J2: each press row written before its code was kept gets one, once, from the sentence its answer holds
         (presses.carried_over); nothing else of the row changes, so no settled press is judged again. Run at every open: only rows with no
         code are read, under the write lock, and each is written only while it still has none, so a store already carried over, or one
-        another thread is writing (whose rows always carry their code), is left as it is."""
+        another thread is writing (whose rows always carry their code), is left as it is. W-J2 fix 1: a row carried over as `unknown` (by
+        a version whose rule knew fewer answers) is carried again by the same rule, and written only when it now has a code; one still
+        unknown is read again at each open and never written. No rule writes `unknown`, so no code a rule wrote is touched."""
         with closing(self._connect()) as conn:
             conn.execute("begin immediate")
             try:
-                rows = conn.execute("select id, answer, state, given_back_at is not null, unsent_at is not null from presses "
-                                    "where outcome is null").fetchall()
-                conn.executemany("update presses set outcome = ? where id = ? and outcome is null",
-                                 [(press_rules.carried_over(answer, state, bool(back), bool(unsent)), press_id)
-                                  for press_id, answer, state, back, unsent in rows])
+                rows = conn.execute("select id, answer, state, given_back_at is not null, unsent_at is not null, outcome from presses "
+                                    "where outcome is null or outcome = ?", (press_rules.ENDED_UNKNOWN,)).fetchall()
+                carried = [(press_rules.carried_over(answer, state, bool(back), bool(unsent)), press_id, had)
+                           for press_id, answer, state, back, unsent, had in rows]
+                conn.executemany("update presses set outcome = ? where id = ? and outcome is ?",
+                                 [one for one in carried if one[0] != one[2]])
                 conn.execute("commit")
             except BaseException:
                 conn.execute("rollback")

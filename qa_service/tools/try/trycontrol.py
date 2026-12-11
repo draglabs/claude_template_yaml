@@ -8,7 +8,8 @@ POST /board                      {"project", and any of: "fail": {call: sentence
                                   "dead": bool, "sleep": {call: seconds}, "issue_fails": {ticket id: sentence}, "answer_lost": {write
                                   call: what reached the board: "update without its comment" | "comment and label" (an update: the
                                   board writes it first and its comment after), "comment" (a comment post), "ticket" (a new ticket)}, "write_lost": [write call] (nothing reached it), "slow": [comment s,
-                                  rest s] | null, "comments_land": bool,
+                                  rest s] | null, "comments_land": bool, "answers_whole": bool (an update answered with the
+                                  ticket whole, as the live board does; off: the fake's short answer),
                                   "reopens_on_comment": bool, "blocked_at": time | null, "lands_late": identifier (the last
                                   update sent for that ticket lands now, with its comment; one the board
                                   applied already is not applied again), "goals": [{"id", "title", ...}] (the company's goals),
@@ -155,7 +156,7 @@ class Control:
             if not isinstance(sleep, dict):
                 raise Refused("sleep is {call name: seconds}")
             board.sleep = {call: _number(seconds, "sleep of " + call) for call, seconds in sleep.items()}
-        for key in ("comments_land", "reopens_on_comment", "applies_updates"):
+        for key in ("comments_land", "reopens_on_comment", "applies_updates", "answers_whole"):
             if key in body:
                 setattr(board, key, _flag(body[key], key))
         if "issue_fails" in body:

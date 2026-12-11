@@ -75,11 +75,14 @@ class AnswersWholeTest(unittest.TestCase):
                 page.sign_in("presser", run.users["north"]["presser"])
                 self.assertIn(press(page, "id-NTH-3", "accept")[0], (200, 303))
                 self.assertEqual(kept(run.dir, "north", "id-NTH-3"), ("done", 2000, "{", "landed"))
+                run.ctl("read", {"project": "north"})          # the page after the press, from a list read since
+                page.request("/")                              # the press's own result sentence, said once
                 before = words(page.request("/")[1])
                 with sqlite3.connect(os.path.join(run.dir, "data", "north.sqlite3")) as conn:
                     conn.execute("update presses set outcome = 'unknown' where ticket = 'id-NTH-3'")
                 self.assertEqual(run.ctl("restart", {})[0], 200)
                 self.assertEqual(kept(run.dir, "north", "id-NTH-3"), ("done", 2000, "{", "landed"))
+                run.ctl("read", {"project": "north"})
                 self.assertEqual(words(page.request("/")[1]), before)
 
 
