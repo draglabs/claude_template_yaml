@@ -72,7 +72,7 @@ Items started before 2026-12-04 (through W-H4 and W-H6) ran the earlier cycle: a
 | W-H15 | [A note that rode a press which never landed is given back, not recorded as sent](w-h15.md) | S | ⚠️ | done | Orchestrator (template orchestrator) | — |
 | W-H16 | [A press known to have landed stands as done even when its comment was lost](w-h16.md) | XS | — | done | Orchestrator (template orchestrator) | — |
 | W-J1 | [The Start press, on today's page](w-j1.md) | S | ⚠️ | merged | Orchestrator (template orchestrator) | — |
-| W-J2 | [A code column on the press record, in place of stored sentence endings](w-j2.md) | S | — | merged | Orchestrator (template orchestrator) | W-J1 |
+| W-J2 | [A code column on the press record, in place of stored sentence endings](w-j2.md) | S | — | done | Orchestrator (template orchestrator) | W-J1 |
 | W-J3 | [The try harness for the rebuild: tickets with no label, blocked-by links, goals, and the three gaps](w-j3.md) | S | — | done | Orchestrator (template orchestrator) | — |
 | W-J4 | [The service reads a project's open tickets with no label, and its goals](w-j4.md) | M | ⚠️ | merged | Orchestrator (template orchestrator) | W-J3 |
 | W-J5 | [Each tab is a board of six lanes](w-j5.md) | L | ⚠️ | pending | — | W-J1, W-J4 |
@@ -99,6 +99,8 @@ Refactor and security pass (QA passed its branch): what a bad board answer can m
 ### W-J2 — 2026-12-10
 
 The press record carries a code for how the press ended (`presses.outcome`, one list `presses.OUTCOMES` of 14), `flag: none`, no words changed: of 1,377 tests that produce a page, 1,376 gave the same bytes before and after (the one a thread order in a settings test), and over 10,890 press rows read in that run the code agreed with the old sentence ending every time. The six places that decided by a stored sentence's ending read the code; a test reads the source and fails if one returns. An existing store gets its codes once, on open, from the sentences it holds; a row no rule wrote is `unknown` and behaves as before. Exempt by name: `presses.person_words`, which words a press that is still held (it has not ended). Start's `waits_on` is unchanged.
+
+Refactor and security pass (QA passed its branch; `done`): across 29,280 rows in main's format and 9,216 newly ended presses the old and new code judge alike. One change in behaviour, kept as a fault fixed (ruled): on the old code a kept board answer that happened to END with one of the four endings (it holds the ticket's own title and description) chose the sentence; a new press is judged by its code. A row with no code is read by its sentence, never as "no ending". The guard test could be fooled seven ways and now refuses them, templates and the page script included. **Rollback, for the installer (ruled: the documented step, no trigger):** an image older than W-J2 runs on the store; before an image with W-J2 starts again, `update presses set outcome = null` on each project's store, or a press the old image settled keeps a stale code. QA followed the step; without it the page it could reach read the same, and the case of an old image settling a press as done could not be made in the harness (untested). Harness, small: no recipe for an older commit on a newer store; `upgrade` sets the run's clock to 0 against stored press times.
 
 ### W-J8 — 2026-12-10
 
