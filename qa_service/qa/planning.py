@@ -11,10 +11,10 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 from . import comments
 from .answer import Answer
-from .waiting import _label_names, _text
+from .agent_names import STRATEGIST
+from .waiting import _text, label_names
 
 LABEL = "fdr_question"
-STRATEGIST = "FW_Strategist"
 STAGE_PLANNING, STAGE_WRITTEN = "Planning", "Written, ready to cut"
 # A ticket in one of these is finished: it is not waiting for him.
 CLOSED = ("done", "cancelled")
@@ -51,7 +51,7 @@ def select(rows: Sequence[Mapping[str, Any]], project_id: str, strategist_id: st
     found, seen = [], set()
     for row in rows:
         issue_id, identifier = _text(row.get("id")), _text(row.get("identifier"))
-        if (LABEL in _label_names(row) and issue_id and issue_id not in seen and identifier.startswith(prefix + "-")
+        if (LABEL in label_names(row) and issue_id and issue_id not in seen and identifier.startswith(prefix + "-")
                 and _text(row.get("projectId")) == project_id and _text(row.get("assigneeAgentId")) == strategist_id
                 and _text(row.get("status")) not in CLOSED):
             seen.add(issue_id)

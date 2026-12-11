@@ -188,8 +188,14 @@ class HttpBoard(Board):
 
     def open_tickets(self, statuses: Sequence[str], limit: int) -> Answer[List[Dict[str, Any]]]:
         # The statuses joined by plain commas, as the live board was read (2026-12-10); each is quoted on its own.
-        return self._rows("companies/%s/issues?status=%s&limit=%d" % (self._company, ",".join(quote(one, safe="") for one in statuses),
-                                                                     int(limit)), "reading the open tickets", tickets=True)
+        # A row that is no object is left out and counted with the dropped (("", ""): it names nothing), so "how many came" is how many
+        # the board sent. Only here: the other lists leave such a row out uncounted, as they always did.
+        answered = self._get("companies/%s/issues?status=%s&limit=%d" % (self._company, ",".join(quote(one, safe="") for one in statuses),
+                                                                        int(limit)), "reading the open tickets", list, tickets=True)
+        if not answered.ok:
+            return replace(answered, value=None)
+        rows = [row for row in answered.value if isinstance(row, dict)]
+        return Answer(value=rows, dropped=answered.dropped + (("", ""),) * (len(answered.value) - len(rows)))
 
     def goals(self) -> Answer[List[Dict[str, Any]]]:
         return self._rows("companies/%s/goals" % self._company, "reading the goals")

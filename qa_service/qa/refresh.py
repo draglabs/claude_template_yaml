@@ -13,7 +13,7 @@ import threading
 from contextlib import contextmanager, nullcontext
 from concurrent.futures import ThreadPoolExecutor
 import json
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from typing import Any, Callable, Collection, ContextManager, Dict, Iterator, List, Mapping, Optional, Set, Tuple
 
 from . import accepted, archive, comment_reads, fresh, lanes, planning, presses, pressed, pulls, redact, release_follow, release_read, releases, settle, stays, waiting
@@ -622,8 +622,9 @@ class Refresher:
     def _keep_lanes(self, project: Project, deadline: Deadline) -> None:
         """The lanes' tickets (W-J4): the company's open list and its goals, side by side, then the project names only when a row names
         one not known. Nothing at all with the `lanes` switch off (asked again here: a step queued while it was on may run after), with no
-        usable list kept, or with the key refused. A list that fails leaves what was kept and keeps the failure beside it; goals that fail
-        leave the goals last read, and say why only in what is kept: a board with no goals, or refusing them, is no error."""
+        usable list kept, or with the key refused. Each of the two keeps its own last good value and its own reason: a list that fails
+        leaves the tickets kept and keeps the failure beside them (the goals of that read are kept all the same); goals that fail leave
+        the goals last read, and say why only in what is kept: a board with no goals, or refusing them, is no error."""
         if not switches.is_on(project, lanes.SWITCH):
             return
         store, registration = project.store, project.registration
@@ -642,8 +643,7 @@ class Refresher:
             answer, goals_answer = listing.result(), goals.result()
         names = dict(previous.projects) if previous else {}
         names.update(snapshot.projects)
-        problem = answer.problem if not answer.ok else ""
-        unknown = lanes.unknown_projects(answer.value, company, prefix, names) if answer.ok else set()
+        unknown = lanes.unknown_projects(answer.value, company, prefix, names, lanes.OPEN_LIMIT) if answer.ok else set()
         asked_at, unplaced = (previous.projects_asked_at, set(previous.unplaced) & unknown) if previous else (None, set())
         if lanes.ask_projects(unknown, previous, began, LABELS_RECHECK_S):
             asked = _one_ask(board.projects, "reading the board's projects")
@@ -655,19 +655,22 @@ class Refresher:
             goals_kept = lanes.goals_from(goals_answer.value, company)
         else:          # refused: none for this key; silent or failing: the goals last read stand
             goals_kept = () if goals_answer.status in (401, 403, 404) else (previous.goals if previous else ())
-        if not problem:
+        goals_problem = "" if goals_answer.ok else goals_answer.problem or NO_WORDS
+        if answer.ok:
             found = lanes.read(answer.value, answer.dropped, company=company, prefix=prefix, planning_project_id=snapshot.planning_project_id,
                                agents={agent_id: name for name, agent_id in snapshot.agents.items()}, previous=previous, began=began,
                                waiting=_waiting_lanes(snapshot),
-                               goals=goals_kept, goals_problem="" if goals_answer.ok else goals_answer.problem or NO_WORDS, projects=names,
+                               goals=goals_kept, goals_problem=goals_problem, projects=names,
                                limit=lanes.OPEN_LIMIT, projects_asked_at=asked_at, unplaced=unplaced)
+        else:          # the tickets as last read; with nothing kept there is no read to keep the goals in, and the next one asks them again
+            found = replace(previous, goals=goals_kept, goals_problem=goals_problem) if previous is not None else None
         with self._held(project) as current:
             if not current:
                 return
-            if problem:
-                store.save_open_problem(began, problem)
-            else:
+            if answer.ok:
                 store.save_open(began, found.to_json())
+            else:
+                store.save_open_problem(began, answer.problem or NO_WORDS, found.to_json() if found is not None else None)
 
     def _keep_statuses(self, project: Project, deadline: Deadline) -> None:
         """Asks every status address the registration names, side by side, and keeps each answer or failure."""

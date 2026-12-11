@@ -43,6 +43,17 @@ class LanesReadTest(unittest.TestCase):
         self.assertEqual([goal[1] for goal in body["goals"]], ["exec-try-first", "exec-try-second"])
         self.ctl("read", {"project": "north", "kinds": ["lanes"]})
         self.assertEqual(self.counted(), (2, 2))
+        found = self.kept()
+        self.assertEqual((found["problem"], found["tried_at"]), ("", found["read_at"]))
+        # the list fails: `kept` says why and when it was tried, beside the tickets last read
+        self.ctl("board", {"project": "north", "fail": {"open_tickets": "the open list failed"}})
+        self.ctl("read", {"project": "north", "kinds": ["lanes"]})
+        failed = self.kept()
+        self.assertIn("HTTP 500", failed["problem"])          # over HTTP the stand-in fails the call; the reader says what it got
+        self.assertEqual(failed["read_at"], found["read_at"])
+        self.assertIsNotNone(failed["tried_at"])
+        self.assertEqual(sorted(one["identifier"] for one in json.loads(failed["body"])["tickets"]), sorted(by_name))
+        self.ctl("board", {"project": "north", "fail": {}})
         self.ctl("forget", {"project": "north", "tables": ["open_tickets"]})
         self.assertIsNone(self.kept()["body"])
         self.ctl("switch", {"project": "north", "name": "lanes", "on": False})
