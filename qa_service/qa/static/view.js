@@ -302,6 +302,18 @@
     return null;
   }
 
+  // Where the focus rests when a section drawn again has no sentence to put it on: the heading of the section's ticket (its title,
+  // made focusable by script and marked, so the refresh knows the focus is resting there and not doing something: holdsHim), else the
+  // section itself. Never scrolled to: he is already there.
+  function restOnTitle(section) {
+    var ticket = section.closest ? section.closest("article") : null;
+    var title = (ticket && ticket.querySelector("h3")) || section;
+    if (!title.focus || !title.setAttribute) return;
+    title.setAttribute("tabindex", "-1");
+    if (title !== section) title.setAttribute("data-qa-rest", "");
+    title.focus({ preventScroll: true });
+  }
+
   // Asks for each pending section and swaps in its new HTML; the number still pending afterwards.
   function refreshPressed(deps) {
     var doc = deps.doc;
@@ -318,13 +330,17 @@
           if (busy(old)) return 1;
           // Where focus was before the swap: in the replaced section, or nowhere (the page itself), it goes to the new result
           // sentence, so how it ended is heard; in a field, button or link of any other section it is left where he put it.
+          // Ruled 2026-12-10: the new section has no result sentence (it was said once) and the focus was inside the old one: it goes
+          // to the section's heading (restOnTitle), never to the page.
           var active = doc.activeElement;
-          var follow = !active || active === doc.body || (old.contains && old.contains(active));
+          var inside = Boolean(active && active !== doc.body && old.contains && old.contains(active));
+          var follow = !active || active === doc.body || inside;
           var imported = doc.importNode(fresh, true);
           old.replaceWith(imported);
           cardActs(doc, imported, null);
           var said = follow && imported.querySelector ? imported.querySelector(".qa-result") : null;
           if (said && said.focus) { said.setAttribute("tabindex", "-1"); said.focus({ preventScroll: true }); }
+          else if (inside) restOnTitle(imported);
           return imported.hasAttribute("data-qa-pending") ? 1 : 0;
         });
       }).catch(function () { return 1; });
@@ -466,7 +482,7 @@
     // A section of a ticket that left, now saying where its note was kept: kept while he is anywhere in it, sentence included.
     if (unit.hasAttribute("data-qa-saved")) return Boolean(active && active !== doc.body && unit.contains(active));
     if (unit.hasAttribute("data-qa-open-card")) return true;          // W-J5: the open card's section is not drawn under him
-    var resting = Boolean(active && (active === acts || (active.matches && active.matches(".qa-result")) || closedSummary(active)));
+    var resting = Boolean(active && (active === acts || (active.matches && active.matches(".qa-result, h3[data-qa-rest]")) || closedSummary(active)));
     return Boolean(acts && busy(acts, { focus: true })) || Boolean(active && active !== doc.body && !resting && unit.contains(active));
   }
 
@@ -580,6 +596,8 @@
       return whole;
     }
     if (printOf(old).whole !== printOf(fresh).whole) {
+      var onTitle = doc.activeElement;
+      var rested = Boolean(onTitle && onTitle.matches && onTitle.matches("h3[data-qa-rest]") && old.contains(onTitle));
       list(old.childNodes).forEach(function (child) { if (child !== oldActs) old.removeChild(child); });
       var head = doc.importNode(fresh, true);
       var headActs = actsOf(head);
@@ -589,6 +607,7 @@
         if (before && oldActs) old.insertBefore(child, oldActs); else old.appendChild(child);
       });
       ["class", "data-qa-fp"].forEach(function (name) { old.setAttribute(name, fresh.getAttribute(name) || ""); });
+      if (rested) restOnTitle(oldActs || old);            // the heading he rested on was drawn again: the focus is on the new one
     }
     if (blockChanged && !heldPress(oldActs) && !sendingIn(oldActs)) {
       var block = doc.importNode(freshActs, true);
@@ -1535,7 +1554,8 @@
     if (resting && !fromCard && active.getAttribute("tabindex") !== "-1") { waiting[key] = acts; return; }
     old.replaceWith(drawn);
     if (fromCard || resting) {
-      var said = drawn.querySelector("[tabindex]");
+      // On what the card now says, else on its control (a held press given back: the button is there again), never to the page.
+      var said = drawn.querySelector("[tabindex]") || drawn.querySelector("a, button");
       if (said) said.focus({ preventScroll: true });
     }
   }

@@ -463,3 +463,106 @@ test("fix-1 (i) with W-J9: while a press from the panel is on its way, a click o
   await settle();
   assert.ok(!onCard.disabled);
 });
+
+// --- Ruled 2026-12-10 (the refactor pass): the pending watch draws a pressed section again without its result sentence (said once);
+// the focus that was in that section goes to the section's heading, never to the page. Stacked and lanes alike, `lanes` off included. ---
+
+const ANSWER = FIX("lanes_answer_accept.html");
+// What /section answers a few seconds later: the same block, the sentence said once gone, where it is now read.
+const LATER = ANSWER.replace(/\s*<p class="qa-result"[\s\S]*?<\/p>/, "").replace(/<p class="qa-card-said"[\s\S]*?<\/p>/, "")
+  .replace(' data-qa-pending="1"', "").replace("Where it is now is being read.", "It is with the Lead.");
+const WITHOUT_CARD = (html) => html.replace(/<template[\s\S]*<\/template>\n/, "");           // as a page with lanes off is answered
+const watchAsk = async (h) => { h.timers.filter((one) => !one.cleared && !one.ran && one.ms === 4000).forEach((one) => { one.ran = true; one.fn(); }); await settle(); };
+const pressInSection = async (h, id) => {
+  const button = h.doc.getElementById("acts-t-" + id).querySelectorAll("button").filter((one) => one.getAttribute("value") === "accept")[0];
+  h.doc.dispatchEvent({ type: "submit", target: button.closest("form"), submitter: button });
+  await settle();
+};
+const titleOf = (doc, id) => doc.getElementById("acts-t-" + id).closest("article").querySelector("h3");
+
+for (const [name, options, answer, later] of [
+  ["lanes off", { html: FIX("lanes_page_off.html") }, WITHOUT_CARD(ANSWER), WITHOUT_CARD(LATER)],
+  ["lanes on, the stacked list (narrow)", { wide: false }, ANSWER, LATER],
+  ["lanes on, the open card's panel", { open: "ACM-2" }, ANSWER, LATER],
+]) {
+  test("the pending watch redraws a pressed section with no result sentence: the focus goes to its heading (" + name + ")", async () => {
+    const h = harness(options);
+    h.answers.post = () => ({ status: 200, body: answer });
+    h.answers.other = () => ({ status: 200, body: later });
+    if (options.open) click(h.doc, card(h.doc, options.open).querySelector("a[data-qa-card-open]"));
+    await pressInSection(h, "ACM-2");
+    assert.ok(h.doc.activeElement.matches(".qa-result"));                  // the press's answer: on its sentence
+    await watchAsk(h);
+    assert.ok(h.fetched.some(([url]) => url.startsWith("/section?key=t-ACM-2")));
+    assert.equal(h.doc.getElementById("acts-t-ACM-2").querySelector(".qa-result"), null);
+    assert.match(h.doc.getElementById("acts-t-ACM-2").textContent, /It is with the Lead/);
+    assert.equal(h.doc.activeElement, titleOf(h.doc, "ACM-2"));
+    assert.equal(titleOf(h.doc, "ACM-2").getAttribute("tabindex"), "-1");
+  });
+
+  test("the pending watch's redraw moves no focus that was not in the section (" + name + ")", async () => {
+    for (const where of ["elsewhere", "page"]) {
+      const h = harness(options);
+      h.answers.post = () => ({ status: 200, body: answer });
+      h.answers.other = () => ({ status: 200, body: later });
+      if (options.open) click(h.doc, card(h.doc, options.open).querySelector("a[data-qa-card-open]"));
+      await pressInSection(h, "ACM-2");
+      const other = h.doc.querySelector("a[data-qa-tab]");
+      if (where === "elsewhere") other.focus(); else h.doc.activeElement.blur();
+      await settle();
+      const before = h.doc.activeElement;
+      await watchAsk(h);
+      assert.equal(h.doc.getElementById("acts-t-ACM-2").querySelector(".qa-result"), null, where);
+      assert.equal(h.doc.activeElement, before, where);
+      assert.equal(titleOf(h.doc, "ACM-2").getAttribute("tabindex"), null, where);
+    }
+  });
+}
+
+test("a press from a card: the watch's redraw keeps the focus in the card's part, and a part redrawn under no focus moves nothing", async () => {
+  for (const where of ["card", "elsewhere"]) {
+    const h = harness();
+    h.answers.other = () => ({ status: 200, body: LATER });
+    const button = acceptOf(h.doc, "ACM-2");
+    h.doc.dispatchEvent({ type: "submit", target: h.doc.getElementById(button.getAttribute("form")), submitter: button });
+    await settle();
+    assert.ok(card(h.doc, "ACM-2").contains(h.doc.activeElement));
+    const other = card(h.doc, "ACM-1").querySelector("a");
+    if (where === "elsewhere") other.focus();
+    await settle();
+    await watchAsk(h);
+    assert.match(h.doc.getElementById("acts-t-ACM-2").textContent, /It is with the Lead/);
+    if (where === "card") assert.ok(card(h.doc, "ACM-2").querySelector("[data-qa-card-act]").contains(h.doc.activeElement));
+    else assert.equal(h.doc.activeElement, other);
+    assert.equal(titleOf(h.doc, "ACM-2").getAttribute("tabindex"), null);
+  }
+});
+
+test("the focus resting on a section's heading does not hold the section back, and stays on the heading when it is drawn again", async () => {
+  const h = harness({ wide: false });
+  h.answers.other = () => ({ status: 200, body: LATER });
+  h.answers.board = () => ({ status: 200, body: FIX("lanes_fragment_lane.html") });       // ACM-2 is back in round 1: its section changes
+  await pressInSection(h, "ACM-2");
+  await watchAsk(h);
+  assert.equal(h.doc.activeElement, titleOf(h.doc, "ACM-2"));
+  await poll(h);
+  const unit = titleOf(h.doc, "ACM-2").closest("article");
+  assert.ok(!unit.hasAttribute("data-qa-newer"));
+  assert.match(unit.textContent, /QA complete/);                           // drawn again: round 1's button
+  assert.equal(h.doc.activeElement, titleOf(h.doc, "ACM-2"));
+});
+
+test("a card's part drawn again with no sentence (a held press given back) under the focus resting in it: the focus is on its button", () => {
+  const h = harness();
+  const part = card(h.doc, "ACM-2").querySelector("[data-qa-card-act]");
+  const held = h.doc.createElement("p");
+  held.className = "qa-card-held";
+  held.setAttribute("tabindex", "-1");
+  held.textContent = "Accept sent 2027-01-15 08:03 UTC, settling.";
+  part.querySelector("button").replaceWith(held);
+  held.focus();
+  api.cardActs(h.doc, h.doc.getElementById("acts-t-ACM-2"), null);           // the block as the page has it: the button is back
+  const now = card(h.doc, "ACM-2").querySelector("[data-qa-card-act]");
+  assert.equal(now.querySelector(".qa-card-held"), null);
+  assert.equal(h.doc.activeElement, now.querySelector("button[data-qa-card-press]"));
+});
