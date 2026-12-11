@@ -229,6 +229,15 @@ create table if not exists note_sends (
     at        real not null       -- when it was claimed; when the board answered, once it has (or did not)
 );
 create index if not exists note_sends_by_ticket on note_sends (ticket, digest);
+-- W-J20: when each claim on drafts was made and which drafts it took. A claim no request is sending any more (its outcome could not be
+-- written) is held at the next draw, by the rule the open applies to every claim (hold_stale_claims); an outcome written after that
+-- still counts, by the ids kept here. Deleted with the outcome.
+create table if not exists draft_claims (
+    token     text primary key,   -- the claim, as drafts.claim and note_sends.token carry it
+    at        real not null,      -- when it was made
+    ids       text not null,      -- the drafts it took, a JSON list
+    held_at   real                -- when it was held as no longer sent by anyone; null while a request may be sending it
+);
 create table if not exists results (
     session_hash text not null,   -- the session the sentence is for
     key       text not null,      -- the section it is shown in
@@ -648,6 +657,7 @@ class Store:
             # now: it is held for its owner to choose, never released as if it had not gone and never hidden.
             conn.execute("update drafts set claim = '', held = 1 where claim != ''")
             conn.execute("update note_sends set state = 'held' where state = 'sending'")      # W-J17: the same, for the refusal's minute
+            conn.execute("delete from draft_claims")          # W-J20: every claim is held now, and no request of before writes an outcome
         self._carry_over()
         self._clean_switches()
         with closing(self._connect()) as conn, conn:
@@ -1282,7 +1292,8 @@ class Store:
 
     def claim_drafts(self, username: str, ticket: str, round_: str, token: str, include_held: bool = False) -> List[Draft]:
         """The user's drafts of one section, marked as being sent by `token`, in one transaction: a second request finds
-        none to send. Drafts that may already have been sent are left alone unless `include_held`."""
+        none to send. Drafts that may already have been sent are left alone unless `include_held`. (A send claims by claim_notes, which
+        also records the claim's time, W-J20.)"""
         with closing(self._connect()) as conn:
             conn.execute("begin immediate")
             rows = conn.execute("select id, username, ticket, round, body, created from drafts where username = ? and ticket = ? and round = ? "
@@ -1291,6 +1302,42 @@ class Store:
                 conn.execute("update drafts set claim = ?, held = 0 where id = ?", (token, row[0]))
             conn.execute("commit")
         return [Draft(*row) for row in rows]
+
+    @staticmethod
+    def _late_ids(conn: sqlite3.Connection, token: str) -> List[int]:
+        """W-J20: the drafts a claim took when it was held as no longer sent (hold_stale_claims) before its outcome came; [] otherwise.
+        Its outcome, written late, is theirs still: only while they are held and no other request has claimed them."""
+        row = conn.execute("select ids from draft_claims where token = ? and held_at is not null", (token,)).fetchone()
+        return [int(one) for one in json.loads(row[0])] if row else []
+
+    def _late(self, conn: sqlite3.Connection, token: str, statement: str) -> int:
+        """`statement` (on drafts, ending in a where clause) on the drafts of a claim held before its outcome came, then the claim's time
+        is forgotten: its outcome is written. How many drafts it touched."""
+        count = sum(conn.execute(statement + " and id = ? and held = 1 and claim = ''", (one,)).rowcount for one in self._late_ids(conn, token))
+        conn.execute("delete from draft_claims where token = ?", (token,))
+        return count
+
+    def hold_stale_claims(self, now: float, older_than: float) -> int:
+        """W-J20: the claims made `older_than` or more before `now` whose outcome was never written (the store write failed after the board
+        answered, or did not): no request is sending them any more, so their drafts are held, may have been sent, as the open holds every
+        claim (Send again, Discard), and their texts held for the once rule. A read when there is none: called at each draw. How many."""
+        with closing(self._connect()) as conn:
+            if conn.execute("select 1 from draft_claims where held_at is null and at <= ? limit 1", (now - older_than,)).fetchone() is None:
+                return 0
+            conn.execute("begin immediate")
+            try:
+                tokens = [row[0] for row in conn.execute("select token from draft_claims where held_at is null and at <= ?",
+                                                         (now - older_than,)).fetchall()]
+                for token in tokens:
+                    conn.execute("update drafts set claim = '', held = 1 where claim = ?", (token,))
+                    conn.execute("update note_sends set state = 'held' where token = ? and state = 'sending'", (token,))
+                    conn.execute("update draft_claims set held_at = ? where token = ?", (now, token))
+                conn.execute("delete from draft_claims where held_at is not null and held_at <= ?", (now - POSTED_KEPT_S,))
+                conn.execute("commit")
+            except BaseException:
+                conn.execute("rollback")
+                raise
+        return len(tokens)
 
     def claim_notes(self, username: str, ticket: str, round_: str, token: str, *, typed: str, typed_draft: Optional[int], now: float,
                     within: float, include_held: bool = False) -> Tuple[List[Draft], Optional[NoteSend]]:
@@ -1315,6 +1362,8 @@ class Store:
                 rows = [row for row in rows if found is None or row[4] != typed]
                 for row in rows:
                     conn.execute("update drafts set claim = ?, held = 0 where id = ?", (token, row[0]))
+                if rows:
+                    conn.execute("insert into draft_claims (token, at, ids) values (?, ?, ?)", (token, now, json.dumps([row[0] for row in rows])))
                 for digest in dict.fromkeys(note_digest(row[4]) for row in rows):
                     if any(row[6] for row in rows if note_digest(row[4]) == digest):
                         conn.execute("delete from note_sends where ticket = ? and digest = ? and username = ? and state = 'held'",
@@ -1338,6 +1387,7 @@ class Store:
         with closing(self._connect()) as conn:
             conn.execute("begin immediate")
             conn.execute("update drafts set claim = '' where claim = ?", (token,))
+            self._late(conn, token, "update drafts set held = 0 where 1")
             conn.execute("delete from note_sends where token = ?", (token,))
             conn.execute("commit")
 
@@ -1346,6 +1396,7 @@ class Store:
         with closing(self._connect()) as conn:
             conn.execute("begin immediate")
             gone = conn.execute("delete from drafts where claim = ?", (token,)).rowcount
+            gone += self._late(conn, token, "delete from drafts where 1")
             conn.execute("update note_sends set state = 'sent', at = coalesce(?, at) where token = ?", (at, token))
             conn.execute("commit")
         return gone
@@ -1357,7 +1408,8 @@ class Store:
         with closing(self._connect()) as conn:
             conn.execute("begin immediate")
             conn.execute("update drafts set claim = '' where claim = ?", (token,))
-            conn.execute("update note_sends set state = 'held', token = ?, at = ? where token = ? and state = 'sending'",
+            self._late(conn, token, "update drafts set held = 0 where 1")
+            conn.execute("update note_sends set state = 'held', token = ?, at = ? where token = ? and state in ('sending', 'held')",
                          (press_token(press_id), at, token))
             conn.execute("commit")
 
@@ -1386,6 +1438,7 @@ class Store:
         with closing(self._connect()) as conn:
             conn.execute("begin immediate")
             conn.execute("update drafts set claim = '', held = 1 where claim = ?", (token,))
+            self._late(conn, token, "update drafts set held = 1 where 1")
             conn.execute("update note_sends set state = 'held', at = coalesce(?, at) where token = ? and state = 'sending'", (at, token))
             conn.execute("commit")
 

@@ -1141,7 +1141,12 @@ and protected release tags that only the service's release token may create. Wha
   left into held, which Discard deletes. Then as before: sent, it is gone; may have been sent, it is
   kept held; refused, it is back as a draft and can be deleted or changed. A note riding a press in flight says, as before, that it
   went with a press the board has not answered yet. When the service starts, every claim an earlier process left is turned into held: it may have
-  been sent, so it is neither released nor hidden, and its owner sees the two choices. Text typed that equals a draft already
+  been sent, so it is neither released nor hidden, and its owner sees the two choices. **A claim whose end could not be written**
+  (W-J20: the board took the comment, or did not answer, and the store write that records it failed) is held by the same rule at the
+  next draw, with no restart: a claim older than the longest a request holds one (`presses.STALE_INFLIGHT_S`, 45 s: the press's 30 s of
+  board time, the re-read's 5, and a margin) is held (`store.hold_stale_claims`, the claim's time kept in `draft_claims`), and its
+  drafts are drawn as may have been sent, with Send again and Discard these notes. An end written later still counts: sent, they go;
+  refused or riding a press, they are drafts again. Text typed that equals a draft already
   saved in that section is not saved again, so it is not sent twice. **The same words are one draft** (W-H7 fix 3): Save note with
   the words of a draft he already keeps for that ticket and round (unsent, not held back, not being sent) keeps nothing new and says
   "That note is already saved as a draft, so nothing new was saved."; and the store itself (`Store.save_draft`, in one transaction)

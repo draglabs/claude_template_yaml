@@ -163,6 +163,10 @@ def viewer_for(request: Request, said: Optional[Dict[str, str]] = None) -> view.
     kept = request.store.load_archive()
     listed = archive.Kept.from_json(kept.body if kept else None)
     archived = frozenset(one.id for one in listed.entries) if listed else frozenset()
+    if mine and request.user:
+        # W-J20: a claim no request can still be sending (older than the longest a press or a note holds one) is held, as the open holds
+        # every claim: its drafts are drawn as may have been sent, with Send again and Discard, from this draw on.
+        request.store.hold_stale_claims(request.now, presses.STALE_INFLIGHT_S)
     return view.Viewer(
         team=team_candidates(request),
         archived=archived,
