@@ -151,3 +151,32 @@ test("the stacked list says an Open to answer section that arrives, and never an
     assert.equal(said(h.doc), options.wide === false || options.html ? "1 ticket arrived." : "2 tickets changed.", JSON.stringify(Object.keys(options)));
   }
 });
+
+test("a team panel whose round left under him says what is true of a team note, and the service's answer is then the one sentence", async () => {
+  for (const id of ["ACM-46", "ACM-47"]) {
+    const h = harness();
+    click(h.doc, card(h.doc, id).querySelector("a.qa-btn[data-qa-card-open]"));
+    await settle();
+    const box = h.doc.getElementById("note-t-" + id);
+    box.value = "typed in the stale panel";
+    box.focus();
+    await poll(h);                                                   // the refresher drops the round while he types: no press
+    const notes = () => article(h.doc, id).querySelectorAll("[data-qa-gone-note]");
+    assert.equal(notes().length, 1, id);
+    assert.equal(notes()[0].textContent, id + " can no longer be sent a note from here: it has moved on the board. What you typed is still in the box: "
+      + "Save note or Notify the team keeps it as a draft, sends nothing, and says where the draft is shown.", id);
+    assert.equal(box.value, "typed in the stale panel", id);
+    if (id !== "ACM-47") continue;
+    // He presses Notify the team: the service answers (nothing sent, the draft kept, where it is). That is the one sentence.
+    h.answers.other = () => ({ status: 200, body: FIX("lanes_team_answer_left.html") });
+    const form = box.closest("form");
+    const button = form.querySelectorAll("button").filter((one) => /Notify the team/.test(one.textContent))[0];
+    h.doc.dispatchEvent({ type: "submit", target: form, submitter: button, preventDefault() {} });
+    await settle();
+    assert.equal(notes().length, 0);
+    const answers = h.doc.querySelectorAll(".qa-result").filter((one) => /is no longer a ticket the team is asked about here/.test(one.textContent));
+    assert.equal(answers.length, 1);
+    assert.match(answers[0].textContent, /kept as your draft, under Notes on tickets that are no longer waiting, in the Planning tab/);
+    assert.doesNotMatch(h.doc.body.textContent, /can still send it to the ticket/);
+  }
+});

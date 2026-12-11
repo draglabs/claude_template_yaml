@@ -112,4 +112,6 @@ class TeamFixturesTest(tt.TeamCase):
         self.refresh()
         self.keep("lanes_team_fragment_gone.html", self.client.get("/view/board?tab=p-p1", tl.HOST))
         self.assertIsNone(tt.article(self.found["lanes_team_fragment_gone.html"], "ACM-46"))
+        # Notify the team from ACM-47's panel, still on a page drawn before: the service's own answer, his note kept as a draft.
+        self.keep("lanes_team_answer_left.html", self.notify(ticket="id-47", note="typed in the stale panel", identifier="ACM-47"))
         self.check()
