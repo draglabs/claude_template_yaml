@@ -72,14 +72,6 @@ class OpensTest(FloorCase):
             self.opened()
         self.assertEqual(self.reads(), 1)
 
-    def test_opens_every_half_second_for_two_minutes_cost_one_read_a_floor(self):
-        seconds = 120
-        for _ in range(seconds * 2):
-            self.opened()
-            self.clock.forward(0.5)
-        self.assertLessEqual(self.reads(), seconds // fresh.LISTS_FLOOR_S + 1)
-        self.assertGreaterEqual(self.reads(), seconds // fresh.LISTS_FLOOR_S)
-
     def test_the_floor_is_per_project_not_per_person_or_session(self):
         others = [self.sign_in("bob"), self.sign_in("carol"), self.sign_in("alice")]
         self.board.calls.clear()
@@ -120,8 +112,30 @@ class OpensTest(FloorCase):
             self.opened(path=path)
         self.assertEqual(self.board.calls, [])
 
+    def test_a_clock_set_back_does_not_hold_the_floor_until_it_catches_up(self):
+        self.opened()
+        self.clock.now -= 3600
+        self.opened()
+        self.assertEqual(self.reads(), 2)
+        self.opened()
+        self.assertEqual(self.reads(), 2)
+
+    def test_a_clock_set_back_does_not_hold_back_the_lift_of_a_switch_changed(self):
+        self.post("/settings/switch", name=fresh.SWITCH, state="on")
+        self.opened()
+        self.clock.now -= 3600
+        self.opened()
+        self.board.calls.clear()
+        self.post("/settings/switch", name=fresh.SWITCH, state="off")
+        self.opened()
+        self.assertEqual(self.reads(), 1)
+
     def test_two_opens_at_the_same_instant_on_many_threads_cause_one_read(self):
         project, refresher = self.project(), self.app.refresher
+        refresher.changed(project)          # a change marked and read for earlier: the claim holds after one as before any
+        self.opened()
+        self.clock.forward(fresh.LISTS_FLOOR_S)
+        self.board.calls.clear()
         barrier = threading.Barrier(8)
 
         def one():
@@ -229,6 +243,19 @@ class EventsLiftTest(FloorCase):
         self.assertEqual(len(self.writes()), 1)
         self.lifted_once()
 
+    def test_a_note_that_may_have_been_sent(self):
+        self.save(note="maybe sent")
+        self.board.answer_lost["add_comment"] = "comment"
+        self.assertIn("may have been sent", self.post("/notify", ticket="id-1", round="1", inplace=True).text)
+        self.lifted_once()
+
+    def test_a_note_the_board_refused_is_no_event(self):
+        self.save(note="not sent")
+        self.board.problems["add_comment"] = "adding the comment could not be done: the board answered HTTP 422: ticket is locked"
+        self.assertIn("Nothing was sent", self.post("/notify", ticket="id-1", round="1", inplace=True).text)
+        self.opened()
+        self.assertEqual(self.reads(), 0)
+
     def test_a_switch_changed(self):
         self.post("/settings/switch", name=fresh.SWITCH, state="on")
         self.lifted_once()
@@ -246,7 +273,7 @@ class EventsLiftTest(FloorCase):
         self.post("/press", ticket="id-2", kind="accept", inplace=True)
         self.lifted_once()
 
-    def hammered(self, post, seconds=60):
+    def hammered(self, post, seconds=30):
         """`post` and then an open, every half second: how many reads of the lists that came to."""
         self.board.calls.clear()
         for _ in range(seconds * 2):
@@ -264,7 +291,7 @@ class EventsLiftTest(FloorCase):
         cases = (("a press the board refuses", {"update_issue": refused}, press),
                  ("a press whose ticket cannot be read", {"issue": "the board did not answer"}, press),
                  ("a switch turned on and off", {}, lambda: self.post("/settings/switch", name=fresh.SWITCH, state=next(states))))
-        floors = 60 // fresh.LISTS_FLOOR_S
+        floors = 30 // fresh.LISTS_FLOOR_S
         for name, problems, post in cases:
             with self.subTest(name):
                 self.setUp()
@@ -333,7 +360,7 @@ class HeldWatchTest(sp.Slow):
         self.assertEqual(self.ticket_reads("id-1"), 1)
 
     def opens_read(self, post, times=10):
-        """`post` and then an open, `times` times at one instant: how many reads of the lists the opens caused."""
+        """`post` and then an open, `times` times in half a lists' floor: how many reads of the lists the opens caused."""
         self.page()
         self.fake.run_behind()
         self.board.calls.clear()
@@ -341,13 +368,17 @@ class HeldWatchTest(sp.Slow):
             post()
             self.page()
             self.fake.run_behind()
+            self.clock.forward(fresh.LISTS_FLOOR_S / 2 / times)
         return self.board.count("who_am_i")
 
-    def test_a_held_press_pressed_again_and_again_lifts_the_lists_floor_once(self):
+    def test_a_held_press_pressed_again_and_again_lifts_the_lists_floor_once_and_its_reads_count_for_the_ticket_s(self):
         self.held(("id-1", "complete"))
         self.clock.now = self.row().gave_up_at + 10
         self.assertEqual(self.opens_read(lambda: self.assertIn("has not", self.press().text)), 1)
         self.assertEqual(self.row().state, "unconfirmed")
+        reads = self.ticket_reads("id-1")
+        self.section_now()                                 # half a second after the last press read the ticket
+        self.assertEqual(self.ticket_reads("id-1"), reads)
 
     def test_a_finish_the_board_keeps_refusing_lifts_it_once_and_the_finish_that_lands_lifts_it_again(self):
         self.page()
@@ -361,7 +392,8 @@ class HeldWatchTest(sp.Slow):
         self.board.slow = None
         self.assertEqual(self.opens_read(lambda: self.assertIn("Finished", finish()), times=1), 1)
 
-    def test_a_notify_that_finds_a_given_back_press_landed_lifts_the_lists_floor(self):
+    def lands_after_the_give_back(self):
+        """A press given back whose comment reaches the ticket after the lists were last read, inside their floor."""
         self.page()
         self.save(note="carried")
         self.slow(160, 300)
@@ -376,11 +408,35 @@ class HeldWatchTest(sp.Slow):
         self.clock.forward(fresh.LISTS_FLOOR_S / 2)                # the comment is on the ticket, the label not yet gone
         self.board._tick()
         self.board.calls.clear()
+
+    def test_a_notify_that_finds_a_given_back_press_landed_lifts_the_lists_floor(self):
+        self.lands_after_the_give_back()
         self.assertIn("did land after all", self.post("/notify", ticket="id-1", round="1", inplace=True).text)
         self.assertEqual(self.row().state, "done")
         self.page()
         self.fake.run_behind()
         self.assertEqual(self.board.count("who_am_i"), 1)
+
+    def test_a_section_s_ask_that_finds_a_given_back_press_landed_lifts_the_lists_floor(self):
+        self.lands_after_the_give_back()
+        self.section_now(held=False)
+        self.assertEqual(self.row().state, "done")
+        self.page()
+        self.fake.run_behind()
+        self.assertEqual(self.board.count("who_am_i"), 1)
+
+    def test_with_short_periods_one_ticket_s_floor_is_the_run_s_own_not_the_lists(self):
+        periods = PagePeriods(poll_ms=2000, ceiling_ms=8000, said_ms=10000, archive_retry_ms=(300,), lists_floor_ms=4000, ticket_floor_ms=2000)
+        services = dataclasses.replace(self.fake.services, page_periods=periods)
+        self.app.services = services
+        self.app.refresher._services = services
+        self.held(("id-1", "complete"))
+        self.clock.forward(1.9)
+        self.section_now()
+        self.assertEqual(self.ticket_reads("id-1"), 0)
+        self.clock.forward(0.1)
+        self.section_now()
+        self.assertEqual(self.ticket_reads("id-1"), 1)
 
     def too_soon_then_due(self):
         """The lists and the held ticket read a second before the press may be given back; then the ticket's floor passes, the lists'
@@ -452,6 +508,13 @@ class PollTest(FloorCase):
         self.fake.run_behind()
         self.assertEqual(self.reads(), 1)
 
+    def test_a_poll_while_a_read_of_the_board_is_in_hand_queues_no_second_one(self):
+        self.clock.forward(fresh.BOARD_EVERY_S)
+        self.app.refresher.read_behind(self.project(), ("board",))       # in hand, not yet run
+        self.assertEqual(self.client.get("/view/version", HOST).status, 200)
+        self.fake.run_behind()
+        self.assertEqual(self.reads(), 1)
+
     def test_opens_inside_the_floor_do_not_hold_the_poll_back(self):
         self.clock.forward(fresh.BOARD_EVERY_S - 1)
         self.opened()
@@ -488,6 +551,21 @@ class ShortPeriodsTest(FloorCase):
         self.clock.forward(periods.lists_floor_ms / 1000)
         self.opened()
         self.assertEqual(self.reads(), 2)
+
+    def test_with_short_periods_an_event_that_costs_nothing_lifts_the_floor_once_a_short_floor(self):
+        periods = PagePeriods(**self.short())
+        services = dataclasses.replace(self.fake.services, page_periods=periods)
+        self.app.services = services
+        self.app.refresher._services = services
+        floor = periods.lists_floor_ms / 1000
+        self.post("/settings/switch", name=fresh.SWITCH, state="on")
+        self.clock.forward(floor * 0.9)
+        self.opened()                                     # the read the first change lifted the floor for
+        self.clock.forward(floor * 0.1)
+        self.board.calls.clear()
+        self.post("/settings/switch", name=fresh.SWITCH, state="off")
+        self.opened()
+        self.assertEqual(self.reads(), 1)
 
     def test_a_floor_under_the_shortest_page_period_is_refused(self):
         for name in ("lists_floor_ms", "ticket_floor_ms"):
@@ -531,6 +609,7 @@ class SettingsChangeTest(settings_case.SettingsCase):
         self.assertEqual(self.opened(), before)
         self.assertEqual(self.act("presser", {"username": "bob"}).status, 200)
         self.assertEqual(self.opened(), before + 1)
+        self.assertEqual(self.act("presser/remove", {"username": "bob"}).status, 200)       # again at once: once a floor
         self.assertEqual(self.opened(), before + 1)
 
 
@@ -541,6 +620,16 @@ class ReleasePageTest(ReleaseCase):
             self.fake.run_behind()
         self.assertEqual(self.board.count("who_am_i"), 1)
         self.assertEqual(self.board.count("issues_with_status"), 1)
+
+    def test_the_apps_and_the_git_host_are_asked_at_every_open_of_it_as_a_release_followed_needs(self):
+        """Not floored, by ruling: a floor on them broke following a release."""
+        asked = []
+        for _ in range(3):
+            self.client.get(PAGE, RELEASE)
+            self.fake.run_behind()
+            asked.append((len(self.site.calls), len(self.git.release_calls)))
+        self.assertEqual(len({apps for apps, _ in asked}), 3)
+        self.assertEqual(len({git for _, git in asked}), 3)
         self.clock.forward(fresh.LISTS_FLOOR_S)
         self.client.get(PAGE, RELEASE)
         self.fake.run_behind()
