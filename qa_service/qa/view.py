@@ -587,8 +587,8 @@ def _longest_waiting(entries: Sequence[Dict[str, Any]]) -> str:
 
 def _longest_counted(boards: Optional[Mapping[str, Dict[str, Any]]], kept: Any) -> str:
     """W-J18: the tab of the card counted as waiting for him that has waited longest in its lane, by the open list's kept time there (what
-    such a card is ordered by, and its "Longest wait"; a card whose ticket is not kept comes last); "" when no board counts one. Used only
-    when no round or planning ticket waits, so every counted card here is one with no section of a round (a ticket he must answer)."""
+    such a card is ordered by, and its "Longest wait"; a card whose ticket is not kept comes last); "" when no board counts one. Asked
+    only when no round or planning ticket waits in a tab whose number is not 0."""
     since = {one.identifier: one.waited_from for one in kept.tickets} if kept is not None else {}
     counted = [(card["identifier"] not in since, since.get(card["identifier"], 0.0), card["identifier"], tab)
                for tab, board in (boards or {}).items() for lane in board["lanes"] for card in lane["cards"] if card["counted"]]
@@ -628,13 +628,12 @@ def _tabs(registration: "Registration", snapshot: Optional[Snapshot], waiting: D
             tab["count"] = boards[tab["id"]]["count"] if tab["id"] in boards else 0
     ordered = tab_rules.order(found.values())
     ids = [tab["id"] for tab in ordered]
-    # W-J18: chosen by the count the tabs show. While a round or planning ticket is counted, they decide as before; with none, the counted
-    # card that has waited longest in its lane (a ticket he must answer: its kept time there, as the board's "Longest wait"); with nothing
-    # counted, as before (Planning when nothing waits).
-    rounds_counted = any(not entry["pressed_only"] and not ((entry.get("acts") or {}).get("press") or {}).get("unconfirmed")
-                         for entry in entries)
-    default = ((_longest_waiting(entries) if rounds_counted else "") or _longest_counted(boards, kept) or _longest_waiting(entries)
-               or tab_rules.PLANNING_TAB)
+    # W-J18: chosen by the count the tabs show: among the tabs whose number is not 0, the round or planning ticket that has waited
+    # longest decides, as before; with none in them, the counted card that has waited longest in its lane (a ticket he must answer).
+    # With every number 0, as before (Planning when nothing waits).
+    showing = {tab["id"] for tab in ordered if tab["count"]}
+    default = (_longest_waiting([entry for entry in entries if entry["tab"] in showing] if showing else entries)
+               or _longest_counted(boards, kept) or tab_rules.PLANNING_TAB)
     current = tab_rules.chosen(asked, ids, default)
     for index, tab in enumerate(ordered):
         tab.update(href=tab_rules.address(tab["id"], framed, sub=sub, phase=phase), current=tab["id"] == current, index=index)

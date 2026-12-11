@@ -8,8 +8,10 @@ above a count that says something is. The default tab, as a table:
   round tickets only        the tab of the round ticket that has waited longest (as before this item)
   answer tickets only       the tab of the ticket he must answer whose card has waited longest (its kept time in its lane)
   both                      the round ticket's: a ticket he must answer ranks after every round ticket
+  a held round ticket       not counted: it decides only among the tabs whose number is not 0 (or when every number is 0, as before)
   none                      Planning (as before)
   narrowed (phase=)         the same, among the phase's tickets"""
+import random
 import re
 
 import test_lanes_refresh as tl
@@ -192,3 +194,44 @@ class HeldRoundTest(OneCountCase):
         self.fake.run_behind()
         self.clock.forward(11)
         self.assertEqual(current(self.page()), ["p-p2"])          # main's rule: the held ticket's tab, as before this item
+
+
+class GeneratedBoardsTest(OneCountCase):
+    """The item's two rules in its own words, on generated boards (round tickets, held or not; tickets he must answer; a planning ticket;
+    across App, Website and Planning; whole and narrowed): the page never opens on a tab showing 0 while another shows more, and the head
+    never says nothing is waiting above a count that says something is."""
+
+    def test_the_default_tab_and_the_heads_sentence_follow_the_numbers_the_tabs_show(self):
+        seen = set()
+        for seed in range(10):
+            chance = random.Random(seed)
+            when = lambda: "2026-11-%02dT10:00:00Z" % chance.randint(1, 28)          # noqa: E731
+            self.board.rows_by_label = {"label-1": [], "label-2": [], "label-4": [tn.prow(20)] if chance.random() < 0.3 else []}
+            self.board.open_rows = [tl.open_row(41, goalId="goal-1"), tl.open_row(44, "todo", None, project="p2")]
+            rounds = [100 + 10 * seed + i for i in range(chance.choice([0, 1, 1, 2]))]
+            for n in rounds:
+                self.round_ticket(n, chance.choice(["p1", "p2"]), when())
+            for i in range(chance.choice([0, 1, 1, 2])):
+                self.board.open_rows.append(tl.open_row(105 + 10 * seed + i, "blocked", "a-par", (BLOCKED_LABEL,),
+                                                        project=chance.choice(["p1", "p2", "pp"]), updatedAt=when()))
+            for row in self.board.open_rows:
+                row["goalId"] = chance.choice([None, "goal-1"])
+            self.again()
+            if rounds and chance.random() < 0.6:
+                self.board.write_lost.add("update_issue")
+                self.post("/press", ticket="id-%d" % rounds[0], kind="complete", inplace=True)
+                self.fake.run_behind()
+                self.board.write_lost.discard("update_issue")
+                self.clock.forward(11)
+            for path in ("/", "/?frame=1", "/?phase=goal-1", "/view/board"):
+                text = self.client.get(path, tl.HOST).text
+                counts = {tab: int(n) for tab, n in tt.tab_counts(text).items()}
+                opened = current(text)
+                self.assertEqual(len(opened), 1, (seed, path))
+                if any(counts.values()):
+                    self.assertGreater(counts[opened[0]], 0, (seed, path, counts))
+                    self.assertNotRegex(text, r"Nothing (in this phase )?is waiting for you", (seed, path, counts))
+                seen.add((any(counts.values()), "settling" in text, counts[opened[0]] < max(counts.values())))
+        # the generator reaches what it is for: something counted and nothing, a held press, and a tab that shows more than the one opened
+        self.assertEqual({one[0] for one in seen}, {True, False})
+        self.assertTrue(any(one[1] for one in seen) and any(one[2] for one in seen))
