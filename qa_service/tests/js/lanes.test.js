@@ -285,6 +285,27 @@ test("(a) a block drawn again with nothing new for its card leaves the card's pa
   assert.equal(card(h.doc, "ACM-2").querySelector("[data-qa-card-act]"), part);
 });
 
+test("W-J16 (a): a failed card press that did land: the card's part drawn again with the press standing drops the failure note", async () => {
+  const h = harness();
+  const post = flying(h);
+  const button = await pressCard(h, "ACM-2");
+  post.fail();
+  await settle();
+  assert.equal(card(h.doc, "ACM-2").querySelectorAll("[data-qa-failed]").length, 1);
+  button.blur();             // (a part he is on is drawn when he leaves it: the rule of every card part)
+  // The board had it: the section's block is drawn again (the watch, a poll) with the press standing.
+  const fresh = new dom.DOMParser().parseFromString(FIX("lanes_answer_accept.html"), "text/html").body.firstElementChild;
+  fresh.querySelectorAll(".qa-result").forEach((one) => one.remove());
+  fresh.querySelectorAll("template").forEach((one) => (one.content || one).querySelectorAll(".qa-card-said").forEach((said) => said.remove()));
+  const block = h.doc.importNode(fresh, true);
+  h.doc.getElementById("acts-t-ACM-2").replaceWith(block);
+  api.cardActs(h.doc, block, null);
+  const part = card(h.doc, "ACM-2").querySelector("[data-qa-card-act]");
+  assert.equal(part.querySelectorAll("[data-qa-failed]").length, 0);
+  assert.match(part.textContent, /pressed by/);
+  assert.ok(button);
+});
+
 test("W-J16 (b): Start pressed from the card on a ticket waiting on an open blocker: its waits-for line says so at once", async () => {
   const h = harness({ html: FIX("lanes_start_page.html") });
   h.answers.post = () => ({ status: 200, body: FIX("lanes_start_answer.html") });

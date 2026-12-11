@@ -1601,7 +1601,8 @@
     var drawn = doc.importNode(source, true);
     // What the press came back with is said once, as a block's sentence is (keepSentences): drawn again, the card keeps it, and the
     // focus resting in the card's part stays in it.
-    var kept = old.querySelector(".qa-card-said");
+    // (W-J16: not a failed press's note: the part is drawn again because what the board has moved, and it says what stands now.)
+    var kept = old.querySelector(".qa-card-said:not([data-qa-failed])");
     if (kept && !drawn.querySelector(".qa-card-said")) drawn.insertBefore(doc.importNode(kept, true), drawn.firstChild);
     var waiting = leftFor(doc);
     delete waiting[key];
