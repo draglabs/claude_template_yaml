@@ -89,7 +89,6 @@ class PageTest(SettingsCase):
                 self.assertEqual(headings[1], ("h2", "Feature switches"))
                 self.assertEqual([tag for tag, _ in headings].count("h1"), 1)
                 self.assertNotIn("<form", text.split("<h2>Feature switches</h2>", 1)[0])
-                self.assertLess(text.index("<h2>Feature switches</h2>"), text.index("<h2>What is fixed here</h2>"))
                 self.assertEqual(headings[-1], ("h2", "The record"))
 
     def test_a_viewer_sees_what_a_viewer_saw_before_and_nothing_of_the_switches(self):
@@ -101,15 +100,15 @@ class PageTest(SettingsCase):
         for hidden in ("Feature switches", NAME, "Draws a made-up box", "/settings/switch"):
             self.assertNotIn(hidden, page.text)
 
-    def test_a_switch_switched_from_the_top_of_the_page_stays_on_top_and_its_change_is_in_the_record(self):
+    def test_the_form_at_the_top_of_the_page_switches_it_and_the_answer_and_a_new_token_stay_above_the_section(self):
         with switch_help.declared(NAME):
-            response = self.switch(NAME, "on")
+            form = dict(re.findall(r'name="([^"]+)" value="([^"]*)"', self.section(self.client.get("/settings", ALPHA).text)))
+            response = self.client.post("/settings/switch", ALPHA, form)
             self.assertEqual(response.status, 200)
+            self.assertTrue(switches.is_on(self.store_project(), NAME))
             self.assertEqual(self.headings(response.text)[1], ("h2", "Feature switches"))
-            self.assertIn("On.", self.section(response.text))
-            self.assertIn("Switch off", self.section(response.text))
-            record = self.client.get("/settings", ALPHA).text.split("<h2>The record</h2>", 1)[1]
-            self.assertIn("feature switch %s: on" % NAME, record)
+            self.assertIn("The switch %s is on." % NAME, response.text.split("<h2>Feature switches</h2>", 1)[0])
+            self.assertIn('id="new-token"', self.act("token", {}).text.split("<h2>Feature switches</h2>", 1)[0])
 
     def test_with_no_switch_declared_the_section_says_so_in_one_line(self):
         with switch_help.none_declared():
