@@ -15,6 +15,7 @@ import helpers
 
 import test_lanes_refresh as tl
 import test_notes_presses as tn
+import test_start_press_fix1 as tf
 from qa import pressed, presses, version_memo, view
 from qa.fakes.board import BOTH
 from qa.handlers import fresh as fresh_handlers
@@ -110,6 +111,24 @@ class PagesVersionTest(Case):
                 self.assertEqual(self.poll(self.client, address)["version"], drawn)         # and the remembered one
 
 
+class FramedTest(tf.Case):
+    """The bubble's window and the page do not share a remembered version: where a line of the head links into the page (a Start that
+    could not be confirmed, to his note of it) the two are drawn with different addresses, and each hears its own."""
+
+    def test_the_window_and_the_page_each_hear_their_own_version(self):
+        self.lose_the_comment(31, note="a note zzq")
+        self.page()
+        self.fake.run_behind()
+        found = {}
+        for address in ("", "?frame=1", "", "?frame=1"):
+            answer = self.client.get("/view/version" + address, HOST)
+            self.assertEqual(answer.status, 200, answer.text[:300])        # the check: a remembered answer is the build's
+            found.setdefault(address, set()).add(json.loads(answer.text)["version"])
+        self.assertEqual([len(one) for one in found.values()], [1, 1])
+        self.assertNotEqual(found[""], found["?frame=1"])
+        self.assertGreater(self.app.version_memo.used, 0)
+
+
 class EventsTest(Case):
     """After each event, every person, sub-tab, phase and frame: the memo's answer is the build's (the check), and the memo is used."""
 
@@ -192,25 +211,50 @@ class EventsTest(Case):
             self.clock.forward(1.0)
             self.step("half a second after it")
 
-    def test_the_clock_in_steps_of_every_size_over_more_than_a_day(self):
-        # Not only at the turns the code lists (the test above proves those, and only those): a comparison of the clock in a build
-        # that nobody listed would move the built version between two polls with nothing written, and the check would find the
-        # remembered answer wrong (a 500). Steps from a millisecond to an hour and a half, past the presses' day.
+    def stepped(self, until, sizes):
+        """The clock forward to `until` in random steps of these sizes, a poll by someone after each (the check on): how many
+        different versions alice's whole board went through on the way."""
+        seen = {self.poll(self.client)["version"]}
+        while self.clock() < until:
+            self.clock.forward(min(self.rng.choice(sizes) * self.rng.uniform(0.5, 1.5), until - self.clock()))
+            self.poll(self.rng.choice((self.client, self.viewer)), self.rng.choice(("", "?phase=goal-1")))
+            seen.add(self.poll(self.client)["version"])
+        return len(seen)
+
+    def pressed(self, number, round_, label, kind):
+        return self.store().record_press(ticket="id-%d" % number, round=round_, since=self.stay_of(number, label), kind=kind,
+                                         username="alice", now=self.clock(), commit="", identifier="ACM-%d" % number, title="T",
+                                         project="App", summary="", project_id="p1")
+
+    def test_the_clock_in_steps_of_every_size_across_each_kind_of_turn(self):
+        # Not at the turns the code lists (the test above proves those, and only those: a turn left out of view.clock_turns is one it
+        # never visits). Here each kind of turn is crossed by a clock moved in steps that know nothing of it, with nothing written
+        # meanwhile: the built version moves at it, and a remembered answer that did not is found wrong by the check (a 500).
+        store, used, day = self.store(), self.memo().used, pressed.PRESSED_KEPT_S
+        small, large = (0.001, 0.3, 7.0, 45.0), (0.3, 45.0, 400.0, 3600.0)
         self.save(note="a draft")
-        self.post("/notify", ticket="id-1", round="1", note="a note sent", inplace=True)
-        self.board.answer_lost["update_issue"] = BOTH
-        self.post("/press", ticket="id-1", kind="complete", inplace=True)
-        self.board.answer_lost.clear()
+        # Finish this press: its comment seen with the label still on, offered ten minutes on; a finish sent and held, offered again two on.
+        first = self.pressed(1, "1", "fdr_qa_1", "complete")
+        store.finish_press(first, "200", presses.ENDED_LANDED)
+        store.mark_comment_seen(first, self.clock())
+        self.assertEqual(self.stepped(self.clock() + presses.FINISH_AFTER_S + 60, small), 2)
+        store.add_finish(first, self.clock(), "alice", "no answer after 30 s", held=True)
+        self.assertEqual(self.stepped(self.clock() + presses.GIVE_BACK_AFTER_S + 60, small), 2)
+        # A press that landed and left its list stands for a day from when it was pressed.
+        landed = self.clock()
         self.post("/press", ticket="id-2", kind="accept", inplace=True)
         self.refresh()
-        self.board.write_lost.add("update_issue")
-        self.post("/press", ticket="id-20", kind="write", note="riding", inplace=True)
-        self.board.write_lost.clear()
-        used, end = self.memo().used, self.clock() + pressed.PRESSED_KEPT_S + 2 * 3600
-        while self.clock() < end:
-            self.clock.forward(self.rng.choice((0.001, 0.3, 7.0, 45.0, 400.0, 3600.0)) * self.rng.uniform(0.5, 1.5))
-            self.poll(self.rng.choice((self.client, self.viewer)), self.rng.choice(("", "?phase=goal-1")))
-        self.assertGreater(self.memo().used - used, 40)
+        # A held press said not to have reached its ticket three hours on: that sentence's day is its own, not the press's.
+        third = self.pressed(20, "planning", "fdr_question", "write")
+        store.mark_unconfirmed(third, self.clock(), "no answer after 30 s")
+        self.stepped(landed + 3 * 3600, large)
+        self.assertTrue(store.unsent_press(third, self.clock(), "the label is gone", presses.ENDED_DID_NOT_REACH))
+        unsent = self.clock()
+        self.assertEqual(self.stepped(landed + day - 1800, large), 1)
+        self.assertEqual(self.stepped(landed + day + 1800, large), 2)          # the landed press's day ends: its section goes
+        self.assertEqual(self.stepped(unsent + day - 1800, large), 1)
+        self.assertEqual(self.stepped(unsent + day + 1800, large), 2)          # the sentence's day ends
+        self.assertGreater(self.memo().used - used, 100)
 
 
 class StaleClaimTest(Case):

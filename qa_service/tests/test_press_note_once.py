@@ -105,6 +105,21 @@ class PressThenNotifyTest(Case):
         self.assertEqual(settle.apply(store, held, signs, self.clock(), self.clock()), presses.LANDED)
         self.assertEqual(store.note_send("id-1", TEXT, self.clock(), fresh.NOTE_ONCE_S, "alice").state, "sent")
 
+    def test_a_held_press_found_landed_with_its_comment_not_to_be_told_keeps_its_note_held(self):
+        # The label went and whether its comment is on the ticket cannot be told: his note is kept as may have been sent (Send again,
+        # Discard), and the same words typed again inside the minute are not sent on top of it.
+        store = self.registry_store()
+        self.board.write_lost.add("update_issue")
+        self.press()
+        self.board.write_lost.clear()
+        held = store.live_press("id-1", "1")
+        self.clock.forward(10)
+        signs = settle.Signs(carries=False, commented=False, blind=True)
+        self.assertEqual(settle.apply(store, held, signs, self.clock(), self.clock()), presses.LANDED)
+        found = store.note_send("id-1", TEXT, self.clock(), fresh.NOTE_ONCE_S, "alice")
+        self.assertEqual((found.state, found.riding), ("held", False))
+        self.assertEqual([(one.body, one.held) for one in self.drafts()], [(TEXT, True)])
+
     def test_a_held_press_given_back_releases_its_note(self):
         store = self.registry_store()
         self.board.write_lost.add("update_issue")

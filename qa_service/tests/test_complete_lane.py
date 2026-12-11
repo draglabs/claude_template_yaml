@@ -232,6 +232,13 @@ class ReadTest(Case):
         self.assertEqual(set(waits[4:]), {300})
 
 
+    def test_a_list_never_read_is_tried_again_a_minute_after_each_failure(self):
+        # Nothing is kept to show meanwhile, so its first show is never put off by the back-off (the board's own read: the same).
+        for failing_for in (0, 600, 7200):
+            tried = 1000.0 + failing_for
+            self.assertFalse(archive.list_due(None, tried, "down", None, tried + archive.LIST_RETRY_S - 1))
+            self.assertTrue(archive.list_due(None, tried, "down", None, tried + archive.LIST_RETRY_S))
+
 class StatesTest(Case):
     def never_read(self):
         """The store as before any read of the closed list."""
