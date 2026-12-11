@@ -71,7 +71,7 @@ Items started before 2026-12-04 (through W-H4 and W-H6) ran the earlier cycle: a
 | W-H14 | [Text from every outside source is made well-formed where it enters](w-h14.md) | XS | — | done | Orchestrator (template orchestrator) | — |
 | W-H15 | [A note that rode a press which never landed is given back, not recorded as sent](w-h15.md) | S | ⚠️ | done | Orchestrator (template orchestrator) | — |
 | W-H16 | [A press known to have landed stands as done even when its comment was lost](w-h16.md) | XS | — | done | Orchestrator (template orchestrator) | — |
-| W-J1 | [The Start press, on today's page](w-j1.md) | S | ⚠️ | merged | Orchestrator (template orchestrator) | — |
+| W-J1 | [The Start press, on today's page](w-j1.md) | S | ⚠️ | done | Orchestrator (template orchestrator) | — |
 | W-J2 | [A code column on the press record, in place of stored sentence endings](w-j2.md) | S | — | done | Orchestrator (template orchestrator) | W-J1 |
 | W-J3 | [The try harness for the rebuild: tickets with no label, blocked-by links, goals, and the three gaps](w-j3.md) | S | — | done | Orchestrator (template orchestrator) | — |
 | W-J4 | [The service reads a project's open tickets with no label, and its goals](w-j4.md) | M | ⚠️ | merged | Orchestrator (template orchestrator) | W-J3 |
@@ -84,11 +84,15 @@ Items started before 2026-12-04 (through W-H4 and W-H6) ran the earlier cycle: a
 | W-J11 | [A refused press repeated at once is answered from the last refusal](w-j11.md) | XS | ⚠️ | done | Orchestrator (template orchestrator) | W-J9 |
 | W-J12 | [Ask the team and Open to answer open a panel with a notes box](w-j12.md) | S | — | pending | — | W-J5 |
 | W-J13 | [The view keeps itself current, always (`self-refresh` removed)](w-j13.md) | S | ⚠️ | pending | — | W-J5 |
-| W-J14 | [Start is a press, always (`start-press` removed)](w-j14.md) | S | — | pending | — | W-J5 |
+| W-J14 | [Start is a press, always (`start-press` removed)](w-j14.md) | S | — | done | Orchestrator (template orchestrator) | W-J5 |
 | W-J15 | [The Archive is part of the board, always (`archive` removed)](w-j15.md) | S | — | pending | — | W-J5 |
 | W-J16 | [The six lanes are the only full page (`lanes` removed; the window by the shared code)](w-j16.md) | L | ⚠️ | pending | — | W-J13, W-J14, W-J15 |
 
 ## Notes
+
+### W-J14 — 2026-12-11
+
+`start-press` is gone; Start is a press on every project. Built, QA'd, passed by its Refactor Developer and QA'd again on its branch before the merge (the plan's cycle since the no-switch ruling). A board with no `fdr_start` ticket (every real board at the merge) is as before: 92 page captures a side identical to the live commit, counts identical but for ONE `labels` call an hour on a board that was not already asked hourly (measured over three hours: 307 calls → 308). A forged Start is refused at three checks with no board call; a presser's note on a Start ticket is his alone; a store with the old switch row opens clean and the install presses and writes nothing. **For the installer: after a board first gets the `fdr_start` label, Start tickets show within an hour, or at once after a restart of the service; with the lanes, at the second refresh after the open list first holds one** (the open list shows the unknown label and the labels are asked once). The try harness makes a label on its stand-in board: `board {"project":…,"label":"fdr_start"}`. Merged with one wording point open, on the lanes only, for W-J16: right after Start is pressed on a card that waits on an open blocker, the card's waits-for box keeps "Once started, it begins by itself when that one closes." beside "Start posted…" until the lists are next read (up to a minute); then it says "It starts by itself when that one closes." (the box is not part of what the press redraws). The same staleness was on main with its own wording.
 
 ### No switches until the new structure is live — 2026-12-10
 

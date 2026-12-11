@@ -41,9 +41,6 @@ SWITCHES: tuple = (
     Switch("self-refresh", "Keeps the open view current by itself: while it is in front it asks this service for changes on a timer, "
            "the service reads the board again only while some page asks, and what changed is drawn in place without touching what "
            "anyone is typing.", "W-H7", "2026-12-04"),
-    Switch("start-press", "Shows each ticket that carries fdr_start in a stage Not started in its project's tab, with a Start button: the "
-           "press posts his notes under the line Start, clears fdr_start, and sets the ticket in progress, or, while it waits on an open "
-           "blocker, leaves it to begin by itself when that one closes.", "W-J1", "2026-12-10"),
     Switch("lanes", "The six-lane board: draws each tab's open tickets, labelled or not, as cards in six lanes (Not started, Blocked, "
            "In progress, QA, In review, Acceptance) on a window at least %d pixels wide; a card opens its ticket's section in a panel. "
            "Narrower, and in the bubble's window, the page is the stacked list as before. Each refresh of the view reads the company's "

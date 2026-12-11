@@ -39,7 +39,7 @@ Signals, and the reason code each one gives a ticket:
                  the ticket stays flagged (`retry-loop`) for a person
   label-mismatch a `str_question` that is not assigned to FW_Strategist, or a `lead_review` that is
                  not assigned to FW_Paperclip_Lead (housekeeping moves it)
-  blocked-unlabelled  `blocked` with none of the seven labels and no open ticket blocking it:
+  blocked-unlabelled  `blocked` with none of the eight labels and no open ticket blocking it:
                  Paperclip blocked it after a failed run, or an agent forgot to say who must act
 The summary lists the tickets carrying `lead_review` (waiting for the Lead's post review) and the
 ones waiting on the founder (`fdr_question`, `fdr_blocked`; `fdr_qa_1`, `fdr_qa_2` for his QA), and the closed tickets whose rundown the
@@ -99,7 +99,7 @@ HOST_ALIVE_MIN = setting("HOST_ALIVE_MIN", 5)
 TICKET_BUDGET_CENTS = float(os.environ.get("PAPERCLIP_TICKET_BUDGET_CENTS") or 0)  # 0 = no per-ticket cap
 AGENT_BUDGET_CENTS = float(os.environ.get("PAPERCLIP_AGENT_BUDGET_CENTS") or 0)    # 0 = no per-agent monthly cap
 OPEN = ("todo", "in_progress", "in_review", "blocked")
-LABELS = ("str_question", "fdr_question", "fdr_blocked", "lead_review", "fdr_review_pending", "fdr_qa_1", "fdr_qa_2")
+LABELS = ("str_question", "fdr_start", "fdr_question", "fdr_blocked", "lead_review", "fdr_review_pending", "fdr_qa_1", "fdr_qa_2")
 STRATEGIST = os.environ.get("BOARD_METER_STRATEGIST", "FW_Strategist")
 LEAD = os.environ.get("BOARD_METER_LEAD", "FW_Paperclip_Lead")
 BAD_RUN = ("failed", "timed_out")
@@ -337,7 +337,7 @@ def main(argv: list[str]) -> None:
         "lead_review": [r["id"] for r in rows if r["open"] and "lead_review" in r["labels"]],
         "founder_to_read": [r["id"] for r in rows if "fdr_review_pending" in r["labels"]],
         "waiting_on_strategist": [r["id"] for r in rows if r["open"] and ("str_question" in r["labels"] or r["agent"] == STRATEGIST)],
-        "waiting_on_founder": [r["id"] for r in rows if r["open"] and {"fdr_question", "fdr_blocked"} & set(r["labels"])],
+        "waiting_on_founder": [r["id"] for r in rows if r["open"] and {"fdr_start", "fdr_question", "fdr_blocked"} & set(r["labels"])],
         "founder_qa": [r["id"] for r in rows if r["open"] and {"fdr_qa_1", "fdr_qa_2"} & set(r["labels"])],
     }
     month = collections.Counter()

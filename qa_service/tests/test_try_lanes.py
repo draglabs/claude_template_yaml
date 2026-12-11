@@ -563,7 +563,7 @@ def page_identifiers(page):
 
 
 class LayerRunTest(unittest.TestCase):
-    """A run with the layer: today's page as without it, and the control's new actions over HTTP."""
+    """A run with the layer: today's page as without it (but its one fdr_start ticket), and the control's new actions over HTTP."""
 
     @classmethod
     def setUpClass(cls):
@@ -576,8 +576,10 @@ class LayerRunTest(unittest.TestCase):
         return page.request("/")[1]
 
     def test_todays_page_shows_the_same_tickets_with_the_layer(self):
-        for project in ("north", "south"):
-            self.assertEqual(page_identifiers(self.page(self.try_run, project)), page_identifiers(self.page(self.plain, project)), project)
+        # W-J14: but the layer's one ticket carrying fdr_start (NTH-418, north), drawn Not started.
+        for project, more in (("north", ["NTH-418"]), ("south", [])):
+            self.assertEqual(page_identifiers(self.page(self.try_run, project)),
+                             sorted(page_identifiers(self.page(self.plain, project)) + more), project)
 
     def ticket(self, **given):
         return self.try_run.ctl("ticket", dict({"project": "north", "identifier": "NTH-401"}, **given))

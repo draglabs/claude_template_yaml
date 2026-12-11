@@ -211,6 +211,19 @@ def _labels(row: Mapping[str, Any]) -> Tuple[str, ...]:
     return tuple(sorted(lane_labels(names) + tuple(others[:LABELS_MAX])))
 
 
+def label_id(rows: Sequence[Any], company: str, prefix: str, name: str, limit: int) -> str:
+    """The board's id of the label of this name, as a row of this board in the open list carries it; "" when none does (W-J14: a label
+    made on the board since the labels were last asked)."""
+    for row in rows[:limit]:
+        if not isinstance(row, Mapping) or not _ours(row, company, prefix):
+            continue
+        carried = row.get("labels")
+        for one in carried if isinstance(carried, list) else ():
+            if isinstance(one, Mapping) and isinstance(one.get("name"), str) and one["name"].strip() == name and _id(one.get("id")):
+                return one["id"]
+    return ""
+
+
 def _left_out(dropped: Sequence[Tuple[str, str]], prefix: str) -> int:
     """How many of the rows the board reader left out (Answer.dropped: (id, identifier)) may be this board's: every one but those whose
     identifier says another ticket prefix. Each row counts: the one list holds a ticket once (the label lists overlap, and are counted

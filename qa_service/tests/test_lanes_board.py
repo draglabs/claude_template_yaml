@@ -10,7 +10,7 @@ from markupsafe import escape
 import test_lanes_refresh as tl
 import test_notes_presses as tn
 import test_view_page as tv
-from qa import fresh, lanes, lanes_page, presses
+from qa import fresh, lanes, lanes_page
 
 HOST = tn.HOST
 
@@ -65,7 +65,7 @@ class ReadOnlyBoardTest(BoardCase):
 
     def test_what_fills_each_lane_is_said_with_the_labels_by_name(self):
         app = board_of(self.page(path="/?tab=p-p1"), "p-p1")
-        self.assertIn('<code>fdr_start</code> until it is started', app)        # start-press off here: no Start is promised (fix-1)
+        self.assertIn('<code>fdr_start</code> until you press Start', app)
         self.assertIn('<code>fdr_qa_2</code> then <code>lead_review</code> once accepted', app)
         self.assertIn("No label: the Refactor Developer is working on it", app)
         self.assertIn(str(escape(lanes_page.UNDER)), app)
@@ -219,15 +219,6 @@ class VersionTest(BoardCase):
                 fragment = re.search(r'data-qa-version="([^"]+)"', self.client.get("/view/board?tab=" + tab, HOST).text).group(1)
                 self.assertEqual((drawn, polled), (fragment, fragment))
 
-    def test_the_version_moves_for_what_only_the_board_says(self):
-        # Start switched on changes no ticket and no section here (none carries fdr_start): only the Not started lane's own words.
-        self.store().set_switch(fresh.SWITCH, True)
-        polled = lambda: __import__("json").loads(self.client.get("/view/version", HOST).text)["version"]
-        before = polled()
-        self.assertEqual(polled(), before)
-        self.store().set_switch(presses.START_SWITCH, True)
-        self.assertNotEqual(polled(), before)
-
     def test_a_tab_with_no_card_has_its_six_lanes_empty_and_says_what_every_board_says(self):
         self.board.rows_by_label["label-4"] = []
         del self.board.open_rows[2]                                              # the planning ticket leaves: the Planning tab has no card
@@ -237,7 +228,7 @@ class VersionTest(BoardCase):
         self.assertEqual(planning.count("Empty: no ticket is in this lane."), 6)
         self.assertIn("came back full (500 tickets)", planning)
         self.assertNotIn(str(escape(lanes_page.NOT_READ)), planning)
-        self.assertIn("<code>fdr_start</code> until it is started", planning)   # start-press off here, on this board too
+        self.assertIn("<code>fdr_start</code> until you press Start", planning)
 
     def test_the_fragment_draws_the_boards_as_units(self):
         self.store().set_switch(fresh.SWITCH, True)
@@ -265,26 +256,25 @@ class CostTest(tl.LanesCase):
 
 
 class OffIsAsTodayTest(helpers.unittest.TestCase):
-    """`lanes` off is the page of main, with `start-press` off or on and `self-refresh` off or on: never set, set off, and switched off
-    after use give the page a board without the open list gives (W-J4's world, its pages drawn with lanes never set)."""
+    """`lanes` off is the page of main, with `self-refresh` off or on: never set, set off, and switched off after use give the page a
+    board without the open list gives (W-J4's world, its pages drawn with lanes never set)."""
 
     def test_off_whatever_the_other_switches(self):
         import os
         import shutil
         import tempfile
-        for start in (False, True):
-            for refresh in (False, True):
-                with self.subTest(start=start, refresh=refresh):
-                    roots = [tempfile.mkdtemp() for _ in range(3)]
-                    for root in roots:
-                        self.addCleanup(shutil.rmtree, root)
-                    plain = tl._world(roots[0], False, None, start=start, refresh=refresh)[0]
-                    for root, switch in zip(roots[1:], (False, "after")):
-                        pages = tl._world(root, True, switch, start=start, refresh=refresh)[0]
-                        drawn = pages if refresh else pages[0::2]
-                        self.assertEqual(drawn, plain if refresh else plain[0::2], switch)
-                        self.assertTrue(all('class="qa-board"' not in one and "data-qa-card" not in one and "qa-form-" not in one
-                                            for one in pages))
+        for refresh in (False, True):
+            with self.subTest(refresh=refresh):
+                roots = [tempfile.mkdtemp() for _ in range(3)]
+                for root in roots:
+                    self.addCleanup(shutil.rmtree, root)
+                plain = tl._world(roots[0], False, None, refresh=refresh)[0]
+                for root, switch in zip(roots[1:], (False, "after")):
+                    pages = tl._world(root, True, switch, refresh=refresh)[0]
+                    drawn = pages if refresh else pages[0::2]
+                    self.assertEqual(drawn, plain if refresh else plain[0::2], switch)
+                    self.assertTrue(all('class="qa-board"' not in one and "data-qa-card" not in one and "qa-form-" not in one
+                                        for one in pages))
 
 
 class MarkerTest(BoardCase):
@@ -325,24 +315,6 @@ class MarkerWithTheBoardDownTest(tl.LanesCase):
         self.assertIn("/* W-J5: the six-lane board", page)
 
 
-class StartOffPageTest(tl.LanesCase):
-    def test_the_page_says_it_with_start_press_off(self):
-        self.board.open_rows.append(tl.open_row(60, "todo", "a-par", ({"id": "label-s", "name": "fdr_start"},)))
-        self.store().set_switch(presses.START_SWITCH, False)
-        self.refresh()
-        self.refresh()
-        page = self.page(path="/?tab=p-p1")
-        card = card_of(page, "ACM-60")
-        self.assertIsNotNone(card)
-        self.assertIn(lanes_page.START_OFF, card)
-        self.assertNotIn("<button", card)
-        # Ruled 2026-12-10: it is said as waiting to be started and is in neither the head's number nor the tab's count.
-        app = board_of(page, "p-p1")
-        self.assertIn('<span class="qa-board-number">2</span> waiting for you', app)
-        self.assertIn("on <bdi>App</bdi>: 1 waiting to be started, 1 to try, 1 to accept.", app)
-        self.assertIn('data-qa-tab="p-p1" aria-current="page">App <span class="qa-count">2<', page)
-
-
 class ClampTest(BoardCase):
     def test_a_cards_lines_are_clamped_on_screen_and_whole_in_the_page(self):
         long = "word " * 240
@@ -355,16 +327,6 @@ class ClampTest(BoardCase):
 
 class FourSwitchesTest(tl.LanesCase):
     switch_on = None
-
-    def test_start_press_with_lanes_off_and_on(self):
-        for start in (False, True):
-            for on in (False, True):
-                with self.subTest(start=start, lanes=on):
-                    self.store().set_switch(presses.START_SWITCH, start)
-                    self.store().set_switch(lanes.SWITCH, on)
-                    self.refresh()
-                    text = self.page(path="/?tab=p-p1")
-                    self.assertEqual('class="qa-board"' in text, on)
 
     def test_lanes_on_with_self_refresh_off_and_on(self):
         self.store().set_switch(lanes.SWITCH, True)

@@ -8,9 +8,7 @@ lanes' kept read (W-J4, `lanes.kept_of`) and today's sections (view.build's entr
   lane. A pressed one that left the lists is in the lane the open list gives it, else in its round's.
 - **What waits for him** (`counted`): a card in one of his lanes by a label that asks him to act (`fdr_start`, `fdr_blocked`,
   `fdr_question`, `fdr_qa_1`, `fdr_qa_2`), not a pressed one, and not one whose press the board has not answered (said apart:
-  `settling`). `lead_review` and the Lead's unlabelled tickets are shown as accepted and not counted. A Not started card with no Start
-  on the page (the start-press switch off, or its section not read yet) is not counted either: the head says how many are "waiting to
-  be started". The head and the tab count it alike.
+  `settling`). `lead_review` and the Lead's unlabelled tickets are shown as accepted and not counted. The head and the tab count it alike.
 - **What a card cannot know is not said.** The list row carries no run's history: "not picked up" is said only where the row's
   `startedAt` is null AND this service saw no run on it (no run active at a read, none in the runs it read); "slow" only for an In
   progress card, in that lane SLOW_AFTER_S, with no run now, whose last run known (the runs read, else this service's own sightings)
@@ -48,20 +46,13 @@ FILLS = {
     IN_REVIEW: (("text", "No label: the Refactor Developer is working on it"),),
     ACCEPTANCE: (("label", "fdr_qa_2"), ("text", "then"), ("label", "lead_review"), ("text", "once accepted")),
 }
-# With the start-press switch off nothing on the page starts a ticket: the Not started lane says how it is filled without promising Start.
-FILLS_START_OFF = (("label", "fdr_start"), ("text", "until it is started"))
 # A lane's closing line, said only when it is true of the cards in it (the drawing's three; the Blocked lane's from its counts, closing_of).
 CLOSING = {NOT_STARTED: "Nothing here is built until you press Start.",
            IN_REVIEW: "Code review and clean-up after your QA. Each comes to Acceptance next."}
-START_OFF = "It waits to be started, and starting is not switched on here."
-# Start is switched on but the ticket's section, which carries its Start button, has not been read yet (the switch was just turned on:
-# the lists are read at the next refresh). Said until the button is there; the head counts it as waiting to be started till then.
+# The ticket's section, which carries its Start button, has not been read yet (a fresh ticket: the lists are read at the next refresh).
 START_NOT_READ = "It waits to be started. Its Start button will be here when this page has next read the board."
 # How the head says each of his lanes' counts.
 DOING = {NOT_STARTED: "to start", BLOCKED: "to answer", QA: "to try", ACCEPTANCE: "to accept"}
-# With the start-press switch off a Not started ticket does not wait for him (he has no Start here): the head says how many there are
-# in these words and leaves them out of its number (ruled 2026-12-10).
-TO_BE_STARTED = "waiting to be started"
 # The label a section's round carries, for lanes.lane_of.
 ROUND_LABEL = {"start": "fdr_start", "1": "fdr_qa_1", "2": "fdr_qa_2", "planning": "fdr_question"}
 HIS_LABELS = ("fdr_start", "fdr_blocked", "fdr_question", "fdr_qa_1", "fdr_qa_2")
@@ -76,8 +67,7 @@ NOT_PICKED_UP = "No run has picked it up yet."
 SLOW = "No run seen on it for %s."
 TWO_LABELS = "It carries two lane labels, %s, which it should not; it is shown in %s."
 STARTS = "It starts by itself when that one closes."
-# A Not started card waiting on a link, in words that are true with the start-press switch on or off (ruled 2026-12-10).
-STARTS_AFTER_START = "It has to be started first; then it begins by itself when that one closes."
+STARTS_ONCE_STARTED = "Once started, it begins by itself when that one closes."
 NOT_IN_LIST = "Where it stands is not in the open tickets read."
 ACCEPTED = "Accepted: the Lead closes it, and it goes to the Archive."
 ANSWER_ON_BOARD, OPEN_ON_BOARD = "Answer on the board", "Open on the board"
@@ -166,7 +156,7 @@ def _press_said(acts: Optional[Mapping[str, Any]]) -> Optional[Mapping[str, Any]
 
 
 def _card(ticket: Optional[lanes.OpenTicket], entry: Optional[Mapping[str, Any]], lane: str, by_identifier: Mapping[str, lanes.OpenTicket],
-          runs: Any, read_at: float, presses: Mapping[str, Mapping[str, Any]], start: bool = True) -> Dict[str, Any]:
+          runs: Any, read_at: float, presses: Mapping[str, Mapping[str, Any]]) -> Dict[str, Any]:
     section = entry is not None
     acts = entry["acts"] if section else None
     shown = entry["ticket"] if section else None
@@ -179,8 +169,7 @@ def _card(ticket: Optional[lanes.OpenTicket], entry: Optional[Mapping[str, Any]]
     held = bool(press and press.get("unconfirmed"))
     pressed_only = bool(section and entry.get("pressed_only"))
     asks_him = bool(carried) and carried[0] in HIS_LABELS and lane in DOING
-    startable = lane != NOT_STARTED or (start and section)         # a Start he can press is on the page
-    counted = asks_him and not held and not pressed_only and startable
+    counted = asks_him and not held and not pressed_only
     chips, lines = [], []
     if lane == BLOCKED and asks_him and carried[0] in ANSWERED_BY_HIM:
         chips.append("Needs your answer")
@@ -202,7 +191,7 @@ def _card(ticket: Optional[lanes.OpenTicket], entry: Optional[Mapping[str, Any]]
         chips.append("Stopped")
         lines.append(STOPPED)
     if lane == NOT_STARTED and not section:
-        lines.append(START_NOT_READ if start else START_OFF)
+        lines.append(START_NOT_READ)
     if len(carried) > 1:
         lines.append(TWO_LABELS % (" and ".join(carried), LANE_NAMES[lane]))
     elif section and getattr(shown, "both_labels", False):
@@ -229,7 +218,8 @@ def _card(ticket: Optional[lanes.OpenTicket], entry: Optional[Mapping[str, Any]]
         other = by_identifier.get(named) if named else None
         waits = {"on": named or "another ticket", "more": count - 1,
                  "stands": _ticket_words(other) if other is not None else NOT_IN_LIST if named else "",
-                 "starts": STARTS_AFTER_START if lane == NOT_STARTED else STARTS}
+                 # Not started: "once started" until a Start of it stands (pressed with this blocker open, the lists not read again yet).
+                 "starts": STARTS_ONCE_STARTED if lane == NOT_STARTED and (press is None or held) else STARTS}
     holder = None
     if ticket is not None and (lane in (IN_PROGRESS, IN_REVIEW) or accepted or ticket.is_stopped):
         name = display_name(ticket.holder) if ticket.holder else ""
@@ -250,7 +240,7 @@ def _card(ticket: Optional[lanes.OpenTicket], entry: Optional[Mapping[str, Any]]
     # What the Blocked lane's closing line counts: a card waiting for his answer, or one waiting on another ticket.
     waits_for = "answer" if lane == BLOCKED and asks_him and carried[0] in ANSWERED_BY_HIM else "link" if waits is not None else ""
     return {"key": "t-" + re.sub(r"[^A-Za-z0-9_-]", "-", identifier), "identifier": identifier, "board_link": board_link,
-            "waits_for": waits_for, "unstarted": lane == NOT_STARTED and not startable,
+            "waits_for": waits_for,
             "title": ticket.title if ticket is not None else shown.title, "lane": lane, "tab": entry["tab"] if section else ticket.tab,
             "section": section, "acts": acts, "chips": chips, "lines": lines, "waits": waits, "holder": holder, "waited": waited,
             "counted": counted, "held": held, "order": order}
@@ -265,12 +255,11 @@ def _lane_of_entry(entry: Mapping[str, Any], ticket: Optional[lanes.OpenTicket])
 
 
 def boards(entries: Sequence[Mapping[str, Any]], kept: Optional[lanes.Kept], *, read_at: Optional[float], runs: Any, now: float,
-           framed: bool, presses: Mapping[str, Mapping[str, Any]], start: bool = True) -> Dict[str, Dict[str, Any]]:
+           framed: bool, presses: Mapping[str, Mapping[str, Any]]) -> Dict[str, Dict[str, Any]]:
     """Each tab's board, by tab id: its six lanes in order, each with its cards (the longest-waiting first), the head's count and its
     parts by lane, how many presses are settling, and what is said of the open list. `entries`: today's sections (view.build's waiting
     and planning entries); `presses`: ticket id -> the newest press of it that stands (first line, by, when), for a card with no section;
-    `read_at`: when the kept read was made. `framed`: the bubble's window is the stacked list, and has no board ({}). `start`: the
-    start-press switch is on (off, nothing on the page starts a ticket, and the Not started lane promises no Start)."""
+    `read_at`: when the kept read was made. `framed`: the bubble's window is the stacked list, and has no board ({})."""
     if framed:
         return {}
     read_at = read_at if read_at is not None else now
@@ -285,10 +274,10 @@ def boards(entries: Sequence[Mapping[str, Any]], kept: Optional[lanes.Kept], *, 
             continue
         sectioned.add(shown.id)
         ticket = by_id.get(shown.id)
-        cards.append(_card(ticket, entry, _lane_of_entry(entry, ticket), by_identifier, runs, read_at, presses, start))
+        cards.append(_card(ticket, entry, _lane_of_entry(entry, ticket), by_identifier, runs, read_at, presses))
     for ticket in tickets:
         if ticket.id not in sectioned:
-            cards.append(_card(ticket, None, ticket.lane, by_identifier, runs, read_at, presses, start))
+            cards.append(_card(ticket, None, ticket.lane, by_identifier, runs, read_at, presses))
     notes = notes_of(kept)
     found: Dict[str, Dict[str, Any]] = {}
     for one in cards:
@@ -299,12 +288,9 @@ def boards(entries: Sequence[Mapping[str, Any]], kept: Optional[lanes.Kept], *, 
         if len(counted) > 1:
             longest = min(counted, key=lambda one: (one["order"] is None, one["order"] or 0.0, one["identifier"]))
             longest["chips"].insert(0, "Longest wait")
-        lanes_drawn = lanes_of(mine, start)
+        lanes_drawn = lanes_of(mine)
         parts = ["%d %s" % (sum(1 for one in counted if one["lane"] == lane), DOING[lane]) for lane in LANES
                  if lane in DOING and any(one["lane"] == lane for one in counted)]
-        unstarted = sum(1 for one in mine if one["unstarted"])
-        if unstarted:
-            parts.insert(0, "%d %s" % (unstarted, TO_BE_STARTED))
         result[tab] = {"lanes": lanes_drawn, "count": len(counted), "parts": parts, "settling": sum(1 for one in mine if one["held"]),
                        "notes": list(notes)}
     return result
@@ -320,10 +306,9 @@ def notes_of(kept: Optional[lanes.Kept]) -> List[str]:
     return notes
 
 
-def closing_of(lane: str, cards: Sequence[Dict[str, Any]], start: bool = True) -> str:
-    """The lane's closing line, only when it is true of its cards: none for an empty lane; Not started's only with Start switched on;
-    the Blocked lane's from what its cards wait for, "the other(s)" only when every card not waiting for him waits on another ticket."""
-    if not cards or (lane == NOT_STARTED and not start):
+def closing_of(lane: str, cards: Sequence[Dict[str, Any]]) -> str:
+    """The lane's closing line, only when it is true of its cards: none for an empty lane; the Blocked lane's from what its cards wait for, "the other(s)" only when every card not waiting for him waits on another ticket."""
+    if not cards:
         return ""
     if lane != BLOCKED:
         return CLOSING.get(lane, "")
@@ -342,15 +327,14 @@ def closing_of(lane: str, cards: Sequence[Dict[str, Any]], start: bool = True) -
     return " ".join(said)
 
 
-def lanes_of(cards: Sequence[Dict[str, Any]], start: bool = True) -> List[Dict[str, Any]]:
+def lanes_of(cards: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """The six lanes in order, each with its cards, the longest-waiting first (a card whose time is not known last)."""
     drawn = []
     for lane in LANES:
         here = sorted((one for one in cards if one["lane"] == lane),
                       key=lambda one: (one["order"] is None, one["order"] or 0.0, one["identifier"]))
-        fills = FILLS_START_OFF if lane == NOT_STARTED and not start else FILLS[lane]
-        drawn.append({"lane": lane, "name": LANE_NAMES[lane], "whose": WHOSE[lane], "fills": fills, "closing": closing_of(lane, here, start),
-                      "cards": [{key: value for key, value in one.items() if key not in ("order", "waits_for", "unstarted")} for one in here],
+        drawn.append({"lane": lane, "name": LANE_NAMES[lane], "whose": WHOSE[lane], "fills": FILLS[lane], "closing": closing_of(lane, here),
+                      "cards": [{key: value for key, value in one.items() if key not in ("order", "waits_for")} for one in here],
                       "count": len(here)})
     return drawn
 
@@ -369,6 +353,6 @@ def tab_of_ticket(kept: Optional[lanes.Kept]) -> Dict[str, str]:
     return found
 
 
-def empty_board(kept: Optional[lanes.Kept], start: bool = True) -> Dict[str, Any]:
+def empty_board(kept: Optional[lanes.Kept]) -> Dict[str, Any]:
     """The board of a tab with no card: every lane in its place, empty."""
-    return {"lanes": lanes_of((), start), "count": 0, "parts": [], "settling": 0, "notes": notes_of(kept)}
+    return {"lanes": lanes_of(()), "count": 0, "parts": [], "settling": 0, "notes": notes_of(kept)}

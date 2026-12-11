@@ -3,7 +3,7 @@ from typing import Optional
 
 from ..answer import Deadline
 
-from .. import chat, chat_flow, pages, presses as presses_rules, settle, switches, view
+from .. import chat, chat_flow, pages, presses as presses_rules, settle, view
 from . import archive as archive_handlers, fresh as fresh_handlers, harness as harness_runs, lanes_part, presses as press_handlers, section
 from ..web import Request, Response
 
@@ -91,10 +91,9 @@ def _settle_on_open(request: Request) -> None:
     services = request.app.services
     deadline = Deadline(OPEN_SETTLE_BUDGET_S, services.monotonic)
     board = None
-    start = switches.is_on(request.project, presses_rules.START_SWITCH)
     for held in request.project.store.all_presses():
-        if not settle.held_by(held, request.now) or (held.round == presses_rules.START_ROUND and not start):
-            continue                   # W-J1: a held Start is left as it is while its switch is off, and settled once it is on again
+        if not settle.held_by(held, request.now):
+            continue
         if deadline.remaining() <= 0:
             break
         board = board or services.board_for(request.project, deadline)
