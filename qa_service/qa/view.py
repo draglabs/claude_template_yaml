@@ -628,9 +628,13 @@ def _tabs(registration: "Registration", snapshot: Optional[Snapshot], waiting: D
             tab["count"] = boards[tab["id"]]["count"] if tab["id"] in boards else 0
     ordered = tab_rules.order(found.values())
     ids = [tab["id"] for tab in ordered]
-    # W-J18: chosen by the count the tabs show. A round or planning ticket decides as before; with none, the counted card that has waited
-    # longest in its lane (a ticket he must answer: its kept time there, as the board's "Longest wait"); with nothing counted, Planning.
-    default = _longest_waiting(entries) or _longest_counted(boards, kept) or tab_rules.PLANNING_TAB
+    # W-J18: chosen by the count the tabs show. While a round or planning ticket is counted, they decide as before; with none, the counted
+    # card that has waited longest in its lane (a ticket he must answer: its kept time there, as the board's "Longest wait"); with nothing
+    # counted, as before (Planning when nothing waits).
+    rounds_counted = any(not entry["pressed_only"] and not ((entry.get("acts") or {}).get("press") or {}).get("unconfirmed")
+                         for entry in entries)
+    default = ((_longest_waiting(entries) if rounds_counted else "") or _longest_counted(boards, kept) or _longest_waiting(entries)
+               or tab_rules.PLANNING_TAB)
     current = tab_rules.chosen(asked, ids, default)
     for index, tab in enumerate(ordered):
         tab.update(href=tab_rules.address(tab["id"], framed, sub=sub, phase=phase), current=tab["id"] == current, index=index)
