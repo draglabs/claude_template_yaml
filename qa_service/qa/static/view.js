@@ -175,6 +175,7 @@
         var target = imported.querySelector(".qa-result") || imported;
         target.setAttribute("tabindex", "-1");
         target.focus({ preventScroll: true });
+        cardActs(doc, imported, submitter);        // W-J5: the card shows the press too; pressed from the card, the focus is there
       });
     }).catch(function () { failed(seen === 403 ? "refused" : seen && GATEWAY.indexOf(seen) === -1 ? "unreadable" : "none"); }).then(done, done);
   }
@@ -302,6 +303,7 @@
           var follow = !active || active === doc.body || (old.contains && old.contains(active));
           var imported = doc.importNode(fresh, true);
           old.replaceWith(imported);
+          cardActs(doc, imported, null);
           var said = follow && imported.querySelector ? imported.querySelector(".qa-result") : null;
           if (said && said.focus) { said.setAttribute("tabindex", "-1"); said.focus({ preventScroll: true }); }
           return imported.hasAttribute("data-qa-pending") ? 1 : 0;
@@ -443,6 +445,7 @@
     var active = doc.activeElement;
     // A section of a ticket that left, now saying where its note was kept: kept while he is anywhere in it, sentence included.
     if (unit.hasAttribute("data-qa-saved")) return Boolean(active && active !== doc.body && unit.contains(active));
+    if (unit.hasAttribute("data-qa-open-card")) return true;          // W-J5: the open card's section is not drawn under him
     var resting = Boolean(active && (active === acts || (active.matches && active.matches(".qa-result")) || closedSummary(active)));
     return Boolean(acts && busy(acts, { focus: true })) || Boolean(active && active !== doc.body && !resting && unit.contains(active));
   }
@@ -551,6 +554,7 @@
       var whole = doc.importNode(fresh, true);
       var restingWhole = keepSentences(old, whole, doc);
       old.replaceWith(whole);
+      cardActs(doc, whole, null);
       restFocus(whole, restingWhole);
       placed(whole, ctx);
       return whole;
@@ -570,6 +574,7 @@
       var block = doc.importNode(freshActs, true);
       var resting = keepSentences(oldActs, block, doc);
       oldActs.replaceWith(block);
+      cardActs(doc, block, null);
       restFocus(block, resting);
       placed(block, ctx);
     }
@@ -1066,7 +1071,9 @@
           var fragment = new win.DOMParser().parseFromString(html, "text/html").body.querySelector("[data-qa-fragment]");
           if (!fragment) return failed();
           if (doc.visibilityState === "hidden") return undefined;        // a draw may ask (a held press that settled): not while hidden
+          var before = cardLanes(doc);
           var result = drawBoard(doc, fragment, ctx, win);
+          if (before) laneCounts(result, before, cardLanes(doc));     // W-J5: what the cards did, said once
           ctx.stale = false;
           state.version = fragment.getAttribute("data-qa-version");
           state.ages = fragment.getAttribute("data-qa-ages");
@@ -1453,6 +1460,147 @@
     };
   }
 
+  // --- W-J5: the six-lane board (the `lanes` switch; with it off the page has no [data-qa-board] and none of this runs) ---
+  // Wide (the width the service names on the board, data-qa-wide) and outside the bubble's window, the lanes are shown and today's
+  // sections are not, but the open card's, laid out as a panel on the right (CSS). One set of sections: nothing is drawn twice, so a
+  // window widened or narrowed loses no typed text and no open card. A card's identifier and its Open button are links to the page with
+  // the card open (card=<identifier>): without script they are followed and the service draws it open; with script the section is shown
+  // in place. Esc and the Close link close it, the focus back on the card. A card's Start or Accept is the section's own form's button
+  // (form=...): the same post; with text typed in the section's box the card opens instead, so nothing typed goes unseen.
+
+  function byAttr(doc, selector, name, value) {
+    return list(doc.querySelectorAll(selector)).filter(function (one) { return one.getAttribute(name) === value; })[0] || null;
+  }
+
+  // The card's part (its press or opener) drawn again from a block of notes and buttons placed on the page: the block carries it in a
+  // template the service drew. `submitter`: a card's button that pressed: the focus goes to what the card now says.
+  function cardActs(doc, acts, submitter) {
+    var template = acts && acts.querySelector ? acts.querySelector("template[data-qa-card-act-of]") : null;
+    if (!template) return;
+    var source = (template.content || template).firstElementChild;
+    var old = byAttr(doc, "[data-qa-card-act]", "data-qa-card-act", template.getAttribute("data-qa-card-act-of"));
+    if (!source || !old) return;
+    var fromCard = Boolean(submitter && submitter.closest && submitter.closest("li[data-qa-card]"));     // before its part is replaced
+    var drawn = doc.importNode(source, true);
+    // What the press came back with is said once, as a block's sentence is (keepSentences): drawn again, the card keeps it, and the
+    // focus resting in the card's part stays in it.
+    var kept = old.querySelector(".qa-card-said");
+    if (kept && !drawn.querySelector(".qa-card-said")) drawn.insertBefore(doc.importNode(kept, true), drawn.firstChild);
+    var resting = old.contains(doc.activeElement);
+    old.replaceWith(drawn);
+    if (fromCard || resting) {
+      var said = drawn.querySelector("[tabindex]");
+      if (said) said.focus({ preventScroll: true });
+    }
+  }
+
+  // Each card's lane on the page (key -> lane), or null with no board: what a draw of the board did, said once.
+  function cardLanes(doc) {
+    var boards = list(doc.querySelectorAll("[data-qa-board]"));
+    if (!boards.length) return null;
+    var found = {};
+    boards.forEach(function (board) {
+      list(board.querySelectorAll("section.qa-lane")).forEach(function (lane, at) {
+        list(lane.querySelectorAll("li[data-qa-card]")).forEach(function (card) { found[card.getAttribute("data-qa-card")] = at; });
+      });
+    });
+    return found;
+  }
+
+  function laneCounts(result, before, after) {
+    result.arrived = Object.keys(after).filter(function (key) { return !(key in before); }).length;
+    result.left = Object.keys(before).filter(function (key) { return !(key in after); }).length;
+    result.changed = Object.keys(after).filter(function (key) { return key in before && before[key] !== after[key]; }).length;
+  }
+
+  function startCards(win, doc) {
+    var board = doc.querySelectorAll("[data-qa-board]")[0];
+    if (!board) return null;
+    var query = board.getAttribute("data-qa-wide");
+    var media = win.matchMedia && query ? win.matchMedia(query) : null;
+    var framed = doc.body && doc.body.getAttribute("data-qa-framed") === "1";
+    var wide = function () { return Boolean(media && media.matches) && !framed; };
+    var cards = { released: null };
+    var openOne = function () { return doc.querySelectorAll("article[data-qa-open-card]")[0] || null; };
+    var cardLink = function (key) {
+      var card = byAttr(doc, "li[data-qa-card]", "data-qa-card", key);
+      return card ? card.querySelector("a[data-qa-card-open]") || card.querySelector("a") : null;
+    };
+    var tabLinkOf = function (article) {
+      var panel = article.closest("[data-qa-panel]");
+      return panel ? byAttr(doc, "a[data-qa-tab]", "data-qa-tab", panel.getAttribute("data-qa-panel")) : null;
+    };
+    var open = function (key, href, stay) {
+      var article = byAttr(doc, "article[data-qa-card-of]", "data-qa-card-of", key);
+      if (!article) return false;
+      var was = openOne();
+      if (was && was !== article) was.removeAttribute("data-qa-open-card");
+      article.setAttribute("data-qa-open-card", "");
+      if (href && win.history && win.history.replaceState) win.history.replaceState(null, "", href);
+      var close = article.querySelector("a[data-qa-card-close]");
+      if (close && wide() && !stay) close.focus();             // `stay`: opened for where he already is (a widened window)
+      if (was && was !== article && cards.released) cards.released();
+      return true;
+    };
+    var close = function () {
+      var article = openOne();
+      if (!article) return false;
+      article.removeAttribute("data-qa-open-card");
+      var link = article.querySelector("a[data-qa-card-close]");
+      if (link && win.history && win.history.replaceState) win.history.replaceState(null, "", link.getAttribute("href"));
+      var back = cardLink(article.getAttribute("data-qa-card-of"));
+      if (back && wide()) back.focus();
+      if (cards.released) cards.released();               // a section held while it was open is drawn now
+      return true;
+    };
+    doc.addEventListener("click", function (event) {
+      if (event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      var target = event.target && event.target.closest ? event.target : null;
+      if (!target) return;
+      var opener = target.closest("a[data-qa-card-open]");
+      if (opener && wide() && open(opener.getAttribute("data-qa-card-open"), opener.getAttribute("href"))) { event.preventDefault(); return; }
+      var closer = target.closest("a[data-qa-card-close]");
+      if (closer && openOne() && wide()) { event.preventDefault(); close(); return; }
+      var press = target.closest("button[data-qa-card-press]");
+      if (press) {
+        var form = doc.getElementById(press.getAttribute("form") || "");
+        var key = form && form.closest(".qa-acts") ? String(form.closest(".qa-acts").getAttribute("id")).replace(/^acts-/, "") : "";
+        // Text typed in the section's box would go with the press: the card opens instead, so it is seen and pressed there.
+        if (form && hasTypedText(form) && open(key, null)) { event.preventDefault(); return; }
+      }
+      var newTicket = target.closest("a[data-qa-goto-new]");
+      if (newTicket && showTab(doc, "planning")) {
+        event.preventDefault();
+        if (win.history && win.history.replaceState) win.history.replaceState(null, "", newTicket.getAttribute("href"));
+        var box = doc.getElementById("note-new");
+        if (box) box.focus();
+      }
+    });
+    doc.addEventListener("keydown", function (event) {
+      if (event.key === "Escape" && wide() && openOne()) close();
+    });
+    // Widened: a section he is in (focus or typed text) becomes the open card, so it stays in view. Narrowed: focus on a card goes to its
+    // section's title, or the tab, as the card is no longer shown. Nothing is drawn again either way.
+    var changed = function () {
+      var active = doc.activeElement;
+      if (wide()) {
+        var mine = active && active.closest ? active.closest("article[data-qa-card-of]") : null;
+        if (mine && !mine.hasAttribute("data-qa-open-card")) open(mine.getAttribute("data-qa-card-of"), null, true);
+        return;
+      }
+      var card = active && active.closest ? active.closest("li[data-qa-card]") : null;
+      if (!card) return;
+      var article = byAttr(doc, "article[data-qa-card-of]", "data-qa-card-of", card.getAttribute("data-qa-card"));
+      var to = article ? article.querySelector("h3 a") : tabLinkOf(board);
+      if (to) to.focus();
+    };
+    if (media && media.addEventListener) media.addEventListener("change", changed);
+    cards.open = open;
+    cards.close = close;
+    cards.changed = changed;
+    return cards;
+  }
+
   function inPlace(win, doc) {
     doc.addEventListener("click", function (event) { tabClick(event, doc, win.history); });
     var latest = 0;
@@ -1546,9 +1694,11 @@
     };
     watch();
     var archive = win.fetch ? startArchive(win, doc, { signedOut: signedOut }) : null;
+    var cards = startCards(win, doc);
     refresher = win.fetch ? startRefresh(win, doc, watch, archive, { over: function () { return over; }, settle: settleHeld, halt: halt,
                                                                      stopped: function () { retell(); hush(); } }) : null;
     // The bubble's overlay closing: the page stops asking, the held watch included (the frame is removed a moment later).
+    if (cards) cards.released = refresher ? refresher.release : null;
     if (refresher) refresher.close = function () {
       halt();
       refresher.stop();
@@ -1589,11 +1739,20 @@
       if (form.matches(".qa-rerun form")) { navigate(event, form); return; }
       if (!form.matches("form[data-qa-inplace]") || !win.fetch) return;
       event.preventDefault();
-      submitInPlace(form, event.submitter || null, {
+      var sent = submitInPlace(form, event.submitter || null, {
         FormData: win.FormData, URLSearchParams: win.URLSearchParams, DOMParser: win.DOMParser, doc: doc,
         fetch: win.fetch.bind(win), watch: watch, after: refresher ? refresher.release : null,
         elsewhere: refresher ? refresher.elsewhere : null, sending: sending
       });
+      // W-J5: a card's button is outside the form, so the form's own in-flight handling does not disable it: it is here, marked busy
+      // while its press is on its way (W-J9's showSending puts its "on its way" line beside that button, on the card).
+      var outside = event.submitter && !form.contains(event.submitter) ? event.submitter : null;
+      if (sent && outside) {
+        outside.disabled = true;
+        outside.setAttribute("aria-busy", "true");
+        var back = function () { outside.disabled = false; outside.removeAttribute("aria-busy"); };
+        sent.then(back, back);
+      }
     });
     return refresher;
   }
@@ -1629,6 +1788,6 @@
     module.exports = { parseOrigins: parseOrigins, isClose: isClose, post: post, targetOrigins: targetOrigins, sectionId: sectionId, submitInPlace: submitInPlace,
                        refreshPressed: refreshPressed, watchPressed: watchPressed, HELD_DELAYS_MS: HELD_DELAYS_MS, watchDelays: watchDelays,
                        busy: busy, markInFlight: markInFlight, watchLine: watchLine, WATCHING: WATCHING, STOPPED: STOPPED, RELOAD: RELOAD,
-                       showTab: showTab, tabClick: tabClick, start: start, startArchive: startArchive, showSending: showSending };
+                       showTab: showTab, tabClick: tabClick, start: start, startArchive: startArchive, showSending: showSending, cardActs: cardActs };
   }
 })(this);

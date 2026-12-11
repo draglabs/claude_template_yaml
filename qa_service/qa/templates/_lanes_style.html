@@ -1,0 +1,59 @@
+<style>
+/* W-J5: the six-lane board. Below the stated width, and in the bubble's window at any width, the page is the stacked list: the board is
+   not shown and today's sections are, as they are. From the width up, outside the window, the board is shown and the sections are not,
+   but the one open card's, laid out as a panel on the right over the board. One set of sections either way: nothing is drawn twice. */
+.qa-board, .qa-card-close { display: none; }
+@media {{ lanes_wide }} {
+  body:not(.qa-framed) main.qa.qa-has-lanes { max-width: 88rem; padding-left: 2rem; padding-right: 2rem; }
+  body:not(.qa-framed) main.qa-has-lanes > :not(.qa-waiting, .qa-panel, nav.qa-tabs, .qa-subtabs, [data-qa-archives], [data-qa-lines]),
+  body:not(.qa-framed) .qa-has-lanes .qa-panel > :not(.qa-board) { max-width: var(--qa-measure); }
+  body:not(.qa-framed) .qa-board { display: block; margin: 1.25rem 0 2rem; }
+  body:not(.qa-framed) .qa-stack-only { display: none; }
+  body:not(.qa-framed) article[data-qa-card-of]:not([data-qa-open-card]) { display: none; }
+  body:not(.qa-framed) article[data-qa-open-card] {
+    position: fixed; top: 0; right: 0; bottom: var(--qa-bar, 0px); width: min(38rem, 44vw); max-width: none; margin: 0; z-index: 20;
+    box-sizing: border-box; overflow-y: auto; overscroll-behavior: contain; border-radius: 0; border-width: 0 0 0 4px;
+    background: #fff; color: #12161C; box-shadow: -10px 0 28px rgba(18,22,28,.22); padding: 1rem 1.25rem 6rem;   /* room to scroll clear of the chat button */
+  }
+  body:not(.qa-framed) article[data-qa-open-card] .qa-card-close { display: block; margin: 0 0 .5rem; text-align: right; }
+}
+.qa-card-close a { font: 600 .95rem/1.4 system-ui, sans-serif; }
+.qa-board { background: #EDEFF2; color: #12161C; border-radius: 8px; padding: 1rem; }
+.qa-board-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: .75rem 1.5rem; margin-bottom: 1rem; }
+.qa-board-count { margin: 0; font: 600 1.4rem/1.1 system-ui, sans-serif; }
+.qa-board-number { font: 500 2.6rem/1 ui-monospace, SFMono-Regular, Menlo, monospace; margin-right: .4rem; }
+.qa-board-says { margin: .3rem 0 0; color: #3F4651; font-size: .95rem; }
+.qa-board .qa-btn { text-decoration: none; display: inline-flex; align-items: center; border: 1px solid #868E9A; border-radius: 6px; background: #fff; color: #12161C; box-sizing: border-box; }
+.qa-board .qa-btn-go { background: #1D4ED8; border-color: #1D4ED8; color: #fff; }
+.qa-board .qa-problem { background: #fff; }
+.qa-lanes { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: .75rem; align-items: start; }
+.qa-lane { min-width: 0; display: flex; flex-direction: column; gap: .5rem; }
+.qa-lane-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 0 .5rem; background: #fff; border: 1.5px solid #12161C; border-radius: 8px; padding: .55rem .7rem; }
+.qa-lane-whose { grid-column: 1; margin: 0; font: 600 .7rem/1.3 system-ui, sans-serif; letter-spacing: .07em; text-transform: uppercase; color: #3F4651; }
+.qa-lane-head h3 { grid-column: 1; margin: 0; font: 600 1rem/1.3 system-ui, sans-serif; }
+.qa-lane-n { font: 500 .75rem ui-monospace, SFMono-Regular, Menlo, monospace; color: #5A626E; margin-right: .2rem; }
+.qa-lane-count { grid-column: 2; grid-row: 1 / span 2; margin: 0; font: 500 1.6rem/1 ui-monospace, SFMono-Regular, Menlo, monospace; }
+.qa-lane-fill { margin: 0 .1rem; font-size: .78rem; color: #3F4651; overflow-wrap: anywhere; }
+.qa-lane-fill code, .qa-lanes-under code { font: .74rem ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 .3rem; border: 1px solid #D3D8DF; border-radius: 4px; background: #fff; color: #12161C; }
+.qa-lane-empty, .qa-lane-closing { margin: 0 .1rem; font-size: .8rem; color: #3F4651; }
+.qa-cards { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .6rem; }
+.qa-card { display: flex; flex-direction: column; gap: .35rem; padding: .7rem; background: #fff; border: 1px solid #D3D8DF; border-radius: 8px; overflow-wrap: anywhere; }
+.qa-card p { margin: 0; }
+.qa-card-top { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .4rem; }
+.qa-card-id { font: 500 .8rem ui-monospace, SFMono-Regular, Menlo, monospace; color: #173EA8; }
+.qa-chip { display: inline-block; padding: 0 .4rem; border: 1px solid #868E9A; border-radius: 4px; font: 500 .72rem/1.5 system-ui, sans-serif; color: #12161C; white-space: nowrap; }
+.qa-card-title { font: 600 .9rem/1.35 system-ui, sans-serif; }
+.qa-card-line, .qa-card-waits, .qa-card-holder { font-size: .8rem; color: #3F4651; }
+.qa-card-waits { padding: .4rem .55rem; border: 1px dashed #868E9A; border-radius: 6px; }
+.qa-card-waits strong { color: #12161C; }
+.qa-card-holder { display: flex; align-items: center; gap: .4rem; }
+.qa-mono { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 1.5rem; height: 1.5rem; border: 1.5px solid #3F4651; border-radius: 50%; font: 600 .6rem ui-monospace, SFMono-Regular, Menlo, monospace; }
+.qa-card-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .4rem; }
+.qa-card-waited { font: .75rem ui-monospace, SFMono-Regular, Menlo, monospace; color: #5A626E; }
+.qa-card-act { display: flex; flex-direction: column; align-items: flex-end; gap: .3rem; margin-left: auto; }
+.qa-card-act .qa-btn { min-height: 2.2rem; padding: .3rem .8rem; font-size: .85rem; margin: 0; }
+.qa-card-held { padding: .3rem .5rem; border: 1.5px dashed #12161C; border-radius: 6px; font-size: .8rem; font-weight: 600; }
+.qa-card-pressed, .qa-card-said { font-size: .8rem; }
+.qa-card :focus-visible, .qa-board-new:focus-visible, .qa-card-close a:focus-visible { outline: 3px solid #a33f00; outline-offset: 2px; }
+.qa-lanes-under { margin: 1rem 0 0; font-size: .8rem; color: #3F4651; }
+</style>

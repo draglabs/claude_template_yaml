@@ -118,6 +118,9 @@ class OpenTicket:
     at_least: bool                   # waited_from is a lower bound
     # Added later, each with a default: a body kept before it is read with that default (Kept.from_json), so no lane stay is lost.
     tab: str = ""                    # the view's tab for it, as today's view places a labelled ticket (tabs.tab_of)
+    # W-J5: the row's `startedAt` is set (True) or null (False); None when the row does not carry the key. Its meaning was not read on a
+    # live ticket: the card says "not picked up" only where this service's own sightings agree (lanes_page.not_picked_up).
+    started: Optional[bool] = None
 
     @property
     def is_stopped(self) -> bool:
@@ -301,7 +304,8 @@ def read(rows: Sequence[Any], dropped: Sequence[Tuple[str, str]], *, company: st
             assignee_id=assignee, holder=holder, labels=labels, blockers=blockers, blocker=blocker,
             goal=_id(row.get("goalId")), run_active=run_active, run_seen_at=began if run_active else run_seen,
             lane=lane, lane_since=since, lane_updated=updated, waited_from=waited, at_least=at_least,
-            tab=tab_rules.tab_of(project_id, projects.get(project_id, ""), planning_project_id)))
+            tab=tab_rules.tab_of(project_id, projects.get(project_id, ""), planning_project_id),
+            started=(row.get("startedAt") is not None) if "startedAt" in row else None))
     came = len(rows) + len(dropped)
     full = came >= limit
     # A full list says of no ticket that it left: those kept before and not in it are remembered (the latest seen first, as many as a list).

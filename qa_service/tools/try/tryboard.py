@@ -234,11 +234,22 @@ class TryBoard(FakeBoard):
         newest = max(mine, key=lambda one: str(one.get("createdAt") or ""))
         return {key: newest.get(key) for key in RUN_FIELDS}
 
+    def run_keys(self, tid: str, row: Dict[str, Any]) -> Dict[str, Any]:
+        """W-J5: four keys seen on a live list row whose meaning was not read on a live ticket, made up here (README): `startedAt` the
+        earliest start of any run of the ticket (null with none), `lastActivityAt` its `updatedAt`, `executionRunId` the active run's id
+        (null with none), `checkoutRunId` always null."""
+        begun = sorted(str(one.get("startedAt") or one.get("createdAt")) for one in self.run_rows
+                       if one.get("issueId") == tid and (one.get("startedAt") or one.get("createdAt")))
+        active = self.active_run(tid)
+        return {"startedAt": begun[0] if begun else None, "lastActivityAt": row.get("updatedAt"),
+                "executionRunId": active.get("id") if active else None, "checkoutRunId": None}
+
     def list_row(self, row: Dict[str, Any]) -> Dict[str, Any]:
         tid = row.get("id")
         description = row.get("description") or ""
         return dict(row, goalId=row.get("goalId"), blockerAttention=self._row_attention(tid, row), activeRun=self.active_run(tid),
-                    description=description[:LIST_DESCRIPTION_CHARS], descriptionTruncated=len(description) > LIST_DESCRIPTION_CHARS)
+                    description=description[:LIST_DESCRIPTION_CHARS], descriptionTruncated=len(description) > LIST_DESCRIPTION_CHARS,
+                    **self.run_keys(tid, row))
 
     def open_tickets(self, statuses, limit: int):
         """The company's open tickets in `statuses`, labelled or not, in the order they were put on the board, cut at `limit`."""

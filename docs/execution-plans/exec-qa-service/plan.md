@@ -75,7 +75,7 @@ Items started before 2026-12-04 (through W-H4 and W-H6) ran the earlier cycle: a
 | W-J2 | [A code column on the press record, in place of stored sentence endings](w-j2.md) | S | — | done | Orchestrator (template orchestrator) | W-J1 |
 | W-J3 | [The try harness for the rebuild: tickets with no label, blocked-by links, goals, and the three gaps](w-j3.md) | S | — | done | Orchestrator (template orchestrator) | — |
 | W-J4 | [The service reads a project's open tickets with no label, and its goals](w-j4.md) | M | ⚠️ | merged | Orchestrator (template orchestrator) | W-J3 |
-| W-J5 | [Each tab is a board of six lanes](w-j5.md) | L | ⚠️ | pending | — | W-J1, W-J4 |
+| W-J5 | [Each tab is a board of six lanes](w-j5.md) | L | ⚠️ | merged | Orchestrator (template orchestrator) | W-J1, W-J4 |
 | W-J6 | [A card names its phase; the board narrows to one](w-j6.md) | S | — | pending | — | W-J5 |
 | W-J7 | [A planning ticket and what it became link both ways; a board identifier is a link](w-j7.md) | S | ⚠️ | pending | — | W-J4 |
 | W-J8 | [A floor under the board reads a request can cause](w-j8.md) | S | ⚠️ | done | Orchestrator (template orchestrator) | W-J1 |
@@ -85,6 +85,10 @@ Items started before 2026-12-04 (through W-H4 and W-H6) ran the earlier cycle: a
 | W-J12 | [Ask the team and Open to answer open a panel with a notes box](w-j12.md) | S | — | pending | — | W-J5 |
 
 ## Notes
+
+### W-J5 — 2026-12-10
+
+Behind `lanes` (kept, off). At 1100 CSS pixels and above (`lanes_page.WIDE_PX`, from six columns of about 160 px) each tab is six equal lanes of cards with no horizontal scroll; below it the page is the stack. Today's sections are drawn ONCE: one media query lays them out as the stack when narrow, and when wide hides them but the open card's, which is a fixed panel on the right; a card carries no form or id of its own (its Start and Accept are the section's own form's buttons), so nothing is duplicated and typed text survives a resize. In the overlay no board is drawn: that page is byte for byte `lanes` off. The open card is in the address (`card=`), drawn with script off, closed by Esc or Close with focus back on the card. `lanes_page.boards(...)` is the card model; `view.LanesIn` and `handlers/lanes_part.lanes_in` are the one place the page and the poll take it from; each board is a W-H7 unit. Cost: no call beyond W-J4's two. Ruled: the tab counts are the board's in both layouts; Ask the team, and Open to answer outside Planning, are W-J12, and until then those cards say "Open on the board" / "Answer on the board" and open the ticket there; "not picked up" only when the row's `startedAt` is null AND this service saw no run; "slow" from this service's own sightings (the runs read keeps runs only while a pressed ticket has a section). Deviations from the drawing, accepted: no "Landed today, cut by …, n acceptance criteria" line and no "New on the board" / "Second time in QA" chips (nothing kept says them); a held press says an absolute time, so the version does not move every second; chips are plain outlined words; the grey ground only behind the board. Found, older than this item: after a press whose "where it is" line is pending, W-H4's watch draws the block again without the result sentence and focus falls to the page. QA in two passes: the board read-only; then the open card, presses and self-refresh.
 
 ### W-J9 — 2026-12-10
 
