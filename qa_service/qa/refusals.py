@@ -22,7 +22,7 @@ CAP = 1000
 class Refusal(NamedTuple):
     what: str          # REFUSED or UNREAD
     sentence: str      # what that press answered
-    at: float          # when the board's answer (or its silence) came back, on the app's clock
+    at: float          # when the board's answer (or its silence) came back, on the service's monotonic clock
 
 
 class Refusals:
@@ -33,7 +33,6 @@ class Refusals:
 
     def remember(self, key: Key, what: str, sentence: str, at: float) -> None:
         with self._guard:
-            self._kept.pop(key, None)
             while len(self._kept) >= self._cap:
                 del self._kept[next(iter(self._kept))]          # the oldest: kept in the order remembered, so one past its floor goes first
             self._kept[key] = Refusal(what, sentence, at)

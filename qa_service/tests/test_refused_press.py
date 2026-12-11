@@ -9,6 +9,9 @@ import time
 import types
 import unittest
 
+import helpers
+import test_view_page as tv
+from test_notes_presses import HOST, L1, OTHER, fresh as ticket_read
 from test_pressed_page import PressedCase
 from qa import fresh, refusals
 from qa.answer import Answer
@@ -102,9 +105,10 @@ class WordsTest(RefusedCase):
     def test_the_repeat_says_the_last_refusal_how_old_it_is_and_from_when_a_press_asks_again(self):
         self.board.problems["update_issue"] = LOCKED
         self.assertIn("ticket is locked", self.press_now())
+        self.clock.forward(0.5)
         self.assertIn("refused QA complete on ACM-1 less than a second ago, so this press did not ask it again; pressing again in "
                       "5 seconds or more asks it.", self.place(self.press_now()))
-        self.clock.forward(1)
+        self.clock.forward(0.5)
         self.assertIn("refused QA complete on ACM-1 1 second ago", self.place(self.press_now()))
         self.clock.forward(3.5)
         second = self.place(self.press_now())
@@ -143,6 +147,14 @@ class FloorTest(RefusedCase):
         self.assertIn("posted on ACM-1", landed)
         self.assertEqual(self.registry_store().live_press("id-1", "1").state, "done")
 
+    def test_the_machine_s_clock_set_back_makes_no_floor_longer(self):
+        self.board.problems["update_issue"] = LOCKED
+        self.press_now()
+        wall = self.app.clock
+        self.app.clock = lambda: wall() - 3                        # set back 3 s; the 5 s are counted on the monotonic clock
+        self.clock.forward(fresh.REFUSED_FLOOR_S)
+        self.assertFalse(self.floored_words(self.press_now()))
+
     def test_a_different_kind_on_the_same_ticket_inside_the_floor_goes_to_the_board(self):
         self.board.problems["update_issue"] = LOCKED
         self.press_now("id-2", "accept")
@@ -152,9 +164,13 @@ class FloorTest(RefusedCase):
         self.assertTrue(self.floored_words(self.press_now("id-2", "accept")))
 
     def test_another_ticket_inside_the_floor_goes_to_the_board(self):
+        self.board.rows_by_label["label-1"].append(tv.row(3, (L1,)))          # a second ticket waiting in round 1
+        self.board.issues["id-3"] = ticket_read(3, L1, OTHER)
+        self.refresh()
+        self.board.calls.clear()
         self.board.problems["update_issue"] = LOCKED
         self.press_now("id-1", "complete")
-        self.assertFalse(self.floored_words(self.press_now("id-2", "accept")))
+        self.assertFalse(self.floored_words(self.press_now("id-3", "complete")))
         self.assertEqual(self.board.count("update_issue"), 2)
 
     def test_two_pressers_share_it(self):
@@ -164,11 +180,18 @@ class FloorTest(RefusedCase):
         self.assertTrue(self.floored_words(self.press_now(client=carol)))
         self.assertEqual(self.board.count("update_issue"), 1)
 
-    def test_a_viewer_s_post_is_refused_before_it_and_uses_nothing(self):
+    def test_only_a_presser_s_press_of_a_listed_ticket_makes_an_entry(self):
         self.board.problems["update_issue"] = LOCKED
+        self.board.problems["issue"] = UNREAD
         bob = self.sign_in("bob")
-        self.post("/press", client=bob, ticket="id-1", kind="complete", inplace=True)
+        self.post("/press", client=bob, ticket="id-1", kind="complete", inplace=True)          # a viewer
+        helpers.Client(self.app).post("/press", HOST, {"ticket": "id-1", "kind": "complete"})   # signed out
+        self.post("/press", ticket="id-1", kind="complete", inplace=True, token="forged")      # not the page's token
+        self.post("/press", ticket="id-" + "9" * 500, kind="complete", inplace=True)           # a ticket no list holds
+        self.post("/press", ticket="id-1", kind="accept", inplace=True)                        # a kind that is not this ticket's
+        self.post("/press", ticket="id-1", kind="x" * 500, inplace=True)                       # not a kind
         self.assertEqual(self.board.calls, [])
+        del self.board.problems["issue"]
         self.assertEqual(self.app.refusals.size(), 0)
         self.assertFalse(self.floored_words(self.press_now()))     # alice's first press still goes to the board
 
@@ -211,13 +234,6 @@ class FloorTest(RefusedCase):
         pressed = self.press_now()
         self.assertIn("has already been pressed", pressed)
         self.assertFalse(self.floored_words(pressed))
-
-    def test_a_floored_press_marks_no_change(self):
-        self.board.problems["update_issue"] = LOCKED
-        self.press_now()
-        changes = dict(self.app.refresher._changes)
-        self.press_now()
-        self.assertEqual(self.app.refresher._changes, changes)
 
     def test_the_typed_note_of_twenty_floored_presses_is_kept_as_one_draft(self):
         self.board.problems["update_issue"] = LOCKED

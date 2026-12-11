@@ -64,7 +64,7 @@ def _refusal_key(request: Request, kind: presses.Kind, ticket) -> refusals.Key:
 
 
 def _remember(request: Request, kind: presses.Kind, ticket, what: str, sentence: str) -> None:
-    request.app.refusals.remember(_refusal_key(request, kind, ticket), what, sentence, request.app.clock())
+    request.app.refusals.remember(_refusal_key(request, kind, ticket), what, sentence, request.app.services.monotonic())
 
 
 START_STARTED = "fdr_start is cleared and the ticket is in progress with its builder."
@@ -213,7 +213,8 @@ def _press_locked(request: Request, kind: presses.Kind, where: str, ticket) -> s
         return (OUT_OF_DATE_STAY if earlier_stay else OUT_OF_DATE) % ticket.identifier
     # W-J11: the same press refused a moment ago, with no record left, is answered from that refusal: no board call, no record. Under
     # the ticket's lock, so pressers at once share it. Everything above (pressed already, out of date) is still said first.
-    now, floor_s = request.app.clock(), fresh.refused_floor_s(request.app.services.page_periods)
+    # Timed on the monotonic clock: the machine's clock set back or forward makes no floor longer or shorter.
+    now, floor_s = request.app.services.monotonic(), fresh.refused_floor_s(request.app.services.page_periods)
     last = request.app.refusals.answer(_refusal_key(request, kind, ticket), now, floor_s)
     if last is not None:
         return floored_words(last, now, floor_s, kind.first_line, ticket.identifier)
