@@ -317,7 +317,7 @@ class NeverHiddenTest(PhaseCase):
         text = self.page(path="/?tab=p-p1&phase=goal-1")
         section = re.search(r'<article [^>]*data-qa-unit="t-ACM-1".*?</article>', text, re.S)
         self.assertIsNotNone(section)
-        self.assertIn("Saved as your draft", section.group(0))
+        self.assertIn("Note saved. It is a draft", section.group(0))
         self.assertNotIn('data-qa-unit="t-ACM-1"', self.page(path="/?tab=p-p1&phase=goal-1"))        # said once: then the phase's own again
 
     def test_a_press_still_settling_keeps_its_section_when_its_ticket_is_no_longer_in_the_phase(self):

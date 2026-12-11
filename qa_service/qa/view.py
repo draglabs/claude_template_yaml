@@ -655,7 +655,11 @@ def build(registration: "Registration", kept: Optional["KeptList"], rows: Mappin
             everyone.add(entry["ticket"].id)
         everyone |= {one.id for one in lanes_kept.tickets} if lanes_kept is not None else set()
         if phase:
-            keep = phases.in_phase(everyone, lanes_kept, phase)
+            # Never narrowed away, whatever its phase: a section with a sentence that is said once (a press's answer without script, how
+            # a held press ended) and one whose press the board has not answered yet.
+            keep = phases.in_phase(everyone, lanes_kept, phase) | {
+                entry["ticket"].id for entry in list(waiting["tickets"]) + list(planning.get("tickets", [])) + team
+                if entry["acts"].get("said") or (entry["acts"].get("press") or {}).get("unconfirmed")}
             waiting["tickets"] = phases.narrow_entries(waiting["tickets"], keep)
             planning["tickets"] = phases.narrow_entries(planning["tickets"], keep)
             team = phases.narrow_entries(team, keep)
