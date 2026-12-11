@@ -158,7 +158,7 @@ def viewer_for(request: Request, said: Optional[Dict[str, str]] = None) -> view.
         unsent={**{one.ticket: one for one in rows if one.state == "superseded" and presses.reached_after_all(one)},
                 **{one.ticket: one for one in sorted(newest.values(), key=lambda row: row.unsent_at or 0.0)
                    if (one.state == "superseded" and one.unsent_at is not None)
-                   or (one.state == "done" and (one.unsent_at is not None or one.answer.endswith(presses.NOTE_KEPT)))}})
+                   or (one.state == "done" and (one.unsent_at is not None or presses.note_kept(one)))}})
 
 
 def held_pulls(project) -> pulls.Held:

@@ -12,6 +12,7 @@ import sqlite3
 from contextlib import closing
 from typing import TYPE_CHECKING, Callable, Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
+from . import presses as press_rules
 from . import signin, switches
 from . import stays as stay_rules
 from .runs import Case, RunDetail, RunRow, Suite
@@ -128,8 +129,10 @@ create table if not exists presses (
                                           -- board answered, or a read that found the label gone; null until then
     unsent_at real,                       -- W-H15: when a held press's comment was found not to have reached the ticket (the label gone
                                           -- and its own comment not on it: the notes it carried were given back); null otherwise
-    waits_on  text                        -- W-J1, a Start only: JSON list of the open blockers its fresh read named ([]: it wrote in_progress,
+    waits_on  text,                       -- W-J1, a Start only: JSON list of the open blockers its fresh read named ([]: it wrote in_progress,
                                           -- else it wrote no status); null for every other press (presses.start_waits)
+    outcome   text                        -- W-J2: how the press ended, a code of presses.OUTCOMES written in the statement that records it
+                                          -- (with `answer`); null only in a row written before it was kept, until the store is opened (_carry_over)
 );
 -- One press per ticket and round that is in flight or stands; a superseded one is history.
 create unique index if not exists presses_live on presses (ticket, round) where state != 'superseded';
@@ -397,6 +400,7 @@ class PressRow(NamedTuple):
     rest_at: Optional[float] = None
     unsent_at: Optional[float] = None        # see the presses table
     waits_on: Optional[str] = None           # W-J1: see the presses table
+    outcome: Optional[str] = None            # W-J2: see the presses table
 
 
 class ReleaseRow(NamedTuple):
@@ -444,13 +448,13 @@ class Posted(NamedTuple):
 # What Notify the team posted is shown from here until the board has been read again, and kept no longer than this.
 POSTED_KEPT_S = 86400
 PRESS_COLUMNS = ("id, ticket, round, since, kind, username, pressed_at, commit_sha, answer, state, draft_ids, "
-                 "identifier, title, project, summary, project_id, gave_up_at, given_back_at, closing, seen_ids, comment_seen_at, told, read_at, finishes, rest_at, unsent_at, waits_on")
+                 "identifier, title, project, summary, project_id, gave_up_at, given_back_at, closing, seen_ids, comment_seen_at, told, read_at, finishes, rest_at, unsent_at, waits_on, outcome")
 # Columns the presses table gained after it was first made; a file made before has to get them.
 PRESS_HEAD_COLUMNS = ("identifier", "title", "project", "summary", "project_id")
 PRESS_SETTLE_COLUMNS = (("gave_up_at", "real"), ("given_back_at", "real"), ("closing", "text not null default ''"),
                          ("seen_ids", "text not null default ''"), ("comment_seen_at", "real"), ("told", "integer not null default 0"),
                          ("read_at", "real"), ("finishes", "text not null default '[]'"), ("rest_at", "real"), ("unsent_at", "real"),
-                         ("waits_on", "text"))
+                         ("waits_on", "text"), ("outcome", "text"))
 
 
 def _press(row) -> PressRow:
@@ -542,9 +546,28 @@ class Store:
             # A claim belongs to a request. One left by an earlier process may have been sent, and no one is sending it
             # now: it is held for its owner to choose, never released as if it had not gone and never hidden.
             conn.execute("update drafts set claim = '', held = 1 where claim != ''")
+        self._carry_over()
         self._clean_switches()
         with closing(self._connect()) as conn, conn:
             conn.executescript(CHAT_SCHEMA)
+
+    def _carry_over(self) -> None:
+        """W-J2: each press row written before its code was kept gets one, once, from the sentence its answer holds
+        (presses.carried_over); nothing else of the row changes, so no settled press is judged again. Run at every open: only rows with no
+        code are read, under the write lock, and each is written only while it still has none, so a store already carried over, or one
+        another thread is writing (whose rows always carry their code), is left as it is."""
+        with closing(self._connect()) as conn:
+            conn.execute("begin immediate")
+            try:
+                rows = conn.execute("select id, answer, state, given_back_at is not null, unsent_at is not null from presses "
+                                    "where outcome is null").fetchall()
+                conn.executemany("update presses set outcome = ? where id = ? and outcome is null",
+                                 [(press_rules.carried_over(answer, state, bool(back), bool(unsent)), press_id)
+                                  for press_id, answer, state, back, unsent in rows])
+                conn.execute("commit")
+            except BaseException:
+                conn.execute("rollback")
+                raise
 
     def _connect(self) -> sqlite3.Connection:
         # One connection per call: the server is threaded and a connection is not shared.
@@ -1112,11 +1135,11 @@ class Store:
         with closing(self._connect()) as conn:
             try:
                 return conn.execute("insert into presses (ticket, round, since, kind, username, pressed_at, commit_sha, draft_ids, "
-                                    "identifier, title, project, summary, project_id, closing, seen_ids, waits_on) "
-                                    "values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                                    "identifier, title, project, summary, project_id, closing, seen_ids, waits_on, outcome) "
+                                    "values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                                     (ticket, round, since, kind, username, now, commit, json.dumps(list(draft_ids)),
                                      identifier, title, project, summary, project_id, comment_end, seen_ids,
-                                     None if waits_on is None else json.dumps(list(waits_on)))).lastrowid
+                                     None if waits_on is None else json.dumps(list(waits_on)), press_rules.ENDED_PENDING)).lastrowid
             except sqlite3.IntegrityError:
                 return None
 
@@ -1125,47 +1148,50 @@ class Store:
         with closing(self._connect()) as conn:
             conn.execute("delete from presses where id = ?", (press_id,))
 
-    def finish_press(self, press_id: int, answer: str) -> None:
-        """The board took it, and said this."""
+    def finish_press(self, press_id: int, answer: str, outcome: str) -> None:
+        """The board took it, and said this (or the press's own re-read found it landed): `outcome` says which (presses.OUTCOMES)."""
         with closing(self._connect()) as conn:
-            conn.execute("update presses set state = 'done', answer = ? where id = ?", (answer, press_id))
+            conn.execute("update presses set state = 'done', answer = ?, outcome = ? where id = ?",
+                         (answer, press_rules.outcome(outcome), press_id))
 
     def mark_unconfirmed(self, press_id: int, gave_up_at: Optional[float] = None, answer: str = "") -> None:
         """The board did not say whether it landed: held. `gave_up_at` is when the service stopped waiting for the update,
         and `answer` what is known (a status or "no answer after N s", and which call), never anything the board wrote."""
         with closing(self._connect()) as conn:
-            conn.execute("update presses set state = 'unconfirmed', gave_up_at = ?, answer = ? where id = ?", (gave_up_at, answer, press_id))
+            conn.execute("update presses set state = 'unconfirmed', gave_up_at = ?, answer = ?, outcome = ? where id = ?",
+                         (gave_up_at, answer, press_rules.ENDED_HELD, press_id))
 
-    def finish_held(self, press_id: int, answer: str) -> bool:
-        """A held (or crash-left) press that a read found landed: done. False when it was no longer held, so a read that
-        was slower than another's changes nothing."""
+    def finish_held(self, press_id: int, answer: str, outcome: str) -> bool:
+        """A held (or crash-left) press that a read found landed: done, `outcome` saying by what sign. False when it was no longer held,
+        so a read that was slower than another's changes nothing."""
         with closing(self._connect()) as conn:
-            return conn.execute("update presses set state = 'done', answer = ? where id = ? and state in ('inflight', 'unconfirmed')",
-                                (answer, press_id)).rowcount > 0
+            return conn.execute("update presses set state = 'done', answer = ?, outcome = ? where id = ? and state in ('inflight', 'unconfirmed')",
+                                (answer, press_rules.outcome(outcome), press_id)).rowcount > 0
 
     def give_back_press(self, press_id: int, at: float) -> bool:
         """A held press that never landed: the button comes back. The row stays as history (it is not counted as pressed, and a
         new press can be recorded), so that a press that lands late is still known by the next press. False when it was no
         longer held."""
         with closing(self._connect()) as conn:
-            return conn.execute("update presses set state = 'superseded', given_back_at = ? where id = ? and state in ('inflight', 'unconfirmed')",
-                                (at, press_id)).rowcount > 0
+            return conn.execute("update presses set state = 'superseded', given_back_at = ?, outcome = ? where id = ? "
+                                "and state in ('inflight', 'unconfirmed')", (at, press_rules.ENDED_GIVEN_BACK, press_id)).rowcount > 0
 
-    def unsent_press(self, press_id: int, at: float, answer: str) -> bool:
+    def unsent_press(self, press_id: int, at: float, answer: str, outcome: str) -> bool:
         """A held press whose ticket lost the round's label without the press's comment (W-H15). The row is kept as history the way a given-back
         one is (`given_back_at`, so a comment that turns up late still settles it as done), marked `unsent_at`; the drafts it carried are
-        the user's again. False when it was no longer held."""
+        the user's again. `outcome`: whether the read had the ticket in hand. False when it was no longer held."""
         with closing(self._connect()) as conn:
-            return conn.execute("update presses set state = 'superseded', given_back_at = ?, unsent_at = ?, answer = ? where id = ? "
-                                "and state in ('inflight', 'unconfirmed')", (at, at, answer, press_id)).rowcount > 0
+            return conn.execute("update presses set state = 'superseded', given_back_at = ?, unsent_at = ?, answer = ?, outcome = ? where id = ? "
+                                "and state in ('inflight', 'unconfirmed')", (at, at, answer, press_rules.outcome(outcome), press_id)).rowcount > 0
 
     def landed_unsent(self, press_id: int, at: float, answer: str) -> bool:
         """W-H16: a held press whose update the board applied (a read with the ticket in hand found it standing as the press sets it) and
         whose comment did not reach the ticket. It landed: `done`, marked `unsent_at` (and `given_back_at`, so the watch for its comment
         runs from there as for any W-H15 record); the drafts it carried are the user's again. False when it was no longer held."""
         with closing(self._connect()) as conn:
-            return conn.execute("update presses set state = 'done', given_back_at = ?, unsent_at = ?, answer = ? where id = ? "
-                                "and state in ('inflight', 'unconfirmed')", (at, at, answer, press_id)).rowcount > 0
+            return conn.execute("update presses set state = 'done', given_back_at = ?, unsent_at = ?, answer = ?, outcome = ? where id = ? "
+                                "and state in ('inflight', 'unconfirmed')",
+                                (at, at, answer, press_rules.ENDED_LANDED_WITHOUT_COMMENT, press_id)).rowcount > 0
 
     def upgrade_landed(self, press_id: int, answer: str) -> bool:
         """W-H16: a press recorded as one whose comment did not reach the ticket, found by a later read standing as it sets it: it landed,
@@ -1173,21 +1199,21 @@ class Store:
         stands for its round."""
         with closing(self._connect()) as conn:
             try:
-                return conn.execute("update presses set state = 'done', answer = ? where id = ? and state = 'superseded' "
-                                    "and unsent_at is not null", (answer, press_id)).rowcount > 0
+                return conn.execute("update presses set state = 'done', answer = ?, outcome = ? where id = ? and state = 'superseded' "
+                                    "and unsent_at is not null", (answer, press_rules.ENDED_LANDED_WITHOUT_COMMENT, press_id)).rowcount > 0
             except sqlite3.IntegrityError:
                 return False
 
-    def restore_done(self, press_id: int, answer: str) -> bool:
+    def restore_done(self, press_id: int, answer: str, outcome: str) -> bool:
         """A press that was given back landed after all: it stands again (or, landed already with its comment missing, W-H16, now with
         its comment). False when it was not a given-back row, or when
         another press now stands for its round. `unsent_at` is kept: a done row with it is one whose comment was said not to have
         reached the ticket, which is then taken back in words (view.unsent_for)."""
         with closing(self._connect()) as conn:
             try:
-                return conn.execute("update presses set state = 'done', answer = ? where id = ? and state in ('superseded', 'done') "
+                return conn.execute("update presses set state = 'done', answer = ?, outcome = ? where id = ? and state in ('superseded', 'done') "
                                     "and given_back_at is not null",
-                                    (answer, press_id)).rowcount > 0
+                                    (answer, press_rules.outcome(outcome), press_id)).rowcount > 0
             except sqlite3.IntegrityError:
                 return False
 

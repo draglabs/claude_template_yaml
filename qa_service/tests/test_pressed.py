@@ -3,7 +3,7 @@ import unittest
 
 import helpers  # noqa: F401  (puts the service on the path)
 
-from qa import pressed
+from qa import pressed, presses
 from qa.store import PressRow
 from qa.waiting import Snapshot, Ticket
 
@@ -211,7 +211,7 @@ class StoreKeepsTheHeadTest(unittest.TestCase):
         store = Store(self.path)
         pid = store.record_press(ticket="id-1", round="1", since=1.0, kind="complete", username="alice", now=NOW, commit="",
                                  identifier="ACM-1", title="Title", project="App", summary="Sum.")
-        store.finish_press(pid, "ok")
+        store.finish_press(pid, "ok", presses.ENDED_LANDED)
         found = store.live_press("id-1", "1")
         self.assertEqual((found.identifier, found.title, found.project, found.summary), ("ACM-1", "Title", "App", "Sum."))
 

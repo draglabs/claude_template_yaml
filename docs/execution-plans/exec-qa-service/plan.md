@@ -72,7 +72,7 @@ Items started before 2026-12-04 (through W-H4 and W-H6) ran the earlier cycle: a
 | W-H15 | [A note that rode a press which never landed is given back, not recorded as sent](w-h15.md) | S | ⚠️ | done | Orchestrator (template orchestrator) | — |
 | W-H16 | [A press known to have landed stands as done even when its comment was lost](w-h16.md) | XS | — | done | Orchestrator (template orchestrator) | — |
 | W-J1 | [The Start press, on today's page](w-j1.md) | S | ⚠️ | merged | Orchestrator (template orchestrator) | — |
-| W-J2 | [A code column on the press record, in place of stored sentence endings](w-j2.md) | S | — | pending | — | W-J1 |
+| W-J2 | [A code column on the press record, in place of stored sentence endings](w-j2.md) | S | — | merged | Orchestrator (template orchestrator) | W-J1 |
 | W-J3 | [The try harness for the rebuild: tickets with no label, blocked-by links, goals, and the three gaps](w-j3.md) | S | — | done | Orchestrator (template orchestrator) | — |
 | W-J4 | [The service reads a project's open tickets with no label, and its goals](w-j4.md) | M | ⚠️ | pending | — | W-J3 |
 | W-J5 | [Each tab is a board of six lanes](w-j5.md) | L | ⚠️ | pending | — | W-J1, W-J4 |
@@ -84,6 +84,10 @@ Items started before 2026-12-04 (through W-H4 and W-H6) ran the earlier cycle: a
 | W-J11 | [A refused press repeated at once is answered from the last refusal](w-j11.md) | XS | ⚠️ | pending | — | W-J9 |
 
 ## Notes
+
+### W-J2 — 2026-12-10
+
+The press record carries a code for how the press ended (`presses.outcome`, one list `presses.OUTCOMES` of 14), `flag: none`, no words changed: of 1,377 tests that produce a page, 1,376 gave the same bytes before and after (the one a thread order in a settings test), and over 10,890 press rows read in that run the code agreed with the old sentence ending every time. The six places that decided by a stored sentence's ending read the code; a test reads the source and fails if one returns. An existing store gets its codes once, on open, from the sentences it holds; a row no rule wrote is `unknown` and behaves as before. Exempt by name: `presses.person_words`, which words a press that is still held (it has not ended). Start's `waits_on` is unchanged.
 
 ### W-J8 — 2026-12-10
 

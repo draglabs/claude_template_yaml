@@ -82,7 +82,7 @@ def _carries(row, label: str) -> bool:
 def result(press, kind: presses.Kind, still_applying: bool = False) -> str:
     """What a press that landed says, from its record: the ordinary sentence, with the notes it carried counted once. While only
     its comment is on the ticket it says only that, and not that the rest is done: the section's "where it is" line says the rest."""
-    if press.answer.endswith(settle.NOTE_KEPT):       # its comment is there without the words of a note that went with it
+    if presses.note_kept(press):                      # its comment is there without the words of a note that went with it
         return view.note_kept_words(press)
     if presses.landed_unsent(press):                  # W-H16: it landed, its comment did not reach the ticket, and its notes are back
         return view.unsent_words(press, bool(press.draft_ids))
@@ -90,7 +90,7 @@ def result(press, kind: presses.Kind, still_applying: bool = False) -> str:
         return view.reached_words(press)
     if still_applying:
         return "%s is on %s.%s" % (kind.first_line, press.identifier, _with_notes(len(press.draft_ids)))
-    if press.answer.endswith(settle.BLIND):          # the label went, and whether its comment is there could not be told (W-H15)
+    if presses.kept_as_maybe_sent(press):            # the label went, and whether its comment is there could not be told (W-H15)
         return ("%s: %s no longer carries %s, but whether the press's comment is on it could not be told.%s"
                 % (kind.first_line, press.identifier, kind.remove, KEPT_AS_MAYBE))
     return "%s posted on %s.%s %s" % (kind.first_line, press.identifier, _with_notes(len(press.draft_ids)), _done(kind, presses.start_waits(press)))
@@ -246,7 +246,7 @@ def _press_locked(request: Request, kind: presses.Kind, where: str, ticket) -> s
         answered = board.update_issue(ticket.id, comment=plan.comment, label_ids=list(plan.label_ids),
                                       assignee_agent_id=plan.assignee, status=plan.status)
         if answered.ok:
-            store.finish_press(recorded, json.dumps(answered.value)[:ANSWER_KEPT_MAX])
+            store.finish_press(recorded, json.dumps(answered.value)[:ANSWER_KEPT_MAX], presses.ENDED_LANDED)
             store.end_stay(ticket.id, kind.remove, request.app.clock())        # the board took the update that takes the label off
             settled = True
             sent = store.delete_claimed(token)
@@ -288,8 +288,9 @@ def _press_locked(request: Request, kind: presses.Kind, where: str, ticket) -> s
         found = None if body is None else bool(body) and all(comments.carries_note(body, one.body) for one in drafts)
         blind = settle.blind(held_row)
         if found or (not carried and blind and found is not None):
-            sign = settle.COMMENT_THERE if found else settle.BLIND if drafts else settle.LABEL_GONE
-            store.finish_press(recorded, "%s; settled by a read: %s" % (known, sign))
+            sign, ended = ((settle.COMMENT_THERE, presses.ENDED_COMMENT_SEEN) if found
+                           else (settle.BLIND, presses.ENDED_LABEL_GONE_NOTES_HELD) if drafts else (settle.LABEL_GONE, presses.ENDED_LABEL_GONE))
+            store.finish_press(recorded, "%s; settled by a read: %s" % (known, sign), ended)
             if carried:
                 store.mark_comment_seen(recorded, request.app.clock())
             settled = True
