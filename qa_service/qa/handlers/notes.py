@@ -143,6 +143,7 @@ def notify(request: Request) -> Response:
             late = settle.settle_late(store, section.board_for_press(request), ticket_id, each, request.now)
             if late in (settle.LATE_WORDS, settle.LATE_KEPT):
                 landed_too = " " + view.reached_words(store.latest_press(ticket_id, each))
+                request.app.refresher.changed(request.project)      # W-J8: it stands again as done, as when a section's ask finds it
             elif late:
                 return section.answer(request, key, late)
         if landed_too and not [one for one in store.drafts_for(user, ticket_id, draft_round) if not one.held]:
