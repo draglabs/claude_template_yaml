@@ -94,7 +94,7 @@
       <input type="hidden" name="ticket" value="{{ acts.ticket_id }}">
       <input type="hidden" name="round" value="{{ acts.round }}">
       <input type="hidden" name="draft_round" value="{{ group.round }}">
-      <div class="qa-buttons"><button class="qa-btn" type="submit">Notify the team ({{ group.drafts|length }})</button></div>
+      <div class="qa-buttons"><button class="qa-btn" type="submit">{% if acts.kind == "archive" %}Send to team{% else %}Notify the team{% endif %} ({{ group.drafts|length }})</button></div>
     </form>
     {% endif %}
   </div>

@@ -294,7 +294,7 @@ class NotifyTest(TeamCase):
         self.assertEqual(block.count("Written in the team round."), 2)
         self.assertEqual(block.count(">Delete this note</button>"), 2)
         self.assertNotIn('action="/notify"', block)
-        self.assertIn(team.NOT_SENT_HERE, block)
+        self.assertIn("A note to the team is sent only from the ticket&#39;s own section, while it asks; here it can be deleted.", block)
         self.board.calls.clear()
         answer = self.notify(note="typed in the stale panel", identifier="ACM-46")
         self.assertIn(team.NOT_ASKING_NOW % ("ACM-46", "In progress") + team.DRAFT_KEPT, answer.text)
@@ -313,7 +313,7 @@ class NotifyTest(TeamCase):
         self.refresh()
         self.board.calls.clear()
         answer = self.notify(note="kept please", identifier="ACM-46")              # what the panel's form carries
-        self.assertIn(team.NOT_OPEN_NOW % "ACM-46" + team.DRAFT_KEPT, answer.text)
+        self.assertIn(team.NOT_OPEN_NOW % "ACM-46" + team.DRAFT_CLOSED, answer.text)
         self.assertEqual(self.board.calls, [])
         self.assertEqual([(one.body, one.round) for one in self.drafts()], [("kept please", "team")])
 

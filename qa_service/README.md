@@ -1058,10 +1058,10 @@ and protected release tags that only the service's release token may create. Wha
     new stay or its other round, or a newer press stands for the round) it is said of an earlier press: "The comment of an earlier
     press of <ticket> (<press>) reached the ticket after all, with the notes that went with it as they were then." Where he still keeps a note that went with the press and is not in its comment, the page
     says instead "<press> is on <ticket>, but a note that went with it is not in its comment: it is still here as your draft. Look at
-    the ticket before sending it again.", never both. In the Archive block a returned note can be sent (Notify the team) or deleted;
+    the ticket before sending it again.", never both. In the Archive block a returned note can be sent (its button there says Send to team, W-J12) or deleted;
     it has no box to change it there, so it is changed by deleting it and typing a new one in the block's note box, which is a note of
     the Archive and is sent with Send to team. "Notes on tickets that are no longer waiting" is on the Planning tab and has no note
-    box (delete, and Notify the team); a closed planning ticket's block is at `?tab=planning&sub=archive`. Nothing is inferred from an agent's comment.
+    box (delete, and Send to team); a closed planning ticket's block is at `?tab=planning&sub=archive`. Nothing is inferred from an agent's comment.
   - **Finish this press.** The press's own comment is on the ticket and, ten minutes after it was first seen (`FINISH_AFTER_S`; noted once, never moved, by whichever read first finds it with the label on: the press's own re-read, the poll, the board step, a late landing found by any of them or by Notify or a press), the
     round's label is still there (by the list as last read): the section says "The board recorded the comment of this press but did not
     finish the rest of it (the label change and the hand-over) N after writing it. Finish this press sends the same update again, without
@@ -1926,9 +1926,9 @@ are in `qa/lanes_page.py`, the page's part in `_lanes.html`, `_card.html`, `_car
   list has it. A ticket is in the tab today's view gives it; a tab is shown for every board project with an open ticket. A tab's count
   is its head's: the tickets in his lanes by a label asking him (`fdr_start`, `fdr_blocked`, `fdr_question`, `fdr_qa_1`, `fdr_qa_2`),
   not pressed, not settling. `lead_review` and the Lead's unlabelled tickets are drawn "Accepted, Not counted". Since W-J12 a
-  ticket of a project's tab counted for `fdr_blocked` or `fdr_question` has a section in the stack too (its team round's one line). Not
-  yet in the Planning tab: an `fdr_blocked` ticket there, or an `fdr_question` one that is not the Strategist's planning ticket, is
-  counted with no section and its card links the board (open for the spec's owner). The count is the board's, in both layouts.
+  ticket counted for `fdr_blocked` or `fdr_question` has a section in the stack too (its team round's one line), in the Planning tab
+  as in a project's (ruled 2026-12-11): there the one such ticket with no team round is the Strategist's planning ticket, which has
+  Planning's own section. The count is the board's, in both layouts.
 - **A card**, alike in every lane: the identifier (a link that opens the card when the ticket has a section, else to the ticket on the
   board, in a new tab), chips in words (Longest wait, Needs your answer, Slow, Not picked up, Stopped, Accepted, Not counted), the title,
   what matters now from what today's section already reads (the first line of the newest `## What to try`, else the `**What:**` line;
@@ -1938,7 +1938,7 @@ are in `qa/lanes_page.py`, the page's part in `_lanes.html`, `_card.html`, `_car
   the lists not read again yet, it says "It starts by itself when that one closes." as it will in the Blocked lane), the
   holder on the team's lanes (its name, `FW_` left off, "Held by nobody", "a run is on it now", how long in the lane), how long it has
   waited, and his one button: **Start** or **Accept** (pressed from the card, below), **Open to try**, **Open to answer** (a planning
-  ticket; W-J12: an `fdr_blocked` or `fdr_question` one outside Planning), **Ask the team** (a slow In progress one, W-J12). A press not yet answered shows "Accept sent <when>, settling. The board has not answered yet. Do not press again." in place of
+  ticket; W-J12: any other `fdr_blocked` or `fdr_question` one), **Ask the team** (a slow In progress one, W-J12). A press not yet answered shows "Accept sent <when>, settling. The board has not answered yet. Do not press again." in place of
   the button; one that stands, "Accept, pressed by <who> on <when>." A viewer sees the board and no press button.
 - **What a card cannot know is not said.** "Not picked up" (an In progress card): only where the row's `startedAt` is null (W-J4 keeps
   it as `OpenTicket.started`) and this service saw no run on it (none active at a read, none in the runs it read); `startedAt`'s
@@ -2024,7 +2024,9 @@ are in `qa/lanes_page.py`, the page's part in `_lanes.html`, `_card.html`, `_car
   again makes no task over 50 ms.
 - **The team round** (W-J12, `qa/team.py`, `handlers/team.py`). Two buttons whose tickets wait in no round of his open a section of
   their own: **Ask the team** on a slow In progress card, and **Open to answer** on a card carrying `fdr_blocked` or `fdr_question`
-  outside the Planning tab. The section has the ticket's name and title, one sentence of what Notify does, the notes box, Save note and
+  that is not the Strategist's planning ticket (`planning.is_planning`: in the Planning tab, carrying `fdr_question`, held by
+  `FW_Strategist`; that one has Planning's own section, and where the planning list did not give it one its card still says "Answer on
+  the board"). The section has the ticket's name and title, one sentence of what Notify does, the notes box, Save note and
   Notify the team, and no press. *Which tickets* (`team.kind_of`, `team.candidates`, as a table in `tests/test_team_round.py`): from the
   kept open list and the runs as last read, never a read per ticket; not one with a waiting or planning section; an Open to answer one
   replaces a pressed section that stands (ruled 2026-12-10: it counts and has its Open to answer whatever he pressed on it before, the
@@ -2037,18 +2039,29 @@ are in `qa/lanes_page.py`, the page's part in `_lanes.html`, `_card.html`, `_car
   is drawn: with script by the panel's own fetch (`GET /view/asked?key=<section key>`, 401 JSON signed out, 404 and no read for anything
   but an Open to answer ticket's section of this page), without script by the page drawn with `card=` naming it; one
   `comments(<ticket>, 20)` call, begun at most once in the one-ticket floor (`fresh.TICKET_FLOOR_S`, 5 s) whoever asks (`team_reads`,
-  claimed as a held press's read is), kept, and drawn from what is kept everywhere else (the page, the fragment, the poll: no part of a
-  print). A viewer sees the panel and what is asked, and no notes box. *The post*: Notify the team's path (the typed note saved first;
+  claimed as a held press's read is), and kept: inside the floor the fetch and the `card=` page answer from what is kept. It is no
+  part of a print, and only the open card's panel is drawn with it: every other panel says "What the team asks is being read from the
+  board." until it is opened (a kept comment is up to 20,000 characters; drawn in every panel, a page with 6 read panels among 30 open
+  tickets was 309 KB for 57 KB, and with 40 among 200, 1.8 MB). The poll loads none of it. A read drops what is kept of every ticket
+  that no longer asks him, so `team_reads` holds no more rows than tickets ask at one time. A viewer sees the panel and what is asked, and no notes box. *The post*: Notify the team's path (the typed note saved first;
   nothing to send answered before any read; one fresh read of the ticket, `issue`, checked as this project's; then one comment, recorded,
   held when the board does not answer and sent again by Send again; no label, no status: the comment wakes the ticket's assigned agent).
   What moved between the page and the post is said and nothing is posted, the note kept as a draft: from the fresh read, closed
-  ("<identifier> is done on the board now..."), waiting for him in a round (`fdr_qa_1`, `fdr_qa_2`, `fdr_start`, or `fdr_question` in the
-  Planning project), no longer asking him (Open to answer: neither label), no longer In progress (Ask the team: its lane by the read's
-  labels, status, `blockedBy` and holder; slowness cannot be read from one ticket, so it is posted while the ticket is still In
-  progress); from the kept lists with no board call, a ticket they no longer give a team round (not open as last read; waiting in a
-  round, where the draft shows as written in the team round; another lane). A post naming the team round is never sent as an orphan's:
-  a team draft of a ticket shown nowhere is under "Notes on tickets that are no longer waiting" with Delete only, as it could reach a
-  closed ticket and reopen it. A forged post for any ticket that is not one of the two kinds makes no board call. *Where it is drawn*: at
+  ("<identifier> is done on the board now..."), waiting for him in a round (`fdr_qa_1`, `fdr_qa_2`, `fdr_start`, or the Strategist's
+  `fdr_question` ticket in the Planning project), no longer asking him (Open to answer: neither label), no longer In progress (Ask the team: its lane by the read's
+  labels, status, `blockedBy` and holder, and its status no longer the one the kept open list has for it, whoever holds it: the lane
+  rule reads the status only for `blocked`, so a ticket set to `in_review` with its builder still on it is the same lane and was
+  posted to, found by QA; "<identifier> is no longer in progress on the board: its status is in review now, so nothing was sent.";
+  slowness cannot be read from one ticket, so the kept list must say slow and the read must find the lane and the status unchanged); from the kept lists with no board call, a ticket they no longer give a team round (not open as last read; waiting in a
+  round, where the draft shows as written in the team round; another lane). A post naming the team round is never sent as an orphan's
+  (it could reach a closed ticket and reopen it with nothing said). *Where a team round's draft is, always one place:* while the
+  ticket has its team round, in its panel; an open ticket with no team round now (the label off, another lane, no longer slow: a card
+  with no section) has it under "Notes on tickets that are no longer waiting" in the Planning tab, with Delete only; a ticket
+  waiting in a round, under it there ("written in the team round of ..."), sent from there; a closed ticket the Archive lists,
+  under it in the Archive, where its button is the Archive's own, "Send to team (n)" (as for a draft of any other round there: the
+  Archive's fresh read, one comment, the Archive's answer, and its sentence above the box says what a comment on a closed ticket
+  does); a closed ticket the Archive does not list, with the notes no longer waiting, Delete only. Each refusal's sentence names the
+  place. A forged post for any ticket that is not one of the two kinds makes no board call. *Where it is drawn*: at
   wide width the open card's panel; in the stacked list and the bubble's window (ruled 2026-12-11) an Open to answer ticket is a one-line
   section, "Needs your answer", its identifier and title, the identifier a link to the full page with `card=` (`target="_top"` in the
   window), so a tab's number there equals the sections it shows; Ask the team is not shown there (`_lanes_style.html`), and the stack's

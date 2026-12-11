@@ -148,7 +148,8 @@ def notify(request: Request) -> Response:
             return section.answer(request, key, said)
         found = section.snapshot(request)
         moved = team.moved_on_board(ticket.kind, row, confirmed, planning_project_id=found.planning_project_id if found else "",
-                                    agents={agent_id: name for name, agent_id in (found.agents if found else {}).items()})
+                                    agents={agent_id: name for name, agent_id in (found.agents if found else {}).items()},
+                                    was=ticket.status)
         if moved:
             request.app.refresher.changed(request.project, free=True)      # the lists are read again soon, at most once a floor
             return section.answer(request, key, moved)

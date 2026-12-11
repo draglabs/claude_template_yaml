@@ -372,7 +372,7 @@ class WhereItIsShownTest(Held):
         block = n.section(self.page(path="/?tab=p-p1&sub=archive"), "a-ACM-2")
         self.assertIn(NOT_SENT + ", so " + NOTES_BACK, block)
         self.assertIn("rode with the accept", block)
-        self.assertIn("Notify the team (1)", block)
+        self.assertIn("Send to team (1)", block)                     # W-J12 pass: in the Archive the button says what its press is
         self.sent_once(self.post("/notify", ticket="id-2", round="archive", draft_round="2", tab="p-p1", sub="archive", inplace=True))
 
     # --- W-H15 fix-1: the ticket back in the round. The generic press is an earlier press there: nothing of it is said as how the ticket

@@ -31,19 +31,27 @@ ASK, ANSWER = "ask", "answer"
 # The waiting rounds a label puts a ticket in, as the post's fresh read names them.
 WAITING_LABELS = (("fdr_qa_2", "Acceptance (round 2)"), ("fdr_qa_1", "QA (round 1)"), ("fdr_start", "Not started"))
 
+# Where a team round's draft is shown once its ticket has no team round: with the notes on tickets no longer waiting (deleted there,
+# never sent from there). A closed ticket's is under it in the Archive, a waiting ticket's under it in its round.
+NOTES_PLACE = "under Notes on tickets that are no longer waiting, in the Planning tab, where it can be deleted"
+LATER = " What you typed is kept as your draft: it is in this panel until this page has read the board again, and then " + NOTES_PLACE + "."
 CLOSED_NOW = ("%s is %s on the board now, so nothing was sent: a note on a closed ticket could reopen it. What you typed is kept as your "
-              "draft.")
+              "draft: once this page has read the board again it is under the ticket in the Archive, or, where the Archive does not list "
+              "it, " + NOTES_PLACE + ".")
 WAITS_NOW = ("%s now waits for you in %s on the board, so nothing was sent to the team here. What you typed is kept as your draft, and is "
              "shown under the ticket there once this page has read the board again.")
-NO_LONGER_ASKS = ("%s no longer asks for your answer on the board (neither fdr_blocked nor fdr_question is on it), so nothing was sent. "
-                  "What you typed is kept as your draft.")
-LANE_NOW = "%s is no longer In progress on the board: it is in %s now, so nothing was sent. What you typed is kept as your draft."
+NO_LONGER_ASKS = ("%s no longer asks for your answer on the board (neither fdr_blocked nor fdr_question is on it), so nothing was sent."
+                  + LATER)
+LANE_NOW = "%s is no longer In progress on the board: it is in %s now, so nothing was sent." + LATER
+# Ask the team: its status is not the one this page read (QA of the build: in_review with its builder still on it is the same lane).
+STATUS_NOW = "%s is no longer %s on the board: its status is %s now, so nothing was sent." + LATER
 # Said of a ticket the kept lists no longer give a team round, from what they hold: no board call. What follows says where his note is,
 # when he has one (DRAFT_KEPT, or DRAFT_THERE where the ticket has a section that shows it).
 NOT_OPEN_NOW = "%s is not among the open tickets as this service last read them, so nothing was sent."
 IN_A_ROUND_NOW = "%s now waits for you in %s, so nothing was sent to the team here."
 NOT_ASKING_NOW = "%s is no longer a ticket the team is asked about here (it is in %s now), so nothing was sent."
-DRAFT_KEPT = " What you typed is kept as your draft."
+DRAFT_KEPT = " What you typed is kept as your draft, " + NOTES_PLACE + "."
+DRAFT_CLOSED = " What you typed is kept as your draft: under the ticket in the Archive when it is listed there, else " + NOTES_PLACE + "."
 DRAFT_THERE = " What you typed is kept as your draft, under the ticket there."
 
 # What the panel says of each kind, above the notes box.
@@ -70,6 +78,7 @@ class TeamTicket:
     tab: str
     kind: str                       # ASK or ANSWER
     holder: str = ""
+    status: str = ""                # as the kept open list has it: what an Ask the team post's fresh read must still find
     round: str = ROUND
     summary: str = ""
 
@@ -97,13 +106,16 @@ def candidates(kept: Optional[lanes.Kept], runs: Any, read_at: Optional[float], 
     for one in kept.tickets:
         kind = kind_of(one, runs, at) if one.id not in sectioned else None
         if kind:
-            found.append(TeamTicket(id=one.id, identifier=one.identifier, title=one.title, tab=one.tab, kind=kind, holder=one.holder))
+            found.append(TeamTicket(id=one.id, identifier=one.identifier, title=one.title, tab=one.tab, kind=kind, holder=one.holder, status=one.status))
     return tuple(found)
 
 
-def moved_on_board(kind: str, row: Mapping[str, Any], identifier: str, *, planning_project_id: str, agents: Mapping[str, str]) -> str:
+def moved_on_board(kind: str, row: Mapping[str, Any], identifier: str, *, planning_project_id: str, agents: Mapping[str, str],
+                   was: str = "") -> str:
     """What the post's fresh read of the ticket says moved since the page, in one sentence; "" when it still asks what the page asked.
-    `agents`: agent id -> name, for whose it is."""
+    `agents`: agent id -> name, for whose it is. `was`: the status the kept open list has for it (TeamTicket.status): an Ask the team
+    note goes only while the board still says that status, whoever holds the ticket (the lane rule reads the status only for `blocked`,
+    so a ticket set to in_review with its builder still on it is the same lane and would be posted to)."""
     status = row.get("status")
     if not isinstance(status, str) or status not in lanes.OPEN_STATUSES:
         return CLOSED_NOW % (identifier, status if isinstance(status, str) and status else "not known")
@@ -119,7 +131,13 @@ def moved_on_board(kind: str, row: Mapping[str, Any], identifier: str, *, planni
     if kind == ANSWER:
         return "" if asks else NO_LONGER_ASKS % identifier
     lane = lanes.lane_of(labels, status, len(open_blockers(row) or ()), holder)
-    return "" if lane == lanes.IN_PROGRESS else LANE_NOW % (identifier, lanes_page.LANE_NAMES[lane])
+    if lane != lanes.IN_PROGRESS:
+        return LANE_NOW % (identifier, lanes_page.LANE_NAMES[lane])
+    return STATUS_NOW % (identifier, _words(was), _words(status)) if was and status != was else ""
+
+
+def _words(status: str) -> str:
+    return status.replace("_", " ")
 
 
 def where_now(ticket_id: str, identifier: str, waiting: Sequence[Tuple[str, str, str]], kept: Optional[lanes.Kept],
@@ -131,10 +149,9 @@ def where_now(ticket_id: str, identifier: str, waiting: Sequence[Tuple[str, str,
         if one == ticket_id:
             return IN_A_ROUND_NOW % (named, words) + (DRAFT_THERE if drafted else ""), named
     ticket = next((one for one in (kept.tickets if kept else ()) if one.id == ticket_id), None)
-    end = DRAFT_KEPT if drafted else ""
     if ticket is None:
-        return NOT_OPEN_NOW % (identifier or "That ticket") + end, ""
-    return NOT_ASKING_NOW % (ticket.identifier, lanes_page.LANE_NAMES[ticket.lane]) + end, ticket.identifier
+        return NOT_OPEN_NOW % (identifier or "That ticket") + (DRAFT_CLOSED if drafted else ""), ""
+    return NOT_ASKING_NOW % (ticket.identifier, lanes_page.LANE_NAMES[ticket.lane]) + (DRAFT_KEPT if drafted else ""), ticket.identifier
 
 
 def last_by_agent(listed: Sequence[Any]) -> Optional[Mapping[str, Any]]:
