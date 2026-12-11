@@ -417,7 +417,7 @@ class OffAfterUseTest(LanesCase):
         self.assertEqual(refresh.view_steps(self.project()), refresh.VIEW_STEPS + ("lanes",))
 
 
-def _world(root, lanes_on_board, switch_on):
+def _world(root, lanes_on_board, switch_on, start=None, refresh=True):
     """One whole service on its own directories, its board with or without open rows and goals; the pages, the version answers, the list
     kept, the board's calls and the store's table of the open list, after a first open, a read behind it, and more opens a minute apart."""
     work = tn.Case("run")
@@ -441,8 +441,21 @@ def _world(root, lanes_on_board, switch_on):
         lane_board(board)
     app = App(work.load_registry(), clock, fake.services)
     store = app.registry._projects["alpha"].store
-    store.set_switch(fresh.SWITCH, True)
-    if switch_on is not None:
+    store.set_switch(fresh.SWITCH, refresh)
+    if start is not None:
+        store.set_switch("start-press", start)
+    if switch_on == "after":          # W-J5: on for a first open and the reads behind it, then off: what is left drawn must be nothing
+        store.set_switch(SWITCH, True)
+        work.app, work.clock = app, clock
+        warm = work.sign_in("alice")
+        warm.get("/", HOST)
+        fake.run_behind()
+        clock.forward(61)
+        warm.get("/", HOST)
+        fake.run_behind()
+        store.set_switch(SWITCH, False)
+        board.calls.clear()
+    elif switch_on is not None:
         store.set_switch(SWITCH, switch_on)
     work.app, work.clock = app, clock
     client = work.sign_in("alice")

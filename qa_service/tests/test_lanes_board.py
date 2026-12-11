@@ -195,6 +195,28 @@ class CostTest(tl.LanesCase):
         self.assertEqual(plain.count("open_tickets"), 1)
 
 
+class OffIsAsTodayTest(helpers.unittest.TestCase):
+    """`lanes` off is the page of main, with `start-press` off or on and `self-refresh` off or on: never set, set off, and switched off
+    after use give the page a board without the open list gives (W-J4's world, its pages drawn with lanes never set)."""
+
+    def test_off_whatever_the_other_switches(self):
+        import os
+        import shutil
+        import tempfile
+        for start in (False, True):
+            for refresh in (False, True):
+                with self.subTest(start=start, refresh=refresh):
+                    roots = [tempfile.mkdtemp() for _ in range(3)]
+                    for root in roots:
+                        self.addCleanup(shutil.rmtree, root)
+                    plain = tl._world(roots[0], False, None, start=start, refresh=refresh)[0]
+                    for root, switch in zip(roots[1:], (False, "after")):
+                        pages = tl._world(root, True, switch, start=start, refresh=refresh)[0]
+                        drawn = pages if refresh else pages[0::2]
+                        self.assertEqual(drawn, plain if refresh else plain[0::2], switch)
+                        self.assertTrue(all('class="qa-board"' not in one and "data-qa-card" not in one for one in pages))
+
+
 class FourSwitchesTest(tl.LanesCase):
     switch_on = None
 
@@ -207,6 +229,18 @@ class FourSwitchesTest(tl.LanesCase):
                     self.refresh()
                     text = self.page(path="/?tab=p-p1")
                     self.assertEqual('class="qa-board"' in text, on)
+
+    def test_lanes_on_with_self_refresh_off_and_on(self):
+        self.store().set_switch(lanes.SWITCH, True)
+        for refresh in (False, True):
+            with self.subTest(refresh=refresh):
+                self.store().set_switch(fresh.SWITCH, refresh)
+                self.refresh()
+                text = self.page(path="/?tab=p-p1")
+                self.assertIn('class="qa-board"', text)
+                self.assertEqual('data-qa-unit="board-p-p1"' in text, refresh)     # off: drawn at each open, nothing kept current
+                self.assertEqual("id=\"qa-refresh\"" in text or 'id="qa-refresh"' in text, refresh)
+                self.assertIn('form="qa-form-t-ACM-2"', text)
 
 
 if __name__ == "__main__":
