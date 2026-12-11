@@ -1668,7 +1668,9 @@ in `qa/handlers/archive.py`, the templates `_subtabs.html`, `_archive*.html`.
   more, the end of the list says it may be cut. With a row naming a board project whose name is not known, one more call reads the project names.
 - **When it is read.** Never in a request: behind a page that shows an Archive (an open with `sub=archive`, a tab's Archive fetched,
   the open view's poll naming an open Archive) when the kept list is 5 minutes old (`archive.LIST_EVERY_S`), and right after a note is
-  sent from it; a read that failed is not tried again for a minute (`LIST_RETRY_S`) and leaves the last list, said under the heading.
+  sent from it; a read that failed leaves the last list, said under the heading, and is tried again by the board's own back-off (W-J20,
+  `fresh.backed_off_wait`): as long after its latest try as it has been failing since the last good read, at least a minute
+  (`LIST_RETRY_S`), at most five; a good read brings it back to the period. A list never read is tried once a minute, as the board's own.
   The first open with nothing kept says the Archive is being read: with script it fills in place when the read lands (asked again after
   1.5, 3, 6, 12 and 24 seconds: `archive.RETRY_MS`, given to the page by the service), without script at the next load. So the list call is **one per 5 minutes while an Archive is shown,
   plus one after each note sent from it**, not one per ten shown: paging costs nothing.
@@ -2185,12 +2187,12 @@ are in `qa/lanes_page.py`, the page's part in `_lanes.html`, `_card.html`, `_car
   | over the first 6 minutes (counts reset at the open) | 88 | 91: 1 `closed_tickets`; the other 2 (1 `comments`, 1 `issue`) appear in minute 2 and stay level, not the lane's kind: reads of tickets that landed in another minute of the two runs |
   | a board and an Archive both shown | 1 `closed_tickets` a period (the Archive's) | 1 a period: the same read (`tests/test_complete_lane.py`) |
   | every tab hidden | 0 | 0 (no poll, no read) |
-  | the closed list failing | (Archive shown only) 1 try a minute | 1 try a minute (`archive.LIST_RETRY_S`) while any board or Archive is open |
+  | the closed list failing | (Archive shown only) 1 try a minute | W-J20: backed off as the board's own read, to 1 try in 5 minutes (about 12 an hour) while any board or Archive is open |
   | a Complete card clicked | (none) | the Archive at it: 1 `comments` read for its rundown when none is kept for it (the Archive's own open) |
 
   So **+1 `closed_tickets` call per project per 5 open minutes, about 12 an hour**, and 1 at a first show when the list is missing or old.
   However many pages, tabs and people ask (measured: 500 requests of `/` and `/view/version` from 10 sessions of 2 people at once, with
-  the list due: 1 call), and 60 tries an hour per project while the closed list fails and a board or an Archive is open.
+  the list due: 1 call), and, since W-J20, about 12 tries an hour per project (before: 60) while the closed list fails and a board or an Archive is open.
   The read is behind the page, as the lanes' reads are, and takes the project's read lock as an open Archive's did. *With the closed
   read hanging* (measured, the read held for 30 s; the real board call gives up after 5): the page, the poll, the fragment, a press
   and a saved note answer in their usual time (24 to 65 ms), a press calls the board itself and waits for nothing; the lists' own

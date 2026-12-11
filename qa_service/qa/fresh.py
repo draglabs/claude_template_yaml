@@ -145,10 +145,17 @@ def board_due(read_at: Optional[float], problem: str, tried_at: Optional[float],
         return True
     latest = max(tried)
     _, ok = heard(read_at, problem, tried_at, now)
-    wait = BOARD_EVERY_S
-    if not ok and read_at is not None and tried_at is not None:
-        wait = min(max(BOARD_EVERY_S, tried_at - read_at), BOARD_BACKOFF_CEILING_S)
+    wait = backed_off_wait(read_at, tried_at, BOARD_EVERY_S) if not ok else BOARD_EVERY_S
     return now - latest >= wait
+
+
+def backed_off_wait(read_at: Optional[float], tried_at: Optional[float], least_s: float) -> float:
+    """How long a failing read waits after its latest try (`tried_at`) before it is tried again: as long as it has been failing since
+    the last good read (`read_at`), at least `least_s`, at most BOARD_BACKOFF_CEILING_S; `least_s` when either is not known (never read).
+    The one back-off of the service's reads of the board: the board's own (board_due) and the closed list's (archive.list_due, W-J20)."""
+    if read_at is None or tried_at is None:
+        return least_s
+    return min(max(least_s, tried_at - read_at), BOARD_BACKOFF_CEILING_S)
 
 
 def lists_floor_s(shorter=None) -> float:
