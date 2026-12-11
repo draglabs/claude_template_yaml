@@ -26,6 +26,7 @@ from .refresh import Refresher
 from .refusals import Refusals
 from .registry import Registry, normalise_host
 from .services import Services
+from .version_memo import Memo
 from .web import BodyTooLarge, Request, Response, SIGNIN_FORM_COOKIE, STATUS
 
 log = logging.getLogger("qa")
@@ -102,6 +103,7 @@ class App:
         self.framework_commit = framework_commit      # QA_FRAMEWORK_COMMIT; None when it is not set
         self.chat = ChatState(services.monotonic)       # the board chat's open answers and tickets read lately, per project
         self.refusals = Refusals()                      # W-J11: the last refusal of a press that left no record, per project, ticket, kind
+        self.version_memo = Memo()                      # W-J20: the poll's version, remembered per project (qa/version_memo.py)
         # Signs the sign-in forms. Random for each start: a form open across a restart is asked for again.
         self.signing_key = signing_key if signing_key is not None else os.urandom(32)
 

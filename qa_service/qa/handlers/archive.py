@@ -46,12 +46,12 @@ def read_behind(request: Request) -> None:
     request.app.refresher.read_behind(request.project, ("archive",))
 
 
-def board_shown(request: Request, page: Dict[str, Any]) -> None:
+def board_shown(request: Request, boards: bool) -> None:
     """W-J19: a board is shown (the page, or its poll, without an Archive open): its Complete lane is drawn from the Archive's kept list,
     so the Archive's step is behind it when the list is due by the same test (archive.due): one floor and one read whichever is shown.
     Only when the page draws boards (view.build: a waiting list is kept): with none there is no lane to read for, and the open that
     reads the board in its request (Refresher.read_first) is not kept waiting on the read lock by a closed read."""
-    if "boards" in page and archive.due(request.store.load_archive(), request.now):
+    if boards and archive.due(request.store.load_archive(), request.now):
         read_behind(request)
 
 
@@ -63,7 +63,7 @@ def view_part(request: Request, page: Dict[str, Any], sub: str, said: Optional[D
     phase = (page.get("phase") or {}).get("id", "")         # W-J6: the board's filter, kept in the Archive's own addresses
     found = {"subtabs": archive_page.subtabs(tab, sub, framed, phase), "open": sub == archive.SUB_ARCHIVE, "section": None, "config": archive.config(request.app.services.page_periods)}
     if sub != archive.SUB_ARCHIVE:
-        board_shown(request, page)
+        board_shown(request, "boards" in page)
         return found
     things = held(request.project)
     opened = request.query.get("open", "")
@@ -192,12 +192,13 @@ def sent(request: Request, ticket_id: str) -> None:
     read_behind(request)
 
 
-def poll(request: Request, page: Dict[str, Any]) -> Dict[str, Any]:
+def poll(request: Request, boards: bool) -> Dict[str, Any]:
     """What the open view's poll adds for an open Archive (`tab` and `sub=archive` in its address): the print of that tab's first ten,
     so the page draws them again when it moves. The list is read behind it when it is due (the step decides). Nothing otherwise: a
-    board's poll has the list read when it is due (W-J19, board_shown). `page`: the view as built for this request (fresh.board_page)."""
+    board's poll has the list read when it is due (W-J19, board_shown). `boards`: whether the view built for this request draws boards
+    (W-J20: the poll's memo keeps it, handlers/fresh.poll_answer)."""
     if sub_of(request) != archive.SUB_ARCHIVE:
-        board_shown(request, page)
+        board_shown(request, boards)
         return {}
     read_behind(request)
     tab = request.query.get("tab", "")

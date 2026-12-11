@@ -15,6 +15,10 @@ from urllib.parse import urlencode
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from qa import signin  # noqa: E402
+from qa import version_memo  # noqa: E402
+
+# W-J20: every poll the suites make that the memo answers is built again and compared (a difference is an error, a 500).
+os.environ[version_memo.CHECK_ENV] = "1"
 
 # Cheap scrypt parameters so the tests are fast; one test checks the real defaults.
 FAST = {"n": 16, "r": 8, "p": 1}

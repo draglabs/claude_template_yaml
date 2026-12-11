@@ -618,6 +618,24 @@ class ChatRow(NamedTuple):
     cache_write: int
 
 
+# W-J20: the store's revision, one number moved by every write of a table a page is drawn from (a trigger per table and kind of write, in
+# the write's own transaction: whatever code writes, this version's, an earlier one's after a rollback, or a person at the file), and a
+# nonce made with the file, so a file made again does not repeat an old number. The poll remembers its version by it (qa/version_memo.py).
+REVISION_SCHEMA = """
+create table if not exists store_revision (
+    id        integer primary key check (id = 1),
+    n         integer not null,
+    nonce     text not null
+);
+"""
+# Every table a page's draw reads. Left out: sessions and sign-in failures, the said sentences (`results`, never part of a poll), the
+# once rule's ledgers (`note_sends`, `draft_claims`: never drawn; a claim's draft write is a write of `drafts`), the chat's, the harness's
+# and the release page's tables, the settings' history. A table added later that a page draws from is added here.
+REVISED_TABLES = ("board_list", "open_tickets", "open_unheld", "open_cut_from", "accepted_list", "app_status", "git_ahead", "repo_pulls",
+                  "ticket_branches", "drafts", "presses", "ticket_comments", "board_runs", "archive_list", "archive_rundowns",
+                  "archive_sent", "team_reads", "posted_notes", "feature_switches", "stays", "stays_to_adopt")
+
+
 def _hash(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
@@ -662,6 +680,15 @@ class Store:
         self._clean_switches()
         with closing(self._connect()) as conn, conn:
             conn.executescript(CHAT_SCHEMA)
+            conn.executescript(REVISION_SCHEMA)
+            conn.execute("insert or ignore into store_revision (id, n, nonce) values (1, 0, ?)", (os.urandom(8).hex(),))
+            have = {row[0] for row in conn.execute("select name from sqlite_master where type = 'table'")}
+            for table in REVISED_TABLES:
+                if table not in have:
+                    raise RuntimeError("store: %s is not a table, so its writes cannot move the store's revision" % table)
+                for event in ("insert", "update", "delete"):
+                    conn.execute("create trigger if not exists revised_%s_%s after %s on %s begin "
+                                 "update store_revision set n = n + 1 where id = 1; end" % (table, event, event, table))
 
     def _carry_over(self) -> None:
         """W-J2: each press row written before its code was kept gets one, once, from the sentence its answer holds
@@ -683,6 +710,13 @@ class Store:
             except BaseException:
                 conn.execute("rollback")
                 raise
+
+    def revision(self) -> Tuple[str, int]:
+        """W-J20: (the file's nonce, the number every write of a drawn table moves): equal twice, nothing a page is drawn from was written
+        between."""
+        with closing(self._connect()) as conn:
+            row = conn.execute("select nonce, n from store_revision where id = 1").fetchone()
+        return row[0], row[1]
 
     def _connect(self) -> sqlite3.Connection:
         # One connection per call: the server is threaded and a connection is not shared.

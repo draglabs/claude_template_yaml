@@ -123,7 +123,7 @@ def _waiting(registration: "Registration", kept: Optional["KeptList"], snapshot:
     tickets.sort(key=lambda entry: (not entry["ticket"].is_start, not entry["since"], entry["since"] or 0.0, entry["ticket"].identifier))
     unreadable = unreadable_words(snapshot.unreadable)
     return {"state": "list", "tickets": tickets, "empty": NOTHING_WAITING, "unreadable": unreadable,
-            "age": "Read %s ago." % how_long(now - kept.read_at), "problem": problem, "problem_ago": problem_ago,
+            "age": read_words(kept.read_at, now), "problem": problem, "problem_ago": problem_ago,
             "board_base": api_base(board.base_url), "ticket_prefix": board.ticket_prefix}
 
 
@@ -174,6 +174,37 @@ BEING_READ = "Where it is now is being read."
 # A Start that wrote no status (a blocker open when it was pressed): no run on it is as it should be. Said as of the press (W-J1 fix-1).
 START_WAITING = "No run is working on this ticket or waiting for it, as it should be: %s."
 READ_FAILED = "Where it is could not be read just now: %s"
+
+
+def read_words(read_at: float, now: float) -> str:
+    """The board head's "Read N ago." (its `age`), which the poll answers with too (W-H7 fix 3)."""
+    return "Read %s ago." % how_long(now - read_at)
+
+
+def clock_turns(presses: Sequence["PressRow"], runs: Optional["KeptList"]) -> Optional[List[float]]:
+    """W-J20: every time at which the clock alone can change what `build` draws into the page's version (fresh.version), from what is
+    kept: a press's windows (pressed_rules.PRESSED_KEPT_S from when it was pressed and from when its comment was said not to have reached
+    the ticket, unsent_at or 0 as _acts reads it; press_rules.FINISH_AFTER_S from when its comment was seen; GIVE_BACK_AFTER_S from each
+    finish of it), and the runs read growing stale (pressed_rules.RUNS_STALE_S, place_of). Every other use of the clock in `build` is
+    words the version leaves out (how_long, "as of ... ago": fresh.print_of) or the apps' day (not part of it), or is read from a kept
+    read's own time. A new comparison of the clock in `build` that can change the version adds its turns here: the poll's memo
+    (qa/version_memo.py) holds a version only between two turns. None when a press's finishes cannot be read: not to be told."""
+    turns = []
+    for one in presses:
+        turns += [one.pressed_at + pressed_rules.PRESSED_KEPT_S, (one.unsent_at or 0.0) + pressed_rules.PRESSED_KEPT_S]
+        if one.comment_seen_at is not None:
+            turns.append(one.comment_seen_at + press_rules.FINISH_AFTER_S)
+        try:
+            finishes = json.loads(one.finishes or "[]")
+        except ValueError:
+            return None
+        ats = [each.get("at") for each in finishes if isinstance(each, dict)] if isinstance(finishes, list) else None
+        if ats is None or not all(isinstance(at, (int, float)) and not isinstance(at, bool) for at in ats):
+            return None
+        turns += [at + press_rules.GIVE_BACK_AFTER_S for at in ats]
+    if runs is not None and runs.read_at is not None:
+        turns.append(runs.read_at + pressed_rules.RUNS_STALE_S)
+    return turns
 
 
 def _waited(since: Optional[float], kept: Optional["KeptList"], now: float, at_least: bool = False) -> str:

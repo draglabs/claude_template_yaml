@@ -1512,6 +1512,23 @@ reload is the new one. The numbers are in one place, `qa/fresh.py`, and reach th
   pressed ticket's section ending). A read that found nothing new does not move it, nor does a poll. Ages ("Waiting 3 hours", "as of 5
   minutes ago") are drawn again on their own period: the answer's `ages` moves every 5 minutes (`fresh.AGES_EVERY_S`), and the page then
   draws again, silently, only the sections nobody is in. A label recheck (once an hour) moves the version once; nothing is drawn for it.
+- **The poll remembers its version** (W-J20, `qa/version_memo.py`). The poll used to build the whole view to digest it (13 ms a poll at
+  30 open tickets, 46 to 53 ms at 500: a viewer scripting 50 polls a second took a core). Now its answer (the version, whether the
+  waiting list and the boards are drawn) is remembered per project, under a key of everything the poll's build reads that the store
+  does not hold (the person, so his role and his drafts; framed or not; the sub-tab; the tab an open Archive names; the phase as the
+  address gives it; the deployed framework commit), and is used again only while (1) the store's revision is the one it was built at:
+  one number in the store (`store_revision`), moved by a trigger on every write of each table a page is drawn from
+  (`store.REVISED_TABLES`), in the write's own transaction, whoever writes (an earlier version after a rollback too), with a nonce made
+  with the file; (2) the registration is the one it was built under (a settings change makes a new one); (3) the clock has crossed
+  none of the times at which the clock alone can change the version (`view.clock_turns`: a press's day from when it was pressed and
+  from when its comment was said not to have reached the ticket, Finish this press's ten minutes from its comment seen, a finish's two,
+  the runs read growing stale after two minutes), each widened by a millisecond. Every other use of the clock in a build is words the
+  version leaves out, the apps' day (not in it) or a kept read's own time. It is kept only when the store's revision was the same before
+  and after the build and the clock is not at a turn; at most 32 a project, the least lately asked going first. So the answer is the
+  build's, always: the suites build every remembered answer again and compare (`QA_VERSION_MEMO_CHECK=1`, set by `tests/helpers.py`,
+  never in production), and `tests/test_version_memo.py` drives generated boards through events and the clock across every turn.
+  The fragment, the page and an open Archive's print are built as before. A new comparison of the clock in a build that can change the
+  version adds its turn to `view.clock_turns`; a new table a page is drawn from is added to `store.REVISED_TABLES`.
 - **The service reads the board while a page asks.** A poll that finds the board due (a minute, `fresh.BOARD_EVERY_S`, after its
   latest try) has the refresher read it behind the request, with the view's steps (`Refresher.on_poll`, built on the refresher's one
   read at a time per project). A claim kept per project in memory, under the refresher's lock, lets one poll in a period queue the read,

@@ -7,7 +7,7 @@ held press or says a sentence that is said once: that is the open's and the sect
 import json
 from typing import Any, Dict
 
-from .. import fresh, lanes, pages, view
+from .. import fresh, lanes, pages, phases, version_memo, view
 from ..web import Request, Response
 from . import archive as archive_handlers, lanes_part, section
 
@@ -50,16 +50,56 @@ def page_part(request: Request, page: Dict[str, Any]) -> Dict[str, Any]:
 
 def version(request: Request) -> Response:
     """The poll: the version of what the view would draw for this person, its ages period, when the board was last heard from and
-    whether its latest read went well. A poll that finds the board due has it read behind the request, once a period per project."""
+    whether its latest read went well. A poll that finds the board due has it read behind the request, once a period per project. The
+    version is remembered (W-J20, poll_answer): the view is built only when something it is drawn from moved."""
     if not request.user:
         return Response.json(SIGNED_OUT, 401)
-    page = board_page(request, "")
+    answer = poll_answer(request)
     kept = request.store.load_list()
     words, ok = fresh.heard(kept.read_at if kept else None, kept.problem if kept else "", kept.tried_at if kept else None, request.now)
     request.app.refresher.on_poll(request.project)
     # `read`: the board head's "Read N ago.", which the page re-words with every answer (W-H7 fix 3)
-    return Response.json(dict({"version": version_of(request, page), "ages": fresh.ages(request.now), "heard": words, "board_ok": ok,
-                               "read": page["waiting"].get("age", ""), "signed_in": True}, **archive_handlers.poll(request, page)))
+    read = view.read_words(kept.read_at, request.now) if answer.listed and kept is not None and kept.read_at is not None else ""
+    return Response.json(dict({"version": answer.version, "ages": fresh.ages(request.now), "heard": words, "board_ok": ok,
+                               "read": read, "signed_in": True}, **archive_handlers.poll(request, answer.boards)))
+
+
+def built_answer(request: Request) -> version_memo.Answer:
+    """What the poll needs of the view, built: the view as this person would have it drawn now, and its version."""
+    page = board_page(request, "")
+    return version_memo.Answer(version_of(request, page), page["waiting"].get("state") == "list", "boards" in page)
+
+
+def _memo_key(request: Request):
+    """Everything the poll's build reads that the store does not hold (version_memo): the person, framed or not, the sub-tab, the tab an
+    open Archive names (archive handlers.asked_tab), the phase as the address gives it, the deployed framework commit."""
+    return (request.user, bool(request.frame_suffix), archive_handlers.sub_of(request), archive_handlers.asked_tab(request),
+            request.query.get(phases.PARAM, ""), request.app.framework_commit)
+
+
+def poll_answer(request: Request) -> version_memo.Answer:
+    """The poll's answer from the memo when it holds one for this request (version_memo), else built, and kept when nothing it was
+    drawn from moved during the build and the clock is not at a turn."""
+    project, store, memo = request.project, request.store, request.app.version_memo
+    name, key, registration = project.registration.project, _memo_key(request), project.registration
+    revision = store.revision()
+    found = memo.find(name, key, registration, revision, request.now)
+    if found is not None and not version_memo.checking():
+        return found
+    built = built_answer(request)
+    if found is not None and found != built:
+        raise AssertionError("the poll's remembered answer %r is not the one built now %r" % (found, built))
+    if found is None and store.revision() == revision:
+        kept = store.load_list()
+        lanes_row = store.load_open()
+        turns = view.clock_turns(store.all_presses(), store.load_board_runs())
+        between = version_memo.window(turns, request.now) if turns is not None else None
+        # A kept read with no time of its own is drawn as of the clock: not remembered (never so in what this service writes).
+        timeless = (kept is not None and kept.body is not None and kept.read_at is None) or (
+            lanes_row is not None and lanes_row.body is not None and lanes_row.read_at is None)
+        if between is not None and not timeless and store.revision() == revision:
+            memo.keep(name, key, registration, revision, between, built)
+    return built
 
 
 def board(request: Request) -> Response:
