@@ -563,7 +563,7 @@ def page_identifiers(page):
 
 
 class LayerRunTest(unittest.TestCase):
-    """A run with the layer: today's page as without it, and the control's new actions over HTTP."""
+    """A run with the layer: today's page as without it (but its one fdr_start ticket), and the control's new actions over HTTP."""
 
     @classmethod
     def setUpClass(cls):

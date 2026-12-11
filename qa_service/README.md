@@ -1871,7 +1871,8 @@ the service reads and keeps what the lanes need (`lanes.kept_of(project)`), and 
   found nothing new does not move it. Nothing is drawn for such a move: the units of the page are unchanged (as with a label recheck).
 - **What the one list costs, and why it adds to the label lists instead of replacing them.** The live board (v2026.1207.0, read
   2026-12-10): the open list held 29 rows, 153 KB, about 5.3 KB a row. Measured with the try harness (`--with w_j3 --board http`, north,
-  a warm view read, `counts`): switch off, 8 calls (who 1, label lists 3, agents 1, comments 1 for the safety net, the runs 1 and a
+  a warm view read, `counts`, before W-J14, with `fdr_start` unread: a board carrying it reads its list too, one more call a
+  refresh): switch off, 8 calls (who 1, label lists 3, agents 1, comments 1 for the safety net, the runs 1 and a
   pressed ticket 1); on, 10 (`open_tickets` 1, `goals` 1 added); the board step alone 6 both ways. Replacing the label lists with the
   one list (not built) would be 7: the 3 label lists less, so 1 call a refresh fewer than today and 3 fewer than adding (4 fewer on
   a board with `fdr_start`). It is not built because it would rework what today's page stands on, inside the board step: the stays
