@@ -1032,3 +1032,28 @@ test("W-J13: the answer to a card's press on a ticket that left rests too: the b
   assert.ok(!boardOf(h.doc).hasAttribute("data-qa-newer"), "not held back");
   assert.equal(h.doc.activeElement, boardOf(h.doc).querySelector(".qa-board-count"));
 });
+
+test("W-J6: a page narrowed to a phase asks the poll, the fragment and a block for the same phase; its links keep it", async () => {
+  const h = harness({ html: FIX("lanes_phase_page.html") });
+  h.answers.board = () => ({ status: 200, body: FIX("lanes_phase_fragment.html") });
+  const poll = h.timers.filter((one) => !one.cleared).sort((a, b) => a.ms - b.ms).pop();
+  poll.fn();
+  await settle();
+  const urls = h.fetched.map(([url]) => url);
+  assert.ok(urls.includes("/view/version?phase=goal-2"), JSON.stringify(urls));
+  assert.ok(urls.includes("/view/board?tab=p-p1&phase=goal-2"), JSON.stringify(urls));
+  assert.equal(card(h.doc, "ACM-41"), undefined);                          // outside the phase: drawn by neither
+  assert.ok(card(h.doc, "ACM-43"));
+  const tab = h.doc.querySelectorAll("a[data-qa-tab]").filter((one) => one.getAttribute("data-qa-tab") === "planning")[0];
+  click(h.doc, tab);
+  await settle();
+  assert.deepEqual(h.replaced.slice(-1), ["/?tab=planning&phase=goal-2"]);
+});
+
+test("W-J6: a page drawn with no phase asks as before", async () => {
+  const h = harness();
+  const poll = h.timers.filter((one) => !one.cleared).sort((a, b) => a.ms - b.ms).pop();
+  poll.fn();
+  await settle();
+  assert.ok(h.fetched.every(([url]) => !url.includes("phase")), JSON.stringify(h.fetched));
+});
