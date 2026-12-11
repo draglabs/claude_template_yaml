@@ -4,6 +4,10 @@ touches:
 references:
   - path: docs/dev_framework/qa-service.md
     purpose: '§"The board", "Each tab is a board of six lanes"'
+  - path: docs/execution-plans/exec-qa-service/design/board-six-lanes.md
+    purpose: 'what the approved drawing shows, and the ruling on an open card'
+  - path: docs/execution-plans/exec-qa-service/design/board-six-lanes.html
+    purpose: 'the approved drawing (static, made-up data)'
 ---
 
 # W-J5
