@@ -123,7 +123,8 @@ body { max-width: none; margin: 0; padding: 0; }
 /* W-J12: a team round's section. In the stacked list (the bubble's window at any width, a narrow page) an Open to answer one is its one
    line, linking to the full page's panel, and an Ask the team one is not shown; wide, it is the open card's panel, without the line.
    W-J21: one he is writing in (view.js marks it while it holds typed text or the focus) stays shown there whole, as its panel's content,
-   with the line saying why it is there. */
+   with the line saying why it is there. The line is `hidden` in the markup too: a page opened under an older stylesheet, with no rule
+   for it, draws it in no section it gets; here the marked section's rule shows it over the attribute. */
 body.qa-framed main.qa article.qa-team-ask:not([data-qa-writing]) { display: none; }
 body.qa-framed main.qa article.qa-team-answer:not([data-qa-writing]) > :not(.qa-team-line) { display: none; }
 .qa-team-writing { display: none; }

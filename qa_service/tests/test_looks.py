@@ -89,7 +89,9 @@ class WritingToTheTeamTest(tt.TeamCase):
     def test_each_team_section_carries_the_line_drawn_only_while_marked(self):
         text = self.page(path="/?tab=p-p1")
         for identifier in ("ACM-46", "ACM-47"):
-            self.assertIn('<p class="qa-sub qa-team-writing">You were writing to the team about %s.</p>' % identifier,
+            # `hidden`: a page opened before this line existed has no rule for it, and gets it with the next section drawn (the page's
+            # own rule for a marked section shows it over the attribute).
+            self.assertIn('<p class="qa-sub qa-team-writing" hidden>You were writing to the team about %s.</p>' % identifier,
                           tt.article(text, identifier))
         self.assertEqual(rules(text, ".qa-team-writing"), ["display: none;"])
         self.assertEqual(rules(text, "main.qa article[data-qa-writing] > .qa-team-writing"), ["display: block;"])

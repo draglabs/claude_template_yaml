@@ -208,6 +208,59 @@ test("a sentence the page put in a team section he wrote in keeps it in the stac
   assert.ok(writing(h, "ACM-46"));
 });
 
+test("W-J21: the round of a section kept in the stack leaves under him: the section shown says so (W-J12's notice), once, with his text", async () => {
+  for (const id of ["ACM-46", "ACM-47"]) {
+    const h = harness();
+    click(h.doc, card(h.doc, id).querySelector("a.qa-btn[data-qa-card-open]"));
+    await settle();
+    const box = h.doc.getElementById("note-t-" + id);
+    box.value = "typed";
+    box.focus();
+    await turn(h, false);
+    await poll(h);                                                   // both team rounds go on the board
+    await poll(h);
+    const mine = article(h.doc, id);
+    assert.ok(writing(h, id), id);                                   // still shown: what he reads is the notice, in the section
+    assert.equal(mine.querySelectorAll("[data-qa-gone-note]").length, 1, id);
+    assert.match(mine.querySelector("[data-qa-gone-note]").textContent, /can no longer be sent a note from here: it has moved on the board/);
+    assert.equal(mine.querySelectorAll(".qa-team-writing").length, 1, id);
+    assert.equal(box.value, "typed", id);
+    const other = id === "ACM-46" ? "ACM-47" : "ACM-46";             // the other round left too, and was never his: gone, not marked
+    assert.equal(article(h.doc, other), undefined, id);
+  }
+});
+
+test("W-J21: a section kept in the stack that is drawn again keeps its mark and has its line once; only the one he wrote in is marked", async () => {
+  const h = harness();
+  click(h.doc, card(h.doc, "ACM-47").querySelector("a.qa-btn[data-qa-card-open]"));
+  await settle();
+  h.doc.getElementById("note-t-ACM-47").value = "typed";
+  h.doc.dispatchEvent({ type: "keydown", key: "Escape", target: h.doc.body });       // closed: the text stays in its box
+  await settle();
+  await turn(h, false);
+  assert.ok(writing(h, "ACM-47"));
+  assert.ok(!writing(h, "ACM-46"));                                  // another ticket's section, never written in
+  h.doc.getElementById("note-t-ACM-47").value = "";                  // as after Save note: the box empty, the focus on the answer
+  const answer = h.doc.createElement("p");
+  answer.className = "qa-result";
+  answer.setAttribute("tabindex", "-1");
+  const acts = article(h.doc, "ACM-47").querySelector(".qa-acts");
+  acts.insertBefore(answer, acts.firstChild);
+  answer.focus();
+  const fresh = FIX("lanes_team_fragment.html");
+  const at = fresh.indexOf('data-qa-unit="t-ACM-47"');
+  const renamed = fresh.slice(0, at) + fresh.slice(at).replace(/data-qa-fp="[^"]+"/, 'data-qa-fp="aaaa.bbbb"').replace(/<bdi>Ticket 47<\/bdi>/g, "<bdi>Ticket 47 renamed</bdi>");
+  assert.notEqual(renamed, fresh);
+  h.answers.board = () => ({ status: 200, body: renamed });
+  await poll(h);
+  const mine = article(h.doc, "ACM-47");
+  assert.match(mine.querySelector("h3").textContent, /Ticket 47 renamed/);          // drawn again
+  assert.ok(writing(h, "ACM-47"));
+  assert.equal(mine.querySelectorAll(".qa-team-writing").length, 1);
+  assert.equal(mine.querySelector(".qa-team-writing").textContent, "You were writing to the team about ACM-47.");
+  assert.ok(!writing(h, "ACM-46"));
+});
+
 test("narrowed with the focus in a team panel but nothing typed, nothing stays: the focus goes to the line, else the tab", async () => {
   for (const [id, back] of [["ACM-46", "line"], ["ACM-47", "tab"]]) {
     const h = harness();
