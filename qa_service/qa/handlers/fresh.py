@@ -7,7 +7,7 @@ held press or says a sentence that is said once: that is the open's and the sect
 import json
 from typing import Any, Dict
 
-from .. import fresh, pages, switches, view
+from .. import fresh, lanes, pages, switches, view
 from ..web import Request, Response
 from . import archive as archive_handlers, section
 
@@ -27,12 +27,18 @@ def board_page(request: Request, tab: str) -> Dict[str, Any]:
                       sub=archive_handlers.sub_of(request))
 
 
+def version_of(request: Request, page: Dict[str, Any]) -> str:
+    """The version the page, the poll and the fragment share: with the `lanes` switch on, the lanes' kept read is part of it (W-J4)."""
+    kept = lanes.kept_of(request.project)
+    return fresh.version(page) if kept is None else fresh.version(page, lanes.version_part(kept))
+
+
 def page_part(request: Request, page: Dict[str, Any]) -> Dict[str, Any]:
     """What the page draws for the refresh (the `refresh` value of view.html): the numbers its script uses, the version it was drawn at,
     and when the board was last heard from."""
     kept = request.store.load_list()
     words, _ = fresh.heard(kept.read_at if kept else None, kept.problem if kept else "", kept.tried_at if kept else None, request.now)
-    return {"config": json.dumps(fresh.config(request.app.services.page_periods), sort_keys=True), "version": fresh.version(page), "ages": fresh.ages(request.now),
+    return {"config": json.dumps(fresh.config(request.app.services.page_periods), sort_keys=True), "version": version_of(request, page), "ages": fresh.ages(request.now),
             "heard": words}
 
 
@@ -46,7 +52,7 @@ def version(request: Request) -> Response:
     words, ok = fresh.heard(kept.read_at if kept else None, kept.problem if kept else "", kept.tried_at if kept else None, request.now)
     request.app.refresher.on_poll(request.project)
     # `read`: the board head's "Read N ago.", which the page re-words with every answer (W-H7 fix 3)
-    return Response.json(dict({"version": fresh.version(page), "ages": fresh.ages(request.now), "heard": words, "board_ok": ok,
+    return Response.json(dict({"version": version_of(request, page), "ages": fresh.ages(request.now), "heard": words, "board_ok": ok,
                                "read": page["waiting"].get("age", ""), "signed_in": True}, **archive_handlers.poll(request)))
 
 
@@ -57,4 +63,4 @@ def board(request: Request) -> Response:
         return Response.json(SIGNED_OUT, 401)
     page = board_page(request, request.query.get("tab", ""))
     return Response.html(pages.render_for(request, "_board_fragment.html", page=page, csrf=request.session.csrf, refresh=True,
-                                          version=fresh.version(page), ages=fresh.ages(request.now)))
+                                          version=version_of(request, page), ages=fresh.ages(request.now)))

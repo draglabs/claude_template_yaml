@@ -74,7 +74,7 @@ Items started before 2026-12-04 (through W-H4 and W-H6) ran the earlier cycle: a
 | W-J1 | [The Start press, on today's page](w-j1.md) | S | ⚠️ | merged | Orchestrator (template orchestrator) | — |
 | W-J2 | [A code column on the press record, in place of stored sentence endings](w-j2.md) | S | — | merged | Orchestrator (template orchestrator) | W-J1 |
 | W-J3 | [The try harness for the rebuild: tickets with no label, blocked-by links, goals, and the three gaps](w-j3.md) | S | — | done | Orchestrator (template orchestrator) | — |
-| W-J4 | [The service reads a project's open tickets with no label, and its goals](w-j4.md) | M | ⚠️ | pending | — | W-J3 |
+| W-J4 | [The service reads a project's open tickets with no label, and its goals](w-j4.md) | M | ⚠️ | merged | Orchestrator (template orchestrator) | W-J3 |
 | W-J5 | [Each tab is a board of six lanes](w-j5.md) | L | ⚠️ | pending | — | W-J1, W-J4 |
 | W-J6 | [A card names its phase; the board narrows to one](w-j6.md) | S | — | pending | — | W-J5 |
 | W-J7 | [A planning ticket and what it became link both ways; a board identifier is a link](w-j7.md) | S | ⚠️ | pending | — | W-J4 |
@@ -84,6 +84,10 @@ Items started before 2026-12-04 (through W-H4 and W-H6) ran the earlier cycle: a
 | W-J11 | [A refused press repeated at once is answered from the last refusal](w-j11.md) | XS | ⚠️ | pending | — | W-J9 |
 
 ## Notes
+
+### W-J4 — 2026-12-10
+
+The service reads the company's open tickets and its goals, behind `lanes` (ships off; no page change in this item). Cost, accepted by the Template Developer: ADDING to today's reads, two calls a refresh, +120 calls and about 9 MB an hour with a page open on the live board (29 rows, about 5 KB a row); off, nothing. Replacing the per-label lists with the one list would be 60 calls an hour fewer than today but reworks how a stay ends (a list cut at its limit cannot end one) and rests on a board behaviour never read live: a claim, not built. No read per ticket is made. Kept per ticket, from the list row only: project and tab (the tab today's view gives a labelled ticket, so a ticket with no project or in an unregistered board project is kept), status, holder's name, labels, the open blocker (`unresolvedBlockerCount` with `reason` `active_dependency`; a child is not one) and its name, goal, whether a run is active, the lane and since when ("at least" for an unlabelled ticket, exact in a stay). `lanes.lane_of` is the spec's table; two lane labels on one ticket follow the ruled order `fdr_blocked`, `fdr_question`, `fdr_qa_2`, `fdr_qa_1`, `fdr_start`, `lead_review`, and the ticket names them all. A list that comes back full is kept as such. For W-J5 (rulings of 2026-12-10): "not picked up" from the row's `startedAt` if the stand-in and the board's behaviour bear it out; "slow" = no active run and the last run known (the existing runs read, else own sightings) older than six hours, and nothing said where neither knows; a field added to the kept ticket with a default resets no stay.
 
 ### W-J2 — 2026-12-10
 

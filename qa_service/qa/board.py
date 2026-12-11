@@ -63,6 +63,14 @@ class Board:
         it: which ones it answers is the board's choice, and the caller sorts them."""
         raise NotImplementedError
 
+    def open_tickets(self, statuses: Sequence[str], limit: int) -> Answer[List[Dict[str, Any]]]:
+        """The company's open tickets in `statuses`, labelled or not, at most `limit` (W-J4, the lanes' one list call)."""
+        raise NotImplementedError
+
+    def goals(self) -> Answer[List[Dict[str, Any]]]:
+        """The company's goals (W-J4); a board with none answers an empty list."""
+        raise NotImplementedError
+
     def runs(self, limit: int) -> Answer[List[Dict[str, Any]]]:
         """The company's newest `limit` heartbeat runs: one read, for where a pressed ticket is."""
         raise NotImplementedError

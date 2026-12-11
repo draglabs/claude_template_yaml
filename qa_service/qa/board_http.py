@@ -186,6 +186,14 @@ class HttpBoard(Board):
     def closed_tickets(self, limit: int) -> Answer[List[Dict[str, Any]]]:
         return self._rows("companies/%s/issues?status=done&limit=%d" % (self._company, int(limit)), "reading the closed tickets", tickets=True)
 
+    def open_tickets(self, statuses: Sequence[str], limit: int) -> Answer[List[Dict[str, Any]]]:
+        # The statuses joined by plain commas, as the live board was read (2026-12-10); each is quoted on its own.
+        return self._rows("companies/%s/issues?status=%s&limit=%d" % (self._company, ",".join(quote(one, safe="") for one in statuses),
+                                                                     int(limit)), "reading the open tickets", tickets=True)
+
+    def goals(self) -> Answer[List[Dict[str, Any]]]:
+        return self._rows("companies/%s/goals" % self._company, "reading the goals")
+
     def runs(self, limit: int) -> Answer[List[Dict[str, Any]]]:
         return self._rows("companies/%s/heartbeat-runs?limit=%d" % (self._company, int(limit)), "reading the board's runs")
 

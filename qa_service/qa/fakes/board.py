@@ -67,6 +67,8 @@ class FakeBoard(Board):
         self.comments_by_issue: Dict[str, List[Dict[str, Any]]] = {}  # ticket id -> comments
         self.problems: Dict[str, str] = {}                            # method name -> sentence: that read fails
         self.run_rows: List[Dict[str, Any]] = []                      # the heartbeat runs `runs` answers with
+        self.open_rows: List[Dict[str, Any]] = []                     # W-J4: the company's open list, in the board's order
+        self.goal_rows: List[Dict[str, Any]] = []                     # W-J4: the company's goals
         self.issues: Dict[str, Dict[str, Any]] = {}                   # ticket id -> the row `issue` answers with
         self.writes: List[Dict[str, Any]] = []                        # every write, as it would be sent
         self.calls: List[Tuple[str, Tuple]] = []
@@ -261,6 +263,15 @@ class FakeBoard(Board):
     def closed_tickets(self, limit):
         # As the board is believed to: the closed tickets in its own order (here, as a test wrote them), cut at the limit.
         return self._note("closed_tickets", limit) or Answer(value=[self._moved(one) for one in self.rows_by_status.get("done", [])][:limit])
+
+    def open_tickets(self, statuses, limit):
+        # As the board is believed to: the open rows in the statuses asked, in its own order (as a test wrote them), cut at the limit.
+        wanted = set(statuses)
+        return self._note("open_tickets", tuple(statuses), limit) or Answer(
+            value=[self._moved(one) for one in self.open_rows if one.get("status") in wanted][:limit])
+
+    def goals(self):
+        return self._note("goals") or Answer(value=[dict(one) for one in self.goal_rows])
 
     def runs(self, limit):
         # The board answers the newest runs first, cut at the limit; so does the fake, whatever order a test wrote them in.
