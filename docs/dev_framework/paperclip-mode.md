@@ -185,12 +185,13 @@ again with no reassignment.
 
 ## Labels: who must act
 
-A ticket carries at most one of seven labels. Each names who must act next; a ticket with
+A ticket carries at most one of eight labels. Each names who must act next; a ticket with
 none is being worked, or is closed and read.
 
 | Label | Who acts | Set by | Cleared by |
 |---|---|---|---|
 | `str_question` | The Strategist | An agent below 80% confidence on something; a builder handed a ticket that is not yet a concrete objective | The Strategist, with the answer |
+| `fdr_start` | The founder | The Strategist, on every new ticket it cuts | The founder's **Start**: the QA view's press, or a comment whose first line is `Start`, on which the builder clears it |
 | `fdr_question` | The founder | The Strategist, when it cannot answer at 80% either, and at every stage of a planning ticket; or any agent, when only the founder could know | The agent that resumes on the founder's answer |
 | `fdr_blocked` | The founder | Anyone, for what no agent can fix: a secret, access, money, an outside party, a setting he must supply before he can try the work. The ask is the comment's first line | The agent that resumes once it is fixed |
 | `fdr_qa_1` | The founder | The builder, once the work is on dev with a green harness | The update that passes the ticket to the refactor developer on the founder's "QA complete" |
@@ -204,7 +205,7 @@ assignment and on comment, never on a label:
 - **`str_question`:** write the question as a comment naming who asks, then **one update**
   that sets the label and reassigns the ticket to `FW_Strategist`. The Strategist answers
   in a comment, then one update that clears the label and reassigns to the asker.
-- **`fdr_question`, `fdr_blocked`, `fdr_qa_1`, `fdr_qa_2`:** the ticket stays assigned to the agent that will act
+- **`fdr_start`, `fdr_question`, `fdr_blocked`, `fdr_qa_1`, `fdr_qa_2`:** the ticket stays assigned to the agent that will act
   on the answer, status `blocked`, the label set, the question, the obstacle or what to
   try written on it. The founder finds these by label; the founder's comment wakes the assignee, which
   clears the label and carries on.
@@ -216,7 +217,7 @@ assignment and on comment, never on a label:
 
 **A label is set by id, inside the ticket update.** `PATCH /api/issues/<id>` with
 `labelIds`: the whole set the ticket should carry, `[]` to clear. A label name is
-accepted and ignored, and an agent's key cannot list labels, so the seven ids are in your
+accepted and ignored, and an agent's key cannot list labels, so the eight ids are in your
 agent file, written there by `paperclip_company.py sync`. Agent ids come from
 `GET /api/companies/<id>/agents`.
 
@@ -238,7 +239,7 @@ agent file, written there by `paperclip_company.py sync`. Agent ids come from
 
 **The backstop costs no tokens:** the board meter flags a `str_question` that is not on
 the Strategist and a `blocked` ticket with no label, and its housekeeping puts a
-`str_question` on the Strategist. `paperclip_company.py sync` creates the seven labels.
+`str_question` on the Strategist. `paperclip_company.py sync` creates the eight labels.
 
 ## Below 80%: stop, flag, wait
 
@@ -273,8 +274,13 @@ What is ruled out is an agent creating it, and a ticket dividing.
   it depends on done, or its own ticket ahead of it.
 - **A ticket that is not yet that goes back.** A builder handed one says why in one line,
   sets `str_question`, and does not start.
+- **A new ticket is not built until the founder starts it.** The user: "a cut ticket
+  waits in Not started until you press Start". It is cut `blocked` with `fdr_start`,
+  already on its builder. Woken with the label still on and no `Start` from him: set
+  `blocked` again and end the run. His Start clears the label and the builder begins,
+  or waits for its blocker as below. Work added to a running ticket needs no Start.
 - **A ticket that waits for another ticket** is `blocked` with the board's blocked-by
-  link and no label: nobody has to act. When the last blocker closes the board wakes
+  link and, once started, no label: nobody has to act. When the last blocker closes the board wakes
   its holder (`issue_blockers_resolved`), which sets it `in_progress` and begins; the
   board leaves it `blocked`. Woken while a blocker is still open: end the run, nothing
   changed. Housekeeping wakes it if the board's wake is lost.
@@ -558,7 +564,7 @@ it pushed — so the built-in budget is at most a far-off fuse, and
    human create them.
 4. `PAPERCLIP_AGENT_BUDGET_CENTS` set (a soft budget per agent is a project variable), then
    `./scripts/paperclip_company.py sync` — creates or refreshes the seven agents, the two
-   routines (the daily alignment check, the four-hour board review) and the seven labels.
+   routines (the daily alignment check, the four-hour board review) and the eight labels.
 5. One ops issue that proves the loop end to end before any work issue.
 6. `PAPERCLIP_AGENT_HOST` and `PAPERCLIP_SERVER_HOST` (ssh targets) set, then
    `./scripts/configure_paperclip.sh`, first with `--dry-run`. The user: "we need a
