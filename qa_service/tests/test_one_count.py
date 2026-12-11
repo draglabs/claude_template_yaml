@@ -169,6 +169,20 @@ class HeldRoundTest(OneCountCase):
             self.assertEqual(tt.tab_counts(text), {"p-p1": "1", "p-p2": "0", "planning": "0"}, path)
             self.assertEqual(current(text), ["p-p1"], path)
 
+    def test_a_held_round_ticket_does_not_open_its_0_tab_over_a_counted_round_ticket_either(self):
+        self.board.open_rows = [one for one in self.board.open_rows if one["identifier"] != "ACM-46"]
+        self.round_ticket(when="2026-10-01T10:00:00Z")
+        self.round_ticket(n=4, project="p1")
+        self.again()
+        self.board.write_lost.add("update_issue")
+        self.post("/press", ticket="id-3", kind="complete", tab="p-p2", inplace=True)
+        self.fake.run_behind()
+        self.clock.forward(11)
+        for path in ("/", "/?frame=1"):
+            text = self.page(path=path)
+            self.assertEqual(tt.tab_counts(text), {"p-p1": "1", "p-p2": "0", "planning": "0"}, path)
+            self.assertEqual(current(text), ["p-p1"], path)
+
     def test_with_only_a_held_round_ticket_and_nothing_counted_it_opens_as_before(self):
         self.board.open_rows = [one for one in self.board.open_rows if one["identifier"] != "ACM-46"]
         self.round_ticket(when="2026-10-01T10:00:00Z")
