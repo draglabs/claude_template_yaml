@@ -21,6 +21,7 @@ import unittest
 
 import test_try_harness as h
 from test_try_harness import Run, TRY, free_port, refused_start, tryrun
+import helpers
 
 sys.path.insert(0, TRY)
 
@@ -301,7 +302,7 @@ class ScenarioTest(Shared):
         self.assertEqual((status, answer["press"]), (200, "unconfirmed"), answer)
         self.try_run.ctl("clock", {"forward": 130})
         self.try_run.ctl("read", {"project": "north", "kinds": ["board"]})          # the board step: its lists alone, the W-H15 form
-        text = plain(self.signed_in().request("/")[1])                             # reading the ticket still fails: the open cannot help
+        text = plain(helpers.stack(self.signed_in().request("/")[1]))              # reading the ticket still fails: the open cannot help
         self.assertNotIn("NTH-99", text)                                           # no pressed section, and no note to show it by
         self.try_run.ctl("board", {"project": "north", "issue_fails": {}})
         self.try_run.ctl("read", {"project": "north", "kinds": ["accepted"]})       # lead_review's list holds it, as the press set it

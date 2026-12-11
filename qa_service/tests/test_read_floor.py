@@ -117,7 +117,8 @@ class OpensTest(FloorCase):
         self.board.calls.clear()
         for path in ("/status", "/harness", "/", "/status"):
             self.opened(path=path)
-        self.assertEqual(self.board.calls, [])
+        # The view's own step, the lanes' read (never the status page's), is under its own floor: its first read is made here.
+        self.assertEqual([name for name, _ in self.board.calls if name not in ("open_tickets", "goals")], [])
 
     def test_a_clock_set_back_does_not_hold_the_floor_until_it_catches_up(self):
         self.opened()

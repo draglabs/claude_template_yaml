@@ -209,7 +209,7 @@ class Run:
         project, refresher = self.project(name), self.wsgi.app.refresher
         steps = set()
         for kind in kinds:
-            steps.update(refresh.view_steps(project) if kind == "view" else (kind,))       # the view's, the lanes' with its switch on
+            steps.update(refresh.view_steps(project) if kind == "view" else (kind,))       # the view's, the lanes' among them
         if "pulls" in kinds:
             project.store.forget_pulls([repo.name for repo in project.registration.repos])
         if "archive" in steps:

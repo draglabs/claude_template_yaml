@@ -1,11 +1,11 @@
 """W-J4: the two reads the lanes add (the company's open tickets in one list, its goals), on the real board reader; where
-the store keeps what they found; and the switch they are behind. Every value is made up; nothing opens a connection."""
+the store keeps what they found. Every value is made up; nothing opens a connection."""
 import json
 import os
 import unittest
 
 import helpers
-from qa import lanes, switches
+from qa import lanes
 from qa.answer import Deadline
 from qa.board_http import HttpBoard
 from qa.fakes.transport import FakeTransport
@@ -97,14 +97,6 @@ class StoreTest(helpers.Workspace):
         store = Store(os.path.join(self.data, "beta.sqlite3"))
         store.save_open_problem(10.0, "refused")
         self.assertEqual(store.load_open(), (None, None, "refused", 10.0))
-
-
-class SwitchTest(unittest.TestCase):
-    def test_the_lanes_switch_is_declared_for_w_j4_and_says_it_is_the_six_lane_board(self):
-        found = switches.find(lanes.SWITCH)
-        self.assertIsNotNone(found)
-        self.assertEqual((found.name, found.item, found.added), ("lanes", "W-J4", "2026-12-10"))
-        self.assertIn("six lanes", found.sentence)
 
 
 if __name__ == "__main__":

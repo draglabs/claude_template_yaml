@@ -106,6 +106,19 @@ test("narrow: a card's link is left to the browser, and nothing opens over anyth
   assert.equal(h.doc.querySelectorAll("article[data-qa-open-card]").length, 0);
 });
 
+test("the bubble's window: wide or not, it is the stacked list: a card's link is the browser's, nothing opens over anything", async () => {
+  // W-J16: the window is the page drawn by the same code; the frame's body class is what keeps it the stack at any width.
+  const h = harness({ html: FIX("lanes_page_framed.html") });
+  assert.ok(h.doc.body.classList.contains("qa-framed"));
+  assert.equal(h.media.matches, true);
+  const event = click(h.doc, card(h.doc, "ACM-1").querySelector("a[data-qa-card-open]"));
+  h.doc.dispatchEvent({ type: "keydown", key: "Escape", target: h.doc.body });
+  await settle();
+  assert.ok(!event.defaultPrevented);
+  assert.equal(h.doc.querySelectorAll("article[data-qa-open-card]").length, 0);
+  assert.deepEqual(h.replaced, []);
+});
+
 test("Accept from the card posts the section's own form, and the card then says what the press did, with the focus on it", async () => {
   const h = harness();
   const button = card(h.doc, "ACM-2").querySelector("button[data-qa-card-press]");
@@ -215,47 +228,44 @@ const said = (doc) => doc.querySelector("[data-qa-said]").textContent;
 const acceptOf = (doc, id) => card(doc, id).querySelector("button[data-qa-card-press]");
 const showNewer = (doc) => doc.querySelector("button[data-qa-show-newer]");
 
-test("F1: lanes switched off under an open page: the page is today's stack in place, the open card's text kept, no reload", async () => {
-  const h = harness();
-  h.answers.board = () => ({ status: 200, body: FIX("lanes_fragment_off.html") });
-  click(h.doc, card(h.doc, "ACM-1").querySelector("a[data-qa-card-open]"));
-  const box = h.doc.getElementById("note-t-ACM-1");
-  box.value = "typed in the panel";
-  box.focus();
-  await poll(h);
-  assert.equal(h.doc.querySelectorAll("[data-qa-board]").length, 0);
-  assert.ok(!main(h.doc).classList.contains("qa-has-lanes"));
-  assert.ok(!main(h.doc).hasAttribute("data-qa-lanes"));
-  assert.equal(h.doc.querySelectorAll("article[data-qa-card-of], [data-qa-open-card], .qa-card-close, li[data-qa-card]").length, 0);
-  const shown = h.doc.querySelectorAll('[data-qa-panel="p-p1"] article h3 a').map((one) => one.textContent);
-  assert.deepEqual(shown, ["ACM-1", "ACM-2"]);                     // every waiting ticket of the tab, as today's page has them
-  assert.equal(h.doc.getElementById("note-t-ACM-1"), box);       // his section stayed, with its text and the focus
-  assert.equal(box.value, "typed in the panel");
-  assert.equal(h.doc.activeElement, box);
+test("wide: a card whose own content changed without moving is said as changed, once; one that moved and changed is one", async () => {
+  const remark = (html, id) => html.replace(new RegExp('(data-qa-card="t-' + id + '" data-qa-card-mark=")[0-9a-f]+'), "$1feedfeed");
+  const lane = FIX("lanes_fragment_lane.html");                    // ACM-2's card moves from Acceptance to QA; nothing else of the board changes
+  assert.ok(/data-qa-card="t-ACM-42" data-qa-card-mark="[0-9a-f]+"/.test(lane));
+  for (const [body, words] of [
+    [lane, "1 ticket changed."],
+    [remark(lane, "ACM-42"), "2 tickets changed."],                // another hand changed ACM-42's title too: a team card, its lane the same
+    [remark(lane, "ACM-2"), "1 ticket changed."],                  // ACM-2 moved AND says something else: one ticket
+  ]) {
+    const h = harness();
+    h.answers.board = () => ({ status: 200, body });
+    await poll(h);
+    assert.equal(said(h.doc), words);
+  }
 });
 
-test("F1: switched off with the focus on a card, the focus goes to that ticket's section, never to the page", async () => {
-  const h = harness();
-  h.answers.board = () => ({ status: 200, body: FIX("lanes_fragment_off.html") });
-  card(h.doc, "ACM-2").querySelector("a.qa-card-id").focus();
-  await poll(h);
-  assert.equal(h.doc.querySelectorAll("[data-qa-board]").length, 0);
-  assert.equal(h.doc.activeElement, article(h.doc, "ACM-2") || h.doc.querySelectorAll("article h3 a").filter((one) => one.textContent === "ACM-2")[0]);
+test("the stacked list (narrow, the bubble's window) says what its sections did, never what cards it does not show did", async () => {
+  for (const options of [{ wide: false }, { html: FIX("lanes_page_framed.html") }]) {
+    const h = harness(options);                                      // the team's cards move: ACM-41 changes lane, ACM-45 arrives, ACM-43 leaves
+    await poll(h);
+    assert.ok(card(h.doc, "ACM-45"));                                // the board is kept current under the stack all the same
+    assert.equal(said(h.doc), "");
+    h.answers.board = () => ({ status: 200, body: FIX("lanes_fragment_lane.html") });      // ACM-2's own section changes (back to round 1)
+    await poll(h);
+    assert.match(said(h.doc), /^1 ticket changed\.$/);
+  }
 });
 
-test("F1: lanes switched on under a page drawn without them: nothing is drawn, it says plainly to reload and stops asking", async () => {
-  const h = harness({ html: FIX("lanes_page_off.html") });
-  h.answers.board = () => ({ status: 200, body: FIX("lanes_fragment_same.html") });
+test("an answer of an earlier version of the service (put back under this page: no mark of the lanes) is not drawn; the page says to reload and stops", async () => {
+  const h = harness();
+  h.answers.board = () => ({ status: 200, body: FIX("lanes_fragment_moved.html").replace(" data-qa-lanes>", ">") });
+  const cards = h.doc.querySelectorAll("li[data-qa-card]").length;
   const before = h.timers.length;
-  const box = h.doc.querySelector("textarea");
-  box.value = "typed before the switch";
   await poll(h);
-  assert.equal(h.doc.querySelectorAll("[data-qa-board], li[data-qa-card], .qa-card-close").length, 0);
-  assert.match(said(h.doc), /lanes were switched on.*reload this page/i);
-  assert.equal(h.doc.body.textContent.split("reload this page to see them").length - 1, 1);     // said once: the head says only that it stopped
-  assert.match(h.doc.querySelector("[data-qa-heard]").textContent, /stopped looking for changes when the lanes were switched on/);
-  assert.equal(box.value, "typed before the switch");                                            // nothing typed is lost
-  assert.equal(h.doc.querySelector("textarea"), box);
+  assert.equal(h.doc.querySelectorAll("li[data-qa-card]").length, cards);                     // the board he has is left as it is
+  assert.equal(h.doc.querySelectorAll("[data-qa-board]").length, 3);
+  assert.match(said(h.doc), /earlier version.*reload this page/);
+  assert.match(h.doc.querySelector("[data-qa-heard]").textContent, /stopped looking for changes/);
   assert.equal(h.timers.slice(before).filter((one) => !one.cleared && one.ms === 20000).length, 0);     // no next ask
 });
 
@@ -314,6 +324,40 @@ test("(a) a block drawn again with nothing new for its card leaves the card's pa
   api.cardActs(h.doc, again, null);
   api.cardActs(h.doc, again, null);
   assert.equal(card(h.doc, "ACM-2").querySelector("[data-qa-card-act]"), part);
+});
+
+test("W-J16 (a): a failed card press that did land: the card's part drawn again with the press standing drops the failure note", async () => {
+  const h = harness();
+  const post = flying(h);
+  const button = await pressCard(h, "ACM-2");
+  post.fail();
+  await settle();
+  assert.equal(card(h.doc, "ACM-2").querySelectorAll("[data-qa-failed]").length, 1);
+  button.blur();             // (a part he is on is drawn when he leaves it: the rule of every card part)
+  // The board had it: the section's block is drawn again (the watch, a poll) with the press standing.
+  const fresh = new dom.DOMParser().parseFromString(FIX("lanes_answer_accept.html"), "text/html").body.firstElementChild;
+  fresh.querySelectorAll(".qa-result").forEach((one) => one.remove());
+  fresh.querySelectorAll("template").forEach((one) => (one.content || one).querySelectorAll(".qa-card-said").forEach((said) => said.remove()));
+  const block = h.doc.importNode(fresh, true);
+  h.doc.getElementById("acts-t-ACM-2").replaceWith(block);
+  api.cardActs(h.doc, block, null);
+  const part = card(h.doc, "ACM-2").querySelector("[data-qa-card-act]");
+  assert.equal(part.querySelectorAll("[data-qa-failed]").length, 0);
+  assert.match(part.textContent, /pressed by/);
+  assert.ok(button);
+});
+
+test("W-J16 (b): Start pressed from the card on a ticket waiting on an open blocker: its waits-for line says so at once", async () => {
+  const h = harness({ html: FIX("lanes_start_page.html") });
+  h.answers.post = () => ({ status: 200, body: FIX("lanes_start_answer.html") });
+  const starts = () => h.doc.querySelectorAll("[data-qa-card-starts]").filter((one) => one.getAttribute("data-qa-card-starts") === "t-ACM-31")[0];
+  assert.equal(starts().textContent, "Once started, it begins by itself when that one closes.");
+  const button = card(h.doc, "ACM-31").querySelector("button[data-qa-card-press]");
+  h.doc.dispatchEvent({ type: "submit", target: h.doc.getElementById(button.getAttribute("form")), submitter: button });
+  await settle();
+  assert.equal(starts().textContent, "It starts by itself when that one closes.");
+  assert.ok(card(h.doc, "ACM-31").contains(starts()));
+  assert.match(card(h.doc, "ACM-31").querySelector("[data-qa-card-act]").textContent, /Start/);
 });
 
 test("F3: a press from the panel on a ticket that left: the answer is in the panel, with the focus, and the page's top is untouched", async () => {
@@ -478,7 +522,6 @@ const ANSWER = FIX("lanes_answer_accept.html");
 // What /section answers a few seconds later: the same block, the sentence said once gone, where it is now read.
 const LATER = ANSWER.replace(/\s*<p class="qa-result"[\s\S]*?<\/p>/, "").replace(/<p class="qa-card-said"[\s\S]*?<\/p>/, "")
   .replace(' data-qa-pending="1"', "").replace("Where it is now is being read.", "It is with the Lead.");
-const WITHOUT_CARD = (html) => html.replace(/<template[\s\S]*<\/template>\n/, "");           // as a page with lanes off is answered
 const watchAsk = async (h) => { h.timers.filter((one) => !one.cleared && !one.ran && one.ms === 4000).forEach((one) => { one.ran = true; one.fn(); }); await settle(); };
 const pressInSection = async (h, id) => {
   const button = h.doc.getElementById("acts-t-" + id).querySelectorAll("button").filter((one) => one.getAttribute("value") === "accept")[0];
@@ -488,7 +531,6 @@ const pressInSection = async (h, id) => {
 const titleOf = (doc, id) => doc.getElementById("acts-t-" + id).closest("article").querySelector("h3");
 
 for (const [name, options, answer, later] of [
-  ["lanes off", { html: FIX("lanes_page_off.html") }, WITHOUT_CARD(ANSWER), WITHOUT_CARD(LATER)],
   ["lanes on, the stacked list (narrow)", { wide: false }, ANSWER, LATER],
   ["lanes on, the open card's panel", { open: "ACM-2" }, ANSWER, LATER],
 ]) {
@@ -572,6 +614,29 @@ test("a card's part drawn again with no sentence (a held press given back) under
   const now = card(h.doc, "ACM-2").querySelector("[data-qa-card-act]");
   assert.equal(now.querySelector(".qa-card-held"), null);
   assert.equal(h.doc.activeElement, now.querySelector("button[data-qa-card-press]"));
+});
+
+test("a held press given back while he is on another control of the card: the card's settling chip goes with its part, not at the board's next draw", () => {
+  const h = harness();
+  const mine = card(h.doc, "ACM-2");
+  const part = mine.querySelector("[data-qa-card-act]");
+  const held = h.doc.createElement("p");
+  held.className = "qa-card-held";
+  held.textContent = "Accept sent 2027-01-15 08:03 UTC, settling.";
+  part.querySelector("button").replaceWith(held);
+  const chip = h.doc.createElement("span");                       // as the service draws a held card's chip
+  chip.className = "qa-chip";
+  chip.setAttribute("data-qa-chip-settling", "");
+  chip.textContent = "Not counted";
+  mine.querySelector(".qa-card-top").appendChild(chip);
+  const other = card(h.doc, "ACM-1").querySelector(".qa-card-top").appendChild(h.doc.importNode(chip, true));     // another card's, still settling
+  mine.querySelector("a.qa-card-id").focus();                     // his own focus on the card: the board is held, its part is not
+  api.cardActs(h.doc, h.doc.getElementById("acts-t-ACM-2"), null);           // the block as the page has it: the button is back
+  assert.ok(mine.querySelector("button[data-qa-card-press]"));
+  assert.equal(mine.querySelectorAll("[data-qa-chip-settling]").length, 0);
+  assert.ok(!/Not counted/.test(mine.textContent));
+  assert.ok(other.isConnected);
+  assert.equal(h.doc.activeElement, mine.querySelector("a.qa-card-id"));
 });
 
 // --- what the refactor pass's mutation run found no test for ---
@@ -713,15 +778,6 @@ test("a section held back while its card was open is drawn when the card is clos
   }
 });
 
-test("F1: switched off with the focus on the board's head or its New ticket link, the focus goes to the tab, never to the page", async () => {
-  const h = harness();
-  h.answers.board = () => ({ status: 200, body: FIX("lanes_fragment_off.html") });
-  boardOf(h.doc).querySelector("a[data-qa-goto-new]").focus();
-  await poll(h);
-  assert.equal(h.doc.querySelectorAll("[data-qa-board]").length, 0);
-  assert.equal(h.doc.activeElement, h.doc.querySelectorAll("a[data-qa-tab]").filter((one) => one.getAttribute("aria-current") === "page")[0]);
-});
-
 // --- QA of the refactor branch: a card's press on its way while something else draws the board (a board held back released when
 // the pressed button, turned off, loses the focus; the poll's draw). The card's part is not drawn under the press and stays off, as
 // a section with a press on its way is not drawn (W-J9). ---
@@ -811,6 +867,35 @@ test("a card's press that fails while the board has a newer state: the same butt
   assert.ok(!button.disabled);
   assert.equal(onItsWay(h.doc, "ACM-2"), null);
   assert.equal(h.doc.activeElement, button);
+});
+
+test("W-J16 (a): a card's press that fails is said on the card, where he pressed, not in its hidden section; narrow, in the section", async () => {
+  for (const wide of [true, false]) {
+    const h = harness({ wide });
+    const post = flying(h);
+    const button = await pressCard(h, "ACM-2");
+    post.fail();
+    await settle();
+    const part = card(h.doc, "ACM-2").querySelector("[data-qa-card-act]");
+    const onCard = part.querySelectorAll("[data-qa-failed]");
+    const inSection = h.doc.getElementById("acts-t-ACM-2").querySelectorAll("[data-qa-failed]");
+    assert.equal(onCard.length, wide ? 1 : 0, "wide " + wide);
+    assert.equal(inSection.length, wide ? 0 : 1, "wide " + wide);
+    const note = (wide ? onCard : inSection)[0];
+    assert.match(note.textContent, /^No answer came back .*it is not known whether it was sent/);
+    // A card has no box: only the section's note speaks of what he typed; the card's says the same first sentence and what to do.
+    assert.equal(/What you typed is still in the box/.test(note.textContent), !wide, "wide " + wide);
+    assert.match(note.textContent, /Nothing on this page was changed\. .*look at where things stand before you press again\.$/);
+    assert.equal(note.getAttribute("role"), "alert");
+    assert.ok(!button.disabled);
+    assert.equal(h.doc.activeElement, button, "wide " + wide);           // the failure's rule, as today: the button back, with the focus
+    // pressed again and failing again: one note, not two
+    h.doc.dispatchEvent({ type: "submit", target: h.doc.getElementById(button.getAttribute("form")), submitter: button });
+    await settle();
+    post.fail();
+    await settle();
+    assert.equal(h.doc.querySelectorAll("[data-qa-failed]").length, 1, "wide " + wide);
+  }
 });
 
 test("a press from the open panel on its way: a draw of the board leaves the card behind it off", async () => {

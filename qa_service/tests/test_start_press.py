@@ -189,7 +189,8 @@ class PageTest(Case):
         self.assertEqual(text.count("which is still open"), 1)          # ACM-30 has none
 
     def test_no_what_to_try_is_offered_for_a_ticket_not_started_and_its_comments_are_not_read(self):
-        article = re.search(r'<article[^>]*>\s*<h3>\s*<a[^>]*>ACM-30</a>.*?</article>', self.page(), re.S).group(0)
+        article = re.search(r'<article[^>]*>\s*(?:<form class="qa-card-close"(?:(?!</article>).)*?</form>)?\s*<h3>\s*<a[^>]*>ACM-30</a>.*?</article>',
+                            self.page(), re.S).group(0)
         self.assertNotIn("What to try", article)
         self.assertEqual([args for name, args in self.board.calls if name == "comments" and args[0] in ("id-30", "id-31")], [])
 
@@ -228,6 +229,19 @@ class PressTest(Case):
         self.assertEqual((sent["labels"], sent["assignee"], sent["status"]), ([], "", ""))
         self.assertEqual(self.board.issues["id-31"]["status"], "blocked")         # the board left it as it was
         self.assertEqual(self.board.issues["id-31"]["assigneeAgentId"], "a-builder")
+
+    def test_the_answer_redraws_the_cards_waits_for_line_at_once(self):
+        # W-J16 (b), from W-J14's QA: the card's "Once started, ..." becomes "It starts by itself ..." with the press's answer, not at the
+        # next read of the lists: the answer (the block) carries that line of the card, as it carries the card's press.
+        once, starts = "Once started, it begins by itself when that one closes.", "It starts by itself when that one closes."
+        line = '<p data-qa-card-starts="t-ACM-31">%s</p>'
+        page = self.page()
+        self.assertIn(line % once, page)
+        self.assertIn('<template data-qa-card-starts-of="t-ACM-31">%s</template>' % (line % once), page)
+        answer = self.press(31).text
+        self.assertIn('<template data-qa-card-starts-of="t-ACM-31">%s</template>' % (line % starts), answer)
+        self.assertIn(line % starts, self.page())               # and the page drawn afresh says the same
+        self.assertNotIn("data-qa-card-starts-of", tn.section(self.page(), "t-ACM-1"))      # only a Start ticket's block carries it
 
     def test_the_blocker_closing_between_the_page_and_the_press_starts_the_ticket(self):
         self.page()                                                    # drawn with ACM-40 open
@@ -375,7 +389,7 @@ class LabelMissingTest(Case):
     def test_no_fdr_start_label_draws_nothing_says_nothing_and_asks_for_it_again_after_the_hour(self):
         text = self.page()
         self.assertNotIn("ACM-30", text)
-        self.assertNotIn("Not started", text)
+        self.assertNotIn("Not started", helpers.stack(text))            # the board's first lane is named so, empty
         self.assertNotIn('class="qa-problem"', re.search(r'<h2>Waiting for you</h2>.*?</nav>', text, re.S).group(0))
         asked = self.board.count("labels")
         self.clock.forward(600)
@@ -524,14 +538,13 @@ class OldStoreInstallTest(Case):
 
 
 class LabelMadeLaterTest(Case):
-    """W-J14 refactor pass: fdr_start made on the board after the labels were last asked (a board's first Start ticket). With the lanes
-    on, the open list shows a ticket carrying a label of that name whose id is not kept: the labels are asked at the next read of the
+    """W-J14 refactor pass: fdr_start made on the board after the labels were last asked (a board's first Start ticket). The lanes'
+    open list shows a ticket carrying a label of that name whose id is not kept: the labels are asked at the next read of the
     lists, once for that id, not at the hourly recheck. No call is added to a refresh otherwise."""
 
     def setUp(self):
         super().setUp()
         del self.board.label_ids["fdr_start"]
-        self.registry_store().set_switch("lanes", True)
         self.open_rows = [dict(start_row(30), companyId="acme"), dict(tv.row(1, (tv.L1,)), companyId="acme", status="blocked")]
         self.refresh()
         self.refresh()
@@ -575,13 +588,13 @@ class LabelMadeLaterTest(Case):
         self.assertEqual(self.board.count("labels"), 0)
         self.assertIn("ACM-1<", self.page())
 
-    def test_with_the_lanes_off_no_list_shows_it_and_the_hourly_recheck_finds_it(self):
-        self.registry_store().set_switch("lanes", False)
+    def test_with_the_open_list_not_read_the_hourly_recheck_finds_it(self):
+        self.board.problems["open_tickets"] = "the open list could not be read"
         self.board.label_ids["fdr_start"] = "label-5"
         self.board.open_rows = self.open_rows
         for _ in range(5):
             self.refresh()
-        self.assertEqual((self.board.count("labels"), self.board.count("open_tickets")), (0, 0))
+        self.assertEqual(self.board.count("labels"), 0)
         self.clock.forward(3600)
         self.refresh()
         self.assertEqual(self.board.count("labels"), 1)
@@ -632,7 +645,7 @@ class NoStartTicketTest(helpers.unittest.TestCase):
         plain = _world(roots[0], False)
         self.assertEqual(_world(roots[1], "label"), plain)
         for words in ("Not started", "fdr_start", "ACM-30", "waits to be started"):
-            self.assertNotIn(words, plain[-1])
+            self.assertNotIn(words, helpers.stack(plain[-1]))           # the board names its lane and its label, empty
         self.assertIn("ACM-30", _world(roots[2], "tickets")[-1])
 
 

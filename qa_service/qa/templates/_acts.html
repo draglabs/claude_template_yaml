@@ -163,7 +163,7 @@
   {% endif %}
   {% if acts.may_press %}
   {# One form: what is typed in the note box goes with whichever button is pressed. Each button names where it goes. #}
-  <form class="qa-form" method="post" action="/note{{ qa.suffix }}" data-qa-inplace="1"{% if card_feet is defined and card_feet and acts.kind in ("waiting", "planning") %} id="qa-form-{{ acts.key }}"{% endif %}>
+  <form class="qa-form" method="post" action="/note{{ qa.suffix }}" data-qa-inplace="1"{% if acts.kind in ("waiting", "planning") %} id="qa-form-{{ acts.key }}"{% endif %}>
     <input type="hidden" name="csrf_token" value="{{ csrf }}">
     <input type="hidden" name="tab" value="{{ acts.tab }}">{% if acts.get("sub") %}<input type="hidden" name="sub" value="{{ acts.sub }}" data-qa-sub-field>{% endif %}
     <input type="hidden" name="ticket" value="{{ acts.ticket_id }}">
@@ -182,6 +182,7 @@
   </form>
   {% endif %}
 {% endif %}
-{% endif %}{% if card_feet is defined and card_feet and acts.kind in ("waiting", "planning") %}
-<template data-qa-card-act-of="{{ acts.key }}">{% include "_card_act.html" %}</template>{% endif %}
+{% endif %}{% if acts.kind in ("waiting", "planning") %}
+<template data-qa-card-act-of="{{ acts.key }}">{% include "_card_act.html" %}</template>{% if acts.get("stage") %}
+<template data-qa-card-starts-of="{{ acts.key }}"><p data-qa-card-starts="{{ acts.key }}">{{ starts_words(acts.stage.pressed) }}</p></template>{% endif %}{% endif %}
 </div>

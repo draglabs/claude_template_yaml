@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from datetime import datetime, timezone
 
+import helpers
 import test_notes_presses as n
 from qa import stays
 from qa.store import Store
@@ -73,7 +74,7 @@ class PageTest(n.Case):
         text = self.page()
         self.assertIn("First look. Waiting at least 2 days.", text)
         self.assertIn("Final accept. Waiting at least 3 days.", text)
-        self.assertLess(text.index("ACM-2"), text.index("ACM-1"))        # first seen later, waited longer: first
+        self.assertLess(helpers.stack(text).index("ACM-2"), helpers.stack(text).index("ACM-1"))        # first seen later, waited longer: first
 
     def test_a_planning_ticket_reads_at_least_too(self):
         self.board.rows_by_label["label-4"] = [n.prow(20, updatedAt=iso(self.clock.now - 4 * DAY))]

@@ -60,6 +60,9 @@ def alive(pid):
     return True
 
 
+NONE = "is not a declared switch: this version of the service declares none"
+
+
 class Run:
     """One try run in a fresh temporary directory (or in `directory`, beside another run's): started, then stopped at cleanup. The
     stop is asked for before the start, so a start that fails half way leaves no process either."""
@@ -337,20 +340,19 @@ class ControlTest(unittest.TestCase):
         self.assertEqual(row["ticket"]["title"], "Renamed")
         self.assertEqual(self.try_run.ctl("ticket?project=north&identifier=NTH-60")[1]["comments"][-1]["body"], "## What to try\nthe renamed one")
 
-    def test_a_feature_switch_is_switched_for_one_project(self):
-        page = self.signed_in()
-        self.assertNotIn("data-qa-lanes", page.request("/")[1])
-        self.assertEqual(self.try_run.ctl("switch", {"project": "north", "name": "lanes", "on": True})[0], 200)
-        self.assertIn("data-qa-lanes", page.request("/")[1])
-        self.assertNotIn("data-qa-lanes", self.signed_in("south").request("/")[1])
-        self.assertEqual(self.try_run.ctl("switch", {"project": "north", "name": "no-such-switch", "on": True})[0], 400)
-        self.try_run.ctl("switch", {"project": "north", "name": "lanes", "on": False})
-
     def test_the_view_keeps_itself_current_with_no_switch_and_the_removed_switch_is_no_name_it_knows(self):
         self.assertEqual(self.signed_in().request("/view/version")[0], 200)
         status, answer = self.try_run.ctl("switch", {"project": "north", "name": "self-refresh", "on": True})
         self.assertEqual(status, 400)
-        self.assertIn("'self-refresh' is not a declared switch: the switches are lanes", answer.get("error", ""))
+        self.assertIn("'self-refresh' %s" % NONE, answer.get("error", ""))
+
+    def test_the_lanes_are_no_switch_the_control_knows_and_every_page_draws_them(self):
+        # W-J16: the last switch is gone; the control's `switch` refuses every name in one sentence (it stays for a later switch).
+        status, answer = self.try_run.ctl("switch", {"project": "north", "name": "lanes", "on": True})
+        self.assertEqual(status, 400)
+        self.assertIn("'lanes' %s" % NONE, answer.get("error", ""))
+        for project in ("north", "south"):
+            self.assertIn('data-qa-wide="(min-width: 1100px)"', self.signed_in(project).request("/")[1])
 
     def test_the_short_periods_are_on_the_page(self):
         page = self.signed_in("south").request("/")[1]
@@ -404,7 +406,6 @@ class RestartTest(unittest.TestCase):
         run = Run(self, "--short-periods")
         run.ctl("clock", {"forward": 300})
         run.ctl("ticket", {"project": "north", "identifier": "NTH-61", "round": "1", "set": {"title": "Kept across the restart"}})
-        run.ctl("switch", {"project": "north", "name": "lanes", "on": True})
         old = run.info["pid"]
         status, answer = run.ctl("restart", {})
         self.assertEqual(status, 200)
@@ -413,7 +414,7 @@ class RestartTest(unittest.TestCase):
         self.assertEqual(run.ctl("ticket?project=north&identifier=NTH-61")[1]["ticket"]["title"], "Kept across the restart")
         page = run.browser("north")
         page.sign_in("presser", run.users["north"]["presser"])
-        self.assertIn("data-qa-lanes", page.request("/")[1])            # the switch is in the store, which is kept
+        self.assertIn("Kept across the restart", page.request("/")[1])
         with open(os.path.join(run.dir, "run.json")) as handle:
             self.assertEqual(json.load(handle)["pid"], old)
 

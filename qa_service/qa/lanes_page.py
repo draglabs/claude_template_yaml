@@ -1,4 +1,5 @@
-"""W-J5, behind the `lanes` switch: each tab drawn as a board of six lanes. The cards, their lanes and the head's counts, decided from the
+"""W-J5: each tab drawn as a board of six lanes (the only full page since W-J16; the bubble's window and a narrow window lay the same page
+out as the stacked list). The cards, their lanes and the head's counts, decided from the
 lanes' kept read (W-J4, `lanes.kept_of`) and today's sections (view.build's entries). Decides only: no request, no file, no clock.
 
 - **A card for every open ticket the service knows on a tab.** A ticket of the kept open list is in the lane `lanes.lane_of` gave it. A
@@ -17,6 +18,7 @@ lanes' kept read (W-J4, `lanes.kept_of`) and today's sections (view.build's entr
 """
 from __future__ import annotations
 
+import hashlib
 import re
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
@@ -25,7 +27,6 @@ from .lanes import ACCEPTANCE, BLOCKED, IN_PROGRESS, IN_REVIEW, LANES, NOT_START
 from .times import parse_time
 from .waiting import how_long
 
-SWITCH = lanes.SWITCH
 # The width below which the page is the stacked list, in CSS pixels, and the media query the stylesheet and view.js share. Six equal
 # columns need about 160 px each to keep an identifier, a two-line title and a button readable: 6 x 160 + 5 gaps + the page's margins.
 WIDE_PX = 1100
@@ -70,6 +71,7 @@ STARTS = "It starts by itself when that one closes."
 STARTS_ONCE_STARTED = "Once started, it begins by itself when that one closes."
 NOT_IN_LIST = "Where it stands is not in the open tickets read."
 ACCEPTED = "Accepted: the Lead closes it, and it goes to the Archive."
+NOT_COUNTED = "Not counted"
 ANSWER_ON_BOARD, OPEN_ON_BOARD = "Answer on the board", "Open on the board"
 
 
@@ -155,6 +157,12 @@ def _press_said(acts: Optional[Mapping[str, Any]]) -> Optional[Mapping[str, Any]
     return acts.get("press") if acts else None
 
 
+def starts_words(started: bool) -> str:
+    """The last line of a card's waits-for box: "once started" until a Start of it stands. The card draws it, and so does the block of
+    notes and buttons of a Start ticket (its template, view.js), so that a press's answer redraws it at once (W-J16)."""
+    return STARTS if started else STARTS_ONCE_STARTED
+
+
 def _card(ticket: Optional[lanes.OpenTicket], entry: Optional[Mapping[str, Any]], lane: str, by_identifier: Mapping[str, lanes.OpenTicket],
           runs: Any, read_at: float, presses: Mapping[str, Mapping[str, Any]]) -> Dict[str, Any]:
     section = entry is not None
@@ -170,20 +178,21 @@ def _card(ticket: Optional[lanes.OpenTicket], entry: Optional[Mapping[str, Any]]
     pressed_only = bool(section and entry.get("pressed_only"))
     asks_him = bool(carried) and carried[0] in HIS_LABELS and lane in DOING
     counted = asks_him and not held and not pressed_only
-    chips, lines = [], []
+    chips, lines, timed = [], [], None
     if lane == BLOCKED and asks_him and carried[0] in ANSWERED_BY_HIM:
         chips.append("Needs your answer")
     accepted = lane == ACCEPTANCE and (carried[:1] == ("lead_review",) or (not carried and ticket is not None and ticket.holder == agent_names.LEAD))
     if accepted:
-        chips += ["Accepted", "Not counted"]
+        chips += ["Accepted", NOT_COUNTED]
         lines.append(ACCEPTED)
     if held:
-        chips.append("Not counted")
+        chips.append(NOT_COUNTED)          # marked on the card (_card.html): view.js takes it off when the press settles
     mine = runs_of(runs, ticket.id) if ticket is not None else []
     slow, last = is_slow(ticket, mine, read_at) if ticket is not None else (False, None)
     if slow:
         chips.append("Slow")
-        lines.append(SLOW % how_long(read_at - last))
+        timed = SLOW % how_long(read_at - last)
+        lines.append(timed)
     if ticket is not None and not section and lane == IN_PROGRESS and not_picked_up(ticket, mine):
         chips.append("Not picked up")
         lines.append(NOT_PICKED_UP)
@@ -219,7 +228,7 @@ def _card(ticket: Optional[lanes.OpenTicket], entry: Optional[Mapping[str, Any]]
         waits = {"on": named or "another ticket", "more": count - 1,
                  "stands": _ticket_words(other) if other is not None else NOT_IN_LIST if named else "",
                  # Not started: "once started" until a Start of it stands (pressed with this blocker open, the lists not read again yet).
-                 "starts": STARTS_ONCE_STARTED if lane == NOT_STARTED and (press is None or held) else STARTS}
+                 "starts": starts_words(lane != NOT_STARTED or (press is not None and not held))}
     holder = None
     if ticket is not None and (lane in (IN_PROGRESS, IN_REVIEW) or accepted or ticket.is_stopped):
         name = display_name(ticket.holder) if ticket.holder else ""
@@ -239,9 +248,16 @@ def _card(ticket: Optional[lanes.OpenTicket], entry: Optional[Mapping[str, Any]]
         OPEN_ON_BOARD if slow else ""
     # What the Blocked lane's closing line counts: a card waiting for his answer, or one waiting on another ticket.
     waits_for = "answer" if lane == BLOCKED and asks_him and carried[0] in ANSWERED_BY_HIM else "link" if waits is not None else ""
-    return {"key": "t-" + re.sub(r"[^A-Za-z0-9_-]", "-", identifier), "identifier": identifier, "board_link": board_link,
+    title = ticket.title if ticket is not None else shown.title
+    # The card's own content, for the page to tell a card that changed from one that did not (view.js: "1 ticket changed."): what it
+    # says of the ticket, and never a time that moves by itself (how long, the slow line's hours)
+    # or "Longest wait" (another ticket's doing, added by `boards`).
+    said = (identifier, title, tuple(chips), tuple(one for one in lines if one is not timed),
+            tuple(sorted(waits.items())) if waits else None, (holder["name"], holder["doing"]) if holder else None, board_link)
+    mark = hashlib.sha256(repr(said).encode("utf-8")).hexdigest()[:12]
+    return {"mark": mark, "key": "t-" + re.sub(r"[^A-Za-z0-9_-]", "-", identifier), "identifier": identifier, "board_link": board_link,
             "waits_for": waits_for,
-            "title": ticket.title if ticket is not None else shown.title, "lane": lane, "tab": entry["tab"] if section else ticket.tab,
+            "title": title, "lane": lane, "tab": entry["tab"] if section else ticket.tab,
             "section": section, "acts": acts, "chips": chips, "lines": lines, "waits": waits, "holder": holder, "waited": waited,
             "counted": counted, "held": held, "order": order}
 
@@ -255,13 +271,11 @@ def _lane_of_entry(entry: Mapping[str, Any], ticket: Optional[lanes.OpenTicket])
 
 
 def boards(entries: Sequence[Mapping[str, Any]], kept: Optional[lanes.Kept], *, read_at: Optional[float], runs: Any, now: float,
-           framed: bool, presses: Mapping[str, Mapping[str, Any]]) -> Dict[str, Dict[str, Any]]:
+           presses: Mapping[str, Mapping[str, Any]]) -> Dict[str, Dict[str, Any]]:
     """Each tab's board, by tab id: its six lanes in order, each with its cards (the longest-waiting first), the head's count and its
     parts by lane, how many presses are settling, and what is said of the open list. `entries`: today's sections (view.build's waiting
     and planning entries); `presses`: ticket id -> the newest press of it that stands (first line, by, when), for a card with no section;
-    `read_at`: when the kept read was made. `framed`: the bubble's window is the stacked list, and has no board ({})."""
-    if framed:
-        return {}
+    `read_at`: when the kept read was made."""
     read_at = read_at if read_at is not None else now
     tickets = list(kept.tickets) if kept is not None else []
     by_id = {one.id: one for one in tickets}

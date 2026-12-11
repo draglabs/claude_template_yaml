@@ -270,7 +270,7 @@ class TheFragmentTest(RefreshCase):
         self.assertIn("<div data-qa-board-head>", text)
         self.assertIn('<nav class="qa-tabs"', text)
         self.assertEqual(set(re.findall(r'data-qa-panel="([^"]+)"', text)), {"p-p1", "planning"})
-        self.assertEqual(set(unit_prints(text)), {"t-ACM-1", "t-ACM-2", "t-ACM-20", "new", "orphans"})
+        self.assertEqual(set(unit_prints(text)), {"t-ACM-1", "t-ACM-2", "t-ACM-20", "new", "orphans", "board-p-p1", "board-planning"})
         self.assertEqual(self.board.calls, [])
         self.assertEqual(self.fake.tasks, [])
         self.assertNotIn("<html", text)
@@ -290,7 +290,7 @@ class TheFragmentTest(RefreshCase):
         self.fake.run_behind()
         after = self.fragment().text
         changed = {key for key, value in unit_prints(after).items() if unit_prints(before)[key] != value}
-        self.assertEqual(changed, {"t-ACM-2"})
+        self.assertEqual(changed, {"t-ACM-2", "board-p-p1"})          # and its tab's board: ACM-2's card says the first line to try
 
     def test_an_age_changes_only_the_second_half_of_a_print(self):
         before = unit_prints(self.fragment().text)["t-ACM-1"]
@@ -407,7 +407,7 @@ class ThePrintsAreStableTest(RefreshCase):
         self.assertEqual(version_of(self.poll())["version"], first)
         captured = {}
         real = fresh.version
-        fresh_handlers.fresh.version = lambda page: captured.setdefault("page", page) and real(page)
+        fresh_handlers.fresh.version = lambda page, lanes: captured.setdefault("page", page) and real(page, lanes)
         try:
             self.poll()
         finally:

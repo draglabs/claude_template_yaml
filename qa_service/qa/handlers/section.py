@@ -16,7 +16,6 @@ from ..board import Board, issue_url
 from ..services import BOARD_TIMEOUT_S
 from ..waiting import Snapshot, Ticket, snapshot_of
 from ..web import Request, Response
-from . import lanes_part
 
 # A request that cannot get a ticket's lock in this long says so, rather than holding a server thread for the press budget.
 LOCK_WAIT_S = 5
@@ -170,8 +169,7 @@ def answer(request: Request, key: str, sentence: str) -> Response:
         # A draft kept from a ticket no list holds is marked as such (W-H7 fix 3): the page says so in the section it came from.
         return Response.html(pages.render_for(request, "_acts.html", acts=dict(sections[target], said=sentence,
                                                                                 draft_saved=sentence.endswith(SAVED_AS_DRAFT)),
-                                              csrf=request.session.csrf,
-                                              card_feet=lanes_part.card_feet(request)))
+                                              csrf=request.session.csrf))
     request.store.put_result(request.session_token, target, sentence, request.now)
     return Response.redirect(tabs.address(where, bool(request.frame_suffix), "acts-" + target, sub=sub_of_answer(request, sections, target)))
 

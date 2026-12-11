@@ -358,7 +358,7 @@ class WhatTheSectionSaysTest(Slow):
 
     def test_the_held_sentence_says_not_to_press_again_and_that_the_page_settles_itself(self):
         response = self.held()
-        self.assertEqual(response.text.count("Do not press again"), 1)
+        self.assertEqual(helpers.no_card_copy(response.text).count("Do not press again"), 1)
         self.assertIn("Reload this page to ask the board again", response.text)
         self.assertIn("The board did not answer in 30 seconds. When the ticket was read again it still had the fdr_qa_1 label.", response.text)
         self.assertIn("two minutes", response.text)

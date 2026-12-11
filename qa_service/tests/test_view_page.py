@@ -67,7 +67,7 @@ class WaitingTest(PageCase):
             "id-1": [comment("## What to try\nold", "2026-12-01T08:00:00Z"), comment("## What to try\nNEWEST ONE", "2026-12-01T09:00:00Z")],
             "id-3": [comment("## What to try\nthird"), comment("## Review — ACM-3\nthe review text")]}
         text = self.page()                                  # no list kept: read in this request
-        order = [text.index(i) for i in ("ACM-2", "ACM-3", "ACM-1")]
+        order = [helpers.stack(text).index(i) for i in ("ACM-2", "ACM-3", "ACM-1")]        # the stacked list's order
         self.assertEqual(order, sorted(order))
         self.assertIn("NEWEST ONE", text)
         self.assertNotIn(">old<", text)
@@ -81,6 +81,7 @@ class WaitingTest(PageCase):
     def test_the_view_opens_from_the_kept_list_says_its_age_and_reads_again_behind_it(self):
         self.board.rows_by_label = {"label-1": [row(1)]}
         self.page()
+        self.fake.run_behind()                              # the first open's read behind it (the lanes' step)
         self.board.rows_by_label = {"label-1": [row(1), row(2)]}
         self.board.calls.clear()
         self.clock.forward(5 * 60)
@@ -125,6 +126,7 @@ class WaitingTest(PageCase):
     def test_a_key_that_is_not_one_company_is_not_served_and_nothing_else_is_read(self):
         self.board.rows_by_label = {"label-1": [row(1)]}
         self.page()
+        self.fake.run_behind()                              # the first open's read behind it (the lanes' step)
         self.board.identity = Answer(value=Identity(("acme", "other"), False))
         self.board.calls.clear()
         self.clock.forward(LISTS_FLOOR_S)          # past the floor under an open's read (W-J8)
@@ -153,6 +155,7 @@ class WaitingTest(PageCase):
     def test_a_kept_list_in_a_format_this_code_does_not_know_is_read_again_not_a_500(self):
         self.board.rows_by_label = {"label-1": [row(1)]}
         self.page()
+        self.fake.run_behind()                              # the first open's read behind it (the lanes' step)
         self.registry_project().store.save_list(self.clock(), '{"labels": {}, "projects": {}, "tickets": [{"nope": 1}]}')
         self.assertIn("ACM-1", self.page())
 

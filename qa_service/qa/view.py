@@ -598,11 +598,11 @@ def build(registration: "Registration", kept: Optional["KeptList"], rows: Mappin
           tested: Optional[Mapping[str, Dict[str, Any]]] = None, rerun: Optional[Dict[str, str]] = None,
           harness_said: Optional[Mapping[str, str]] = None, held: Optional[pull_rules.Held] = None,
           tab: str = "", framed: bool = False, archive_tabs: Optional[Mapping[str, str]] = None, sub: str = "",
-          lanes_in: Optional["LanesIn"] = None) -> Dict[str, Any]:
+          *, lanes_in: "LanesIn") -> Dict[str, Any]:
     """The page. Each app's header and flags come from the status the service keeps (statuses.py), the same
     one the status page reads. `tested` is each app's harness words by name (harness.tested), `rerun` whether
-    "Run it again" is drawn, `harness_said` the sentence a press of it came back with, by app. `lanes_in` (W-J5, the `lanes` switch on):
-    what the six-lane board is drawn from; None draws today's page."""
+    "Run it again" is drawn, `harness_said` the sentence a press of it came back with, by app. `lanes_in` (W-J5): what the six-lane board
+    is drawn from. The bubble's window (`framed`) is drawn by the same code: only its addresses carry the frame (W-J16)."""
     today = datetime.fromtimestamp(now, timezone.utc).date()
     viewer = viewer or Viewer()
     snapshot = snapshot_of(kept.body if kept else None)
@@ -632,9 +632,9 @@ def build(registration: "Registration", kept: Optional["KeptList"], rows: Mappin
     for app in apps:
         app["tested"] = (tested or {}).get(app["name"]) or {"state": "none", "sentence": NO_RESULT}
     boards, board_tabs, opened = None, None, None
-    if lanes_in is not None and not framed and waiting["state"] == "list":
+    if waiting["state"] == "list":
         entries = list(waiting["tickets"]) + list(planning.get("tickets", []))
-        boards = lanes_page.boards(entries, lanes_in.kept, read_at=lanes_in.read_at, runs=lanes_in.runs, now=now, framed=framed,
+        boards = lanes_page.boards(entries, lanes_in.kept, read_at=lanes_in.read_at, runs=lanes_in.runs, now=now,
                                    presses=_pressed_words(viewer))
         board_tabs = lanes_page.tab_of_ticket(lanes_in.kept)
         opened = _opened(entries, lanes_in.card, viewer)
@@ -645,8 +645,6 @@ def build(registration: "Registration", kept: Optional["KeptList"], rows: Mappin
             "release_url": "https://%s/release" % registration.qa_host if registration.releases else "",
             "no_result": NO_RESULT, "rerun": rerun or {"state": "absent"}, "harness_said": harness_said or {},
             **_tabs(registration, snapshot, waiting, planning, tab, framed, archive_tabs, sub, boards, board_tabs)}
-    if lanes_in is not None and not framed:
-        page["lanes_on"] = True        # W-J5 fix-1: the page says the switch is on, the board drawn or not (a board that cannot be read)
     if boards is not None:
         # W-J5: every tab's board, a tab with no card drawn with its six lanes empty; the open card is not part of any print (open_key).
         page["boards"] = {one["id"]: dict(boards.get(one["id"]) or lanes_page.empty_board(lanes_in.kept), label=one["label"])

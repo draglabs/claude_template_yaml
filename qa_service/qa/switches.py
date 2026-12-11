@@ -16,8 +16,6 @@ from dataclasses import dataclass
 from datetime import date
 from typing import TYPE_CHECKING, Iterable, List, Optional
 
-from .lanes_page import WIDE_PX     # W-J5: the width the lanes are drawn from, said in the switch's sentence
-
 if TYPE_CHECKING:
     from .registry import Project
 
@@ -36,13 +34,9 @@ class Switch:
     added: str          # the date it was added, YYYY-MM-DD
 
 
-# The one list. Empty while no feature is waiting for acceptance.
-SWITCHES: tuple = (
-    Switch("lanes", "The six-lane board: draws each tab's open tickets, labelled or not, as cards in six lanes (Not started, Blocked, "
-           "In progress, QA, In review, Acceptance) on a window at least %d pixels wide; a card opens its ticket's section in a panel. "
-           "Narrower, and in the bubble's window, the page is the stacked list as before. Each refresh of the view reads the company's "
-           "open tickets in one list and its goals in one more." % WIDE_PX, "W-J4", "2026-12-10"),
-)
+# The one list. Empty while no feature is waiting for acceptance: the switches are paused until the new structure is fully live (the
+# spec's settings page), and the last one, `lanes`, was removed with its feature on for good (W-J16). A later switch goes here.
+SWITCHES: tuple = ()
 
 
 class UndeclaredSwitch(LookupError):

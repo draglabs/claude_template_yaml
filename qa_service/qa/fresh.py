@@ -88,10 +88,10 @@ def _stable(value: Any) -> str:
     return print_of(value).split(".")[0]
 
 
-def version(page: Mapping[str, Any], lanes: Any = None) -> str:
+def version(page: Mapping[str, Any], lanes: Any) -> str:
     """The version of the board part of a page (view.build's value): its head, its tabs and their counts, and each unit's head and block,
-    every one without its ages. The tab on view is not part of it. `lanes`: what of the lanes' kept read would be drawn (lanes.version_part),
-    given only with the `lanes` switch on; None leaves the version as it was without it."""
+    every one without its ages. The tab on view is not part of it. `lanes`: what of the lanes' kept read would be drawn (lanes.version_part;
+    None while nothing usable is kept)."""
     waiting, planning = page["waiting"], page["planning"]
     parts = [
         _stable(tuple(sorted((key, value) for key, value in waiting.items() if key != "tickets"))),
@@ -103,8 +103,7 @@ def version(page: Mapping[str, Any], lanes: Any = None) -> str:
     for key in ("new", "orphans"):
         if key in planning:
             parts.append((key, acts_print(planning[key]).split(".")[0]))
-    if lanes is not None:
-        parts.append(("lanes", _digest(repr(lanes))))
+    parts.append(("lanes", _digest(repr(lanes))))
     if "boards" in page:          # W-J5: the boards drawn, by tab; never the open card (the address's, not what is drawn for him)
         parts.append(("boards", tuple((tab, board_print(board).split(".")[0]) for tab, board in sorted(page["boards"].items()))))
     return _digest(repr(parts))

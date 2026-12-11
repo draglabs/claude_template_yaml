@@ -146,7 +146,7 @@ def notify(request: Request) -> Response:
         # and is never sent twice; one it does not hold (changed since, or written since) is still his to send, and the answer says the
         # press's comment is there too. When the comments cannot be read, nothing is sent.
         # Every round of the ticket is asked, whichever round the notes being sent were written in (a note typed in the Archive is the
-        # Archive's): only a round with a press given back inside its watch costs a read. Start's is a round only with its switch on (W-J1).
+        # Archive's): only a round with a press given back inside its watch costs a read.
         for each in dict.fromkeys([round_, draft_round, *(one for one in presses.ROUNDS if one in section.rounds(request))]):
             late = settle.settle_late(store, section.board_for_press(request), ticket_id, each, request.now)
             if late in (settle.LATE_WORDS, settle.LATE_KEPT):

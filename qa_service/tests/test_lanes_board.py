@@ -1,4 +1,4 @@
-"""W-J5: each tab drawn as a board of six lanes, behind `lanes`, through the WSGI app against the fake board. Every value is made up.
+"""W-J5: each tab drawn as a board of six lanes (no switch since W-J16), through the WSGI app against the fake board. Every value is made up.
 
 The page is server-drawn and works without script: the lanes are named regions of cards; today's sections are drawn once, as they are,
 laid out as the stacked list when narrow (CSS) and in the bubble's window, and as the panel of the open card when wide. The open card is
@@ -22,7 +22,7 @@ def board_of(text, tab):
 
 
 def card_of(text, identifier):
-    found = re.search(r'<li class="qa-card" data-qa-card="t-%s">.*?</li><!-- /card -->' % re.escape(identifier), text, re.S)
+    found = re.search(r'<li class="qa-card" data-qa-card="t-%s"[^>]*>.*?</li><!-- /card -->' % re.escape(identifier), text, re.S)
     return found.group(0) if found else None
 
 
@@ -162,6 +162,47 @@ class ReadOnlyBoardTest(BoardCase):
         self.assertNotIn("data-qa-card-press", text)
 
 
+class SettlingChipTest(BoardCase):
+    def test_a_held_cards_not_counted_chip_is_marked_as_the_settling_one_and_goes_when_the_press_is_given_back(self):
+        # QA of W-J16: the chip a held press adds is the one the page takes off with the card's part, when the button comes back.
+        self.board.clock = self.clock
+        self.board.slow = (10 ** 6, 10 ** 6)                     # the board never answers the update
+        self.post("/press", ticket="id-2", round="2", kind="accept", identifier="ACM-2", inplace=True)
+        held = card_of(self.page(path="/?tab=p-p1"), "ACM-2")
+        self.assertIn('<span class="qa-chip" data-qa-chip-settling>Not counted</span>', held)
+        self.assertIn("settling. The board has not answered yet.", held)
+        self.assertNotIn("data-qa-chip-settling", card_of(self.page(path="/?tab=p-p1"), "ACM-1"))
+        self.clock.forward(200)
+        self.refresh()                                             # no sign of it two minutes on: the button is back
+        back = card_of(self.page(path="/?tab=p-p1"), "ACM-2")
+        self.assertNotIn("Not counted", back)
+        self.assertIn("data-qa-card-press>Accept</button>", back)
+
+
+class CardMarkTest(BoardCase):
+    def test_a_card_carries_its_mark_and_a_changed_title_moves_it(self):
+        mark = lambda text, identifier: re.search(r'data-qa-card="t-%s" data-qa-card-mark="([0-9a-f]+)"' % identifier, text).group(1)
+        before = self.client.get("/view/board?tab=p-p1", HOST).text
+        self.board.open_rows[3]["title"] = "Zeta title one"
+        self.refresh()
+        after = self.client.get("/view/board?tab=p-p1", HOST).text
+        self.assertNotEqual(mark(after, "ACM-41"), mark(before, "ACM-41"))
+        self.assertEqual(mark(after, "ACM-42"), mark(before, "ACM-42"))
+
+
+class LooksTest(BoardCase):
+    """W-J16 (d), from W-J5's QA: two one-line fixes."""
+
+    def test_a_holders_age_is_a_word_of_its_own_so_covering_it_keeps_the_words_apart(self):
+        # view.js covers every .qa-age with "Read earlier; may be old." while the page does not ask: the space is outside it.
+        holder = re.search(r'<p class="qa-card-holder">.*?</p>', card_of(self.page(path="/?tab=p-p1"), "ACM-41"), re.S).group(0)
+        self.assertRegex(holder, r'</bdi>(, [^<]+)? <span class="qa-age">in this lane')
+
+    def test_the_board_leaves_room_under_its_last_cards_for_the_chat_button(self):
+        style = re.search(r"<style>\n/\* W-J5: the six-lane board.*?</style>", self.page(path="/?tab=p-p1"), re.S).group(0)
+        self.assertRegex(style, r"\.qa-board \{[^}]*padding: 1rem 1rem 5rem;")
+
+
 class OpenCardTest(BoardCase):
     def test_the_address_opens_a_card_and_nothing_else_is_echoed(self):
         text = self.page(path="/?tab=p-p1&card=ACM-1")
@@ -190,26 +231,49 @@ class OpenCardTest(BoardCase):
         self.assertIn("data-qa-open-card", article_of(text, "ACM-1"))
 
 
-class StackedTest(tl.LanesCase):
-    """In the bubble's window the page is today's stacked list, whatever the switch."""
+class WindowTest(BoardCase):
+    """W-J16: the bubble's window (frame=1) is the stacked list as the narrow page draws it, by the same code: the same markup (the board
+    with it, laid out as the narrow page lays it out, by the stylesheet's frame hook), the same tabs and counts, the same section answers.
+    What differs is the frame's own: its address suffix, the body's frame class, links out of the frame."""
 
-    def test_framed_with_lanes_on_is_the_page_with_lanes_off(self):
-        def framed(on):
-            self.store().set_switch(lanes.SWITCH, on)
-            text = self.page(path="/?frame=1&tab=p-p1") + self.client.get("/section?key=t-ACM-2&frame=1", HOST).text     # and a section's answer
-            # The version the page is drawn at holds the lanes' kept read while they are on (W-J4): the one thing that differs.
-            return re.sub(r'data-qa-version="[^"]+"', "", re.sub(r'name="csrf_token" value="[^"]+"', "", text))
-        self.refresh()
-        self.refresh()
-        self.assertEqual(framed(True), framed(False))
-        self.assertNotIn('class="qa-board"', framed(True))
-        self.assertNotIn("data-qa-card-act", framed(True))
-        self.assertIn("data-qa-card-act-of", self.client.get("/section?key=t-ACM-2", HOST).text)      # outside the window it carries its card's part
+    @staticmethod
+    def plain(text):
+        text = re.sub(r'name="csrf_token" value="[^"]+"', "", text)
+        text = re.sub(r"\?frame=1(&amp;|&)", "?", text)
+        text = re.sub(r"(&amp;|&|\?)frame=1(?=[\"#&])", "", text)
+        text = re.sub(r'<body class="qa-framed" data-qa-framed="1"', "<body", text)
+        return text.replace(' target="_top" rel="noopener"', "").replace(' target="_top"', "")
+
+    def test_the_window_is_the_page_drawn_by_the_same_code(self):
+        for path in ("/?tab=p-p1", "/?tab=planning", "/section?key=t-ACM-2", "/section?key=t-ACM-20", "/view/board?tab=p-p1"):
+            with self.subTest(path):
+                page = self.client.get(path, HOST).text
+                framed = self.client.get(path + "&frame=1", HOST).text
+                self.assertNotEqual(page, framed)
+                self.assertEqual(self.plain(framed), self.plain(page))
+
+    def test_a_tab_counts_the_same_in_the_window_and_on_the_page(self):
+        tabs = r'data-qa-tab="([^"]+)"[^>]*>[^<]*<span class="qa-count">(\d+)<'
+        page, framed = self.page(path="/?tab=p-p1"), self.page(path="/?tab=p-p1&frame=1")
+        self.assertEqual(re.findall(tabs, framed), re.findall(tabs, page))
+        self.assertIn(("p-p1", "2"), re.findall(tabs, framed))                  # the board's count: what its head says
+        self.assertIn('<span class="qa-board-number">2</span> waiting for you', board_of(framed, "p-p1"))
+
+    def test_the_layout_is_the_stack_in_the_window_at_any_width(self):
+        # Every rule that lays the page out wide (the board shown, sections hidden, the open card's panel) is the media query's AND not
+        # the frame's: the stylesheet's one hook, the class the frame's body carries.
+        style = re.search(r"<style>\n/\* W-J5: the six-lane board.*?</style>", self.page(path="/?tab=p-p1&frame=1"), re.S).group(0)
+        wide = re.search(r"@media \(min-width: %dpx\) \{(.*)\n\}" % lanes_page.WIDE_PX, style, re.S).group(1)
+        for rule in re.findall(r"[^{}]+\{[^{}]*\}", wide):
+            for one in re.split(r",(?![^()]*\))", rule.split("{")[0]):        # the selectors, not the commas inside :not(...)
+                self.assertIn("body:not(.qa-framed)", one, rule)
+        outside = style.replace(wide, "")
+        self.assertRegex(outside, r"\.qa-board, \.qa-card-close \{ display: none; \}")
 
 
 class VersionTest(BoardCase):
     def test_the_page_the_poll_and_the_fragment_have_one_version(self):
-        for path in ("/?tab=p-p1", "/?tab=p-p2", "/?tab=p-p1&card=ACM-1", "/?tab=planning&card=ACM-20"):
+        for path in ("/?tab=p-p1", "/?tab=p-p2", "/?tab=p-p1&card=ACM-1", "/?tab=planning&card=ACM-20", "/?tab=p-p1&sub=archive"):
             with self.subTest(path):
                 page = self.page(path=path)
                 drawn = re.search(r'id="qa-refresh"[^>]*data-qa-version="([^"]+)"', page).group(1)
@@ -253,60 +317,27 @@ class CostTest(tl.LanesCase):
         self.assertEqual(plain.count("open_tickets"), 1)
 
 
-class OffIsAsTodayTest(helpers.unittest.TestCase):
-    """`lanes` off is the page of main: never set, set off, and switched off after use give the page a board without the open list
-    gives (W-J4's world, its pages drawn with lanes never set)."""
-
-    def test_off_whatever_the_other_switches(self):
-        import os
-        import shutil
-        import tempfile
-        roots = [tempfile.mkdtemp() for _ in range(3)]
-        for root in roots:
-            self.addCleanup(shutil.rmtree, root)
-        plain = tl._world(roots[0], False, None)[0]
-        for root, switch in zip(roots[1:], (False, "after")):
-            with self.subTest(switch=switch):
-                pages = tl._world(root, True, switch)[0]
-                self.assertEqual(pages, plain, switch)
-                self.assertTrue(all('class="qa-board"' not in one and "data-qa-card" not in one and "qa-form-" not in one
-                                    for one in pages))
-
-
 class MarkerTest(BoardCase):
-    """Fix-1: the page and the fragment say that the switch is on (`data-qa-lanes`, only then), so a page whose switch is turned under
-    it knows; every rule of the lanes' style that hides a section hangs on that mark."""
-    def test_the_page_and_the_fragment_say_the_switch_is_on(self):
+    """The page names the wide layout's media query on its main element (view.js asks matchMedia for it). The fragment carries
+    `data-qa-lanes`, always: a page drawn before W-J16 with the lanes off (no lanes' style, no card script) stops at it and says to
+    reload instead of drawing a board it cannot lay out, and a page of this code stops at an answer without it (an earlier version's)."""
+    def test_the_page_names_the_width_and_the_fragment_carries_the_old_pages_mark(self):
         page = self.page(path="/?tab=p-p1")
-        self.assertIn('<main class="qa qa-has-lanes" data-qa-lanes="%s">' % lanes_page.WIDE_QUERY, page)
-        fragment = self.client.get("/view/board?tab=p-p1", HOST).text
-        self.assertRegex(fragment, r'^<div data-qa-fragment data-qa-version="[^"]+" data-qa-ages="\d+" data-qa-lanes>')
-
-    def test_off_neither_says_it(self):
-        self.store().set_switch(lanes.SWITCH, False)
-        self.refresh()
-        page = self.page(path="/?tab=p-p1")
-        self.assertIn('<main class="qa">', page)
-        self.assertNotIn("data-qa-lanes", page)
-        self.assertNotIn("data-qa-lanes", self.client.get("/view/board?tab=p-p1", HOST).text)
-
-    def test_the_lanes_style_hides_a_section_only_under_the_marker(self):
-        page = self.page(path="/?tab=p-p1")
-        style = re.search(r"<style>\n/\* W-J5: the six-lane board.*?</style>", page, re.S).group(0)
-        for rule in re.findall(r"[^{}]*\{[^{}]*display: none[^{}]*\}", style):
-            selectors = rule.split("{")[0]
-            if "data-qa-card-of" in selectors:
-                for one in selectors.split(","):
-                    self.assertIn(".qa-has-lanes", one, rule)
+        self.assertIn('<main class="qa" data-qa-wide="%s">' % lanes_page.WIDE_QUERY, page)
+        for path in ("/view/board?tab=p-p1", "/view/board?tab=p-p1&frame=1"):
+            fragment = self.client.get(path, HOST).text
+            self.assertRegex(fragment, r'^<div data-qa-fragment data-qa-version="[^"]+" data-qa-ages="\d+" data-qa-lanes>')
 
 
 class MarkerWithTheBoardDownTest(tl.LanesCase):
-    def test_a_board_that_cannot_be_read_still_carries_the_marker_and_the_style(self):
+    def test_a_board_that_cannot_be_read_still_carries_the_width_and_the_style(self):
         self.board.problems["issues_with_label"] = "reading the tickets waiting for you could not be done: HTTP 502"
         page = self.page(path="/?tab=p-p1")
         self.assertNotIn('class="qa-board"', page)
-        self.assertIn('data-qa-lanes="%s"' % lanes_page.WIDE_QUERY, page)
+        self.assertIn('data-qa-wide="%s"' % lanes_page.WIDE_QUERY, page)
         self.assertIn("/* W-J5: the six-lane board", page)
+        # and its fragment the mark: a page of this code takes an answer without it for an earlier version's and stops (view.js)
+        self.assertRegex(self.client.get("/view/board?tab=p-p1", HOST).text, r'^<div data-qa-fragment [^>]*data-qa-lanes>')
 
 
 class ClampTest(BoardCase):
@@ -317,21 +348,6 @@ class ClampTest(BoardCase):
         page = self.page(path="/?tab=p-p1")
         self.assertRegex(page, r"\.qa-card-line \{[^}]*-webkit-line-clamp: 4;")
         self.assertIn(long.strip()[:180], card_of(page, "ACM-1"))
-
-
-class FourSwitchesTest(tl.LanesCase):
-    switch_on = None
-
-    def test_lanes_off_and_on(self):
-        for on in (False, True):
-            with self.subTest(lanes=on):
-                self.store().set_switch(lanes.SWITCH, on)
-                self.refresh()
-                text = self.page(path="/?tab=p-p1")
-                self.assertEqual('class="qa-board"' in text, on)
-                self.assertEqual('data-qa-unit="board-p-p1"' in text, on)
-                self.assertIn('id="qa-refresh"', text)
-
 
 
 if __name__ == "__main__":

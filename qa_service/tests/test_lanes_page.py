@@ -52,7 +52,7 @@ def kept_read(*tickets, full=False, came=None, unreadable=0):
 
 
 def board_of(entries=(), read=None, runs=None, presses=None, tab=TAB):
-    found = lanes_page.boards(entries, read, read_at=NOW, runs=runs, now=NOW, framed=False, presses=presses or {})
+    found = lanes_page.boards(entries, read, read_at=NOW, runs=runs, now=NOW, presses=presses or {})
     return found.get(tab) or lanes_page.empty_board(read)          # a tab with no card: every lane, empty
 
 
@@ -225,6 +225,22 @@ class LanesAndCardsTest(unittest.TestCase):
         self.assertEqual(board["settling"], 1)
         self.assertIn("Not counted", card(board, "ACM-2")["chips"])
 
+    def test_a_cards_mark_moves_with_what_it_says_of_the_ticket_and_never_with_the_clock_or_another_tickets_rank(self):
+        # What the page goes by to say "1 ticket changed." where the lanes are shown: the card's own content, whatever its lane.
+        def mark(read, identifier, at=NOW, entries=()):
+            found = lanes_page.boards(entries, read, read_at=at, runs=None, now=at, presses={})[TAB]
+            return card(found, identifier)["mark"]
+        slow = dict(holder="FW_Orchestrator", run_seen_at=NOW - 8 * HOUR, waited_from=NOW - 9 * HOUR)
+        base = mark(kept_read(kept("ACM-403", IN_PROGRESS, **slow)), "ACM-403")
+        self.assertRegex(base, r"^[0-9a-f]{8,}$")
+        self.assertNotEqual(mark(kept_read(kept("ACM-403", IN_PROGRESS, title="Another title", **slow)), "ACM-403"), base)
+        self.assertNotEqual(mark(kept_read(kept("ACM-403", IN_PROGRESS, **dict(slow, holder="FW_Developer"))), "ACM-403"), base)
+        self.assertEqual(mark(kept_read(kept("ACM-403", IN_PROGRESS, **slow)), "ACM-403", at=NOW + 3 * HOUR), base)       # "for 11 hours", "waiting 12 hours"
+        one = mark(None, "ACM-1", entries=[waiting("ACM-1", "1")])
+        self.assertEqual(mark(None, "ACM-1", entries=[waiting("ACM-1", "1"), waiting("ACM-3", "1", since=NOW - 9 * HOUR)]), one)   # "Longest wait" went to another
+        held = {"first_line": "QA complete", "unconfirmed": True, "by": "alice", "when": "2027-01-15 07:00 UTC", "mine": True, "notes": 0, "known": ""}
+        self.assertNotEqual(mark(None, "ACM-1", entries=[waiting("ACM-1", "1", press=held)]), one)
+
     def test_a_not_started_card_waiting_on_a_link_says_once_started_only_until_its_start_stands(self):
         # W-J14 refactor pass: Start pressed with the blocker open, the lists not read again yet: the card is still in Not started.
         press = {"first_line": "Start", "unconfirmed": False, "by": "alice", "when": "2027-01-15 07:00 UTC", "mine": True, "notes": 0, "known": ""}
@@ -278,7 +294,7 @@ class LanesAndCardsTest(unittest.TestCase):
 
     def test_tabs_and_their_counts(self):
         read = kept_read(kept("ACM-401", IN_PROGRESS), kept("ACM-430", IN_PROGRESS, tab="p-p2"), kept("ACM-1", QA, labels=("fdr_qa_1",)))
-        found = lanes_page.boards([waiting("ACM-1", "1")], read, read_at=NOW, runs=None, now=NOW, framed=False, presses={})
+        found = lanes_page.boards([waiting("ACM-1", "1")], read, read_at=NOW, runs=None, now=NOW, presses={})
         self.assertEqual({tab: board["count"] for tab, board in found.items()}, {TAB: 1, "p-p2": 0})
 
 
@@ -383,7 +399,7 @@ class NotStartedTest(unittest.TestCase):
                          kept("ACM-61", NOT_STARTED, labels=("fdr_start",), status="blocked", blockers=1, blocker="ACM-1"),
                          kept("ACM-1", QA, labels=("fdr_qa_1",), status="blocked"))
         entries = [waiting("ACM-1", "1"), waiting("ACM-60", "start"), waiting("ACM-61", "start", blockers=1, blocker="ACM-1")]
-        on = lanes_page.boards(entries, read, read_at=NOW, runs=None, now=NOW, framed=False, presses={})[TAB]
+        on = lanes_page.boards(entries, read, read_at=NOW, runs=None, now=NOW, presses={})[TAB]
         self.assertEqual((on["count"], on["parts"]), (3, ["2 to start", "1 to try"]))
         not_started = [one for one in on["lanes"] if one["lane"] == NOT_STARTED][0]
         self.assertEqual(not_started["fills"], (("label", "fdr_start"), ("text", "until you press Start")))
@@ -392,7 +408,7 @@ class NotStartedTest(unittest.TestCase):
     def test_a_card_whose_start_is_not_read_yet_says_so_and_is_counted_to_start(self):
         read = kept_read(kept("ACM-60", NOT_STARTED, labels=("fdr_start",), status="todo"),
                          kept("ACM-61", NOT_STARTED, labels=("fdr_start",), status="todo"))
-        unread = lanes_page.boards([waiting("ACM-61", "start")], read, read_at=NOW, runs=None, now=NOW, framed=False, presses={})[TAB]
+        unread = lanes_page.boards([waiting("ACM-61", "start")], read, read_at=NOW, runs=None, now=NOW, presses={})[TAB]
         self.assertEqual((unread["count"], unread["parts"]), (2, ["2 to start"]))
         self.assertEqual(card(unread, "ACM-60")["lines"], [lanes_page.START_NOT_READ])
         self.assertTrue(card(unread, "ACM-60")["counted"])
@@ -400,7 +416,7 @@ class NotStartedTest(unittest.TestCase):
         self.assertTrue(card(unread, "ACM-61")["counted"])
         self.assertEqual(card(unread, "ACM-61")["lines"], [])
         only = lanes_page.boards([], kept_read(kept("ACM-60", NOT_STARTED, labels=("fdr_start",), status="todo")), read_at=NOW,
-                                 runs=None, now=NOW, framed=False, presses={})[TAB]
+                                 runs=None, now=NOW, presses={})[TAB]
         self.assertEqual((only["count"], only["parts"]), (1, ["1 to start"]))
 
 
@@ -433,7 +449,7 @@ class StartedFromTheRowTest(unittest.TestCase):
         self.assertEqual([(one.identifier, one.started) for one in again.absent], [("ACM-2", False)])
         old = full.to_json().replace(', "started": false', "")
         self.assertEqual([one.started for one in lanes.Kept.from_json(old).absent], [None])
-        drawn = lanes_page.boards((), again, read_at=NOW, runs=None, now=NOW, framed=False, presses={})
+        drawn = lanes_page.boards((), again, read_at=NOW, runs=None, now=NOW, presses={})
         identifiers = [card["identifier"] for board in drawn.values() for lane in board["lanes"] for card in lane["cards"]]
         self.assertEqual(identifiers, ["ACM-1"])                     # what fell off the list is remembered, never drawn or counted
 

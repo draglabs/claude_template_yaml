@@ -26,6 +26,8 @@ ENVIRONMENT.globals["card_href"] = lambda tab, identifier, framed: tabs.address(
 ENVIRONMENT.globals["lanes_wide"] = lanes_page.WIDE_QUERY
 ENVIRONMENT.globals["ticket_on_board"] = issue_url          # a card with no section leads to its ticket on the registered board
 ENVIRONMENT.globals["lanes_under"] = lanes_page.UNDER
+ENVIRONMENT.globals["starts_words"] = lanes_page.starts_words
+ENVIRONMENT.globals["not_counted"] = lanes_page.NOT_COUNTED
 # The Archive's fixed sentences (W-H11), from the one place they are written.
 ENVIRONMENT.globals["archive_words"] = {"being_read": archive.BEING_READ, "rundown_being_read": archive.RUNDOWN_BEING_READ,
                                         "reload": archive.RUNDOWN_RELOAD, "no_rundown": archive.NO_RUNDOWN, "page": archive.PAGE}

@@ -27,9 +27,10 @@ POST /get   GET /get?project=P&path=…   {"project", "path" (after /api/, with 
                                   through the transport the service's reader uses: "status" and "body" (its JSON; "text" when it is
                                   not JSON; "no_answer" when the board did not answer). Only GET; not counted in /counts
 POST /read                       {"project", "kinds": [view | board | runs | apps | pulls | archive | accepted | git | lanes]}: the
-                                  service reads now, in this thread (pulls and the Archive whatever their age; view with the lanes' step
-                                  while the lanes switch is on, W-J4), and answers when every read ended
-POST /switch                     {"project", "name", "on"}: a feature switch of one project, as the settings page sets it
+                                  service reads now, in this thread (pulls and the Archive whatever their age; view with the lanes' step,
+                                  W-J4), and answers when every read ended
+POST /switch                     {"project", "name", "on"}: a feature switch of one project, as the settings page sets it (none is
+                                  declared since W-J16: every name is refused in a sentence)
 GET  /counts  POST /counts       the board's calls by name per project; POST {"reset": true} sets them to nothing
 POST /raw                        {"source": board | git | app | webhook, "project", "status", "body", and for the board "path" and
                                   "method", for the git host "path", for an app "app" and "environment"}: with that source on http, it
@@ -289,7 +290,9 @@ class Control:
         from qa import switches
         switch, on = body.get("name"), body.get("on")
         if switches.find(switch) is None:
-            raise Refused("%r is not a declared switch: the switches are %s" % (switch, ", ".join(switches.names())))
+            declared = switches.names()
+            raise Refused("%r is not a declared switch: %s" % (switch, "the switches are " + ", ".join(declared) if declared else
+                                                                "this version of the service declares none"))
         if self.run.project(name).store.set_switch(switch, _flag(on, "on")):
             self.run.wsgi.app.refresher.changed(self.run.project(name), free=True)      # as the settings page does (W-J8)
         return {"project": name, "switches": self.run.project(name).store.switch_states()}

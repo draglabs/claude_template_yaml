@@ -61,6 +61,20 @@ class StoreTest(helpers.Workspace):
             self.assertEqual(again.output, ["INFO:qa:opened again"])
 
 
+class LanesRowTest(helpers.Workspace):
+    def test_a_store_that_kept_the_lanes_switch_on_or_off_opens_clean(self):
+        # W-J16: the live stores hold `lanes` (off, or on where it was tried); the install drops the row and draws the lanes regardless.
+        for state in (1, 0):
+            path = os.path.join(self.data, "lanes-%d.sqlite3" % state)
+            Store(path)
+            with sqlite3.connect(path) as conn:
+                conn.execute("insert into feature_switches (name, state) values ('lanes', ?)", (state,))
+            with self.assertLogs("qa", level="INFO"):
+                Store(path)
+            with sqlite3.connect(path) as conn:
+                self.assertEqual(conn.execute("select name from feature_switches").fetchall(), [])
+
+
 class PageTest(SettingsCase):
     def setUp(self):
         super().setUp()
@@ -115,6 +129,18 @@ class PageTest(SettingsCase):
             text = self.client.get("/settings", ALPHA).text
         self.assertIn("No feature switch is declared in this version of the service.", self.section(text))
         self.assertNotIn("<form", self.section(text))
+
+    def test_the_shipped_list_is_empty_and_the_section_first_says_so(self):
+        # W-J16: `lanes` was the last switch; the list stays, empty, as the place a later one would go.
+        self.assertEqual(switches.SWITCHES, ())
+        text = self.client.get("/settings", ALPHA).text
+        self.assertEqual(self.headings(text)[1], ("h2", "Feature switches"))
+        self.assertEqual(self.section(text).strip(), "<p>No feature switch is declared in this version of the service.</p>")
+
+    def test_the_intro_says_nothing_of_how_soon_the_view_follows_a_switch(self):
+        # W-J16: that sentence went with the last switch (the lists' floor is the view's own business).
+        with switch_help.declared(NAME):
+            self.assertNotIn("The view follows a switch", self.section(self.client.get("/settings", ALPHA).text))
 
     def test_a_presser_switches_one_on_and_off_and_each_change_is_in_the_record(self):
         alpha = self.registry.by_host(ALPHA)

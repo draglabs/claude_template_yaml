@@ -641,7 +641,7 @@ and protected release tags that only the service's release token may create. Wha
     | the runs | 360 (720) | 1, and 1 per pressed ticket that has left the lists | 360 x 2 = 720 |
     | the accepted tickets (status page, Release Manager) | 360 (720) | 2 | 720 |
     | one held or given-back press's ticket | 720 per such press | 2 | 1,440 |
-    | the lanes' open list and goals (W-J4, only with `lanes` on) | 360 (720) | 2 | 720 (on the live board's 29 open tickets, about 55 MB) |
+    | the lanes' open list and goals (W-J4) | 360 (720) | 2 | 720 (on the live board's 29 open tickets, about 55 MB) |
 
     So about 5,000 calls an hour (84 a minute) for a project in that state however many requests are made, and about 8,600 for a
     presser who also repeats a free event; besides them the poll's 60 reads an hour and one read of the lists and the runs per
@@ -1433,13 +1433,13 @@ the running service with no deploy and no restart. If switching one on breaks so
   is never "off". Inside a request that is the ordinary error page ("Something went wrong").
 - **Per project.** The state lives in the project's own SQLite file. One project's switch never touches another's.
 - **On the settings page** the switches are the first section, above every other; only the answer to the last change
-  and a project token just made come before it. Its intro says how soon the view follows a switch (W-J9): within the lists' floor
-  (`fresh.LISTS_FLOOR_S`, 10 seconds; the try harness's own, 1 second, on a try run), as a switch changed lifts the floor once a floor;
-  the page says a switch turned off and on again inside that time can take up to as long again to show. Each declared switch is listed with its sentence, who added it and
+  and a project token just made come before it. Each declared switch is listed with its sentence, who added it and
   when, its state, and a button to switch it. The post (`/settings/switch`, `name` and `state` = `on` or `off`) passes the same gate as every
   settings change and the presser check; a name not on the list or another state is refused with one sentence and
   changes nothing. Each change is a row of the record: who, when, and `feature switch <name>: on` (or `off`). With
-  no switch declared, the section says so in one line.
+  no switch declared, the section says so in one line: **the list is empty since W-J16** (the switches are paused until the new
+  structure is fully live, the spec's settings page; `lanes` was the last, removed with its feature on for good), and stays as the
+  place a later switch would go. The try harness's `switch` control refuses every name in a sentence.
 - **A stored name no longer on the list** is never shown and never on; it is deleted when the store is opened, and
   one log line names what was removed.
 
@@ -1492,9 +1492,9 @@ reload is the new one. The numbers are in one place, `qa/fresh.py`, and reach th
   a section, one read of the runs and one read of each pressed ticket that left the lists, a refresh (about 60 + 60 an hour each);
   a held press's ticket has its comments read at every refresh (60 an hour) until it settles, besides W-H4's own reads of that one ticket
   (at most one in 5 seconds while the page shows the hold). The apps' status addresses are asked in the same refresh (two GETs per app,
-  not the board). With an Archive shown (W-H11), its list at most once in 5 minutes (see "The Archive"). With `lanes` on (W-J4), each
-  refresh adds 2 calls, the open list and the goals: **120 more calls an hour**, and on the live board's 29 open tickets about 153 KB a
-  refresh, about **9 MB an hour**; off, nothing (see "The lanes' tickets"). Drawing the six-lane board, opening a card and pressing from a
+  not the board). With an Archive shown (W-H11), its list at most once in 5 minutes (see "The Archive"). The lanes' read (W-J4), at every
+  refresh of every project since W-J16, adds 2 calls, the open list and the goals: **120 more calls an hour**, and on the live board's 29 open tickets about 153 KB a
+  refresh, about **9 MB an hour** (see "The lanes' tickets"). Drawing the six-lane board, opening a card and pressing from a
   card add no call: they are drawn from what is kept, and a card's press is today's post (W-J5, measured with `counts`). Any number of pages of the project in front: the same, one read a minute.
   An open, a reload or a section's ask adds a read only past the floor (W-J8, "A floor under what a request can cost"). A hidden
   page, a closed overlay or no page: nothing. A board that is down: at most 12 tries an hour, about one call each (who the key is).
@@ -1616,7 +1616,7 @@ subtab where the most recently one that was accepted lives there at the top of t
 team even if it was already finally accepted." The rules are in `qa/archive.py`, the page's part in `qa/archive_page.py`, the requests
 in `qa/handlers/archive.py`, the templates `_subtabs.html`, `_archive*.html`.
 
-- **Two sub-tabs under the tab row:** Waiting (the tab's waiting tickets, as before, shown first) and Archive. The choice is in the
+- **Two sub-tabs under the tab row:** Board (the tab's board, or its stacked list, shown first) and Archive, with no count (renamed from Waiting by W-J16, ruled 2026-12-11; the address keeps `sub` absent or `archive`). The choice is in the
   address beside the tab, `/?tab=<id>&sub=archive` (`/?frame=1&tab=<id>&sub=archive` in the bubble's panel): a reload and a link land on
   it. `sub` is only ever compared with `archive`; anything else is Waiting, and what is written back is the service's own word. Every
   tab link, the hidden `sub` field of each form of the Archive (and of Run it again), and the redirect after a note, Notify or Run it
@@ -1733,7 +1733,7 @@ W-J1; no switch since W-J14.
   a service's first read of a list kept without it), and its list is read beside the waiting labels' lists, one more call a read. A board with no
   such label has no such tickets: nothing is drawn and nothing is said. Such a board costs one `labels` call an hour, which before W-J14
   only a board with a waiting list empty at that read was asked. **For the installer:** after a board first gets the label, Start tickets
-  show within an hour, or at once after a restart. With `lanes` on they show sooner, at the second refresh after the open list first
+  show within an hour, or at once after a restart, or sooner, at the second refresh after the open list first
   holds a ticket carrying a label of that name (its card says "Its Start button will be here when this page has next read the board."
   till then): the labels are asked at the lists' next read, once for that label id (`Refresher._start_seen`), and a label ask that fails
   then is the hourly one again. A failed or refused label ask leaves the kept ids in use and the page as it was. Each ticket carrying it (in the registered ticket prefix, and
@@ -1793,14 +1793,12 @@ W-J1; no switch since W-J14.
 
 ### The lanes' tickets
 
-Behind the `lanes` feature switch (W-J4; W-J5 to W-J7 build the six-lane board on it). It ships off; off, the page, the service's
-reads of the board, the kept list, its version and what the store keeps are as they were: no step is added, nothing is asked of the
-board and nothing is written (the store's `open_tickets` table is made, empty, when the store is opened: an additive migration). On,
-the service reads and keeps what the lanes need (`lanes.kept_of(project)`), and the page draws them (W-J5, "The six-lane board" below).
+W-J4; on every project, with no switch, since W-J16 (W-J5 to W-J7 build the six-lane board on it). The service reads and keeps what
+the lanes need (`lanes.kept_of(project)`), and the page draws them (W-J5, "The six-lane board" below). The per-label waiting lists
+stay as reads: the presses go by them.
 
 - **Two reads a refresh, behind the view.** A step of the refresh of its own, `lanes` (`refresh.LANES_STEPS`), in the view's steps
-  (`refresh.view_steps`) and the poll's only while the switch is on, and asking the switch again when it runs, so a step queued while
-  it was on and run after it went off asks nothing. It runs last, after every step of today's, so a board slow, silent or refusing for
+  (`refresh.view_steps`) and the poll's, at every refresh. It runs last, after every step of today's, so a board slow, silent or refusing for
   it takes nothing from them, and never in a first open's request (behind it). The status page and the Release Manager never read it.
   It is floored as the lists are (`fresh.FLOORED_STEPS`, W-J8). Side by side: the company's open tickets in **one list**,
   `GET companies/<id>/issues?status=todo,in_progress,blocked,backlog,in_review&limit=500` (`lanes.OPEN_STATUSES`, `lanes.OPEN_LIMIT`;
@@ -1868,14 +1866,14 @@ the service reads and keeps what the lanes need (`lanes.kept_of(project)`), and 
   read kept at all, a failed list keeps only its failure. Neither is said on a page, and neither touches today's reads.
 - **Kept** in the project's store (`open_tickets`, one row: the read as JSON, `lanes.Kept`), through a restart. A field added later
   with a default (as `tab`) is read from a body kept before it with that default, so adding one loses no lane stay; a body with a field
-  this code does not know, or without one that has no default, is not used and is read again. With the switch on the
+  this code does not know, or without one that has no default, is not used and is read again. The
   view's version (`/view/version`, W-H7) takes in what a lane would draw (each ticket's lane and card facts, the list's fullness and
   counts, the goals; never when a run was last seen or when a read was made), so it moves when a lane's content would, and a read that
   found nothing new does not move it. Nothing is drawn for such a move: the units of the page are unchanged (as with a label recheck).
 - **What the one list costs, and why it adds to the label lists instead of replacing them.** The live board (v2026.1207.0, read
   2026-12-10): the open list held 29 rows, 153 KB, about 5.3 KB a row. Measured with the try harness (`--with w_j3 --board http`, north,
   a warm view read, `counts`, before W-J14, with `fdr_start` unread: a board carrying it reads its list too, one more call a
-  refresh): switch off, 8 calls (who 1, label lists 3, agents 1, comments 1 for the safety net, the runs 1 and a
+  refresh): without the lanes' read, 8 calls (who 1, label lists 3, agents 1, comments 1 for the safety net, the runs 1 and a
   pressed ticket 1); on, 10 (`open_tickets` 1, `goals` 1 added); the board step alone 6 both ways. Replacing the label lists with the
   one list (not built) would be 7: the 3 label lists less, so 1 call a refresh fewer than today and 3 fewer than adding (4 fewer on
   a board with `fdr_start`). It is not built because it would rework what today's page stands on, inside the board step: the stays
@@ -1885,19 +1883,30 @@ the service reads and keeps what the lanes need (`lanes.kept_of(project)`), and 
   it and the one list (open statuses only) would not; that was not read on a live board. **The saving it would bring is a claim**: 180
   calls an hour with a page open (60 refreshes × 3), and each labelled open ticket's row (about 5.3 KB) read once a refresh instead of
   twice.
+- **What it costs since W-J16, on every project** (the try harness, `--with w_j3 --with w_j1 --short-periods`, north, `counts`;
+  "before" is `bf33f26` with `lanes` off, what was live). One refresh (`read view`): before 9 calls (who 1, label lists 4, agents 1,
+  comments 1, a pressed ticket 1, the runs 1); after 11 (`open_tickets` 1, `goals` 1 added; the comments the safety net spreads over
+  refreshes, 1 to 3, are not the lanes'). An open page minute (one refresh: a poll makes no board call): the same, 9 then 11, so **120
+  calls an hour more** with any page open, 0 with every tab hidden. An Archive shown: 1 `closed_tickets` call, before and after. A held
+  press over its first minute (its watch reads its ticket and comments at each ask): 30 calls before, 33 after, the same 2 lanes calls
+  and one comment read more; nothing of it is the lanes'.
 
 ### The six-lane board
 
-Behind the `lanes` switch (W-J5), on what W-J4 reads and keeps. Off, every page, fragment, answer and header is as before (after
-the switch was on too: `tests/test_lanes_board.py`, `OffIsAsTodayTest`). The rules
+W-J5, on what W-J4 reads and keeps; the only full page since W-J16, which removed its switch and the page drawn without it. The rules
 are in `qa/lanes_page.py`, the page's part in `_lanes.html`, `_card.html`, `_card_act.html` and `_lanes_style.html`, the script's in
 `view.js` (its W-J5 block).
 
 - **Wide or stacked.** From 1100 CSS pixels wide (`lanes_page.WIDE_PX`, one media query the stylesheet and `view.js` share: six equal
   columns of about 160 px keep an identifier, a two-line title and a button readable, with no horizontal scroll), outside the bubble's
   window, each tab is a board of six lanes. Narrower, the page is the stacked list of the tickets waiting for him, exactly today's
-  sections, the Not started stage included; in the bubble's window (`frame=1`) at any width the service draws no board at all, so that
-  page is byte for byte the page with the switch off. There is **one set of sections**: today's, drawn once, laid out by CSS as the
+  sections, the Not started stage included. **The bubble's window** (`frame=1`) is the same page, drawn by the same code (W-J16: no
+  branch draws other content for it): the same sections, tabs and counts (the board's), sub-tabs, Start stage, presses and foot bar.
+  Its one difference is a layout hook, the frame's body class `qa-framed`: every wide rule of `_lanes_style.html` is
+  `body:not(.qa-framed)` inside the media query, and `view.js`'s one test of the wide layout (`wide()`) reads the same class, so the
+  window is the stacked list at any width (the board is in its markup, `display: none`, as on a narrow page). What stays framed-only is
+  the frame's own: the `frame=1` suffix on its addresses, links out of it with `target="_top"`, the body's room for the bubble, its
+  Esc and close messages to the bubble, and the framing rules (CSP, cookies). There is **one set of sections**: today's, drawn once, laid out by CSS as the
   stack when narrow and, when wide, hidden but the open card's, which is laid out as a panel on the right over the board. Nothing is drawn
   twice (no second form, notes box or id), so widening and narrowing a window reloads nothing and loses no typed text and no open card;
   on widening, a section he is in becomes the open card, and on narrowing the focus moves from a card to its section's title.
@@ -1967,23 +1976,39 @@ are in `qa/lanes_page.py`, the page's part in `_lanes.html`, `_card.html`, `_car
 - **Kept current**. Each tab's board is a unit of W-H7's draw (`data-qa-unit="board-<tab>"`, its print
   `fresh.board_print`): it is drawn again when its print moves, never while the focus is in it (marked, and drawn when he leaves it,
   or by Show the newer state); an open card's section is never drawn while it is open. The live line says once what the cards did ("1
-  ticket arrived, 1 left and 1 changed.": changed is a card that moved lane). The page, the poll and the fragment take the board from one
+  ticket arrived, 1 left and 1 changed.": changed is a card that moved lane, or whose own content changed where it is, or both, one
+  ticket either way; the content is the card's mark, `data-qa-card-mark`, `lanes_page._card`: its title, chips but "Longest wait",
+  lines, what it waits for and its holder, never a time that moves by itself) where the lanes are shown; in the stacked list (narrow, the
+  bubble's window) it says what the sections did, as before the lanes (a section whose words changed is "changed"; a team ticket's card,
+  not shown there, is never said to have arrived). The page, the poll and the fragment take the board from one
   place (`handlers/lanes_part.lanes_in`) and the version holds each board's print, never the open card. A card's part is never drawn under his focus on its button or link (the board is held with the foot bar; the
   part is drawn when he leaves it), and is not drawn at all when nothing in it changed (the held watch draws its block every few
   seconds); a board drawn again by Show the newer state puts the focus on the same card, else on the board's head (fix-1). The focus
   the page puts on a card's answer after a press from that card rests there, as on a section's heading (W-J13): another hand's change,
   and the pressed ticket's own move, are drawn under it at the next ask, the focus put back on that ticket's card in its new lane (its
-  answer kept on it; on the card's link where the card has no part of its own there), or on the board's head if it left; focus he moved himself onto a card's control still holds the board, a link the page rested it on included once he has left it. The page and
-  the fragment carry `data-qa-lanes` while the switch is on: switched off under an open page, the page becomes today's stack in place at
-  the next draw (boards and card marks taken away, the open card's section left with its text and focus); switched on under a page drawn
-  without it, the page says "The lanes were switched on for this board: reload this page to see them." once, in the foot bar, and
-  stops asking (the head says only that it stopped; what he typed stays).
+  answer kept on it; on the card's link where the card has no part of its own there), or on the board's head if it left; focus he moved himself onto a card's control still holds the board, a link the page rested it on included once he has left it. The page names
+  the wide layout's media query on its main element (`data-qa-wide`). **A page open through the W-J16 install** (drawn by the code
+  before it, the lanes off, as every live project had them): its next poll finds the version moved and fetches the fragment, which
+  carries `data-qa-lanes` for that page alone; its script then draws none of the board, says once in the foot bar "The lanes were
+  switched on for this board: reload this page to see them.", and stops asking (what he typed stays). A press or note posted from it
+  is answered as from any page (the card's copy in the answer is an inert `<template>` it never shows). **The other way, after a
+  rollback to the image before** (a page drawn by this code, answered by that one): the fragment has no `data-qa-lanes`, so the page
+  draws nothing of it (drawn, the board would go and the sections stay hidden at wide width), says once "This service was put back to
+  an earlier version, which this page cannot draw: reload this page.", and stops asking by the one path the signed-out page stops
+  by: the poll, the held and pending watches and the Archive's retries. (The page drawn by the code before W-J16 stops only its
+  poll at the upgrade: a held press's watch on it goes on asking until it is reloaded; that script cannot be changed from here.)
+- **Said where he pressed** (W-J16). A press from a card at wide width whose request fails ("No answer came back...") is said on the
+  card, as an alert, with the button given back and the focus on it as for any failure, without the sentence about what he typed
+  (a card has no box: "... Nothing on this page was changed. Reload the page or sign in again, then look at where things stand before
+  you press again."); a held press's "Not counted" chip is marked on its card (`data-qa-chip-settling`) and goes with the card's part
+  when the press settles, so it never stands beside the button given back while the board is held under his focus; a Start ticket's block carries its card's
+  waits-for line ("It starts by itself when that one closes."), so a Start's answer redraws it at once.
 - **What the board says is the board's.** A card's link to the board is `board.issue_url`: the registration's board address, the
   ticket prefix and the identifier as ONE quoted path segment, so an identifier holding `/`, `..`, `?`, `#` or `@` cannot lead
   elsewhere on the board or off it; `target="_blank" rel="noopener noreferrer"`. A title, a holder's name, a card's lines and the
   project's name in the head are each in a `<bdi>`, so a right-to-left override in one turns only that name about; a monogram is
   letters and digits. The script writes text only as text (no `innerHTML`); what it inserts is the service's own HTML.
-- **Where the focus goes when a pressed section is drawn again** (ruled 2026-12-10; with `lanes` off too). A few seconds after a
+- **Where the focus goes when a pressed section is drawn again** (ruled 2026-12-10). A few seconds after a
   press the page asks for that section again and it comes back without the sentence the press was answered with (said once). The
   focus that was in the section then goes to the ticket's title (its `h3`, focusable by script, not scrolled to), never to the
   page; a focus anywhere else is not moved. The refresh treats focus resting there as it treats one on a result sentence: the
@@ -1992,7 +2017,7 @@ are in `qa/lanes_page.py`, the page's part in `_lanes.html`, `_card.html`, `_car
 - **500 cards in one lane** (a list that came back full): drawn server-side once, linear; the script's work on a draw is a map of the
   cards by key, linear. Tried in the harness: open 0.13 s, a card opened 0.09 s. Measured in the refactor pass (500 cards, each a
   300-character title, in process): the page 455 KB in 76 ms, the fragment 437 KB in 68 ms (sent whole, and only when the version
-  moved), a poll 162 bytes in 48 ms (15 ms with `lanes` off); none of the three reads the board in its request, and a `card=` value,
+  moved), a poll 162 bytes in 48 ms; none of the three reads the board in its request, and a `card=` value,
   valid or forged, adds no call. In Chromium with 478 cards a poll's round trip is 50 ms, the fragment's 76 ms, and a board drawn
   again makes no task over 50 ms.
 - **Not built (open for the spec's owner):** Ask the team on a slow card, and Open to answer on a `fdr_blocked` or `fdr_question` ticket
@@ -2551,7 +2576,6 @@ its own with Playwright (`pip install playwright`) and an installed Chromium it 
 ```
 PY=<the service's venv>/bin/python; T=qa_service/tools/try/tryrun.py
 $PY $T start --dir <scratch>/run1 --short-periods [--board http --githost http --apps http --webhook http] [--with <scratch>/mine.py]
-$PY $T ctl --dir <scratch>/run1 switch '{"project":"north","name":"lanes","on":true}'
 $PY $T ctl --dir <scratch>/run1 ticket '{"project":"north","identifier":"NTH-60","round":"2"}'
 $PY $T stop --dir <scratch>/run1
 ```
@@ -2576,7 +2600,7 @@ with TryBrowser("<scratch>/run1") as browser:                 # PLAYWRIGHT_BROWS
 
 Every `open` has a fresh profile (`<dir>/browser/<project>-<user>-...-<n>`), so it signs in afresh however many scripts ran before;
 `profile=opened.profile` opens one again, already signed in. The tickets and buttons are found by role and name (an article holding
-the identifier; the button's name), so the helper is about what a person sees, not the markup. On the six-lane board (wide, `lanes` on) a
+the identifier; the button's name), so the helper is about what a person sees, not the markup. On the six-lane board (wide) a
 person sees cards, and a ticket's section only while its card is open: there `tickets()` gives the identifiers of the cards shown, in
 the lanes' order, `ticket(identifier)` (and so `press`, `note`, `notify`) finds the open card's section and says to `open_card` it
 when it is not open, `open_card(identifier)` opens one by its identifier link ("Open to try" and "Open to answer" are links, not
@@ -2607,8 +2631,8 @@ the run's clock is ahead. The actions, named in `tools/try/trycontrol.py`:
 | `clock` | `{"forward": 120}` | moves the clock of the service and the board forward |
 | `board` | `{"project", ...}` with any of `"fail": {"who_am_i": "words"}`, `"refuse": {"update_issue": {"status": 422, "body": {"message": "ticket is locked"}}}`, `"dead": true`, `"sleep": {"issue": 3}`, `"issue_fails": {"id-NTH-7": "words"}`, `"answer_lost": {"update_issue": "update without its comment"}`, `"write_lost": [...]`, `"slow": [2, 50]`, `"comments_land"`, `"reopens_on_comment"`, `"blocked_at"`, `"goals": [{"id": "g-1", "title": "exec-one"}]` (W-J3: the company's goals, each with `id` and `title` and any other of a goal's fields, the rest made up; `[]`: none), `"filler": 30` (W-J3: that many open filler tickets, `<prefix>-7001` up, so the open list comes back full at a limit up to what it holds; `0` takes them away), `"label": "fdr_start"` (W-J14: makes that label on the board, as when a board first gets it: it joins the board's own labels, which `ticket ... "round": "start"` alone does not do; `fdr_start` or `fdr_blocked`; the answer's `labels` are the board's), `"lands_late": "NTH-97"` (needs an update that reached the board: hold the press with `slow`, not `write_lost`, before it; the last update sent for that ticket lands now, its comment with it; an update the board already applied is not applied again, as the comment is the real board's second write and changes nothing else) | how the stand-in board answers; GET `board?project=north` says how it is set (see below) |
 | `ticket` | `{"project", "identifier", "round": "1"\|"2"\|"planning"\|"start"\|"closed"\|"none", "set": {"title", "status", "updatedAt", "blockedTransitionAt", ...}, "comment": {"body", "authorType"}, "read": false}`; and (W-J3) any of `"assignee": "FW_Orchestrator"` (an agent's name; `null`: nobody), `"status": "in_progress"` (an open status), `"blocked_by": ["NTH-401"]` (W-J1, W-J3: the tickets it waits on, `[]` for none; its list row's `blockerAttention` and its single read's `blockedBy`, which the Start press reads again, follow where they stand), `"children": ["NTH-417"]` (the child tickets it waits on; `[]`: none), `"goal": "goal-north-1"` (`null`: none), `"run": "active"\|"finished"\|"none"` with `"run_hours"` | adds or changes a ticket (labels follow its round; `start` is `fdr_start`, which only the `w_j1` and `w_j3` layers put on north's board; `"none"` takes them off and leaves it open), then the service reads it (`"read": false`: not yet); the answer has the ticket as kept, its `row` in the open list (null when closed) and its `links` (`blockedBy`, `blocks`): those two are only under `links`, never in `ticket` or `row`, and are the links made here with `blocked_by` (a list a ticket was given with `set` or by a layer is in `ticket`; `get issues/<id>` is the single read as the service gets it, with both); GET `ticket?project=north&identifier=NTH-1` reads it with its comments |
-| `read` | `{"project", "kinds": ["view"]}` | the service reads now, in the control's own thread, and answers when every read has ended: `view` (what an open reads: with `lanes` on, its step too), or any of `board`, `runs`, `apps`, `pulls` and `archive` (these two whatever their age), `accepted`, `git`, `lanes` (W-J4: nothing with its switch off). Its answer's `kept` is when the waiting list kept now was read, `null` when none is kept (after `forget`, a read of kinds that do not read it) |
-| `switch` | `{"project", "name", "on"}` | a feature switch of one project, as the settings page sets it |
+| `read` | `{"project", "kinds": ["view"]}` | the service reads now, in the control's own thread, and answers when every read has ended: `view` (what an open reads, the lanes' step among it), or any of `board`, `runs`, `apps`, `pulls` and `archive` (these two whatever their age), `accepted`, `git`, `lanes` (W-J4). Its answer's `kept` is when the waiting list kept now was read, `null` when none is kept (after `forget`, a read of kinds that do not read it) |
+| `switch` | `{"project", "name", "on"}` | a feature switch of one project, as the settings page sets it; none is declared since W-J16, so every name is refused in a sentence |
 | `counts` | (GET), `{"reset": true}` | the board's calls by name, per project, since the start (the start's own reads are not counted) or the last reset. A name is there only once it was called: a run nobody has opened a page of answers `{}` for each project. To compare before and after, open a page or `read` first, so that "before" holds the calls you compare |
 | `raw` | `{"source": "board"\|"git"\|"app"\|"webhook", "project", "status", "body", ...}`, `{"source", "project", "clear": true}` | with that source on `http`, it answers exactly that status and body (`body` is text, the bytes of the answer, not a JSON value): the board a `"path"` (after `/api/`) for `"method"` GET, POST or PATCH; the git host a `"path"` after its API root without the query (`projects/north%2Fapp/merge_requests`); an app its `"app"` and `"environment"`; the webhook its POST. A body of megabytes is too long for a command line: post the JSON to the control address itself (`curl -H "X-Try-Token: ..." --data-binary @body.json http://127.0.0.1:<ports.control>/raw`, as under "The control") |
 | `model` | `{"project", "pieces": ["A split ", "\ud83d", "\ude00", " pair."], "delay_s": 0.5, "sdk_encoding": true}` | the chat model's next answers, streamed one piece at a time (a pause before each); with `sdk_encoding` (the default) a conversation holding a lone half fails before it is sent, as the SDK does |
@@ -2717,26 +2741,26 @@ variable into words):
   `c ticket '{"project":"north","identifier":"NTH-404","run":"finished","run_hours":7}'`, none `"run":"none"`; a board with other
   goals `c board '{"project":"south","goals":[{"id":"g-9","title":"exec-other"}]}'`, or none `"goals":[]`; the open list full at the
   service's limit: `c board '{"project":"north","filler":600}'`, a number at least the limit the service asks (back with
-  `"filler":0`); the service asks 500 (`lanes.OPEN_LIMIT`), and reads the open list only with `lanes` on (W-J4). To see a row as the service would be given it, read it with `get` (the control table above: the open list, a label's list,
+  `"filler":0`); the service asks 500 (`lanes.OPEN_LIMIT`), and reads the open list at every refresh (W-J4). To see a row as the service would be given it, read it with `get` (the control table above: the open list, a label's list,
   `issues/<id>`, the goals, the comments), in either board mode and without counting. A malformed list: start with `--board http` and `c raw` it at the path exactly as the service's reader asks it
   (after `/api/`, its query as that reader writes it, commas quoted or not, and its limit), which `raw` matches letter for letter. Its
   `"body"` is text, the answer's bytes as written (a JSON list goes in as a string: `"body":"[{\"id\":\"x\"},7]"`), never a JSON value.
-- *The lanes' read* (W-J4; start with `--with w_j3`): `c switch '{"project":"north","name":"lanes","on":true}'`, `c read
+- *The lanes' read* (W-J4; start with `--with w_j3`): `c read
   '{"project":"north"}'`, then what the service keeps of it with `c 'kept?project=north&table=open_tickets'`: its `body` is the kept
   JSON as text (`tickets`, each with `lane`, `holder`, `blockers` and `blocker`, `goal`, `run_active`, `run_seen_at`, `lane_since`,
   `waited_from`, `at_least` and `tab`; `came`, `full`, `unreadable`, `goals`, `goals_problem`, `absent`), and beside it `read_at`,
   and `problem` and `tried_at`: why the latest read of the list failed ("" when it did not) and when it was tried; `c counts` shows its two calls (`open_tickets`, `goals`) beside today's, and `c read
-  '{"project":"north","kinds":["lanes"]}'` reads it alone. The page does not change. Fail one: `c board '{"project":"north","fail":
+  '{"project":"north","kinds":["lanes"]}'` reads it alone. Fail one: `c board '{"project":"north","fail":
   {"open_tickets":"words"}}'` (or `"sleep":{"open_tickets":5,"goals":5}` for a board that does not answer them): today's list, apps and
   page are read as before, and `kept` keeps the last read with the failure beside it.
-- *The six-lane board* (W-J5; start with `--with w_j3 --with w_j1`): `c switch '{"project":"north","name":"lanes","on":true}'`,
+- *The six-lane board* (W-J5; start with `--with w_j3 --with w_j1`):
   `c read '{"project":"north"}'`, open the view at 1100 px or wider. A card on the move:
   `c ticket '{"project":"north","identifier":"NTH-404","status":"in_review","assignee":"FW_Refactor_Developer"}'`, then `c clock
   '{"forward":70}'` for the poll's next read. A list that comes back full: `c board '{"project":"north","filler":600}'`.
 - *A board that first gets `fdr_start`* (W-J14; a run without `--with w_j1`): `c board '{"project":"north","label":"fdr_start"}'`, `c ticket
   '{"project":"north","identifier":"NTH-70","round":"start"}'`, then `c clock '{"forward":70}'` and `c read '{"project":"north"}'`: the
-  stacked list shows nothing of it until the hourly labels ask (`c clock '{"forward":3700}'`, `c read`) or `c restart '{}'`; with `lanes`
-  on, its card is there at the first read ("Its Start button will be here...") and its Start at the second.
+  stacked list shows nothing of it until the hourly labels ask (`c clock '{"forward":3700}'`, `c read`) or `c restart '{}'` when the open list is not read (`c board '{"project":"north","fail":{"open_tickets":"x"}}'`);
+  otherwise its card is there at the first read ("Its Start button will be here...") and its Start at the second.
 - *Take a ticket's labels off:* `c ticket '{"project":"north","identifier":"NTH-1","round":"none"}'`: open, in no label's list (off
   today's page), in the open list; a closed ticket comes back `todo`. To have a ticket leave the board's open tickets, `"round":"closed"`.
 - *A press held past its 30 s* (a run with the front): `c front '{"hold":{"path":"/press","seconds":40}}'`, press in the browser: the

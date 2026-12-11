@@ -193,3 +193,17 @@ class Client:
 
     def post(self, path, host, form, **kw):
         return self.request("POST", path, host, form=form, **kw)
+
+
+def no_card_copy(text):
+    """A section's markup without the copy of its card's part it carries for the board (W-J5: an inert <template>, drawn again on the
+    card by view.js): what the section itself says, as the stacked list reads it."""
+    import re
+    return re.sub(r"<template data-qa-card-[^>]*>.*?</template>", "", text, flags=re.S)
+
+
+def stack(text):
+    """A page or fragment without its boards of lanes (W-J5: drawn first in each tab, shown only wide): the stacked list a narrow
+    window, and the bubble's, shows, in its own order."""
+    import re
+    return re.sub(r'<div class="qa-board" data-qa-board=.*?<!-- /board -->', "", text, flags=re.S)

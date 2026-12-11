@@ -100,7 +100,8 @@ function changeTo(h, name, extra = {}) {
 function start(h) { api.start(h.win, h.doc); return h; }
 function said(doc) { return doc.querySelector("[data-qa-said]").textContent; }
 function unit(doc, key) { return doc.querySelector('[data-qa-unit="' + key + '"]'); }
-function units(doc, panel) { return doc.querySelector('[data-qa-panel="' + panel + '"]').querySelectorAll("[data-qa-unit]").map((one) => one.getAttribute("data-qa-unit")); }
+// A tab's sections, in order (its board of lanes, W-J5, is a unit too: the board's own tests are lanes.test.js's).
+function units(doc, panel) { return doc.querySelector('[data-qa-panel="' + panel + '"]').querySelectorAll("[data-qa-unit]").filter((one) => !one.hasAttribute("data-qa-board")).map((one) => one.getAttribute("data-qa-unit")); }
 function count(doc, tab) { return doc.querySelector('a[data-qa-tab="' + tab + '"] .qa-count').textContent.replace(/\D/g, ""); }
 // A unit held back is marked on itself (an attribute: no line is put in it); the one button that draws the newer state is in the foot bar.
 function isMarked(el) { return el.hasAttribute("data-qa-newer"); }
@@ -140,7 +141,7 @@ test("a changed version draws what changed in place: arrivals, a departure, a ch
   assert.equal(h.doc.getElementById("acts-t-ACM-2"), acts2);                // only its head changed: its notes block is the same element
   assert.equal(h.doc.activeElement, tabLink);
   assert.deepEqual(h.doc.lost, []);
-  assert.equal(said(h.doc), "2 tickets arrived, 1 left and 1 changed.");
+  assert.equal(said(h.doc), "2 tickets arrived, 1 left and 1 changed.");      // the stacked list says what its sections did
   assert.equal(current(h.doc).version, versionOf("fragment_changed.html"));
   assert.deepEqual(h.replaced, []);
 });
@@ -268,7 +269,7 @@ test("a press or note in flight, an opener being read, or focus in an empty note
   for (const how of ["flight", "opener", "focus", "link"]) {
     const h = start(harness());
     const held = unit(h.doc, "t-ACM-1");
-    if (how === "flight") api.markInFlight(held.querySelector("form"));
+    if (how === "flight") api.markInFlight(held.querySelector("form[data-qa-inplace]"));      // its notes and presses (a card's Close is a link's form)
     if (how === "opener") held.querySelector("details").open = true;
     if (how === "focus") h.doc.getElementById("note-t-ACM-1").focus();
     if (how === "link") held.querySelector("h3 a").focus();
@@ -340,7 +341,7 @@ test("when the tab on view has gone it lands on the tab the service would open, 
   assert.equal(h.doc.querySelector('a[aria-current="page"]').getAttribute("data-qa-tab"), "planning");
   assert.equal(h.doc.querySelector('[data-qa-panel="planning"]').hidden, false);
   assert.deepEqual(h.replaced, ["/?tab=planning"]);
-  assert.match(said(h.doc), /App has no ticket waiting now, so this is Planning/);
+  assert.equal(said(h.doc), "1 ticket arrived and 2 left. App has no ticket waiting now, so this is Planning.");     // its two tickets: the tab's board of lanes is no ticket
 });
 
 test("a tab whose last ticket left while he was typing in it stays, with its section, until he is done", async () => {
@@ -456,7 +457,8 @@ test("an age that changed is drawn again where no one is busy, and is neither an
 test("the page does not jump: what was in view stays where it was when something above it changes", async () => {
   const h = start(harness());
   // Each unit is 100 high, one below the other, in the order they are in the page; the window shows from 150 down.
-  const order = () => h.doc.querySelectorAll("[data-qa-unit]").filter((one) => !one.closest("[hidden]"));
+  // The board of lanes takes no room at this width (the stacked list: the stylesheet does not show it), as a hidden tab takes none.
+  const order = () => h.doc.querySelectorAll("[data-qa-unit]").filter((one) => !one.closest("[hidden]") && !one.hasAttribute("data-qa-board"));
   const original = dom.Element.prototype.getBoundingClientRect;
   dom.Element.prototype.getBoundingClientRect = function () {
     const at = order().indexOf(this.closest("[data-qa-unit]") || this);
@@ -692,7 +694,7 @@ test("7b, QA's steps: Save note in a ticket that left says it IN that section, e
   assert.equal(h.doc.getElementById("acts-top").textContent, top);          // not thrown to the top of the page
   assert.ok(kept.contains(h.doc.activeElement) && h.doc.activeElement.matches(".qa-result"), "focus on the sentence in the section");
   assert.ok(!kept.querySelector("textarea"));                      // its text is a kept draft now: no box, nothing to lose
-  assert.ok(!kept.querySelector("form"));                          // so no second Save from here
+  assert.ok(!kept.querySelector("form[data-qa-inplace]"));         // so no second Save from here
   const show = kept.querySelector("button[data-qa-show-orphans]");
   assert.ok(show);
   assert.match(show.textContent, /Notes on tickets that are no longer waiting/);
@@ -1212,7 +1214,7 @@ test("ruling 2: marking a section and releasing it put no line in it; a ticket t
   const note = gone.children[gone.children.length - 1];
   assert.match(note.textContent, /ACM-1 is no longer waiting for you/);
   assert.equal(gone.children.indexOf(note) > gone.children.indexOf(gone.querySelector(".qa-acts")), true);
-  assert.equal(gone.children[0].tagName, "H3");
+  assert.equal(gone.children.filter((one) => !one.matches(".qa-card-close"))[0].tagName, "H3");     // a card's Close (wide only) aside
 });
 
 // 3. The heard line's words while the page does not ask because it is hidden are short: one line wherever the service's own sentence is one.
@@ -1390,6 +1392,21 @@ test("signed out, the poll learns it: the held watch stops at once, the held pre
   assert.equal(h.fetched.length, asked);                                    // no request of any kind
   assert.equal(h.live().filter((one) => one.ms > 0 && one.fn.name !== "clear").length, 0);
   assert.equal(watchLineOf(h.doc, "t-ACM-1"), api.STOPPED);
+});
+
+test("an earlier version of the service answers (put back under this page): the held watch stops with the poll, as signed out", async () => {
+  const h = start(harness({ html: HELD_PRESS_PAGE() }));
+  await h.wait(api.HELD_DELAYS_MS[0]);
+  assert.equal(heldAsks(h), 1);
+  changeTo(h, "fragment_changed.html");
+  h.answers.board = () => ({ status: 200, body: FIX("fragment_changed.html").replace(" data-qa-lanes>", ">") });
+  await h.wait(20000);                                                      // the poll's next ask
+  const asked = h.fetched.length;
+  assert.match(said(h.doc), /earlier version.*reload this page/);
+  assert.equal(watchLineOf(h.doc, "t-ACM-1"), api.STOPPED);
+  assert.doesNotMatch(h.doc.body.textContent, ASKING_CLAIM);
+  await h.wait(600000);
+  assert.equal(h.fetched.length, asked);                                    // no request of any kind
 });
 
 for (const [kind, page] of [["held", HELD_PRESS_PAGE], ["pending", PENDING_PAGE]]) {

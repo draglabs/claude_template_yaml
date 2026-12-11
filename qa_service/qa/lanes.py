@@ -1,4 +1,4 @@
-"""The lanes' tickets (W-J4, behind the `lanes` switch): what the service keeps of a project's open tickets, labelled or not, and of its
+"""The lanes' tickets (W-J4; on every project since W-J16): what the service keeps of a project's open tickets, labelled or not, and of its
 company's goals, read in one list call and one goals call a refresh. Nothing here is drawn: W-J5 draws the lanes from it.
 
 Decides only (but `kept_of`, which reads the project's store): no request, no clock. Times are epoch seconds and are passed in.
@@ -51,7 +51,6 @@ from .wellformed import as_kept, usable_id
 if TYPE_CHECKING:
     from .registry import Project
 
-SWITCH = "lanes"
 # The statuses of an open ticket, as the board's list is asked for them (read on the live board, 2026-12-10).
 OPEN_STATUSES = ("todo", "in_progress", "blocked", "backlog", "in_review")
 # The most rows the one list is asked for. A live row is about 5.3 KB (29 rows, 153 KB, read 2026-12-10): 500 rows are about 2.6 MB,
@@ -347,12 +346,9 @@ def version_part(kept: Optional[Kept]) -> Any:
 
 
 def kept_of(project: "Project") -> Optional[Kept]:
-    """What W-J5 draws the lanes from: the project's kept read, or None while the switch is off, nothing usable is kept, the kept list is a
-    key's refusal, or what is kept is of another company than the registration's (a changed registration: read again). Of what is kept,
+    """What W-J5 draws the lanes from: the project's kept read, or None while nothing usable is kept, the kept list is a key's refusal, or what is kept is of another company than the registration's (a changed registration: read again). Of what is kept,
     only the tickets of the registration's ticket prefix as it is now (changed since the read: the others are another board's)."""
-    from . import switches, waiting as waiting_rules
-    if not switches.is_on(project, SWITCH):
-        return None
+    from . import waiting as waiting_rules
     listed = project.store.load_list()
     snapshot = waiting_rules.snapshot_of(listed.body if listed else None)
     if snapshot is None or snapshot.refusal:

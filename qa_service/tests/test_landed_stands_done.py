@@ -1,3 +1,4 @@
+import helpers
 """W-H16: a held press the service knows landed stands as done. The board applied its update (in progress, handed to the press's agent,
 the label it adds) and never wrote its comment: a read with the ticket in hand that finds it so records the press `done`, with that remark
 kept. It has its pressed section and its "where it is" line, the remark is said there for as long as the section stands, and the notes
@@ -89,7 +90,7 @@ class StandsAsDoneTest(Applied):
         self.stands()
         block = n.section(text, KEY2)
         self.assertIn(PRESSED, block)
-        self.assertEqual(block.count(LANDED_ITSELF + ", so " + NOTES_BACK), 1)        # told by the open and said by the section: once
+        self.assertEqual(helpers.no_card_copy(block).count(LANDED_ITSELF + ", so " + NOTES_BACK), 1)        # told by the open and said by the section: once
         self.assertNotIn("Sent, with your note", text)
         self.assertNotIn("reached ACM-2 after all", text)
         self.assertEqual([(d.body, d.held) for d in self.drafts()], [("rode with the accept", False)])
@@ -118,7 +119,7 @@ class StandsAsDoneTest(Applied):
         self.assertIn(LANDED_ITSELF + ", so " + NOTES_BACK, text)
         self.assertNotIn("Sent, with your note", text)
         self.assertNotIn("reached ACM-2 after all", text)
-        self.assertEqual(text.count(LANDED_ITSELF), 1)
+        self.assertEqual(helpers.no_card_copy(text).count(LANDED_ITSELF), 1)
 
     def test_finish_this_press_is_never_offered_and_a_forged_finish_sends_nothing(self):
         self.settled_by_the_open()

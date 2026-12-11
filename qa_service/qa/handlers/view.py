@@ -77,8 +77,7 @@ def one_section(request: Request) -> Response:
     shown = sections[key]
     if kept is not None and not (shown.get("press") or {}).get("unconfirmed"):
         request.app.refresher.read_asked(project, ("runs",))         # a held section has no place to look for: nothing is queued for it
-    return Response.html(pages.render_for(request, "_acts.html", acts=shown, csrf=request.session.csrf,
-                                          card_feet=lanes_part.card_feet(request)))
+    return Response.html(pages.render_for(request, "_acts.html", acts=shown, csrf=request.session.csrf))
 
 
 # All the reads a page open makes for held presses share this many seconds. What does not fit is left to the poll or the next open.

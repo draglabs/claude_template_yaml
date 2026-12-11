@@ -65,7 +65,7 @@
         </details>
         {% endif %}
         {% with pulls = entry.pulls %}{% include "_pulls.html" %}{% endwith %}
-        {% with acts = entry.acts, card_feet = boards is not none %}{% include "_acts.html" %}{% endwith %}
+        {% with acts = entry.acts %}{% include "_acts.html" %}{% endwith %}
       </article>
       {% endfor %}{% if tab.id != "planning" and not (waiting.tickets|selectattr("tab", "equalto", tab.id)|list) %}
       <p class="qa-empty">Nothing of this board project is waiting for you. Its closed tickets are under Archive.</p>{% endif %}
@@ -97,7 +97,7 @@
         {% else %}<p class="qa-empty">The Strategist has not written on this ticket yet. Open the ticket.</p>{% endif %}
         {% endif %}
         {% with pulls = entry.pulls %}{% include "_pulls.html" %}{% endwith %}
-        {% with acts = entry.acts, card_feet = boards is not none %}{% include "_acts.html" %}{% endwith %}
+        {% with acts = entry.acts %}{% include "_acts.html" %}{% endwith %}
       </article>
       {% endfor %}
     {% endif %}
