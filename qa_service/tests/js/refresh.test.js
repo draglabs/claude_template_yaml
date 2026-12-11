@@ -1654,3 +1654,22 @@ test("W-J9: Run it again, a form post the browser follows, says it is on its way
     assert.equal(again.defaultPrevented, false);
   }
 });
+
+test("W-J9, switch on but the page no longer asking (signed out, the switch turned off): a press leaves the foot bar's lasting sentence as it is", async () => {
+  for (const [status, words] of [[401, /signed out/], [404, /no longer looks for changes/]]) {
+    const h = start(harness());
+    h.answers.version = () => ({ status, body: status === 401 ? JSON.stringify({ signed_in: false }) : "<!doctype html>" });
+    await h.tick();
+    const before = h.doc.querySelector("[data-qa-said]").outerHTML;
+    assert.match(said(h.doc), words);
+    const post = onItsWay(h);
+    press(h, "t-ACM-1", "Save note");
+    await h.wait(0);
+    assert.equal(h.doc.querySelector("[data-qa-said]").outerHTML, before, String(status));      // the bar is not used: it says what stays true
+    const line = sending(h.doc)[0];
+    assert.equal(line.getAttribute("role"), "status", String(status));                           // the section's own line is the voice
+    assert.equal(line.textContent, WAY("Save note"));
+    await post.answer(actsAnswer("page.html", "t-ACM-1", "Note saved."));
+    assert.equal(h.doc.querySelector("[data-qa-said]").outerHTML, before, String(status));
+  }
+});
