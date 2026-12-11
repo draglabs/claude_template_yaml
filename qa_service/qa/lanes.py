@@ -50,7 +50,7 @@ from .times import parse_time
 from .agent_names import BUILDERS, LEAD, REFACTOR          # whose a ticket is: its assignee's name on the board (the spec)
 from .presses import RESOLVED as CLOSED_STATUSES            # a closed ticket's statuses: not kept, and not a row that could not be read
 from .waiting import MORE, blockers_of, label_names
-from .wellformed import as_kept, ticket_name, usable_id
+from .wellformed import as_kept, is_ticket_name, ticket_name, usable_id
 
 if TYPE_CHECKING:
     from .registry import Project
@@ -296,8 +296,8 @@ def read(rows: Sequence[Any], dropped: Sequence[Tuple[str, str]], *, company: st
         if not _ours(row, company, prefix):
             continue
         identifier, issue_id, status = _id(row.get("identifier")), _id(row.get("id")), row.get("status")
-        if not identifier or not issue_id or not isinstance(status, str):
-            unreadable += 1
+        if not identifier or not issue_id or not isinstance(status, str) or not is_ticket_name(identifier):
+            unreadable += 1                     # W-J7: an identifier that is not a ticket name could share a section key with another
             continue
         project_id = _id(row.get("projectId"))
         if status not in OPEN_STATUSES and status not in CLOSED_STATUSES:
