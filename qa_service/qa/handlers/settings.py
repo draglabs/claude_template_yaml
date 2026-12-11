@@ -168,6 +168,8 @@ def post(request: Request) -> Response:
                                  "Nothing was changed.", ok=False, status=500, typed=_typed(request))
                 registry.commit(name, change.registration, change.secrets)
                 unfinished = _finish_up(request, store, change)
+                # W-J8: what is read may change with it (the board's key, its prefix), as with a switch: the floor lifts, once a floor.
+                request.app.refresher.changed(registry.by_host(request.host), free=True)
             break
         else:
             raise rules.Refused(SOMETHING_ELSE)

@@ -313,6 +313,17 @@ class StepsTest(LanesCase):
         self.fake.run_behind()
         self.assertEqual(self.counted(), {"open_tickets": 1, "goals": 1})
 
+    def test_switched_on_from_the_settings_page_the_next_open_reads_it_inside_the_lists_floor(self):
+        self.store().set_switch(SWITCH, False)
+        self.refresh()
+        self.page()                                     # the lists' floor is claimed now
+        self.fake.run_behind()
+        self.board.calls.clear()
+        self.post("/settings/switch", name=SWITCH, state="on")
+        self.page()
+        self.fake.run_behind()
+        self.assertEqual(self.counted(), {"open_tickets": 1, "goals": 1})
+
     def test_requests_inside_the_floor_read_it_once(self):
         self.refresh()
         self.board.calls.clear()

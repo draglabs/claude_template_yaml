@@ -372,6 +372,7 @@ class Refresher:
         # latest change is not under its floor.
         self._begun: Dict[Tuple[str, str], Tuple[float, int]] = {}
         self._changes: Dict[str, int] = {}
+        self._freed: Dict[str, float] = {}           # per project, when a change that costs nothing to repeat last lifted the floor
         self._holding: Dict[str, Tuple[str, ...]] = {}     # the steps of the read behind a page that holds a project's lock now
         self._guard = threading.Lock()
 
@@ -954,11 +955,18 @@ class Refresher:
         latest = self._current(project) if self._current is not None else project
         return self.read_behind(latest, tuple(step for step in ALL_STEPS if step in queued))
 
-    def changed(self, project: Project) -> None:
+    def changed(self, project: Project, free: bool = False) -> None:
         """Something a person waits on changed the board or what the service reads of it (a press, a note sent, a switch changed, a
-        settle): the next request that would read a floored step reads it, inside its floor or not, once per step (W-J8)."""
+        settle): the next request that would read a floored step reads it, inside its floor or not, once per step (W-J8). `free`: it
+        can be made again at once at no cost to who makes it (a press that left no record, a switch or a setting changed), so it
+        lifts the floor at most once a floor: posted over and over it adds one read a floor, and never turns the floor off."""
+        name, now = project.registration.project, self._clock()
         with self._guard:
-            name = project.registration.project
+            if free:
+                last = self._freed.get(name)
+                if last is not None and 0 <= now - last < fresh.lists_floor_s(self._services.page_periods):
+                    return
+                self._freed[name] = now
             self._changes[name] = self._changes.get(name, 0) + 1
 
     def _stamp(self, project: Project, step: str) -> None:
