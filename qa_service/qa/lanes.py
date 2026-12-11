@@ -133,6 +133,8 @@ class Kept:
     goals: Tuple[Tuple[str, str], ...] = ()       # (id, title) of the company's goals
     goals_problem: str = ""          # why the latest goals read failed (no error: the goals kept are the last read)
     projects: Tuple[Tuple[str, str], ...] = field(default_factory=tuple)      # the board's project names it was read with
+    projects_asked_at: Optional[float] = None     # when the names were last asked of the board for a project not known
+    unplaced: Tuple[str, ...] = ()   # the project ids rows named that the board's names did not hold then: not asked again within the hour
 
     def to_json(self) -> str:
         data = asdict(self)
@@ -151,6 +153,7 @@ class Kept:
             data["tickets"] = tuple(OpenTicket.from_dict(one) for one in data["tickets"])
             data["goals"] = tuple((one[0], one[1]) for one in data["goals"])
             data["projects"] = tuple((one[0], one[1]) for one in data["projects"])
+            data["unplaced"] = tuple(data["unplaced"])
             return cls(**data)
         except (ValueError, RecursionError, TypeError, KeyError, AttributeError, IndexError):
             return None
@@ -172,10 +175,20 @@ def _ours(row: Mapping[str, Any], company: str, prefix: str) -> bool:
         isinstance(named, str) and named != company)
 
 
-def unknown_projects(rows: Sequence[Any], company: str, prefix: str, names: Mapping[str, str]) -> bool:
-    """Whether a row of this board names a board project whose name is not known: the one case a read asks the board for the names."""
-    return any(isinstance(row, Mapping) and _ours(row, company, prefix) and usable_id(row.get("projectId")) and row["projectId"] not in names
-               for row in rows)
+def unknown_projects(rows: Sequence[Any], company: str, prefix: str, names: Mapping[str, str]) -> set:
+    """The board projects rows of this board name whose names are not known: the one case a read asks the board for the names."""
+    return {row["projectId"] for row in rows if isinstance(row, Mapping) and _ours(row, company, prefix) and usable_id(row.get("projectId"))
+            and row["projectId"] not in names}
+
+
+def ask_projects(unknown: Collection[str], previous: Optional[Kept], now: float, recheck_s: float) -> bool:
+    """Whether the board's project names are asked now: a row names a project not known that was not already unknown at the last ask, or
+    that ask is `recheck_s` old (a project the board never names, such as one archived, costs one call an hour, not one a read)."""
+    if not unknown:
+        return False
+    if previous is None or previous.projects_asked_at is None or now - previous.projects_asked_at >= recheck_s:
+        return True
+    return bool(set(unknown) - set(previous.unplaced))
 
 
 def goals_from(rows: Sequence[Any], company: str) -> Tuple[Tuple[str, str], ...]:
@@ -199,7 +212,8 @@ def _waited(lane_since: float, updated: Optional[float]) -> float:
 
 def read(rows: Sequence[Any], dropped: Sequence[Tuple[str, str]], *, company: str, prefix: str, registered: Collection[str],
          agents: Mapping[str, str], previous: Optional[Kept], began: float, waiting: Mapping[str, Tuple[str, Optional[float], bool]],
-         goals: Tuple[Tuple[str, str], ...], goals_problem: str, projects: Mapping[str, str], limit: int = OPEN_LIMIT) -> Kept:
+         goals: Tuple[Tuple[str, str], ...], goals_problem: str, projects: Mapping[str, str], limit: int = OPEN_LIMIT,
+         projects_asked_at: Optional[float] = None, unplaced: Collection[str] = ()) -> Kept:
     """What one read keeps. `rows` and `dropped`: the board's answer to the open list (Answer.value, Answer.dropped); `registered`: the ids
     of the board projects the registration names; `agents`: agent id -> name; `previous`: the read kept before (its stays and runs carry
     over); `began`: when this read began; `waiting`: ticket id -> (the lane today's page has it waiting in, the time it shows the wait
@@ -244,7 +258,8 @@ def read(rows: Sequence[Any], dropped: Sequence[Tuple[str, str]], *, company: st
             lane=lane, lane_since=since, lane_updated=updated, waited_from=waited, at_least=at_least))
     came = len(rows) + len(dropped)
     return Kept(company=company, tickets=tuple(found), came=came, full=came >= limit, unreadable=unreadable, elsewhere=elsewhere,
-                goals=tuple(goals), goals_problem=goals_problem, projects=tuple(sorted(projects.items())))
+                goals=tuple(goals), goals_problem=goals_problem, projects=tuple(sorted(projects.items())),
+                projects_asked_at=projects_asked_at, unplaced=tuple(sorted(unplaced)))
 
 
 def version_part(kept: Optional[Kept]) -> Any:

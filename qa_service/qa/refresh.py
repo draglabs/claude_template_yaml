@@ -632,19 +632,25 @@ class Refresher:
         names = dict(previous.projects) if previous else {}
         names.update(snapshot.projects)
         problem = answer.problem if not answer.ok else ""
-        if answer.ok and lanes.unknown_projects(answer.value, company, prefix, names):
+        unknown = lanes.unknown_projects(answer.value, company, prefix, names) if answer.ok else set()
+        asked_at, unplaced = (previous.projects_asked_at, set(previous.unplaced) & unknown) if previous else (None, set())
+        if lanes.ask_projects(unknown, previous, began, LABELS_RECHECK_S):
             asked = _one_ask(board.projects, "reading the board's projects")
             if asked.ok:
                 names.update(asked.value)
+                asked_at, unplaced = began, {one for one in unknown if one not in names}
             else:
                 problem = "the board's projects could not be read, so the open tickets cannot be placed: %s" % asked.problem
+        if goals_answer.ok:
+            goals_kept = lanes.goals_from(goals_answer.value, company)
+        else:          # refused: none for this key; silent or failing: the goals last read stand
+            goals_kept = () if goals_answer.status in (401, 403, 404) else (previous.goals if previous else ())
         if not problem:
             found = lanes.read(answer.value, answer.dropped, company=company, prefix=prefix, registered=lanes.registered_ids(names, registration),
                                agents={agent_id: name for name, agent_id in snapshot.agents.items()}, previous=previous, began=began,
                                waiting=_waiting_lanes(snapshot),
-                               goals=lanes.goals_from(goals_answer.value, company) if goals_answer.ok else (previous.goals if previous else ()),
-                               goals_problem="" if goals_answer.ok else goals_answer.problem or NO_WORDS, projects=names,
-                               limit=lanes.OPEN_LIMIT)
+                               goals=goals_kept, goals_problem="" if goals_answer.ok else goals_answer.problem or NO_WORDS, projects=names,
+                               limit=lanes.OPEN_LIMIT, projects_asked_at=asked_at, unplaced=unplaced)
         with self._held(project) as current:
             if not current:
                 return
