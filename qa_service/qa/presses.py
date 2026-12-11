@@ -13,6 +13,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 from . import comments
 from .answer import Answer
 from .comments import Commits
+from .wellformed import ticket_name
 
 IN_PROGRESS = "in_progress"
 # A press is sent at once, in the request: its board calls share this much time, and its update is given all that is left of it.
@@ -115,18 +116,14 @@ NO_BLOCKERS_SAID = ("The board's read of %s did not say which tickets it waits o
 
 def open_blockers(row: Mapping[str, Any]) -> Optional[Tuple[str, ...]]:
     """The open blockers of a ticket as its single read gives them (`blockedBy`: the list rows do not carry it), each by its identifier
-    (its id when it has none); None when the read does not carry the list. Open: any status but the resolved ones, a status not said
-    included. The one place Start's outcome is decided from (decide)."""
+    ("a ticket" for one whose identifier does not read as one, wellformed.ticket_name); None when the read does not carry the list, or
+    an entry of it is not a ticket's row (then what it waits on is not known, and nothing is sent). Open: any status but the resolved
+    ones, a status not said included. The one place Start's outcome is decided from (decide)."""
     listed = row.get("blockedBy")
-    if not isinstance(listed, list):
+    if not isinstance(listed, list) or not all(isinstance(one, Mapping) for one in listed):
         return None
-    found = []
-    for one in listed:
-        if not isinstance(one, Mapping) or (isinstance(one.get("status"), str) and one["status"].strip() in RESOLVED):
-            continue
-        name = one.get("identifier") if isinstance(one.get("identifier"), str) and one["identifier"].strip() else one.get("id")
-        found.append(name.strip() if isinstance(name, str) and name.strip() else "a ticket")
-    return tuple(found)
+    return tuple(ticket_name(one.get("identifier")) or "a ticket" for one in listed
+                 if not (isinstance(one.get("status"), str) and one["status"].strip() in RESOLVED))
 
 
 def decide(kind_name: str, row: Mapping[str, Any], board_labels: Mapping[str, str], board_agents: Mapping[str, str],

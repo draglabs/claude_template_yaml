@@ -115,6 +115,17 @@ def usable_id(value: Any) -> bool:
             and not any(unicodedata.category(one) == "Cc" for one in value))
 
 
+# Another ticket's identifier as a board writes one (a prefix, a dash, a number), and nothing else: no markup, no address, no length.
+_TICKET_NAME = re.compile(r"[A-Za-z][A-Za-z0-9]{0,15}-[0-9]{1,9}")
+
+
+def ticket_name(value: Any) -> str:
+    """The identifier the board gives for ANOTHER ticket than the one a row is of (a blocker), to be said in a sentence and kept on a
+    record: as it was sent when it reads as a ticket's identifier, else "" and the caller says "a ticket". A sentence of the service's
+    has its bare addresses made pressable (text.addresses), so nothing else from the board is put in one."""
+    return value.strip() if isinstance(value, str) and _TICKET_NAME.fullmatch(value.strip()) else ""
+
+
 # A number as this service writes it: ASCII digits, no sign, no leading zero. Not str.isdigit, which takes "²" and "٠".
 _WHOLE = re.compile(r"0|[1-9][0-9]*")
 # SQLite's largest row id: the most a row's number from a form or an address may be.
