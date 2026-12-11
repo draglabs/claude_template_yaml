@@ -45,7 +45,15 @@ class Case(n.Case):
             self.board.issues[row["id"]] = dict(row)
         self.page()
         self.fake.run_behind()
+        self.never_read()
         self.board.calls.clear()
+
+    def never_read(self):
+        """W-J19: a board shown reads the closed list as an Archive shown does (the board's Complete lane). These tests begin where the
+        list has not been read yet, as before any page was shown."""
+        from contextlib import closing
+        with closing(self.store()._connect()) as conn:
+            conn.execute("delete from archive_list")
 
     def store(self):
         return self.registry_store()
@@ -76,9 +84,9 @@ class SubTabsTest(Case):
         self.fake.run_behind()
         return text, list(self.board.calls)
 
-    def test_not_open_each_tab_has_two_sub_tabs_and_nothing_archived_is_read_or_drawn(self):
+    def test_not_open_each_tab_has_two_sub_tabs_and_nothing_archived_is_drawn_and_the_list_is_read_for_the_board(self):
         text, _ = self.calls_of_an_open()
-        self.assertEqual(self.names("closed_tickets"), [])
+        self.assertEqual(self.names("closed_tickets"), ["closed_tickets"])         # W-J19: the board's Complete lane is drawn from it
         # W-J16, ruled 2026-12-11: the sub-tabs are "Board" and "Archive", the Archive with no count (the address keeps `waiting`).
         self.assertIn('aria-label="The board or the Archive"', text)
         self.assertRegex(text, r'<a href="/\?tab=p-p1" data-qa-sub="waiting" aria-current="page">Board</a>')
@@ -206,6 +214,7 @@ class TabsTest(Case):
         self.clock.forward(60)
         self.page()
         self.fake.run_behind()
+        self.never_read()                       # W-J19: the board shown just now read the list
         first = self.archive("/?tab=p-p1&sub=archive")
         self.assertIn('data-qa-archive="p-p1"', first)
         self.assertIn('data-qa-tab="p-p1" aria-current="page"', first)
@@ -660,20 +669,21 @@ class UnheldTest(Case):
 
 
 class CostTest(Case):
-    def test_the_poll_reads_the_list_of_an_open_archive_once_a_period_and_nothing_else(self):
+    def test_the_poll_reads_the_list_once_a_period_whether_a_board_or_an_archive_is_shown(self):
+        # W-J19: a board's poll makes the read due as an open Archive's does: one floor, one read a period for the two.
         self.opened()
         self.fake.run_behind()
         self.board.calls.clear()
-        self.client.get("/view/version", HOST)                           # no Archive open on this page
-        self.clock.forward(archive.LIST_EVERY_S)
         self.client.get("/view/version", HOST)
+        self.client.get("/view/version?tab=p-p1&sub=archive", HOST)
         self.fake.run_behind()
         self.assertEqual(self.names("closed_tickets"), [])
-        answer = self.client.get("/view/version?tab=p-p1&sub=archive", HOST)
-        self.assertIn("archive", answer.text)
+        self.clock.forward(archive.LIST_EVERY_S)
+        self.client.get("/view/version", HOST)                           # no Archive open on this page: a board
         self.fake.run_behind()
         self.assertEqual(self.names("closed_tickets"), ["closed_tickets"])
-        self.client.get("/view/version?tab=p-p1&sub=archive", HOST)
+        answer = self.client.get("/view/version?tab=p-p1&sub=archive", HOST)
+        self.assertIn("archive", answer.text)
         self.fake.run_behind()
         self.assertEqual(self.names("closed_tickets"), ["closed_tickets"])
 

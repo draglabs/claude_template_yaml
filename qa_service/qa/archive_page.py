@@ -113,7 +113,7 @@ def problem_of(kept: Optional["ArchiveList"]) -> str:
     return kept.problem if kept and kept.problem and (kept.read_at is None or (kept.tried_at or 0) >= kept.read_at) else ""
 
 
-def complete(snapshot: Optional[Snapshot], kept: Optional["ArchiveList"], now: float, tab_ids: Sequence[str], framed: bool, phase: str,
+def complete(snapshot: Optional[Snapshot], kept: Optional["ArchiveList"], now: float, tab_ids: Sequence[str], phase: str,
              open_kept: Any, sections: Mapping[str, Tuple[str, str]], board: str, prefix: str) -> Dict[str, Dict[str, Any]]:
     """W-J19: each tab's Complete lane, by tab id, from the kept closed list as the Archive draws it: the tab's archive.COMPLETE newest
     closed tickets (the Archive's own order and tab rule), each with its phase when its goal is a kept goal (`open_kept`: the lanes'
@@ -127,7 +127,8 @@ def complete(snapshot: Optional[Snapshot], kept: Optional["ArchiveList"], now: f
     goals = dict(listed.goals) if listed is not None and listed.goals is not None else None
     narrowed = bool(phase) and goals is not None
     goal_titles = dict(open_kept.goals) if open_kept is not None else {}
-    index = ticket_links.index_of(open_kept, listed, sections, snapshot.projects if snapshot is not None else None, planning, framed, phase)
+    # Never framed: the lane is shown only on the wide page; the window's board (never shown) is the page's, in its print too.
+    index = ticket_links.index_of(open_kept, listed, sections, snapshot.projects if snapshot is not None else None, planning, False, phase)
     found = {}
     for tab in tab_ids:
         mine = archive.of_tab(listed, tab, names, planning) if listed is not None else []
@@ -137,7 +138,7 @@ def complete(snapshot: Optional[Snapshot], kept: Optional["ArchiveList"], now: f
             "fill": archive.COMPLETE_FILL_PHASE if narrowed else archive.COMPLETE_FILL,
             "every_phase": archive.EVERY_PHASE if phase and listed is not None and not narrowed else "",
             "empty": archive.EMPTY_PHASE if narrowed else archive.EMPTY,
-            "archive": tab_rules.address(tab, framed, sub=archive.SUB_ARCHIVE, phase=phase),
+            "archive": tab_rules.address(tab, False, sub=archive.SUB_ARCHIVE, phase=phase),
             "cards": [{"key": one.key, "identifier": one.identifier, "title": one.title[:lanes.TITLE_MAX],
                        "phase": goal_titles.get((goals or {}).get(one.id, ""), ""), "closed": _accepted_words(one, now),
                        "href": ticket_links.target(one.identifier, index, board, prefix)} for one in shown]}

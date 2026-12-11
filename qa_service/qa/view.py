@@ -755,7 +755,7 @@ def build(registration: "Registration", kept: Optional["KeptList"], rows: Mappin
         # W-J5: every tab's board, a tab with no card drawn with its six lanes empty; the open card is not part of any print (open_key).
         # W-J19: each board ends with its Complete lane, from the Archive's kept closed list: in the board's print, never in a count.
         from . import archive_page          # it draws on this module (acts, when_words): imported here, where it is used
-        closed = archive_page.complete(snapshot, lanes_in.closed, now, [one["id"] for one in page["tabs"]], framed, phase, lanes_in.kept,
+        closed = archive_page.complete(snapshot, lanes_in.closed, now, [one["id"] for one in page["tabs"]], phase, lanes_in.kept,
                                        page["sections"], api_base(registration.board.base_url), registration.board.ticket_prefix)
         page["boards"] = {one["id"]: dict(boards.get(one["id"]) or lanes_page.empty_board(lanes_in.kept), label=one["label"],
                                           complete=closed[one["id"]]) for one in page["tabs"]}

@@ -32,6 +32,12 @@ def counts(text):
 
 
 class Case(ta.Case):
+    def setUp(self):
+        super().setUp()
+        self.page()                     # ta.Case begins with the list not read: a board shown reads it
+        self.fake.run_behind()
+        self.board.calls.clear()
+
     def board_page(self, path="/?tab=p-p1"):
         return self.page(path=path)
 

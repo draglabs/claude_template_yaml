@@ -1079,3 +1079,25 @@ test("W-J6: a page drawn with no phase asks as before", async () => {
   await settle();
   assert.ok(h.fetched.every(([url]) => !url.includes("phase")), JSON.stringify(h.fetched));
 });
+
+// --- W-J19: the seventh lane, Complete: its cards are no cards the page counts, presses or opens ---
+
+test("W-J19: a ticket arriving in Complete redraws the board and says nothing; its cards are none the page counts", async () => {
+  const h = harness();
+  h.answers.board = () => ({ status: 200, body: FIX("lanes_fragment_closed.html") });       // only the closed list moved: ACM-301 closed
+  await poll(h);
+  const lane = boardOf(h.doc).querySelector("section.qa-lane-complete");
+  assert.ok(lane.querySelectorAll("li[data-qa-closed]").some((one) => one.getAttribute("data-qa-closed") === "a-ACM-301"));
+  assert.equal(lane.querySelectorAll("li[data-qa-card]").length, 0);
+  assert.equal(said(h.doc), "");
+});
+
+test("W-J19: a Complete card's link is the browser's: nothing opens over anything", async () => {
+  const h = harness();
+  h.answers.board = () => ({ status: 200, body: FIX("lanes_fragment_closed.html") });
+  await poll(h);
+  const link = boardOf(h.doc).querySelector("li[data-qa-closed] a");
+  const event = click(h.doc, link);
+  assert.ok(!event.defaultPrevented);
+  assert.equal(h.doc.querySelectorAll("article[data-qa-open-card]").length, 0);
+});

@@ -154,7 +154,7 @@ body.qa-framed main.qa article.qa-team-answer > :not(.qa-team-line) { display: n
 .qa-board .qa-btn-go:disabled { background: #4a4a4a; border-color: #4a4a4a; }
 .qa-board .qa-btn:not(.qa-btn-go):disabled { background: #e4e6ea; color: #4a4a4a; border: 1px dashed #4a4a4a; }
 .qa-board .qa-problem { background: #fff; }
-.qa-lanes { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: .75rem; align-items: start; }
+.qa-lanes { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .75rem; align-items: start; }
 .qa-lane { min-width: 0; display: flex; flex-direction: column; gap: .5rem; }
 .qa-lane-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 0 .5rem; background: #fff; border: 1.5px solid #12161C; border-radius: 8px; padding: .55rem .7rem; }
 .qa-lane-whose { grid-column: 1; margin: 0; font: 600 .7rem/1.3 system-ui, sans-serif; letter-spacing: .07em; text-transform: uppercase; color: #3F4651; }
@@ -235,7 +235,7 @@ html { scroll-padding-bottom: calc(var(--qa-bar, 0px) + .75rem); }
 main.qa { padding-bottom: calc(var(--qa-bar-room, 0px) + 2rem); }
 .qa-chat { bottom: calc(1rem + var(--qa-bar, 0px)); }
 .qa-chat-panel { max-height: min(32rem, calc(100vh - 6rem - var(--qa-bar, 0px))); }
-</style><div id="qa-refresh" hidden data-qa-refresh="{&#34;ceiling_ms&#34;: 120000, &#34;poll_ms&#34;: 20000, &#34;said_ms&#34;: 60000}" data-qa-version="12de89474c155ff8" data-qa-ages="6000000"></div>
+</style><div id="qa-refresh" hidden data-qa-refresh="{&#34;ceiling_ms&#34;: 120000, &#34;poll_ms&#34;: 20000, &#34;said_ms&#34;: 60000}" data-qa-version="a0e54768549dbdbf" data-qa-ages="6000000"></div>
   <p class="qa-sub" data-qa-heard>Heard from the board less than a minute ago.</p>
   <div data-qa-lines><p class="qa-sub" data-qa-said role="status" aria-live="polite"></p>
   <p class="qa-sub" data-qa-held></p></div><!-- /refresh -->
@@ -264,7 +264,7 @@ main.qa { padding-bottom: calc(var(--qa-bar-room, 0px) + 2rem); }
   
   <div class="qa-panel" id="qa-tab-0" data-qa-panel="p-p1">
 
-  <div class="qa-board" data-qa-board="p-p1" data-qa-unit="board-p-p1" data-qa-fp="8feacb249cae5b3f.0bb794d210a79b4d">
+  <div class="qa-board" data-qa-board="p-p1" data-qa-unit="board-p-p1" data-qa-fp="42ddda8bc3b8a43d.16cdba2f5451d77b">
     <div class="qa-board-head">
       <div>
         <p class="qa-board-count"><span class="qa-board-number">2</span> waiting for you</p>
@@ -355,6 +355,67 @@ main.qa { padding-bottom: calc(var(--qa-bar-room, 0px) + 2rem); }
         </ol>
         
       </section>
+    
+      <section class="qa-lane qa-lane-complete" aria-labelledby="qa-complete-0" data-qa-complete="p-p1">
+        <div class="qa-lane-head">
+          <p class="qa-lane-whose">Closed</p>
+          <h3 id="qa-complete-0"><span class="qa-lane-n">7</span> Complete</h3>
+        </div>
+        <p class="qa-lane-fill">The ten most recently closed, newest first. Not counted.</p>
+        <ol class="qa-cards">
+        <li class="qa-card qa-card-closed" data-qa-closed="a-ACM-125">
+          <p class="qa-card-top"><a class="qa-card-id" href="/?tab=p-p1&amp;sub=archive&amp;shown=10&amp;open=ACM-125#a-ACM-125">ACM-125</a></p>
+          <p class="qa-card-title"><bdi>Closed ticket 125</bdi></p>
+          <p class="qa-card-line">Accepted 2026-11-25 10:00 UTC, 50 days before this was drawn.</p>
+        </li>
+        <li class="qa-card qa-card-closed" data-qa-closed="a-ACM-124">
+          <p class="qa-card-top"><a class="qa-card-id" href="/?tab=p-p1&amp;sub=archive&amp;shown=10&amp;open=ACM-124#a-ACM-124">ACM-124</a></p>
+          <p class="qa-card-title"><bdi>Closed ticket 124</bdi></p>
+          <p class="qa-card-line">Accepted 2026-11-24 10:00 UTC, 51 days before this was drawn.</p>
+        </li>
+        <li class="qa-card qa-card-closed" data-qa-closed="a-ACM-123">
+          <p class="qa-card-top"><a class="qa-card-id" href="/?tab=p-p1&amp;sub=archive&amp;shown=10&amp;open=ACM-123#a-ACM-123">ACM-123</a></p>
+          <p class="qa-card-title"><bdi>Closed ticket 123</bdi></p>
+          <p class="qa-card-line">Accepted 2026-11-23 10:00 UTC, 52 days before this was drawn.</p>
+        </li>
+        <li class="qa-card qa-card-closed" data-qa-closed="a-ACM-122">
+          <p class="qa-card-top"><a class="qa-card-id" href="/?tab=p-p1&amp;sub=archive&amp;shown=10&amp;open=ACM-122#a-ACM-122">ACM-122</a></p>
+          <p class="qa-card-title"><bdi>Closed ticket 122</bdi></p>
+          <p class="qa-card-line">Accepted 2026-11-22 10:00 UTC, 53 days before this was drawn.</p>
+        </li>
+        <li class="qa-card qa-card-closed" data-qa-closed="a-ACM-121">
+          <p class="qa-card-top"><a class="qa-card-id" href="/?tab=p-p1&amp;sub=archive&amp;shown=10&amp;open=ACM-121#a-ACM-121">ACM-121</a></p>
+          <p class="qa-card-title"><bdi>Closed ticket 121</bdi></p>
+          <p class="qa-card-line">Accepted 2026-11-21 10:00 UTC, 54 days before this was drawn.</p>
+        </li>
+        <li class="qa-card qa-card-closed" data-qa-closed="a-ACM-120">
+          <p class="qa-card-top"><a class="qa-card-id" href="/?tab=p-p1&amp;sub=archive&amp;shown=10&amp;open=ACM-120#a-ACM-120">ACM-120</a></p>
+          <p class="qa-card-title"><bdi>Closed ticket 120</bdi></p>
+          <p class="qa-card-line">Accepted 2026-11-20 10:00 UTC, 55 days before this was drawn.</p>
+        </li>
+        <li class="qa-card qa-card-closed" data-qa-closed="a-ACM-119">
+          <p class="qa-card-top"><a class="qa-card-id" href="/?tab=p-p1&amp;sub=archive&amp;shown=10&amp;open=ACM-119#a-ACM-119">ACM-119</a></p>
+          <p class="qa-card-title"><bdi>Closed ticket 119</bdi></p>
+          <p class="qa-card-line">Accepted 2026-11-19 10:00 UTC, 56 days before this was drawn.</p>
+        </li>
+        <li class="qa-card qa-card-closed" data-qa-closed="a-ACM-118">
+          <p class="qa-card-top"><a class="qa-card-id" href="/?tab=p-p1&amp;sub=archive&amp;shown=10&amp;open=ACM-118#a-ACM-118">ACM-118</a></p>
+          <p class="qa-card-title"><bdi>Closed ticket 118</bdi></p>
+          <p class="qa-card-line">Accepted 2026-11-18 10:00 UTC, 57 days before this was drawn.</p>
+        </li>
+        <li class="qa-card qa-card-closed" data-qa-closed="a-ACM-117">
+          <p class="qa-card-top"><a class="qa-card-id" href="/?tab=p-p1&amp;sub=archive&amp;shown=10&amp;open=ACM-117#a-ACM-117">ACM-117</a></p>
+          <p class="qa-card-title"><bdi>Closed ticket 117</bdi></p>
+          <p class="qa-card-line">Accepted 2026-11-17 10:00 UTC, 58 days before this was drawn.</p>
+        </li>
+        <li class="qa-card qa-card-closed" data-qa-closed="a-ACM-116">
+          <p class="qa-card-top"><a class="qa-card-id" href="/?tab=p-p1&amp;sub=archive&amp;shown=10&amp;open=ACM-116#a-ACM-116">ACM-116</a></p>
+          <p class="qa-card-title"><bdi>Closed ticket 116</bdi></p>
+          <p class="qa-card-line">Accepted 2026-11-16 10:00 UTC, 59 days before this was drawn.</p>
+        </li>
+        </ol>
+        <p class="qa-lane-closing"><a href="/?tab=p-p1&amp;sub=archive">The whole Archive</a></p>
+      </section><!-- /complete -->
     </div>
     <p class="qa-lanes-under">A lane shows a ticket of this tab&#39;s board project by its label; a label names who must act, so the two lanes where the team is working have none.</p>
   </div><!-- /board -->
@@ -484,7 +545,7 @@ main.qa { padding-bottom: calc(var(--qa-bar-room, 0px) + 2rem); }
   
   <div class="qa-panel" id="qa-tab-1" data-qa-panel="planning" hidden>
 
-  <div class="qa-board" data-qa-board="planning" data-qa-unit="board-planning" data-qa-fp="61514824bec544ca.ebee6f56253caf62">
+  <div class="qa-board" data-qa-board="planning" data-qa-unit="board-planning" data-qa-fp="cc087d2bf209c145.2acb040e21e9aad9">
     <div class="qa-board-head">
       <div>
         <p class="qa-board-count"><span class="qa-board-number">1</span> waiting for you</p>
@@ -567,6 +628,16 @@ main.qa { padding-bottom: calc(var(--qa-bar-room, 0px) + 2rem); }
         <p class="qa-empty qa-lane-empty">Empty: no ticket is in this lane.</p>
         
       </section>
+    
+      <section class="qa-lane qa-lane-complete" aria-labelledby="qa-complete-1" data-qa-complete="planning">
+        <div class="qa-lane-head">
+          <p class="qa-lane-whose">Closed</p>
+          <h3 id="qa-complete-1"><span class="qa-lane-n">7</span> Complete</h3>
+        </div>
+        <p class="qa-lane-fill">The ten most recently closed, newest first. Not counted.</p>
+        <p class="qa-empty qa-lane-empty">No closed ticket of this board project is in the Archive.</p>
+        <p class="qa-lane-closing"><a href="/?tab=planning&amp;sub=archive">The whole Archive</a></p>
+      </section><!-- /complete -->
     </div>
     <p class="qa-lanes-under">A lane shows a ticket of this tab&#39;s board project by its label; a label names who must act, so the two lanes where the team is working have none.</p>
   </div><!-- /board -->

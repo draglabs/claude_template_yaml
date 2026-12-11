@@ -117,6 +117,7 @@ class ArchiveItemsTest(PhaseCase):
         self.board.rows_by_status = {"done": rows}
         for row in rows:
             self.board.issues[row["id"]] = dict(row)
+        self.clock.forward(ta.archive.LIST_EVERY_S)             # W-J19: the boards shown in setUp read the list (then empty)
         self.page(path="/?tab=p-p1&sub=archive")
         self.fake.run_behind()
         self.goals({2: "goal-2"})
