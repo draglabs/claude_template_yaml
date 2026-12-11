@@ -1553,9 +1553,11 @@
       halt();
       refresher.stop();
     };
+    // The foot bar is the voice only while the page asks: stopped (signed out, the switch turned off) it says what stays true, and is left so.
     var sendDeps = function () {
+      var bar = refresher && refresher.asking();
       return { doc: doc, later: function (fn, ms) { return win.setTimeout(fn, ms); },
-               say: refresher ? refresher.say : null, unsay: refresher ? refresher.unsay : null };
+               say: bar ? refresher.say : null, unsay: bar ? refresher.unsay : null };
     };
     var sending = function (form, submitter) {
       if (refresher) refresher.sending(form);
