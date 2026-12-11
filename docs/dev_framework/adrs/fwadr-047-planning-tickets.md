@@ -42,9 +42,12 @@ for a planning/strategist ticket the stage names are different."
 6. **A running ticket is asked first.** The user: "write it as an injection to the
    already running ticket, i do not need you multiplying tickets on me... there is no
    need to fear an omnibus ticket."
-7. **A cut ticket starts by itself.** One that depends on an open ticket carries the
-   board's blocked-by link and no label, and proceeds when the blocker closes. The user:
-   "yes I definitely wanted it to proceed automatically." The board wakes the holder
+7. **A cut ticket waits for the founder's Start, once.** It is cut with `fdr_start` and
+   is not built until he presses Start; the user (2026-12-10), asked whether a cut
+   ticket waits in Not started until he presses: "yes that is the idea." One that
+   depends on an open ticket carries the board's blocked-by link too, and after his one
+   Start proceeds by itself when the blocker closes. The user: "yes I definitely wanted
+   it to proceed automatically." The board wakes the holder
    (seen on ThankMu's board on 2026-12-03: a run within 6 seconds, reason
    `issue_blockers_resolved`, the ticket left `blocked` for the holder to move), and
    `board_meter.py --housekeep` wakes it when that wake is lost (`blockers-closed`).
