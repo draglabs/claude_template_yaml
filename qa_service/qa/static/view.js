@@ -273,6 +273,7 @@
   function watchLine(section, doc, text) {
     if (!doc.createElement || !section.appendChild) return;
     var old = section.querySelector ? section.querySelector(".qa-watch") : null;
+    if (old && old.textContent === text) return;          // W-J13: the same line is left as it is
     if (old && old.remove) old.remove();
     var line = doc.createElement("p");
     line.className = "qa-watch";
@@ -324,6 +325,12 @@
     title.focus({ preventScroll: true });
   }
 
+  // W-J13: what the service answered for a section is what is drawn: the section the watch drew from this very answer is left as it
+  // is, nothing in it rebuilt (the held watch asks every 10 seconds). Any other answer is drawn as before (W-H7: a still-held block that
+  // changed is drawn again).
+  var answeredWith = typeof WeakMap === "function" ? new WeakMap() : null;
+  function drawnAlready(old, html) { return Boolean(answeredWith) && answeredWith.get(old) === html; }
+
   // Asks for each pending section and swaps in its new HTML; the number still pending afterwards.
   function refreshPressed(deps) {
     var doc = deps.doc;
@@ -337,6 +344,7 @@
         return response.text().then(function (html) {
           var fresh = sectionId(html) === old.id ? new deps.DOMParser().parseFromString(html, "text/html").body.firstElementChild : null;
           if (!fresh) return 1;
+          if (drawnAlready(old, html)) return old.hasAttribute("data-qa-pending") ? 1 : 0;      // W-J13: nothing to draw
           if (busy(old)) return 1;
           // Where focus was before the swap: in the replaced section, or nowhere (the page itself), it goes to the new result
           // sentence, so how it ended is heard; in a field, button or link of any other section it is left where he put it.
@@ -347,6 +355,7 @@
           var follow = !active || active === doc.body || inside;
           var imported = doc.importNode(fresh, true);
           old.replaceWith(imported);
+          if (answeredWith) answeredWith.set(imported, html);
           cardActs(doc, imported, null);
           var said = follow && imported.querySelector ? imported.querySelector(".qa-result") : null;
           if (said && said.focus) { said.setAttribute("tabindex", "-1"); said.focus({ preventScroll: true }); }

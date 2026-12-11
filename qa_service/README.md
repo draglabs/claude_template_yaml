@@ -1543,6 +1543,7 @@ reload is the new one. The numbers are in one place, `qa/fresh.py`, and reach th
   the overlay closed), and a draw whose fragment has the press settled asks for that block as the held watch does
   (`/section?key=...&held=1`), so it is drawn with the same words, landed or not; a block he is in is tried again at the next ask.
   The fragment says nothing once-only (no `tell_once`, no kept result sentence). A block drawn with `data-qa-pending` starts that watch.
+  A block the watch drew from an answer, answered the same again, is left as it is: nothing in it is rebuilt at each ask (W-J13).
   While the page asks by itself it shows only its own held line: the block's own "Reload this page to ask the board again." is hidden
   (put in a `[data-qa-reload]` span by the script; the template and the page without script are unchanged), and shown again when the
   page stops asking (W-H7 fix 5). Not in front, the held watch asks nothing either (below).
