@@ -61,7 +61,7 @@ Items started before 2026-12-04 (through W-H4 and W-H6) ran the earlier cycle: a
 | W-H4 | [A press the board is slow to answer settles by itself](w-h4.md) | S | ⚠️ | done | Orchestrator (template orchestrator) | W-H3 |
 | W-H5 | [The board chat](w-h5.md) | M | ⚠️ | done | Orchestrator (template orchestrator) | W-H3 |
 | W-H6 | [Markdown from the board is drawn as Markdown](w-h6.md) | S | ⚠️ | done | Orchestrator (template orchestrator) | W-H3 |
-| W-H7 | [The open view keeps itself current](w-h7.md) | M | ⚠️ | merged | Orchestrator (template orchestrator) | W-H4 |
+| W-H7 | [The open view keeps itself current](w-h7.md) | M | ⚠️ | done | Orchestrator (template orchestrator) | W-H4 |
 | W-H8 | [Feature switches on the settings page](w-h8.md) | S | — | done | Orchestrator (template orchestrator) | W-H4 |
 | W-H9 | [A closed ticket's rundown is read, and cleared, on the view](w-h9.md) | S | — | done | Orchestrator (template orchestrator) | — |
 | W-H10 | [A ticket's stay in a round is not moved by a comment](w-h10.md) | S | ⚠️ | done | Orchestrator (template orchestrator) | — |
@@ -83,12 +83,16 @@ Items started before 2026-12-04 (through W-H4 and W-H6) ran the earlier cycle: a
 | W-J10 | [The feature switches are first on the settings page](w-j10.md) | XS | — | done | Orchestrator (template orchestrator) | — |
 | W-J11 | [A refused press repeated at once is answered from the last refusal](w-j11.md) | XS | ⚠️ | done | Orchestrator (template orchestrator) | W-J9 |
 | W-J12 | [Ask the team and Open to answer open a panel with a notes box](w-j12.md) | S | — | pending | — | W-J5 |
-| W-J13 | [The view keeps itself current, always (`self-refresh` removed)](w-j13.md) | S | ⚠️ | pending | — | W-J5 |
+| W-J13 | [The view keeps itself current, always (`self-refresh` removed)](w-j13.md) | S | ⚠️ | done | Orchestrator (template orchestrator) | W-J5 |
 | W-J14 | [Start is a press, always (`start-press` removed)](w-j14.md) | S | — | done | Orchestrator (template orchestrator) | W-J5 |
 | W-J15 | [The Archive is part of the board, always (`archive` removed)](w-j15.md) | S | — | done | Orchestrator (template orchestrator) | W-J5 |
 | W-J16 | [The six lanes are the only full page (`lanes` removed; the window by the shared code)](w-j16.md) | L | ⚠️ | pending | — | W-J13, W-J14, W-J15 |
 
 ## Notes
+
+### W-J13 — 2026-12-11
+
+`self-refresh` is gone; every open page keeps itself current. Built, QA'd, passed by its Refactor Developer and QA'd again on its branch (three browser passes in all: the build; the pass with W-J14 merged; the routes and the Archive with W-J15 merged) before the merge. The page drawn once that never asks, the switch-off states, their tests and the mechanism that hid routes behind a switch (`SWITCHED_ROUTES`) are deleted; `/view/version`, `/view/board`, `/archive/items` and `/archive/rundown` are plain routes (200 for presser and viewer, 401 JSON signed out or with another project's cookie, 405 to a POST). The first draw is byte for byte the page main drew with the switch on. **What it costs the board, now on every open page:** about 8 calls a minute per project with any page open, whatever the number of tabs (the refresh, once a minute; a poll makes no board call); 0 when every tab is hidden; and while a held press is inside its watch, about 14 a minute more (the watch reads that ticket and its comments at each ask: one QA measured 41 calls in 2 minutes on data with a seeded held press; not measured apart). A signed-in viewer scripting polls at 50 a second takes about a core and makes no board call (a claim: remember the version per kept list). With it: on the lanes, focus the PAGE placed on a card's answer rests, so the board is drawn under it and the focus put back on that ticket's card (the fault W-J5's pass was merged with); focus he moved himself holds the board, a card's link the page rested on included once he has left it and come back; a held press's section is not rebuilt when the service answers what is drawn (15 asks: 15 rebuilds before, none after). A card's answer for a ticket that has left now goes with its card at the next poll (20 s at most), the focus to the board's head: as the acceptance says; whether an error sentence should stay longer is open. Seen by QA, the same on main: after his own press the bar says "1 ticket changed."; in a long outage the bar's sentence clears after a minute and only the line under the heading keeps saying it; signed out, the page says so in two places.
 
 ### W-J15 — 2026-12-11
 
