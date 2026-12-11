@@ -110,8 +110,8 @@
   }
 
   // W-J9: a press on its way says so. From the press until the service answers, a line after the row of buttons names the pressed
-  // button and says it is on its way. A screen reader is told once, politely: through the page's live line where it has one (`say`,
-  // the self-refresh switch on), else by this line itself, which is put in the page empty and given its words a moment later (a polite
+  // button and says it is on its way. A screen reader is told once, politely: through the page's live line while the page asks (`say`),
+  // else by this line itself, which is put in the page empty and given its words a moment later (a polite
   // region that arrives with its words is often not read). Nothing here knows the section's markup: it takes the form and the pressed
   // button, so a lane's card uses it as it is. `end(failed)`: the line goes, the live line is cleared if it still says it, and after a
   // failure the focus goes back to the pressed button, enabled again by then, when it was left nowhere.
@@ -332,7 +332,7 @@
     return Promise.all(waiting.map(function (old) {
       var key = String(old.id).replace(/^acts-/, "");
       return deps.fetch(deps.sectionUrl(key, isHeld(old)), { method: "GET", credentials: "same-origin" }).then(function (response) {
-        if (deps.signedOut && deps.signedOut(response)) return 1;      // W-H7: the page stops asking altogether (the switch on)
+        if (deps.signedOut && deps.signedOut(response)) return 1;      // W-H7: the page stops asking altogether
         if (!response.ok) return 1;
         return response.text().then(function (html) {
           var fresh = sectionId(html) === old.id ? new deps.DOMParser().parseFromString(html, "text/html").body.firstElementChild : null;
@@ -418,7 +418,7 @@
     return true;
   }
 
-  // --- W-H7: the open view keeps itself current (the `self-refresh` switch; with it off the page has no #qa-refresh and none of this runs) ---
+  // --- W-H7: the open view keeps itself current (a page that is not the view has no #qa-refresh, and none of this runs there) ---
   // While the page is in front it asks the service for the view's version, on the period the service names in #qa-refresh. When the
   // version moved it fetches the board part of the view (/view/board: the service's own rendering, never one of this script's) and
   // draws what differs, in place. Each unit ([data-qa-unit]: a ticket's article, the New Ticket box, the notes on tickets no longer
@@ -434,10 +434,9 @@
   var KEPT = "The newer state of this ticket has no box to put what you typed back in, so it is here: copy it before you reload.";
   var SIGNED_OUT = "You have been signed out, so this page has stopped looking for changes. What you typed is still on this page. Sign in "
     + "again in the new tab the link opens; the forms on this page will not send after that, so copy what you typed into the view there.";
-  var SWITCHED_OFF = "This page no longer looks for changes by itself: reload it to see the latest.";
   var LANES_ON = "The lanes were switched on for this board: reload this page to see them. Until then it no longer looks for changes by itself.";
   var STOPPED_LANES_ON = "This page stopped looking for changes when the lanes were switched on, so what it shows may be old.";
-  // While the page does not ask (signed out, the switch off, the service not answering, the page not in front), no line says how long
+  // While the page does not ask (signed out, the service not answering, the page not in front), no line says how long
   // ago the board was heard from or read: each such line says, without a clock, that what is shown may be old (W-H7 fix 3).
   var STOPPED_SIGNED_OUT = "This page stopped looking for changes when you were signed out, so what it shows may be old.";
   // Hidden it does not ask, and says only that; "asking again" is said from coming back until the first answer (W-H7 fix 4).
@@ -962,8 +961,8 @@
 
   // The page's two status lines (W-H7 fix 1), in a bar fixed to the foot of the window. Each is true at every moment it is shown.
   // - The live line ([data-qa-said], polite) says an event once: what a draw changed, and a state beginning or ending (the board or this
-  //   service not answering, and answering again; signed out; the switch turned off). It is cleared, silently, config.said_ms after it
-  //   was said, and at once when a section it says is held back is released. Signed out and switched off stay: they stay true.
+  //   service not answering, and answering again; signed out). It is cleared, silently, config.said_ms after it
+  //   was said, and at once when a section it says is held back is released. What stops the page stays: it stays true.
   // - The held line ([data-qa-held], not live) says what is held back now, counted from the page each time a unit is drawn, marked or
   //   released, and is empty when nothing is. Correcting it is never announced. While the live line is saying the same thing the held
   //   line leaves it to it, so the bar says it once. With something held back the bar ends with the one button that draws it all.
@@ -1063,8 +1062,8 @@
       .forEach(function (key) { showNewer(doc, ctx, key); });
   }
 
-  // Starts the asking, when the page carries #qa-refresh (the switch is on). `watch` starts the held and pending watch again, for a
-  // block drawn with data-qa-pending. Returns { stop, release }, or null with the switch off.
+  // Starts the asking, when the page carries #qa-refresh (the view does). `watch` starts the held and pending watch again, for a
+  // block drawn with data-qa-pending. Returns { stop, release }, or null on a page that is not the view.
   function startRefresh(win, doc, watch, archive, held) {
     var el = doc.querySelectorAll("#qa-refresh")[0];
     if (!el) return null;
@@ -1123,7 +1122,6 @@
     };
     var refused = function (response) {
       if (response.status === 401) { signedOut(); return true; }
-      if (response.status === 404) { stop(); cover(SWITCHED_OFF); lines.say(SWITCHED_OFF, { keep: true }); return true; }
       if (!response.ok) { failed(); return true; }
       return false;
     };
@@ -1261,15 +1259,14 @@
     var config = JSON.parse(holder.getAttribute("data-qa-archive-config"));
     var ARCHIVE_RETRY_MS = config.retry_ms;
     var frame = framed(win) ? "&frame=1" : "";
-    // While the page asks by itself (the self-refresh switch) a hidden tab asks nothing: a retry that falls due then is kept, and made
-    // when the page is in front again. With that switch off, as before.
-    var away = function () { return Boolean(doc.querySelectorAll("#qa-refresh")[0]) && doc.visibilityState === "hidden"; };
+    // A hidden tab asks nothing: a retry that falls due then is kept, and made when the page is in front again.
+    var away = function () { return doc.visibilityState === "hidden"; };
     var kept = [];
     var later = deps.later || function (fn, ms) { return win.setTimeout(function () { if (ended) return; if (away()) kept.push(fn); else fn(); }, ms); };
     doc.addEventListener("visibilitychange", function () { if (!away() && !ended) kept.splice(0).forEach(function (fn) { fn(); }); });
     var Observer = deps.IntersectionObserver || win.IntersectionObserver;
     var loading = new WeakSet(), asking = new WeakSet();
-    // An answer that says he is signed out (deps.signedOut, given with the self-refresh switch on) ends the retries: nothing more is asked by itself.
+    // An answer that says he is signed out (deps.signedOut) ends the retries: nothing more is asked by itself.
     var ended = false;
     var fetchPage = function (url) {
       return win.fetch(url, { method: "GET", credentials: "same-origin" }).then(function (response) {
@@ -1810,10 +1807,10 @@
     var delays = watchDelays(doc.body);
     var refresher = null;
     var over = false;                 // the latest held watch has run its course (W-H7 fix 4)
-    // Whether the page asks by itself (the self-refresh switch on, and not stopped). The load's watch starts before the refresh does:
-    // until then, the switch's element says it.
+    // Whether the page asks by itself (it is the view, and has not stopped). The load's watch starts before the refresh does: until
+    // then, the refresh's element says it.
     var polling = function () { return refresher ? refresher.asking() : Boolean(doc.querySelectorAll("#qa-refresh")[0]); };
-    // While the page asks by itself and is not in front, the watches ask nothing either (W-H7 fix 5); with the switch off, as before.
+    // While the page asks by itself and is not in front, the watches ask nothing either (W-H7 fix 5).
     var paused = function () { return polling() && doc.visibilityState === "hidden"; };
     // The held line: `running`, the held watch still asks; else it has run out (and the poll, if the page asks, draws how it ended).
     var words = function (running) {
@@ -1840,12 +1837,11 @@
       waits.task = null;
       pendingSections(doc).filter(isHeld).forEach(function (one) { watchLine(one, doc, STOPPED); });
     };
-    // An answer to one of the page's own asks that says he is signed out. With the switch on the whole page stops asking, whoever
-    // heard it first, and says so. With it off there is no refresher: the watches end (they would only be sent to the sign-in page
-    // again), and a held press says to reload; nothing else of W-H4's watch is changed.
+    // An answer to one of the page's own asks that says he is signed out: the whole page stops asking, whoever heard it first, and
+    // says so.
     var signedOut = function (response) {
       if (!saysSignedOut(response)) return false;
-      if (refresher) refresher.signedOut(); else halt();
+      if (refresher) refresher.signedOut();
       return true;
     };
     var sectionDeps = function () {
@@ -1906,7 +1902,7 @@
       halt();
       refresher.stop();
     };
-    // The foot bar is the voice only while the page asks: stopped (signed out, the switch turned off) it says what stays true, and is left so.
+    // The foot bar is the voice only while the page asks: stopped (signed out) it says what stays true, and is left so.
     var sendDeps = function () {
       var bar = refresher && refresher.asking();
       return { doc: doc, later: function (fn, ms) { return win.setTimeout(fn, ms); },

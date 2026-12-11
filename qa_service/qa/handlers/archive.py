@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, Optional, Tuple
 
-from .. import archive, archive_page, fresh, pages, switches, tabs, view
+from .. import archive, archive_page, pages, switches, tabs, view
 from ..waiting import Snapshot
 from ..web import Request, Response
 from . import section
@@ -15,10 +15,6 @@ SIGNED_OUT: Dict[str, Any] = {"signed_in": False}
 
 def on(project) -> bool:
     return switches.is_on(project, archive.SWITCH)
-
-
-def fresh_on(project) -> bool:
-    return switches.is_on(project, fresh.SWITCH)
 
 
 def sub_of(request: Request) -> str:
@@ -119,13 +115,13 @@ def items(request: Request) -> Response:
         label = next((one["label"] for one in page["tabs"] if one["id"] == asked), "")
         part = archive_page.part(request.project.registration, section.snapshot(request), held(request.project), section.viewer_for(request),
                                  section.held_pulls(request.project), request.now, asked, label, framed, archive.PAGE, "")
-        return Response.html(pages.render_for(request, "_archive.html", part=part, csrf=request.session.csrf, refresh=fresh_on(request.project)))
+        return Response.html(pages.render_for(request, "_archive.html", part=part, csrf=request.session.csrf))
     loaded = archive.held_count(request.query.get("count"))
     if loaded is None:
         return _not_a_number(request, archive.COUNT_REFUSED)
     found = archive_page.more(request.project.registration, section.snapshot(request), held(request.project), section.viewer_for(request),
                               section.held_pulls(request.project), request.now, asked, request.query.get("after", ""), loaded, framed)
-    return Response.html(pages.render_for(request, "_archive_more.html", part=found, csrf=request.session.csrf, refresh=fresh_on(request.project)))
+    return Response.html(pages.render_for(request, "_archive_more.html", part=found, csrf=request.session.csrf))
 
 
 def rundown(request: Request) -> Response:

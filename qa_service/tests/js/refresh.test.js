@@ -1,5 +1,5 @@
 /* W-H7: the open view keeps itself current. The real view.js, run against the service's own pages and fragments (tests/js/fixtures,
-   drawn by the service: test_self_refresh_fixtures.py checks they still are) in a stand-in document (mini_dom.js). */
+   drawn by the service: test_refresh_fixtures.py checks they still are) in a stand-in document (mini_dom.js). */
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -106,14 +106,6 @@ function count(doc, tab) { return doc.querySelector('a[data-qa-tab="' + tab + '"
 function isMarked(el) { return el.hasAttribute("data-qa-newer"); }
 function showButton(doc) { return doc.querySelector("[data-qa-lines] button"); }
 function type(doc, id, text) { const box = doc.getElementById(id); box.value = text; box.focus(); return box; }
-
-test("off: a page without the refresh's element starts no timer and asks for nothing", async () => {
-  const html = FIX("page.html").replace(/<!-- refresh -->[\s\S]*?<!-- \/refresh -->/, "");
-  const h = start(harness({ html }));
-  await settle();
-  assert.equal(h.timers.length, 0);
-  assert.deepEqual(h.fetched, []);
-});
 
 test("on: the page asks for the version after the period the service gave it, and with nothing changed asks for nothing else", async () => {
   const h = start(harness());
@@ -447,14 +439,6 @@ test("signed out: the page says so once, with the sign-in link, stops asking, an
   assert.equal(box.value, "do not lose me");
 });
 
-test("the switch turned off while the page is open: it stops asking and says to reload", async () => {
-  const h = start(harness());
-  h.answers.version = () => ({ status: 404, body: "<!doctype html>" });
-  await h.tick();
-  assert.equal(h.live().length, 0);
-  assert.match(h.doc.querySelector("[data-qa-heard]").textContent, /reload/);
-});
-
 test("an age that changed is drawn again where no one is busy, and is neither announced nor marked where someone is", async () => {
   const h = start(harness());
   type(h.doc, "note-t-ACM-1", "busy here");
@@ -624,13 +608,6 @@ test("polish 1: the service not answering, and answering again, is told once eac
   assert.deepEqual(writes.filter(Boolean).slice(1), ["This page reaches this service again."]);
 });
 
-test("polish 1: the switch turned off is told in the live line", async () => {
-  const h = start(harness());
-  h.answers.version = () => ({ status: 404, body: "<!doctype html>" });
-  await h.tick();
-  assert.match(said(h.doc), /no longer looks for changes by itself/);
-});
-
 test("polish 4: the signed-out sentence says what happens: sign-in opens in a new tab, and this page's forms will not send after it", async () => {
   const h = start(harness());
   h.answers.version = () => ({ status: 401, body: JSON.stringify({ signed_in: false }) });
@@ -650,7 +627,6 @@ function freshness(doc) {
 const CLAIMS = /(Heard from the board|Read) (less than a minute|\d+ (minute|hour|day)s?) ago/;
 
 for (const [state, answer] of [["signed out", { status: 401, body: JSON.stringify({ signed_in: false }) }],
-                               ["the switch turned off", { status: 404, body: "<!doctype html>" }],
                                ["the service not answering", "throw"]]) {
   test("7a, " + state + ": for ten minutes no line claims the board was heard from or read a while ago", async () => {
     const h = start(harness());
@@ -761,7 +737,7 @@ const HELD_PAGE = () => FIX("page.html").replace('<div class="qa-acts" id="acts-
 const WATCH_RUN_OUT_MS = api.HELD_DELAYS_MS.reduce((sum, one) => sum + one, 0) + 1000;
 function watchLineOf(doc, key) { const line = doc.getElementById("acts-" + key).querySelector(".qa-watch"); return line ? line.textContent : ""; }
 
-test("fix 4/1, switch on: after the held watch has run out the line does not tell him to reload, as the page keeps looking", async () => {
+test("fix 4/1: after the held watch has run out the line does not tell him to reload, as the page keeps looking", async () => {
   const h = start(harness({ html: HELD_PAGE() }));
   assert.match(watchLineOf(h.doc, "t-ACM-1"), /asking the board again by itself/);
   await h.wait(WATCH_RUN_OUT_MS);
@@ -770,17 +746,9 @@ test("fix 4/1, switch on: after the held watch has run out the line does not tel
   assert.match(watchLineOf(h.doc, "t-ACM-1"), /how .*ended/);
 });
 
-test("fix 4/1, switch off: after the held watch has run out the line still says W-H4's sentence", async () => {
-  const html = HELD_PAGE().replace(/<!-- refresh -->[\s\S]*?<!-- \/refresh -->/, "");
-  const h = start(harness({ html }));
-  await h.wait(WATCH_RUN_OUT_MS);
-  assert.equal(watchLineOf(h.doc, "t-ACM-1"), api.STOPPED);
-  assert.equal(api.STOPPED, "This page has stopped asking the board; reload it to ask again.");
-});
-
 for (const [outcome, sentence] of [["landed", "Sent, with your note."],
                                    ["did not reach", "The press did not reach the board. Nothing was changed; press it again."]]) {
-  test("fix 4/1, switch on: a held press that settles (" + outcome + ") after the held watch ran out is drawn by the poll, with its words", async () => {
+  test("fix 4/1: a held press that settles (" + outcome + ") after the held watch ran out is drawn by the poll, with its words", async () => {
     const h = start(harness({ html: HELD_PAGE() }));
     await h.wait(WATCH_RUN_OUT_MS);
     const asked = h.fetched.length;
@@ -795,7 +763,7 @@ for (const [outcome, sentence] of [["landed", "Sent, with your note."],
   });
 }
 
-test("fix 4/1, switch on: a settled held press that cannot be drawn now (he is in it) is tried again at the next ask", async () => {
+test("fix 4/1: a settled held press that cannot be drawn now (he is in it) is tried again at the next ask", async () => {
   const h = start(harness({ html: HELD_PAGE() }));
   await h.wait(WATCH_RUN_OUT_MS);
   h.doc.getElementById("note-t-ACM-1").value = "busy here";
@@ -808,7 +776,7 @@ test("fix 4/1, switch on: a settled held press that cannot be drawn now (he is i
   assert.match(h.doc.getElementById("acts-t-ACM-1").textContent, /Sent, with your note\./);
 });
 
-test("fix 4/1, switch on: while the held watch still runs, the poll leaves a held block to it, as before", async () => {
+test("fix 4/1: while the held watch still runs, the poll leaves a held block to it, as before", async () => {
   const h = start(harness({ html: HELD_PAGE() }));
   const acts = h.doc.getElementById("acts-t-ACM-1");
   h.answers.other = () => ({ status: 200, body: "" });
@@ -817,7 +785,7 @@ test("fix 4/1, switch on: while the held watch still runs, the poll leaves a hel
   assert.equal(h.doc.getElementById("acts-t-ACM-1"), acts);
 });
 
-test("fix 4/1, switch on: when the page itself stops asking (signed out) the held line says W-H4's sentence again", async () => {
+test("fix 4/1: when the page itself stops asking (signed out) the held line says W-H4's sentence again", async () => {
   const h = start(harness({ html: HELD_PAGE() }));
   await h.wait(WATCH_RUN_OUT_MS);
   assert.doesNotMatch(watchLineOf(h.doc, "t-ACM-1"), /reload/);
@@ -938,7 +906,7 @@ function show(h) { h.doc.visibilityState = "visible"; h.doc.dispatchEvent({ type
 const heldAsks = (h) => h.fetched.filter((url) => /^\/section\?key=t-ACM-1&held=1/.test(url)).length;
 const ASKING_CLAIM = /asking the board again by itself|keeps looking|is asking again|keeps asking/;
 
-test("fix 5/2, switch on: while hidden the page asks nothing, the held watch included; coming back asks the poll and the held block at once", async () => {
+test("fix 5/2: while hidden the page asks nothing, the held watch included; coming back asks the poll and the held block at once", async () => {
   const h = start(harness({ html: HELD_PAGE() }));
   await h.wait(api.HELD_DELAYS_MS[0] + 1000);
   assert.equal(heldAsks(h), 1);
@@ -953,7 +921,7 @@ test("fix 5/2, switch on: while hidden the page asks nothing, the held watch inc
   assert.ok(back.some((url) => /^\/section\?key=t-ACM-1&held=1/.test(url)), JSON.stringify(back));
 });
 
-test("fix 5/2, switch on: time hidden does not use up the held watch's asks; it goes on from where it was", async () => {
+test("fix 5/2: time hidden does not use up the held watch's asks; it goes on from where it was", async () => {
   const h = start(harness({ html: HELD_PAGE() }));
   await h.wait(26000);                                                       // asks at 5, 15 and 25 seconds
   assert.equal(heldAsks(h), 3);
@@ -967,7 +935,7 @@ test("fix 5/2, switch on: time hidden does not use up the held watch's asks; it 
   assert.match(watchLineOf(h.doc, "t-ACM-1"), /keeps looking for changes/);
 });
 
-test("fix 5/2, switch on: hidden, the held line says the page has stopped while it is not in front and will ask again; back, it says it is asking", async () => {
+test("fix 5/2: hidden, the held line says the page has stopped while it is not in front and will ask again; back, it says it is asking", async () => {
   const h = start(harness({ html: HELD_PAGE() }));
   await h.wait(6000);
   assert.equal(watchLineOf(h.doc, "t-ACM-1"), api.WATCHING);
@@ -981,7 +949,7 @@ test("fix 5/2, switch on: hidden, the held line says the page has stopped while 
   assert.equal(watchLineOf(h.doc, "t-ACM-1"), api.WATCHING);
 });
 
-test("fix 5/2, switch on: after the held watch has run out, hidden, the held line does not say it keeps looking; back, it does", async () => {
+test("fix 5/2: after the held watch has run out, hidden, the held line does not say it keeps looking; back, it does", async () => {
   const h = start(harness({ html: HELD_PAGE() }));
   await h.wait(WATCH_RUN_OUT_MS);
   const polled = watchLineOf(h.doc, "t-ACM-1");
@@ -994,7 +962,7 @@ test("fix 5/2, switch on: after the held watch has run out, hidden, the held lin
   assert.equal(watchLineOf(h.doc, "t-ACM-1"), polled);
 });
 
-test("fix 5/2, switch on: an answer that comes back after the tab was hidden says nothing of asking and sets no ask", async () => {
+test("fix 5/2: an answer that comes back after the tab was hidden says nothing of asking and sets no ask", async () => {
   const h = start(harness({ html: HELD_PAGE() }));
   h.answers.other = () => { delete h.answers.other; hide(h); return { status: 200, body: "" }; };     // hidden while the ask is out
   await h.wait(api.HELD_DELAYS_MS[0]);
@@ -1008,7 +976,7 @@ test("fix 5/2, switch on: an answer that comes back after the tab was hidden say
   assert.equal(watchLineOf(h.doc, "t-ACM-1"), api.WATCHING);
 });
 
-test("fix 5/2, switch on: a press that settled while hidden is drawn on coming back, with its words", async () => {
+test("fix 5/2: a press that settled while hidden is drawn on coming back, with its words", async () => {
   const h = start(harness({ html: HELD_PAGE() }));
   await h.wait(6000);
   hide(h);
@@ -1023,22 +991,10 @@ test("fix 5/2, switch on: a press that settled while hidden is drawn on coming b
   assert.equal(acts.hasAttribute("data-qa-pending"), false);
 });
 
-test("fix 5/2, switch off: the held watch asks while hidden exactly as today, and says it is asking", async () => {
-  const html = HELD_PAGE().replace(/<!-- refresh -->[\s\S]*?<!-- \/refresh -->/, "");
-  const h = start(harness({ html }));
-  hide(h);
-  await h.wait(api.HELD_DELAYS_MS[0] + 1000);
-  assert.equal(heldAsks(h), 1);
-  assert.equal(watchLineOf(h.doc, "t-ACM-1"), api.WATCHING);
-  await h.wait(WATCH_RUN_OUT_MS);
-  assert.equal(heldAsks(h), api.HELD_DELAYS_MS.length);
-  assert.equal(watchLineOf(h.doc, "t-ACM-1"), api.STOPPED);
-});
-
 const FRAMED_HELD = () => HELD_PAGE().replace("<body data-qa-origins", '<body class="qa-framed" data-qa-framed="1" data-qa-origins');
 function closeOverlay(h) { h.listeners.message.forEach((fn) => fn({ data: "qa:close", source: h.win.parent, origin: "https://dev.alpha.example.test" })); }
 
-test("fix 5/2, switch on: the bubble's close stops the held watch too", async () => {
+test("fix 5/2: the bubble's close stops the held watch too", async () => {
   const h = harness({ html: FRAMED_HELD(), search: "?frame=1" });
   h.win.parent = { postMessage: () => {} };
   start(h);
@@ -1048,17 +1004,6 @@ test("fix 5/2, switch on: the bubble's close stops the held watch too", async ()
   const before = h.fetched.length;
   await h.wait(600000);
   assert.deepEqual(h.fetched.slice(before), []);
-});
-
-test("fix 5/2, switch off: the bubble's close leaves the held watch as today (the bubble removes the frame)", async () => {
-  const h = harness({ html: FRAMED_HELD().replace(/<!-- refresh -->[\s\S]*?<!-- \/refresh -->/, ""), search: "?frame=1" });
-  h.win.parent = { postMessage: () => {} };
-  start(h);
-  await h.wait(api.HELD_DELAYS_MS[0] + 1000);
-  closeOverlay(h);
-  const before = h.fetched.length;
-  await h.wait(30000);
-  assert.ok(h.fetched.slice(before).some((url) => /held=1/.test(url)));
 });
 
 // 2, the spec owner's ruling: with the page asking, a held press shows only the page's own line, not the template's "Reload this page" sentence.
@@ -1076,7 +1021,7 @@ test("fix 5/2 ruling: the script's reload sentence is the template's, word for w
   assert.ok(HELD_WORDS.includes(api.RELOAD));
 });
 
-test("fix 5/2 ruling, switch on and asking: the held press's 'Reload this page' sentence is hidden; the rest of its words stay", async () => {
+test("fix 5/2 ruling, asking: the held press's 'Reload this page' sentence is hidden; the rest of its words stay", async () => {
   const h = start(harness({ html: HELD_PRESS_PAGE() }));
   const reload = reloadOf(h.doc);
   assert.ok(reload, "the sentence is marked");
@@ -1099,22 +1044,16 @@ test("fix 5/2 ruling: when the page stops asking (signed out) the reload sentenc
   assert.equal(reloadOf(h.doc).hidden, false);
 });
 
+const HELD_BLOCK = () => new RegExp('<div class="qa-acts" id="acts-t-ACM-1"[\\s\\S]*?\\n</div>').exec(HELD_PRESS_PAGE())[0];
+
 test("fix 5/2 ruling: a held block the watch draws again, still held, has its reload sentence hidden too", async () => {
   const h = start(harness({ html: HELD_PRESS_PAGE() }));
-  const again = new RegExp('<div class="qa-acts" id="acts-t-ACM-1"[\\s\\S]*?\\n</div>').exec(HELD_PRESS_PAGE())[0];
+  const again = HELD_BLOCK();
   h.answers.other = () => ({ status: 200, body: again });
   const old = h.doc.getElementById("acts-t-ACM-1");
   await h.wait(api.HELD_DELAYS_MS[0] + 1000);
   assert.notEqual(h.doc.getElementById("acts-t-ACM-1"), old, "drawn again");
   assert.equal(reloadOf(h.doc).hidden, true);
-});
-
-test("fix 5/2 ruling, switch off: the held press's words are untouched", async () => {
-  const html = HELD_PRESS_PAGE().replace(/<!-- refresh -->[\s\S]*?<!-- \/refresh -->/, "");
-  const h = start(harness({ html }));
-  await h.wait(WATCH_RUN_OUT_MS);
-  assert.equal(reloadOf(h.doc), null);
-  assert.match(h.doc.getElementById("acts-t-ACM-1").querySelector(".qa-problem").textContent, /applying it\.\s+Reload this page to ask the board again\. If the board/);
 });
 
 // 1. The said and held lines take no layout height above the content: they sit in a bar fixed to the foot of the window, so nothing he
@@ -1396,7 +1335,7 @@ test("a ticket that moved tabs while he was typing in it is said to be held back
   assert.equal(h.doc.querySelector("[data-qa-lines]").textContent.trim(), "");
 });
 
-// --- Signed out (the switch on): whichever of the page's asks learns it first, every one of them stops at once, in one voice ---
+// --- Signed out: whichever of the page's asks learns it first, every one of them stops at once, in one voice ---
 
 // What a signed-out /section gives a fetch: the redirect followed to the sign-in page.
 const SIGN_IN_PAGE = { status: 200, redirected: true, url: "https://qa.alpha.example.test/signin", body: "<!doctype html><title>Sign in</title><form action='/signin'></form>" };
@@ -1452,41 +1391,8 @@ test("signed out, a 401 to a watch's ask stops everything the same way", async (
   assert.equal(watchLineOf(h.doc, "t-ACM-1"), api.STOPPED);
 });
 
-// The switch off (the live page): a watch whose own answer is the sign-in page stops at once too; nothing else of W-H4's watch changes.
-const OFF = (html) => html.replace(/<!-- refresh -->[\s\S]*?<!-- \/refresh -->/, "");
-
-for (const [kind, page, first] of [["held", HELD_PRESS_PAGE, api.HELD_DELAYS_MS[0]], ["pending", PENDING_PAGE, 4000]]) {
-  test("switch off, signed out: the " + kind + " watch stops at its first answer that is the sign-in page, and a held press says to reload", async () => {
-    const h = start(harness({ html: OFF(page()) }));
-    h.answers.other = () => SIGN_IN_PAGE;
-    await h.wait(first);
-    assert.equal(sectionAsks(h), 1);
-    if (kind === "held") {
-      assert.equal(watchLineOf(h.doc, "t-ACM-1"), api.STOPPED);
-      assert.equal(reloadOf(h.doc), null);                                  // the template's own sentence, never hidden with the switch off
-      assert.match(h.doc.getElementById("acts-t-ACM-1").textContent, /Reload this page to ask the board again\./);
-    }
-    assert.doesNotMatch(h.doc.body.textContent, ASKING_CLAIM);
-    await h.wait(600000);
-    assert.equal(sectionAsks(h), 1);
-    assert.equal(h.fetched.length, 1);                                      // and with the switch off nothing else of the page asks
-    assert.equal(h.live().length, 0);
-  });
-}
-
-test("switch off: answers that are not the sign-in page (nothing new yet, an error) leave the held watch on its schedule, as before", async () => {
-  for (const answer of [{ status: 200, body: "" }, { status: 502, body: "" }]) {
-    const h = start(harness({ html: OFF(HELD_PRESS_PAGE()) }));
-    h.answers.other = () => answer;
-    await h.wait(api.HELD_DELAYS_MS[0] + 3 * api.HELD_DELAYS_MS[1]);
-    assert.equal(sectionAsks(h), 4);
-    assert.equal(watchLineOf(h.doc, "t-ACM-1"), api.WATCHING);
-  }
-});
-
 // --- W-J9: a press on its way says so ---
 
-const OFF_PAGE = () => FIX("page.html").replace(/<!-- refresh -->[\s\S]*?<!-- \/refresh -->/, "");
 // A post that is answered only when the test says: `answer(body)`, `answer("throw")` or `answer({status, body})`.
 function onItsWay(h) {
   let answer;
@@ -1503,32 +1409,10 @@ function press(h, key, label) {
 function sending(doc) { return doc.querySelectorAll("[data-qa-sending]"); }
 const WAY = (label) => "“" + label + "” is on its way to this service. This section will show what it did when the service answers.";
 
-test("W-J9, switch off: from the press until the answer the pressed button is disabled and a line beside it says it is on its way, politely, once", async () => {
-  const h = start(harness({ html: OFF_PAGE() }));
-  const post = onItsWay(h);
-  const button = press(h, "t-ACM-1", "QA complete");
-  await settle();
-  assert.equal(button.disabled, true);
-  const line = sending(h.doc)[0];
-  assert.ok(line, "a line says it is on its way");
-  assert.equal(line.getAttribute("role"), "status");                    // the section's one voice, with no foot bar on the page
-  assert.ok(line.closest("form") === button.closest("form"));
-  assert.equal(line.parentNode, button.parentNode.parentNode);           // right after the row of buttons
-  assert.equal(line.textContent, "");                                    // a live line that arrives with its words is often not read
-  await h.wait(0);                                                       // the words go into the live line a moment after it is in the page
-  assert.equal(line.textContent, WAY("QA complete"));
-  assert.equal(sending(h.doc).length, 1);
-  await post.answer(actsAnswer("page.html", "t-ACM-1", "Pressed QA complete."));
-  assert.equal(sending(h.doc).length, 0);
-  assert.match(h.doc.getElementById("acts-t-ACM-1").textContent, /Pressed QA complete\./);
-  assert.ok(h.doc.activeElement.matches(".qa-result"));
-  assert.equal(post.posted.length, 1);
-});
-
 test("W-J9: every press and every save that posts by script says it, with its own button's name", async () => {
   const labels = [["t-ACM-1", "Save note"], ["t-ACM-1", "QA complete"], ["t-ACM-2", "Accept"]];
   for (const [key, label] of labels) {
-    for (const html of [OFF_PAGE(), FIX("page.html")]) {
+    for (const html of [FIX("page.html")]) {
       const h = start(harness({ html }));
       onItsWay(h);
       press(h, key, label);
@@ -1538,7 +1422,7 @@ test("W-J9: every press and every save that posts by script says it, with its ow
   }
   // Start, Finish this press, Notify the team and Send to team are buttons of the same forms, posted the same way.
   for (const label of ["Start", "Finish this press", "Notify the team (2)", "Send to team"]) {
-    const h = start(harness({ html: OFF_PAGE().replace(">QA complete</button>", ">" + label + "</button>") }));
+    const h = start(harness({ html: FIX("page.html").replace(">QA complete</button>", ">" + label + "</button>") }));
     onItsWay(h);
     press(h, "t-ACM-1", label);
     await h.wait(0);
@@ -1546,7 +1430,7 @@ test("W-J9: every press and every save that posts by script says it, with its ow
   }
 });
 
-test("W-J9, switch on: the foot bar's live line says it once, the line in the section is not a second voice, and the answer clears both", async () => {
+test("W-J9: the foot bar's live line says it once, the line in the section is not a second voice, and the answer clears both", async () => {
   const h = start(harness());
   const writes = watchSaid(h.doc);
   const post = onItsWay(h);
@@ -1567,7 +1451,7 @@ test("W-J9: a request that fails gives the button back with the words that it ma
   for (const [how, failure, words] of [["lost", "throw", /No answer came back/], ["front", { status: 502, body: "Bad Gateway" }, /No answer came back/],
                                        ["timeout", { status: 504, body: "" }, /No answer came back/],
                                        ["error", { status: 500, body: "<p>Something went wrong.</p>" }, /answered with an error/]]) {
-    for (const html of [OFF_PAGE(), FIX("page.html")]) {
+    for (const html of [FIX("page.html")]) {
       const h = start(harness({ html }));
       const post = onItsWay(h);
       const box = type(h.doc, "note-t-ACM-1", "my words");
@@ -1584,14 +1468,14 @@ test("W-J9: a request that fails gives the button back with the words that it ma
       assert.match(note.textContent, /not known whether it was sent/, how);
       assert.equal(box.value, "my words", how);
       assert.equal(h.doc.activeElement, button, how);                    // back where he was, the button enabled
-      if (html !== OFF_PAGE()) assert.equal(said(h.doc), "", how);
+      assert.equal(said(h.doc), "", how);
       await h.wait(120000);
       assert.equal(post.posted.length, 1, how);
     }
   }
 });
 
-test("W-J9, switch on: a section whose press is on its way is not drawn under it, nor said to be held back; it is drawn when the answer comes", async () => {
+test("W-J9: a section whose press is on its way is not drawn under it, nor said to be held back; it is drawn when the answer comes", async () => {
   const h = start(harness());
   const post = onItsWay(h);
   const held = unit(h.doc, "t-ACM-1");
@@ -1610,7 +1494,7 @@ test("W-J9, switch on: a section whose press is on its way is not drawn under it
   assert.equal(isMarked(unit(h.doc, "t-ACM-1")), false);
 });
 
-test("W-J9, switch on: a section held back before the press is not drawn under the press by Show the newer state; a failure with text in the box holds it back again", async () => {
+test("W-J9: a section held back before the press is not drawn under the press by Show the newer state; a failure with text in the box holds it back again", async () => {
   const h = start(harness());
   type(h.doc, "note-t-ACM-1", "half a thought");
   changeTo(h, "fragment_back.html");
@@ -1634,7 +1518,7 @@ const RERUN = '<div class="qa-rerun" id="harness-App"><form method="post" action
   + '<input type="hidden" name="app" value="App"><button class="qa-btn" type="submit">Run it again</button></form></div>';
 
 test("W-J9: Run it again, a form post the browser follows, says it is on its way and is not sent twice; back to the page from the next, it is as before", async () => {
-  for (const html of [OFF_PAGE(), FIX("page.html")]) {
+  for (const html of [FIX("page.html")]) {
     const h = start(harness({ html: html.replace("</main>", RERUN + "</main>") }));
     const form = h.doc.querySelector(".qa-rerun form");
     const button = form.querySelector("button");
@@ -1657,7 +1541,7 @@ test("W-J9: Run it again, a form post the browser follows, says it is on its way
 });
 
 test("W-J9 refactor: Run it again is never left dead: the button is back when no page has come, and when the page is shown again with it restored off", async () => {
-  const h = start(harness({ html: OFF_PAGE().replace("</main>", RERUN + "</main>") }));
+  const h = start(harness({ html: FIX("page.html").replace("</main>", RERUN + "</main>") }));
   const form = h.doc.querySelector(".qa-rerun form");
   const button = form.querySelector("button");
   h.doc.dispatchEvent({ type: "submit", target: form, submitter: button });
@@ -1672,7 +1556,7 @@ test("W-J9 refactor: Run it again is never left dead: the button is back when no
   h.doc.dispatchEvent(again);
   assert.equal(again.defaultPrevented, false);                           // and it can be pressed
   // A page the browser brings back from its history with the button restored off (no script state kept): it is turned on.
-  const back = start(harness({ html: OFF_PAGE().replace("</main>", RERUN + "</main>") }));
+  const back = start(harness({ html: FIX("page.html").replace("</main>", RERUN + "</main>") }));
   const restored = back.doc.querySelector(".qa-rerun form button");
   restored.disabled = true;
   (back.listeners.pageshow || []).forEach((fn) => fn({ type: "pageshow", persisted: false }));
@@ -1681,7 +1565,7 @@ test("W-J9 refactor: Run it again is never left dead: the button is back when no
 
 test("W-J9 refactor: the pressed button's name is said as it is written, whatever it holds", async () => {
   const label = "Notify $& the $' team $1 ($`)";
-  const h = start(harness({ html: OFF_PAGE().replace(">QA complete</button>", () => ">" + label + "</button>") }));
+  const h = start(harness({ html: FIX("page.html").replace(">QA complete</button>", () => ">" + label + "</button>") }));
   onItsWay(h);
   press(h, "t-ACM-1", label);
   await h.wait(0);
@@ -1696,7 +1580,7 @@ const DRAFT_FORM = '<form class="qa-form" method="post" action="/note" data-qa-i
 const WITH_DRAFT = (html) => html.replace(/(id="acts-t-ACM-1"[^>]*>)/, "$1" + DRAFT_FORM);
 
 test("W-J9 refactor: while a press or a send of a section is on its way, the buttons of its other forms are off too, and all are back after a failure", async () => {
-  for (const html of [WITH_DRAFT(OFF_PAGE()), WITH_DRAFT(FIX("page.html"))]) {
+  for (const html of [WITH_DRAFT(FIX("page.html"))]) {
     const h = start(harness({ html }));
     const post = onItsWay(h);
     const acts = h.doc.getElementById("acts-t-ACM-1");
@@ -1712,7 +1596,7 @@ test("W-J9 refactor: while a press or a send of a section is on its way, the but
 });
 
 test("W-J9 refactor: a press that fails again says so once: the sentence of the earlier failure goes", async () => {
-  const h = start(harness({ html: OFF_PAGE() }));
+  const h = start(harness({ html: FIX("page.html") }));
   const post = onItsWay(h);
   press(h, "t-ACM-1", "QA complete");
   await post.answer({ status: 403, body: "" });
@@ -1725,7 +1609,7 @@ test("W-J9 refactor: a press that fails again says so once: the sentence of the 
 });
 
 test("W-J9 refactor: a failure does not take the focus from where he has gone meanwhile", async () => {
-  const h = start(harness({ html: OFF_PAGE() }));
+  const h = start(harness({ html: FIX("page.html") }));
   const post = onItsWay(h);
   press(h, "t-ACM-1", "QA complete");
   const elsewhere = type(h.doc, "note-t-ACM-2", "the next ticket");
@@ -1734,7 +1618,7 @@ test("W-J9 refactor: a failure does not take the focus from where he has gone me
   assert.equal(elsewhere.value, "the next ticket");
 });
 
-test("W-J9 refactor, switch on: what a poll said while a press was on its way is not cut short by the answer", async () => {
+test("W-J9 refactor: what a poll said while a press was on its way is not cut short by the answer", async () => {
   const h = start(harness());
   const post = onItsWay(h);
   press(h, "t-ACM-1", "QA complete");
@@ -1746,7 +1630,7 @@ test("W-J9 refactor, switch on: what a poll said while a press was on its way is
   assert.equal(said(h.doc), told);                                       // the answer clears only its own sentence
 });
 
-test("W-J9 refactor, switch on: the focus leaving a section whose press is on its way does not call it held back", async () => {
+test("W-J9 refactor: the focus leaving a section whose press is on its way does not call it held back", async () => {
   const h = start(harness());
   onItsWay(h);
   const box = type(h.doc, "note-t-ACM-1", "");
@@ -1760,7 +1644,7 @@ test("W-J9 refactor, switch on: the focus leaving a section whose press is on it
   assert.equal(sending(h.doc).length, 1);
 });
 
-test("W-J9 refactor, switch on: a ticket that moved tabs while its press is on its way is not drawn under the press by Show the newer state", async () => {
+test("W-J9 refactor: a ticket that moved tabs while its press is on its way is not drawn under the press by Show the newer state", async () => {
   const h = start(harness());
   const page = FIX("fragment_same.html");
   const article = /<article class="qa-ticket qa-ticket-2" data-qa-unit="t-ACM-2"[\s\S]*?<\/article>/.exec(page)[0];
@@ -1779,10 +1663,10 @@ test("W-J9 refactor, switch on: a ticket that moved tabs while its press is on i
   assert.equal(sending(h.doc).length, 0);
 });
 
-test("W-J9, switch on but the page no longer asking (signed out, the switch turned off): a press leaves the foot bar's lasting sentence as it is", async () => {
-  for (const [status, words] of [[401, /signed out/], [404, /no longer looks for changes/]]) {
+test("W-J9, the page no longer asking (signed out): a press leaves the foot bar's lasting sentence as it is", async () => {
+  for (const [status, words] of [[401, /signed out/]]) {
     const h = start(harness());
-    h.answers.version = () => ({ status, body: status === 401 ? JSON.stringify({ signed_in: false }) : "<!doctype html>" });
+    h.answers.version = () => ({ status, body: JSON.stringify({ signed_in: false }) });
     await h.tick();
     const before = h.doc.querySelector("[data-qa-said]").outerHTML;
     assert.match(said(h.doc), words);

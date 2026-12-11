@@ -339,18 +339,22 @@ class ControlTest(unittest.TestCase):
 
     def test_a_feature_switch_is_switched_for_one_project(self):
         page = self.signed_in()
-        self.assertEqual(page.request("/view/version")[0], 404)
-        self.assertEqual(self.try_run.ctl("switch", {"project": "north", "name": "self-refresh", "on": True})[0], 200)
-        self.assertEqual(page.request("/view/version")[0], 200)
-        self.assertEqual(self.signed_in("south").request("/view/version")[0], 404)
+        self.assertNotIn("data-qa-lanes", page.request("/")[1])
+        self.assertEqual(self.try_run.ctl("switch", {"project": "north", "name": "lanes", "on": True})[0], 200)
+        self.assertIn("data-qa-lanes", page.request("/")[1])
+        self.assertNotIn("data-qa-lanes", self.signed_in("south").request("/")[1])
         self.assertEqual(self.try_run.ctl("switch", {"project": "north", "name": "no-such-switch", "on": True})[0], 400)
-        self.try_run.ctl("switch", {"project": "north", "name": "self-refresh", "on": False})
+        self.try_run.ctl("switch", {"project": "north", "name": "lanes", "on": False})
+
+    def test_the_view_keeps_itself_current_with_no_switch_and_self_refresh_is_no_name_it_knows(self):
+        self.assertEqual(self.signed_in().request("/view/version")[0], 200)
+        status, answer = self.try_run.ctl("switch", {"project": "north", "name": "self-refresh", "on": True})
+        self.assertEqual(status, 400)
+        self.assertIn("is not a declared switch", str(answer))
 
     def test_the_short_periods_are_on_the_page(self):
-        self.try_run.ctl("switch", {"project": "south", "name": "self-refresh", "on": True})
         page = self.signed_in("south").request("/")[1]
         self.assertIn("&#34;poll_ms&#34;: 2000", page)
-        self.try_run.ctl("switch", {"project": "south", "name": "self-refresh", "on": False})
 
     def test_the_board_s_calls_are_counted_and_the_count_is_reset(self):
         status, reset = self.try_run.ctl("counts", {"reset": True})
@@ -400,7 +404,7 @@ class RestartTest(unittest.TestCase):
         run = Run(self, "--short-periods")
         run.ctl("clock", {"forward": 300})
         run.ctl("ticket", {"project": "north", "identifier": "NTH-61", "round": "1", "set": {"title": "Kept across the restart"}})
-        run.ctl("switch", {"project": "north", "name": "self-refresh", "on": True})
+        run.ctl("switch", {"project": "north", "name": "lanes", "on": True})
         old = run.info["pid"]
         status, answer = run.ctl("restart", {})
         self.assertEqual(status, 200)
@@ -409,7 +413,7 @@ class RestartTest(unittest.TestCase):
         self.assertEqual(run.ctl("ticket?project=north&identifier=NTH-61")[1]["ticket"]["title"], "Kept across the restart")
         page = run.browser("north")
         page.sign_in("presser", run.users["north"]["presser"])
-        self.assertEqual(page.request("/view/version")[0], 200)          # the switch is in the store, which is kept
+        self.assertIn("data-qa-lanes", page.request("/")[1])            # the switch is in the store, which is kept
         with open(os.path.join(run.dir, "run.json")) as handle:
             self.assertEqual(json.load(handle)["pid"], old)
 

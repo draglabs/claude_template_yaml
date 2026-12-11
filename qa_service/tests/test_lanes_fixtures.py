@@ -3,9 +3,9 @@ again, from the fake board, and must equal the file the JavaScript tests read. `
 import os
 
 import test_lanes_refresh as tl
-import test_self_refresh_fixtures as sf
+import test_refresh_fixtures as sf
 import test_view_page as tv
-from qa import fresh, lanes
+from qa import lanes
 
 FIXTURES = sf.FIXTURES
 
@@ -14,7 +14,6 @@ class LanesFixturesTest(tl.LanesCase):
     def setUp(self):
         super().setUp()
         self.board.blocked_at = "2026-12-01T10:00:00Z"
-        self.store().set_switch(fresh.SWITCH, True)
         self.refresh()
         self.refresh()
         self.found = {}

@@ -17,7 +17,7 @@ ENVIRONMENT = Environment(
 ENVIRONMENT.filters["addresses"] = text.addresses
 ENVIRONMENT.filters["markdown"] = markdown.render
 ENVIRONMENT.globals["max_note"] = comments.MAX_NOTE
-# The prints of the parts of the view the page re-draws by itself (W-H7, the `self-refresh` switch).
+# The prints of the parts of the view the page re-draws by itself (W-H7).
 ENVIRONMENT.filters["head_print"] = fresh.head_print
 ENVIRONMENT.filters["acts_print"] = fresh.acts_print
 # W-J5: a tab's board of six lanes, its print, the address of an open card, and the width the lanes are drawn from.

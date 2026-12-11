@@ -179,7 +179,7 @@ class AppsTest(PageCase):
         self.site.set("app", SHA, flags=[Flag("newer", "ACM-5", date(2026, 11, 30)), Flag("older", "ACM-2", date(2026, 11, 1))])
         text = self.page()
         self.assertIn(SHA, text)
-        self.assertLess(text.index("older"), text.index("newer"))        # oldest first
+        self.assertLess(text.index("<code>older</code>"), text.index("<code>newer</code>"))        # oldest first
         self.assertIn("ACM-2 &middot; added 75 days ago", text)
         self.assertEqual(sorted(self.site.calls), [("app", "dev"), ("app", "production")])     # one read per address, in the refresh
 

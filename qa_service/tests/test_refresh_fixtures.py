@@ -24,7 +24,6 @@ class FixturesTest(n.Case):
         self.board.project_names.update({"p2": "Website"})
         self.page()
         self.fake.run_behind()
-        self.app.registry._projects["alpha"].store.set_switch(fresh.SWITCH, True)
         self.found = {}
 
     def read(self):

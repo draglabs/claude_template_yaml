@@ -316,7 +316,6 @@ class KeptBodyTest(ta.Case):
     def setUp(self):
         super().setUp()
         self.kept = self.registry_store()
-        self.kept.set_switch(fresh.SWITCH, True)
         self.opened()
         self.get("/status")
         self.fake.run_behind()

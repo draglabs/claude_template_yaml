@@ -150,7 +150,7 @@ test("narrowed with the focus on a card, it goes to that ticket's section; widen
   assert.equal(h.doc.activeElement, h.doc.getElementById("note-t-ACM-2"));   // the focus stays where he is
 });
 
-test("self-refresh: the board is drawn again in place and what the cards did is said once", async () => {
+test("kept current: the board is drawn again in place and what the cards did is said once", async () => {
   const h = harness();
   const ask = h.timers.filter((one) => !one.cleared && one.ms === 20000).slice(-1)[0];
   ask.fn();
@@ -164,7 +164,7 @@ test("self-refresh: the board is drawn again in place and what the cards did is 
   assert.equal(h.doc.querySelector("[data-qa-said]").textContent, "1 ticket arrived, 1 left and 1 changed.");
 });
 
-test("self-refresh: nothing of the board is drawn under his focus on a card, nor an open card's section", async () => {
+test("kept current: nothing of the board is drawn under his focus on a card, nor an open card's section", async () => {
   const h = harness();
   click(h.doc, card(h.doc, "ACM-1").querySelector("a[data-qa-card-open]"));
   card(h.doc, "ACM-43").querySelector("a").focus();
@@ -830,3 +830,4 @@ test("a press from the open panel on its way: a draw of the board leaves the car
   await settle();
   assert.match(card(h.doc, "ACM-2").querySelector("[data-qa-card-act]").textContent, /Accept, pressed by alice/);
 });
+

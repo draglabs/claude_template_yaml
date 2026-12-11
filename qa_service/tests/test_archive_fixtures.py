@@ -4,8 +4,7 @@ template, then look at the diff)."""
 import os
 
 import test_archive as ta
-from qa import fresh
-from test_self_refresh_fixtures import FIXTURES, normal
+from test_refresh_fixtures import FIXTURES, normal
 
 HOST = ta.HOST
 
@@ -14,7 +13,6 @@ class ArchiveFixturesTest(ta.Case):
     def setUp(self):
         super().setUp()
         self.board.blocked_at = "2026-12-01T10:00:00Z"
-        self.store().set_switch(fresh.SWITCH, True)
         self.board.comments_by_issue["id-125"] = [ta.rundown("## Rundown\n**All met.**")]
         self.opened()
         self.found = {}

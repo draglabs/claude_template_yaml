@@ -1,4 +1,4 @@
-"""W-H7: the open view keeps itself current, behind the `self-refresh` switch. Through the WSGI app against the fake board on the
+"""W-H7: the open view keeps itself current. Through the WSGI app against the fake board on the
 fake clock: the page's poll (`/view/version`), the fragment it draws from (`/view/board`), and the board reads the polls drive.
 Every value is made up; nothing opens a connection and nothing sleeps."""
 import dataclasses
@@ -6,15 +6,13 @@ import json
 import re
 
 import helpers
-import switch_help
 import test_notes_presses as n
 import test_view_page as tv
-from qa import fresh, presses, refresh, switches
+from qa import fresh, presses, refresh
 from qa.githost import OPEN, PullRequest
 from qa.handlers import fresh as fresh_handlers
 
 HOST = n.HOST
-ON = fresh.SWITCH
 
 
 def version_of(response):
@@ -33,9 +31,6 @@ class RefreshCase(n.Case):
     def project(self):
         return self.app.registry._projects["alpha"]
 
-    def on(self, state=True):
-        self.project().store.set_switch(ON, state)
-
     def poll(self, client=None):
         return (client or self.client).get("/view/version", HOST)
 
@@ -47,68 +42,7 @@ class RefreshCase(n.Case):
         return self.board.count("who_am_i")
 
 
-class TheSwitchTest(RefreshCase):
-    def test_the_switch_is_on_the_list_and_ships_off(self):
-        found = switches.find(ON)
-        self.assertIsNotNone(found)
-        self.assertEqual((found.item, found.added), ("W-H7", "2026-12-04"))
-        self.assertFalse(switches.is_on(self.project(), ON))
-
-    def test_off_the_new_addresses_answer_exactly_as_an_unknown_one_and_signed_out_too(self):
-        unknown = self.client.get("/no-such-address", HOST)
-        for client in (self.client, helpers.Client(self.app)):
-            for path in ("/view/version", "/view/board", "/view/board?tab=planning"):
-                got = client.get(path, HOST)
-                self.assertEqual((got.status, got.body, sorted(got.headers)), (unknown.status, unknown.body, sorted(unknown.headers)), path)
-        self.assertEqual(self.board.calls, [])
-        self.assertEqual(self.fake.tasks, [])
-
-    def test_off_nothing_of_it_is_drawn_and_on_only_its_own_additions_differ(self):
-        self.save(note="kept as a draft")                  # a section with a draft, a draft box and a Notify button
-        def check(on):
-            for path in ("/", "/?frame=1", "/?tab=planning"):
-                text = self.page(path=path)
-                for marker in ("data-qa-unit", "data-qa-fp", "data-qa-board-head", "data-qa-refresh", 'id="qa-refresh"'):
-                    self.assertEqual(marker in text, on, (path, marker))
-            section = self.client.get("/section?key=t-ACM-1", HOST).text
-            self.assertEqual("data-qa-fp" in section, on)
-        switch_help.each_state(self, self.project(), ON, check)
-
-    def test_on_the_page_is_the_off_page_plus_its_own_additions_and_nothing_else(self):
-        self.save(note="kept as a draft")
-        self.page()                                         # the no-script sentence of the save is said once, here
-        for path in ("/", "/?frame=1", "/?tab=planning"):
-            self.on(False)
-            off = self.page(path=path)
-            self.on(True)
-            on = strip_additions(self.page(path=path))
-            self.assertEqual(on, off, path)
-            self.on(False)
-        for key in ("t-ACM-1", "t-ACM-20", "new"):
-            self.on(False)
-            off = self.client.get("/section?key=" + key, HOST).text
-            self.on(True)
-            self.assertEqual(strip_additions(self.client.get("/section?key=" + key, HOST).text), off, key)
-        self.on(False)
-
-    def test_off_the_page_starts_no_timer_of_its_own(self):
-        # The script starts the refresh only from the element the page draws with the switch on (tests/js/refresh.test.js).
-        self.assertNotIn('id="qa-refresh"', self.page())
-
-
-def strip_additions(text):
-    """The page with the switch on, less everything the switch adds: what is left must be the page with it off, byte for byte."""
-    text = re.sub(r' data-qa-(unit|fp)="[^"]*"', "", text)
-    text = text.replace("<div data-qa-board-head>", "").replace("</div><!-- board head -->", "")
-    text = re.sub(r'<span data-qa-read>(.*?)</span>', r"\1", text)
-    return re.sub(r"<!-- refresh -->.*?<!-- /refresh -->", "", text, flags=re.S)
-
-
 class ThePollTest(RefreshCase):
-    def setUp(self):
-        super().setUp()
-        self.on()
-
     def test_the_poll_is_small_json_from_the_store_and_makes_no_board_call_in_the_request(self):
         self.clock.forward(fresh.BOARD_EVERY_S)
         response = self.poll()
@@ -229,10 +163,6 @@ class ThePollTest(RefreshCase):
 
 
 class TheServicesTimerTest(RefreshCase):
-    def setUp(self):
-        super().setUp()
-        self.on()
-
     def test_an_hour_with_no_page_asking_makes_no_board_read(self):
         for _ in range(60):
             self.clock.forward(60)
@@ -282,10 +212,6 @@ def acts_prints(text):
 
 
 class TheVersionTest(RefreshCase):
-    def setUp(self):
-        super().setUp()
-        self.on()
-
     def version(self, client=None):
         return version_of(self.poll(client))["version"]
 
@@ -337,10 +263,6 @@ class TheVersionTest(RefreshCase):
 
 
 class TheFragmentTest(RefreshCase):
-    def setUp(self):
-        super().setUp()
-        self.on()
-
     def test_it_holds_the_head_the_tab_row_and_every_panel_with_a_print_for_each_unit_and_reads_nothing(self):
         response = self.fragment()
         self.assertEqual(response.status, 200)
@@ -411,10 +333,6 @@ class TheFragmentTest(RefreshCase):
 class TheWholeFlowTest(RefreshCase):
     """A ticket finishes and a new one arrives while the page is open; then the first comes back for its second round."""
 
-    def setUp(self):
-        super().setUp()
-        self.on()
-
     def tick(self, seconds):
         """The page's asks for `seconds`, every POLL_EVERY_S, each followed by what the service queued behind it."""
         changed = []
@@ -464,10 +382,6 @@ def unordered(value, path="page"):
 class ThePrintsAreStableTest(RefreshCase):
     """With pull requests kept, a pressed ticket whose runs were read, a carried draft, a held note and Finish this press offered, the
     version is the same from one poll to the next with nothing changed, and nothing it is made of is ordered by chance."""
-
-    def setUp(self):
-        super().setUp()
-        self.on()
 
     def test_every_kind_of_section_prints_the_same_twice_and_holds_nothing_unordered(self):
         self.fake.githost("alpha").set_pulls("app", PullRequest("app", 7, OPEN, "ACM-2-work", "A change",

@@ -1,4 +1,4 @@
-"""The open view keeps itself current (W-H7), behind the `self-refresh` switch. Decides only: no request, no file, no clock.
+"""The open view keeps itself current (W-H7). Decides only: no request, no file, no clock.
 
 - The page asks for the view's version every POLL_EVERY_S while it is visible (`/view/version`). The version is a digest of what the
   board part of the view would draw for this person now (`version`), with every age taken out: it moves when a ticket arrives or leaves,
@@ -25,7 +25,6 @@ from typing import Any, Dict, Mapping, Optional, Tuple
 
 from .waiting import how_long
 
-SWITCH = "self-refresh"
 # How often a visible page asks for the version.
 POLL_EVERY_S = 20
 # How often the service reads the board while some page of the project asks: a poll queues a read when the board was last tried this long ago.

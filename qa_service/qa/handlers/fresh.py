@@ -1,4 +1,4 @@
-"""The open view keeps itself current (W-H7, the `self-refresh` switch): the page's poll and the part of the view it draws again.
+"""The open view keeps itself current (W-H7): the page's poll and the part of the view it draws again.
 
 Both are signed-in GETs on the session and answer from what the service keeps: neither calls the board or the git host in its request.
 Signed out, each answers 401 with `{"signed_in": false}`, never the redirect to the sign-in page a `fetch` would follow. Neither settles a
@@ -7,15 +7,11 @@ held press or says a sentence that is said once: that is the open's and the sect
 import json
 from typing import Any, Dict
 
-from .. import fresh, lanes, pages, switches, view
+from .. import fresh, lanes, pages, view
 from ..web import Request, Response
 from . import archive as archive_handlers, lanes_part, section
 
 SIGNED_OUT: Dict[str, Any] = {"signed_in": False}
-
-
-def on(project) -> bool:
-    return switches.is_on(project, fresh.SWITCH)
 
 
 def board_page(request: Request, tab: str) -> Dict[str, Any]:
@@ -62,5 +58,5 @@ def board(request: Request) -> Response:
     if not request.user:
         return Response.json(SIGNED_OUT, 401)
     page = board_page(request, request.query.get("tab", ""))
-    return Response.html(pages.render_for(request, "_board_fragment.html", page=page, csrf=request.session.csrf, refresh=True,
+    return Response.html(pages.render_for(request, "_board_fragment.html", page=page, csrf=request.session.csrf,
                                           version=version_of(request, page), ages=fresh.ages(request.now)))

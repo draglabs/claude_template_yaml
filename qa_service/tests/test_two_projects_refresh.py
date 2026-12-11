@@ -13,7 +13,6 @@ class TwinRefreshTest(Flows):
     def setUp(self):
         super().setUp()
         for spec in (ALPHA, BETA):
-            self.store(spec).set_switch(fresh.SWITCH, True)
             self.client.get("/", spec.qa)
         self.drain()
         for spec in (ALPHA, BETA):
@@ -40,12 +39,6 @@ class TwinRefreshTest(Flows):
         self.client.get("/view/version", BETA.qa)
         self.drain()
         self.assertEqual((self.reads(ALPHA), self.reads(BETA)), (1, 1))
-
-    def test_the_switch_is_each_projects_own(self):
-        self.store(BETA).set_switch(fresh.SWITCH, False)
-        self.assertEqual(self.client.get("/view/version", ALPHA.qa).status, 200)
-        self.assertEqual(self.client.get("/view/version", BETA.qa).status, 404)
-        self.assertEqual(self.client.get("/view/board", BETA.qa).status, 404)
 
     def test_the_versions_are_apart_and_a_change_on_one_board_moves_only_its_own(self):
         before = {spec.name: json.loads(self.client.get("/view/version", spec.qa).text)["version"] for spec in (ALPHA, BETA)}

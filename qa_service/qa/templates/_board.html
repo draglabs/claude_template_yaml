@@ -1,17 +1,17 @@
   {% set waiting = page.waiting %}{% set boards = page.get("boards") %}
-  <h2>Waiting for you</h2>{% if refresh %}<div data-qa-board-head>{% endif %}
+  <h2>Waiting for you</h2><div data-qa-board-head>
   {% if waiting.state == "down" %}
     <p class="qa-problem">{{ waiting.sentence }}</p>
     {% if waiting.problem %}<p class="qa-sub">The board's answer {{ waiting.problem_ago }} ago: {{ waiting.problem }}</p>{% endif %}
   {% elif waiting.state == "refused" %}
     <p class="qa-problem">{{ waiting.sentence }}</p>
   {% else %}
-    <p class="qa-sub">{% if refresh %}<span data-qa-read>{% endif %}{{ waiting.age }}{% if refresh %}</span>{% endif %}
+    <p class="qa-sub"><span data-qa-read>{{ waiting.age }}</span>
       {% if waiting.problem %}The board could not be read {{ waiting.problem_ago }} ago, so this is the last list it gave: {{ waiting.problem }}{% endif %}</p>
     {% if waiting.unreadable %}<p class="qa-problem">{{ waiting.unreadable }}</p>{% endif %}{% for lost in waiting.get("lost", ()) %}
     <p class="qa-problem">{{ lost.said }}{% if lost.href %} What you wrote for it is your unsent draft again, under <a href="{{ lost.href }}">Notes on tickets that are no longer waiting</a> in the Planning tab.{% endif %}</p>{% endfor %}
     {% if not waiting.tickets and not waiting.unreadable %}<p class="qa-empty">{{ waiting.empty }}</p>{% endif %}
-  {% endif %}{% if refresh %}</div><!-- board head -->{% endif %}
+  {% endif %}</div><!-- board head -->
 
   <nav class="qa-tabs" aria-label="Board projects"><ul>
     {% for tab in page.tabs %}<li><a href="{{ tab.href }}" data-qa-tab="{{ tab.id }}"{% if tab.current %} aria-current="page"{% endif %}>{{ tab.label }} <span class="qa-count">{{ tab.count }}<span class="qa-sr"> waiting</span></span></a></li>
@@ -25,7 +25,7 @@
 {% with board = boards[tab.id] %}{% include "_lanes.html" %}{% endwith %}{% endif %}
   {% if waiting.state == "list" %}
       {% for entry in waiting.tickets if entry.tab == tab.id %}{% set t = entry.ticket %}
-      <article class="qa-ticket qa-ticket-{{ t.round }}"{% if refresh %} data-qa-unit="{{ entry.acts.key }}" data-qa-fp="{{ entry|head_print }}"{% endif %}{% if boards %} data-qa-card-of="{{ entry.acts.key }}"{% if page.open_key == entry.acts.key %} data-qa-open-card{% endif %}{% endif %}>{% if boards %}
+      <article class="qa-ticket qa-ticket-{{ t.round }}" data-qa-unit="{{ entry.acts.key }}" data-qa-fp="{{ entry|head_print }}"{% if boards %} data-qa-card-of="{{ entry.acts.key }}"{% if page.open_key == entry.acts.key %} data-qa-open-card{% endif %}{% endif %}>{% if boards %}
         <form class="qa-card-close" method="get" action="/"><input type="hidden" name="tab" value="{{ tab.id }}"><button class="qa-btn" type="submit" data-qa-card-close="{{ tab.href }}">Close {{ t.identifier }}</button></form>{% endif %}
         <h3>
           <a href="{{ entry.url }}" target="_blank" rel="noopener noreferrer">{{ t.identifier }}</a>
@@ -78,7 +78,7 @@
       <p class="qa-problem">{{ waiting.sentence }}</p>
     {% else %}
       <p class="qa-sub">A note here that belongs to no waiting ticket opens one new ticket in the Planning project.</p>
-      <article class="qa-ticket qa-ticket-new"{% if refresh %} data-qa-unit="{{ planning.new.key }}" data-qa-fp="{{ {}|head_print }}"{% endif %}>
+      <article class="qa-ticket qa-ticket-new" data-qa-unit="{{ planning.new.key }}" data-qa-fp="{{ {}|head_print }}">
         <h3>New Ticket</h3>
         {% with acts = planning.new %}{% include "_acts.html" %}{% endwith %}
       </article>
@@ -86,7 +86,7 @@
       {% if planning.problem %}<p class="qa-problem">{{ planning.problem }}</p>{% endif %}
       {% if not planning.tickets and not planning.problem %}<p class="qa-empty">{{ planning.empty }}</p>{% endif %}
       {% for entry in planning.tickets %}{% set t = entry.ticket %}
-      <article class="qa-ticket qa-ticket-planning"{% if refresh %} data-qa-unit="{{ entry.acts.key }}" data-qa-fp="{{ entry|head_print }}"{% endif %}{% if boards %} data-qa-card-of="{{ entry.acts.key }}"{% if page.open_key == entry.acts.key %} data-qa-open-card{% endif %}{% endif %}>{% if boards %}
+      <article class="qa-ticket qa-ticket-planning" data-qa-unit="{{ entry.acts.key }}" data-qa-fp="{{ entry|head_print }}"{% if boards %} data-qa-card-of="{{ entry.acts.key }}"{% if page.open_key == entry.acts.key %} data-qa-open-card{% endif %}{% endif %}>{% if boards %}
         <form class="qa-card-close" method="get" action="/"><input type="hidden" name="tab" value="{{ tab.id }}"><button class="qa-btn" type="submit" data-qa-card-close="{{ tab.href }}">Close {{ t.identifier }}</button></form>{% endif %}
         <h3><a href="{{ entry.url }}" target="_blank" rel="noopener noreferrer">{{ t.identifier }}</a> {{ t.title }}</h3>
         {% if entry.pressed_only %}

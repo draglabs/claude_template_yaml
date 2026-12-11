@@ -10,7 +10,7 @@ import unittest
 import helpers
 import test_archive as ta
 import test_notes_presses as n
-from qa import archive, fresh
+from qa import archive
 from qa.answer import Deadline
 from qa.board_http import HttpBoard
 from qa.fakes.transport import FakeTransport
@@ -140,7 +140,6 @@ class PageTest(n.Case):
         self.assertNotIn("could not be read", text)
 
     def test_a_row_with_an_id_that_cannot_be_used_is_left_out_said_once_and_the_rest_press(self):
-        self.registry_store().set_switch(fresh.SWITCH, True)          # the self-refresh fragment draws from the same kept list
         for why, bad in BAD.items():
             self.listed([self.row(1), dict(self.row(9), **bad), self.row(2)])
             text = self.drawn()
