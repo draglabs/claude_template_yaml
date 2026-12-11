@@ -10,7 +10,7 @@ import logging
 import os
 import sqlite3
 from contextlib import closing
-from typing import TYPE_CHECKING, Callable, Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple
+from typing import TYPE_CHECKING, Callable, Collection, Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
 from . import presses as press_rules
 from . import signin, switches
@@ -990,6 +990,12 @@ class Store:
             else:
                 conn.execute("update team_reads set tried_at = ?, text = ?, author = ?, written_at = ?, problem = '' where ticket = ?",
                              (tried_at, text, author, written_at, ticket))
+
+    def keep_team_reads_of(self, tickets: Collection[str]) -> None:
+        """Drops what is kept of every ticket but these (the tickets asking him now): the table holds no more than ask at one time."""
+        with closing(self._connect()) as conn:
+            gone = [(row[0],) for row in conn.execute("select ticket from team_reads").fetchall() if row[0] not in tickets]
+            conn.executemany("delete from team_reads where ticket = ?", gone)
 
     def team_reads(self) -> Dict[str, TeamRead]:
         with closing(self._connect()) as conn:

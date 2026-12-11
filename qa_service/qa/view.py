@@ -677,10 +677,13 @@ def build(registration: "Registration", kept: Optional["KeptList"], rows: Mappin
         page["open_key"] = opened["acts"]["key"] if opened is not None else ""
         page["new_ticket_href"] = tab_rules.address(tab_rules.PLANNING_TAB, framed, "acts-" + NEW_KEY)
         page["team"] = team
-        # What each Open to answer ticket asks him, from what is kept: no part of any print (read when a panel is opened, W-J12).
+        # What an Open to answer ticket asks him, from what is kept: no part of any print (read when a panel is opened, W-J12). Only the
+        # open card's is drawn: a kept comment is up to 20,000 characters, and a page with every panel's would grow by each ticket whose
+        # panel was ever opened. Every other panel says it is being read, and is answered by its own fetch when it is opened.
         agents_by_id = {agent_id: name for name, agent_id in snapshot.agents.items()}
-        page["asked"] = {one["ticket"].id: team_rules.asked_of(lanes_in.asked.get(one["ticket"].id), agents_by_id)
-                         for one in team if one["team"] == team_rules.ANSWER}
+        page["asked"] = {one["ticket"].id: team_rules.asked_of(
+            lanes_in.asked.get(one["ticket"].id) if one["acts"]["key"] == page["open_key"] else None, agents_by_id)
+            for one in team if one["team"] == team_rules.ANSWER}
     return page
 
 
