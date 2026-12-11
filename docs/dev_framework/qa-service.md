@@ -250,7 +250,7 @@ the address, so a reload, a press and a link all land on the tab they came from,
 the tabs are plain links that work without script. What belongs to no one project
 (what was tested, the flags, the Release row) is below the tabs on every tab.
 
-**Each tab is a board of six lanes.** The user: "I am imagining our swim lane to be
+**Each tab is a board of lanes.** The user: "I am imagining our swim lane to be
 grouped by labels... if a ticket carried the label and matches the project it will
 appear below." A project's open tickets are drawn as cards in six lanes, in the order
 work moves, and a ticket is in exactly one. A label names who must act
@@ -508,21 +508,16 @@ restart, a file edit or a server login.
 - **Facts are edited in place:** the apps and their status addresses, the bubble's
   links, the release buttons, who may press, the look. The host name is not: it
   is also a front-door entry, made by whoever administers the service.
-- **Feature switches are paused until the new structure is fully live.** The user
-  (2026-12-10): "make the new structure irreversible... Pause the feature-switch
-  practice across the board for the QA app until the new structure is fully live. That
-  means no new switches, and the existing ones (lanes, Start, auto-refresh) get removed,
-  with their features on for good. Don't keep the old layout around as a fallback.
-  Delete the code it leaves behind." So no work on the service ships behind a switch:
-  the six lanes, the Start press, the self-refreshing view and the Archive are the
-  service, and the code of what they replaced is deleted. **What stops a fault is the
-  gate before an install:** nothing is installed until a browser test and the security
-  review have passed on exactly what will run. A failed one blocks the install; nothing
-  is turned off. A fault found after an install is fixed forward, or the previous image
-  is run again. This sets aside
-  [FWADR-049](adrs/fwadr-049-local-cycle-qa-then-refactor.md) decision 4a for this
-  service for that time. The list of switches in the code stays, empty, and the
-  settings page shows its section first, saying there are none.
+- **Feature switches gate new work; the board's structure has none.** The lanes, the
+  Start press, the self-refreshing view and the Archive are the service: they were made
+  irreversible on the user's word ("make the new structure irreversible... Don't keep
+  the old layout around as a fallback. Delete the code it leaves behind."), no switch
+  turns them off and the code of what they replaced is deleted. Work after them ships
+  behind a switch, off until he has seen it, as
+  [FWADR-049](adrs/fwadr-049-local-cycle-qa-then-refactor.md) decision 4a says. The
+  settings page shows the switches first, and says so when there are none. **The gate
+  before an install holds either way:** nothing is installed until a browser test and
+  the security review have passed on exactly what will run.
 - **Users:** add one, remove one, set a password. Removing a user or changing a
   password ends that user's sessions.
 - **Every change is recorded:** who, when and which value, never the value itself. The
