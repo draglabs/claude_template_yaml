@@ -264,7 +264,7 @@ class ScenarioTest(Shared):
         # W-H15: the label went by another hand and the press's comment is not on the ticket.
         text, comments = self.held("held-closed", "NTH-96")
         self.assertIn("The comment of Accept did not reach NTH-96, which has left the round (by this press or by another hand", text)
-        self.assertIn("Notify the team (1)", text)
+        self.assertIn("Send to team (1)", text)
         self.assertFalse([one for one in comments if "rode with the accept" in one])
 
     def test_held_landed_once_readable_is_done_with_its_note_on_the_ticket(self):

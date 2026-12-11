@@ -450,7 +450,7 @@ def w_j3(world: "World") -> None:
     ticket) carries the needs_attention no-link form; on north only, NTH-418 carries fdr_start and waits on its open child NTH-419
     (counted 1, blockedBy []: Start sets it in progress); P-409 blocked by P-401 (open), goal 2; P-410 blocked by P-411, which is closed; P-415 carries
     fdr_blocked and is blocked by P-402 (open); P-440 a closed planning ticket whose closing comment names P-401, P-409, P-402, the
-    other board's 401 and P-9999."""
+    other board's 401 and P-9999; P-420 (W-J12) carries fdr_question outside Planning, a builder's, with no comment."""
     now = world.now
     for name, board in world.boards.items():
         p, other = PROJECTS[name]["prefix"], [PROJECTS[one]["prefix"] for one in PROJECTS if one != name][0]
@@ -487,6 +487,10 @@ def w_j3(world: "World") -> None:
                    comment={"body": "Which of the two should this use?", "authorType": "agent", "authorAgentId": "a-par",
                             "createdAt": at(now, 7)})
         lanes(board, now, "%s-415" % p, blocked_by=["%s-402" % p])
+        # W-J12: fdr_question outside Planning (Open to answer), held by a builder, with no agent's comment yet.
+        lane_ticket(board, now, "%s-420" % p, "blocked", "FW_Parallel_Developer", 3, "A question for the founder, no comment yet")
+        question = _label("fdr_question")
+        put_ticket(board, now, "%s-420" % p, fields={"labels": [question], "labelIds": [question["id"]]})
         lane_ticket(board, now, "%s-417" % p, "todo", "FW_Parallel_Developer", 2, "A child ticket, open")
         lane_ticket(board, now, "%s-416" % p, "blocked", "FW_Orchestrator", 3, "Waiting on its child ticket")
         lanes(board, now, "%s-416" % p, children=["%s-417" % p])

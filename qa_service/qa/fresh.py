@@ -98,7 +98,9 @@ def version(page: Mapping[str, Any], lanes: Any) -> str:
         _stable(tuple(sorted((key, value) for key, value in planning.items() if key not in ("tickets", "new", "orphans")))),
         tuple((tab["id"], tab["label"], tab["count"]) for tab in page["tabs"]),
     ]
-    for entry in list(waiting.get("tickets", ())) + list(planning.get("tickets", ())):
+    # W-J12: a team round's section is a unit of the page too (its drafts, the notes sent from it); never what he is asked, which is
+    # read when its panel is opened and is no part of a print.
+    for entry in list(waiting.get("tickets", ())) + list(planning.get("tickets", ())) + list(page.get("team", ())):
         parts.append((entry["acts"]["key"], head_print(entry).split(".")[0], acts_print(entry["acts"]).split(".")[0]))
     for key in ("new", "orphans"):
         if key in planning:

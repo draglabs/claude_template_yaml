@@ -348,6 +348,10 @@ class AsBeforeTest(unittest.TestCase):
         plain, layered = world(), world("w_j3")
         for name in ("north", "south"):
             before, after = label_lists(plain.boards[name]), label_lists(layered.boards[name])
+            # W-J12: but P-420, fdr_question outside Planning (not a planning ticket: today's page draws it in no section)
+            question = trydata.LABELS["fdr_question"]
+            self.assertEqual(sorted(set(after[question]) - set(before[question])), [{"north": "NTH-420", "south": "STH-420"}[name]])
+            after[question] = [one for one in after[question] if not one.endswith("-420")]
             self.assertEqual(before, {label: after[label] for label in before}, name)
 
     def test_without_the_layer_there_are_no_goals_no_runs_and_only_the_standard_tickets(self):
@@ -578,8 +582,9 @@ class LayerRunTest(unittest.TestCase):
 
     def test_the_stacked_list_shows_the_same_tickets_with_the_layer(self):
         # W-J14: but the layer's one ticket carrying fdr_start (NTH-418, north), drawn Not started. The board's cards (W-J5) show the
-        # layer's other open tickets; the sections, the stacked list, are as without it.
-        for project, more in (("north", ["NTH-418"]), ("south", [])):
+        # layer's other open tickets; the sections, the stacked list, are as without it, but (W-J12, ruled 2026-12-11) the one line of
+        # each ticket asking his answer outside Planning (P-415 fdr_blocked, P-420 fdr_question).
+        for project, more in (("north", ["NTH-415", "NTH-418", "NTH-420"]), ("south", ["STH-415", "STH-420"])):
             self.assertEqual(page_identifiers(helpers.stack(self.page(self.try_run, project))),
                              sorted(page_identifiers(helpers.stack(self.page(self.plain, project))) + more), project)
 

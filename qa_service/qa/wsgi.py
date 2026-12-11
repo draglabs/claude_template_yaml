@@ -15,6 +15,7 @@ from .handlers import api, healthz, notes, release, settings, static, status, vi
 from .handlers import chat as chat_handler, chat_settings
 from .handlers import archive as archive_handlers
 from .handlers import fresh as fresh_handlers
+from .handlers import team as team_handlers
 from .chat_flow import ChatState
 from .handlers import harness as harness_page
 from .handlers import presses as press_handlers
@@ -72,6 +73,7 @@ ROUTES.update({path: {"POST": settings.post} for path in settings.ACTIONS})
 # W-H7, the open view keeps itself current: the page's poll and the part of the view it draws again.
 ROUTES["/view/version"] = {"GET": fresh_handlers.version}
 ROUTES["/view/board"] = {"GET": fresh_handlers.board}
+ROUTES["/view/asked"] = {"GET": team_handlers.asked}          # W-J12: what an Open to answer ticket asks, when its panel is opened
 # The Archive (W-H11): the next ten (or a tab's first ten), and an archived ticket's rundown when it is opened.
 ROUTES["/archive/items"] = {"GET": archive_handlers.items}
 ROUTES["/archive/rundown"] = {"GET": archive_handlers.rundown}

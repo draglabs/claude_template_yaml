@@ -64,6 +64,9 @@ FULL = "The board's list of open tickets came back full (%d tickets): it may hol
 UNDER = ("A lane shows a ticket of this tab's board project by its label; a label names who must act, so the two lanes where the team is "
          "working have none.")
 STOPPED = "Blocked, with no label and no ticket it waits on: nothing will start it by itself."
+# Ruled 2026-12-11: a stopped ticket whose row says an open child holds it (lanes.child_of).
+STOPPED_CHILD, STOPPED_CHILD_UNNAMED = ("It has an open child ticket, %s. Nothing will start it by itself.",
+                                        "It has an open child ticket. Nothing will start it by itself.")
 NOT_PICKED_UP = "No run has picked it up yet."
 SLOW = "No run seen on it for %s."
 TWO_LABELS = "It carries two lane labels, %s, which it should not; it is shown in %s."
@@ -170,7 +173,8 @@ def _card(ticket: Optional[lanes.OpenTicket], entry: Optional[Mapping[str, Any]]
     shown = entry["ticket"] if section else None
     identifier = shown.identifier if shown is not None else ticket.identifier
     labels = set(ticket.labels if ticket is not None else ())
-    if section and not entry.get("pressed_only"):
+    team = bool(section and entry.get("team"))          # W-J12: a team round's labels and lane are the open list's alone
+    if section and not entry.get("pressed_only") and not team:
         labels.add(ROUND_LABEL.get(getattr(shown, "round", "planning"), "fdr_question"))
     carried = lanes.lane_labels(labels)
     press = _press_said(acts)
@@ -198,7 +202,7 @@ def _card(ticket: Optional[lanes.OpenTicket], entry: Optional[Mapping[str, Any]]
         lines.append(NOT_PICKED_UP)
     if ticket is not None and ticket.is_stopped:
         chips.append("Stopped")
-        lines.append(STOPPED)
+        lines.append(STOPPED if ticket.child is None else STOPPED_CHILD % ticket.child if ticket.child else STOPPED_CHILD_UNNAMED)
     if lane == NOT_STARTED and not section:
         lines.append(START_NOT_READ)
     if len(carried) > 1:
@@ -218,7 +222,7 @@ def _card(ticket: Optional[lanes.OpenTicket], entry: Optional[Mapping[str, Any]]
         elif shown.summary:
             lines.append(shown.summary)
     record = presses.get(ticket.id if ticket is not None else shown.id)
-    if record and not section:
+    if record and (not section or team):
         lines.append("%s was pressed by %s on %s." % (record["first_line"], record["by"], record["when"]))
     # A card waiting on a link (no label asking him first): the ticket it waits for and where that one stands.
     count, named = (ticket.blockers, ticket.blocker) if ticket is not None else (getattr(shown, "blockers", 0), getattr(shown, "blocker", ""))
@@ -265,7 +269,7 @@ def _card(ticket: Optional[lanes.OpenTicket], entry: Optional[Mapping[str, Any]]
 def _lane_of_entry(entry: Mapping[str, Any], ticket: Optional[lanes.OpenTicket]) -> str:
     """A section's lane: by its round's label while it waits in the round; a pressed one by the open list, else its round's."""
     shown = entry["ticket"]
-    if entry.get("pressed_only") and ticket is not None:
+    if (entry.get("pressed_only") or entry.get("team")) and ticket is not None:
         return ticket.lane
     return lanes.lane_of((ROUND_LABEL.get(getattr(shown, "round", "planning"), "fdr_question"),), "", 0, "")
 

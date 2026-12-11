@@ -16,13 +16,13 @@ TAB = "p-p1"
 
 
 def kept(identifier, lane, *, labels=(), status="in_progress", holder="FW_Parallel_Developer", blockers=0, blocker="", run_active=False,
-         run_seen_at=None, waited_from=NOW - 2 * HOUR, at_least=True, tab=TAB, started=None, title=None):
+         run_seen_at=None, waited_from=NOW - 2 * HOUR, at_least=True, tab=TAB, started=None, title=None, child=None):
     n = identifier.split("-")[1]
     return lanes.OpenTicket(id="id-" + identifier, identifier=identifier, title=title or "Ticket " + n, project_id="p1", status=status,
                             assignee_id="a-" + holder if holder else "", holder=holder, labels=tuple(labels), blockers=blockers,
                             blocker=blocker, goal="", run_active=run_active, run_seen_at=run_seen_at, lane=lane,
                             lane_since=waited_from, lane_updated=None, waited_from=waited_from, at_least=at_least, tab=tab,
-                            started=started)
+                            started=started, child=child)
 
 
 def acts(identifier, kind="waiting", button=None, press=None, may_press=True, drafts=(), carried=(), tab=TAB):

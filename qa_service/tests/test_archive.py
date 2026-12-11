@@ -359,6 +359,23 @@ class SendTest(Case):
         self.fake.run_behind()
         self.assertNotIn("<strong>Sent to the team</strong>", self.archive())
 
+    def test_a_team_rounds_draft_on_a_ticket_since_closed_is_an_archive_note_sent_by_send_to_team(self):
+        # W-J12 (QA of the build): a note written to the team on a ticket that then closed is under it in the Archive, as a note of any
+        # other round is. Its button says what it does there, Send to team, and its press is the Archive's own: the fresh read, one
+        # comment, the Archive's answer. Never a button whose press is refused, and never under the notes no longer waiting too.
+        self.store().save_draft("alice", "id-125", "team", "my answer, never sent", self.clock(), "ACM-125", True)
+        text = self.archive()
+        block = n.section(text, "a-ACM-125")
+        self.assertIn("written in the team round of ACM-125", block)
+        self.assertIn(">Send to team (1)</button>", block)
+        self.assertNotIn("Notify the team", block)
+        self.assertIn(escape(archive.SENDING_SAYS), block)
+        self.assertNotIn("my answer, never sent", n.section(self.page(path="/?tab=planning"), "orphans"))
+        answer = self.post("/notify", ticket="id-125", round=archive.ROUND, draft_round="team", tab="p-p1", sub="archive", inplace=True)
+        self.assertIn("Sent to the team: 1 note on ACM-125 as one comment.", answer.text)
+        self.assertEqual([name for name, _ in self.board.calls if name in ("issue", "add_comment")], ["issue", "add_comment"])
+        self.assertEqual(self.store().drafts_of("alice"), [])
+
     def test_a_send_asks_for_one_read_of_the_list_and_a_failing_board_is_not_asked_again_at_once(self):
         self.send()
         self.fake.run_behind()

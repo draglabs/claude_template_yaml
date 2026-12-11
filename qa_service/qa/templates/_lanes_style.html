@@ -5,7 +5,16 @@
    window is the same page; the frame's body class (qa-framed) is the one hook that keeps it the stack at any width (W-J16), and
    view.js's one test of the wide layout reads the same. */
 .qa-board, .qa-card-close { display: none; }
+/* W-J12: a team round's section. In the stacked list (the bubble's window at any width, a narrow page) an Open to answer one is its one
+   line, linking to the full page's panel, and an Ask the team one is not shown; wide, it is the open card's panel, without the line. */
+body.qa-framed main.qa article.qa-team-ask { display: none; }
+body.qa-framed main.qa article.qa-team-answer > :not(.qa-team-line) { display: none; }
+@media not all and {{ lanes_wide }} {
+  main.qa article.qa-team-ask { display: none; }
+  main.qa article.qa-team-answer > :not(.qa-team-line) { display: none; }
+}
 @media {{ lanes_wide }} {
+  body:not(.qa-framed) main.qa .qa-team-line { display: none; }
   body:not(.qa-framed) main.qa { max-width: 88rem; padding-left: 2rem; padding-right: 2rem; }
   body:not(.qa-framed) main.qa > :not(.qa-waiting, .qa-panel, nav.qa-tabs, .qa-subtabs, [data-qa-archives], [data-qa-lines]),
   body:not(.qa-framed) main.qa .qa-panel > :not(.qa-board) { max-width: var(--qa-measure); }
@@ -18,6 +27,7 @@
   }
   body:not(.qa-framed) main.qa article[data-qa-open-card] .qa-card-close { display: block; margin: 0 0 .5rem; text-align: right; }
 }
+.qa-team-line { margin: 0; }
 .qa-card-close button { margin: 0; }
 .qa-board { background: #EDEFF2; color: #12161C; border-radius: 8px; padding: 1rem 1rem 5rem; }   /* the last cards scroll clear of the chat button */
 .qa-board-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: .75rem 1.5rem; margin-bottom: 1rem; }

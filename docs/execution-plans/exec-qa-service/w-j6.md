@@ -18,7 +18,7 @@ references:
 - [ ] The board can be narrowed to one phase and widened again; the filter is the goal's id in the address, so a narrowed board can be linked and reloaded; lane counts and the head's counts follow the filter and say that they are narrowed
 - [ ] An id in the address that is no goal of this project's company shows the whole board with a sentence saying so, not an error; the id is never drawn unescaped
 - [ ] A project with no goals shows no phase control
-- [ ] With `self-refresh` on the filter holds across refreshes and the poll
+- [ ] The filter holds across refreshes and the poll
 - [ ] A goals list the service cut (more than 200 goals are kept as 200, W-J4's bound) is said on the page where the phases are chosen, with how many are shown
 - [ ] Tests: with and without goals; the filter in the address; a forged id
 

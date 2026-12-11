@@ -5,6 +5,7 @@ import os
 import test_lanes_refresh as tl
 import test_start_press as tsp
 import test_refresh_fixtures as sf
+import test_team_round_http as tt
 import test_view_page as tv
 
 FIXTURES = sf.FIXTURES
@@ -91,3 +92,26 @@ class StartFixturesTest(tsp.Case):
         self.keep("lanes_start_answer.html", self.press(31))
         self.check()
 
+
+
+
+class TeamFixturesTest(tt.TeamCase):
+    """W-J12: the team round. ACM-46 carries fdr_blocked (Open to answer), ACM-47 is slow In progress (Ask the team)."""
+    keep, check = LanesFixturesTest.keep, LanesFixturesTest.check
+
+    def test_the_team_round(self):
+        self.found = {}
+        self.keep("lanes_team_page.html", self.client.get("/?tab=p-p1", tl.HOST))
+        self.keep("lanes_team_fragment.html", self.client.get("/view/board?tab=p-p1", tl.HOST))      # both team rounds there
+        self.keep("lanes_team_page_framed.html", self.client.get("/?tab=p-p1&frame=1", tl.HOST))
+        self.keep("lanes_team_asked.html", self.client.get("/view/asked?key=t-ACM-46", tl.HOST))
+        # ACM-46 is answered on the board (its label off, a run on it) and a run picks ACM-47 up: both team rounds go.
+        rows = self.board.open_rows
+        rows[-2] = tl.open_row(46, "in_progress", "a-par", activeRun={"id": "run-46"})
+        rows[-1]["activeRun"] = {"id": "run-47"}
+        self.refresh()
+        self.keep("lanes_team_fragment_gone.html", self.client.get("/view/board?tab=p-p1", tl.HOST))
+        self.assertIsNone(tt.article(self.found["lanes_team_fragment_gone.html"], "ACM-46"))
+        # Notify the team from ACM-47's panel, still on a page drawn before: the service's own answer, his note kept as a draft.
+        self.keep("lanes_team_answer_left.html", self.notify(ticket="id-47", note="typed in the stale panel", identifier="ACM-47"))
+        self.check()
