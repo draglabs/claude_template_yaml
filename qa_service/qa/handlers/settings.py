@@ -7,7 +7,7 @@ A refusal is a 400 with one sentence and changes nothing. The page never renders
 import logging
 import sqlite3
 
-from .. import chat, chat_flow, pages, settings_page, settings_rules as rules, settings_try, signin, switches
+from .. import chat, chat_flow, fresh, pages, settings_page, settings_rules as rules, settings_try, signin, switches
 from ..registry import PartialWrite
 from ..web import Request, Response
 
@@ -71,6 +71,7 @@ def _page(request: Request, message: str = "", ok: bool = True, status: int = 20
     return Response.html(pages.render_for(request, "settings.html", nav=True, project=registration.project, user=request.user,
                                           host=request.host, csrf=request.session.csrf, page=page, message=message, ok=ok,
                                           new_token=new_token, typed=typed, switches=switches.listing(project),
+                                          follows=settings_page.follows_words(fresh.lists_floor_s(request.app.services.page_periods)),
                                           chat=_chat_part(request, project)), status)
 
 

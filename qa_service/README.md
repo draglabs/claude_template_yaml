@@ -614,7 +614,11 @@ and protected release tags that only the service's release token may create. Wha
     The events are of two kinds. **One that reached the board or settled a press lifts the floor every time:** a press that left a
     record (done or held), a finish after which Finish this press is no longer offered, a note sent (or that may have been), a
     settle of a held press, and a given-back press found landed (by a section's ask or by Notify). Each is a write a person sees
-    on the ticket, or happens once per press. **One that can be made again at once for nothing lifts it at most once in 10
+    on the ticket, or happens once per press. **A settle the service's own read makes counts too** (W-J9): the board step settling a
+    held press (landed, given back, or its comment not on the ticket), the board step finding a given-back press landed after all, and
+    the accepted read (or Notify's confirming read) upgrading a press (W-H16), so the next ask is not answered from lists older than
+    the settle. It costs one read of the lists per settle, not a chain: the read it lets through finds nothing more to settle (a press
+    settles once), and the ask after that is under the floor again. **One that can be made again at once for nothing lifts it at most once in 10
     seconds** (`changed(..., free=True)`): a press that left the record as it was (the board refused the update, the ticket could
     not be read, a held press pressed again), a finish the board refused, a switch changed and a change on the settings page.
     Without that limit a presser posting one of these before each open read the lists at every open (measured: 20 posts and 20
@@ -1132,11 +1136,20 @@ and protected release tags that only the service's release token may create. Wha
   button on that load only (kept by the session for ten minutes at most). With script, `view.js` posts the form with
   `fetch`, sending the header `X-Qa-Block: 1`; the service answers that one section's HTML from the same template
   (`_acts.html`) and the script replaces that section only. A ticket that left the list is said at the top of the page.
-  The form's buttons are off while its request is out, and a second submit is ignored. When the script cannot get a section back
-  (a refusal, a lost connection, an answer that is not a section), nothing is posted again and nothing typed is lost: the
-  section says the request may have gone through, that the text is still in the box and to copy it before reloading or signing in
-  again, and after a 403 links the sign-in page in a new tab. After a swap focus goes to the result
-  sentence. `view.js` focuses only the sign-in form's first field. The submit handler takes its form, button, `fetch` and document as
+  The form's buttons are off while its request is out, and a second submit is ignored. **A press on its way says so** (W-J9): from
+  the press until the service answers, a line after the row of buttons says "“QA complete” is on its way to this service. This section
+  will show what it did when the service answers." (the pressed button's own name: Start, QA complete, Accept, Save note, Notify the
+  team, Send to team, Finish this press, a draft's Save the change or Delete, ...). A screen reader is told it once, politely: by the
+  foot bar's live line with `self-refresh` on (the bar is cleared when the answer comes, so it never still says it), else by the line
+  itself. The function (`showSending(form, button, deps)`) takes the form and the button, not the section, for the lanes' cards. When
+  the script cannot get a section back (a refusal, a lost connection, the front's 502, 503 or 504, an error, an answer that is not a
+  section), nothing is posted again and nothing typed is lost: the button is back, with the focus, and the section says it is not known
+  whether it was sent (it may have gone through, or not), that the text is still in the box and to copy it before reloading or signing
+  in again, then to look at where things stand before pressing again; after a 403 it says nothing was sent and links the sign-in page
+  in a new tab. **Run it again** is a plain form post the browser follows (the page goes to its answer), with script too: it says it is
+  on its way the same way until the next page comes, a second press meanwhile is not sent, and coming back to the page from the
+  browser's history it is as before the press. If that post fails, the browser's (or the front's) own error page is what shows. After a
+  swap focus goes to the result sentence. `view.js` focuses only the sign-in form's first field. The submit handler takes its form, button, `fetch` and document as
   arguments and is tested under `node --test` against small stand-ins for them.
 - **Nothing a person typed is logged.** A request is logged by host, method, path and status only.
 - **Calls:** a press is two board calls (the fresh read and the update), plus one read of the labels or agents when a
@@ -1351,7 +1364,9 @@ the running service with no deploy and no restart. If switching one on breaks so
   is never "off". Inside a request that is the ordinary error page ("Something went wrong").
 - **Per project.** The state lives in the project's own SQLite file. One project's switch never touches another's.
 - **On the settings page** the switches are the first section, above every other; only the answer to the last change
-  and a project token just made come before it. Each declared switch is listed with its sentence, who added it and
+  and a project token just made come before it. Its intro says how soon the view follows a switch (W-J9): within the lists' floor
+  (`fresh.LISTS_FLOOR_S`, 10 seconds; the try harness's own, 1 second, on a try run), as a switch changed lifts the floor once a floor;
+  a switch turned off and on again within those seconds shows one floor later still. Each declared switch is listed with its sentence, who added it and
   when, its state, and a button to switch it. The post (`/settings/switch`, `name` and `state` = `on` or `off`) passes the same gate as every
   settings change and the presser check; a name not on the list or another state is refused with one sentence and
   changes nothing. Each change is a row of the record: who, when, and `feature switch <name>: on` (or `off`). With
@@ -1441,7 +1456,9 @@ on for the project on the settings page. The numbers are in one place, `qa/fresh
   carries the one button, **Show the newer state**, which draws every unit held back at once and puts what he typed back in the box
   of the same name, with the focus in the unit he was in last (with no such box any more, what he typed is shown at the top of the
   unit, to copy). Otherwise a unit is drawn when he leaves it: focus leaving with the box empty, the send completing, the opener
-  closing. An age alone never marks a unit. A ticket that left while he was typing in it keeps its section, which says after its
+  closing. **A unit with a press or a note on its way** (W-J9) is not drawn under it either, and is not said to be held back (its block
+  says it is on its way; the bar's button does not draw it): its newer state is kept and drawn when the answer comes, or, after a
+  failure that leaves his text in the box, it is then marked held back like any other. An age alone never marks a unit. A ticket that left while he was typing in it keeps its section, which says after its
   block of notes and buttons (never above its summary): "<the ticket> is no longer waiting for you. What you typed is still in the box: Save
   note keeps it as a draft, shown under "Notes on tickets that are no longer waiting" beside the New Ticket box, from where Notify the
   team can still send it to the ticket." A ticket that moved to another tab while he was in it stays where he is, held back; the ask
@@ -2566,8 +2583,11 @@ variable into words):
 - *A press held past its 30 s* (a run with the front): `c front '{"hold":{"path":"/press","seconds":40}}'`, press in the browser: the
   front holds the POST 40 s before the service gets it (`"when":"after"`: the service presses at once, and the browser gets its answer
   40 s late); `c front '{}'` during or after says `held` (1 once the POST came), `c front '{"hold":null}'` after. While the press is
-  held, the page shows the ticket's text unchanged and its buttons, disabled while the request is in flight, with no pending words:
-  that is the service's page as it is (`view.js`), the harness only delays the request. With script on (the default), `opened.press`
+  held, the page shows the ticket's text unchanged and its buttons, disabled while the request is in flight, and a line after the
+  buttons saying the press is on its way (W-J9): that is the service's page as it is (`view.js`), the harness only delays the request.
+  Any post can be held the same way (`/note`, `/notify`, `/finish`, `/harness/again`). A request that fails: hold it, then stop the
+  run (`$PY $T stop --dir <scratch>/run1`: the front and the service go together) before the hold ends; the page's request then gets
+  no answer. With script on (the default), `opened.press`
   returns 2 s after its click however long the hold: nothing of Playwright's needs raising. With `script=False` the press is a form
   post the browser follows, and the click waits for it: under a hold longer than Playwright's 30 s, `opened.press` raises
   `TimeoutError`. Click it yourself with a longer wait, `opened.ticket("STH-2").get_by_role("button", name="QA complete",

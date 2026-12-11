@@ -51,6 +51,13 @@ function harness(options = {}) {
       let answer;
       try { answer = answers[which](url, init); } catch (e) { return Promise.reject(e); }
       if (answer === "throw") return Promise.reject(new Error("network"));
+      // An answer still on its way (W-J9): a promise of the answer, or of "throw" for a request that fails once it is out.
+      if (answer && typeof answer.then === "function") {
+        return answer.then((late) => {
+          if (late === "throw") throw new Error("network");
+          return { ok: late.status >= 200 && late.status < 300, status: late.status, redirected: false, url, text: () => Promise.resolve(late.body) };
+        });
+      }
       return Promise.resolve({ ok: answer.status >= 200 && answer.status < 300, status: answer.status,
                                redirected: Boolean(answer.redirected), url: answer.url || url,
                                json: () => Promise.resolve(JSON.parse(answer.body)), text: () => Promise.resolve(answer.body) });
@@ -277,7 +284,7 @@ test("a press or note in flight, an opener being read, or focus in an empty note
     await h.tick();
     assert.equal(unit(h.doc, "t-ACM-1"), held, how);
     assert.equal(held.getAttribute("class"), "qa-ticket qa-ticket-1", how);
-    assert.ok(isMarked(held), how);
+    assert.equal(isMarked(held), how !== "flight", how);     // W-J9: one with a press on its way is not said to be held back; drawn when it answers
     assert.deepEqual(h.doc.lost, [], how);
   }
 });
@@ -1474,5 +1481,195 @@ test("switch off: answers that are not the sign-in page (nothing new yet, an err
     await h.wait(api.HELD_DELAYS_MS[0] + 3 * api.HELD_DELAYS_MS[1]);
     assert.equal(sectionAsks(h), 4);
     assert.equal(watchLineOf(h.doc, "t-ACM-1"), api.WATCHING);
+  }
+});
+
+// --- W-J9: a press on its way says so ---
+
+const OFF_PAGE = () => FIX("page.html").replace(/<!-- refresh -->[\s\S]*?<!-- \/refresh -->/, "");
+// A post that is answered only when the test says: `answer(body)`, `answer("throw")` or `answer({status, body})`.
+function onItsWay(h) {
+  let answer;
+  const posted = [];
+  h.answers.post = (url, init) => { posted.push([url, init.body]); return new Promise((resolve) => { answer = (late) => resolve(typeof late === "string" && late !== "throw" ? { status: 200, body: late } : late); }); };
+  return { posted, answer: async (late) => { answer(late); await settle(); } };
+}
+function press(h, key, label) {
+  const button = h.doc.getElementById("acts-" + key).querySelectorAll("button").filter((one) => one.textContent.trim() === label)[0];
+  assert.ok(button, label);
+  h.doc.dispatchEvent({ type: "submit", target: button.closest("form"), submitter: button });
+  return button;
+}
+function sending(doc) { return doc.querySelectorAll("[data-qa-sending]"); }
+const WAY = (label) => "“" + label + "” is on its way to this service. This section will show what it did when the service answers.";
+
+test("W-J9, switch off: from the press until the answer the pressed button is disabled and a line beside it says it is on its way, politely, once", async () => {
+  const h = start(harness({ html: OFF_PAGE() }));
+  const post = onItsWay(h);
+  const button = press(h, "t-ACM-1", "QA complete");
+  await settle();
+  assert.equal(button.disabled, true);
+  const line = sending(h.doc)[0];
+  assert.ok(line, "a line says it is on its way");
+  assert.equal(line.getAttribute("role"), "status");                    // the section's one voice, with no foot bar on the page
+  assert.ok(line.closest("form") === button.closest("form"));
+  assert.equal(line.parentNode, button.parentNode.parentNode);           // right after the row of buttons
+  await h.wait(0);                                                       // the words go into the live line a moment after it is in the page
+  assert.equal(line.textContent, WAY("QA complete"));
+  assert.equal(sending(h.doc).length, 1);
+  await post.answer(actsAnswer("page.html", "t-ACM-1", "Pressed QA complete."));
+  assert.equal(sending(h.doc).length, 0);
+  assert.match(h.doc.getElementById("acts-t-ACM-1").textContent, /Pressed QA complete\./);
+  assert.ok(h.doc.activeElement.matches(".qa-result"));
+  assert.equal(post.posted.length, 1);
+});
+
+test("W-J9: every press and every save that posts by script says it, with its own button's name", async () => {
+  const labels = [["t-ACM-1", "Save note"], ["t-ACM-1", "QA complete"], ["t-ACM-2", "Accept"]];
+  for (const [key, label] of labels) {
+    for (const html of [OFF_PAGE(), FIX("page.html")]) {
+      const h = start(harness({ html }));
+      onItsWay(h);
+      press(h, key, label);
+      await h.wait(0);
+      assert.equal(sending(h.doc)[0].textContent, WAY(label), label);
+    }
+  }
+  // Start, Finish this press, Notify the team and Send to team are buttons of the same forms, posted the same way.
+  for (const label of ["Start", "Finish this press", "Notify the team (2)", "Send to team"]) {
+    const h = start(harness({ html: OFF_PAGE().replace(">QA complete</button>", ">" + label + "</button>") }));
+    onItsWay(h);
+    press(h, "t-ACM-1", label);
+    await h.wait(0);
+    assert.equal(sending(h.doc)[0].textContent, WAY(label), label);
+  }
+});
+
+test("W-J9, switch on: the foot bar's live line says it once, the line in the section is not a second voice, and the answer clears both", async () => {
+  const h = start(harness());
+  const writes = watchSaid(h.doc);
+  const post = onItsWay(h);
+  press(h, "t-ACM-1", "QA complete");
+  await settle();
+  assert.deepEqual(writes, [WAY("QA complete")]);
+  assert.equal(sending(h.doc)[0].textContent, WAY("QA complete"));
+  assert.equal(sending(h.doc)[0].getAttribute("role"), null);
+  await h.tick();                                                        // a poll while it is on its way says nothing of it again
+  await h.tick();
+  assert.equal(writes.filter((one) => one === WAY("QA complete")).length, 1);
+  await post.answer(actsAnswer("page.html", "t-ACM-1", "Pressed QA complete."));
+  assert.equal(said(h.doc), "");                                         // the bar no longer says it is on its way
+  assert.equal(sending(h.doc).length, 0);
+});
+
+test("W-J9: a request that fails gives the button back with the words that it may or may not have gone, keeps the text, and sends nothing again", async () => {
+  for (const [how, failure, words] of [["lost", "throw", /No answer came back/], ["front", { status: 502, body: "Bad Gateway" }, /No answer came back/],
+                                       ["timeout", { status: 504, body: "" }, /No answer came back/],
+                                       ["error", { status: 500, body: "<p>Something went wrong.</p>" }, /answered with an error/]]) {
+    for (const html of [OFF_PAGE(), FIX("page.html")]) {
+      const h = start(harness({ html }));
+      const post = onItsWay(h);
+      const box = type(h.doc, "note-t-ACM-1", "my words");
+      const button = h.doc.getElementById("acts-t-ACM-1").querySelectorAll("button").filter((one) => one.textContent.trim() === "QA complete")[0];
+      button.focus();                                                    // a click puts the focus on the button,
+      press(h, "t-ACM-1", "QA complete");
+      button.blur();                                                     // and the browser drops it when the button is turned off
+      assert.equal(h.doc.activeElement, h.doc.body);
+      await post.answer(failure);
+      assert.equal(button.disabled, false, how);
+      assert.equal(sending(h.doc).length, 0, how);
+      const note = h.doc.getElementById("acts-t-ACM-1").querySelector('[role="alert"]');
+      assert.match(note.textContent, words, how);
+      assert.match(note.textContent, /not known whether it was sent/, how);
+      assert.equal(box.value, "my words", how);
+      assert.equal(h.doc.activeElement, button, how);                    // back where he was, the button enabled
+      if (html !== OFF_PAGE()) assert.equal(said(h.doc), "", how);
+      await h.wait(120000);
+      assert.equal(post.posted.length, 1, how);
+    }
+  }
+});
+
+test("W-J9, switch on: a section whose press is on its way is not drawn under it, nor said to be held back; it is drawn when the answer comes", async () => {
+  const h = start(harness());
+  const post = onItsWay(h);
+  const held = unit(h.doc, "t-ACM-1");
+  press(h, "t-ACM-1", "QA complete");
+  changeTo(h, "fragment_back.html");
+  await h.tick();
+  assert.equal(unit(h.doc, "t-ACM-1"), held);
+  assert.equal(held.getAttribute("class"), "qa-ticket qa-ticket-1");
+  assert.equal(isMarked(held), false);                                   // the bar does not call it held back while it is on its way
+  assert.equal(showButton(h.doc), null);
+  assert.equal(h.doc.querySelector("[data-qa-held]").textContent, "");
+  await post.answer(actsAnswer("page.html", "t-ACM-1", "Pressed QA complete."));
+  await h.wait(0);
+  assert.equal(unit(h.doc, "t-ACM-1").getAttribute("class"), "qa-ticket qa-ticket-2");     // the newer head, around the answer's block
+  assert.match(unit(h.doc, "t-ACM-1").textContent, /Pressed QA complete\./);
+  assert.equal(isMarked(unit(h.doc, "t-ACM-1")), false);
+});
+
+test("W-J9, switch on: a section held back before the press is not drawn under the press by Show the newer state; a failure with text in the box holds it back again", async () => {
+  const h = start(harness());
+  type(h.doc, "note-t-ACM-1", "half a thought");
+  changeTo(h, "fragment_back.html");
+  await h.tick();
+  assert.ok(isMarked(unit(h.doc, "t-ACM-1")));
+  const post = onItsWay(h);
+  const form = press(h, "t-ACM-1", "QA complete").closest("form");
+  await settle();
+  assert.equal(isMarked(unit(h.doc, "t-ACM-1")), false);
+  assert.equal(showButton(h.doc), null);
+  assert.ok(h.doc.contains(form));
+  await post.answer("throw");
+  await h.wait(0);
+  assert.ok(h.doc.contains(form), "the section is the one he pressed in");
+  assert.equal(h.doc.getElementById("note-t-ACM-1").value, "half a thought");
+  assert.ok(isMarked(unit(h.doc, "t-ACM-1")));
+  assert.ok(showButton(h.doc));
+});
+
+const RERUN = '<div class="qa-rerun" id="harness-App"><form method="post" action="/harness/again"><input type="hidden" name="csrf_token" value="CSRF">'
+  + '<input type="hidden" name="app" value="App"><button class="qa-btn" type="submit">Run it again</button></form></div>';
+
+test("W-J9: Run it again, a form post the browser follows, says it is on its way and is not sent twice; back to the page from the next, it is as before", async () => {
+  for (const html of [OFF_PAGE(), FIX("page.html")]) {
+    const h = start(harness({ html: html.replace("</main>", RERUN + "</main>") }));
+    const form = h.doc.querySelector(".qa-rerun form");
+    const button = form.querySelector("button");
+    const first = { type: "submit", target: form, submitter: button };
+    h.doc.dispatchEvent(first);
+    assert.equal(first.defaultPrevented, false);                         // the browser posts it, as without script
+    await h.wait(0);
+    assert.equal(button.disabled, true);
+    assert.equal(sending(h.doc)[0].textContent, "“Run it again” is on its way to this service. This section will show what it did when the service answers.");
+    const second = { type: "submit", target: form, submitter: button };
+    h.doc.dispatchEvent(second);
+    assert.equal(second.defaultPrevented, true);                         // one press, one request
+    (h.listeners.pageshow || []).forEach((fn) => fn({ type: "pageshow", persisted: true }));
+    assert.equal(button.disabled, false);
+    assert.equal(sending(h.doc).length, 0);
+    const again = { type: "submit", target: form, submitter: button };
+    h.doc.dispatchEvent(again);
+    assert.equal(again.defaultPrevented, false);
+  }
+});
+
+test("W-J9, switch on but the page no longer asking (signed out, the switch turned off): a press leaves the foot bar's lasting sentence as it is", async () => {
+  for (const [status, words] of [[401, /signed out/], [404, /no longer looks for changes/]]) {
+    const h = start(harness());
+    h.answers.version = () => ({ status, body: status === 401 ? JSON.stringify({ signed_in: false }) : "<!doctype html>" });
+    await h.tick();
+    const before = h.doc.querySelector("[data-qa-said]").outerHTML;
+    assert.match(said(h.doc), words);
+    const post = onItsWay(h);
+    press(h, "t-ACM-1", "Save note");
+    await h.wait(0);
+    assert.equal(h.doc.querySelector("[data-qa-said]").outerHTML, before, String(status));      // the bar is not used: it says what stays true
+    const line = sending(h.doc)[0];
+    assert.equal(line.getAttribute("role"), "status", String(status));                           // the section's own line is the voice
+    assert.equal(line.textContent, WAY("Save note"));
+    await post.answer(actsAnswer("page.html", "t-ACM-1", "Note saved."));
+    assert.equal(h.doc.querySelector("[data-qa-said]").outerHTML, before, String(status));
   }
 });
