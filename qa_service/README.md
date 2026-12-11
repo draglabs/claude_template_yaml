@@ -659,27 +659,41 @@ and protected release tags that only the service's release token may create. Wha
 - **A refused press repeated at once is answered from the last refusal** (W-J11). A press that left no record (the board refused
   its update, with no press recorded; or the press's own read of the ticket failed) is remembered per project, ticket and kind
   (`qa/refusals.py`), with what it answered and when. The same kind on the same ticket within 5 seconds (`fresh.REFUSED_FLOOR_S`,
-  beside the other floors; 1 second with the try harness's short periods) is answered with that sentence and "The board refused
-  this press N seconds ago, so it was not asked again now; pressing again in a moment asks it again." ("could not be read for this
-  press" after a failed read), with no board call and no record, and marks no change (the lists' floor is not lifted). Checked under
+  beside the other floors; 1 second with the try harness's short periods, and no setting makes it longer) is answered with that
+  sentence and "The board refused QA complete on NTH-1 2 seconds ago, so this press did not ask it again; pressing again in 3
+  seconds or more asks it." ("could not be read for QA complete on NTH-1" after a failed read; true for whoever presses, as it does
+  not say whose press was refused), with no board call and no record, and marks no change (the lists' floor is not lifted). The 5
+  seconds are counted from the last press that asked the board, never from one answered here, so nothing extends them. Checked under
   the ticket's lock, after every sentence a press says without the board (already pressed, out of date, not at that stage): two
-  pressers at once share it, and a typed note is kept as a draft first, as for any press. Measured with the fake board, 20 refused
+  pressers at once share it, and a typed note is kept as a draft first, once, as for any press. Measured with the fake board, 20 refused
   presses in a burst: 60 board calls before, 3 after; 79 before and 7 after when the refusal is a 422, which drops the kept ids. On
   a try run (`--board http`, a 422 refusal), 20 clicks in a browser about 2.2 s apart (37 s): 8 updates, one a floor, where every
   click was one before; 20 posts at once after that: none.
   - **Never floored:** the first press of a kind on a ticket; another kind (Accept and Accept, keep the flag are two); another
-    ticket; any press after the 5 seconds. A press of that kind on that ticket that leaves a record (landed or held) drops the
-    memory, so a refusal, then a press that lands by anyone, then a press is answered as today ("has already been pressed").
+    ticket; any press after the 5 seconds. A press that changes the round's record (it landed or is held, or it settled a held one)
+    drops what is remembered for every kind of that round, so a refusal, then a press that lands by anyone, then a press is answered
+    as today ("has already been pressed"), and Accept refused, then Accept, keep the flag held, then Accept is answered by the held
+    press.
   - **A refusal over an id** (400, 404, 422: the label and agent ids are dropped so the next press looks them up) is remembered only
-    when the press that got it sent ids it had just looked up itself; otherwise the next press, which looks them up, is another
-    request and goes to the board. The sentence it is answered with leaves out "looked up again at the next press": that press
-    looks nothing up.
+    when the press that got it looked up, itself, every id it sent (the agent it hands to and the label it adds: Write the ticket,
+    Cut the ticket and Start send neither, so theirs is remembered at once); otherwise the next press, which looks them up, is
+    another request and goes to the board. So with such a refusal the board is asked by the first press and the second, and the
+    third is answered here; **in a browser by the first three**, and the fourth is answered here: the page's own read of the lists
+    after the first refusal (once a lists' floor, 10 s) brings the dropped ids back, so the second press sends ids it did not look
+    up and is not remembered either. The 5 seconds then run from the third, so a press 5 seconds after the first refusal is still
+    answered here. Later, a press after the floor is remembered at once unless the lists were read since the last refusal (then one
+    more reaches the board): at most one press a floor and one more a lists' read. The sentence it is answered with leaves out
+    "looked up again at the next press": that press looks nothing up.
   - **Not floored, and not in W-J11:** a press the service refuses itself (`presses.decide`); a held press pressed again whose read
     of the ticket went well (its UNREAD, HOLD or LEFT answers are not remembered; one whose own read failed is, as any failed read,
-    and the held watch still settles it under its own ticket floor); Finish this press, Notify, Save note, Run it again.
-  - **In memory only:** lost at a restart (the next press asks the board). At most 1000 entries (`refusals.CAP`): those past their
-    floor go first, then the oldest; one dropped only means a board call. Only a ticket the press found in the page's own list
-    reaches it, so a forged ticket name makes none.
+    and the held watch still settles it under its own ticket floor; when that watch gives the press back inside the 5 seconds, the
+    next press is still answered from the failed read until they are over); Finish this press, Notify, Save note, Run it again.
+  - **In memory only:** lost at a restart (the next press asks the board). At most 1000 entries (`refusals.CAP`), each a key and a
+    sentence of a few hundred characters (the board's own words are cut at 200, `board_http.BOARD_WORDS_MAX`): the oldest goes
+    first, which is one past its floor when there is one; one dropped only means a board call. Only a signed-in presser's press on a
+    ticket found in the page's own list, with the page's token, reaches it, so a viewer, a forged ticket name or another project's
+    session makes none. What is replayed is what any presser of the project is shown for that refusal (the board's words and the
+    service's own; no note, no name), escaped by the page as the first answer was.
 - **As few calls as the board allows.** One refresh is: who the key is; the labels' ids
   (`fdr_qa_1`, `fdr_qa_2`, `lead_review`, `fdr_question`; not asked for when the store has them,
   and asked again only after an hour when one of the three lists came back empty with the kept ids or one is
@@ -1088,7 +1102,10 @@ and protected release tags that only the service's release token may create. Wha
   something failed after it did. **A draft being sent is neither deleted nor changed** (W-J11, `store.delete_drafts` and
   `store.drop_draft` / `store.change_draft` honour the claim): Delete this draft or Save the change from another tab while Notify
   the team sends it says "That note is being sent to the team just now, so it was not deleted." (or "as it was, so your change was
-  not made"), "Look again in a moment"; what was claimed is what goes. Then as before: sent, it is gone; may have been sent, it is
+  not made"), and the three ends: "Look again in a moment: sent, it is gone from here; refused by the board, it is a draft again; and
+  with no answer from the board, it is kept as may have been sent."; what was claimed is what goes. A claim never outlives its
+  request: every end releases, deletes or holds it, a failure on the service's side too, and a start turns one an earlier process
+  left into held, which Discard deletes. Then as before: sent, it is gone; may have been sent, it is
   kept held; refused, it is back as a draft and can be deleted or changed. A note riding a press in flight says, as before, that it
   went with a press the board has not answered yet. When the service starts, every claim an earlier process left is turned into held: it may have
   been sent, so it is neither released nor hidden, and its owner sees the two choices. Text typed that equals a draft already
@@ -2584,10 +2601,10 @@ the run's clock is ahead. The actions, named in `tools/try/trycontrol.py`:
 | `clock` | `{"forward": 120}` | moves the clock of the service and the board forward |
 | `board` | `{"project", ...}` with any of `"fail": {"who_am_i": "words"}`, `"refuse": {"update_issue": {"status": 422, "body": {"message": "ticket is locked"}}}`, `"dead": true`, `"sleep": {"issue": 3}`, `"issue_fails": {"id-NTH-7": "words"}`, `"answer_lost": {"update_issue": "update without its comment"}`, `"write_lost": [...]`, `"slow": [2, 50]`, `"comments_land"`, `"reopens_on_comment"`, `"blocked_at"`, `"goals": [{"id": "g-1", "title": "exec-one"}]` (W-J3: the company's goals, each with `id` and `title` and any other of a goal's fields, the rest made up; `[]`: none), `"filler": 30` (W-J3: that many open filler tickets, `<prefix>-7001` up, so the open list comes back full at a limit up to what it holds; `0` takes them away), `"lands_late": "NTH-97"` (needs an update that reached the board: hold the press with `slow`, not `write_lost`, before it; the last update sent for that ticket lands now, its comment with it; an update the board already applied is not applied again, as the comment is the real board's second write and changes nothing else) | how the stand-in board answers; GET `board?project=north` says how it is set (see below) |
 | `ticket` | `{"project", "identifier", "round": "1"\|"2"\|"planning"\|"start"\|"closed"\|"none", "set": {"title", "status", "updatedAt", "blockedTransitionAt", ...}, "comment": {"body", "authorType"}, "read": false}`; and (W-J3) any of `"assignee": "FW_Orchestrator"` (an agent's name; `null`: nobody), `"status": "in_progress"` (an open status), `"blocked_by": ["NTH-401"]` (W-J1, W-J3: the tickets it waits on, `[]` for none; its list row's `blockerAttention` and its single read's `blockedBy`, which the Start press reads again, follow where they stand), `"children": ["NTH-417"]` (the child tickets it waits on; `[]`: none), `"goal": "goal-north-1"` (`null`: none), `"run": "active"\|"finished"\|"none"` with `"run_hours"` | adds or changes a ticket (labels follow its round; `start` is `fdr_start`, which only the `w_j1` and `w_j3` layers put on north's board; `"none"` takes them off and leaves it open), then the service reads it (`"read": false`: not yet); the answer has the ticket as kept, its `row` in the open list (null when closed) and its `links` (`blockedBy`, `blocks`): those two are only under `links`, never in `ticket` or `row`, and are the links made here with `blocked_by` (a list a ticket was given with `set` or by a layer is in `ticket`; `get issues/<id>` is the single read as the service gets it, with both); GET `ticket?project=north&identifier=NTH-1` reads it with its comments |
-| `read` | `{"project", "kinds": ["view"]}` | the service reads now, in the control's own thread, and answers when every read has ended: `view` (what an open reads: with `lanes` on, its step too), or any of `board`, `runs`, `apps`, `pulls` and `archive` (these two whatever their age), `accepted`, `git`, `lanes` (W-J4: nothing with its switch off) |
+| `read` | `{"project", "kinds": ["view"]}` | the service reads now, in the control's own thread, and answers when every read has ended: `view` (what an open reads: with `lanes` on, its step too), or any of `board`, `runs`, `apps`, `pulls` and `archive` (these two whatever their age), `accepted`, `git`, `lanes` (W-J4: nothing with its switch off). Its answer's `kept` is when the waiting list kept now was read, `null` when none is kept (after `forget`, a read of kinds that do not read it) |
 | `switch` | `{"project", "name", "on"}` | a feature switch of one project, as the settings page sets it |
 | `counts` | (GET), `{"reset": true}` | the board's calls by name, per project, since the start (the start's own reads are not counted) or the last reset. A name is there only once it was called: a run nobody has opened a page of answers `{}` for each project. To compare before and after, open a page or `read` first, so that "before" holds the calls you compare |
-| `raw` | `{"source": "board"\|"git"\|"app"\|"webhook", "project", "status", "body", ...}`, `{"source", "project", "clear": true}` | with that source on `http`, it answers exactly that status and body (`body` is text, the bytes of the answer, not a JSON value): the board a `"path"` (after `/api/`) for `"method"` GET, POST or PATCH; the git host a `"path"` after its API root without the query (`projects/north%2Fapp/merge_requests`); an app its `"app"` and `"environment"`; the webhook its POST |
+| `raw` | `{"source": "board"\|"git"\|"app"\|"webhook", "project", "status", "body", ...}`, `{"source", "project", "clear": true}` | with that source on `http`, it answers exactly that status and body (`body` is text, the bytes of the answer, not a JSON value): the board a `"path"` (after `/api/`) for `"method"` GET, POST or PATCH; the git host a `"path"` after its API root without the query (`projects/north%2Fapp/merge_requests`); an app its `"app"` and `"environment"`; the webhook its POST. A body of megabytes is too long for a command line: post the JSON to the control address itself (`curl -H "X-Try-Token: ..." --data-binary @body.json http://127.0.0.1:<ports.control>/raw`, as under "The control") |
 | `model` | `{"project", "pieces": ["A split ", "\ud83d", "\ude00", " pair."], "delay_s": 0.5, "sdk_encoding": true}` | the chat model's next answers, streamed one piece at a time (a pause before each); with `sdk_encoding` (the default) a conversation holding a lone half fails before it is sent, as the SDK does |
 | `pull` | `{"project", "repo", "number", "identifier", "state": "open"\|"merged"\|"closed"}` | a pull request on the stand-in git host, on the ticket by the prefix rule |
 | `scenario` | `{"name": "planning", "project", "identifier", "blocked": true}`, `{"name": "held-closed" \| "held-landed" \| "held-no-comment", "project", "identifier", "note"}` | a planning ticket (the Strategist's, `fdr_question`, the Planning project), with or without a blocked time; a held Accept: nothing of it reached the board and another hand closed the ticket, all of it reached the board and another hand closed the ticket, or its update was applied and its comment never written (below) |
@@ -2630,9 +2647,13 @@ variable into words):
 - *Refuse a write:* `c board '{"project":"north","refuse":{"update_issue":{"status":422,"body":{"message":"ticket is locked"}}}}'`,
   press, and `c board '{"project":"north","refuse":{}}'` after. The same for `add_comment` (Notify, Send to team) and `create_issue`.
 - *A refused press repeated at once* (W-J11): refuse `update_issue` as above, `c counts '{"reset":true}'`, press the same button
-  again and again: the first (and, for a 422, the second, which looks the ids up) reaches the board; the rest within the floor (1 s
-  with `--short-periods`, 5 s without) say "The board refused this press N seconds ago, so it was not asked again now" and `c counts`
-  shows no more calls. Then `c board '{"project":"north","refuse":{}}'` and press after the floor: it lands.
+  again and again: the first reaches the board (and, for a 400, 404 or 422, the second and the third in a browser, whose page reads
+  the lists between; the second only when nothing reads them); the rest within the floor (1 s with `--short-periods`, 5 s without,
+  counted from the last one that reached the board) say "The board refused QA complete on NTH-1 N seconds ago, so this press did not
+  ask it again; pressing again in M seconds or more asks it." and `c counts` shows no more `update_issue`. An open page reads on its
+  own meanwhile (a held ticket's `issue` and `comments` every 5 s, the lists every 10): count `update_issue`, not every call. Then
+  `c board '{"project":"north","refuse":{}}'` and press after the floor: it lands. A slow refusal: add `"sleep":{"update_issue":3}`
+  to the same `board` call; the sleep is waited first.
 - *Delete or change a draft being sent* (W-J11): `c board '{"project":"north","sleep":{"add_comment":8}}'`, two pages of the same
   presser on one ticket with a saved note, Notify the team in one, Delete this draft (or Save the change) in the other within the 8
   seconds: "That note is being sent to the team just now, so it was not deleted."; `c board '{"project":"north","sleep":{}}'` after.

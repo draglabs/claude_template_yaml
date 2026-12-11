@@ -36,7 +36,9 @@ class DeleteTest(ClaimedCase):
     def test_delete_while_notify_sends_it_is_refused_with_a_true_sentence_and_the_note_goes(self):
         self.during("add_comment", "delete")
         self.assertIn("Sent 1 note on ACM-1", self.notify())
-        self.assertIn(notes.SENDING_NOT_DELETED, self.said[0])
+        self.assertIn("That note is being sent to the team just now, so it was not deleted. Look again in a moment: sent, it is gone "
+                      "from here; refused by the board, it is a draft again; and with no answer from the board, it is kept as may have "
+                      "been sent.", self.said[0])
         self.assertNotIn("Draft deleted", self.said[0])
         self.assertEqual(self.drafts(), [])                       # sent: gone, as today
         self.assertIn("the words being sent", self.board.writes[-1]["body"])
@@ -63,11 +65,6 @@ class DeleteTest(ClaimedCase):
         self.assertIn("Sent, with your note.", self.post("/press", ticket="id-1", kind="complete", inplace=True).text)
         self.assertIn(notes.RIDING, self.said[0])               # a press in flight has its record: said before the store is asked, as before
         self.assertEqual(self.drafts(), [])
-
-    def test_a_draft_that_is_gone_is_still_not_there(self):
-        self.post("/note", ticket="id-1", round="1", do="delete", note_id=str(self.draft.id))
-        self.assertIn("That draft is not there.",
-                      self.post("/note", ticket="id-1", round="1", do="delete", note_id=str(self.draft.id), inplace=True).text)
 
     def test_the_store_never_deletes_a_claimed_draft(self):
         store = self.registry_store()

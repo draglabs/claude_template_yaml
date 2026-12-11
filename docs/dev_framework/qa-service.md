@@ -258,9 +258,17 @@ work moves, and a ticket is in exactly one. A label names who must act
 are filled by label and the two where the team is working have none. Under its name
 each lane says what fills it, labels by name. The lanes are the full page, the detail
 view. The bubble's window, and any window too narrow for lanes, keeps the stacked
-list: the tickets that wait for him, one under the other. The user: "we want the
-plugin to present... more of a stacked appeal.. this thing we have been working on is
-like the details view".
+list it has today: the tickets that wait for him, one under the other. The user: "we
+want the plugin to present... more of a stacked appeal.. this thing we have been
+working on is like the details view".
+
+**The bubble's window follows the new flow and gains nothing else.** It has far less
+room, so it shows no team lanes, no summary of the team's work and nothing made up for
+it. It changes only as far as the flow needs: the new states and the Start button. It
+is not kept alive by a second code path: no compatibility layer and no special case
+for it. Where the two views share code, the window's layout is changed to fit that
+code, so one set of rules counts and draws both. A redesign of the window is a later
+decision.
 
 | Lane | Whose | A ticket is here when | His button |
 |---|---|---|---|

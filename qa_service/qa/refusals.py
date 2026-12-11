@@ -3,9 +3,9 @@ restart, which costs nothing but a board call).
 
 A press the board refused (its update refused with no press recorded) or whose own read of the ticket failed is remembered with what it
 answered and when. The same kind on the same ticket inside the refused-press floor (fresh.refused_floor_s) is answered from it, with its
-age, and makes no board call. A press of that kind on that ticket that leaves a record drops it. Only a ticket the press path reached
-the board for is ever kept (a forged ticket is refused before, by the page's own list), and the map is capped: an entry past its floor
-goes first, then the oldest. Losing one only means the next press asks the board, as it would have without this.
+age, and makes no board call. A press of that ticket that leaves a record drops it, for every kind of its round. Only a ticket the press path reached
+the board for is ever kept (a forged ticket is refused before, by the page's own list), and the map is capped: the oldest goes first, which
+is one past its floor when there is one. Losing one only means the next press asks the board, as it would have without this.
 """
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ CAP = 1000
 class Refusal(NamedTuple):
     what: str          # REFUSED or UNREAD
     sentence: str      # what that press answered
-    at: float          # when the board's answer (or its silence) came back, on the app's clock
+    at: float          # when the board's answer (or its silence) came back, on the service's monotonic clock
 
 
 class Refusals:
@@ -31,14 +31,10 @@ class Refusals:
         self._kept: Dict[Key, Refusal] = {}
         self._guard = threading.Lock()
 
-    def remember(self, key: Key, what: str, sentence: str, at: float, floor_s: Optional[float] = None) -> None:
+    def remember(self, key: Key, what: str, sentence: str, at: float) -> None:
         with self._guard:
-            self._kept.pop(key, None)
-            if len(self._kept) >= self._cap and floor_s is not None:
-                for old in [one for one, kept in self._kept.items() if not 0 <= at - kept.at < floor_s]:
-                    del self._kept[old]
             while len(self._kept) >= self._cap:
-                del self._kept[next(iter(self._kept))]          # the oldest: kept in the order remembered
+                del self._kept[next(iter(self._kept))]          # the oldest: kept in the order remembered, so one past its floor goes first
             self._kept[key] = Refusal(what, sentence, at)
 
     def answer(self, key: Key, now: float, floor_s: float) -> Optional[Refusal]:

@@ -153,12 +153,18 @@ class TryBoard(FakeBoard):
         return super()._note(method, *args)
 
     def refused(self, method: str) -> Optional[Answer]:
-        """The refusal set for this write, as the real reader says it; None when it is not refused."""
+        """The refusal set for this write, as the real reader says it; None when it is not refused. A `sleep` set for the same call is
+        waited first (a slow refusal), and one as long as the reader waits is no answer at all, as for any call."""
         refusal = self.refuse.get(method)
         if refusal is None:
             return None
+        wait, limit = self.sleep.get(method, 0), self._limit(method)
+        if wait > 0:
+            time.sleep(min(wait, limit))
         with self._lock:
             self.calls.append((method, ("refused",)))
+        if wait > 0 and wait >= limit:
+            return self._no_answer(method, limit)
         status, body = refusal["status"], json.dumps(refusal.get("body", ""))
         words = _board_words(body, ())
         return Answer(problem="%s could not be done: the board answered HTTP %d%s" % (WRITES[method], status, ": " + words if words else ""),
@@ -418,8 +424,9 @@ class StandInTransport(Transport):
         call = ("add_comment" if method == "POST" and parts[:1] == ["issues"] else "update_issue" if method == "PATCH"
                 else "create_issue")
         if call in board.refuse:
-            board.refused(call)                       # counted, as on the in-memory board
             refusal = board.refuse[call]
+            if (board.refused(call).cause or "").startswith(NO_ANSWER):       # counted, and slept, as on the in-memory board
+                raise TransportError(True, "timeout")
             return Reply(refusal["status"], json.dumps(refusal.get("body", "")))
         if method == "POST" and len(parts) == 3 and parts[0] == "issues" and parts[2] == "comments":
             return self._reply("add_comment", board.add_comment(parts[1], sent.get("body", "")))
