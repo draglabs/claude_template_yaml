@@ -83,7 +83,7 @@ test("a press in one tab replaces that tab's section, leaves another tab's typed
   old.replaceWith = (one) => { old.replaced = one; };
   const result = { attrs: {}, focused: null, setAttribute(n, v) { this.attrs[n] = v; }, focus(o) { this.focused = o; } };
   const fresh = { id: "acts-t-ACM-1", hasAttribute: () => false, querySelector: (s) => (s === ".qa-result" ? result : null) };
-  const section = { prepend() {}, querySelector: () => null };
+  const section = { prepend() {}, querySelector: () => null, querySelectorAll: () => [] };
   const form = { attrs: { action: "/press?frame=1&tab=p-a" }, getAttribute(n) { return this.attrs[n]; }, entries: [["tab", "p-a"], ["note", ""]],
                  closest: () => section, querySelectorAll: () => [] };
   const calls = [];
