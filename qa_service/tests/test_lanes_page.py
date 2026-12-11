@@ -99,6 +99,10 @@ class LanesAndCardsTest(unittest.TestCase):
         self.assertIn("Not picked up", card(self.board, "ACM-401")["chips"])
         for name in ("ACM-402", "ACM-403", "ACM-404", "ACM-405"):
             self.assertNotIn("Not picked up", card(self.board, name)["chips"], name)    # started, or not known (no startedAt)
+        other = board_of((), kept_read(kept("ACM-409", BLOCKED, status="blocked", started=False, blockers=1, blocker="ACM-1"),
+                                       kept("ACM-407", ACCEPTANCE, holder="FW_Paperclip_Lead", started=False)))
+        for name in ("ACM-409", "ACM-407"):
+            self.assertNotIn("Not picked up", card(other, name)["chips"], name)          # said of an In progress card only
         seen = board_of((), kept_read(kept("ACM-401", IN_PROGRESS, status="todo", started=False, run_seen_at=NOW - HOUR)))
         self.assertNotIn("Not picked up", card(seen, "ACM-401")["chips"])               # this service saw a run on it
         runs = RunsRead(({"id": "r1", "issueId": "id-ACM-401", "status": "running", "startedAt": "2027-01-15T07:00:00Z"},))

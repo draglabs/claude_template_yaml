@@ -169,7 +169,7 @@ def _card(ticket: Optional[lanes.OpenTicket], entry: Optional[Mapping[str, Any]]
     if slow:
         chips.append("Slow")
         lines.append(SLOW % how_long(read_at - last))
-    if ticket is not None and not section and not_picked_up(ticket, mine):
+    if ticket is not None and not section and lane == IN_PROGRESS and not_picked_up(ticket, mine):
         chips.append("Not picked up")
         lines.append(NOT_PICKED_UP)
     if ticket is not None and ticket.is_stopped:
