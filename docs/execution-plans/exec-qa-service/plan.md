@@ -87,6 +87,7 @@ Items started before 2026-12-04 (through W-H4 and W-H6) ran the earlier cycle: a
 | W-J14 | [Start is a press, always (`start-press` removed)](w-j14.md) | S | — | done | Orchestrator (template orchestrator) | W-J5 |
 | W-J15 | [The Archive is part of the board, always (`archive` removed)](w-j15.md) | S | — | done | Orchestrator (template orchestrator) | W-J5 |
 | W-J16 | [The six lanes are the only full page (`lanes` removed; the window by the shared code)](w-j16.md) | L | ⚠️ | done | Orchestrator (template orchestrator) | W-J13, W-J14, W-J15 |
+| W-J17 | [A typed note is sent once; an open ticket nobody holds says so](w-j17.md) | S | ⚠️ | pending | — | W-J12 |
 
 ## Notes
 
