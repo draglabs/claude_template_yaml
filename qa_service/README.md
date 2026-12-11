@@ -1712,8 +1712,9 @@ in `qa/handlers/archive.py`, the templates `_subtabs.html`, `_archive*.html`.
   and draws again each one nobody is in; a new one is put where the service has it; one that left the Archive goes, or, while he is in
   it (text, focus, its opener open), stays marked as having left until he leaves it. Below the first ten nothing is drawn again.
   Nothing else is read for it: the list on the poll is read only when it is 5 minutes old.
-- **What it costs the board.** Switch off: nothing. On, no Archive shown: nothing (an open makes exactly the calls it makes with the
-  switch off). An Archive shown: one list call (plus the project names when one is new) when the kept list is 5 minutes old, and one
+- **What it costs the board** (the one cost; measured with the try harness's `counts`, W-J15). No Archive shown: nothing (an open of
+  the view, 18 calls cold, and each open minute with `self-refresh`, 8, are the same as before the Archive was part of the board).
+  An Archive shown: one list call (plus the project names when one is new) when the kept list is 5 minutes old, and one
   after each note sent from it, so at most about 12 an hour while it is open, however many tickets are paged; one comments read per
   ticket opened whose rundown is not kept for it (at most ten side by side, and for a ticket whose read fails, one a minute at most);
   Send to team: one ticket read and one comment.
