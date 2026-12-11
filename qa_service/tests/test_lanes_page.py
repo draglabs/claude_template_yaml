@@ -225,6 +225,18 @@ class LanesAndCardsTest(unittest.TestCase):
         self.assertEqual(board["settling"], 1)
         self.assertIn("Not counted", card(board, "ACM-2")["chips"])
 
+    def test_a_not_started_card_waiting_on_a_link_says_once_started_only_until_its_start_stands(self):
+        # W-J14 refactor pass: Start pressed with the blocker open, the lists not read again yet: the card is still in Not started.
+        press = {"first_line": "Start", "unconfirmed": False, "by": "alice", "when": "2027-01-15 07:00 UTC", "mine": True, "notes": 0, "known": ""}
+
+        def starts(press):
+            board = board_of([waiting("ACM-3", "start", blockers=1, blocker="ACM-9", press=press)], kept_read())
+            self.assertEqual(lane_of_card(board, "ACM-3"), [NOT_STARTED])
+            return card(board, "ACM-3")["waits"]["starts"]
+        self.assertEqual(starts(None), "Once started, it begins by itself when that one closes.")
+        self.assertEqual(starts(dict(press, unconfirmed=True)), "Once started, it begins by itself when that one closes.")    # not known to have landed
+        self.assertEqual(starts(press), "It starts by itself when that one closes.")
+
     def test_a_pressed_ticket_that_left_the_lists_is_in_its_new_lane(self):
         done = {"first_line": "QA complete", "unconfirmed": False, "by": "alice", "when": "2027-01-15 07:00 UTC", "mine": True, "notes": 0,
                 "known": ""}

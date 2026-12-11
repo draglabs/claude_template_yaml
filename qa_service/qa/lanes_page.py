@@ -218,7 +218,8 @@ def _card(ticket: Optional[lanes.OpenTicket], entry: Optional[Mapping[str, Any]]
         other = by_identifier.get(named) if named else None
         waits = {"on": named or "another ticket", "more": count - 1,
                  "stands": _ticket_words(other) if other is not None else NOT_IN_LIST if named else "",
-                 "starts": STARTS_ONCE_STARTED if lane == NOT_STARTED else STARTS}
+                 # Not started: "once started" until a Start of it stands (pressed with this blocker open, the lists not read again yet).
+                 "starts": STARTS_ONCE_STARTED if lane == NOT_STARTED and (press is None or held) else STARTS}
     holder = None
     if ticket is not None and (lane in (IN_PROGRESS, IN_REVIEW) or accepted or ticket.is_stopped):
         name = display_name(ticket.holder) if ticket.holder else ""
