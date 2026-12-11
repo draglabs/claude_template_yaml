@@ -623,10 +623,29 @@ def _hash(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
+class _Connection(sqlite3.Connection):
+    """A call's connection (Store._connect). W-J20: its close leaves the `.sqlite3` file whole, as it was when each call's close was
+    the file's last connection and SQLite then checkpointed the write-ahead log and removed it. The connection the store now keeps
+    open for its revision would leave up to 1,000 pages of finished writes in the `-wal` file alone (a copy of the `.sqlite3` file
+    would miss them, and an older file put back beside that `-wal` would have them replayed over it). So a close that finds the log
+    not empty checkpoints and empties it, without waiting: when another connection is reading or writing, as much as can be, and the
+    next close finishes it (as the last of several to close did before). A stat when the log is empty, which it is after every read."""
+    wal = ""
+
+    def close(self) -> None:
+        try:
+            if self.wal and not self.in_transaction and os.path.getsize(self.wal):
+                self.execute("pragma busy_timeout = 0")
+                self.execute("pragma wal_checkpoint(truncate)").fetchall()
+        except (OSError, sqlite3.Error):
+            pass            # no log, or it is in use: nothing is lost (the log is read with the file), and a later close empties it
+        super().close()
+
+
 class Store:
     def __init__(self, path: str):
         self.path = path
-        self._nonce, self._watch, self._watch_lock = os.urandom(8).hex(), None, threading.Lock()     # W-J20: revision()
+        self._nonce, self._watch, self._watched, self._watch_lock = "", None, None, threading.Lock()     # W-J20: revision()
         self.max_failure_rows = MAX_FAILURE_ROWS
         self.max_runs_per_app = MAX_RUNS_PER_APP
         if not os.path.exists(path):
@@ -687,13 +706,20 @@ class Store:
                 raise
 
     def revision(self) -> Tuple[str, int]:
-        """W-J20: (this Store's nonce, SQLite's data_version on a connection kept for it): the second moves whenever any other connection,
-        of this process or another (an earlier version after a rollback, a person at the file), commits a write to the file, whatever
-        it wrote; the first is new with every Store, so two Stores never share a number. Equal twice, nothing was written between. A
-        query on a connection already open: no schema read, no file opened (the poll's memo, qa/version_memo.py)."""
+        """W-J20: (a nonce, SQLite's data_version on a connection kept for it): the second moves whenever any other connection, of
+        this process or another (an earlier version after a rollback, a person at the file), commits a write to the file, whatever it
+        wrote (and when one checkpoints it: a build for nothing, never a miss); the first is new with every Store and with every file
+        found at the store's path (a file put in its place under the running service is not the one the kept connection has open: it
+        is opened anew, and nothing kept by the old one's number is used), so two files never share a number. Equal twice, nothing was
+        written between. A stat and a query on a connection already open: no schema read, no file opened (the poll's memo,
+        qa/version_memo.py). The kept connection never writes; what it does to the write-ahead log is undone by _Connection.close."""
         with self._watch_lock:
-            if self._watch is None:
+            found = os.stat(self.path)
+            if self._watch is None or self._watched != (found.st_dev, found.st_ino):
+                if self._watch is not None:
+                    self._watch.close()
                 self._watch = sqlite3.connect(self.path, timeout=10, isolation_level=None, check_same_thread=False)
+                self._watched, self._nonce = (found.st_dev, found.st_ino), os.urandom(8).hex()
             return self._nonce, self._watch.execute("pragma data_version").fetchone()[0]
 
     def memo_inputs(self) -> Tuple[List["PressRow"], Optional[KeptList], bool]:
@@ -709,8 +735,9 @@ class Store:
 
     def _connect(self) -> sqlite3.Connection:
         # One connection per call: the server is threaded and a connection is not shared.
-        conn = sqlite3.connect(self.path, timeout=10, isolation_level=None)
+        conn = sqlite3.connect(self.path, timeout=10, isolation_level=None, factory=_Connection)
         conn.execute("pragma journal_mode=wal")
+        conn.wal = self.path + "-wal"
         return conn
 
     # --- sessions ---
