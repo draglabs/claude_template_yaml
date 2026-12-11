@@ -835,3 +835,47 @@ class ReopenedAnswerTest(Case):
         text = self.send()
         self.assertIn(self.said(self.TODAY + " " + archive.NO_LONGER_CLOSED % "ACM-124"), text)
         self.assertNotIn("The board reopened it", text)
+
+    def test_the_read_after_is_believed_only_of_this_ticket_of_this_board(self):
+        # What the read after answers is held to what every single read is (section.confirm_ticket_row) and to the ticket the note
+        # went on: a row of another company, of another board's numbers, or of another ticket says nothing about this one.
+        wrongs = ({"companyId": "other"}, {"identifier": "OTH-120"}, {"identifier": "ACM-125"}, {"status": 7}, {"status": ""})
+        self.board_reopens(after=lambda issue_id: self.board.issues[issue_id].update(wrongs[int(issue_id[-1])]))
+        for number in range(len(wrongs)):
+            text = self.send("id-12%d" % number)
+            self.assertIn(self.said(self.TODAY.replace("ACM-124", "ACM-12%d" % number)), text, wrongs[number])
+            self.assertNotIn("reopened it", text)
+
+    def test_the_read_after_has_a_reads_own_time_not_a_presss(self):
+        from qa import presses
+        from qa.services import BOARD_TIMEOUT_S
+        board_for, budgets = self.app.services.board_for, []
+        self.app.services = dataclasses.replace(self.app.services, board_for=lambda project, deadline: (
+            budgets.append(deadline.total_s), board_for(project, deadline))[1])
+        self.board_reopens()
+        self.assertIn(self.said(self.REOPENED), self.send())
+        self.assertEqual(budgets[-1], BOARD_TIMEOUT_S)              # the note has gone: its answer waits on that read no longer
+        self.assertLess(BOARD_TIMEOUT_S, presses.PRESS_BUDGET_S)
+
+    def test_no_read_after_without_a_comment_posted(self):
+        # A user who may only look, a post with nothing to send, a replay of the note that went, and a comment the board refused or
+        # did not answer: none makes the read after (it is made only when the board took the comment).
+        def calls():
+            found = [name for name, _ in self.board.calls if name in ("issue", "add_comment")]
+            self.board.calls.clear()
+            return found
+        self.board_reopens()
+        self.assertEqual(self.post("/notify", client=self.sign_in("bob"), ticket="id-124", round=archive.ROUND, note="please look",
+                                   tab="p-p1", sub="archive").status, 403)                # signed in, and no presser
+        self.assertEqual(calls(), [])
+        self.post("/notify", ticket="id-124", round=archive.ROUND, tab="p-p1", sub="archive", inplace=True)      # nothing typed, no draft
+        self.assertEqual(calls(), [])
+        self.board.problems["add_comment"] = "the board refused it"
+        self.assertIn("Nothing was sent", self.send())
+        self.assertEqual(calls(), ["issue", "add_comment"])
+        del self.board.problems["add_comment"]
+        self.assertIn(self.said(self.REOPENED), self.post("/notify", ticket="id-124", round=archive.ROUND, tab="p-p1", sub="archive",
+                                                           inplace=True).text)
+        self.assertEqual(calls(), ["issue", "add_comment", "issue"])
+        self.assertIn("was not sent again", self.send())                                # the same note again: sent once (W-J17)
+        self.assertNotIn("add_comment", calls())

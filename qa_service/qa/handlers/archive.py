@@ -175,12 +175,14 @@ def read_holder(request: Request, row: Dict[str, Any]) -> bool:
     return holder == ""
 
 
-def reopened(request: Request, ticket_id: str) -> bool:
+def reopened(request: Request, ticket_id: str, identifier: str) -> bool:
     """W-J21: a note just went on a closed ticket an agent holds, which a person's comment reopens (the board's rule): one fresh read of
-    it says whether it did. True only when that read gives the ticket with a status other than closed; a read that fails says nothing."""
-    read = section.board_for_press(request).issue(ticket_id)
-    status = read.value.get("status") if read.ok and isinstance(read.value, dict) else None
-    return isinstance(status, str) and bool(status) and status != archive.CLOSED
+    it says whether it did. True only when that read gives THIS ticket (confirmed as every single read is: this board's number, this
+    company; and the identifier the note went on) with a status other than closed; a read that fails, or answers anything else, says
+    nothing. The note has gone, so the read has a read's own time (section.board_for_reread), not a press's."""
+    confirmed, _, row = section.confirm_ticket_row(request, section.board_for_reread(request), ticket_id)
+    status = row.get("status")
+    return confirmed is not None and confirmed == identifier and isinstance(status, str) and bool(status) and status != archive.CLOSED
 
 
 def entry_of(request: Request, ticket_id: str) -> Optional[archive.Entry]:

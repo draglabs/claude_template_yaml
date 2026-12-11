@@ -252,7 +252,7 @@ def notify(request: Request) -> Response:
                 store.add_posted(ticket.id, round_, "\n\n".join(bodies), request.now)
             if kind == "archive":
                 archive_handlers.sent(request, ticket.id)
-                words = SENT_REOPENED if held_closed and archive_handlers.reopened(request, ticket.id) else SENT_TO_TEAM
+                words = SENT_REOPENED if held_closed and archive_handlers.reopened(request, ticket.id, ticket.identifier) else SENT_TO_TEAM
                 sentence = words % (len(bodies), "" if len(bodies) == 1 else "s", ticket.identifier) + reopened
             elif kind == "team" and lanes.nobody_holds(row):
                 sentence += " " + team.NOBODY_WOKEN % ticket.identifier       # the send's own fresh read says nobody holds it

@@ -1723,8 +1723,12 @@ in `qa/handlers/archive.py`, the templates `_subtabs.html`, `_archive*.html`.
 - **The answer says whether the board reopened it** (W-J21). After a note went on a closed ticket an agent holds (or whose row does not
   say), the ticket is read once more (`archive_handlers.reopened`): with a status other than `done`, the answer is "Sent to the team: 1
   note on <id> as one comment. The board reopened it for the team: it leaves the Archive and comes back to the board." in place of
-  "Nothing else on the ticket was changed."; still `done`, or that read failed, the answer is as before. One nobody holds is not read
-  again (the comment does not reopen it).
+  "Nothing else on the ticket was changed."; still `done`, or that read failed, the answer is as before (never "not confirmed": the
+  note went). One nobody holds is not read again (the comment does not reopen it). The read after is made only when the board took
+  the comment (a user who may only look, a post with nothing to send, a refused or unanswered comment and a replay make none), is
+  believed only of this ticket (confirmed as every single read is, `section.confirm_ticket_row`: this board's number, this company,
+  and the identifier the note went on), and has a read's own time (`section.board_for_reread`, 5 seconds), so the answer to a note
+  that has gone waits on it no longer than that.
 - **A closed ticket nobody holds** (W-J15: its row SAYS so, `assigneeAgentId` null or blank, kept with the list, no call more; a row
   with no such key, or one that is not text, is "not known" and drawn as held: `archive.holder_of`). Beside its box
   `archive.UNHELD_SAYS` stands in place of `SENDING_SAYS`: the note is posted on the ticket; nobody holds it, so nobody is woken and it
@@ -1745,7 +1749,10 @@ in `qa/handlers/archive.py`, the templates `_subtabs.html`, `_archive*.html`.
   An Archive or a board shown: one list call (plus the project names when one is new) when the kept list is 5 minutes old, and one
   after each note sent from it, so at most about 12 an hour while it is open, however many tickets are paged; one comments read per
   ticket opened whose rundown is not kept for it (at most ten side by side, and for a ticket whose read fails, one a minute at most);
-  Send to team: one ticket read and one comment, and one ticket read more on a ticket an agent holds (W-J21).
+  Send to team, the board calls of one send: on a ticket nobody holds, one ticket read and one comment (as before W-J21); on a ticket
+  an agent holds, or whose row does not say, one ticket read, one comment and one ticket read more (before W-J21: one read and one
+  comment); either way the one list read behind it, as before. A send that posts no comment costs what it did: the read after is
+  made only once the board took the comment.
 - **Two projects:** the list, the rundowns, the notes, the drafts, the sent marks and the switch are per project; a ticket id of one
   project is refused on the other's addresses.
 - **Not shown without a real browser:** the IntersectionObserver's real timing and the real scroll geometry (the tests fire a stand-in
