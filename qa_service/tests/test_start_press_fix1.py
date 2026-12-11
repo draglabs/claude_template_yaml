@@ -56,6 +56,12 @@ class Case(ts.Case):
     def press_record(self, n):
         return self.registry_store().latest_press("id-%d" % n, "start")
 
+    def board_step(self):
+        """The read of the board behind an open page's poll (W-H7): the board step, with no open of the page before it."""
+        self.registry_store().set_switch("self-refresh", True)
+        self.assertEqual(self.client.get("/view/version", tn.HOST).status, 200)
+        self.assertGreater(self.fake.run_behind(), 0)
+
 
 class LostCommentTest(Case):
     """Finding 1."""
@@ -63,9 +69,10 @@ class LostCommentTest(Case):
     def check_landed_unsent(self, step_first):
         self.lose_the_comment(30)
         if step_first:                                          # QA's order: the board step's read settles it before the page opens
+            self.board_step()
+        else:
+            self.page()
             self.fake.run_behind()
-        self.page()
-        self.fake.run_behind()
         record = self.press_record(30)
         self.assertEqual(record.state, "done")
         self.assertTrue(presses.landed_unsent(record))
@@ -90,10 +97,12 @@ class LostCommentTest(Case):
             with self.subTest(step_first=step_first):
                 self.setUp()
                 self.lose_the_comment(31, note="blocked zzq")
+                self.board.issues["id-31"]["status"] = "in_progress"     # even so: this press wrote no status, so it is not its doing
                 if step_first:
+                    self.board_step()
+                else:
+                    self.page()
                     self.fake.run_behind()
-                self.page()
-                self.fake.run_behind()
                 record = self.press_record(31)
                 self.assertEqual((record.state, record.unsent_at is not None), ("superseded", True))
                 self.assertEqual([d.body for d in self.drafts()], ["blocked zzq"])
@@ -126,17 +135,66 @@ class NotConfirmedTest(Case):
     def test_it_is_said_to_the_presser_at_the_top_of_the_notes_block_for_a_day(self):
         self.settle_unsent(31)
         self.assertEqual(self.drafts(), [])
-        planning = plain(self.page(path="/?tab=planning"))
-        self.assertEqual(planning.count(NOT_CONFIRMED), 1)
+        self.assertEqual(plain(tn.section(self.page(path="/?tab=planning"), "orphans")).count(NOT_CONFIRMED), 1)
         self.assertNotIn(NOT_CONFIRMED, plain(self.page(self.sign_in("carol"), path="/?tab=planning")))   # as W-H15's: to the presser
         self.clock.forward(86400)
         self.assertNotIn(NOT_CONFIRMED, plain(self.page(path="/?tab=planning")))
 
     def test_with_a_note_it_is_w_h15s_sentence_with_the_note_and_not_this_one(self):
         self.settle_unsent(31, note="a note zzq")
-        planning = plain(self.page(path="/?tab=planning"))
+        planning = plain(tn.section(self.page(path="/?tab=planning"), "orphans"))
         self.assertIn("The comment of Start did not reach ACM-31", planning)
         self.assertNotIn("could not be confirmed", planning)
+
+    def test_a_start_with_no_blocker_and_no_note_moved_by_another_hand_says_nothing(self):
+        self.lose_the_comment(30, note="")
+        self.board.issues["id-30"]["status"] = "todo"                    # not as the press sets it: another hand's
+        self.page()
+        self.fake.run_behind()
+        self.assertEqual(self.press_record(30).state, "superseded")
+        for path in ("/", "/?tab=planning"):
+            self.assertNotIn("could not be confirmed", plain(self.page(path=path)))
+
+
+class HeadPointerTest(NotConfirmedTest):
+    """Refactor pass, QA's observation: the ticket's section leaves the tab he pressed in, and what became of the press and its note was
+    said only in the Planning tab. The head of the board, drawn on every tab, says it and links to where his note is."""
+    test_it_is_said_to_the_presser_at_the_top_of_the_notes_block_for_a_day = None
+    test_with_a_note_it_is_w_h15s_sentence_with_the_note_and_not_this_one = None
+    test_another_press_in_the_same_case_says_nothing_new = None
+    test_a_start_with_no_blocker_and_no_note_moved_by_another_hand_says_nothing = None
+
+    def head(self, client=None, path="/?tab=p-p1"):
+        text = self.page(client, path=path)
+        return text[text.index("<h2>Waiting for you</h2>"):text.index('<nav class="qa-tabs"')]
+
+    def test_with_a_note_the_head_says_it_on_his_tab_and_links_to_the_note(self):
+        self.settle_unsent(31, note="a note zzq")
+        head = self.head()
+        self.assertIn(NOT_CONFIRMED + " What you wrote for it is your unsent draft again, under Notes on tickets that are no longer "
+                      "waiting in the Planning tab.", plain(head))
+        link = re.search(r'<a href="([^"]+)">Notes on tickets that are no longer waiting</a>', head).group(1)
+        self.assertEqual(link, "/?tab=planning#acts-orphans")
+        self.assertIn('id="acts-orphans"', self.page(path=link.split("#")[0]))
+        self.assertNotIn("could not be confirmed", self.head(self.sign_in("carol")))          # to the presser only
+        self.post("/note", ticket="id-31", round="start", note_id=str(self.drafts()[0].id), do="delete")
+        self.assertNotIn("could not be confirmed", self.head())                              # the note gone, there is nothing to point at
+
+    def test_without_a_note_the_head_says_the_sentence_for_a_day_and_links_nowhere(self):
+        self.settle_unsent(31)
+        self.assertIn(NOT_CONFIRMED, plain(self.head()))
+        self.assertNotIn("Notes on tickets", self.head())
+        self.clock.forward(86400)
+        self.assertNotIn("could not be confirmed", self.head())
+
+    def test_the_page_that_keeps_itself_current_draws_it_and_knows_it_changed(self):
+        self.registry_store().set_switch("self-refresh", True)
+        self.page()
+        before = self.client.get("/view/version", tn.HOST).text
+        self.settle_unsent(31)
+        self.assertIn(NOT_CONFIRMED, plain(self.client.get("/view/board", tn.HOST).text))
+        self.assertNotEqual(re.search(r'"version": "(\w+)"', self.client.get("/view/version", tn.HOST).text).group(1),
+                            re.search(r'"version": "(\w+)"', before).group(1))
 
     def test_another_press_in_the_same_case_says_nothing_new(self):
         self.page()
@@ -167,8 +225,15 @@ class OutcomeTest(Case):
         found += [("redraw after a read", self.client.get("/section?key=t-ACM-%d" % n, tn.HOST).text), ("reload after a read", self.page())]
         return found
 
+    def draws_with_and_without_refresh(self, n):
+        for refresh in (False, True):                  # the page that keeps itself current draws the same block with its prints
+            self.setUp()
+            self.registry_store().set_switch("self-refresh", refresh)
+            for name, text in self.draws(n):
+                yield "%s, self-refresh %s" % (name, refresh), text
+
     def test_no_blocker_it_says_started_on_every_draw(self):
-        for name, text in self.draws(30):
+        for name, text in self.draws_with_and_without_refresh(30):
             with self.subTest(name):
                 self.assertIn(STARTED_SAID, plain(text))
                 self.assertNotIn(WAITS_SAID, plain(text))
@@ -178,7 +243,7 @@ class OutcomeTest(Case):
                 self.assertNotIn("Waiting", head)
 
     def test_open_blocker_it_says_it_waits_on_the_blocker_on_every_draw(self):
-        for name, text in self.draws(31):
+        for name, text in self.draws_with_and_without_refresh(31):
             with self.subTest(name):
                 self.assertIn(WAITS_SAID, plain(text))
                 self.assertNotIn(STARTED_SAID, plain(text))
@@ -186,7 +251,7 @@ class OutcomeTest(Case):
                 self.assertNotIn("Not started.", head)
                 self.assertNotIn("Started.", head)
                 self.assertNotIn("which is still open. Once started", head)
-                self.assertIn("Start pressed, to begin when ACM-40 closes.", head)
+                self.assertIn("Start pressed while it waited on ACM-40.", head)      # as of the press: true when ACM-40 has closed
 
     def test_the_outcome_is_kept_on_the_record_as_data(self):
         self.page()
@@ -194,6 +259,8 @@ class OutcomeTest(Case):
         self.press(31)
         self.assertEqual(presses.start_waits(self.press_record(30)), ())
         self.assertEqual(presses.start_waits(self.press_record(31)), ("ACM-40",))
+        self.post("/press", ticket="id-1", kind="complete", inplace=True)
+        self.assertIsNone(self.registry_store().latest_press("id-1", "1").waits_on)      # null for every other press, as before W-J1
 
     def where_is_after_five_minutes(self, n):
         self.page()
@@ -226,6 +293,7 @@ class OutcomeTest(Case):
         said = plain(tn.section(self.page(), "t-ACM-31"))
         self.assertIn("Being worked on by FW_Parallel_Developer", said)
         self.assertIn(WAITS_SAID, said)                                      # what the press did, said as of the press
+        self.assertIn("Start pressed while it waited on ACM-40.", said)
         self.assertNotIn("No run is working", said)
 
     def test_right_after_the_press_a_blocked_start_is_not_said_handed_on(self):
@@ -235,14 +303,6 @@ class OutcomeTest(Case):
         self.clock.forward(5)
         said = plain(tn.section(self.page(), "t-ACM-31"))
         self.assertNotIn("Handed on", said)
-
-
-class OutcomeWithRefreshTest(OutcomeTest):
-    refresh_on = True
-
-
-class LostCommentWithRefreshTest(LostCommentTest):
-    refresh_on = True
 
 
 class OldRecordTest(helpers.unittest.TestCase):
@@ -334,6 +394,9 @@ class BlockerReasonTest(helpers.unittest.TestCase):
     def test_an_open_child_is_not_said(self):
         self.assertEqual(self.blockers(unresolvedBlockerCount=1, sampleBlockerIdentifier="ACM-41", reason="active_child",
                                        state="covered"), (0, ""))
+
+    def test_a_reason_this_page_does_not_know_is_not_said(self):
+        self.assertEqual(self.blockers(unresolvedBlockerCount=1, sampleBlockerIdentifier="ACM-41", reason="something_new"), (0, ""))
 
     def test_a_row_with_no_reason_is_taken_as_a_dependency(self):
         self.assertEqual(self.blockers(unresolvedBlockerCount=1, sampleBlockerIdentifier="ACM-40"), (1, "ACM-40"))

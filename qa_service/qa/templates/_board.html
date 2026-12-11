@@ -9,6 +9,8 @@
     <p class="qa-sub">{% if refresh %}<span data-qa-read>{% endif %}{{ waiting.age }}{% if refresh %}</span>{% endif %}
       {% if waiting.problem %}The board could not be read {{ waiting.problem_ago }} ago, so this is the last list it gave: {{ waiting.problem }}{% endif %}</p>
     {% if waiting.unreadable %}<p class="qa-problem">{{ waiting.unreadable }}</p>{% endif %}
+    {% for lost in waiting.get("lost", ()) %}<p class="qa-problem">{{ lost.said }}{% if lost.href %} What you wrote for it is your unsent draft again, under <a href="{{ lost.href }}">Notes on tickets that are no longer waiting</a> in the Planning tab.{% endif %}</p>
+    {% endfor %}
     {% if not waiting.tickets and not waiting.unreadable %}<p class="qa-empty">{{ waiting.empty }}</p>{% endif %}
   {% endif %}{% if refresh %}</div><!-- board head -->{% endif %}
 

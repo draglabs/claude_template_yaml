@@ -197,6 +197,12 @@ def joined(names: Sequence[str]) -> str:
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
 
+def waited(waits: Sequence[str]) -> str:
+    """What a Start that wrote no status found, as of the press: the one clause every later line says it by."""
+    return ("when Start was pressed it waited on %s, which %s still open, and it begins by itself when %s closes"
+            % (joined(waits), "was" if len(waits) == 1 else "were", "that one" if len(waits) == 1 else "the last of them"))
+
+
 def start_outcome(waits: Optional[Sequence[str]]) -> str:
     """What a Start press did, said in its pressed section for as long as the section is shown: as of the press, never as the present (the
     blocker may close and the board start the ticket meanwhile; the "where it is" line says that)."""
@@ -204,18 +210,17 @@ def start_outcome(waits: Optional[Sequence[str]]) -> str:
         return "fdr_start was cleared."
     if not waits:
         return "Started: fdr_start was cleared and the ticket set in progress with its builder."
-    return ("fdr_start was cleared and the ticket left as it was: when Start was pressed it waited on %s, which %s still open, and it "
-            "begins by itself when %s closes." % (joined(waits), "was" if len(waits) == 1 else "were",
-                                                   "that one" if len(waits) == 1 else "the last of them"))
+    return "fdr_start was cleared and the ticket left as it was: %s." % waited(waits)
 
 
 def start_head(waits: Optional[Sequence[str]]) -> str:
-    """The sub-line of a Start's pressed ticket, under its title."""
+    """The stage line of a Start's pressed ticket, at the top of its block. As of the press, like start_outcome, and so in the past: the
+    line is drawn for a day, and the blocker may close in it (what the ticket does now is the "where it is" line's to say)."""
     if waits is None:
         return "Start pressed."
     if not waits:
         return "Started."
-    return "Start pressed, to begin when %s closes." % (waits[0] if len(waits) == 1 else "the last of " + joined(waits))
+    return "Start pressed while it waited on %s." % joined(waits)
 
 
 def start_applied(row: Optional[Mapping[str, Any]], press: Any) -> bool:
