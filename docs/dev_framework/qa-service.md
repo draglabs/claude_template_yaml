@@ -279,6 +279,12 @@ decision.
 | In review | the team's | it has no label, is open, and is the refactor developer's | none |
 | Acceptance | his | it carries `fdr_qa_2`; or it carries `lead_review` or is the Lead's with no label, shown as accepted and not counted | Accept |
 
+**A seventh lane, Complete, ends the row.** The user: "i do not see a column
+'complete' at all." It holds the project's ten most recently closed tickets, newest
+first, each a link to its place in the Archive, and under them a link to the whole
+Archive. It is not counted, has no press, and is drawn from the Archive's kept closed
+list, read once when the board is first shown and every five minutes while it is.
+
 A label wins over a blocked-by link: a ticket with `fdr_start` and an open blocker is
 in Not started. A card waiting on a link names the ticket it waits for, where that one
 stands, and that it starts by itself. Every card is drawn alike, whichever lane it is
