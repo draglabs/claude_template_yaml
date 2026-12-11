@@ -160,7 +160,7 @@ class HeldRoundTest(OneCountCase):
         self.round_ticket(when="2026-10-01T10:00:00Z")
         self.again()
         self.board.write_lost.add("update_issue")
-        self.post("/press", ticket="id-3", kind="complete", tab="p-p2")
+        self.post("/press", ticket="id-3", kind="complete", tab="p-p2", inplace=True)
         self.fake.run_behind()
         self.clock.forward(11)
         for path in ("/", "/?frame=1"):
@@ -174,7 +174,7 @@ class HeldRoundTest(OneCountCase):
         self.round_ticket(when="2026-10-01T10:00:00Z")
         self.again()
         self.board.write_lost.add("update_issue")
-        self.post("/press", ticket="id-3", kind="complete", tab="p-p2")
+        self.post("/press", ticket="id-3", kind="complete", tab="p-p2", inplace=True)
         self.fake.run_behind()
         self.clock.forward(11)
         self.assertEqual(current(self.page()), ["p-p2"])          # main's rule: the held ticket's tab, as before this item
