@@ -82,6 +82,7 @@ def poll_answer(request: Request) -> version_memo.Answer:
     drawn from moved during the build and the clock is not at a turn."""
     project, store, memo = request.project, request.store, request.app.version_memo
     name, key, registration = project.registration.project, _memo_key(request), project.registration
+    section.hold_stale_claims(request)          # the one write a build makes (viewer_for), made first: the revision read sees it
     revision = store.revision()
     found = memo.find(name, key, registration, revision, request.now)
     if found is not None and not version_memo.checking():
