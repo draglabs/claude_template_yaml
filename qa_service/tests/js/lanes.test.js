@@ -204,3 +204,24 @@ test("Accept from the open card's own section keeps the focus in the section, on
   assert.ok(!block.isConnected);
   assert.ok(article(h.doc, "ACM-2").contains(h.doc.activeElement));
 });
+
+test("W-J9 refactor: a press from the open panel on its way turns off the ticket's card button too, and a failure gives both back", async () => {
+  const h = harness();
+  let answer;
+  h.win.fetch = (url, init) => (init && init.method === "POST" ? new Promise((resolve, reject) => { answer = reject; })
+    : Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve("") }));
+  click(h.doc, card(h.doc, "ACM-2").querySelector("a[data-qa-card-open]"));
+  const onCard = card(h.doc, "ACM-2").querySelector("button[data-qa-card-press]");
+  const other = h.doc.querySelectorAll("button[data-qa-card-press]").filter((one) => one !== onCard);
+  const form = h.doc.getElementById("qa-form-t-ACM-2");
+  const button = form.querySelectorAll("button").filter((one) => one.getAttribute("value") === "accept")[0];
+  h.doc.dispatchEvent({ type: "submit", target: form, submitter: button });
+  await settle();
+  assert.ok(button.disabled);
+  assert.ok(onCard.disabled, "the card behind the panel does not offer the press again");
+  assert.ok(other.every((one) => !one.disabled));                // another ticket's card is his to press
+  answer(new Error("network"));
+  await settle();
+  assert.ok(!button.disabled);
+  assert.ok(!onCard.disabled);
+});
