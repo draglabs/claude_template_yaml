@@ -7,6 +7,7 @@ row in it was written by that commit's store and settling rule, none by hand. Ev
 import ast
 import json
 import os
+import re
 import shutil
 import sqlite3
 import tempfile
@@ -93,6 +94,7 @@ class CarryOverTest(Tmp):
         store = Store(self.path)
         got = {one.ticket: one.outcome for one in store.all_presses()}
         self.assertEqual(got, CARRIED)
+        self.assertEqual({ticket: row["outcome"] for ticket, row in rows_of(self.path).items()}, CARRIED)          # kept in the file
 
     def test_nothing_else_of_any_row_changes_no_settled_press_is_judged_again(self):
         main_wrote(self.path)
@@ -123,6 +125,18 @@ class CarryOverTest(Tmp):
             self.assertEqual((row.state, presses.landed_unsent(row), presses.note_kept(row), presses.kept_as_maybe_sent(row),
                               presses.not_seen_in_hand(row), presses.landed_without_comment(row)), ("done", False, False, False, False, False))
 
+    def test_words_of_an_ending_anywhere_but_the_end_of_an_answer_choose_no_code(self):
+        """The board's answer is kept as it came (a ticket's title and description are in it): an ending's words inside it, or inside
+        any answer, are not how the press ended. Only an answer cut off just after them reads as main read it (it searched the end)."""
+        for ending, code in ((APPLIED_WORDS, presses.ENDED_LANDED_WITHOUT_COMMENT), (NOT_IN_HAND_WORDS, presses.ENDED_DID_NOT_REACH_UNSEEN),
+                             (NOTE_KEPT_WORDS, presses.ENDED_COMMENT_SEEN_NOTE_KEPT), (BLIND_WORDS, presses.ENDED_LABEL_GONE_NOTES_HELD)):
+            said = json.dumps({"id": "t", "description": "x %s y" % ending})
+            with self.subTest(ending):
+                self.assertEqual(presses.carried_over(said, "done", False, False), presses.ENDED_LANDED)
+                self.assertEqual(presses.carried_over(ending + "; and what a later rule added", "done", False, False), presses.ENDED_UNKNOWN)
+                self.assertEqual(presses.carried_over(ending + ".", "superseded", False, False), presses.ENDED_UNKNOWN)
+                self.assertEqual(presses.carried_over(said[:said.index(ending) + len(ending)], "done", False, False), code)
+
     def test_it_runs_once_a_store_already_carried_over_is_left_as_it_is(self):
         main_wrote(self.path)
         Store(self.path)
@@ -135,6 +149,20 @@ class CarryOverTest(Tmp):
         self.assertEqual(again["id-held"]["outcome"], presses.ENDED_GIVEN_BACK)
         again["id-held"]["outcome"] = first["id-held"]["outcome"]
         self.assertEqual(again, first)
+
+    def test_a_row_with_no_code_yet_is_read_by_its_sentence_as_before_and_never_as_no_ending(self):
+        """A row an earlier version writes while this one has the store open (a restart that overlaps a slow shutdown, a rollback)
+        has no code until the next open: every read of it gives the code its sentence carries, so the rules take it as they did."""
+        main_wrote(self.path)
+        store = Store(self.path)
+        want = {one.ticket: one for one in store.all_presses()}
+        with closing_conn(self.path) as conn:        # as that earlier version leaves its rows: the column there, and empty
+            conn.execute("update presses set outcome = null")
+        self.assertEqual({one.ticket: one for one in store.all_presses()}, want)
+        for ticket, row in want.items():
+            self.assertEqual(store.latest_press(ticket, row.round), row)
+        self.assertEqual(store.live_press("id-landed-itself", "2").outcome, presses.ENDED_LANDED_WITHOUT_COMMENT)
+        self.assertEqual({row["outcome"] for row in rows_of(self.path).values()}, {None})          # a read writes nothing
 
     def test_a_store_being_written_by_another_thread_is_carried_over_and_the_writes_keep_their_codes(self):
         main_wrote(self.path)
@@ -281,6 +309,9 @@ class EachOutcomeTest(Tmp):
         pid = self.record("id-x")
         with self.assertRaises(ValueError):
             self.store.finish_press(pid, "{}", "landed, probably")
+        for ends in (self.store.finish_held, self.store.restore_done, lambda press, said, code: self.store.unsent_press(press, NOW, said, code)):
+            with self.assertRaises(ValueError):
+                ends(pid, "x", "landed, probably")
         with self.assertRaises(TypeError):
             self.store.finish_press(pid, "{}")          # noqa  (a code is always said)
         self.assertEqual(self.store.latest_press("id-x", "2").outcome, presses.ENDED_PENDING)
@@ -315,24 +346,33 @@ class ThePressPathTest(u.Held):
         self.assertEqual((row.state, row.outcome), ("done", presses.ENDED_LABEL_GONE_NOTES_HELD))
         self.assertTrue(presses.kept_as_maybe_sent(row))
 
+    def test_the_same_with_no_note_keeps_nothing_as_may_have_been_sent(self):
+        self.page()
+        self.board.problems["comments"] = "reading the comments could not be done: the board answered HTTP 502"
+        self.board.answer_lost["update_issue"] = "update without its comment"
+        self.press(ticket="id-2", kind="accept")
+        row = self.row("id-2", "2")
+        self.assertEqual((row.state, row.outcome), ("done", presses.ENDED_LABEL_GONE))
+        self.assertFalse(presses.kept_as_maybe_sent(row))
 
-# Calls that cut, search or compare a string: none of them is ever made on a press's stored answer.
-STRING_TESTS = {"endswith", "startswith", "find", "rfind", "index", "rindex", "count", "split", "rsplit", "partition", "rpartition",
-                "splitlines", "strip", "lstrip", "rstrip", "replace", "lower", "upper", "casefold", "removesuffix", "removeprefix"}
-# The one place that reads a stored answer's words to decide, by name: the carry-over of a store written before the code (it runs once
-# per row, on rows with no code, and is the code's only source for them).
+
+# The one place that reads a stored answer's words to decide, by name: the carry-over of a store written before the code (the code's only
+# source for a row with none: store._carry_over writes it at an open, store._press reads by it until then).
 CARRY_OVER = {"carried_over"}
 # Read, never decided by: what is known of a held press (the terse form kept on the row, never how a press ended) is put in a person's
-# words for the page. Named here so it is a choice, not a gap: W-J2's code is how a press ended, and a held press has not ended.
+# words for the page, and nothing branches on those words. Named here so it is a choice, not a gap: W-J2's code is how a press ended, and
+# a held press has not ended.
 WORDS_OF_WHAT_IS_KNOWN = {"person_words"}
-# The sentence endings a press's answer is written with: used only to write an answer, never to test one.
+# The sentence endings a press's answer is written with: used only to write an answer (or a log line), never to test one.
 ENDINGS = {"APPLIED", "NOT_IN_HAND", "NOTE_KEPT", "BLIND", "NO_COMMENT", "LABEL_GONE", "COMMENT_THERE", "LATE_ANSWER"}
+LOG_CALLS = {"debug", "info", "warning", "error"}
 
 
 def _is_answer(node):
-    """A press's stored answer: `x.answer` (not called), or `x["answer"]`."""
-    if isinstance(node, ast.Attribute) and node.attr == "answer":
-        return True
+    """A press's stored answer: `x.answer` (not called), or `x["answer"]`. Not `self.answer`: a press row is a plain record with no
+    methods, so an object's own field of that name is something else (the fake webhook's fixed answer)."""
+    if isinstance(node, ast.Attribute) and node.attr == "answer" and isinstance(node.ctx, ast.Load):
+        return _name_of(node.value) != "self" or not isinstance(node.value, ast.Name)
     return (isinstance(node, ast.Subscript) and isinstance(node.slice, ast.Constant) and node.slice.value == "answer")
 
 
@@ -340,8 +380,18 @@ def _name_of(func):
     return func.attr if isinstance(func, ast.Attribute) else func.id if isinstance(func, ast.Name) else ""
 
 
+def _written_into(node, parents):
+    """Whether `node` is only put into a new sentence with `%`: the right side of it, or an item of the tuple there."""
+    parent = parents.get(node)
+    if isinstance(parent, ast.Tuple):
+        node, parent = parent, parents.get(parent)
+    return isinstance(parent, ast.BinOp) and isinstance(parent.op, ast.Mod) and parent.right is node
+
+
 def stored_sentence_tests(source, where):
-    """Every place in `source` that compares, searches or cuts a press's stored answer, or tests anything against an answer's ending."""
+    """Every use of a press's stored answer in `source` but the three that decide nothing by its words (it is put into a new sentence
+    with `%`; it is asked only whether there is one; it is handed to the carry-over or to the wording of what is known), and every
+    ending that is compared, handed to a call that is not a log line, or given another name."""
     tree = ast.parse(source)
     parents = {child: parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
     exempt = {id(node) for func in ast.walk(tree) if isinstance(func, (ast.FunctionDef, ast.AsyncFunctionDef)) and func.name in CARRY_OVER
@@ -351,22 +401,30 @@ def stored_sentence_tests(source, where):
         if id(node) in exempt:
             continue
         parent = parents.get(node)
+        if isinstance(parent, ast.keyword):
+            parent = parents.get(parent)
         if _is_answer(node) and not (isinstance(parent, ast.Call) and parent.func is node):
-            if isinstance(parent, ast.Attribute) and parent.attr in STRING_TESTS:
-                found.append("%s:%d %s" % (where, node.lineno, parent.attr))
-            elif isinstance(parent, ast.Compare):
-                found.append("%s:%d compared" % (where, node.lineno))
-            elif isinstance(parent, ast.Subscript) and parent.value is node:
-                found.append("%s:%d cut" % (where, node.lineno))
-            elif isinstance(parent, ast.Call) and node in parent.args and _name_of(parent.func) not in WORDS_OF_WHAT_IS_KNOWN:
-                found.append("%s:%d given to %s" % (where, node.lineno, _name_of(parent.func)))
-        if isinstance(node, ast.Call) and _name_of(node.func) in STRING_TESTS:
-            said = [one for one in node.args if _name_of(one) in ENDINGS]
-            if said:
-                found.append("%s:%d %s(%s)" % (where, node.lineno, _name_of(node.func), _name_of(said[0])))
-        if isinstance(node, ast.Compare) and any(_name_of(one) in ENDINGS for one in [node.left] + node.comparators):
-            found.append("%s:%d compared with an ending" % (where, node.lineno))
+            asked_whether = (isinstance(parent, (ast.IfExp, ast.If, ast.While)) and parent.test is node) or isinstance(parent, ast.BoolOp) \
+                or (isinstance(parent, ast.UnaryOp) and isinstance(parent.op, ast.Not))
+            handed_on = isinstance(parent, ast.Call) and _name_of(parent.func) in CARRY_OVER | WORDS_OF_WHAT_IS_KNOWN
+            if not (asked_whether or handed_on or _written_into(node, parents)):
+                found.append("%s:%d a stored answer used" % (where, node.lineno))
+        if isinstance(node, ast.Call) and _name_of(node.func) == "getattr" and any(
+                isinstance(one, ast.Constant) and one.value == "answer" for one in node.args):
+            found.append("%s:%d a stored answer taken by name" % (where, node.lineno))
+        if _name_of(node) in ENDINGS and isinstance(getattr(node, "ctx", None), ast.Load):
+            if isinstance(parent, ast.Compare):
+                found.append("%s:%d compared with an ending" % (where, node.lineno))
+            elif isinstance(parent, ast.Call) and parent.func is not node and _name_of(parent.func) not in LOG_CALLS:
+                found.append("%s:%d an ending given to %s" % (where, node.lineno, _name_of(parent.func)))
+            elif isinstance(parent, (ast.Assign, ast.AnnAssign, ast.NamedExpr)) and not all(
+                    _name_of(one) in ENDINGS for one in (parent.targets if isinstance(parent, ast.Assign) else [parent.target])):
+                found.append("%s:%d an ending given another name" % (where, node.lineno))
     return sorted(set(found))
+
+
+# A page or its script never has a press's answer to read: the view hands on sentences made from the code (view.py).
+ANSWER_IN_A_PAGE = re.compile(r"""\.answer\b(?!\w*\()|\[\s*["']answer["']\s*\]""")
 
 
 class NoStoredSentenceDecidesTest(unittest.TestCase):
@@ -374,25 +432,45 @@ class NoStoredSentenceDecidesTest(unittest.TestCase):
         found = []
         for folder, _, files in os.walk(QA):
             for name in files:
+                path = os.path.join(folder, name)
                 if name.endswith(".py"):
-                    path = os.path.join(folder, name)
                     with open(path, encoding="utf-8") as source:
                         found += stored_sentence_tests(source.read(), os.path.relpath(path, QA))
+                elif name.endswith((".html", ".js")):
+                    with open(path, encoding="utf-8") as source:
+                        found += ["%s:%d a stored answer in a page" % (os.path.relpath(path, QA), number)
+                                  for number, line in enumerate(source, 1) if ANSWER_IN_A_PAGE.search(line)]
         self.assertEqual(found, [])
 
     def test_the_check_finds_each_way_it_could_be_done(self):
-        """The check itself, on code that does each: an ending tested, an answer searched, compared, cut or handed on."""
+        """The check itself, on code that does each: an ending tested, an answer searched, compared, cut, handed on or given another name."""
         for bad in ("def f(press):\n    return press.answer.endswith(APPLIED)\n",
                     "def f(press):\n    return APPLIED in press.answer\n",
                     "def f(press):\n    return press.answer == 'x'\n",
                     "def f(press):\n    return press.answer[-5:]\n",
                     "def f(press):\n    return press.answer.split(';')\n",
                     "def f(press):\n    return decide(press.answer)\n",
+                    "def f(press):\n    return decide(text=press.answer)\n",
+                    "def f(press):\n    return re.search('sets it$', press.answer)\n",
+                    "def f(press):\n    said = press.answer\n    return said.endswith('x')\n",
+                    "def f(press):\n    return [one for one in (press.answer,) if 'x' in one]\n",
+                    "def f(press):\n    return f'{press.answer}'.endswith('x')\n",
+                    "def f(press):\n    return getattr(press, 'answer').endswith('x')\n",
                     "def f(text):\n    return text.endswith(presses.NOT_IN_HAND)\n",
+                    "def f(text):\n    return re.search(presses.APPLIED, text)\n",
+                    "def f(text):\n    words = presses.APPLIED\n    return text.endswith(words)\n",
                     "def f(row):\n    return row['answer'].startswith('a')\n"):
             with self.subTest(bad):
                 self.assertNotEqual(stored_sentence_tests(bad, "x.py"), [])
-        self.assertEqual(stored_sentence_tests("def f(press):\n    return '%s; x' % press.answer if press.answer else 'x'\n", "x.py"), [])
+        for fine in ("def f(press):\n    return '%s; x' % press.answer if press.answer else 'x'\n",
+                     "def f(press):\n    return '%s; %s' % (press.answer, presses.APPLIED)\n",
+                     "def f(press):\n    log.warning('it landed, and %s', presses.APPLIED)\n    return section.answer(press)\n",
+                     "NOTE_KEPT = presses.NOTE_KEPT\nfound = NO_COMMENT + '; ' + presses.APPLIED\n"):
+            with self.subTest(fine):
+                self.assertEqual(stored_sentence_tests(fine, "x.py"), [])
+        for line, bad in (("{% if press.answer.endswith('x') %}", True), ("if (press['answer'] === x) {", True),
+                          ("if (archive && found.archive) archive.answered(String(found.archive));", False), ("the board did not answer.", False)):
+            self.assertEqual(bool(ANSWER_IN_A_PAGE.search(line)), bad, line)
 
 
 if __name__ == "__main__":

@@ -141,7 +141,8 @@ create table if not exists presses (
     waits_on  text,                       -- W-J1, a Start only: JSON list of the open blockers its fresh read named ([]: it wrote in_progress,
                                           -- else it wrote no status); null for every other press (presses.start_waits)
     outcome   text                        -- W-J2: how the press ended, a code of presses.OUTCOMES written in the statement that records it
-                                          -- (with `answer`); null only in a row written before it was kept, until the store is opened (_carry_over)
+                                          -- (with `answer`); null only in a row an earlier version wrote, until the store is next opened
+                                          -- (_carry_over), and read meanwhile as the code its sentence carries (_press)
 );
 -- One press per ticket and round that is in flight or stands; a superseded one is history.
 create unique index if not exists presses_live on presses (ticket, round) where state != 'superseded';
@@ -467,7 +468,13 @@ PRESS_SETTLE_COLUMNS = (("gave_up_at", "real"), ("given_back_at", "real"), ("clo
 
 
 def _press(row) -> PressRow:
-    return PressRow(*row[:10], json.loads(row[10]), *row[11:])
+    """A press row as read (PRESS_COLUMNS). One with no code yet (an earlier version wrote it while this one had the store open: a
+    restart that overlaps a shutdown, a rollback) is given the code its sentence carries, here and not in the file: the next open
+    writes it (_carry_over). So a row with none is taken by every rule as it was before the code was kept, never as no ending at all."""
+    press = PressRow(*row[:10], json.loads(row[10]), *row[11:])
+    if press.outcome is None:
+        return press._replace(outcome=press_rules.carried_over(press.answer, press.state, press.given_back_at is not None, press.unsent_at is not None))
+    return press
 
 
 # A sentence kept for the page a no-script press goes back to is dropped after this long, read or not.
