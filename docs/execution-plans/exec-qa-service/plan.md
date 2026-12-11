@@ -85,7 +85,7 @@ Items started before 2026-12-04 (through W-H4 and W-H6) ran the earlier cycle: a
 | W-J12 | [Ask the team and Open to answer open a panel with a notes box](w-j12.md) | S | — | pending | — | W-J5 |
 | W-J13 | [The view keeps itself current, always (`self-refresh` removed)](w-j13.md) | S | ⚠️ | pending | — | W-J5 |
 | W-J14 | [Start is a press, always (`start-press` removed)](w-j14.md) | S | — | pending | — | W-J5 |
-| W-J15 | [The Archive is part of the board, always (`archive` removed)](w-j15.md) | S | — | pending | — | W-J5; the live check |
+| W-J15 | [The Archive is part of the board, always (`archive` removed)](w-j15.md) | S | — | pending | — | W-J5 |
 | W-J16 | [The six lanes are the only full page (`lanes` removed; the window by the shared code)](w-j16.md) | L | ⚠️ | pending | — | W-J13, W-J14, W-J15 |
 
 ## Notes
