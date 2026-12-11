@@ -359,7 +359,8 @@ class SendTest(Case):
         self.assertTrue(body.startswith("QA notes\n"))
         self.assertIn("\n> please look again\n", body)
         self.assertIn("By: alice", body)
-        self.assertEqual(self.names("issue"), ["issue"])                 # the fresh read that confirms it is this project's
+        # The fresh read that confirms it is this project's; W-J21: and, an agent holding it, the one after that says if it reopened
+        self.assertEqual(self.names("issue"), ["issue", "issue"])
         after = self.archive()
         self.assertIn("<strong>Sent to the team</strong> by alice on ", after)
         self.assertEqual(self.store().drafts_of("alice"), [])
@@ -382,7 +383,7 @@ class SendTest(Case):
         self.assertNotIn("my answer, never sent", n.section(self.page(path="/?tab=planning"), "orphans"))
         answer = self.post("/notify", ticket="id-125", round=archive.ROUND, draft_round="team", tab="p-p1", sub="archive", inplace=True)
         self.assertIn("Sent to the team: 1 note on ACM-125 as one comment.", answer.text)
-        self.assertEqual([name for name, _ in self.board.calls if name in ("issue", "add_comment")], ["issue", "add_comment"])
+        self.assertEqual([name for name, _ in self.board.calls if name in ("issue", "add_comment")], ["issue", "add_comment", "issue"])
         self.assertEqual(self.store().drafts_of("alice"), [])
 
     def test_a_send_asks_for_one_read_of_the_list_and_a_failing_board_is_not_asked_again_at_once(self):
@@ -569,7 +570,7 @@ class SendTest(Case):
         self.post("/notify", ticket="id-125", round="1", draft_round=archive.ROUND)
         self.assertEqual([one["call"] for one in self.board.writes], ["add_comment"])
 
-    def test_the_real_board_is_sent_one_read_and_one_comment_and_nothing_else(self):
+    def test_the_real_board_is_sent_one_comment_and_nothing_else_between_two_reads(self):
         transport = FakeTransport()
         base = "https://board.example.test/api/"
         transport.replies[base + "issues/id-125"] = Reply(200, json.dumps(closed(125)))
@@ -577,7 +578,7 @@ class SendTest(Case):
         self.app.services = dataclasses.replace(self.app.services, board_for=lambda project, deadline: HttpBoard(
             base, "acme", "k" * 20, transport, Deadline(30, self.clock), 5, []))
         self.send()
-        self.assertEqual([one[0] for one in transport.calls], [base + "issues/id-125"])
+        self.assertEqual([one[0] for one in transport.calls], [base + "issues/id-125"] * 2)        # W-J21: before, and after (held)
         self.assertEqual([(one[0], one[1]) for one in transport.writes], [("POST", base + "issues/id-125/comments")])
         self.assertEqual(sorted(json.loads(transport.writes[0][3])), ["body"])
 
@@ -760,3 +761,77 @@ class TwoProjectsTest(helpers.Workspace):
         self.assertEqual(self.alpha.writes, [])
         self.assertEqual(self.store("alpha").archive_sent(), {})
         self.assertEqual(self.store("alpha").drafts_of("alice"), [])
+
+
+class ReopenedAnswerTest(Case):
+    """W-J21: the answer to Send to team says what became of a held closed ticket. A person's comment reopens a closed ticket an agent
+    holds (the board's rule), so after a note went on one the ticket is read once more: reopened, the answer says so in place of
+    "Nothing else on the ticket was changed."; still closed, or that read failed, today's sentence. A ticket nobody holds is not read
+    again (the comment does not reopen it): today's unheld sentence. A first read that fails sends nothing, as today."""
+    REOPENED = ("Sent to the team: 1 note on ACM-124 as one comment. The board reopened it for the team: it leaves the Archive and comes "
+                "back to the board.")
+    TODAY = "Sent to the team: 1 note on ACM-124 as one comment. Nothing else on the ticket was changed."
+
+    def setUp(self):
+        super().setUp()
+        self.board.issues["id-125"]["assigneeAgentId"] = None
+        self.board.rows_by_status["done"][-1]["assigneeAgentId"] = None
+        self.opened()
+        self.board.calls.clear()
+
+    def send(self, ticket="id-124"):
+        return self.post("/notify", ticket=ticket, round=archive.ROUND, note="please look", tab="p-p1", sub="archive", inplace=True).text
+
+    def board_reopens(self, after=None):
+        add = self.board.add_comment
+
+        def add_comment(issue_id, body):
+            answer = add(issue_id, body)
+            if answer.ok and self.board.issues.get(issue_id, {}).get("assigneeAgentId"):
+                self.board.issues[issue_id] = dict(self.board.issues[issue_id], status="todo")
+            if after:
+                after(issue_id)
+            return answer
+        self.board.add_comment = add_comment
+
+    def said(self, text):
+        return str(escape(text))
+
+    def test_a_held_ticket_the_board_reopened_says_so(self):
+        self.board_reopens()
+        text = self.send()
+        self.assertIn(self.said(self.REOPENED), text)
+        self.assertNotIn("Nothing else on the ticket was changed", text)
+        self.assertEqual([name for name, _ in self.board.calls if name in ("issue", "add_comment")], ["issue", "add_comment", "issue"])
+
+    def test_a_held_ticket_still_closed_after_the_send_says_todays_sentence(self):
+        text = self.send()
+        self.assertIn(self.said(self.TODAY), text)
+        self.assertNotIn("reopened it", text)
+
+    def test_a_held_ticket_whose_read_after_the_send_fails_says_todays_sentence(self):
+        self.board_reopens(after=lambda issue_id: self.board.issues.pop(issue_id))
+        text = self.send()
+        self.assertIn(self.said(self.TODAY), text)
+        self.assertNotIn("reopened it", text)
+        self.assertEqual([one["call"] for one in self.board.writes], ["add_comment"])
+
+    def test_an_unheld_ticket_says_todays_unheld_sentence_and_is_not_read_again(self):
+        self.board_reopens()
+        text = self.send("id-125")
+        self.assertIn(self.said(archive.UNHELD_SENT % "ACM-125"), text)
+        self.assertNotIn("reopened it", text)
+        self.assertEqual([name for name, _ in self.board.calls if name in ("issue", "add_comment")], ["issue", "add_comment"])
+
+    def test_a_first_read_that_fails_sends_nothing_and_says_todays_not_confirmed(self):
+        self.board.issues.pop("id-124")
+        text = self.send()
+        self.assertEqual(self.board.writes, [])
+        self.assertIn("the board did not return it", text)
+        self.assertNotIn("Sent to the team", text)
+
+    def test_a_ticket_someone_had_reopened_before_the_send_says_todays_sentence_for_it(self):
+        self.board.issues["id-124"]["status"] = "todo"
+        text = self.send()
+        self.assertIn(self.said(self.TODAY + " " + archive.NO_LONGER_CLOSED % "ACM-124"), text)
+        self.assertNotIn("The board reopened it", text)
