@@ -192,6 +192,27 @@ class EventsTest(Case):
             self.clock.forward(1.0)
             self.step("half a second after it")
 
+    def test_the_clock_in_steps_of_every_size_over_more_than_a_day(self):
+        # Not only at the turns the code lists (the test above proves those, and only those): a comparison of the clock in a build
+        # that nobody listed would move the built version between two polls with nothing written, and the check would find the
+        # remembered answer wrong (a 500). Steps from a millisecond to an hour and a half, past the presses' day.
+        self.save(note="a draft")
+        self.post("/notify", ticket="id-1", round="1", note="a note sent", inplace=True)
+        self.board.answer_lost["update_issue"] = BOTH
+        self.post("/press", ticket="id-1", kind="complete", inplace=True)
+        self.board.answer_lost.clear()
+        self.post("/press", ticket="id-2", kind="accept", inplace=True)
+        self.refresh()
+        self.board.write_lost.add("update_issue")
+        self.post("/press", ticket="id-20", kind="write", note="riding", inplace=True)
+        self.board.write_lost.clear()
+        used, end = self.memo().used, self.clock() + pressed.PRESSED_KEPT_S + 2 * 3600
+        while self.clock() < end:
+            self.clock.forward(self.rng.choice((0.001, 0.3, 7.0, 45.0, 400.0, 3600.0)) * self.rng.uniform(0.5, 1.5))
+            self.poll(self.rng.choice((self.client, self.viewer)), self.rng.choice(("", "?phase=goal-1")))
+        self.assertGreater(self.memo().used - used, 40)
+
+
 class StaleClaimTest(Case):
     """Point 4's rule moves what is drawn with the clock and a write: a claim no request can still be sending is held at the next draw.
     The poll's memo must not hide it: the poll applies the rule before it reads the store's revision."""
