@@ -29,10 +29,9 @@ def tabs_for(request: Request, snapshot: Optional[Snapshot], asked: str = "") ->
     open Archive's address names: a board project the board has named (in the kept list's names) has its tab even before its Archive is
     read, so the address lands on its own Archive. Anything else asked adds nothing."""
     found = archive_page.extra_tabs(snapshot, archive_page.Held(request.store.load_archive()))
-    project_id = asked[len(tabs.PROJECT_PREFIX):] if asked.startswith(tabs.PROJECT_PREFIX) else ""
-    names = snapshot.projects if snapshot is not None else {}
-    if project_id and names.get(project_id) and tabs.tab_of(project_id, names[project_id], snapshot.planning_project_id) == asked:
-        found.setdefault(asked, names[project_id])
+    if snapshot is not None:
+        for ident, label in tabs.asked_project(asked, snapshot.projects, snapshot.planning_project_id).items():
+            found.setdefault(ident, label)
     return found
 
 
@@ -174,6 +173,16 @@ def read_holder(request: Request, row: Dict[str, Any]) -> bool:
     if entry is not None and holder is not None:
         request.archive_entry = replace(entry, assignee=holder)
     return holder == ""
+
+
+def reopened(request: Request, ticket_id: str, identifier: str) -> bool:
+    """W-J21: a note just went on a closed ticket an agent holds, which a person's comment reopens (the board's rule): one fresh read of
+    it says whether it did. True only when that read gives THIS ticket (confirmed as every single read is: this board's number, this
+    company; and the identifier the note went on) with a status other than closed; a read that fails, or answers anything else, says
+    nothing. The note has gone, so the read has a read's own time (section.board_for_reread), not a press's."""
+    confirmed, _, row = section.confirm_ticket_row(request, section.board_for_reread(request), ticket_id)
+    status = row.get("status")
+    return confirmed is not None and confirmed == identifier and isinstance(status, str) and bool(status) and status != archive.CLOSED
 
 
 def entry_of(request: Request, ticket_id: str) -> Optional[archive.Entry]:

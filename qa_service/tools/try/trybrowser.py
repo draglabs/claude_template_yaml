@@ -14,6 +14,7 @@ own under the run's directory (<dir>/browser/).
         opened.press("NTH-1", "QA complete"); opened.note("NTH-3", "a note"); opened.notify("NTH-3")
         opened.tickets(); opened.count_tickets()                 # what a person sees, hidden panes left out
         opened.chat("What is waiting?")                          # the board chat's answer as drawn
+        opened.covered_on_tab()                                  # W-J21: buttons Tab lands on that something covers
 
 `open(project, user="presser" | "viewer", script=True, framed=False, path="/")`: `framed` opens the project's made-up dev page
 (dev.<project>.example.test, served by the front), opens the bubble and signs in inside its frame; `opened.view` is then that frame and
@@ -194,6 +195,24 @@ class Opened:
 
     def send_to_team(self, identifier: str, wait_ms: int = 2000) -> str:
         return self.press(identifier, "Send to team", wait_ms)
+
+    def covered_on_tab(self, presses: int = 500) -> list:
+        """W-J21: Tabs through the page as a person does and, wherever the focus lands on a button (or a link drawn as one), asks the
+        page what is at its centre (`elementFromPoint`): the ones under something else (the chat button, the foot bar), as "<label>
+        under <class of what covers it>". [] when none is."""
+        found = []
+        for _ in range(presses):
+            self.view.keyboard.press("Tab")
+            said = self.view.evaluate("""() => {
+              const e = document.activeElement;
+              if (!e || !e.matches('button, a.qa-btn, input[type=submit]') || e.closest('.qa-chat')) return null;
+              const r = e.getClientRects()[0] || e.getBoundingClientRect();
+              const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+              return at === e || e.contains(at) ? '' : (e.innerText || e.value || '').trim() + ' under ' + (at ? at.className || at.tagName : 'nothing');
+            }""")
+            if said:
+                found.append(said)
+        return found
 
     def wait(self, ms: int) -> None:
         """Waits on the page's timer (never `time.sleep`, which holds Playwright's callbacks and the page's own timers)."""

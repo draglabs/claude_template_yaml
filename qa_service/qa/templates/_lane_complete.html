@@ -6,6 +6,7 @@
           <p class="qa-lane-whose">Closed</p>
           <h3 id="qa-complete-{{ tab.index }}"><span class="qa-lane-n">7</span> Complete</h3>
         </div>
+        <div class="qa-lane-body">
         <p class="qa-lane-fill">{{ c.fill }}</p>
         {% if c.problem %}<p class="qa-lane-empty">The Archive could not be read just now{% if c.state == "list" %}, so this is the last list read{% endif %}: {{ c.problem }}</p>
         {% endif %}{% if c.every_phase %}<p class="qa-lane-empty">{{ c.every_phase }}</p>
@@ -18,4 +19,5 @@
         </li>
         {% endfor %}</ol>{% else %}<p class="qa-empty qa-lane-empty">{{ c.empty }}</p>{% endif %}
         <p class="qa-lane-closing"><a href="{{ c.archive }}"{% if qa.framed %} target="_top"{% endif %}>The whole Archive</a></p>
+        </div>
       </section><!-- /complete -->

@@ -1732,7 +1732,7 @@ in `qa/handlers/archive.py`, the templates `_subtabs.html`, `_archive*.html`.
   on this ticket: the same gate (the form token tied to the session, the Origin, a signed-in user) and the same presser check (a
   presser, as for Notify), what is typed kept as a draft first, and the drafts posted as ONE comment on the ticket: first line `QA notes`,
   the notes quoted, then the `By:` and commit lines. It changes nothing else: no label, no status, no assignee (the real side sends one
-  read of the ticket and one `POST issues/<id>/comments` with only `body`). Before it, the ticket is read fresh: it must be this
+  read of the ticket and one `POST issues/<id>/comments` with only `body`, and for a ticket an agent holds one read more after it, below). Before it, the ticket is read fresh: it must be this
   project's (prefix and company), or nothing is sent and the drafts stay; found no longer closed (someone reopened it), the note is
   still sent, as what was asked, and the answer says it is now an ordinary note on an open ticket. It is recorded as every note is (the
   drafts go only when the board took the comment; what was posted is shown under the box), and who sent it on which closing of the
@@ -1755,6 +1755,15 @@ in `qa/handlers/archive.py`, the templates `_subtabs.html`, `_archive*.html`.
   (Paperclip v2026.1207.0: it moves to `todo` and wakes that agent; a comment on a closed ticket nobody held was seen posted live, the
   ticket left `done`). Every ticket the cycle closes is held by the Lead. A ticket that is not reopened stays in the Archive marked as
   sent; the service never changes a ticket's status. The view neither shows nor changes `fdr_review_pending`.
+- **The answer says whether the board reopened it** (W-J21). After a note went on a closed ticket an agent holds (or whose row does not
+  say), the ticket is read once more (`archive_handlers.reopened`): with a status other than `done`, the answer is "Sent to the team: 1
+  note on <id> as one comment. The board reopened it for the team: it leaves the Archive and comes back to the board." in place of
+  "Nothing else on the ticket was changed."; still `done`, or that read failed, the answer is as before (never "not confirmed": the
+  note went). One nobody holds is not read again (the comment does not reopen it). The read after is made only when the board took
+  the comment (a user who may only look, a post with nothing to send, a refused or unanswered comment and a replay make none), is
+  believed only of this ticket (confirmed as every single read is, `section.confirm_ticket_row`: this board's number, this company,
+  and the identifier the note went on), and has a read's own time (`section.board_for_reread`, 5 seconds), so the answer to a note
+  that has gone waits on it no longer than that.
 - **A closed ticket nobody holds** (W-J15: its row SAYS so, `assigneeAgentId` null or blank, kept with the list, no call more; a row
   with no such key, or one that is not text, is "not known" and drawn as held: `archive.holder_of`). Beside its box
   `archive.UNHELD_SAYS` stands in place of `SENDING_SAYS`: the note is posted on the ticket; nobody holds it, so nobody is woken and it
@@ -1775,7 +1784,10 @@ in `qa/handlers/archive.py`, the templates `_subtabs.html`, `_archive*.html`.
   An Archive or a board shown: one list call (plus the project names when one is new) when the kept list is 5 minutes old, and one
   after each note sent from it, so at most about 12 an hour while it is open, however many tickets are paged; one comments read per
   ticket opened whose rundown is not kept for it (at most ten side by side, and for a ticket whose read fails, one a minute at most);
-  Send to team: one ticket read and one comment.
+  Send to team, the board calls of one send: on a ticket nobody holds, one ticket read and one comment (as before W-J21); on a ticket
+  an agent holds, or whose row does not say, one ticket read, one comment and one ticket read more (before W-J21: one read and one
+  comment); either way the one list read behind it, as before. A send that posts no comment costs what it did: the read after is
+  made only once the board took the comment.
 - **Two projects:** the list, the rundowns, the notes, the drafts, the sent marks and the switch are per project; a ticket id of one
   project is refused on the other's addresses.
 - **Not shown without a real browser:** the IntersectionObserver's real timing and the real scroll geometry (the tests fire a stand-in
@@ -2143,7 +2155,12 @@ are in `qa/lanes_page.py`, the page's part in `_lanes.html`, `_card.html`, `_car
   wide width the open card's panel; in the stacked list and the bubble's window (ruled 2026-12-11) an Open to answer ticket is a one-line
   section, "Needs your answer", its identifier and title, the identifier a link to the full page with `card=` (`target="_top"` in the
   window), so a tab's number there equals the sections it shows; Ask the team is not shown there (`_lanes_style.html`), and the stack's
-  live line never says it arrived, changed or left (`view.js` `isTicket`). The refresher never draws an open panel (W-J5's rule) and does
+  live line never says it arrived, changed or left (`view.js` `isTicket`). *Narrowed while writing* (W-J21): a team section holding
+  typed text, or the focus in its notes box, or a note of it on its way, when the page narrows below 1100 px is marked
+  (`data-qa-writing`, `view.js` `teamWriting`) and shown whole in the stack, the focus kept in its box, under the line "You were
+  writing to the team about <id>." (in every team section, `hidden` in the markup and shown only marked, by the page's own rule: a
+  page opened before W-J21, with no rule for it, never draws it); it stays while text is typed in it or the focus is
+  anywhere in it (the answer to Save note or Notify is drawn there) and leaves once neither holds. Widened, it is the open card again. The refresher never draws an open panel (W-J5's rule) and does
   not ask for what is asked again: a panel left open five minutes costs the one read made when it was opened.
 - **The phase** (W-J6, `qa/phases.py`; `_phase.html`, `_phases.html`, `_phase_field.html`, `_phase_style.html`). A ticket's phase is
   its board goal (the planning folder's name is the goal's title), read from what W-J4 already keeps (`lanes.Kept.goals`, each kept
@@ -2163,7 +2180,12 @@ are in `qa/lanes_page.py`, the page's part in `_lanes.html`, `_card.html`, `_car
   address): the board is drawn as if the phase's open tickets were the only ones (`view.build`): the sections of the stacked list and
   the window, the cards, the lanes' counts, the head's ("on App in this phase: 1 to accept."), the tabs and every tab's number (one
   rule: on a narrowed page each tab's number counts the phase), the default tab, the open card (`card=` of a ticket outside the phase
-  opens nothing). The Planning tab, its New Ticket box, the notes on tickets no longer waiting, what was tested and the flags stay. The
+  opens nothing). *The tab row narrowed* (W-J6's rule; W-J21 put it back after W-J19 had every board read the Archive's list): a tab is
+  drawn only when its board has an open ticket of the phase, or it is Planning. A project's closed tickets bring no tab into a
+  narrowed row, of the phase or not (`view.build`), so the row and where an address lands are the same with closed tickets and
+  without (`tests/test_phase.py` `NarrowedTabRowTest`, a table). An address naming a tab with nothing of the phase lands on the tab
+  the service would open; with `sub=archive`, on that tab's Archive when the open list names its project (`tabs.asked_project`), so a
+  project that has ONLY closed tickets is not reached narrowed: its Archive is reached from the whole board. The Planning tab, its New Ticket box, the notes on tickets no longer waiting, what was tested and the flags stay. The
   head says "Showing phase <title>: N tickets. The numbers on the tabs count this phase only. Show all", and the control lists the
   phases without their numbers: N is the one number of the phases drawn on a narrowed page (below, its version). *Never narrowed
   away,* whatever its phase: a section holding a sentence that is said once (a press's answer without script; how a held press
@@ -2203,7 +2225,18 @@ are in `qa/lanes_page.py`, the page's part in `_lanes.html`, `_card.html`, `_car
   for every lane (gaps, a lane head's padding, the name's and the count's type; `TIGHT_QUERY`): measured in Chromium, without it
   "Acceptance" breaks inside the word at 1100; from 1280 px the six lanes' rules are as they were. A lane that counts a hundred or more
   gives its name the whole head, with the count beside the line above it (`qa-lane-head-long`): beside three digits "Acceptance"
-  broke inside the word (measured at 1100, 1120, 1280 and 1300 px; on six lanes at 1100 and 1120). *A page open through the install of this lane* gets, at its next redraw,
+  broke inside the word (measured at 1100, 1120, 1280 and 1300 px; on six lanes at 1100 and 1120). *The heads of a row are one height*
+  (W-J21): a lane is its head and its body (`qa-lane-body`), the lanes' grid has the two as its rows and each lane is a subgrid of them,
+  so every head is as tall as the row's tallest; in a head who the lane is for has the whole width at the top, the name and the count
+  share the line at its foot. From 1100 to 1279 px a card's button keeps its label on one line (nowrap in .76rem type: "Open to answer"
+  is 108 px in a card of 113). *The chat button* never covers what Tab moves to: with it shown the page's scroll padding holds it too
+  (1 rem above the foot bar, 3 rem tall), and so does the open card's panel, which scrolls by itself (walked by Tab in Chromium with
+  the foot bar and the button both shown, at 1100, 1279, 1440, 800 and 360 px, a panel open and not: no stop under either; with a
+  mouse a button can pass under the button while the page scrolls, and is clear again a little further on). *An engine without
+  subgrid* (the declaration dropped) draws each head at its own height, as before W-J21, in one row, nothing overlapping. *A page
+  open through the install of W-J21* (the stylesheet it was opened with, a lane's body from a newer fragment) keeps its one row of
+  lanes; in a lane drawn again the gap between its line and its first card, and above its closing line, is gone until the page is
+  loaded again (measured: b81b27b's stylesheet under this markup). *A page open through the install of this lane* gets, at its next redraw,
   seven lanes under the six-column stylesheet it was opened with: Complete stands alone on a second row under Not started, whole and
   readable, until the page is loaded again (measured: old page, new fragment; no overlap, no horizontal scroll). *Narrowed* (`phase=`): the phase's closed
   tickets; the closed list keeps each ticket's goal beside its entries (`archive.Kept.goals`, never in an `Entry`: the Archive's prints

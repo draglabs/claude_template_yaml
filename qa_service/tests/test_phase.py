@@ -461,3 +461,69 @@ class SentOnceTest(PhaseCase):
             self.assertIn(expected, said.group(1))
             self.assertIn("Showing phase", head_of(text))
             self.clock.forward(5)
+
+
+class NarrowedTabRowTest(PhaseCase):
+    """W-J21: narrowed by a phase, the tab row is W-J6's: a tab for each board with an open ticket of the phase, and Planning; a project's
+    CLOSED tickets bring no tab into it (W-J19 had every board read the Archive's list, whose tabs then came back drawn with 0). So the
+    row, and where an address lands, are the same with closed tickets and without. An address that names a tab with nothing of the
+    phase lands as W-J6 had it: on the tab the service would open; with `sub=archive`, on that tab's Archive when the open list names
+    its project (as before). Un-narrowed, every tab as before. App (p1) has ACM-2 and ACM-43 in exec-second; Website (p2) has ACM-44,
+    the team's, in no phase; Docs (p3) has no open ticket."""
+
+    def setUp(self):
+        super().setUp()
+        self.board.project_names = dict(self.board.project_names, p3="Docs")
+        self.goals({2: "goal-2", 43: "goal-2"})
+
+    def closed(self, *more):
+        import test_archive as ta
+        self.board.rows_by_status = {"done": [ta.closed(301, day=31), ta.closed(302, project="p2", day=32),
+                                              ta.closed(303, project="p3", day=33), *more]}
+        self.clock.forward(3600)
+        self.refresh()
+        self.refresh()
+
+    def row(self, path):
+        text = self.client.get(path, HOST).text
+        current = re.search(r'data-qa-tab="([^"]+)" aria-current="page"', text)
+        sub = re.search(r'data-qa-sub="([^"]+)" aria-current="page"', text)
+        return sorted(tabs_of(text)), current.group(1) if current else None, sub.group(1) if sub else None
+
+    NARROWED = [
+        # address                                    tabs drawn                       on view     its sub-tab
+        ("/?tab=p-p1&phase=goal-2",                  ["p-p1", "planning"],            "p-p1",     "waiting"),
+        ("/?tab=planning&phase=goal-2",              ["p-p1", "planning"],            "planning", "waiting"),
+        ("/?phase=goal-2",                           ["p-p1", "planning"],            "p-p1",     "waiting"),
+        ("/?tab=p-p2&phase=goal-2",                  ["p-p1", "planning"],            "p-p1",     "waiting"),      # nothing of the phase
+        ("/?tab=p-p3&phase=goal-2",                  ["p-p1", "planning"],            "p-p1",     "waiting"),
+        ("/?tab=p-p9&phase=goal-2",                  ["p-p1", "planning"],            "p-p1",     "waiting"),
+        ("/?tab=p-p2&sub=archive&phase=goal-2",      ["p-p1", "p-p2", "planning"],    "p-p2",     "archive"),      # named by the open list
+        ("/?tab=p-p3&sub=archive&phase=goal-2",      ["p-p1", "planning"],            "p-p1",     "archive"),
+        ("/view/board?tab=p-p2&phase=goal-2",        ["p-p1", "planning"],            "p-p1",     None),           # a page already open
+        ("/view/board?tab=p-p3&phase=goal-2",        ["p-p1", "planning"],            "p-p1",     None),
+    ]
+
+    def test_narrowed_the_row_and_the_tab_on_view_are_the_same_with_closed_tickets_and_without(self):
+        for closed in (False, True):
+            if closed:
+                self.closed()
+            for path, tabs_drawn, current, sub in self.NARROWED:
+                self.assertEqual(self.row(path), (tabs_drawn, current, sub), (path, closed))
+
+    def test_not_narrowed_a_project_with_only_closed_tickets_has_its_tab(self):
+        self.closed()
+        everything = ["p-p1", "p-p2", "p-p3", "planning"]
+        self.assertEqual(self.row("/?tab=p-p2"), (everything, "p-p2", "waiting"))
+        self.assertEqual(self.row("/?tab=p-p3&sub=archive"), (everything, "p-p3", "archive"))
+        self.assertEqual(self.row("/?tab=p-p3&phase=goal-forged"), (everything, "p-p3", "waiting"))       # no such phase: the whole board
+
+    def test_a_tab_whose_board_has_only_an_uncounted_ticket_of_the_phase_stays(self):
+        self.goals({2: "goal-2", 43: "goal-2", 44: "goal-2"})
+        self.assertEqual(self.row("/?tab=p-p1&phase=goal-2"), (["p-p1", "p-p2", "planning"], "p-p1", "waiting"))
+        self.assertEqual(tabs_of(self.page(path="/?tab=p-p1&phase=goal-2"))["p-p2"], "0")
+
+    def test_a_tab_with_only_a_closed_ticket_of_the_phase_is_dropped(self):
+        import test_archive as ta
+        self.closed(ta.closed(304, project="p3", day=34, goalId="goal-2"))
+        self.assertEqual(self.row("/?tab=p-p1&phase=goal-2"), (["p-p1", "planning"], "p-p1", "waiting"))

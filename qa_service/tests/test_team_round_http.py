@@ -445,7 +445,8 @@ class StackTest(TeamCase):
 
     def test_the_stylesheet_shows_the_line_in_the_stack_and_the_panel_at_wide_width(self):
         text = self.page(path="/?tab=p-p1")
-        self.assertIn("body.qa-framed main.qa article.qa-team-ask { display: none; }", text)
-        self.assertIn("body.qa-framed main.qa article.qa-team-answer > :not(.qa-team-line) { display: none; }", text)
+        # W-J21: unless he is writing in it (view.js marks it), test_looks.WritingToTheTeamTest
+        self.assertIn("body.qa-framed main.qa article.qa-team-ask:not([data-qa-writing]) { display: none; }", text)
+        self.assertIn("body.qa-framed main.qa article.qa-team-answer:not([data-qa-writing]) > :not(.qa-team-line) { display: none; }", text)
         self.assertIn("@media not all and (min-width: 1100px) {", text)
         self.assertIn("body:not(.qa-framed) main.qa .qa-team-line { display: none; }", text)

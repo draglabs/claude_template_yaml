@@ -411,6 +411,12 @@ class AddressRulesTest(TabsCase):
         self.assertEqual(tabs.chosen(None, ["a"], "a"), "a")
         self.assertEqual(tabs.chosen("a" * 10 ** 6, ["a"], "a"), "a")
 
+    def test_an_asked_tab_is_added_only_for_a_project_the_list_names_and_never_beside_planning(self):
+        names = {"p1": "App", "pp": "Planning", "bad\ud800": "Unwritable"}
+        self.assertEqual(tabs.asked_project("p-p1", names, "pp"), {"p-p1": "App"})
+        for asked in ("p-pp", "p-p9", "p-", "planning", "p1", "", "p-bad\ud800"):       # Planning's own project has the Planning tab
+            self.assertEqual(tabs.asked_project(asked, names, "pp"), {}, asked)
+
 
 class PressedTabTest(TabsCase):
     def settle(self, ticket, **kw):

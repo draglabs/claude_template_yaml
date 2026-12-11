@@ -130,8 +130,13 @@ test("the bubble's window: the one line leads the whole tab to the full page's p
   assert.deepEqual(h.fetched, []);
 });
 
-test("narrowed while typing in a team panel: the focus leaves the hidden box (to the line, else the tab), the text stays; widened, the panel is back", async () => {
-  for (const [id, back] of [["ACM-46", "line"], ["ACM-47", "tab"]]) {
+// W-J21: a team round's section he is writing in stays in the stack, as its panel's content, with one line saying why it is there; it
+// leaves once nothing typed is in it and the focus has gone. The same code in the window.
+const runZero = async (h) => { h.timers.filter((one) => !one.cleared && one.ms === 0).forEach((one) => { one.cleared = true; one.fn(); }); await settle(); };
+const writing = (h, id) => article(h.doc, id).hasAttribute("data-qa-writing");
+
+test("narrowed while typing in a team panel: the section stays in the stack with the focus in its box and says why; widened, the panel is back", async () => {
+  for (const id of ["ACM-46", "ACM-47"]) {
     const h = harness();
     click(h.doc, card(h.doc, id).querySelector("a.qa-btn[data-qa-card-open]"));
     await settle();
@@ -139,11 +144,148 @@ test("narrowed while typing in a team panel: the focus leaves the hidden box (to
     box.value = "typed";
     box.focus();
     await turn(h, false);
-    if (back === "line") assert.equal(h.doc.activeElement, article(h.doc, id).querySelector(".qa-team-line a"), id);
-    else assert.equal(h.doc.activeElement.getAttribute("data-qa-tab"), "p-p1", id);
+    assert.ok(writing(h, id), id);
+    assert.equal(h.doc.activeElement, box, id);
+    assert.equal(article(h.doc, id).querySelector(".qa-team-writing").textContent, "You were writing to the team about " + id + ".");
+    await runZero(h);
+    assert.ok(writing(h, id), id);                                   // still in it
     await turn(h, true);
+    assert.ok(!writing(h, id), id);
     assert.ok(article(h.doc, id).hasAttribute("data-qa-open-card"), id);
     assert.equal(h.doc.getElementById("note-t-" + id).value, "typed", id);
+  }
+});
+
+test("narrowed, a browser that took the focus from the hidden box first (Chromium) has it put back there, the section shown", async () => {
+  const h = harness();
+  click(h.doc, card(h.doc, "ACM-47").querySelector("a.qa-btn[data-qa-card-open]"));
+  await settle();
+  const box = h.doc.getElementById("note-t-ACM-47");
+  box.focus();                                                       // in the box, nothing typed yet: about to write
+  h.media.matches = false;
+  box.blur();                                                        // the panel hidden by the narrow layout, before the change is told
+  h.media.listeners.forEach((fn) => fn({ matches: false }));
+  await settle();
+  assert.ok(writing(h, "ACM-47"));
+  assert.equal(h.doc.activeElement, box);
+  await runZero(h);
+  assert.ok(writing(h, "ACM-47"));
+});
+
+test("narrowed with typed text in a closed team panel, the section stays in the stack; it leaves once the text is cleared and the focus gone", async () => {
+  const h = harness();
+  click(h.doc, card(h.doc, "ACM-47").querySelector("a.qa-btn[data-qa-card-open]"));
+  await settle();
+  h.doc.getElementById("note-t-ACM-47").value = "typed";
+  h.doc.dispatchEvent({ type: "keydown", key: "Escape", target: h.doc.body });       // closed: the text stays in its box
+  await settle();
+  await turn(h, false);
+  assert.ok(writing(h, "ACM-47"));
+  const box = h.doc.getElementById("note-t-ACM-47");
+  box.focus();
+  box.value = "";                                                    // cleared, the focus still in it: it stays
+  await runZero(h);
+  assert.ok(writing(h, "ACM-47"));
+  h.doc.querySelector("a[data-qa-tab]").focus();                     // and the focus gone: it leaves
+  await runZero(h);
+  assert.ok(!writing(h, "ACM-47"));
+});
+
+test("a sentence the page put in a team section he wrote in keeps it in the stack while the focus is on it", async () => {
+  const h = harness();
+  click(h.doc, card(h.doc, "ACM-46").querySelector("a.qa-btn[data-qa-card-open]"));
+  await settle();
+  const box = h.doc.getElementById("note-t-ACM-46");
+  box.value = "typed";
+  box.focus();
+  await turn(h, false);
+  box.value = "";                                                    // as after Save note: the box empty, the focus on the answer
+  const answer = h.doc.createElement("p");
+  answer.setAttribute("tabindex", "-1");
+  article(h.doc, "ACM-46").appendChild(answer);
+  answer.focus();
+  await runZero(h);
+  assert.ok(writing(h, "ACM-46"));
+});
+
+test("W-J21: the round of a section kept in the stack leaves under him: the section shown says so (W-J12's notice), once, with his text", async () => {
+  for (const id of ["ACM-46", "ACM-47"]) {
+    const h = harness();
+    click(h.doc, card(h.doc, id).querySelector("a.qa-btn[data-qa-card-open]"));
+    await settle();
+    const box = h.doc.getElementById("note-t-" + id);
+    box.value = "typed";
+    box.focus();
+    await turn(h, false);
+    await poll(h);                                                   // both team rounds go on the board
+    await poll(h);
+    const mine = article(h.doc, id);
+    assert.ok(writing(h, id), id);                                   // still shown: what he reads is the notice, in the section
+    assert.equal(mine.querySelectorAll("[data-qa-gone-note]").length, 1, id);
+    assert.match(mine.querySelector("[data-qa-gone-note]").textContent, /can no longer be sent a note from here: it has moved on the board/);
+    assert.equal(mine.querySelectorAll(".qa-team-writing").length, 1, id);
+    assert.equal(box.value, "typed", id);
+    const other = id === "ACM-46" ? "ACM-47" : "ACM-46";             // the other round left too, and was never his: gone, not marked
+    assert.equal(article(h.doc, other), undefined, id);
+  }
+});
+
+test("W-J21: a section kept in the stack that is drawn again keeps its mark and has its line once; only the one he wrote in is marked", async () => {
+  const h = harness();
+  click(h.doc, card(h.doc, "ACM-47").querySelector("a.qa-btn[data-qa-card-open]"));
+  await settle();
+  h.doc.getElementById("note-t-ACM-47").value = "typed";
+  h.doc.dispatchEvent({ type: "keydown", key: "Escape", target: h.doc.body });       // closed: the text stays in its box
+  await settle();
+  await turn(h, false);
+  assert.ok(writing(h, "ACM-47"));
+  assert.ok(!writing(h, "ACM-46"));                                  // another ticket's section, never written in
+  h.doc.getElementById("note-t-ACM-47").value = "";                  // as after Save note: the box empty, the focus on the answer
+  const answer = h.doc.createElement("p");
+  answer.className = "qa-result";
+  answer.setAttribute("tabindex", "-1");
+  const acts = article(h.doc, "ACM-47").querySelector(".qa-acts");
+  acts.insertBefore(answer, acts.firstChild);
+  answer.focus();
+  const fresh = FIX("lanes_team_fragment.html");
+  const at = fresh.indexOf('data-qa-unit="t-ACM-47"');
+  const renamed = fresh.slice(0, at) + fresh.slice(at).replace(/data-qa-fp="[^"]+"/, 'data-qa-fp="aaaa.bbbb"').replace(/<bdi>Ticket 47<\/bdi>/g, "<bdi>Ticket 47 renamed</bdi>");
+  assert.notEqual(renamed, fresh);
+  h.answers.board = () => ({ status: 200, body: renamed });
+  await poll(h);
+  const mine = article(h.doc, "ACM-47");
+  assert.match(mine.querySelector("h3").textContent, /Ticket 47 renamed/);          // drawn again
+  assert.ok(writing(h, "ACM-47"));
+  assert.equal(mine.querySelectorAll(".qa-team-writing").length, 1);
+  assert.equal(mine.querySelector(".qa-team-writing").textContent, "You were writing to the team about ACM-47.");
+  assert.ok(!writing(h, "ACM-46"));
+});
+
+test("W-J21: narrowed while a note of a team section is on its way, nothing typed and the focus gone: the section stays for the answer", async () => {
+  const h = harness();
+  click(h.doc, card(h.doc, "ACM-47").querySelector("a.qa-btn[data-qa-card-open]"));
+  await settle();
+  const form = h.doc.getElementById("note-t-ACM-47").closest("form");
+  const button = form.querySelectorAll("button").filter((one) => /Notify the team/.test(one.textContent))[0];
+  const posts = h.win.fetch;
+  h.win.fetch = (url, init) => (init && init.method === "POST" ? new Promise(() => {}) : posts(url, init));       // the board is slow
+  h.doc.dispatchEvent({ type: "submit", target: form, submitter: button, preventDefault() {} });
+  await settle();
+  h.doc.activeElement.blur();
+  await turn(h, false);
+  assert.ok(writing(h, "ACM-47"));
+  assert.ok(!writing(h, "ACM-46"));
+});
+
+test("narrowed with the focus in a team panel but nothing typed, nothing stays: the focus goes to the line, else the tab", async () => {
+  for (const [id, back] of [["ACM-46", "line"], ["ACM-47", "tab"]]) {
+    const h = harness();
+    click(h.doc, card(h.doc, id).querySelector("a.qa-btn[data-qa-card-open]"));
+    await settle();
+    await turn(h, false);                                            // the focus was on the panel's Close
+    assert.ok(!writing(h, id), id);
+    if (back === "line") assert.equal(h.doc.activeElement, article(h.doc, id).querySelector(".qa-team-line a"), id);
+    else assert.equal(h.doc.activeElement.getAttribute("data-qa-tab"), "p-p1", id);
   }
 });
 
