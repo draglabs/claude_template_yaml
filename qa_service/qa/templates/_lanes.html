@@ -22,6 +22,7 @@
         {% endfor %}</ol>{% else %}<p class="qa-empty qa-lane-empty">Empty: no ticket is in this lane.</p>{% endif %}
         {% if lane.closing %}<p class="qa-lane-closing">{{ lane.closing }}</p>{% endif %}
       </section>
-    {% endfor %}</div>
+    {% endfor %}{% with c = board.complete %}{% include "_lane_complete.html" %}{% endwith %}
+    </div>
     <p class="qa-lanes-under">{{ lanes_under }}</p>
   </div><!-- /board -->

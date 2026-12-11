@@ -60,14 +60,14 @@ class LaneTest(Case):
         self.assertIn('<a href="/?tab=p-p1&amp;sub=archive">The whole Archive</a>', lane)
 
     def test_fewer_than_ten_shows_those(self):
-        self.board.rows_by_status["done"] = [ta.closed(301), ta.closed(302)]
+        self.board.rows_by_status["done"] = [ta.closed(301, day=31), ta.closed(302, day=32)]
         self.clock.forward(archive.LIST_EVERY_S)
         self.board_page()
         self.fake.run_behind()
         self.assertEqual(listed(complete_of(self.board_page(), "p-p1")), ["ACM-302", "ACM-301"])
 
     def test_a_long_title_is_cut_on_the_card_and_board_text_is_escaped(self):
-        self.board.rows_by_status["done"] = [ta.closed(301, title='"><script>x</script>' + "y" * 1000)]
+        self.board.rows_by_status["done"] = [ta.closed(301, day=31, title='"><script>x</script>' + "y" * 1000)]
         self.clock.forward(archive.LIST_EVERY_S)
         self.board_page()
         self.fake.run_behind()
@@ -106,7 +106,7 @@ class NotCountedTest(Case):
 
     def test_card_naming_a_closed_ticket_opens_nothing_on_the_board(self):
         text = self.page(path="/?tab=p-p1&card=ACM-125")
-        self.assertNotIn("data-qa-open-card", text)
+        self.assertNotRegex(text, r"<article [^>]*data-qa-open-card")
         self.assertNotIn("card=ACM-125", text)
 
 
@@ -180,13 +180,14 @@ class StatesTest(Case):
 
     def test_a_first_open_draws_at_once_and_the_lane_fills_after_its_read(self):
         # A project whose closed list was never read: the page is drawn with the lane saying so; the read is behind it.
+        head = re.sub(r'data-qa-fp="[^"]*"', "", tb.board_of(self.page(path="/?tab=p-p1"), "p-p1")).split('<div class="qa-lanes">')[0]
         self.never_read()
         self.board.calls.clear()
         text = self.page(path="/?tab=p-p1")
         lane = complete_of(text, "p-p1")
         self.assertIn(str(escape(archive.BEING_READ)), lane)
         self.assertEqual(listed(lane), [])
-        self.assertIn('<span class="qa-board-number">1</span> waiting for you', tb.board_of(text, "p-p1"))
+        self.assertEqual(re.sub(r'data-qa-fp="[^"]*"', "", tb.board_of(text, "p-p1")).split('<div class="qa-lanes">')[0], head)
         self.fake.run_behind()
         self.assertEqual(self.names("closed_tickets"), ["closed_tickets"])
         self.assertEqual(listed(complete_of(self.page(path="/?tab=p-p1"), "p-p1"))[:1], ["ACM-125"])
@@ -246,8 +247,8 @@ class VersionTest(Case):
 class NarrowedTest(tp.PhaseCase):
     def setUp(self):
         super().setUp()
-        self.board.rows_by_status = {"done": [ta.closed(301, goalId="goal-1"), ta.closed(302, goalId="goal-2"), ta.closed(303),
-                                              ta.closed(304, goalId="goal-1")]}
+        self.board.rows_by_status = {"done": [ta.closed(301, day=31, goalId="goal-1"), ta.closed(302, day=32, goalId="goal-2"),
+                                              ta.closed(303, day=33), ta.closed(304, day=34, goalId="goal-1")]}
         self.goals({41: "goal-1", 2: "goal-2"})
         self.clock.forward(archive.LIST_EVERY_S)
         self.refresh()
@@ -273,5 +274,5 @@ class NarrowedTest(tp.PhaseCase):
 
     def test_the_archive_s_own_print_is_untouched_by_the_goals(self):
         kept = archive.Kept.from_json(self.store().load_archive().body)
-        self.assertEqual(kept.goals, {"id-301": "goal-1", "id-302": "goal-2", "id-304": "goal-1"})
+        self.assertEqual(dict(kept.goals), {"id-301": "goal-1", "id-302": "goal-2", "id-304": "goal-1"})
         self.assertNotIn("goal", repr(kept.entries))

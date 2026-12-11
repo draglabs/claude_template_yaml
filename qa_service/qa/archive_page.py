@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
-from . import archive, pulls as pull_rules, tabs as tab_rules, view
+from . import archive, lanes, pulls as pull_rules, tabs as tab_rules, view
 from .board import issue_url
 from .times import parse_time
 from .waiting import Snapshot, how_long
@@ -108,6 +108,48 @@ def item(entry: archive.Entry, tab: str, viewer: view.Viewer, registration: "Reg
             "acts": acts_for(entry, tab, viewer, registration, held)}
 
 
+def problem_of(kept: Optional["ArchiveList"]) -> str:
+    """Why the latest read of the list failed, when that is the latest try; "" otherwise."""
+    return kept.problem if kept and kept.problem and (kept.read_at is None or (kept.tried_at or 0) >= kept.read_at) else ""
+
+
+def closed_href(tab: str, framed: bool, entry: archive.Entry, at: int, phase: str = "") -> str:
+    """The address of a closed ticket's place in its tab's Archive: opened at it, with as many shown as reach it (`at`: its place in the
+    tab's whole list, from 0). The Archive's own (`item`'s open_href) for a ticket on the first ten. W-J7 adds a shared builder of this
+    address (ticket_links): this is where the Complete lane switches to it."""
+    shown = -(-(at + 1) // archive.PAGE) * archive.PAGE
+    return tab_rules.address(tab, framed, entry.key, sub=archive.SUB_ARCHIVE, extra=(("shown", str(shown)), ("open", entry.identifier)),
+                             phase=phase)
+
+
+def complete(snapshot: Optional[Snapshot], kept: Optional["ArchiveList"], now: float, tab_ids: Sequence[str], framed: bool, phase: str,
+             goal_titles: Mapping[str, str]) -> Dict[str, Dict[str, Any]]:
+    """W-J19: each tab's Complete lane, by tab id, from the kept closed list as the Archive draws it: the tab's archive.COMPLETE newest
+    closed tickets (the Archive's own order and tab rule), each with its phase when its goal is a kept goal (`goal_titles`: the lanes'
+    kept goals) and when it closed in the Archive's words, its link to its place in the Archive, and the link to the whole Archive.
+    Narrowed (`phase`), the phase's closed tickets, when the list keeps their goals; one kept before it did is shown whole and says so.
+    Nothing here is counted, pressed or opened on the board."""
+    held = Held(kept)
+    listed = held.listed
+    names, planning = names_of(snapshot, listed)
+    goals = dict(listed.goals) if listed is not None and listed.goals is not None else None
+    narrowed = bool(phase) and goals is not None
+    found = {}
+    for tab in tab_ids:
+        mine = archive.of_tab(listed, tab, names, planning) if listed is not None else []
+        shown = [(at, one) for at, one in enumerate(mine) if not narrowed or goals.get(one.id) == phase][:archive.COMPLETE]
+        found[tab] = {
+            "state": "list" if listed is not None else "reading", "problem": problem_of(kept),
+            "fill": archive.COMPLETE_FILL_PHASE if narrowed else archive.COMPLETE_FILL,
+            "every_phase": archive.EVERY_PHASE if phase and listed is not None and not narrowed else "",
+            "empty": archive.EMPTY_PHASE if narrowed else archive.EMPTY,
+            "archive": tab_rules.address(tab, framed, sub=archive.SUB_ARCHIVE, phase=phase),
+            "cards": [{"key": one.key, "identifier": one.identifier, "title": one.title[:lanes.TITLE_MAX],
+                       "phase": goal_titles.get((goals or {}).get(one.id, ""), ""), "closed": _accepted_words(one, now),
+                       "href": closed_href(tab, framed, one, at, phase)} for at, one in shown]}
+    return found
+
+
 def entries_of(snapshot: Optional[Snapshot], held: Held, tab: str) -> List[archive.Entry]:
     listed = held.listed
     if listed is None:
@@ -123,7 +165,7 @@ def part(registration: "Registration", snapshot: Optional[Snapshot], held: Held,
     listed = held.listed
     mine = entries_of(snapshot, held, tab)
     found, more = archive.after(mine, "", shown)
-    problem = kept.problem if kept and kept.problem and (kept.read_at is None or (kept.tried_at or 0) >= kept.read_at) else ""
+    problem = problem_of(kept)
     return {"tab": tab, "label": label, "state": "list" if listed is not None else "reading", "problem": problem, "framed": framed,
             "unreadable": view.unreadable_words(listed.unreadable) if listed is not None else "",
             "age": "Read %s ago." % how_long(max(0.0, now - kept.read_at)) if kept and kept.read_at is not None else "",

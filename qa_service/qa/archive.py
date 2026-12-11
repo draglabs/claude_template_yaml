@@ -4,13 +4,17 @@ by a note. Decides only: no request, no file, no clock.
 - **The list** is ONE read of the board, `issues?status=done&limit=LIST_BOUND`, for the whole company: the board is not known to sort
   or page a list call, so which LIST_BOUND closed tickets it answers is the board's choice. The service sorts what came back by
   `completedAt` (else `updatedAt`), newest first, keeps at most LIST_BOUND of it in the project's store and pages from that, PAGE at a
-  time. It is read again behind a page that shows an Archive when it is LIST_EVERY_S old, and after a note is sent from it.
+  time. It is read again behind a page that shows an Archive or a board (W-J19) when it is LIST_EVERY_S old, and after a note is sent from it.
 - **Every row is checked on its own word:** closed (`done`), this board's (its identifier has the registration's prefix), and, when it
   names a company, the registration's. A row is placed in the tab of its board project, as a waiting ticket is (qa/tabs.py).
 - **A rundown** (the ticket's newest live comment written by an agent) is read only when the ticket is opened, from its newest
   RUNDOWN_COMMENTS comments, redacted and cut at TEXT_MAX, and kept with the `updatedAt` it was read at: it is read again only when
   opened after that moved. A read that failed is tried again when opened RUNDOWN_RETRY_S after it, not before.
 - **A note** from the Archive is a draft of the round ROUND, sent by the ordinary Notify path as one `QA notes` comment.
+- **The Complete lane** (W-J19) ends each tab's board with that tab's COMPLETE newest closed tickets, from this same kept list: showing a
+  board makes the list's read due as showing an Archive does (`due`: one floor, one kept list, one step). The list keeps each ticket's
+  goal beside the entries (`Kept.goals`), never in an Entry, so the Archive's own prints are as they were and a reader of an earlier
+  version, which takes only the keys it knows, reads the list as before.
 """
 from __future__ import annotations
 
@@ -22,7 +26,7 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from . import comments, redact, tabs as tab_rules
 from .times import parse_time
-from .wellformed import as_kept, whole_number
+from .wellformed import as_kept, usable_id, whole_number
 
 # The sub-tab in the address, beside `tab`: absent (or anything else) is the waiting tickets.
 SUB = "sub"
@@ -36,7 +40,7 @@ CLOSED = "done"
 LIST_BOUND = 200
 # How many archived tickets are shown at first, and added at each reach of the end of the list.
 PAGE = 10
-# The kept list is read again behind a page that shows an Archive (an open, or the open view's poll) when it is this old.
+# The kept list is read again behind a page that shows an Archive or a board (an open, or the open view's poll) when it is this old.
 LIST_EVERY_S = 300
 # A list read that failed is not tried again for this long.
 LIST_RETRY_S = 60
@@ -69,6 +73,13 @@ UNHELD_SAYS = ("Send to team posts your note as one comment on this closed ticke
 NOBODY_WOKEN = "Nobody holds %s, so nobody was woken"          # W-J17: the team round's answer says it too (team.NOBODY_WOKEN)
 UNHELD_SENT = NOBODY_WOKEN + " and it stays closed: it will not come back to the waiting list by itself."
 HOLDER_MAX = 100                    # what is kept of an assigneeAgentId, at most
+# W-J19: the Complete lane. How many of a tab's closed tickets it shows, and its words.
+COMPLETE = 10
+COMPLETE_FILL = "The ten most recently closed, newest first. Not counted."
+COMPLETE_FILL_PHASE = "The ten of this phase most recently closed, newest first. Not counted."
+EMPTY_PHASE = "No closed ticket of this board project in this phase is in the Archive."
+EVERY_PHASE = "This lane shows every phase: the closed tickets were read before this service kept their phases."
+GOAL_MAX = 100                      # a goal id longer than this is not kept
 NO_LONGER_CLOSED = "%s was no longer closed when this page read it before sending: someone had reopened it, so this note is on an open ticket."
 
 
@@ -128,10 +139,15 @@ class Kept:
     projects: Tuple[Tuple[str, str], ...] = ()
     cut: bool = False
     unreadable: int = 0          # closed tickets the board sent that could not be used (board_http: Answer.dropped), said on the Archive
+    # W-J19: (ticket id, goal id) of each entry with a goal; None for a list kept before goals were kept (not known, never "no goal").
+    goals: Optional[Tuple[Tuple[str, str], ...]] = None
 
     def to_json(self) -> str:
-        return json.dumps({"entries": [asdict(one) for one in self.entries], "projects": [list(one) for one in self.projects], "cut": self.cut,
-                           "unreadable": self.unreadable})
+        data = {"entries": [asdict(one) for one in self.entries], "projects": [list(one) for one in self.projects], "cut": self.cut,
+                "unreadable": self.unreadable}
+        if self.goals is not None:
+            data["goals"] = dict(self.goals)
+        return json.dumps(data)
 
     @classmethod
     def from_json(cls, body: Optional[str]) -> Optional["Kept"]:
@@ -141,7 +157,9 @@ class Kept:
             names = {one.name for one in fields(Entry)}
             entries = tuple(Entry(**{key: value for key, value in one.items() if key in names}) for one in data["entries"])
             projects = tuple((str(a), str(b)) for a, b in data.get("projects", []))
-            return cls(entries, projects, bool(data.get("cut")), int(data.get("unreadable") or 0))
+            goals = data.get("goals")
+            kept_goals = None if goals is None else tuple((str(a), str(b)) for a, b in goals.items())
+            return cls(entries, projects, bool(data.get("cut")), int(data.get("unreadable") or 0), kept_goals)
         except (ValueError, RecursionError, TypeError, AttributeError, KeyError):
             return None
 
@@ -167,6 +185,22 @@ def select(rows: Iterable[Any], prefix: str, company: str) -> List[Entry]:
         found.append(Entry(issue_id, identifier, _text(row.get("title")) or identifier, tab_rules.writable_id(project),
                            _text(row.get("completedAt")), _text(row.get("updatedAt")), holder_of(row)))
     return sorted(found, key=lambda one: (one.accepted is None, -(one.accepted or 0.0), one.identifier))[:LIST_BOUND]
+
+
+def goal_of(row: Mapping[str, Any]) -> str:
+    """A closed row's goal id as it is kept: as the board sent it when it may be used so and is no longer than GOAL_MAX; else ""."""
+    raw = row.get("goalId")
+    return raw if isinstance(raw, str) and len(raw) <= GOAL_MAX and usable_id(raw) else ""
+
+
+def goals_of(rows: Iterable[Any], entries: Sequence[Entry]) -> Tuple[Tuple[str, str], ...]:
+    """(ticket id, goal id) of each kept entry whose row carries a goal: what the Complete lane is narrowed by (W-J19)."""
+    wanted = {one.id for one in entries}
+    found: Dict[str, str] = {}
+    for row in rows:
+        if isinstance(row, Mapping) and _text(row.get("id")) in wanted and _text(row.get("id")) not in found and goal_of(row):
+            found[_text(row.get("id"))] = goal_of(row)
+    return tuple(sorted(found.items()))
 
 
 def unknown_projects(entries: Iterable[Entry], known: Mapping[str, str]) -> bool:
@@ -246,6 +280,16 @@ def list_due(read_at: Optional[float], tried_at: Optional[float], problem: str, 
     if asked_at is not None and (read_at is None or asked_at >= read_at):
         return True
     return read_at is None or now - read_at >= LIST_EVERY_S
+
+
+def due(kept: Any, now: float) -> bool:
+    """Whether the kept list (store.ArchiveList, or None) should be read now (list_due). A kept list that cannot be used (Kept.from_json:
+    one kept before the cleaning of outside text may hold half of a character) was never read, as far as when to read goes: a failed
+    try still waits its time. The one test the refresher's step and a board or an Archive shown (W-J19) share."""
+    if kept is None:
+        return True
+    usable = kept.body is None or Kept.from_json(kept.body) is not None
+    return list_due(kept.read_at if usable else None, kept.tried_at, kept.problem, kept.asked_at, now)
 
 
 def config(shorter=None) -> str:

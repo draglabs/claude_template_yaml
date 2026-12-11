@@ -1,0 +1,21 @@
+{# W-J19: the seventh lane, Complete (archive_page.complete): the tab's newest closed tickets from the Archive's kept list, each a link to its
+   place in the Archive. Its cards wear the cards' classes but not their mark (data-qa-card): nothing here is counted, pressed or opened
+   on the board, and view.js says nothing of them. #}
+      <section class="qa-lane qa-lane-complete" aria-labelledby="qa-complete-{{ tab.index }}" data-qa-complete="{{ tab.id }}">
+        <div class="qa-lane-head">
+          <p class="qa-lane-whose">Closed</p>
+          <h3 id="qa-complete-{{ tab.index }}"><span class="qa-lane-n">7</span> Complete</h3>
+        </div>
+        <p class="qa-lane-fill">{{ c.fill }}</p>
+        {% if c.problem %}<p class="qa-lane-empty">The Archive could not be read just now{% if c.state == "list" %}, so this is the last list read{% endif %}: {{ c.problem }}</p>
+        {% endif %}{% if c.every_phase %}<p class="qa-lane-empty">{{ c.every_phase }}</p>
+        {% endif %}{% if c.state == "reading" %}<p class="qa-empty qa-lane-empty">{{ archive_words.being_read }}</p>
+        {% elif c.cards %}<ol class="qa-cards">
+        {% for card in c.cards %}<li class="qa-card qa-card-closed" data-qa-closed="{{ card.key }}">
+          <p class="qa-card-top"><a class="qa-card-id" href="{{ card.href }}">{{ card.identifier }}</a>{% with phased = card.phase %}{% include "_phase.html" %}{% endwith %}</p>
+          <p class="qa-card-title"><bdi>{{ card.title }}</bdi></p>
+          <p class="qa-card-line">{{ card.closed }}</p>
+        </li>
+        {% endfor %}</ol>{% else %}<p class="qa-empty qa-lane-empty">{{ c.empty }}</p>{% endif %}
+        <p class="qa-lane-closing"><a href="{{ c.archive }}">The whole Archive</a></p>
+      </section><!-- /complete -->

@@ -722,8 +722,12 @@ def build(registration: "Registration", kept: Optional["KeptList"], rows: Mappin
             **_tabs(registration, snapshot, waiting, planning, tab, framed, archive_tabs, sub, boards, board_tabs, phase, lanes_kept)}
     if boards is not None:
         # W-J5: every tab's board, a tab with no card drawn with its six lanes empty; the open card is not part of any print (open_key).
-        page["boards"] = {one["id"]: dict(boards.get(one["id"]) or lanes_page.empty_board(lanes_in.kept), label=one["label"])
-                          for one in page["tabs"]}
+        # W-J19: each board ends with its Complete lane, from the Archive's kept closed list: in the board's print, never in a count.
+        from . import archive_page          # it draws on this module (acts, when_words): imported here, where it is used
+        closed = archive_page.complete(snapshot, lanes_in.closed, now, [one["id"] for one in page["tabs"]], framed, phase,
+                                       dict(lanes_in.kept.goals) if lanes_in.kept is not None else {})
+        page["boards"] = {one["id"]: dict(boards.get(one["id"]) or lanes_page.empty_board(lanes_in.kept), label=one["label"],
+                                          complete=closed[one["id"]]) for one in page["tabs"]}
         page["open_key"] = opened["acts"]["key"] if opened is not None else ""
         page["new_ticket_href"] = tab_rules.address(tab_rules.PLANNING_TAB, framed, "acts-" + NEW_KEY, phase=phase)
         shown = phases.part(everyone, lanes_in.kept, phase, lanes_in.phase, page["tab"], framed, sub)
@@ -761,6 +765,7 @@ class LanesIn:
     card: str = ""
     asked: Mapping[str, Any] = field(default_factory=dict)        # W-J12: ticket id -> what is kept of what it asks him (store.TeamRead)
     phase: str = ""            # W-J6: the filter the address asks for, as the request gave it: only ever compared (phases.chosen)
+    closed: Any = None         # W-J19: the Archive's kept closed list (store.ArchiveList, or None): the Complete lane is drawn from it
 
 
 def _opened(entries: Sequence[Dict[str, Any]], asked: str, viewer: Viewer) -> Optional[Dict[str, Any]]:
