@@ -142,8 +142,8 @@ class NarrowTest(PhaseCase):
         self.assertNotIn('data-qa-unit="t-ACM-20"', text)
         self.assertIn('data-qa-unit="t-ACM-2"', text)
         head = head_of(text)
-        # ACM-1, -2, -20, -41, -42, -43, -44: seven open tickets; three in the phase.
-        self.assertIn("Showing phase <bdi>exec-second</bdi>: 3 of 7 tickets.", head)
+        # Three of the seven open tickets are in the phase. Only the phase's own number is said: the page's version is the phase's.
+        self.assertIn("Showing phase <bdi>exec-second</bdi>: 3 tickets. The numbers on the tabs count this phase only.", head)
         self.assertIn('<a href="/?tab=p-p1">Show all</a>', head)
         self.assertIn('aria-current="page"', re.search(r'<a [^>]*phase=goal-2[^>]*>', head).group(0))
 
@@ -222,6 +222,22 @@ class NarrowTest(PhaseCase):
         self.refresh()
         self.assertNotEqual(version("/view/version?phase=goal-2"), narrowed)
 
+    def test_nothing_the_narrowed_head_says_is_made_untrue_by_a_change_outside_the_phase(self):
+        # The narrowed version does not move for a ticket outside the phase (above), so the page is not drawn again: what it says must
+        # hold all the same. No number of the whole board or of another phase is drawn there.
+        def head():
+            return re.sub(r"<span data-qa-read>.*?</span>", "", head_of(self.client.get("/view/board?tab=p-p1&phase=goal-2", HOST).text))
+        before = head()
+        self.assertEqual(re.findall(r"\d+", re.sub(r"<style>.*?</style>|<a [^>]*>", "", before, flags=re.S)), ["3"])
+        self.board.open_rows.append(tl.open_row(46, "in_progress", "a-par"))                    # outside: one arrives with no goal,
+        self.board.open_rows.append(tl.open_row(47, "in_progress", "a-par", goalId="goal-1"))   # one in another phase,
+        self.board.open_rows[4] = tl.open_row(42, "in_progress", "a-par")                       # and one moves lane
+        self.refresh()
+        self.assertEqual(head(), before)
+        whole = head_of(self.page(path="/?tab=p-p1"))                                           # the whole board counts every phase
+        self.assertIn('All phases</a> <span class="qa-phase-n">9<', whole)
+        self.assertRegex(whole, r'<bdi>exec-first</bdi></a> <span class="qa-phase-n">2<')
+
     def test_the_window_is_narrowed_by_the_same_code(self):
         text = self.page(path="/?frame=1&tab=p-p1&phase=goal-2")
         self.assertNotIn('data-qa-unit="t-ACM-1"', text)
@@ -239,7 +255,7 @@ class NarrowTest(PhaseCase):
     def test_a_kept_goal_no_open_ticket_carries_narrows_to_an_empty_board_and_says_so(self):
         self.goals({41: None})
         text = self.page(path="/?tab=p-p1&phase=goal-1")
-        self.assertIn("Showing phase <bdi>exec-first</bdi>: 0 of 7 tickets.", head_of(text))
+        self.assertIn("Showing phase <bdi>exec-first</bdi>: 0 tickets.", head_of(text))
 
 
 class ForgedTest(PhaseCase):
