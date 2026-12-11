@@ -185,6 +185,41 @@ class ThePollTest(RefreshCase):
             self.assertEqual(json.loads(response.text), {"signed_in": False})
         self.assertEqual(self.fake.tasks, [])
 
+    def test_a_poll_that_is_not_signed_in_never_has_the_board_read_even_when_a_read_is_due(self):
+        self.clock.forward(fresh.BOARD_EVERY_S)
+        stranger, forged = helpers.Client(self.app), helpers.Client(self.app)
+        forged.jars[HOST] = {name: "A" * len(value) for name, value in self.client.jars[HOST].items()}      # a session that never was
+        for client in (stranger, forged):
+            for path in ("/view/version", "/view/board"):
+                self.assertEqual(client.get(path, HOST).status, 401, path)
+        self.assertEqual(self.fake.tasks, [])                # nobody signed in is asking: the board is left alone
+        self.poll()
+        self.assertEqual(len(self.fake.tasks), 1)            # and a read was due all along
+
+    def test_a_read_that_broke_before_it_kept_anything_is_not_queued_again_by_every_poll_of_the_period(self):
+        def broken(project, deadline):
+            raise RuntimeError("a made-up fault in the board step")
+        self.app.refresher._keep_board = broken
+        self.clock.forward(fresh.BOARD_EVERY_S)
+        queued = 0
+        for _ in range(fresh.BOARD_EVERY_S // fresh.POLL_EVERY_S):
+            self.poll()
+            queued += self.fake.run_behind()
+            self.clock.forward(fresh.POLL_EVERY_S - 1)
+        self.assertEqual(queued, 1)
+        self.clock.forward(fresh.BOARD_EVERY_S)
+        self.poll()
+        self.assertEqual(len(self.fake.tasks), 1)            # tried again a period later
+
+    def test_a_read_still_running_a_period_later_is_not_followed_by_a_second_one(self):
+        self.clock.forward(fresh.BOARD_EVERY_S)
+        self.poll()
+        self.clock.forward(fresh.BOARD_EVERY_S)              # the read has been running that long
+        self.poll()
+        self.assertEqual(len(self.fake.tasks), 1)
+        self.assertEqual(self.fake.run_behind(), 1)          # nothing was queued to follow it
+        self.assertEqual(self.reads(), 1)
+
     def test_a_poll_is_a_get_and_changes_nothing_a_page_draws(self):
         before = version_of(self.poll())["version"]
         for _ in range(3):
