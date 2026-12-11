@@ -47,10 +47,12 @@ def extra_tabs(snapshot: Optional[Snapshot], held: Held) -> Dict[str, str]:
     return archive.tabs_of(listed, names, planning)
 
 
-def subtabs(tab: str, sub: str, framed: bool) -> Dict[str, Any]:
-    """The sub-tab row for the tab on view: the waiting tickets first, then the Archive. Built only from the service's own ids."""
-    return {"sub": sub, "tab": tab,
-            "waiting": tab_rules.address(tab, framed), "archive": tab_rules.address(tab, framed, sub=archive.SUB_ARCHIVE)}
+def subtabs(tab: str, sub: str, framed: bool, phase: str = "") -> Dict[str, Any]:
+    """The sub-tab row for the tab on view: the waiting tickets first, then the Archive. Built only from the service's own ids. W-J6:
+    the board's filter (`phase`, a kept goal's id) is kept in both: the Archive shows every closed ticket, and its way back to the
+    board lands on the board narrowed as it was."""
+    return {"sub": sub, "tab": tab, "waiting": tab_rules.address(tab, framed, phase=phase),
+            "archive": tab_rules.address(tab, framed, sub=archive.SUB_ARCHIVE, phase=phase)}
 
 
 def _accepted_words(entry: archive.Entry, now: float) -> str:
@@ -94,12 +96,13 @@ def acts_for(entry: archive.Entry, tab: str, viewer: view.Viewer, registration: 
 
 
 def item(entry: archive.Entry, tab: str, viewer: view.Viewer, registration: "Registration", held: Held, pulls: pull_rules.Held,
-         now: float, framed: bool, shown: int, opened: str) -> Dict[str, Any]:
+         now: float, framed: bool, shown: int, opened: str, phase: str = "") -> Dict[str, Any]:
     board = registration.board
     rundown = rundown_state(entry, held.rundowns.get(entry.id))
     return {"entry": entry, "key": entry.key, "url": issue_url(board.base_url, board.ticket_prefix, entry.identifier),
             "accepted": _accepted_words(entry, now), "rundown": rundown, "open": opened == entry.identifier,
-            "open_href": tab_rules.address(tab, framed, entry.key, sub=archive.SUB_ARCHIVE, extra=(("shown", str(shown)), ("open", entry.identifier))),
+            "open_href": tab_rules.address(tab, framed, entry.key, sub=archive.SUB_ARCHIVE, extra=(("shown", str(shown)), ("open", entry.identifier)),
+                                           phase=phase),
             "pulls": pull_rules.for_ticket(entry.id, entry.identifier, pulls, [repo.name for repo in registration.repos],
                                            registration.git_api_url, now),
             "acts": acts_for(entry, tab, viewer, registration, held)}
@@ -114,7 +117,7 @@ def entries_of(snapshot: Optional[Snapshot], held: Held, tab: str) -> List[archi
 
 
 def part(registration: "Registration", snapshot: Optional[Snapshot], held: Held, viewer: view.Viewer, pulls: pull_rules.Held, now: float,
-         tab: str, label: str, framed: bool, shown: int, opened: str) -> Dict[str, Any]:
+         tab: str, label: str, framed: bool, shown: int, opened: str, phase: str = "") -> Dict[str, Any]:
     """The open Archive of one tab, its first `shown` tickets."""
     kept = held.kept
     listed = held.listed
@@ -124,8 +127,8 @@ def part(registration: "Registration", snapshot: Optional[Snapshot], held: Held,
     return {"tab": tab, "label": label, "state": "list" if listed is not None else "reading", "problem": problem, "framed": framed,
             "unreadable": view.unreadable_words(listed.unreadable) if listed is not None else "",
             "age": "Read %s ago." % how_long(max(0.0, now - kept.read_at)) if kept and kept.read_at is not None else "",
-            "tickets": [item(one, tab, viewer, registration, held, pulls, now, framed, shown, opened) for one in found],
-            "foot": foot(tab, found, mine[len(found)].key if more else "", len(mine), bool(listed and listed.cut), framed, shown),
+            "tickets": [item(one, tab, viewer, registration, held, pulls, now, framed, shown, opened, phase) for one in found],
+            "foot": foot(tab, found, mine[len(found)].key if more else "", len(mine), bool(listed and listed.cut), framed, shown, phase),
             "version": archive.first_print(mine, sent_marks(mine, held)), "keys": " ".join(one.key for one in mine)}
 
 
@@ -133,17 +136,19 @@ def sent_marks(listed: Sequence[archive.Entry], held: Held) -> Tuple:
     return tuple(held.sent.get((one.id, one.completed_at or one.updated_at)) for one in listed[:archive.PAGE])
 
 
-def foot(tab: str, found: Sequence[archive.Entry], next_key: str, total: int, cut: bool, framed: bool, shown: int) -> Dict[str, Any]:
+def foot(tab: str, found: Sequence[archive.Entry], next_key: str, total: int, cut: bool, framed: bool, shown: int,
+         phase: str = "") -> Dict[str, Any]:
     """The end of the list: a link to ten more (the sentinel the script watches; without script a page that lands on the first of
     them), or the sentence that this is the end."""
     more = bool(next_key)
     return {"more": more, "after": found[-1].key if found else "",
-            "href": tab_rules.address(tab, framed, next_key, sub=archive.SUB_ARCHIVE, extra=(("shown", str(shown + archive.PAGE)),)) if more else "",
+            "href": tab_rules.address(tab, framed, next_key, sub=archive.SUB_ARCHIVE, extra=(("shown", str(shown + archive.PAGE)),),
+                                      phase=phase) if more else "",
             "end": (archive.END % total if total else archive.EMPTY) if not more else "", "cut": archive.CUT % archive.LIST_BOUND if cut and not more else ""}
 
 
 def more(registration: "Registration", snapshot: Optional[Snapshot], held: Held, viewer: view.Viewer, pulls: pull_rules.Held, now: float,
-         tab: str, after_key: str, loaded: int, framed: bool) -> Dict[str, Any]:
+         tab: str, after_key: str, loaded: int, framed: bool, phase: str = "") -> Dict[str, Any]:
     """The ten after `after_key` (the last one the page holds), for the script's next ten: the foot with them."""
     mine = entries_of(snapshot, held, tab)
     keys = [one.key for one in mine]
@@ -152,5 +157,5 @@ def more(registration: "Registration", snapshot: Optional[Snapshot], held: Held,
     found, further = archive.after(mine, start_key, archive.PAGE)
     shown = begin + len(found)
     listed = held.listed
-    return {"tab": tab, "tickets": [item(one, tab, viewer, registration, held, pulls, now, framed, shown, "") for one in found],
-            "foot": foot(tab, found, mine[shown].key if further else "", len(mine), bool(listed and listed.cut), framed, shown)}
+    return {"tab": tab, "tickets": [item(one, tab, viewer, registration, held, pulls, now, framed, shown, "", phase) for one in found],
+            "foot": foot(tab, found, mine[shown].key if further else "", len(mine), bool(listed and listed.cut), framed, shown, phase)}

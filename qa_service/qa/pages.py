@@ -22,7 +22,9 @@ ENVIRONMENT.filters["head_print"] = fresh.head_print
 ENVIRONMENT.filters["acts_print"] = fresh.acts_print
 # W-J5: a tab's board of six lanes, its print, the address of an open card, and the width the lanes are drawn from.
 ENVIRONMENT.filters["board_print"] = fresh.board_print
-ENVIRONMENT.globals["card_href"] = lambda tab, identifier, framed: tabs.address(tab, framed, extra=(("card", identifier),))
+# W-J6: `phase` is the render's own (a kept goal's id, or nothing): an address carries the board's filter only when it is one.
+ENVIRONMENT.globals["card_href"] = lambda tab, identifier, framed, phase="": tabs.address(tab, framed, extra=(("card", identifier),),
+                                                                                         phase=phase if isinstance(phase, str) else "")
 ENVIRONMENT.globals["lanes_wide"] = lanes_page.WIDE_QUERY
 ENVIRONMENT.globals["ticket_on_board"] = issue_url          # a card with no section leads to its ticket on the registered board
 ENVIRONMENT.globals["lanes_under"] = lanes_page.UNDER

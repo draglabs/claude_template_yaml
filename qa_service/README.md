@@ -1971,7 +1971,7 @@ are in `qa/lanes_page.py`, the page's part in `_lanes.html`, `_card.html`, `_car
   slow, however old its last run) with no run now, whose last run known (a run the runs read names: it keeps every queued or running run and the pressed
   tickets' own, only while a pressed ticket has a section; else this service's own sighting of a run active) is six hours old
   (`lanes_page.SLOW_AFTER_S`); where neither knows, nothing. Not drawn, as nothing kept says them: "New on the board", "Second time in
-  QA", where a ticket came from and its acceptance criteria; the phase (W-J6) has its place after the identifier.
+  QA", where a ticket came from and its acceptance criteria. The phase (W-J6) is the chip after the identifier (below).
 - **The open card.** A card's identifier and its Open button are links to the page with `card=<identifier>`: a reload and a link land on
   it, and without script the service draws that section open (`data-qa-open-card`), on its own tab. The address's `card` is looked up
   among the page's own sections and never drawn; anything else opens nothing. A press without script comes back to its section, drawn
@@ -2102,6 +2102,47 @@ are in `qa/lanes_page.py`, the page's part in `_lanes.html`, `_card.html`, `_car
   window), so a tab's number there equals the sections it shows; Ask the team is not shown there (`_lanes_style.html`), and the stack's
   live line never says it arrived, changed or left (`view.js` `isTicket`). The refresher never draws an open panel (W-J5's rule) and does
   not ask for what is asked again: a panel left open five minutes costs the one read made when it was opened.
+- **The phase** (W-J6, `qa/phases.py`; `_phase.html`, `_phases.html`, `_phase_field.html`, `_phase_style.html`). A ticket's phase is
+  its board goal (the planning folder's name is the goal's title), read from what W-J4 already keeps (`lanes.Kept.goals`, each kept
+  open ticket's `goal`): **no board call is added.** *Drawn:* a chip "<title>" (a screen reader hears "Phase: <title>") after the
+  identifier on a card, and by the same include in a section's heading, in the stacked list's one-line "Needs your answer" and so in
+  the bubble's window; escaped, in `<bdi>`, cut at 300 characters where it is kept (`lanes.TITLE_MAX`, as a card's title), wrapping.
+  A ticket with no goal, a goal not among the kept goals (deleted on the board, beyond the 200 kept), or no row in the kept open list
+  shows nothing at all. *No goal carried:* when no open ticket carries a kept goal, the page is byte for byte as before this item (no
+  chip, no control, no style block, no attribute: every key a print digests is added only when it has a value; `tests/test_phase.py`,
+  and the fixtures without a goal regenerate unchanged). *The control,* in the board's head above the tabs (on every tab, in both
+  layouts, inside `data-qa-board-head`, so the refresh redraws it): "Phase", then "All phases" and each phase an open ticket carries,
+  with how many open tickets carry it, as plain links (each choice an address; works without script). Drawn only when an open ticket
+  carries a kept goal, the board is narrowed, or the kept goals are at their bound and a ticket carries a goal not kept; a narrowed
+  phase that no open ticket carries now is listed with 0. *The kept goals at their bound* (200, `lanes.GOALS_MAX`; the goals read is
+  not paged, so 200 kept may be all there are, as a full open list): the control says "The board has 200 goals or more, and only 200
+  are kept: a ticket whose phase is not among them shows none. N phases are listed here." *Narrowed* (`phase=<goal id>` in the
+  address): the board is drawn as if the phase's open tickets were the only ones (`view.build`): the sections of the stacked list and
+  the window, the cards, the lanes' counts, the head's ("on App in this phase: 1 to accept."), the tabs and every tab's number (one
+  rule: on a narrowed page each tab's number counts the phase), the default tab, the open card (`card=` of a ticket outside the phase
+  opens nothing). The Planning tab, its New Ticket box, the notes on tickets no longer waiting, what was tested and the flags stay. The
+  head says "Showing phase <title>: N tickets. The numbers on the tabs count this phase only. Show all", and the control lists the
+  phases without their numbers: N is the one number of the phases drawn on a narrowed page (below, its version). *Never narrowed
+  away,* whatever its phase: a section holding a sentence that is said once (a press's answer without script; how a held press
+  ended, said on the next open) and a section whose press the board has not answered yet ("settling"), with its card: a ticket
+  that left the phase, or was never in it, still shows what became of his press. A pressed ticket that has left the open list
+  (closed by its Accept) has no phase any more and leaves a narrowed board at the next read; the whole board keeps its pressed
+  section as before. The **Archive shows every closed ticket** (the filter is the board's); its sub-tab links, the tab
+  row, its "next ten" and opened-rundown links keep `phase=`, so its way back to the Board lands narrowed. There is no team summary on the
+  page to narrow. *The filter travels* only as a kept goal's id: the tab and sub-tab links, card and Open links, the Close forms
+  (hidden field), the New ticket link, the Needs your answer line's link, every press and notes form (hidden `phase`, so a press
+  without script lands on the narrowed board: `section.answer` and Run it again re-check it), the block an in-place answer or a
+  section watch draws again (`/section?key=...&phase=`), and the script's own asks: `view.js` reads the phase from `#qa-refresh`'s
+  `data-qa-phase` (drawn only for a valid one) and adds it to `/view/version`, `/view/board`, `/section` and `/archive/items`.
+  *The version of a narrowed page* digests the narrowed page and only the phase's kept tickets (`lanes.version_part(kept, phase)`;
+  how many rows came only when the list is full): a ticket outside the phase that arrives, changes or leaves does not move it, so it
+  draws and says nothing; one inside does, said once as any change. So nothing a narrowed page says may depend on a ticket outside
+  the phase: it draws no number of the whole board or of another phase (the whole board's control has them; `tests/test_phase.py`),
+  and when the tab on view goes, the script's line is "<tab> has no ticket waiting in this phase now, so this is <tab>." Which
+  phases the control lists is as of the last redraw (a phase first carried by a ticket outside is listed at the next). *A forged or stale id*
+  (no kept goal of this registration's company: another company's goals are never kept): the whole board, with "The phase this
+  address asks for is not one this board knows, so the whole board is shown."; the asked value is only compared, never drawn, escaped
+  or not, nor put in a link, a form or an attribute. An empty `phase=` is no filter.
 
 ### The board chat
 
@@ -2619,18 +2660,18 @@ their own start scripts, proxy or test data. It is test support: not in the imag
   | P-407 | `in_review` | FW_Paperclip_Lead | none | the Lead's, no label |
   | P-408 | `blocked` | FW_Parallel_Developer | none | blocked with no label and no link: stopped |
   | P-409 | `blocked` | FW_Orchestrator | 2 | blocked by P-401, which is open |
-  | P-410 | `blocked` | FW_Parallel_Developer | none | blocked by P-411, which is closed |
+  | P-410 | `blocked` | FW_Parallel_Developer | `goal-<project>-gone` | blocked by P-411, which is closed; its goal is no longer in the board's goals (W-J6: no phase shown) |
   | P-411 | `done` | FW_Parallel_Developer | none | the closed blocker |
   | P-416 | `blocked` | FW_Orchestrator | none | waiting on its child P-417 (count 1, `active_child`; `blockedBy` empty) |
   | P-417 | `todo` | FW_Parallel_Developer | none | the open child of P-416 |
   | NTH-418 (north only) | `blocked`, `fdr_start` | FW_Developer | none | waits for Start; its row counts 1 because of its open child NTH-419 (`active_child`), its `blockedBy` is `[]`, so Start sets it `in_progress` |
   | NTH-419 (north only) | `todo` | FW_Parallel_Developer | none | the open child of NTH-418 |
-  | P-2 (standard) | `blocked`, `fdr_qa_1` | FW_Developer | none | carries the `needs_attention` no-link form (count 0) |
-  | P-415 | `blocked`, `fdr_blocked` | FW_Parallel_Developer | none | waiting on the founder by label, and blocked by P-402 (open): the label wins |
+  | P-2 (standard) | `blocked`, `fdr_qa_1` | FW_Developer | 2 | carries the `needs_attention` no-link form (count 0); W-J6: a section of the stacked list with a phase |
+  | P-415 | `blocked`, `fdr_blocked` | FW_Parallel_Developer | 1 | waiting on the founder by label, and blocked by P-402 (open): the label wins |
   | P-420 | `blocked`, `fdr_question` | FW_Parallel_Developer | none | W-J12: asks the founder outside Planning (Open to answer), with no agent's comment |
   | P-440 | `done`, Planning | FW_Strategist | none | a closed planning ticket; its closing comment: "Cut as P-401 and P-409; added to P-402. Not ours: <other>-401 is the other board's, and P-9999 was never made." |
 
-  The standard tickets are in the open list too, with no goal, no run and no link. `fdr_start` tickets are W-J1's (`--with w_j1`); the two layers go together (`--with w_j1 --with w_j3`), and W-J1's
+  The standard tickets are in the open list too, with no goal (but P-2), no run and no link. `fdr_start` tickets are W-J1's (`--with w_j1`); the two layers go together (`--with w_j1 --with w_j3`), and W-J1's
   tickets then carry the same shapes. With `w_j3` alone, north's board has `fdr_start` too, for NTH-418.
 - **Its own directory.** Everything is written under the directory given (registrations, secrets, stores, log, pid, certificate,
   browser profiles, screenshots), which must be new or empty and outside the checkout: every run starts with fresh data. The users'

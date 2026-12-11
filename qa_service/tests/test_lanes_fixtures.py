@@ -81,6 +81,32 @@ class LanesFixturesTest(tl.LanesCase):
         self.check()
 
 
+class PhaseFixturesTest(tl.LanesCase):
+    """W-J6: the board narrowed to a phase (ACM-2 and ACM-43 carry goal-2), and its fragment after a ticket in the phase moved."""
+    keep, check = LanesFixturesTest.keep, LanesFixturesTest.check
+
+    def setUp(self):
+        super().setUp()
+        self.board.blocked_at = "2026-12-01T10:00:00Z"
+        self.found = {}
+
+    def test_a_narrowed_board(self):
+        self.board.open_rows[1]["goalId"] = "goal-2"
+        self.board.open_rows[5]["goalId"] = "goal-2"
+        self.refresh()
+        self.keep("lanes_phase_page.html", self.client.get("/?tab=p-p1&phase=goal-2", tl.HOST))
+        self.board.open_rows[5] = tl.open_row(43, "in_review", "a-ref", goalId="goal-2")
+        self.refresh()
+        self.keep("lanes_phase_fragment.html", self.client.get("/view/board?tab=p-p1&phase=goal-2", tl.HOST))
+        # Both leave the phase: the App tab has no ticket in it, so the fragment asked for App is of the tab the service would open.
+        self.board.open_rows[1]["goalId"] = None
+        self.board.open_rows[5]["goalId"] = None
+        self.refresh()
+        self.keep("lanes_phase_fragment_no_app.html", self.client.get("/view/board?tab=p-p1&phase=goal-2", tl.HOST))
+        self.assertNotIn('data-qa-tab="p-p1"', self.found["lanes_phase_fragment_no_app.html"])
+        self.check()
+
+
 class StartFixturesTest(tsp.Case):
     """W-J16 (b): a Start ticket waiting on an open blocker (ACM-31), its page and the in-place answer to its Start."""
     keep, check = LanesFixturesTest.keep, LanesFixturesTest.check

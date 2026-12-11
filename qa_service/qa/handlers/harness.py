@@ -131,7 +131,8 @@ def _answer(request: Request, app: str, back: str, sentence: str) -> Response:
     if back == "harness":
         return Response.redirect("/harness/" + request.frame_suffix)
     return Response.redirect(tabs.address(tabs.chosen(request.form.get("tab", ""), tab_ids(request), ""), bool(request.frame_suffix), "harness-" + app,
-                                          sub=archive.sub_of(request.form.get(archive.SUB))))
+                                          sub=archive.sub_of(request.form.get(archive.SUB)),
+                                          phase=section.phase_of(request, request.form.get("phase", ""))))
 
 
 def again(request: Request) -> Response:

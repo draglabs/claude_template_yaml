@@ -3,7 +3,7 @@
     <div class="qa-board-head">
       <div>
         <p class="qa-board-count"><span class="qa-board-number">{{ board.count }}</span> waiting for you</p>
-        <p class="qa-board-says">{% if board.parts %}on <bdi>{{ board.label }}</bdi>: {{ board.parts|join(", ") }}.{% else %}Nothing on <bdi>{{ board.label }}</bdi> waits for you.{% endif %}{% if board.settling %} {% if board.settling == 1 %}One press is still settling, and is not counted.{% else %}{{ board.settling }} presses are still settling, and are not counted.{% endif %}{% endif %}</p>
+        {% set narrowed = page.get("phase") and page.phase.narrowed %}<p class="qa-board-says">{% if board.parts %}on <bdi>{{ board.label }}</bdi>{% if narrowed %} in this phase{% endif %}: {{ board.parts|join(", ") }}.{% else %}Nothing on <bdi>{{ board.label }}</bdi>{% if narrowed %} in this phase{% endif %} waits for you.{% endif %}{% if board.settling %} {% if board.settling == 1 %}One press is still settling, and is not counted.{% else %}{{ board.settling }} presses are still settling, and are not counted.{% endif %}{% endif %}</p>
       </div>
       <a class="qa-btn qa-board-new" href="{{ page.new_ticket_href }}" data-qa-goto-new>New ticket</a>
     </div>

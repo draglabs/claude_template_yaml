@@ -369,15 +369,18 @@ def child_of(row: Mapping[str, Any]) -> Optional[str]:
     return ticket_name(attention.get("sampleBlockerIdentifier"))
 
 
-def version_part(kept: Optional[Kept]) -> Any:
+def version_part(kept: Optional[Kept], phase: str = "") -> Any:
     """What of a kept read moves the view's version (W-H7's /view/version): every ticket's lane and what its card would say, the list's
-    fullness and counts, the goals. Never a time that a read moves by itself (when a run was last seen, the read's own time)."""
+    fullness and counts, the goals. Never a time that a read moves by itself (when a run was last seen, the read's own time). W-J6:
+    narrowed to a phase (a kept goal's id), only the tickets in it, and how many rows came only when that is drawn (a full list): a
+    ticket outside the phase that arrives, leaves or changes does not move a narrowed page's version."""
     if kept is None:
         return None
+    tickets = kept.tickets if not phase else tuple(one for one in kept.tickets if one.goal == phase)
     return (tuple((one.id, one.identifier, one.title, one.project_id, one.status, one.assignee_id, one.holder, one.labels, one.blockers,
                    one.blocker, one.goal, one.run_active, one.lane, one.lane_since, one.waited_from, one.at_least, one.tab, one.child)
-                  for one in kept.tickets),
-            kept.came, kept.full, kept.unreadable, kept.goals)
+                  for one in tickets),
+            kept.came if not phase or kept.full else None, kept.full, kept.unreadable, kept.goals)
 
 
 @functools.lru_cache(maxsize=8)

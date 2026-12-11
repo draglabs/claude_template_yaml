@@ -51,7 +51,8 @@ def view_part(request: Request, page: Dict[str, Any], sub: str, said: Optional[D
     ticket asked open (`open`, without script) whose rundown is not kept for it as listed now is read behind the page."""
     tab = page["tab"]
     framed = bool(request.frame_suffix)
-    found = {"subtabs": archive_page.subtabs(tab, sub, framed), "open": sub == archive.SUB_ARCHIVE, "section": None, "config": archive.config(request.app.services.page_periods)}
+    phase = (page.get("phase") or {}).get("id", "")         # W-J6: the board's filter, kept in the Archive's own addresses
+    found = {"subtabs": archive_page.subtabs(tab, sub, framed, phase), "open": sub == archive.SUB_ARCHIVE, "section": None, "config": archive.config(request.app.services.page_periods)}
     if sub != archive.SUB_ARCHIVE:
         return found
     things = held(request.project)
@@ -65,7 +66,7 @@ def view_part(request: Request, page: Dict[str, Any], sub: str, said: Optional[D
     label = next((one["label"] for one in page["tabs"] if one["id"] == tab), "")
     found["section"] = archive_page.part(request.project.registration, section.snapshot(request), things, section.viewer_for(request, said),
                                          section.held_pulls(request.project), request.now, tab, label, framed,
-                                         archive.shown_count(request.query.get("shown")), opened if entry is not None else "")
+                                         archive.shown_count(request.query.get("shown")), opened if entry is not None else "", phase)
     return found
 
 
@@ -104,18 +105,19 @@ def items(request: Request) -> Response:
     if page["tab"] != asked:
         return _not_found(request)
     framed = bool(request.frame_suffix)
+    phase = section.phase_of(request, request.query.get("phase", ""))
     if "after" not in request.query:
         read_behind(request)
         label = next((one["label"] for one in page["tabs"] if one["id"] == asked), "")
         part = archive_page.part(request.project.registration, section.snapshot(request), held(request.project), section.viewer_for(request),
-                                 section.held_pulls(request.project), request.now, asked, label, framed, archive.PAGE, "")
-        return Response.html(pages.render_for(request, "_archive.html", part=part, csrf=request.session.csrf))
+                                 section.held_pulls(request.project), request.now, asked, label, framed, archive.PAGE, "", phase)
+        return Response.html(pages.render_for(request, "_archive.html", part=part, csrf=request.session.csrf, phase=phase))
     loaded = archive.held_count(request.query.get("count"))
     if loaded is None:
         return _not_a_number(request, archive.COUNT_REFUSED)
     found = archive_page.more(request.project.registration, section.snapshot(request), held(request.project), section.viewer_for(request),
-                              section.held_pulls(request.project), request.now, asked, request.query.get("after", ""), loaded, framed)
-    return Response.html(pages.render_for(request, "_archive_more.html", part=found, csrf=request.session.csrf))
+                              section.held_pulls(request.project), request.now, asked, request.query.get("after", ""), loaded, framed, phase)
+    return Response.html(pages.render_for(request, "_archive_more.html", part=found, csrf=request.session.csrf, phase=phase))
 
 
 def rundown(request: Request) -> Response:

@@ -1,10 +1,29 @@
-<div data-qa-fragment data-qa-version="5a44446af6dc2a85" data-qa-ages="6000000" data-qa-lanes>
+<div data-qa-fragment data-qa-version="ba1c2364cadd6831" data-qa-ages="6000000" data-qa-lanes>
   
   <h2>Waiting for you</h2><div data-qa-board-head>
   
     <p class="qa-sub"><span data-qa-read>Read 1 minute ago.</span>
       </p>
     
+    
+<style>
+/* W-J6: drawn with the head's phases (a ticket carrying a kept goal, a filter asked), so a redraw of the head brings it; a page with none is as before. */
+.qa-chip.qa-phase { white-space: normal; overflow-wrap: anywhere; max-width: 100%; box-sizing: border-box; font-weight: 400; }
+h3 .qa-chip.qa-phase, .qa-team-line .qa-chip.qa-phase { margin-left: .35rem; vertical-align: middle; }
+.qa-phases { display: flex; flex-wrap: wrap; align-items: baseline; gap: .3rem .75rem; margin: .6rem 0; font-size: .9rem; }
+.qa-phases-name { font-weight: 600; }
+.qa-phases ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: .3rem .9rem; }
+.qa-phases li { overflow-wrap: anywhere; }
+.qa-phases a[aria-current="page"] { font-weight: 700; text-decoration-thickness: 3px; }
+.qa-phases a:focus-visible, .qa-phase-said a:focus-visible { outline: 3px solid #a33f00; outline-offset: 2px; }
+.qa-phase-n { display: inline-block; min-width: 1.4em; padding: 0 .35em; border-radius: 1em; background: #4a4a4a; color: #fff; font-size: .75rem; text-align: center; }
+.qa-phases > .qa-sub { flex-basis: 100%; margin: 0; }
+.qa-phase-said { margin: .6rem 0; padding: .4rem .75rem; border-left: 3px solid #1d4e89; font-size: .95rem; overflow-wrap: anywhere; }
+</style>
+    <nav class="qa-phases" aria-label="Phases"><span class="qa-phases-name">Phase</span><ul>
+      <li><a href="/?tab=p-p1" aria-current="page">All phases</a> <span class="qa-phase-n">6<span class="qa-sr"> tickets</span></span></li>
+      <li><a href="/?tab=p-p1&amp;phase=goal-1"><bdi>exec-first</bdi></a> <span class="qa-phase-n">1<span class="qa-sr"> ticket</span></span></li>
+      </ul></nav>
     
   </div><!-- board head -->
 
@@ -18,7 +37,7 @@
   
   <div class="qa-panel" id="qa-tab-0" data-qa-panel="p-p1">
 
-  <div class="qa-board" data-qa-board="p-p1" data-qa-unit="board-p-p1" data-qa-fp="56a7c9acbb9cea9d.fabcb809978997f0">
+  <div class="qa-board" data-qa-board="p-p1" data-qa-unit="board-p-p1" data-qa-fp="db3d7f27c42e2789.912ea8bfe0c8b33a">
     <div class="qa-board-head">
       <div>
         <p class="qa-board-count"><span class="qa-board-number">1</span> waiting for you</p>
@@ -65,8 +84,8 @@
         </div>
         <p class="qa-lane-fill">No label: a builder is working on it</p>
         <ol class="qa-cards">
-        <li class="qa-card" data-qa-card="t-ACM-41" data-qa-card-mark="c360375f4f3b">
-          <p class="qa-card-top"><a class="qa-card-id" href="https://board.example.test/ACM/issues/ACM-41" target="_blank" rel="noopener noreferrer">ACM-41</a></p>
+        <li class="qa-card" data-qa-card="t-ACM-41" data-qa-card-mark="bf56efc0a50b">
+          <p class="qa-card-top"><a class="qa-card-id" href="https://board.example.test/ACM/issues/ACM-41" target="_blank" rel="noopener noreferrer">ACM-41</a> <span class="qa-chip qa-phase"><span class="qa-sr">Phase: </span><bdi>exec-first</bdi></span></p>
           <p class="qa-card-title"><bdi>Ticket 41</bdi></p>
           <p class="qa-card-holder"><span class="qa-mono" aria-hidden="true">PD</span> <span><bdi>Parallel Developer</bdi>, a run is on it now <span class="qa-age">in this lane at least 44 days</span></span></p>
           <div class="qa-card-foot"></div>

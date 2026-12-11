@@ -7,11 +7,11 @@ from __future__ import annotations
 import json
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
-from . import archive as archive_rules, comments, lanes_page, team as team_rules, presses as press_rules, pressed as pressed_rules, pulls as pull_rules, statuses, tabs as tab_rules
+from . import archive as archive_rules, comments, lanes_page, phases, team as team_rules, presses as press_rules, pressed as pressed_rules, pulls as pull_rules, statuses, tabs as tab_rules
 from .appsite import DEV
 from .board import api_base, issue_url
 from .planning import PlanningTicket
@@ -28,6 +28,10 @@ NOTHING_WAITING = "Nothing is waiting for you. No ticket carries fdr_qa_1 or fdr
 SHORT = 7
 NO_QA_TICKETS = "No ticket carries fdr_qa_1 or fdr_qa_2. A planning ticket is waiting for you: see the Planning tab."
 NOTHING_PLANNING = "No planning ticket is waiting for you."
+# W-J6: the same sentences of a board narrowed to a phase, where the plain ones would say of the whole board what is true of the phase.
+NOTHING_WAITING_PHASE = "Nothing in this phase is waiting for you. No ticket in it carries fdr_qa_1 or fdr_qa_2."
+NO_QA_TICKETS_PHASE = "No ticket in this phase carries fdr_qa_1 or fdr_qa_2. A planning ticket in it is waiting for you: see the Planning tab."
+NOTHING_PLANNING_PHASE = "No planning ticket in this phase is waiting for you."
 NEW_KEY, TOP_KEY, ORPHANS_KEY = "new", "top", "orphans"
 NEW_ROUND = "new"
 PLANNING_ROUND = "planning"
@@ -580,7 +584,8 @@ def _longest_waiting(entries: Sequence[Dict[str, Any]]) -> str:
 
 def _tabs(registration: "Registration", snapshot: Optional[Snapshot], waiting: Dict[str, Any], planning: Dict[str, Any],
           asked: str, framed: bool, extra: Optional[Mapping[str, str]] = None, sub: str = "",
-          boards: Optional[Mapping[str, Dict[str, Any]]] = None, board_tabs: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
+          boards: Optional[Mapping[str, Dict[str, Any]]] = None, board_tabs: Optional[Mapping[str, str]] = None,
+          phase: str = "") -> Dict[str, Any]:
     """The row of tabs: each project that has a ticket on the page, and Planning last. A tab counts the tickets waiting in it
     (a pressed ticket that has left the lists keeps its section and its tab, and is not counted). W-J5, with the lanes drawn (`boards`):
     a tab for every board project with an open ticket (`board_tabs`, id -> the board's name), each counting what its board's head
@@ -613,7 +618,7 @@ def _tabs(registration: "Registration", snapshot: Optional[Snapshot], waiting: D
     default = _longest_waiting(entries) or tab_rules.PLANNING_TAB
     current = tab_rules.chosen(asked, ids, default)
     for index, tab in enumerate(ordered):
-        tab.update(href=tab_rules.address(tab["id"], framed, sub=sub), current=tab["id"] == current, index=index)
+        tab.update(href=tab_rules.address(tab["id"], framed, sub=sub, phase=phase), current=tab["id"] == current, index=index)
     return {"tabs": ordered, "tab": current}
 
 
@@ -629,6 +634,7 @@ def build(registration: "Registration", kept: Optional["KeptList"], rows: Mappin
     is drawn from. The bubble's window (`framed`) is drawn by the same code: only its addresses carry the frame (W-J16)."""
     today = datetime.fromtimestamp(now, timezone.utc).date()
     viewer = viewer or Viewer()
+    phase = phases.chosen(lanes_in.phase, lanes_in.kept)          # W-J6: a kept goal's id, or "" (no filter)
     snapshot = snapshot_of(kept.body if kept else None)
     sections = all_acts(snapshot, viewer, registration)
     left = standing_presses(snapshot, viewer)
@@ -638,12 +644,34 @@ def build(registration: "Registration", kept: Optional["KeptList"], rows: Mappin
         if entry["ticket"].is_start and entry["acts"].get("stage", {}).get("pressed"):
             entry["start_pressed"] = True        # W-J1 fix-1: how long it waited is not said once its Start stands (in the head's print)
     planning = _planning(registration, snapshot, sections, now, left, kept)
+    team = _team_entries(registration, snapshot, viewer, sections, phase) if waiting["state"] == "list" else []
+    lanes_kept, everyone = lanes_in.kept, set()
     if waiting["state"] == "list":
-        lost = lost_starts(viewer, _shown(snapshot, viewer), tab_rules.address(tab_rules.PLANNING_TAB, framed, "acts-" + ORPHANS_KEY))
+        # W-J6: each section names its phase; narrowed, the board is drawn as if the phase's tickets were the only open ones.
+        titles = phases.titles_of(lanes_kept)
+        for entry in list(waiting["tickets"]) + list(planning.get("tickets", [])) + team:
+            if entry["ticket"].id in titles:
+                entry["phase"] = titles[entry["ticket"].id]       # only when it has one: a section with none is as it was
+            everyone.add(entry["ticket"].id)
+        everyone |= {one.id for one in lanes_kept.tickets} if lanes_kept is not None else set()
+        if phase:
+            # Never narrowed away, whatever its phase: a section with a sentence that is said once (a press's answer without script, how
+            # a held press ended) and one whose press the board has not answered yet.
+            keep = phases.in_phase(everyone, lanes_kept, phase) | {
+                entry["ticket"].id for entry in list(waiting["tickets"]) + list(planning.get("tickets", [])) + team
+                if entry["acts"].get("said") or (entry["acts"].get("press") or {}).get("unconfirmed")}
+            waiting["tickets"] = phases.narrow_entries(waiting["tickets"], keep)
+            planning["tickets"] = phases.narrow_entries(planning["tickets"], keep)
+            team = phases.narrow_entries(team, keep)
+            lanes_kept = replace(lanes_kept, tickets=tuple(one for one in lanes_kept.tickets if one.id in keep))
+            waiting["empty"], planning["empty"] = NOTHING_WAITING_PHASE, NOTHING_PLANNING_PHASE
+    if waiting["state"] == "list":
+        lost = lost_starts(viewer, _shown(snapshot, viewer), tab_rules.address(tab_rules.PLANNING_TAB, framed, "acts-" + ORPHANS_KEY,
+                                                                               phase=phase))
         if lost:
             waiting["lost"] = lost         # only when there is one: the head, and its print, are otherwise as they were
     if waiting["state"] == "list" and any(not entry["pressed_only"] for entry in planning.get("tickets", ())):
-        waiting["empty"] = NO_QA_TICKETS       # a planning ticket waits, so "nothing is waiting for you" would not be true
+        waiting["empty"] = NO_QA_TICKETS_PHASE if phase else NO_QA_TICKETS     # a planning ticket waits: "nothing is waiting" is not true
     # Each ticket's pull requests, from what the store holds: never a call to the git host.
     for entry in waiting.get("tickets", []) + planning.get("tickets", []):
         entry["pulls"] = pull_rules.for_ticket(entry["ticket"].id, entry["ticket"].identifier, held or pull_rules.Held(),
@@ -656,12 +684,12 @@ def build(registration: "Registration", kept: Optional["KeptList"], rows: Mappin
     for app in apps:
         app["tested"] = (tested or {}).get(app["name"]) or {"state": "none", "sentence": NO_RESULT}
     boards, board_tabs, opened = None, None, None
-    team = _team_entries(registration, snapshot, viewer, sections) if waiting["state"] == "list" else []
     if waiting["state"] == "list":
         entries = list(waiting["tickets"]) + list(planning.get("tickets", [])) + team
-        boards = lanes_page.boards(entries, lanes_in.kept, read_at=lanes_in.read_at, runs=lanes_in.runs, now=now,
-                                   presses=_pressed_words(viewer))
-        board_tabs = lanes_page.tab_of_ticket(lanes_in.kept)
+        boards = lanes_page.boards(entries, lanes_kept, read_at=lanes_in.read_at, runs=lanes_in.runs, now=now,
+                                   presses=_pressed_words(viewer), phases=phases.titles_of(lanes_kept),
+                                   standing=lanes_in.kept)
+        board_tabs = lanes_page.tab_of_ticket(lanes_kept)
         opened = _opened(entries, lanes_in.card, viewer)
         if opened is not None:
             tab = opened["tab"]           # the open card's own tab: a link to a card lands on it
@@ -669,13 +697,16 @@ def build(registration: "Registration", kept: Optional["KeptList"], rows: Mappin
             "site_url": registration.dev_origins[0] if registration.dev_origins else "",
             "release_url": "https://%s/release" % registration.qa_host if registration.releases else "",
             "no_result": NO_RESULT, "rerun": rerun or {"state": "absent"}, "harness_said": harness_said or {},
-            **_tabs(registration, snapshot, waiting, planning, tab, framed, archive_tabs, sub, boards, board_tabs)}
+            **_tabs(registration, snapshot, waiting, planning, tab, framed, archive_tabs, sub, boards, board_tabs, phase)}
     if boards is not None:
         # W-J5: every tab's board, a tab with no card drawn with its six lanes empty; the open card is not part of any print (open_key).
         page["boards"] = {one["id"]: dict(boards.get(one["id"]) or lanes_page.empty_board(lanes_in.kept), label=one["label"])
                           for one in page["tabs"]}
         page["open_key"] = opened["acts"]["key"] if opened is not None else ""
-        page["new_ticket_href"] = tab_rules.address(tab_rules.PLANNING_TAB, framed, "acts-" + NEW_KEY)
+        page["new_ticket_href"] = tab_rules.address(tab_rules.PLANNING_TAB, framed, "acts-" + NEW_KEY, phase=phase)
+        shown = phases.part(everyone, lanes_in.kept, phase, lanes_in.phase, page["tab"], framed, sub)
+        if shown is not None:
+            page["phase"] = shown          # W-J6: the head's phases; no part of any print (a narrowed page's version is the phase's)
         page["team"] = team
         # What an Open to answer ticket asks him, from what is kept: no part of any print (read when a panel is opened, W-J12). Only the
         # open card's is drawn: a kept comment is up to 20,000 characters, and a page with every panel's would grow by each ticket whose
@@ -687,14 +718,14 @@ def build(registration: "Registration", kept: Optional["KeptList"], rows: Mappin
     return page
 
 
-def _team_entries(registration: "Registration", snapshot: Snapshot, viewer: Viewer, sections: Mapping[str, Dict[str, Any]]
-                  ) -> List[Dict[str, Any]]:
+def _team_entries(registration: "Registration", snapshot: Snapshot, viewer: Viewer, sections: Mapping[str, Dict[str, Any]],
+                  phase: str = "") -> List[Dict[str, Any]]:
     """W-J12: each team round's section as the page draws it: the panel's content at wide width; in the stacked list (narrow, the bubble's
     window) an Open to answer one is a single line linking to the full page's panel, and an Ask the team one is not shown."""
     board = registration.board
     return [{"ticket": one, "acts": sections[key_of(one.identifier)], "tab": one.tab, "pressed_only": False, "waited": "", "since": None,
              "team": one.kind, "says": one.says, "url": issue_url(board.base_url, board.ticket_prefix, one.identifier),
-             "full": tab_rules.address(one.tab, False, extra=(("card", one.identifier),))}
+             "full": tab_rules.address(one.tab, False, extra=(("card", one.identifier),), phase=phase)}
             for one in team_rounds(snapshot, viewer)]
 
 
@@ -707,6 +738,7 @@ class LanesIn:
     runs: Any
     card: str = ""
     asked: Mapping[str, Any] = field(default_factory=dict)        # W-J12: ticket id -> what is kept of what it asks him (store.TeamRead)
+    phase: str = ""            # W-J6: the filter the address asks for, as the request gave it: only ever compared (phases.chosen)
 
 
 def _opened(entries: Sequence[Dict[str, Any]], asked: str, viewer: Viewer) -> Optional[Dict[str, Any]]:

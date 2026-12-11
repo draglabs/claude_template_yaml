@@ -86,6 +86,14 @@
   // Whether the page is shown in the bubble's panel: its own requests keep the marker.
   function framed(win) { return /(^|[?&])frame=1(&|$)/.test(win.location.search); }
 
+  // W-J6: the phase the page is narrowed to, as the service drew it (only ever a kept goal's id; never what an address asked for):
+  // "&phase=<id>" for the page's own asks, so the poll, the fragment and a block drawn again are of the same narrowed board.
+  function phaseQuery(doc) {
+    var el = doc.querySelectorAll("#qa-refresh")[0];
+    var id = el ? el.getAttribute("data-qa-phase") : "";
+    return id ? "&phase=" + encodeURIComponent(id) : "";
+  }
+
   // Whether an answer to one of the page's own asks says he is signed out: a 401, or the redirect to the sign-in page, followed.
   function saysSignedOut(response) {
     return response.status === 401 || (Boolean(response.redirected) && /\/signin([?#]|$)/.test(String(response.url || "")));
@@ -846,7 +854,8 @@
       var landing = list(fragment.querySelectorAll("a[data-qa-tab]")).filter(function (one) { return one.getAttribute("aria-current") === "page"; })[0];
       if (landing && showTab(doc, landing.getAttribute("data-qa-tab"))) {
         if (win.history && win.history.replaceState) win.history.replaceState(null, "", landing.getAttribute("href"));
-        result.landed = wasNamed + " has no ticket waiting now, so this is " + tabLabel(doc, landing.getAttribute("data-qa-tab")) + ".";
+        // W-J6: on a narrowed page the tabs are the phase's, so the line is said of the phase (the whole board may have one waiting there)
+        result.landed = wasNamed + " has no ticket waiting " + (phaseQuery(doc) ? "in this phase " : "") + "now, so this is " + tabLabel(doc, landing.getAttribute("data-qa-tab")) + ".";
       }
     }
     keepPlace(anchor, doc, ctx, win);
@@ -1107,6 +1116,7 @@
     if (!el) return null;
     var config = JSON.parse(el.getAttribute("data-qa-refresh"));
     var frame = framed(win);
+    var phase = phaseQuery(doc);
     var lines = makeLines(win, doc, config);
     var ctx = { newer: {}, markedActs: {}, page: {}, watch: watch, pending: false, stale: false, lines: lines, held: held, settling: {}, moved: null, last: null, elsewhere: {}, flown: {} };
     var state = { version: el.getAttribute("data-qa-version"), ages: el.getAttribute("data-qa-ages"), delay: config.poll_ms, timer: null,
@@ -1171,7 +1181,7 @@
     var draw = function () {
       var tab = currentTab(doc);
       var sub = archive && archive.open() ? "&sub=archive" : "";            // W-H11: the tab row's links keep the Archive
-      return get("/view/board?tab=" + encodeURIComponent(tab) + sub + (frame ? "&frame=1" : "")).then(function (response) {
+      return get("/view/board?tab=" + encodeURIComponent(tab) + sub + (frame ? "&frame=1" : "") + phase).then(function (response) {
         if (refused(response)) return undefined;
         return response.text().then(function (html) {
           var fragment = new win.DOMParser().parseFromString(html, "text/html").body.querySelector("[data-qa-fragment]");
@@ -1202,7 +1212,8 @@
       if (state.stopped || state.asking) return;
       state.asking = true;
       var extra = archive ? archive.pollQuery() : "";                        // W-H11: an open Archive is named, so its first ten are watched
-      get("/view/version" + (frame ? "?frame=1" : "") + (extra ? (frame ? "&" : "?") + extra : "")).then(function (response) {
+      var query = [frame ? "frame=1" : "", extra, phase.slice(1)].filter(Boolean).join("&");
+      get("/view/version" + (query ? "?" + query : "")).then(function (response) {
         if (refused(response)) return undefined;
         return response.json().then(function (found) {
           if (doc.visibilityState === "hidden") return undefined;        // hidden while the ask was out: nothing more is asked; back in front it asks afresh
@@ -1299,7 +1310,7 @@
     // The page size and the waits are the service's (archive.config), read from the page so the two cannot drift.
     var config = JSON.parse(holder.getAttribute("data-qa-archive-config"));
     var ARCHIVE_RETRY_MS = config.retry_ms;
-    var frame = framed(win) ? "&frame=1" : "";
+    var frame = (framed(win) ? "&frame=1" : "") + phaseQuery(doc);      // W-J6: the Archive's own links keep the board's filter
     // A hidden tab asks nothing: a retry that falls due then is kept, and made when the page is in front again.
     var away = function () { return doc.visibilityState === "hidden"; };
     var kept = [];
@@ -1924,7 +1935,7 @@
       return true;
     };
     var sectionDeps = function () {
-      var frame = framed(win) ? "&frame=1" : "";
+      var frame = (framed(win) ? "&frame=1" : "") + phaseQuery(doc);       // W-J6: a block drawn again keeps the filter in its forms
       return { doc: doc, sectionUrl: function (key, held) { return "/section?key=" + encodeURIComponent(key) + (held ? "&held=1" : "") + frame; },
                DOMParser: win.DOMParser, fetch: win.fetch.bind(win), words: words, signedOut: signedOut };
     };

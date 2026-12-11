@@ -10,7 +10,8 @@
       {% if waiting.problem %}The board could not be read {{ waiting.problem_ago }} ago, so this is the last list it gave: {{ waiting.problem }}{% endif %}</p>
     {% if waiting.unreadable %}<p class="qa-problem">{{ waiting.unreadable }}</p>{% endif %}{% for lost in waiting.get("lost", ()) %}
     <p class="qa-problem">{{ lost.said }}{% if lost.href %} What you wrote for it is your unsent draft again, under <a href="{{ lost.href }}">Notes on tickets that are no longer waiting</a> in the Planning tab.{% endif %}</p>{% endfor %}
-    {% if not waiting.tickets and not waiting.unreadable %}<p class="qa-empty">{{ waiting.empty }}</p>{% endif %}
+    {% if not waiting.tickets and not waiting.unreadable %}<p class="qa-empty">{{ waiting.empty }}</p>{% endif %}{% if page.get("phase") %}
+{% include "_phases.html" %}{% endif %}
   {% endif %}</div><!-- board head -->
 
   <nav class="qa-tabs" aria-label="Board projects"><ul>
@@ -26,10 +27,10 @@
   {% if waiting.state == "list" %}
       {% for entry in waiting.tickets if entry.tab == tab.id %}{% set t = entry.ticket %}
       <article class="qa-ticket qa-ticket-{{ t.round }}" data-qa-unit="{{ entry.acts.key }}" data-qa-fp="{{ entry|head_print }}"{% if boards %} data-qa-card-of="{{ entry.acts.key }}"{% if page.open_key == entry.acts.key %} data-qa-open-card{% endif %}{% endif %}>{% if boards %}
-        <form class="qa-card-close" method="get" action="/"><input type="hidden" name="tab" value="{{ tab.id }}"><button class="qa-btn" type="submit" data-qa-card-close="{{ tab.href }}">Close {{ t.identifier }}</button></form>{% endif %}
+        <form class="qa-card-close" method="get" action="/"><input type="hidden" name="tab" value="{{ tab.id }}">{% include "_phase_field.html" %}<button class="qa-btn" type="submit" data-qa-card-close="{{ tab.href }}">Close {{ t.identifier }}</button></form>{% endif %}
         <h3>
           <a href="{{ entry.url }}" target="_blank" rel="noopener noreferrer">{{ t.identifier }}</a>
-          <span class="qa-tag qa-project">{{ t.project_words }}</span>
+          <span class="qa-tag qa-project">{{ t.project_words }}</span>{% with phased = entry.get("phase") %}{% include "_phase.html" %}{% endwith %}
           {{ t.title }}
         </h3>
         {% if t.is_start %}{# W-J1: the stage before the QA stage. Where it stands (Not started, or what its
@@ -71,15 +72,15 @@
       {# W-J12: a team round's section. Wide, the open card's panel; in the stacked list (narrow, the bubble's window) an Open to answer one
          is its one line, linking to the full page's panel, and an Ask the team one is not shown (_lanes_style.html). #}
       <article class="qa-ticket qa-ticket-team qa-team-{{ entry.team }}" data-qa-unit="{{ entry.acts.key }}" data-qa-fp="{{ entry|head_print }}" data-qa-team="{{ entry.team }}"{% if boards %} data-qa-card-of="{{ entry.acts.key }}"{% if page.open_key == entry.acts.key %} data-qa-open-card{% endif %}{% endif %}>{% if entry.team == "answer" %}
-        <p class="qa-team-line"><span class="qa-tag">{{ team_line }}</span> <a href="{{ entry.full }}"{% if qa.framed %} target="_top"{% endif %}>{{ t.identifier }}</a> <bdi>{{ t.title }}</bdi></p>{% endif %}{% if boards %}
-        <form class="qa-card-close" method="get" action="/"><input type="hidden" name="tab" value="{{ tab.id }}"><button class="qa-btn" type="submit" data-qa-card-close="{{ tab.href }}">Close {{ t.identifier }}</button></form>{% endif %}
-        <h3><a href="{{ entry.url }}" target="_blank" rel="noopener noreferrer">{{ t.identifier }}</a> <bdi>{{ t.title }}</bdi></h3>
+        <p class="qa-team-line"><span class="qa-tag">{{ team_line }}</span> <a href="{{ entry.full }}"{% if qa.framed %} target="_top"{% endif %}>{{ t.identifier }}</a>{% with phased = entry.get("phase") %}{% include "_phase.html" %}{% endwith %} <bdi>{{ t.title }}</bdi></p>{% endif %}{% if boards %}
+        <form class="qa-card-close" method="get" action="/"><input type="hidden" name="tab" value="{{ tab.id }}">{% include "_phase_field.html" %}<button class="qa-btn" type="submit" data-qa-card-close="{{ tab.href }}">Close {{ t.identifier }}</button></form>{% endif %}
+        <h3><a href="{{ entry.url }}" target="_blank" rel="noopener noreferrer">{{ t.identifier }}</a>{% with phased = entry.get("phase") %}{% include "_phase.html" %}{% endwith %} <bdi>{{ t.title }}</bdi></h3>
         <p class="qa-sub">{{ entry.says }}</p>{% if entry.team == "answer" %}
         {% with key = entry.acts.key, asked = page.asked[t.id], board_base = waiting.board_base, ticket_prefix = waiting.ticket_prefix %}{% include "_team_asked.html" %}{% endwith %}{% endif %}
         {% with acts = entry.acts %}{% include "_acts.html" %}{% endwith %}
       </article>
       {% endfor %}{% if tab.id != "planning" and not (waiting.tickets|selectattr("tab", "equalto", tab.id)|list) and not (teamed|selectattr("team", "equalto", "answer")|list) %}
-      <p class="qa-empty">Nothing of this board project is waiting for you. Its closed tickets are under Archive.</p>{% endif %}
+      <p class="qa-empty">Nothing of this board project{% if page.get("phase") and page.phase.narrowed %} in this phase{% endif %} is waiting for you. Its closed tickets are under Archive.</p>{% endif %}
 
   {% endif %}
   {% if tab.id == "planning" %}
@@ -97,8 +98,8 @@
       {% if not planning.tickets and not planning.problem %}<p class="qa-empty">{{ planning.empty }}</p>{% endif %}
       {% for entry in planning.tickets %}{% set t = entry.ticket %}
       <article class="qa-ticket qa-ticket-planning" data-qa-unit="{{ entry.acts.key }}" data-qa-fp="{{ entry|head_print }}"{% if boards %} data-qa-card-of="{{ entry.acts.key }}"{% if page.open_key == entry.acts.key %} data-qa-open-card{% endif %}{% endif %}>{% if boards %}
-        <form class="qa-card-close" method="get" action="/"><input type="hidden" name="tab" value="{{ tab.id }}"><button class="qa-btn" type="submit" data-qa-card-close="{{ tab.href }}">Close {{ t.identifier }}</button></form>{% endif %}
-        <h3><a href="{{ entry.url }}" target="_blank" rel="noopener noreferrer">{{ t.identifier }}</a> {{ t.title }}</h3>
+        <form class="qa-card-close" method="get" action="/"><input type="hidden" name="tab" value="{{ tab.id }}">{% include "_phase_field.html" %}<button class="qa-btn" type="submit" data-qa-card-close="{{ tab.href }}">Close {{ t.identifier }}</button></form>{% endif %}
+        <h3><a href="{{ entry.url }}" target="_blank" rel="noopener noreferrer">{{ t.identifier }}</a>{% with phased = entry.get("phase") %}{% include "_phase.html" %}{% endwith %} {{ t.title }}</h3>
         {% if entry.pressed_only %}
         <p class="qa-sub">Pressed. Its next check is not ready yet.</p>
         {% else %}
