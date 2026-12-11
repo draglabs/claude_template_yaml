@@ -34,7 +34,7 @@ WAITING_LABELS = (("fdr_qa_2", "Acceptance (round 2)"), ("fdr_qa_1", "QA (round 
 # Where a team round's draft is shown once its ticket has no team round: with the notes on tickets no longer waiting (deleted there,
 # never sent from there). A closed ticket's is under it in the Archive, a waiting ticket's under it in its round.
 NOTES_PLACE = "under Notes on tickets that are no longer waiting, in the Planning tab, where it can be deleted"
-LATER = " What you typed is kept as your draft: it is in this panel until this page has read the board again, and then " + NOTES_PLACE + "."
+LATER = " What you typed is kept as your draft: in this panel while the ticket has it, and after that " + NOTES_PLACE + "."
 CLOSED_NOW = ("%s is %s on the board now, so nothing was sent: a note on a closed ticket could reopen it. What you typed is kept as your "
               "draft: once this page has read the board again it is under the ticket in the Archive, or, where the Archive does not list "
               "it, " + NOTES_PLACE + ".")
