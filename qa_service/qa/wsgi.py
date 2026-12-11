@@ -24,6 +24,7 @@ from .handlers import signin as signin_page
 from .handlers import switches as switch_handlers
 from .errors import ConfigError
 from .refresh import Refresher
+from .refusals import Refusals
 from .registry import Registry, normalise_host
 from .services import Services
 from .web import BodyTooLarge, Request, Response, SIGNIN_FORM_COOKIE, STATUS
@@ -105,6 +106,7 @@ class App:
                                     hold=lambda one: registry.lock(one.registration.project))
         self.framework_commit = framework_commit      # QA_FRAMEWORK_COMMIT; None when it is not set
         self.chat = ChatState(services.monotonic)       # the board chat's open answers and tickets read lately, per project
+        self.refusals = Refusals()                      # W-J11: the last refusal of a press that left no record, per project, ticket, kind
         # Signs the sign-in forms. Random for each start: a form open across a restart is asked for again.
         self.signing_key = signing_key if signing_key is not None else os.urandom(32)
 
