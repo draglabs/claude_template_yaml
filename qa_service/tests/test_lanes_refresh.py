@@ -149,6 +149,23 @@ class ReadTest(LanesCase):
         self.refresh()
         self.assertIsNotNone(self.ticket(45))
 
+    def test_a_project_the_board_does_not_name_is_asked_about_once_an_hour_and_a_new_one_at_once(self):
+        self.refresh()
+        self.board.open_rows.append(open_row(45, project="p-archived"))
+        self.board.calls.clear()
+        for _ in range(3):
+            self.refresh()
+        self.assertEqual(self.board.count("projects"), 1)
+        self.assertIsNone(self.ticket(45))
+        self.board.open_rows.append(open_row(47, project="p-new"))
+        self.board.project_names["p-new"] = "App"
+        self.refresh()
+        self.assertEqual(self.board.count("projects"), 2)
+        self.assertIsNotNone(self.ticket(47))
+        self.clock.forward(refresh.LABELS_RECHECK_S)
+        self.refresh()
+        self.assertEqual(self.board.count("projects"), 3)
+
     def test_a_list_as_long_as_its_limit_is_kept_full_with_how_many_came(self):
         with mock.patch.object(lanes, "OPEN_LIMIT", 5):
             self.refresh()
@@ -190,6 +207,17 @@ class GoalsTest(LanesCase):
         self.assertEqual(self.store().load_open().problem, "")
         self.assertNotIn("goals", text)
         self.assertNotIn("HTTP 403", text)
+
+    def test_goals_refused_are_none_for_this_key_and_a_silent_board_keeps_the_last(self):
+        self.refresh()
+        self.board.goals = lambda: Answer(problem="reading the goals could not be done: the board did not answer within 5 seconds")
+        self.refresh()
+        self.assertEqual(len(self.kept().goals), 2)
+        self.board.goals = lambda: Answer(problem="reading the goals could not be done: the board refused this project's key (HTTP 403)",
+                                          status=403)
+        self.refresh()
+        self.assertEqual(self.kept().goals, ())
+        self.assertIn("HTTP 403", self.kept().goals_problem)
 
 
 class BoardFailsForTheNewCallsTest(LanesCase):
