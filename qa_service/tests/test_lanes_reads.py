@@ -1,4 +1,4 @@
-"""W-J4: the two reads the lanes add (the company's open tickets in one list, its goals), on the real board reader and the fake; where
+"""W-J4: the two reads the lanes add (the company's open tickets in one list, its goals), on the real board reader; where
 the store keeps what they found; and the switch they are behind. Every value is made up; nothing opens a connection."""
 import json
 import os
@@ -8,7 +8,6 @@ import helpers
 from qa import lanes, switches
 from qa.answer import Deadline
 from qa.board_http import HttpBoard
-from qa.fakes.board import FakeBoard
 from qa.fakes.transport import FakeTransport
 from qa.store import Store
 from qa.transport import Reply, TransportError
@@ -36,8 +35,21 @@ class HttpReadsTest(unittest.TestCase):
         self.transport.replies[self.url(OPEN_PATH)] = ok(rows)
         answer = self.board.open_tickets(lanes.OPEN_STATUSES, lanes.OPEN_LIMIT)
         self.assertEqual(answer.value, [rows[0]])
+        self.assertEqual(answer.dropped, (("", ""),))          # a row that is no object: left out, and counted
         self.assertEqual([url for url, _, _ in self.transport.calls], [self.url(OPEN_PATH)])
         self.assertEqual(self.transport.calls[0][1]["Authorization"], "Bearer " + KEY)
+
+    def test_every_row_left_out_is_named_so_what_came_can_be_counted(self):
+        body = '[{"id": "id-1", "identifier": "ACM-1", "status": "todo"}, 7, {"id": " id-3", "identifier": "ACM-3"}, null, {"id": 5}]'
+        self.transport.replies[self.url(OPEN_PATH)] = Reply(200, body)
+        answer = self.board.open_tickets(lanes.OPEN_STATUSES, lanes.OPEN_LIMIT)
+        kept = lanes.read(answer.value, answer.dropped, company="acme", prefix="ACM", planning_project_id="", agents={}, previous=None,
+                          began=1.0, waiting={}, goals=(), goals_problem="", projects={})
+        self.assertEqual((len(kept.tickets), kept.came, kept.unreadable), (1, 5, 4))
+
+    def test_the_other_lists_leave_a_row_that_is_no_object_out_uncounted_as_they_did(self):
+        self.transport.replies[self.url("companies/acme/issues?labelId=l1")] = ok([{"id": "id-1", "identifier": "ACM-1"}, "junk"])
+        self.assertEqual(self.board.issues_with_label("l1").dropped, ())
 
     def test_a_row_whose_id_or_identifier_cannot_be_used_is_left_out_and_named(self):
         body = '[{"id": "id-1", "identifier": "ACM-1"}, {"id": "id-\\ud800", "identifier": "ACM-2"}, {"id": " id-3", "identifier": "ACM-3"}]'
@@ -62,19 +74,6 @@ class HttpReadsTest(unittest.TestCase):
             self.assertNotIn(KEY, answer.problem)
 
 
-class FakeReadsTest(unittest.TestCase):
-    def test_the_fake_answers_the_open_rows_in_the_statuses_cut_at_the_limit_and_its_goals_and_counts_them(self):
-        board = FakeBoard()
-        board.open_rows = [{"id": "id-%d" % n, "status": status} for n, status in enumerate(("todo", "done", "blocked", "in_review"))]
-        board.goal_rows = [{"id": "goal-1", "title": "exec"}]
-        self.assertEqual([one["id"] for one in board.open_tickets(("todo", "blocked", "in_review"), 2).value], ["id-0", "id-2"])
-        self.assertEqual(board.goals().value, [{"id": "goal-1", "title": "exec"}])
-        self.assertEqual((board.count("open_tickets"), board.count("goals")), (1, 1))
-        board.problems.update(open_tickets="the open list failed", goals="the goals failed")
-        self.assertEqual(board.open_tickets(("todo",), 5).problem, "the open list failed")
-        self.assertEqual(board.goals().problem, "the goals failed")
-
-
 class StoreTest(helpers.Workspace):
     def test_a_read_is_kept_and_a_failure_beside_it_leaves_it(self):
         store = Store(os.path.join(self.data, "alpha.sqlite3"))
@@ -87,6 +86,12 @@ class StoreTest(helpers.Workspace):
         self.assertEqual(store.load_open(), (220.0, '{"x": 2}', "", 220.0))
         again = Store(store.path)          # kept through a restart
         self.assertEqual(again.load_open(), (220.0, '{"x": 2}', "", 220.0))
+
+    def test_a_failure_can_keep_the_parts_that_were_read_all_the_same_and_the_lists_time_stays(self):
+        store = Store(os.path.join(self.data, "gamma.sqlite3"))
+        store.save_open(100.0, '{"x": 1}')
+        store.save_open_problem(160.0, "the board did not answer", '{"x": 1, "goals": 2}')
+        self.assertEqual(store.load_open(), (100.0, '{"x": 1, "goals": 2}', "the board did not answer", 160.0))
 
     def test_a_failure_with_nothing_kept_is_kept_alone(self):
         store = Store(os.path.join(self.data, "beta.sqlite3"))

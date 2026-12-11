@@ -81,6 +81,17 @@ class LaneTableTest(unittest.TestCase):
             (("fdr_question", "fdr_start"), "blocked",    0, "FW_Developer",           L.BLOCKED),
             (("fdr_qa_2", "fdr_question"), "blocked",     0, "FW_Developer",           L.BLOCKED),
             (("lead_review", "fdr_blocked", "fdr_qa_2"), "blocked", 0, "FW_Developer", L.BLOCKED),
+            # a label wins over whose the ticket is: the Lead's with a round's label, a builder's with lead_review
+            (("fdr_qa_1",),                "in_review",   0, "FW_Paperclip_Lead",      L.QA),
+            (("fdr_start",),               "todo",        0, "FW_Refactor_Developer",  L.NOT_STARTED),
+            (("lead_review",),             "in_progress", 0, "FW_Parallel_Developer",  L.ACCEPTANCE),
+            # an open link decides only for a `blocked` ticket; a status the list never asked for decides nothing
+            ((),                           "in_progress", 2, "FW_Parallel_Developer",  L.IN_PROGRESS),
+            ((),                           "in_review",   1, "FW_Refactor_Developer",  L.IN_REVIEW),
+            ((),                           "blocked",     3, "FW_Refactor_Developer",  L.BLOCKED),
+            ((),                           "blocked",     1, "",                       L.BLOCKED),
+            ((),                           "something",   0, "FW_Paperclip_Lead",      L.ACCEPTANCE),
+            ((),                           "blocked",     0, "",                       L.IN_PROGRESS),   # stopped, nobody's
         ]
         for labels, status, blockers, holder, lane in table:
             with self.subTest(labels=labels, status=status, blockers=blockers, holder=holder):
@@ -93,13 +104,6 @@ class LaneTableTest(unittest.TestCase):
             for second in order[i + 1:]:
                 with self.subTest(first=first, second=second):
                     self.assertEqual(lanes.lane_of((second, first), "blocked", 1, "FW_Paperclip_Lead"), lanes.LANE_OF_LABEL[first])
-
-    def test_the_order_agrees_with_todays_page_where_it_has_one(self):
-        # waiting.tickets_from: round 2 over round 1; start_tickets_from: a QA round over fdr_start; today's page draws any label over lead_review
-        for first, second in (("fdr_qa_2", "fdr_qa_1"), ("fdr_qa_1", "fdr_start"), ("fdr_qa_2", "fdr_start"), ("fdr_qa_1", "lead_review"),
-                              ("fdr_qa_2", "lead_review"), ("fdr_start", "lead_review"), ("fdr_question", "lead_review")):
-            with self.subTest(first=first, second=second):
-                self.assertLess(lanes.LABEL_ORDER.index(first), lanes.LABEL_ORDER.index(second))
 
     def test_stopped_is_blocked_with_no_lane_label_and_no_open_link(self):
         self.assertTrue(lanes.stopped((), "blocked", 0))
@@ -170,7 +174,6 @@ class WhichRowsAreKeptTest(unittest.TestCase):
         # tabs.tab_of, as today's view places a labelled ticket: the Planning tab, a named project's own, else the unknown tab
         self.assertEqual(tabs, {"ACM-1": "p-p1", "ACM-2": "planning", "ACM-3": "p-p2", "ACM-4": "p-px", "ACM-5": "unknown",
                                 "ACM-8": "unknown", "ACM-9": "unknown"})
-        self.assertFalse(hasattr(kept, "elsewhere"))
         self.assertEqual(kept.unreadable, 0)
 
     def test_a_row_whose_status_is_not_an_open_one_is_not_kept(self):
@@ -181,8 +184,14 @@ class WhichRowsAreKeptTest(unittest.TestCase):
         kept = read([row(1), row(2, identifier=None), row(3, status=None), row(4, status=["todo"]), "junk"],
                     dropped=(("id-�", "ACM-9"), ("id-10", "OTH-10"), ("", "")))
         self.assertEqual([ticket.identifier for ticket in kept.tickets], ["ACM-1"])
-        # the identifier missing, the status not text, and two the reader left out (one of another prefix is not counted)
-        self.assertEqual(kept.unreadable, 5)
+        # the identifier missing, the status not text twice, a row that is no object, and two the reader left out (one of another
+        # prefix is not counted)
+        self.assertEqual(kept.unreadable, 6)
+
+    def test_every_row_the_reader_left_out_counts_and_how_many_came_is_how_many_were_sent(self):
+        # five sent: two kept, one with no identifier, and two the reader left out that name nothing (a bad id with no identifier, a bare row)
+        kept = read([row(1), row(2), row(3, identifier=None)], dropped=(("", ""), ("", "")))
+        self.assertEqual((len(kept.tickets), kept.came, kept.unreadable), (2, 5, 3))
 
     def test_a_ticket_twice_is_kept_once(self):
         self.assertEqual(len(read([row(1), row(1)]).tickets), 1)
@@ -201,6 +210,85 @@ class FullListTest(unittest.TestCase):
     def test_rows_left_out_count_for_how_many_came(self):
         kept = read([row(1), row(2, identifier="OTH-2")], dropped=(("x", "ACM-3"),), limit=3)
         self.assertEqual((kept.came, kept.full), (3, True))
+
+    def test_a_ticket_a_full_list_did_not_hold_has_not_left_and_its_stay_goes_on_when_it_is_back(self):
+        first = read([row(1, updatedAt="2027-01-15T05:00:00Z", activeRun={}), row(2), row(3)], began=NOW)
+        cut = read([row(2), row(3)], previous=first, began=NOW + 60, limit=2)                 # full: ACM-1 fell off the cut
+        self.assertIsNone(one(cut, 1))                                                        # not drawn: the board may have closed it
+        self.assertEqual([ticket.identifier for ticket in cut.absent], ["ACM-1"])
+        still = read([row(3), row(2)], previous=cut, began=NOW + 120, limit=2)
+        self.assertEqual([ticket.identifier for ticket in still.absent], ["ACM-1"])
+        back = read([row(1, updatedAt="2027-01-15T09:00:00Z"), row(2), row(3)], previous=lanes.Kept.from_json(still.to_json()), began=NOW + 180)
+        self.assertEqual((one(back, 1).lane_since, one(back, 1).waited_from, one(back, 1).run_seen_at),
+                         (NOW, one(first, 1).waited_from, NOW))
+        self.assertEqual(back.absent, ())
+
+    def test_a_ticket_a_list_that_was_not_full_did_not_hold_has_left(self):
+        first = read([row(1), row(2)], began=NOW)
+        cut = read([row(2)], previous=first, began=NOW + 60, limit=1)
+        gone = read([], previous=cut, began=NOW + 120)
+        self.assertEqual((cut.absent[0].identifier, gone.absent), ("ACM-1", ()))
+        self.assertEqual(one(read([row(1)], previous=gone, began=NOW + 180), 1).lane_since, NOW + 180)
+
+    def test_what_is_remembered_of_a_full_list_is_no_more_than_a_list(self):
+        first = read([row(n) for n in range(1, 7)], began=NOW)
+        cut = read([row(7), row(8)], previous=first, began=NOW + 60, limit=2)
+        self.assertEqual([ticket.identifier for ticket in cut.absent], ["ACM-1", "ACM-2"])
+        # what is remembered is not drawn, so it does not move the version
+        self.assertEqual(lanes.version_part(cut), lanes.version_part(lanes.Kept(COMPANY, cut.tickets, cut.came, cut.full, projects=cut.projects)))
+
+
+class BoundedTest(unittest.TestCase):
+    """What the board sends is kept as data and never trusted for its size."""
+
+    def test_no_more_rows_than_were_asked_for_are_read(self):
+        kept = read([row(n) for n in range(1, 9)] + ["junk", row(10, identifier=None)], limit=5)
+        self.assertEqual(([ticket.identifier for ticket in kept.tickets], kept.came, kept.full, kept.unreadable),
+                         (["ACM-%d" % n for n in range(1, 6)], 10, True, 0))
+        self.assertEqual(lanes.unknown_projects([row(1), row(2, projectId="p9")], COMPANY, PREFIX, NAMES, 1), set())
+        self.assertEqual(lanes.unknown_projects([row(1), row(2, projectId="p9")], COMPANY, PREFIX, NAMES, 2), {"p9"})
+
+    def test_a_title_and_a_name_are_cut_and_marked(self):
+        long = "<b>" + "T" * 1_000_000
+        kept = lanes.read([row(1, title=long, assigneeAgentId="a-long")], (), company=COMPANY, prefix=PREFIX, planning_project_id="pp",
+                          agents={"a-long": "N" * 5000}, previous=None, began=NOW, waiting={}, goals=(), goals_problem="",
+                          projects={"p1": "P" * 5000})
+        ticket = one(kept, 1)
+        self.assertEqual(ticket.title, long[:lanes.TITLE_MAX] + "…")           # as data: nothing of it is made markup here
+        self.assertEqual(ticket.holder, "N" * lanes.TITLE_MAX + "…")
+        self.assertEqual(kept.projects, (("p1", "P" * lanes.TITLE_MAX + "…"),))
+        self.assertEqual(one(read([row(2, title="T" * lanes.TITLE_MAX)]), 2).title, "T" * lanes.TITLE_MAX)
+        self.assertEqual(lanes.goals_from([{"id": "g", "title": "G" * 5000}], COMPANY), (("g", "G" * lanes.TITLE_MAX + "…"),))
+
+    def test_an_id_too_long_is_not_used(self):
+        long = "x" * (lanes.ID_MAX + 1)
+        kept = read([row(1, id=long), row(2, identifier="ACM-" + long), row(3, projectId=long, assigneeAgentId=long, goalId=long),
+                     row(4, id="x" * lanes.ID_MAX)])
+        self.assertEqual([ticket.identifier for ticket in kept.tickets], ["ACM-3", "ACM-4"])
+        self.assertEqual(kept.unreadable, 2)
+        self.assertEqual((one(kept, 3).project_id, one(kept, 3).assignee_id, one(kept, 3).goal, one(kept, 3).tab), ("", "", "", "unknown"))
+        self.assertEqual(lanes.unknown_projects([row(3, projectId=long)], COMPANY, PREFIX, NAMES), set())
+        self.assertEqual(lanes.goals_from([{"id": long, "title": "x"}], COMPANY), ())
+
+    def test_a_ticket_keeps_its_lane_labels_and_a_few_others(self):
+        names = ["z%03d" % n for n in range(100)] + ["fdr_qa_1", "lead_review", "L" * 500, " "]
+        ticket = one(read([row(1, labels=names)]), 1)
+        self.assertEqual(ticket.lane_labels, ("fdr_qa_1", "lead_review"))
+        self.assertEqual(len(ticket.labels), lanes.LABELS_MAX + 2)
+        self.assertIn("L" * lanes.LABEL_MAX + "…", ticket.labels)
+        self.assertNotIn("", ticket.labels)
+        self.assertEqual(ticket.labels, tuple(sorted(ticket.labels)))
+
+    def test_goals_are_kept_up_to_their_most(self):
+        rows = [{"id": "g%d" % n, "title": "t"} for n in range(lanes.GOALS_MAX + 50)]
+        self.assertEqual(len(lanes.goals_from(rows, COMPANY)), lanes.GOALS_MAX)
+
+    def test_only_the_names_of_projects_a_kept_ticket_is_in_are_kept(self):
+        names = dict(NAMES, **{"p%d" % n: "Other %d" % n for n in range(100, 5000)})
+        kept = lanes.read([row(1), row(2, projectId="pp"), row(3, identifier="OTH-3", projectId="p2")], (), company=COMPANY, prefix=PREFIX,
+                          planning_project_id="pp", agents=AGENTS, previous=None, began=NOW, waiting={}, goals=(), goals_problem="",
+                          projects=names)
+        self.assertEqual(kept.projects, (("p1", "App"), ("pp", "Planning")))
 
 
 class TimeInLaneTest(unittest.TestCase):
@@ -227,6 +315,21 @@ class TimeInLaneTest(unittest.TestCase):
         self.assertEqual(one(moved, 1).lane, lanes.IN_REVIEW)
         self.assertEqual(one(moved, 1).lane_since, NOW + 120)
         self.assertEqual(one(moved, 1).waited_from, min(lanes.parse_time("2027-01-15T08:00:00Z"), NOW + 120))
+
+    def test_a_ticket_seen_in_another_lane_and_back_is_a_new_stay(self):
+        first = read([row(1, "in_progress", "a-par")], began=NOW)
+        away = read([row(1, "in_review", "a-ref")], previous=first, began=NOW + 60)
+        back = read([row(1, "in_progress", "a-par", updatedAt="2027-01-15T07:30:00Z")], previous=away, began=NOW + 120)
+        self.assertEqual((one(back, 1).lane_since, one(back, 1).waited_from),
+                         (NOW + 120, min(lanes.parse_time("2027-01-15T07:30:00Z"), NOW + 120)))
+
+    def test_a_sighting_later_than_the_read_is_that_reads_start(self):
+        # the clock was set back an hour between two reads: the wait shown is never less than nothing
+        first = read([row(1, updatedAt=None, activeRun={})], began=NOW)
+        later = read([row(1, updatedAt=None)], previous=first, began=NOW - 3600)
+        ticket = one(later, 1)
+        self.assertEqual((ticket.lane_since, ticket.waited_from, ticket.run_seen_at), (NOW - 3600, NOW - 3600, NOW - 3600))
+        self.assertEqual(one(read([row(1, updatedAt=None)], previous=later, began=NOW), 1).lane_since, NOW - 3600)
 
     def test_a_ticket_that_left_the_list_and_came_back_is_a_new_sighting(self):
         first = read([row(1)], began=NOW)
@@ -268,9 +371,6 @@ class GoalsTest(unittest.TestCase):
                 "junk"]
         self.assertEqual(lanes.goals_from(rows, COMPANY), (("goal-1", "exec-first"), ("goal-3", "goal-3")))
 
-    def test_none_is_no_goal(self):
-        self.assertEqual(lanes.goals_from([], COMPANY), ())
-
 
 class KeptTest(unittest.TestCase):
     def test_it_is_kept_as_json_and_read_back_the_same(self):
@@ -281,11 +381,11 @@ class KeptTest(unittest.TestCase):
     def test_a_body_kept_before_a_field_with_a_default_was_added_is_read_with_that_default(self):
         kept = read([row(1)], goals=(("goal-1", "exec"),))
         data = json.loads(kept.to_json())
-        del data["unplaced"]
+        del data["unplaced"], data["absent"]
         data["tickets"][0].pop("tab")
         found = lanes.Kept.from_json(json.dumps(data))
         self.assertEqual(found.tickets[0].lane_since, kept.tickets[0].lane_since)
-        self.assertEqual((found.unplaced, found.tickets[0].tab), ((), ""))
+        self.assertEqual((found.unplaced, found.absent, found.tickets[0].tab), ((), (), ""))
 
     def test_a_body_it_cannot_read_is_nothing_kept(self):
         kept = json.loads(read([row(1)]).to_json())

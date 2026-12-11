@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from . import comments
+from .agent_names import LEAD, REFACTOR
 from .answer import Answer
 from .comments import Commits
 from .wellformed import ticket_name
@@ -154,9 +155,9 @@ class Kind:
 
 
 KINDS: Dict[str, Kind] = {
-    "complete": Kind("complete", "1", comments.COMPLETE, "fdr_qa_1", None, "FW_Refactor_Developer"),
-    "accept": Kind("accept", "2", comments.ACCEPT, "fdr_qa_2", "lead_review", "FW_Paperclip_Lead"),
-    "accept_keep": Kind("accept_keep", "2", comments.ACCEPT_KEEP, "fdr_qa_2", "lead_review", "FW_Paperclip_Lead"),
+    "complete": Kind("complete", "1", comments.COMPLETE, "fdr_qa_1", None, REFACTOR),
+    "accept": Kind("accept", "2", comments.ACCEPT, "fdr_qa_2", "lead_review", LEAD),
+    "accept_keep": Kind("accept_keep", "2", comments.ACCEPT_KEEP, "fdr_qa_2", "lead_review", LEAD),
     "write": Kind("write", PLANNING_ROUND, comments.WRITE, "fdr_question", None, None),
     "cut": Kind("cut", PLANNING_ROUND, comments.CUT, "fdr_question", None, None),
     "start": Kind("start", START_ROUND, comments.START, "fdr_start", None, None),

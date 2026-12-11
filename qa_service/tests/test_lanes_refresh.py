@@ -229,7 +229,7 @@ class BoardFailsForTheNewCallsTest(LanesCase):
 
     def test_refusing_failing_or_silent_for_both_leaves_todays_reads_and_page_alone(self):
         self.refresh()
-        kept_before = self.store().load_open().body
+        kept_before, read_at = self.kept(), self.store().load_open().read_at
         statuses = {key: row.problem for key, row in self.store().load_statuses().items()}
         silent = Answer(problem="reading the open tickets could not be done: the board did not answer within 5 seconds",
                         cause="no answer after 5 s")
@@ -247,13 +247,48 @@ class BoardFailsForTheNewCallsTest(LanesCase):
                     self.board.problems.clear()
                     self.board.open_tickets, self.board.goals = slow, slow
                 self.refresh()
-                self.assertEqual(self.store().load_open().body, kept_before)
+                self.assertEqual((self.kept().tickets, self.kept().goals), (kept_before.tickets, kept_before.goals))
+                self.assertNotEqual(self.kept().goals_problem, "")
                 self.assertNotEqual(self.store().load_open().problem, "")
+                self.assertEqual(self.store().load_open().read_at, read_at)
                 self.assertEqual(self.store().load_list().problem, "")
                 self.assertEqual({key: row.problem for key, row in self.store().load_statuses().items()}, statuses)
                 text = self.page()
                 self.assertIn("ACM-1", text)
                 self.assertNotIn("open tickets", text)
+
+    def test_each_of_the_two_keeps_its_own_last_good_value_and_its_own_reason(self):
+        self.refresh()
+        tickets = self.kept().tickets
+        # the list fails and the goals are read: the goals of that read are kept, beside the tickets last read
+        self.board.problems["open_tickets"] = "the open list failed"
+        self.board.goal_rows = [{"id": "goal-7", "companyId": "acme", "title": "exec-new"}]
+        self.refresh()
+        self.assertEqual((self.kept().tickets, self.kept().goals, self.kept().goals_problem), (tickets, (("goal-7", "exec-new"),), ""))
+        self.assertEqual(self.store().load_open().problem, "the open list failed")
+        # both fail: each says its own reason, and each keeps what it last read
+        self.board.problems["goals"] = "the goals failed"
+        self.refresh()
+        self.assertEqual((self.kept().goals, self.kept().goals_problem), ((("goal-7", "exec-new"),), "the goals failed"))
+        # the goals recover while the list still fails: their reason is gone, the list's stays
+        del self.board.problems["goals"]
+        self.refresh()
+        self.assertEqual((self.kept().tickets, self.kept().goals_problem), (tickets, ""))
+        self.assertEqual(self.store().load_open().problem, "the open list failed")
+        # the list recovers while the goals fail: the list's reason is gone, the goals' is there
+        del self.board.problems["open_tickets"]
+        self.board.problems["goals"] = "the goals failed again"
+        self.board.open_rows.append(open_row(48))
+        self.refresh()
+        self.assertEqual((self.store().load_open().problem, self.kept().goals_problem), ("", "the goals failed again"))
+        self.assertIsNotNone(self.ticket(48))
+        self.assertEqual(self.kept().goals, (("goal-7", "exec-new"),))
+
+    def test_a_list_that_fails_with_nothing_kept_keeps_only_its_failure(self):
+        self.board.problems["open_tickets"] = "the open list failed"
+        self.refresh()
+        self.assertEqual((self.store().load_open().body, self.store().load_open().problem), (None, "the open list failed"))
+        self.assertIsNone(self.kept())
 
     def test_one_that_raises_is_that_steps_failure_alone(self):
         def boom(*_):
@@ -296,6 +331,25 @@ class WhoseTest(LanesCase):
         body["company"] = "another-company"
         self.store().save_open(self.clock(), json.dumps(body))
         self.assertIsNone(self.kept())
+
+    def test_a_ticket_kept_under_another_ticket_prefix_is_not_this_boards(self):
+        # the registration's prefix was changed after a read: what is kept of the old one is not shown, before any new read
+        self.refresh()
+        body = json.loads(self.store().load_open().body)
+        body["tickets"][0]["identifier"] = "OTH-1"
+        body["tickets"][1]["identifier"] = "ACMX-2"
+        self.store().save_open(self.clock(), json.dumps(body))
+        shown = {one.identifier for one in self.kept().tickets}
+        self.assertEqual(len(shown), len(body["tickets"]) - 2)
+        self.assertFalse({"OTH-1", "ACMX-2"} & shown)
+        before = self.version_now()
+        body["tickets"][0]["title"] = "another board's ticket, renamed"
+        self.store().save_open(self.clock(), json.dumps(body))
+        self.assertEqual(self.version_now(), before)          # and it does not move this project's version
+
+    def version_now(self):
+        self.store().set_switch(fresh.SWITCH, True)
+        return json.loads(self.client.get("/view/version", HOST).text)["version"]
 
     def test_a_key_that_is_refused_reads_nothing_new_and_shows_nothing_kept(self):
         self.refresh()
