@@ -160,7 +160,7 @@ def select(rows: Iterable[Any], prefix: str, company: str) -> List[Entry]:
         issue_id, identifier = _text(row.get("id")), _text(row.get("identifier"))
         named = row.get("companyId")
         if (not issue_id or issue_id in seen or not identifier.startswith(prefix + "-") or _text(row.get("status")) != CLOSED
-                or (isinstance(named, str) and named != company) or not is_ticket_name(row.get("identifier"))):
+                or (isinstance(named, str) and named != company) or not is_ticket_name(row.get("identifier"), prefix)):
             continue
         seen.add(issue_id)
         project = _text(row.get("projectId"))
@@ -177,7 +177,7 @@ def refused(rows: Iterable[Any], prefix: str, company: str) -> int:
         if not isinstance(row, Mapping):
             continue
         named = row.get("companyId")
-        if (_text(row.get("identifier")).startswith(prefix + "-") and not is_ticket_name(row.get("identifier"))
+        if (_text(row.get("identifier")).startswith(prefix + "-") and not is_ticket_name(row.get("identifier"), prefix)
                 and not (isinstance(named, str) and named != company)):
             found.add(_text(row.get("id")) or repr(row.get("identifier")))
     return len(found)

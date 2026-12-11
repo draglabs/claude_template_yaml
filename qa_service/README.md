@@ -1596,9 +1596,10 @@ reload is the new one. The numbers are in one place, `qa/fresh.py`, and reach th
   the service's words of the last answer (every 20 seconds), and the sections' ages are drawn again at least every 5 minutes. When it
   stops or cannot ask (signed out, this service not answering, the page not in front), every line that says an
   age (the heard line, the head's "Read N ago.", a pull request list's age, a place's "as of N ago") is replaced by words true without a
-  clock ("This page stopped looking for changes when you were signed out, so what it shows may be old.", "Read earlier; may be old.",
-  "…, as of some time ago."). The last two, and the heard line's words for a hidden tab, are no longer than what they cover, so a tab
-  hidden and shown again wraps no line and moves nothing. An answer puts them back and the draw after it gives them afresh.
+  clock ("Read earlier; may be old.", "…, as of some time ago."). These, and the heard line's words for a hidden tab, are no longer
+  than what they cover, so a tab hidden and shown again wraps no line and moves nothing. A halt (signed out, an earlier version of
+  the service answered) is said once, in the foot bar, which stays and carries the sign-in link; the heard line is covered as the
+  other lines with an age are and does not say it a second time (W-J7). An answer puts them back and the draw after it gives them afresh.
 - **Hidden, closed, failing, signed out.** A hidden tab cancels the next ask and asks again at once when it is shown. Hidden, the heard
   line says "Not asking while hidden: this may be old."; only from its coming back until the first answer does it say "Asking again:
   this may be old for a moment." (W-H7 fix 4; both one line wherever the service's own heard sentence is). Hidden, the page makes no
@@ -3030,10 +3031,12 @@ and repaired. It has no recursion that input can deepen: blocks recurse to at mo
   bare address and an autolink stay as text, and no ticket identifier is linked.
 - **A ticket identifier** with the project's own prefix (`ticket_prefix`), a dash and 1 to 9 digits with no leading zero (`PFX-12`;
   `PFX-012` and `PFX-0` are text), case-exact, is a link (W-J7: `ticket_links.target`, the one rule, from what the service keeps; no
-  board call): to its card when the ticket is open and kept (the kept open list, or the waiting lists for one it does not hold yet:
-  `/?tab=<its tab>&card=<identifier>`, with the page's phase when it is a kept goal's); to the Archive of its tab opened at it when it is
-  closed and the kept Archive holds it (`sub=archive&shown=<enough to reach it>&open=<identifier>`); else to the ticket on the board in
-  a new tab (made by `board.issue_url`). A link into the view opens in the same tab; in the bubble's window it goes to the full page
+  board call): to its card when the ticket is open and the page draws a section for it (a waiting round, a planning section, a team
+  round, a pressed ticket's: `view.sections_of`, the page's own rule: `/?tab=<its tab>&card=<identifier>`, with the page's phase only
+  when that ticket is in the phase, so a link never leads to a narrowed page that does not show it); to the Archive of its tab opened
+  at it when it is closed and the kept Archive holds it (`sub=archive&shown=<enough to reach it>&open=<identifier>`; the page's phase
+  kept); else to the ticket on the board in a new tab (made by `board.issue_url`): a ticket not kept, and an open ticket with no
+  section (an ordinary card of the team's), at every width. A link into the view opens in the same tab; in the bubble's window it goes to the full page
   (`target="_top"`). The index is built once per page, and only when a text holds an identifier; at most 100 are links in one text
   (`ticket_links.MAX_LINKS`), the rest text. A link's target is as kept when the page was drawn: a ticket that closes later keeps its
   card link until the page is drawn again. It is a link only when what is written on each side of it is white space, the start or end of the text, a line break, a
@@ -3047,7 +3050,7 @@ and repaired. It has no recursion that input can deepen: blocks recurse to at mo
   it tolerated; in the first 20,000 characters; the board cuts a list row's description at 1,200) gives its card and its section the
   line "Cut from <identifier>", the identifier a link by the rule above. It is read from the open list's rows and kept beside the kept
   list (`open_cut_from`, as `open_unheld`), never in it, so an earlier version reads the kept list as before.
-- **An identifier that is not a ticket name** (`wellformed.is_ticket_name`: letters and digits, a dash, digits; W-J7, ruled
+- **An identifier that is not a ticket name** (`wellformed.is_ticket_name`: the registered prefix, whatever it holds, a dash and 1 to 9 digits; W-J7, ruled
   2026-12-10) is refused where each list is read (the waiting, planning, open and closed lists) and counted with the tickets that could
   not be read: `PFX-1.2` and `PFX-1-2` would share one section key.
 - **A single newline** is a line break (`markdown.SINGLE_NEWLINE_IS_BREAK`, one constant). The board's own rendering could not be

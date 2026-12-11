@@ -296,7 +296,7 @@ def read(rows: Sequence[Any], dropped: Sequence[Tuple[str, str]], *, company: st
         if not _ours(row, company, prefix):
             continue
         identifier, issue_id, status = _id(row.get("identifier")), _id(row.get("id")), row.get("status")
-        if not identifier or not issue_id or not isinstance(status, str) or not is_ticket_name(identifier):
+        if not identifier or not issue_id or not isinstance(status, str) or not is_ticket_name(identifier, prefix):
             unreadable += 1                     # W-J7: an identifier that is not a ticket name could share a section key with another
             continue
         project_id = _id(row.get("projectId"))

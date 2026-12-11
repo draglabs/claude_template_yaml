@@ -169,7 +169,7 @@ def wanted_rows(rows: Sequence[Mapping[str, Any]], prefix: str) -> List[Mapping[
     for row in rows:
         identifier, issue_id = _text(row.get("identifier")), _text(row.get("id"))
         carried = any(name in LABELS for name in label_names(row))
-        if carried and identifier.startswith(prefix + "-") and issue_id and issue_id not in seen and is_ticket_name(row.get("identifier")):
+        if carried and identifier.startswith(prefix + "-") and issue_id and issue_id not in seen and is_ticket_name(row.get("identifier"), prefix):
             seen.add(issue_id)
             found.append(row)
     return found
@@ -190,7 +190,7 @@ def tickets_from(rows: Sequence[Mapping[str, Any]], comments: Mapping[str, Answe
         identifier, issue_id = _text(row.get("identifier")), _text(row.get("id"))
         if not carried or (identifier and not identifier.startswith(prefix + "-")):
             continue
-        if not identifier or not issue_id or not is_ticket_name(row.get("identifier")):
+        if not identifier or not issue_id or not is_ticket_name(row.get("identifier"), prefix):
             unreadable += 1
             continue
         if issue_id in seen:
@@ -239,7 +239,7 @@ def start_tickets_from(rows: Sequence[Mapping[str, Any]], project_names: Mapping
         identifier, issue_id = _text(row.get("identifier")), _text(row.get("id"))
         if START_LABEL not in label_names(row) or (identifier and not identifier.startswith(prefix + "-")):
             continue
-        if not identifier or not issue_id or not is_ticket_name(row.get("identifier")):
+        if not identifier or not issue_id or not is_ticket_name(row.get("identifier"), prefix):
             unreadable += 1
             continue
         if issue_id in seen:

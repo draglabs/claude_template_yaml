@@ -1,7 +1,8 @@
-"""W-J7, with it (ruled 2026-12-10, from W-J5's security pass): an identifier outside a ticket name's shape (wellformed.ticket_name) is
+"""W-J7, with it (ruled 2026-12-10, from W-J5's security pass): an identifier outside a ticket name's shape (wellformed.is_ticket_name) is
 refused where each list is read and counted as unreadable, in every list: two identifiers that differ only in punctuation (`ACM-1.2`,
 `ACM-1-2`) would share one section key (view.key_of), so one's card button could submit the other's form. Every value is made up."""
 import re
+import unittest
 
 import test_archive as ta
 import test_lanes_board as tb
@@ -9,7 +10,6 @@ import test_lanes_refresh as tl
 import test_notes_presses as tn
 import test_view_page as tv
 from qa import archive, lanes, view
-from qa.wellformed import ticket_name
 
 TWINS = ("ACM-1.2", "ACM-1-2")
 
@@ -58,8 +58,6 @@ class EveryListTest(tb.BoardCase):
         text = self.drawn()
         keys = re.findall(r'data-qa-card="(t-[^"]+)"', text)
         self.assertEqual(len(keys), len(set(keys)))
-        for one in self.kept().tickets:
-            self.assertEqual(ticket_name(one.identifier), one.identifier)
         self.assertEqual(keys.count("t-ACM-7"), 1)
 
     def test_a_list_row_in_the_shape_is_kept_as_before(self):
@@ -69,8 +67,46 @@ class EveryListTest(tb.BoardCase):
         self.assertEqual(self.kept().unreadable, 0)
 
 
-def test_the_shape():
-    # the rule the readers share, for the record
-    assert ticket_name("ACM-12") == "ACM-12"
-    assert all(ticket_name(one) != one for one in TWINS)
-    assert lanes.OPEN_LIMIT
+# Prefixes the registry's own rule takes (registry.parse_registration: any non-empty text) that are not a ticket name's letters and digits.
+ODD_PREFIXES = ("ACM", "A1", "acm", "MY_APP", "MY-APP", "A.B", "9LIVES", "ÅCM", "A" * 30, "ACM 2")
+
+
+class RegisteredPrefixTest(unittest.TestCase):
+    """No project loses its tickets to the shape: whatever prefix the registry accepts, `<prefix>-<number>` is a ticket name of that board
+    in every list, and the twins are still refused (within one prefix no two share a section key)."""
+
+    def test_every_prefix_the_registry_takes_keeps_its_tickets_in_every_list(self):
+        import helpers
+        from qa import planning, waiting
+        from qa.registry import parse_registration
+        from qa.wellformed import is_ticket_name
+        for prefix in ODD_PREFIXES:
+            board = dict(helpers.registration("alpha")["board"], ticket_prefix=prefix)
+            self.assertEqual(parse_registration(helpers.registration("alpha", board=board), "alpha", "f").board.ticket_prefix, prefix)
+            good, twins = prefix + "-7", (prefix + "-7.0", prefix + "-7-0", prefix + "-٧", prefix + "-7 ", prefix + "-")
+            self.assertTrue(is_ticket_name(good, prefix), prefix)
+            for one in twins:
+                self.assertFalse(is_ticket_name(one, prefix), one)
+            rows = [tv.row(n, (tv.L1,), identifier=one) for n, one in enumerate((good,) + twins)]
+            self.assertEqual([row["identifier"] for row in waiting.wanted_rows(rows, prefix)], [good], prefix)
+            tickets, unreadable = waiting.tickets_from(rows, {}, {}, prefix)
+            self.assertEqual(([one.identifier for one in tickets], unreadable), ([good], len(twins)), prefix)
+            starts = [tv.row(n, ({"id": "label-s", "name": waiting.START_LABEL},), identifier=one) for n, one in enumerate((good,) + twins)]
+            tickets, unreadable = waiting.start_tickets_from(starts, {}, prefix, ())
+            self.assertEqual(([one.identifier for one in tickets], unreadable), ([good], len(twins)), prefix)
+            plans = [tn.prow(n, identifier=one) for n, one in enumerate((good,) + twins)]
+            self.assertEqual([row["identifier"] for row in planning.select(plans, "pp", "a-strat", prefix)], [good], prefix)
+            self.assertEqual(planning.refused(plans, prefix), len(twins), prefix)
+            shut = [ta.closed(100 + n, identifier=one) for n, one in enumerate((good,) + twins)]
+            self.assertEqual([one.identifier for one in archive.select(shut, prefix, "acme")], [good], prefix)
+            self.assertEqual(archive.refused(shut, prefix, "acme"), len(twins), prefix)
+            opened = [tl.open_row(n, identifier=one) for n, one in enumerate((good,) + twins)]
+            kept = lanes.read(opened, (), company="acme", prefix=prefix, planning_project_id="pp", agents={}, previous=None, began=0.0,
+                              waiting={}, goals=(), goals_problem="", projects={"p1": "App"})
+            self.assertEqual([one.identifier for one in kept.tickets], [good], prefix)
+
+    def test_another_prefix_is_never_a_ticket_name_of_this_board(self):
+        from qa.wellformed import is_ticket_name
+        for value in ("OTH-7", "XACM-7", "acm-7", "ACM7", "-7", "ACM-", None, 7, ["ACM-7"]):
+            self.assertFalse(is_ticket_name(value, "ACM"), repr(value))
+        self.assertFalse(is_ticket_name("-7", ""))
