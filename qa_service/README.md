@@ -674,8 +674,9 @@ and protected release tags that only the service's release token may create. Wha
     when the press that got it sent ids it had just looked up itself; otherwise the next press, which looks them up, is another
     request and goes to the board. The sentence it is answered with leaves out "looked up again at the next press": that press
     looks nothing up.
-  - **Not floored, and not in W-J11:** a press the service refuses itself (`presses.decide`), a held press pressed again, Finish this
-    press, Notify, Save note, Run it again.
+  - **Not floored, and not in W-J11:** a press the service refuses itself (`presses.decide`); a held press pressed again whose read
+    of the ticket went well (its UNREAD, HOLD or LEFT answers are not remembered; one whose own read failed is, as any failed read,
+    and the held watch still settles it under its own ticket floor); Finish this press, Notify, Save note, Run it again.
   - **In memory only:** lost at a restart (the next press asks the board). At most 1000 entries (`refusals.CAP`): those past their
     floor go first, then the oldest; one dropped only means a board call. Only a ticket the press found in the page's own list
     reaches it, so a forged ticket name makes none.
