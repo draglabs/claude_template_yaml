@@ -162,6 +162,23 @@ class ReadOnlyBoardTest(BoardCase):
         self.assertNotIn("data-qa-card-press", text)
 
 
+class SettlingChipTest(BoardCase):
+    def test_a_held_cards_not_counted_chip_is_marked_as_the_settling_one_and_goes_when_the_press_is_given_back(self):
+        # QA of W-J16: the chip a held press adds is the one the page takes off with the card's part, when the button comes back.
+        self.board.clock = self.clock
+        self.board.slow = (10 ** 6, 10 ** 6)                     # the board never answers the update
+        self.post("/press", ticket="id-2", round="2", kind="accept", identifier="ACM-2", inplace=True)
+        held = card_of(self.page(path="/?tab=p-p1"), "ACM-2")
+        self.assertIn('<span class="qa-chip" data-qa-chip-settling>Not counted</span>', held)
+        self.assertIn("settling. The board has not answered yet.", held)
+        self.assertNotIn("data-qa-chip-settling", card_of(self.page(path="/?tab=p-p1"), "ACM-1"))
+        self.clock.forward(200)
+        self.refresh()                                             # no sign of it two minutes on: the button is back
+        back = card_of(self.page(path="/?tab=p-p1"), "ACM-2")
+        self.assertNotIn("Not counted", back)
+        self.assertIn("data-qa-card-press>Accept</button>", back)
+
+
 class LooksTest(BoardCase):
     """W-J16 (d), from W-J5's QA: two one-line fixes."""
 

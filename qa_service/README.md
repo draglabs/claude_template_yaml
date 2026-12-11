@@ -1994,7 +1994,10 @@ are in `qa/lanes_page.py`, the page's part in `_lanes.html`, `_card.html`, `_car
   draws nothing of it (drawn, the board would go and the sections stay hidden at wide width), says once "This service was put back to
   an earlier version, which this page cannot draw: reload this page.", and stops asking.
 - **Said where he pressed** (W-J16). A press from a card at wide width whose request fails ("No answer came back...") is said on the
-  card, as an alert, with the button given back and the focus on it as for any failure; a Start ticket's block carries its card's
+  card, as an alert, with the button given back and the focus on it as for any failure, without the sentence about what he typed
+  (a card has no box: "... Nothing on this page was changed. Reload the page or sign in again, then look at where things stand before
+  you press again."); a held press's "Not counted" chip is marked on its card (`data-qa-chip-settling`) and goes with the card's part
+  when the press settles, so it never stands beside the button given back while the board is held under his focus; a Start ticket's block carries its card's
   waits-for line ("It starts by itself when that one closes."), so a Start's answer redraws it at once.
 - **What the board says is the board's.** A card's link to the board is `board.issue_url`: the registration's board address, the
   ticket prefix and the identifier as ONE quoted path segment, so an identifier holding `/`, `..`, `?`, `#` or `@` cannot lead

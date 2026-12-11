@@ -600,6 +600,29 @@ test("a card's part drawn again with no sentence (a held press given back) under
   assert.equal(h.doc.activeElement, now.querySelector("button[data-qa-card-press]"));
 });
 
+test("a held press given back while he is on another control of the card: the card's settling chip goes with its part, not at the board's next draw", () => {
+  const h = harness();
+  const mine = card(h.doc, "ACM-2");
+  const part = mine.querySelector("[data-qa-card-act]");
+  const held = h.doc.createElement("p");
+  held.className = "qa-card-held";
+  held.textContent = "Accept sent 2027-01-15 08:03 UTC, settling.";
+  part.querySelector("button").replaceWith(held);
+  const chip = h.doc.createElement("span");                       // as the service draws a held card's chip
+  chip.className = "qa-chip";
+  chip.setAttribute("data-qa-chip-settling", "");
+  chip.textContent = "Not counted";
+  mine.querySelector(".qa-card-top").appendChild(chip);
+  const other = card(h.doc, "ACM-1").querySelector(".qa-card-top").appendChild(h.doc.importNode(chip, true));     // another card's, still settling
+  mine.querySelector("a.qa-card-id").focus();                     // his own focus on the card: the board is held, its part is not
+  api.cardActs(h.doc, h.doc.getElementById("acts-t-ACM-2"), null);           // the block as the page has it: the button is back
+  assert.ok(mine.querySelector("button[data-qa-card-press]"));
+  assert.equal(mine.querySelectorAll("[data-qa-chip-settling]").length, 0);
+  assert.ok(!/Not counted/.test(mine.textContent));
+  assert.ok(other.isConnected);
+  assert.equal(h.doc.activeElement, mine.querySelector("a.qa-card-id"));
+});
+
 // --- what the refactor pass's mutation run found no test for ---
 
 const zero = async (h) => { h.timers.filter((one) => one.ms === 0 && !one.cleared && !one.ran).forEach((one) => { one.ran = true; one.fn(); }); await settle(); };
@@ -844,6 +867,9 @@ test("W-J16 (a): a card's press that fails is said on the card, where he pressed
     assert.equal(inSection.length, wide ? 0 : 1, "wide " + wide);
     const note = (wide ? onCard : inSection)[0];
     assert.match(note.textContent, /^No answer came back .*it is not known whether it was sent/);
+    // A card has no box: only the section's note speaks of what he typed; the card's says the same first sentence and what to do.
+    assert.equal(/What you typed is still in the box/.test(note.textContent), !wide, "wide " + wide);
+    assert.match(note.textContent, /Nothing on this page was changed\. .*look at where things stand before you press again\.$/);
     assert.equal(note.getAttribute("role"), "alert");
     assert.ok(!button.disabled);
     assert.equal(h.doc.activeElement, button, "wide " + wide);           // the failure's rule, as today: the button back, with the focus

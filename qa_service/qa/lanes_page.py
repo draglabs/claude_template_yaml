@@ -70,6 +70,7 @@ STARTS = "It starts by itself when that one closes."
 STARTS_ONCE_STARTED = "Once started, it begins by itself when that one closes."
 NOT_IN_LIST = "Where it stands is not in the open tickets read."
 ACCEPTED = "Accepted: the Lead closes it, and it goes to the Archive."
+NOT_COUNTED = "Not counted"
 ANSWER_ON_BOARD, OPEN_ON_BOARD = "Answer on the board", "Open on the board"
 
 
@@ -181,10 +182,10 @@ def _card(ticket: Optional[lanes.OpenTicket], entry: Optional[Mapping[str, Any]]
         chips.append("Needs your answer")
     accepted = lane == ACCEPTANCE and (carried[:1] == ("lead_review",) or (not carried and ticket is not None and ticket.holder == agent_names.LEAD))
     if accepted:
-        chips += ["Accepted", "Not counted"]
+        chips += ["Accepted", NOT_COUNTED]
         lines.append(ACCEPTED)
     if held:
-        chips.append("Not counted")
+        chips.append(NOT_COUNTED)          # marked on the card (_card.html): view.js takes it off when the press settles
     mine = runs_of(runs, ticket.id) if ticket is not None else []
     slow, last = is_slow(ticket, mine, read_at) if ticket is not None else (False, None)
     if slow:

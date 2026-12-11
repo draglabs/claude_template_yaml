@@ -53,13 +53,18 @@
   // W-J9: what to do is said too: look before pressing again, as the button is back and nothing is sent again by itself.
   var NOT_KNOWN = "it is not known whether it was sent: the request may have gone through, or not. Nothing on this page was changed. ";
   var LOOK_FIRST = " or sign in again, then look at where things stand before you press again.";
-  var NOTES = {
-    refused: "You are signed out, or this form is out of date (or this person may not press here). NOTHING WAS SENT. " + TYPED
-      + ", then sign in again and send it again.",
-    none: "No answer came back (the connection failed or it took too long), so " + NOT_KNOWN + TYPED + LOOK_FIRST,
-    unreadable: "An answer came back that this page cannot read, so " + NOT_KNOWN + TYPED + LOOK_FIRST,
-    error: "The service answered with an error, so " + NOT_KNOWN + TYPED + LOOK_FIRST
-  };
+  // On a card there is no box (its press carries no typed text: with text, the card opens instead): the same note without that sentence.
+  var NO_BOX = "Reload the page";
+  function noteOf(kind, onCard) {
+    var first = onCard ? NO_BOX : TYPED;
+    return {
+      refused: "You are signed out, or this form is out of date (or this person may not press here). NOTHING WAS SENT. " + first
+        + ", then sign in again and send it again.",
+      none: "No answer came back (the connection failed or it took too long), so " + NOT_KNOWN + first + LOOK_FIRST,
+      unreadable: "An answer came back that this page cannot read, so " + NOT_KNOWN + first + LOOK_FIRST,
+      error: "The service answered with an error, so " + NOT_KNOWN + first + LOOK_FIRST
+    }[kind];
+  }
   // The front's own answers when the service did not answer in time or at all (the service itself never gives them to these posts).
   var GATEWAY = [502, 503, 504];
   function failureOf(status, ok) {
@@ -168,7 +173,7 @@
       note.className = part ? "qa-card-said" : "qa-result";
       note.setAttribute("role", "alert");
       note.setAttribute("data-qa-failed", "");
-      note.textContent = NOTES[kind];
+      note.textContent = noteOf(kind, Boolean(part));
       if (kind === "refused") note.appendChild(signInLink(doc));
       at.prepend(note);
     };
@@ -1623,6 +1628,10 @@
     var resting = old.contains(active);
     if (resting && !pressedHere && active.getAttribute("tabindex") !== "-1") { waiting[key] = acts; return; }
     old.replaceWith(drawn);
+    // A held press that settled: the chip its card carried for it goes with the part (the board itself may be held under his focus).
+    if (old.querySelector(".qa-card-held") && !drawn.querySelector(".qa-card-held")) {
+      list((cardHolding(drawn) || drawn).querySelectorAll("[data-qa-chip-settling]")).forEach(function (one) { one.remove(); });
+    }
     if (pressedHere || resting) {
       // On what the card now says, else on its control (a held press given back: the button is there again), never to the page.
       var said = drawn.querySelector("[tabindex]") || drawn.querySelector("a, button");
