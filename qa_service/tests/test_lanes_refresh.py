@@ -101,8 +101,9 @@ class ReadTest(LanesCase):
         self.assertEqual(self.ticket(1).labels, ("fdr_qa_1",))
         self.assertEqual(self.ticket(1).lane, lanes.QA)
         self.assertEqual(self.ticket(20).lane, lanes.BLOCKED)
-        self.assertIsNone(self.ticket(44))              # Website is no board project of this registration
-        self.assertEqual(self.kept().elsewhere, 1)
+        self.assertEqual(self.ticket(44).tab, "p-p2")   # Website, named by no repo of this registration: its own tab, as today's view
+        self.assertEqual(self.ticket(41).tab, "p-p1")
+        self.assertEqual(self.ticket(20).tab, "planning")
         self.assertEqual(self.kept().goals, (("goal-1", "exec-first"), ("goal-2", "exec-second")))
         self.assertFalse(self.kept().full)
         self.assertEqual(self.kept().came, 7)
@@ -133,21 +134,20 @@ class ReadTest(LanesCase):
             counts[name] = counts.get(name, 0) + 1
         return counts
 
-    def test_project_names_not_known_are_asked_once_and_a_failure_keeps_what_was_kept(self):
+    def test_project_names_that_cannot_be_read_place_the_ticket_as_todays_view_does_and_are_asked_again(self):
         self.refresh()
-        before = self.store().load_open().body
         self.board.open_rows.append(open_row(45, project="p9"))
         self.board.problems["projects"] = "the projects could not be read"
         self.board.calls.clear()
         self.refresh()
-        self.assertGreaterEqual(self.board.count("projects"), 1)
-        kept = self.store().load_open()
-        self.assertEqual(kept.body, before)
-        self.assertIn("projects", kept.problem)
+        self.assertEqual(self.board.count("projects"), 1)
+        self.assertEqual(self.store().load_open().problem, "")
+        self.assertEqual(self.ticket(45).tab, "unknown")       # its project has no name the board has given
         del self.board.problems["projects"]
-        self.board.project_names["p9"] = "App"            # a second board project named App: the registration names it
+        self.board.project_names["p9"] = "Marketing"
         self.refresh()
-        self.assertIsNotNone(self.ticket(45))
+        self.assertEqual(self.board.count("projects"), 2)
+        self.assertEqual(self.ticket(45).tab, "p-p9")
 
     def test_a_project_the_board_does_not_name_is_asked_about_once_an_hour_and_a_new_one_at_once(self):
         self.refresh()
@@ -156,12 +156,12 @@ class ReadTest(LanesCase):
         for _ in range(3):
             self.refresh()
         self.assertEqual(self.board.count("projects"), 1)
-        self.assertIsNone(self.ticket(45))
+        self.assertEqual(self.ticket(45).tab, "unknown")
         self.board.open_rows.append(open_row(47, project="p-new"))
-        self.board.project_names["p-new"] = "App"
+        self.board.project_names["p-new"] = "Docs"
         self.refresh()
         self.assertEqual(self.board.count("projects"), 2)
-        self.assertIsNotNone(self.ticket(47))
+        self.assertEqual(self.ticket(47).tab, "p-p-new")
         self.clock.forward(refresh.LABELS_RECHECK_S)
         self.refresh()
         self.assertEqual(self.board.count("projects"), 3)
@@ -265,7 +265,7 @@ class BoardFailsForTheNewCallsTest(LanesCase):
 
 
 class WhoseTest(LanesCase):
-    def test_two_projects_of_one_company_each_keep_their_own_board_projects(self):
+    def test_two_projects_of_one_company_each_keep_every_open_ticket_of_the_company_as_todays_view_shows_them(self):
         self.add_project("beta", users={name: helpers.hash_for(tn.PW[name]) for name in tn.PW}, pressers=self.pressers,
                          repos=[{"name": "site", "git_project": "acme/site", "board_project": "Website"}],
                          qa_host="qa.beta.example.test")
@@ -282,11 +282,9 @@ class WhoseTest(LanesCase):
             self.fake.run_behind()
         alpha_ids = {one.identifier for one in lanes.kept_of(self.project()).tickets}
         beta_ids = {one.identifier for one in lanes.kept_of(beta).tickets}
-        self.assertIn("ACM-41", alpha_ids)
-        self.assertNotIn("ACM-44", alpha_ids)
-        self.assertIn("ACM-44", beta_ids)
-        self.assertNotIn("ACM-41", beta_ids)
-        self.assertIn("ACM-20", beta_ids)            # both name the Planning project
+        # One prefix, one company: what one keeps the other keeps, so no ticket is lost between them, and each shows in both.
+        self.assertEqual(alpha_ids, beta_ids)
+        self.assertTrue({"ACM-20", "ACM-41", "ACM-44"} <= alpha_ids)
 
     def test_a_row_of_another_company_is_never_kept_and_a_kept_read_of_another_company_is_not_used(self):
         self.board.open_rows.append(open_row(46, companyId="another-company"))

@@ -10,7 +10,6 @@ COMPANY, PREFIX = "acme", "ACM"
 AGENTS = {"a-par": "FW_Parallel_Developer", "a-orch": "FW_Orchestrator", "a-ref": "FW_Refactor_Developer", "a-lead": "FW_Paperclip_Lead",
           "a-strat": "FW_Strategist"}
 NAMES = {"p1": "App", "p2": "Website", "pp": "Planning", "px": "Elsewhere"}
-REGISTERED = {"p1", "pp"}
 NO_LINK = {"attentionBlockerCount": 0, "blockingTreeLive": False, "coveredBlockerCount": 0, "directBlockerIssueId": None,
            "pendingFinalizeBlockerIssueIds": [], "reason": None, "sampleBlockerIdentifier": None, "sampleStalledBlockerIdentifier": None,
            "stalledBlockerCount": 0, "state": "none", "terminalBlocker": None, "terminalBlockerIssueId": None, "unresolvedBlockerCount": 0}
@@ -31,7 +30,7 @@ def row(n, status="todo", assignee="a-par", labels=(), **extra):
 
 
 def read(rows, previous=None, began=NOW, dropped=(), waiting=None, goals=(), goals_problem="", limit=lanes.OPEN_LIMIT):
-    return lanes.read(rows, dropped, company=COMPANY, prefix=PREFIX, registered=REGISTERED, agents=AGENTS, previous=previous, began=began,
+    return lanes.read(rows, dropped, company=COMPANY, prefix=PREFIX, planning_project_id="pp", agents=AGENTS, previous=previous, began=began,
                       waiting=waiting or {}, goals=goals, goals_problem=goals_problem, projects=NAMES, limit=limit)
 
 
@@ -77,13 +76,30 @@ class LaneTableTest(unittest.TestCase):
             (("fdr_qa_1", "lead_review"),  "blocked",     0, "FW_Developer",           L.QA),
             (("fdr_start", "lead_review"), "blocked",     0, "FW_Developer",           L.NOT_STARTED),
             (("fdr_blocked", "fdr_question"), "blocked",  0, "FW_Developer",           L.BLOCKED),
-            # where neither the spec nor today's page says which wins, the lane is not decided here (W-J5's to rule)
-            (("fdr_blocked", "fdr_qa_1"),  "blocked",     0, "FW_Developer",           L.UNDECIDED),
-            (("fdr_question", "fdr_start"), "blocked",    0, "FW_Developer",           L.UNDECIDED),
+            # what stops the work wins (the spec's owner, 2026-12-10): fdr_blocked, fdr_question, then today's page's order
+            (("fdr_blocked", "fdr_qa_1"),  "blocked",     0, "FW_Developer",           L.BLOCKED),
+            (("fdr_question", "fdr_start"), "blocked",    0, "FW_Developer",           L.BLOCKED),
+            (("fdr_qa_2", "fdr_question"), "blocked",     0, "FW_Developer",           L.BLOCKED),
+            (("lead_review", "fdr_blocked", "fdr_qa_2"), "blocked", 0, "FW_Developer", L.BLOCKED),
         ]
         for labels, status, blockers, holder, lane in table:
             with self.subTest(labels=labels, status=status, blockers=blockers, holder=holder):
                 self.assertEqual(lanes.lane_of(labels, status, blockers, holder), lane)
+
+    def test_every_pair_of_lane_labels_follows_the_one_order(self):
+        order = ("fdr_blocked", "fdr_question", "fdr_qa_2", "fdr_qa_1", "fdr_start", "lead_review")
+        self.assertEqual(lanes.LABEL_ORDER, order)
+        for i, first in enumerate(order):
+            for second in order[i + 1:]:
+                with self.subTest(first=first, second=second):
+                    self.assertEqual(lanes.lane_of((second, first), "blocked", 1, "FW_Paperclip_Lead"), lanes.LANE_OF_LABEL[first])
+
+    def test_the_order_agrees_with_todays_page_where_it_has_one(self):
+        # waiting.tickets_from: round 2 over round 1; start_tickets_from: a QA round over fdr_start; today's page draws any label over lead_review
+        for first, second in (("fdr_qa_2", "fdr_qa_1"), ("fdr_qa_1", "fdr_start"), ("fdr_qa_2", "fdr_start"), ("fdr_qa_1", "lead_review"),
+                              ("fdr_qa_2", "lead_review"), ("fdr_start", "lead_review"), ("fdr_question", "lead_review")):
+            with self.subTest(first=first, second=second):
+                self.assertLess(lanes.LABEL_ORDER.index(first), lanes.LABEL_ORDER.index(second))
 
     def test_stopped_is_blocked_with_no_lane_label_and_no_open_link(self):
         self.assertTrue(lanes.stopped((), "blocked", 0))
@@ -134,16 +150,27 @@ class WhatIsKeptTest(unittest.TestCase):
         kept = read([row(9, goalId=" goal-1"), row(10, goalId=7), row(11, goalId="")])
         self.assertEqual([one(kept, n).goal for n in (9, 10, 11)], ["", "", ""])
 
+    def test_a_ticket_with_two_lane_labels_names_them_all_in_the_order(self):
+        ticket = one(read([row(1, "blocked", labels=("fdr_qa_1", "other", "fdr_blocked"))]), 1)
+        self.assertEqual(ticket.lane, lanes.BLOCKED)
+        self.assertEqual(ticket.lane_labels, ("fdr_blocked", "fdr_qa_1"))
+        self.assertTrue(ticket.several_lane_labels)
+        single = one(read([row(2, "blocked", labels=("fdr_qa_1", "other"))]), 2)
+        self.assertEqual((single.lane_labels, single.several_lane_labels), (("fdr_qa_1",), False))
+
     def test_a_title_missing_is_the_identifier(self):
         self.assertEqual(one(read([row(12, title=None)]), 12).title, "ACM-12")
 
 
 class WhichRowsAreKeptTest(unittest.TestCase):
-    def test_only_this_boards_prefix_this_company_and_the_registered_board_projects(self):
+    def test_every_open_ticket_of_this_board_and_company_in_the_tab_todays_view_gives_it(self):
         kept = read([row(1), row(2, projectId="pp"), row(3, projectId="p2"), row(4, projectId="px"), row(5, projectId=None),
-                     row(6, identifier="OTH-6"), row(7, companyId="other-company"), row(8, projectId="p-unknown")])
-        self.assertEqual(sorted(ticket.identifier for ticket in kept.tickets), ["ACM-1", "ACM-2"])
-        self.assertEqual(kept.elsewhere, 4)          # p2, px, none and a project not known: this board's tickets of no registered project
+                     row(6, identifier="OTH-6"), row(7, companyId="other-company"), row(8, projectId="p-unknown"), row(9, projectId=7)])
+        tabs = {ticket.identifier: ticket.tab for ticket in kept.tickets}
+        # tabs.tab_of, as today's view places a labelled ticket: the Planning tab, a named project's own, else the unknown tab
+        self.assertEqual(tabs, {"ACM-1": "p-p1", "ACM-2": "planning", "ACM-3": "p-p2", "ACM-4": "p-px", "ACM-5": "unknown",
+                                "ACM-8": "unknown", "ACM-9": "unknown"})
+        self.assertFalse(hasattr(kept, "elsewhere"))
         self.assertEqual(kept.unreadable, 0)
 
     def test_a_row_whose_status_is_not_an_open_one_is_not_kept(self):
@@ -251,8 +278,20 @@ class KeptTest(unittest.TestCase):
                     goals=(("goal-1", "exec"),), goals_problem="")
         self.assertEqual(lanes.Kept.from_json(kept.to_json()), kept)
 
+    def test_a_body_kept_before_a_field_with_a_default_was_added_is_read_with_that_default(self):
+        kept = read([row(1)], goals=(("goal-1", "exec"),))
+        data = json.loads(kept.to_json())
+        del data["unplaced"]
+        data["tickets"][0].pop("tab")
+        found = lanes.Kept.from_json(json.dumps(data))
+        self.assertEqual(found.tickets[0].lane_since, kept.tickets[0].lane_since)
+        self.assertEqual((found.unplaced, found.tickets[0].tab), ((), ""))
+
     def test_a_body_it_cannot_read_is_nothing_kept(self):
-        for body in (None, "", "[", "[]", '{"company": "acme"}', json.dumps({"x": "\ud800"})):
+        kept = json.loads(read([row(1)]).to_json())
+        extra = dict(kept, more=1)
+        no_tickets = {key: value for key, value in kept.items() if key != "tickets"}
+        for body in (None, "", "[", "[]", '{"company": "acme"}', json.dumps({"x": "\ud800"}), json.dumps(extra), json.dumps(no_tickets)):
             with self.subTest(body=body):
                 self.assertIsNone(lanes.Kept.from_json(body))
 
