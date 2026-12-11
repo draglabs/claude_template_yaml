@@ -330,6 +330,33 @@ class WhoseTest(LanesCase):
         self.store().save_open(self.clock(), json.dumps(body))
         self.assertIsNone(self.kept())
 
+    def test_a_key_since_grown_to_two_companies_keeps_and_draws_no_row_of_the_other_and_is_refused_at_the_next_read_of_the_lists(self):
+        # W-J16: the lanes' step on every project. Queued alone (behind a first open) it goes by the kept list's word that the key is
+        # one company's: whatever such a key's answers hold, only the registered company's rows are kept or drawn.
+        self.refresh()
+        self.board.identity = Answer(value=Identity(("acme", "another-company"), False))
+        self.board.open_rows += [open_row(46, companyId="another-company", title="THEIR-TICKET"), open_row(47, title="OUR-TICKET")]
+        self.board.goal_rows.append({"id": "goal-9", "companyId": "another-company", "title": "THEIR-GOAL"})
+        self.app.refresher.read_behind(self.project(), refresh.LANES_STEPS)
+        self.fake.run_behind()
+        self.assertIsNone(self.ticket(46))
+        self.assertIsNotNone(self.ticket(47))
+        drawn = self.page() + self.client.get("/view/board?tab=p-p1", HOST).text
+        for theirs in ("THEIR-TICKET", "ACM-46", "THEIR-GOAL", "goal-9"):
+            self.assertNotIn(theirs, self.store().load_open().body)
+            self.assertNotIn(theirs, drawn)
+        self.assertIn("OUR-TICKET", drawn)
+        # The lists' next read asks who the key is: it is refused, and the lanes' reads stop as every other does.
+        self.fake.run_behind()
+        self.clock.forward(61)
+        self.board.calls.clear()
+        self.refresh()
+        self.assertEqual(self.counted(), {"open_tickets": 0, "goals": 0})
+        drawn = self.page() + self.client.get("/view/board?tab=p-p1", HOST).text
+        self.assertIn("reaches more than one company", drawn)
+        for word in ("OUR-TICKET", "THEIR-TICKET", "data-qa-card="):
+            self.assertNotIn(word, drawn)
+
     def test_what_another_company_kept_here_is_never_carried_into_a_read(self):
         # the registration's company was changed: the read kept is another company's, and a goals call that fails must not keep its goals
         self.refresh()
