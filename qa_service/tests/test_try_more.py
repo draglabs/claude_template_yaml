@@ -63,8 +63,12 @@ class StartTest(Shared):
         self.try_run.ctl("ticket", {"project": "north", "identifier": "NTH-81", "round": "1", "set": {"title": "Not read yet"}, "read": False})
         self.assertNotIn("Not read yet", self.signed_in().request("/")[1])
 
+    def test_the_archive_is_no_switch_the_control_refuses_the_name_in_a_sentence(self):
+        status, body = self.try_run.ctl("switch", {"project": "south", "name": "archive", "on": True})
+        self.assertEqual(status, 400)
+        self.assertIn("'archive' is not a declared switch", body["error"])
+
     def test_read_of_the_archive_shows_a_ticket_closed_after_the_list_was_read(self):
-        self.try_run.ctl("switch", {"project": "south", "name": "archive", "on": True})
         page = self.signed_in("south")
         page.request("/?tab=p-p1&sub=archive")
         self.try_run.ctl("read", {"project": "south", "kinds": ["archive"]})
@@ -110,6 +114,31 @@ class SlowBoardTest(unittest.TestCase):
         self.assertFalse(answer.ok)
         self.assertIn("the board did not answer within 0.3 seconds", answer.problem)
         self.assertEqual(board.counts(), {"who_am_i": 1})
+
+
+class ReopenTest(unittest.TestCase):
+    """Paperclip v2026.1207.0: a comment reopens a closed ticket only when it has an assigned agent (status todo); one nobody holds stays
+    closed, the comment posted."""
+    def board(self):
+        import tryboard
+        import trydata
+        board = tryboard.TryBoard("co-north", "NTH")
+        board.comments_land = board.reopens_on_comment = True
+        for identifier in ("NTH-101", "NTH-102"):
+            trydata.closed(board, 0.0, identifier)
+        trydata.put_ticket(board, 0.0, "NTH-102", fields={"assigneeAgentId": None})
+        return board
+
+    def test_a_comment_reopens_a_held_closed_ticket_and_not_one_nobody_holds(self):
+        import trydata
+        board = self.board()
+        for identifier in ("NTH-101", "NTH-102"):
+            self.assertTrue(board.add_comment(trydata.ticket_id(identifier), "QA notes\n> look").ok)
+        closed = [one["identifier"] for one in board.rows_by_status["done"]]
+        self.assertEqual(closed, ["NTH-102"])
+        self.assertEqual(board.issues[trydata.ticket_id("NTH-101")]["status"], "todo")
+        self.assertEqual(board.issues[trydata.ticket_id("NTH-102")]["status"], "done")
+        self.assertEqual(len(board.comments_by_issue[trydata.ticket_id("NTH-102")]), 2)      # its rundown, and the comment posted
 
 
 class RefusedWriteTest(unittest.TestCase):

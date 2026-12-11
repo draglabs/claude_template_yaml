@@ -409,8 +409,7 @@ class AfterwardsTest(Applied):
         self.board.issues["id-2"] = closed
         self.board.rows_by_status = {"done": [closed]}
         self.clock.forward(60)
-        for archive in (False, True):          # under the notes on tickets that are no longer waiting; with the switch on, in the Archive
-            self.registry_store().set_switch("archive", archive)
+        for archive in (False, True):          # under the notes on tickets that are no longer waiting until the Archive is read; then in it
             path = "/?tab=p-p1&sub=archive" if archive else "/"
             self.page(path=path)
             self.fake.run_behind()

@@ -162,7 +162,7 @@ create table if not exists board_runs (
     problem   text not null default '',
     tried_at  real
 );
--- The Archive (W-H11, the `archive` switch, qa/archive.py): the closed tickets as last read (one row), each archived ticket's rundown as
+-- The Archive (W-H11, qa/archive.py): the closed tickets as last read (one row), each archived ticket's rundown as
 -- read when it was opened, and who sent a note from the Archive on which closing of a ticket.
 create table if not exists archive_list (
     id        integer primary key check (id = 1),

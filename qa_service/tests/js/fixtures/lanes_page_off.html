@@ -104,7 +104,16 @@ body { max-width: none; margin: 0; padding: 0; }
 @media (max-width: 34rem) { .qa dl { grid-template-columns: minmax(0, 1fr); } .qa dd { margin-bottom: .4rem; } }
 </style>
 
-
+<style>
+.qa-subtabs ul { list-style: none; margin: .6rem 0 0; padding: 0; display: flex; gap: .25rem .75rem; }
+.qa-subtabs a { display: inline-block; padding: .3rem .6rem; min-height: 1.6rem; font: 600 .9rem/1.4 system-ui, sans-serif; color: inherit; }
+.qa-subtabs a:focus-visible { outline: 3px solid #a33f00; outline-offset: 2px; }
+.qa-subtabs a[aria-current="page"] { box-shadow: inset 0 -3px 0 #1d4e89; text-decoration: none; }
+.qa-waiting[hidden], .qa-archive[hidden] { display: none; }
+.qa-archive-list { list-style: none; margin: 0; padding: 0; }
+.qa-ticket-archived { border-left-color: #5b5b5b; }
+.qa-archive-foot { margin: 1rem 0 3rem; font-size: .95rem; }
+</style>
 </head>
 <body data-qa-origins="https://dev.alpha.example.test">
 
@@ -172,6 +181,12 @@ main.qa { padding-bottom: calc(var(--qa-bar-room, 0px) + 2rem); }
     <li><a href="/?tab=planning" data-qa-tab="planning">Planning <span class="qa-count">1<span class="qa-sr"> waiting</span></span></a></li>
     
   </ul></nav>
+
+  <nav class="qa-subtabs" aria-label="Waiting tickets or the Archive" data-qa-subtabs><ul>
+    <li><a href="/?tab=p-p1" data-qa-sub="waiting" aria-current="page">Waiting</a></li>
+    <li><a href="/?tab=p-p1&amp;sub=archive" data-qa-sub="archive">Archive</a></li>
+  </ul></nav>
+  <div class="qa-waiting" data-qa-waiting>
   
   
   <div class="qa-panel" id="qa-tab-0" data-qa-panel="p-p1">
@@ -392,6 +407,8 @@ main.qa { padding-bottom: calc(var(--qa-bar-room, 0px) + 2rem); }
   
   </div>
   
+  </div>
+  <div data-qa-archives data-qa-archive-config="{&#34;retry_ms&#34;: [1500, 3000, 6000, 12000, 24000]}"></div>
 
   <h2>What was tested</h2>
   

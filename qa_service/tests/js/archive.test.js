@@ -231,11 +231,6 @@ test("ten more that overlap what the list already holds are not drawn twice", as
   assert.equal(h.keys().length, 19);
 });
 
-test("with the switch off the page has no Archive and nothing of it starts", () => {
-  const doc = dom.page(FIX("page.html"));
-  assert.equal(api.startArchive({ location: { search: "" }, fetch: () => assert.fail("fetched") }, doc, {}), null);
-});
-
 test("Send again on a held note in the Archive draws the ticket's own block back, sent, with the focus on what it said", async () => {
   const doc = dom.page(FIX("archive_held_page.html"));
   const block = doc.getElementById("acts-a-ACM-117");

@@ -15,7 +15,6 @@ from .handlers import api, healthz, notes, release, settings, static, status, vi
 from .handlers import chat as chat_handler, chat_settings
 from .handlers import archive as archive_handlers
 from .handlers import fresh as fresh_handlers
-from .archive import SWITCH as ARCHIVE_SWITCH
 from .fresh import SWITCH as REFRESH_SWITCH
 from .chat_flow import ChatState
 from .handlers import harness as harness_page
@@ -71,6 +70,9 @@ ROUTES[RELEASE_PATH + "/recheck"] = {"POST": release.recheck}
 # The settings page: its one page and a post for each change.
 ROUTES["/settings"] = {"GET": settings.get}
 ROUTES.update({path: {"POST": settings.post} for path in settings.ACTIONS})
+# The Archive (W-H11): the next ten (or a tab's first ten), and an archived ticket's rundown when it is opened.
+ROUTES["/archive/items"] = {"GET": archive_handlers.items}
+ROUTES["/archive/rundown"] = {"GET": archive_handlers.rundown}
 # A feature switch is in the project's store, not its files: its own handler, behind the same gates.
 ROUTES["/settings/switch"] = {"POST": switch_handlers.post}
 # The board chat's daily ceiling is in the project's store too (W-H5).
@@ -82,9 +84,6 @@ SWITCHED_ROUTES: Dict[str, Tuple[str, Dict[str, Callable[[Request], Response]]]]
     # W-H7, the open view keeps itself current: the page's poll and the part of the view it draws again.
     "/view/version": (REFRESH_SWITCH, {"GET": fresh_handlers.version}),
     "/view/board": (REFRESH_SWITCH, {"GET": fresh_handlers.board}),
-    # W-H11, the Archive: the next ten (or a tab's first ten), and an archived ticket's rundown when it is opened.
-    "/archive/items": (ARCHIVE_SWITCH, {"GET": archive_handlers.items}),
-    "/archive/rundown": (ARCHIVE_SWITCH, {"GET": archive_handlers.rundown}),
 }
 
 # What a project's own build or job calls, with the project's token as a bearer header and not a browser's
