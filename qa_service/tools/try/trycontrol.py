@@ -280,7 +280,7 @@ class Control:
         if switches.find(switch) is None:
             raise Refused("%r is not a declared switch: the switches are %s" % (switch, ", ".join(switches.names())))
         if self.run.project(name).store.set_switch(switch, _flag(on, "on")):
-            self.run.wsgi.app.refresher.changed(self.run.project(name))      # as the settings page does (W-J8)
+            self.run.wsgi.app.refresher.changed(self.run.project(name), free=True)      # as the settings page does (W-J8)
         return {"project": name, "switches": self.run.project(name).store.switch_states()}
 
     def counts(self, body):

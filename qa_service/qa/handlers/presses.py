@@ -110,6 +110,12 @@ def _known(call: str, answer: Answer) -> str:
     return "%s: %s" % (call, answer.what_is_known)
 
 
+def _record(store, ticket_id: str, round_: str):
+    """The newest press record of a round of a ticket, less when it was last read for: what a press may have changed."""
+    latest = store.latest_press(ticket_id, round_)
+    return latest._replace(read_at=None) if latest is not None else None
+
+
 def press(request: Request) -> Response:
     refused = section.gate(request)
     if refused:
@@ -147,12 +153,15 @@ def press(request: Request) -> Response:
     lock = section.ticket_lock(request, ticket.id)
     if not lock.acquire(timeout=section.LOCK_WAIT_S):
         return section.answer(request, key, section.BUSY)
+    before = _record(request.store, ticket.id, kind.round)
     try:
         sentence = _press_locked(request, kind, where, ticket)
     finally:
         lock.release()
         if getattr(request, "board_asked", False):
-            request.app.refresher.changed(request.project)    # W-J8: what the press did is waited on: the next read of the lists is not floored
+            # W-J8: what the press did is waited on: the next read of the lists is not floored. One that left the record as it was
+            # (refused, not read, still held) can be posted again at once: it lifts the floor at most once a floor.
+            request.app.refresher.changed(request.project, free=_record(request.store, ticket.id, kind.round) == before)
     return section.answer(request, key, sentence)
 
 
@@ -357,7 +366,9 @@ def finish(request: Request) -> Response:
         sentence = _finish_locked(request, live, kind, ticket)
     finally:
         lock.release()
-        request.app.refresher.changed(request.project)        # W-J8, as a press
+        # W-J8, as a press: a finish that leaves Finish this press offered (refused, not read) can be posted again at once.
+        again = presses.finish_state(request.store.live_press(ticket.id, round_), ticket.stay_began, True, request.now) == presses.FINISH_OFFERED
+        request.app.refresher.changed(request.project, free=again)
     return section.answer(request, key, sentence)
 
 

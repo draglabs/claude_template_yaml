@@ -3,6 +3,7 @@ and many section asks by signed-in users cost the board one read a floor per pro
 kept is drawn with its age, a press and what a person waits on lift the floor once, the watches keep their timing, the W-H7 poll is
 not slowed, and two projects do not share a floor. Every value is made up; nothing opens a connection and nothing sleeps."""
 import dataclasses
+import itertools
 import os
 import re
 import threading
@@ -15,6 +16,7 @@ from test_pressed_page import PressedCase
 from test_two_projects_flows import Flows
 from twin_case import ALPHA, BETA
 from release_case import PAGE, RELEASE, ReleaseCase
+import settings_case
 from qa import fresh, presses
 from qa.services import PagePeriods
 
@@ -236,6 +238,42 @@ class EventsLiftTest(FloorCase):
         self.opened()
         self.assertEqual(self.reads(), 0)
 
+    def test_each_event_that_reached_the_board_lifts_it_however_close_together(self):
+        self.post("/settings/switch", name=fresh.SWITCH, state="on")
+        self.lifted_once()
+        self.post("/press", ticket="id-1", kind="complete", inplace=True)
+        self.lifted_once()
+        self.post("/press", ticket="id-2", kind="accept", inplace=True)
+        self.lifted_once()
+
+    def hammered(self, post, seconds=60):
+        """`post` and then an open, every half second: how many reads of the lists that came to."""
+        self.board.calls.clear()
+        for _ in range(seconds * 2):
+            post()
+            self.opened()
+            self.clock.forward(0.5)
+        return self.reads()
+
+    def test_an_event_that_costs_nothing_to_repeat_lifts_the_floor_once_a_floor(self):
+        """The lever: a post a presser can repeat for nothing, each followed by an open, is the floor turned off unless its lift is
+        itself under the floor. One read a floor for the opens, and at most one more for the lifts."""
+        refused = "updating the ticket could not be done: the board answered HTTP 422: ticket is locked"
+        states = itertools.cycle(("on", "off"))
+        press = lambda: self.post("/press", ticket="id-1", kind="complete", inplace=True)      # noqa: E731
+        cases = (("a press the board refuses", {"update_issue": refused}, press),
+                 ("a press whose ticket cannot be read", {"issue": "the board did not answer"}, press),
+                 ("a switch turned on and off", {}, lambda: self.post("/settings/switch", name=fresh.SWITCH, state=next(states))))
+        floors = 60 // fresh.LISTS_FLOOR_S
+        for name, problems, post in cases:
+            with self.subTest(name):
+                self.setUp()
+                self.board.problems.update(problems)
+                reads = self.hammered(post)
+                self.assertLessEqual(reads, 2 * floors + 1)
+                self.assertGreaterEqual(reads, floors)
+                self.assertEqual(self.writes(), [])
+
     def test_the_lift_is_per_kind_so_the_open_s_read_does_not_use_up_the_watch_s(self):
         self.post("/press", ticket="id-1", kind="complete", inplace=True)
         self.applied()
@@ -293,6 +331,56 @@ class HeldWatchTest(sp.Slow):
         self.clock.forward(1)
         self.section_now()
         self.assertEqual(self.ticket_reads("id-1"), 1)
+
+    def opens_read(self, post, times=10):
+        """`post` and then an open, `times` times at one instant: how many reads of the lists the opens caused."""
+        self.page()
+        self.fake.run_behind()
+        self.board.calls.clear()
+        for _ in range(times):
+            post()
+            self.page()
+            self.fake.run_behind()
+        return self.board.count("who_am_i")
+
+    def test_a_held_press_pressed_again_and_again_lifts_the_lists_floor_once(self):
+        self.held(("id-1", "complete"))
+        self.clock.now = self.row().gave_up_at + 10
+        self.assertEqual(self.opens_read(lambda: self.assertIn("has not", self.press().text)), 1)
+        self.assertEqual(self.row().state, "unconfirmed")
+
+    def test_a_finish_the_board_keeps_refusing_lifts_it_once_and_the_finish_that_lands_lifts_it_again(self):
+        self.page()
+        self.slow(5, sp.NEVER)                                     # the comment is written, the label never goes
+        self.press()
+        self.clock.now = self.row().comment_seen_at + 600
+        self.board.problems["update_issue"] = "updating the ticket could not be done: the board answered HTTP 422: ticket is locked"
+        finish = lambda: self.post("/finish", ticket="id-1", round="1", inplace=True).text      # noqa: E731
+        self.assertEqual(self.opens_read(lambda: self.assertIn("The board refused the finish", finish())), 1)
+        del self.board.problems["update_issue"]
+        self.board.slow = None
+        self.assertEqual(self.opens_read(lambda: self.assertIn("Finished", finish()), times=1), 1)
+
+    def test_a_notify_that_finds_a_given_back_press_landed_lifts_the_lists_floor(self):
+        self.page()
+        self.save(note="carried")
+        self.slow(160, 300)
+        self.press()
+        self.clock.now = self.row().gave_up_at + 121
+        self.section_now()
+        self.assertEqual(self.row().state, "superseded")
+        self.clock.now = self.row().pressed_at + 160 - fresh.LISTS_FLOOR_S / 2
+        self.page()                                                # a read of the lists, the comment not yet on the ticket
+        self.fake.run_behind()
+        self.assertEqual(self.row().state, "superseded")
+        self.clock.forward(fresh.LISTS_FLOOR_S / 2)                # the comment is on the ticket, the label not yet gone
+        self.board._tick()
+        self.board.calls.clear()
+        self.assertIn("did land after all", self.post("/notify", ticket="id-1", round="1", inplace=True).text)
+        self.assertEqual(self.row().state, "done")
+        self.page()
+        self.fake.run_behind()
+        self.assertEqual(self.board.count("who_am_i"), 1)
 
     def too_soon_then_due(self):
         """The lists and the held ticket read a second before the press may be given back; then the ticket's floor passes, the lists'
@@ -429,6 +517,21 @@ class TwoProjectsTest(Flows):
             self.client.get("/", BETA.qa)
             self.drain()
         self.assertEqual((self.reads(ALPHA), self.reads(BETA)), (1, 1))
+
+
+class SettingsChangeTest(settings_case.SettingsCase):
+    def opened(self):
+        self.client.get("/", settings_case.ALPHA)
+        self.fake.run_behind()
+        return self.fake.board("alpha").count("who_am_i")
+
+    def test_a_setting_changed_lifts_the_floor_as_a_switch_does(self):
+        self.sign_in()
+        before = self.opened()              # the first open reads in its request: the floor is in force from here
+        self.assertEqual(self.opened(), before)
+        self.assertEqual(self.act("presser", {"username": "bob"}).status, 200)
+        self.assertEqual(self.opened(), before + 1)
+        self.assertEqual(self.opened(), before + 1)
 
 
 class ReleasePageTest(ReleaseCase):
