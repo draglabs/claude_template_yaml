@@ -101,6 +101,31 @@ class NoGoalsTest(PhaseCase):
         self.assertIn("<bdi>exec-first</bdi>", head)
 
 
+class StyleTest(PhaseCase):
+    def test_the_phase_style_comes_with_the_heads_phases_so_a_fragment_drawn_after_a_first_goal_has_it(self):
+        self.goals({41: "goal-1"})
+        fragment = self.client.get("/view/board?tab=p-p1", HOST).text
+        self.assertIn(".qa-chip.qa-phase {", head_of(fragment))
+        self.assertEqual(self.page(path="/?tab=p-p1").count(".qa-chip.qa-phase {"), 1)
+
+
+class ArchiveItemsTest(PhaseCase):
+    def test_the_archives_own_asks_take_the_phase_into_their_links_and_a_forged_one_nowhere(self):
+        import test_archive as ta
+        rows = [ta.closed(number) for number in range(101, 126)]
+        self.board.rows_by_status = {"done": rows}
+        for row in rows:
+            self.board.issues[row["id"]] = dict(row)
+        self.page(path="/?tab=p-p1&sub=archive")
+        self.fake.run_behind()
+        self.goals({2: "goal-2"})
+        for phase, carried in (("goal-2", True), (HOSTILE, False)):
+            answer = self.client.get("/archive/items?tab=p-p1&phase=" + phase, HOST)
+            self.assertEqual(answer.status, 200)
+            self.assertEqual("phase=goal-2" in answer.text, carried)
+            self.assertNotIn("script>", answer.text)
+
+
 class NarrowTest(PhaseCase):
     def setUp(self):
         super().setUp()
