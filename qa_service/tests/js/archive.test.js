@@ -335,3 +335,32 @@ test("a retry that finds him signed out is the last, and the page is told", asyn
   while (timers.length) { timers.shift().fn(); await settle(); }
   assert.equal(fetched.length, 2);                                          // no retry after that
 });
+
+test("signed out, learned by the page's own poll: an Archive retry that falls due afterwards is not made", async () => {
+  const doc = dom.page(FIX("archive_page.html"));
+  const fetched = [], timers = [];
+  const win = { document: doc, location: { search: "?tab=p-p1&sub=archive" }, history: { replaceState: () => undefined }, DOMParser: dom.DOMParser,
+    IntersectionObserver: FakeObserver, addEventListener: () => undefined, scrollBy: () => undefined,
+    setTimeout: (fn, ms) => { const one = { fn, ms, cleared: false }; timers.push(one); return one; },
+    clearTimeout: (one) => { if (one) one.cleared = true; },
+    fetch: (url) => {
+      fetched.push(url);
+      if (url.startsWith("/view/version")) return Promise.resolve({ ok: false, status: 401, json: () => Promise.resolve({ signed_in: false }), text: () => Promise.resolve('{"signed_in": false}') });
+      return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(url.startsWith("/archive/rundown") ? FIX("archive_rundown_reading.html") : "") });
+    } };
+  win.parent = win;
+  api.start(win, doc);
+  const details = doc.querySelector("details[data-qa-rundown=id-125]");
+  details.open = true;
+  details.dispatchEvent({ type: "toggle", target: details });
+  await settle();
+  const rundowns = () => fetched.filter((url) => url.startsWith("/archive/rundown")).length;
+  assert.equal(rundowns(), 1);                                              // being read: a retry is set
+  const poll = JSON.parse(doc.querySelector("#qa-refresh").getAttribute("data-qa-refresh")).poll_ms;
+  timers.filter((one) => one.ms === poll && !one.cleared)[0].fn();          // the poll is told he is signed out
+  await settle();
+  assert.match(doc.querySelector("[data-qa-said]").textContent, /You have been signed out/);
+  for (let i = 0; i < timers.length; i += 1) { if (!timers[i].cleared && !timers[i].ran && timers[i].ms !== poll) { timers[i].ran = true; timers[i].fn(); await settle(); } }
+  assert.equal(rundowns(), 1, "the retry is not made");
+  assert.equal(fetched.filter((url) => url.startsWith("/view/")).length, 1, "nor another poll");
+});

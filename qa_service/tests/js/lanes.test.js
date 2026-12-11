@@ -934,3 +934,16 @@ test("W-J13: a link the page rested the focus on, left and come back to by him, 
   assert.ok(boardOf(h.doc).hasAttribute("data-qa-newer"));
   assert.equal(h.doc.activeElement, link, "the same link, untouched");
 });
+
+test("W-J13: the answer to a card's press on a ticket that left rests too: the board is drawn under it, the focus on the board's head", async () => {
+  const h = harness();
+  h.answers.post = () => ({ status: 200, body: FIX("lanes_answer_gone.html") });
+  h.answers.board = () => ({ status: 200, body: FIX("lanes_fragment_gone.html") });
+  await pressCard(h, "ACM-2");
+  await zero(h);
+  assert.match(h.doc.activeElement.textContent, /That ticket is not in the list/);
+  await poll(h);
+  assert.equal(card(h.doc, "ACM-2"), undefined, "drawn: the ticket is gone from the board");
+  assert.ok(!boardOf(h.doc).hasAttribute("data-qa-newer"), "not held back");
+  assert.equal(h.doc.activeElement, boardOf(h.doc).querySelector(".qa-board-count"));
+});
