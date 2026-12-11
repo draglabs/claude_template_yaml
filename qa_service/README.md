@@ -1366,7 +1366,7 @@ the running service with no deploy and no restart. If switching one on breaks so
 - **On the settings page** the switches are the first section, above every other; only the answer to the last change
   and a project token just made come before it. Its intro says how soon the view follows a switch (W-J9): within the lists' floor
   (`fresh.LISTS_FLOOR_S`, 10 seconds; the try harness's own, 1 second, on a try run), as a switch changed lifts the floor once a floor;
-  a switch turned off and on again within those seconds shows one floor later still. Each declared switch is listed with its sentence, who added it and
+  the page says a switch turned off and on again inside that time can take up to as long again to show. Each declared switch is listed with its sentence, who added it and
   when, its state, and a button to switch it. The post (`/settings/switch`, `name` and `state` = `on` or `off`) passes the same gate as every
   settings change and the presser check; a name not on the list or another state is refused with one sentence and
   changes nothing. Each change is a row of the record: who, when, and `feature switch <name>: on` (or `off`). With

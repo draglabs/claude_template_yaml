@@ -34,7 +34,7 @@ class FollowsTest(SettingsCase):
     def test_the_intro_says_the_view_follows_a_switch_within_the_lists_floor(self):
         intro = self.intro()
         self.assertIn("The view follows a switch within %d seconds" % fresh.LISTS_FLOOR_S, intro)
-        self.assertIn("turned off and on again within those %d seconds" % fresh.LISTS_FLOOR_S, intro)
+        self.assertIn("turned off and on again inside that time can take up to %d seconds more to show." % fresh.LISTS_FLOOR_S, intro)
 
     def test_with_a_try_run_s_short_floor_it_says_the_short_one(self):
         self.short(1000)

@@ -68,8 +68,8 @@ def follows_words(seconds: float) -> str:
     """How soon the view follows a switch: the lists' floor (fresh.lists_floor_s), which a switch changed lifts once a floor (W-J8)."""
     number = "%d" % seconds if float(seconds).is_integer() else "%g" % round(seconds, 1)
     span = number + (" second" if number == "1" else " seconds")
-    return ("The view follows a switch within %s: reload it to see the change. A switch turned off and on again within those %s "
-            "shows %s later still." % (span, span, span))
+    return ("The view follows a switch within %s: reload it to see the change. A switch turned off and on again inside that time "
+            "can take up to %s more to show." % (span, span))
 
 
 def build(registration: Registration, secrets: Secrets, users: Sequence[str], last: Mapping[str, Tuple[float, str]],
