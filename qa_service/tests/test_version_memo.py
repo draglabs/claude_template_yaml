@@ -93,6 +93,23 @@ class UsedTest(Case):
         self.assertEqual(version_memo.window([], 5.0), (float("-inf"), float("inf")))
 
 
+class PagesVersionTest(Case):
+    """The poll's answer is the version the page at that address was drawn at: a page asks, hears its own version, and draws nothing.
+    (W-J21 drew a narrowed Archive's tab row by the tab its address names; the poll built its view with no tab, so such a page heard
+    another version at every poll and drew itself again every 20 seconds, for nothing.)"""
+
+    def test_a_page_hears_the_version_it_was_drawn_at_at_every_address(self):
+        import itertools
+        import re
+        tabs = ("", "tab=planning", "tab=p-p1", "tab=p-p2", "tab=p-nothing")
+        for parts in itertools.product(tabs, ("", "sub=archive"), ("", "phase=goal-1", "phase=goal-2"), ("", "frame=1")):
+            address = "?" + "&".join(part for part in parts if part)
+            with self.subTest(address):
+                drawn = re.search(r'data-qa-version="([0-9a-f]+)"', self.page(path="/" + address)).group(1)
+                self.assertEqual(self.poll(self.client, address)["version"], drawn)
+                self.assertEqual(self.poll(self.client, address)["version"], drawn)         # and the remembered one
+
+
 class EventsTest(Case):
     """After each event, every person, sub-tab, phase and frame: the memo's answer is the build's (the check), and the memo is used."""
 

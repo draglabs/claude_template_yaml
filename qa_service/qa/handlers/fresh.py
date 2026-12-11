@@ -65,8 +65,10 @@ def version(request: Request) -> Response:
 
 
 def built_answer(request: Request) -> version_memo.Answer:
-    """What the poll needs of the view, built: the view as this person would have it drawn now, and its version."""
-    page = board_page(request, "")
+    """What the poll needs of the view, built: the view as this person would have it drawn now, and its version. The tab an open
+    Archive's address names is the build's too, as it is the page's (W-J21: narrowed, the tab row has that tab by it): no other tab
+    asked for is part of a version, and it is in the memo's key."""
+    page = board_page(request, archive_handlers.asked_tab(request))
     return version_memo.Answer(version_of(request, page), page["waiting"].get("state") == "list", "boards" in page)
 
 
