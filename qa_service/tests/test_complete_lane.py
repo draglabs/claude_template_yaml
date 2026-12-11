@@ -183,13 +183,14 @@ class ReadTest(Case):
         self.fake.run_behind()
         self.assertEqual(self.names("closed_tickets"), ["closed_tickets"])
 
-    def test_a_failed_read_is_tried_again_after_a_minute_as_the_archives_is(self):
+    def test_a_failed_read_is_tried_again_after_the_boards_own_wait_as_the_archives_is(self):
+        # W-J20: failing since the last good read for a whole period (LIST_EVERY_S), it waits as long again: the board's own back-off.
         self.board.problems["closed_tickets"] = "reading the closed tickets could not be done: HTTP 502"
         self.clock.forward(archive.LIST_EVERY_S)
         self.board.calls.clear()
         self.client.get("/view/version", HOST)
         self.fake.run_behind()
-        self.clock.forward(archive.LIST_RETRY_S - 1)
+        self.clock.forward(archive.LIST_EVERY_S - 1)
         self.client.get("/view/version", HOST)
         self.fake.run_behind()
         self.assertEqual(self.names("closed_tickets"), ["closed_tickets"])
@@ -197,6 +198,38 @@ class ReadTest(Case):
         self.client.get("/view/version", HOST)
         self.fake.run_behind()
         self.assertEqual(self.names("closed_tickets"), ["closed_tickets", "closed_tickets"])
+
+    def poll_for(self, seconds, every=20):
+        """A board open and polling every `every` seconds for `seconds`, on the fake clock: how many closed reads were tried."""
+        self.board.calls.clear()
+        for _ in range(int(seconds // every)):
+            self.client.get("/view/version", HOST)
+            self.fake.run_behind()
+            self.clock.forward(every)
+        return len(self.names("closed_tickets"))
+
+    def test_an_hour_of_the_board_failing_the_closed_read_is_tried_about_twelve_times_not_sixty(self):
+        # W-J20: before, a failing closed read was tried once a minute, flat: 60 tries an hour per project with any board open. Now it
+        # backs off by the board's own rule (fresh.backed_off_wait): as long as it has been failing, at least a minute, at most five.
+        self.board.problems["closed_tickets"] = "reading the closed tickets could not be done: HTTP 502"
+        self.clock.forward(archive.LIST_EVERY_S - 20)
+        tries = self.poll_for(3600)
+        self.assertLessEqual(tries, 13)
+        self.assertGreaterEqual(tries, 11)
+        # The board back: the next try succeeds, and it is read again only once a period from there.
+        del self.board.problems["closed_tickets"]
+        self.assertLessEqual(self.poll_for(archive.LIST_EVERY_S), 2)
+        self.assertEqual(self.poll_for(3600), 12)
+
+    def test_a_failure_right_after_a_good_read_waits_a_minute_then_longer_then_five_minutes(self):
+        # A read asked early (a note sent from the Archive) that fails: a minute first, then as long as it has been failing, to five.
+        tries, at, read_at = [], 1000.0 + 10, 1000.0
+        while at < read_at + 3600:
+            tries.append(at)
+            at = next(t for t in (at + step for step in range(1, 400)) if archive.list_due(read_at, at, "down", None, t))
+        waits = [round(b - a) for a, b in zip(tries, tries[1:])]
+        self.assertEqual(waits[:4], [60, 70, 140, 280])
+        self.assertEqual(set(waits[4:]), {300})
 
 
 class StatesTest(Case):
