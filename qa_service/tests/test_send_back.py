@@ -276,6 +276,24 @@ class EveryNoteGoesBackTest(BackCase):
         self.assertNotIn("carol's own", self.writes()[0]["body"])
         self.assertEqual([one.body for one in self.drafts("carol")], ["carol's own"])
 
+    def test_a_note_riding_another_rounds_unanswered_press_or_held_as_maybe_sent_is_not_taken(self):
+        store = self.registry_store()
+        riding = store.save_draft("alice", "id-2", "1", "rides the round one press", self.clock.now, "ACM-2", True)
+        maybe = store.save_draft("alice", "id-2", "1", "may have been sent", self.clock.now, "ACM-2", True)
+        press = store.record_press(ticket="id-2", round="1", since=1.0, kind="complete", username="alice", now=self.clock.now, commit="",
+                                   draft_ids=[riding], identifier="ACM-2", comment_end="By: alice\nDeployed commit: 0123", seen_ids="[]")
+        store.mark_unconfirmed(press, self.clock.now, "the update: no answer after 30 s")
+        store.hold_drafts("alice", [maybe])
+        block = section(self.page(), "t-ACM-2")
+        self.assertNotIn("Send back to the team (", block)                  # neither is counted
+        self.back("id-2", "back_2", "2", note="only this one")
+        body = self.writes()[0]["body"]
+        self.assertIn("> only this one", body)
+        self.assertNotIn("rides the round one press", body)
+        self.assertNotIn("may have been sent", body)
+        self.assertEqual(sorted(one.body for one in self.drafts()), ["may have been sent", "rides the round one press"])
+        self.assertEqual(store.live_press("id-2", "1").state, "unconfirmed")          # still riding it when Send back was pressed
+
     def test_qa_complete_and_accept_take_only_their_rounds_notes_as_before(self):
         self.carried()
         self.page()

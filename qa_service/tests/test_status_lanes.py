@@ -3,7 +3,7 @@ qa/lanes_page.py, qa/presses.py, qa/settle.py): no request, no file, no clock. E
 import unittest
 
 import helpers  # noqa: F401
-from qa import lanes, lanes_page, presses, settle
+from qa import lanes, lanes_page, presses, settle, waiting
 from qa.store import PressRow
 
 NOW = 1_800_000_000.0
@@ -114,6 +114,15 @@ class BlockedOnAnotherTest(unittest.TestCase):
         self.assertIn(lanes_page.CHILD % "ACM-2", found["lines"])
 
 
+class WaitsForHimOnlyInReviewTest(unittest.TestCase):
+    def test_a_ticket_tagged_for_a_round_in_another_status_is_the_teams_and_has_no_section(self):
+        rows = [row(1, "in_review", ("fdr_qa_1",), person="u-1"), row(2, "in_progress", ("fdr_qa_1",), agent="a-dev"),
+                row(3, "blocked", ("fdr_qa_2",), agent="a-dev"), row(4, "in_review", ("fdr_qa_2",), person="u-1")]
+        self.assertEqual([one["identifier"] for one in waiting.wanted_rows(rows, "ACM")], ["ACM-1", "ACM-4"])
+        found, unreadable = waiting.tickets_from(rows, {}, {"p1": "App"}, "ACM")
+        self.assertEqual((sorted(one.identifier for one in found), unreadable), (["ACM-1", "ACM-4"], 0))
+
+
 def decide(kind, fresh, drafts=("it breaks",), maker=""):
     return presses.decide(kind, fresh, TAG_IDS, BY_NAME, list(drafts), "alice", COMMITS, maker)
 
@@ -203,6 +212,8 @@ class LandedTest(unittest.TestCase):
             self.assertFalse(settle.applied_by(dict(landed, assigneeUserId="u-1"), press, BY_NAME), kind)     # the person left on it
             self.assertFalse(settle.applied_by(dict(landed, status="in_review"), press, BY_NAME), kind)
             self.assertFalse(settle.applied_by(dict(landed, labels=[]), press, BY_NAME), kind)
+            both = landed["labels"] + [{"id": TAG_IDS[presses.KINDS[kind].remove], "name": presses.KINDS[kind].remove}]
+            self.assertFalse(settle.applied_by(dict(landed, labels=both), press, BY_NAME), kind)                # the tag it takes off still on
             self.assertFalse(settle.applied_by(dict(landed, assigneeAgentId="a-strat"), press, BY_NAME), kind)
 
     def test_start_is_landed_out_of_the_backlog_as_it_set_it(self):

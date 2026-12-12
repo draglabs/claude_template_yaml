@@ -230,12 +230,12 @@ const showNewer = (doc) => doc.querySelector("button[data-qa-show-newer]");
 
 test("wide: a card whose own content changed without moving is said as changed, once; one that moved and changed is one", async () => {
   const remark = (html, id) => html.replace(new RegExp('(data-qa-card="t-' + id + '" data-qa-card-mark=")[0-9a-f]+'), "$1feedfeed");
-  const lane = FIX("lanes_fragment_lane.html");                    // ACM-2's card moves from Acceptance to QA; nothing else of the board changes
+  const lane = FIX("lanes_fragment_lane.html");                    // ACM-2's card goes back from round 2 to round 1 (In Review both, W-J22: its tag and its button change); nothing else of the board changes
   assert.ok(/data-qa-card="t-ACM-42" data-qa-card-mark="[0-9a-f]+"/.test(lane));
   for (const [body, words] of [
     [lane, "1 ticket changed."],
     [remark(lane, "ACM-42"), "2 tickets changed."],                // another hand changed ACM-42's title too: a team card, its lane the same
-    [remark(lane, "ACM-2"), "1 ticket changed."],                  // ACM-2 moved AND says something else: one ticket
+    [remark(lane, "ACM-2"), "1 ticket changed."],                  // ACM-2 changed in two ways: one ticket
   ]) {
     const h = harness();
     h.answers.board = () => ({ status: 200, body });

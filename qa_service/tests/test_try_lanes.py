@@ -582,7 +582,7 @@ def page_identifiers(page):
 
 
 class LayerRunTest(unittest.TestCase):
-    """A run with the layer: today's page as without it (but its one fdr_start ticket), and the control's new actions over HTTP."""
+    """A run with the layer: today's page as without it (but its one Backlog ticket), and the control's new actions over HTTP."""
 
     @classmethod
     def setUpClass(cls):
@@ -595,7 +595,7 @@ class LayerRunTest(unittest.TestCase):
         return page.request("/")[1]
 
     def test_the_stacked_list_shows_the_same_tickets_with_the_layer(self):
-        # W-J14: but the layer's one ticket carrying fdr_start (NTH-418, north), drawn Not started. The board's cards (W-J5) show the
+        # W-J14: but the layer's one ticket in the Backlog (NTH-418, north), waiting for Start. The board's cards (W-J5) show the
         # layer's other open tickets; the sections, the stacked list, are as without it, but (W-J12, ruled 2026-12-11) the one line of
         # each ticket asking his answer outside Planning (P-415 fdr_blocked, P-420 fdr_question).
         for project, more in (("north", ["NTH-405", "NTH-415", "NTH-418", "NTH-420", "NTH-422"]),

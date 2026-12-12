@@ -1,12 +1,11 @@
 """W-J1 fix-forward 1: what real-browser QA found of the Start press, and the spec owner's two rulings after it.
 
-1. A Start whose update landed and whose comment never did: by W-H16 it stands done (the ticket stands as the press sets it: fdr_start
-   gone and, where the press wrote it, in_progress), its section kept with the remark, its notes back as unsent drafts (W-H15). With an
-   open blocker the press writes no status, so "stands as the press sets it" is the label gone alone, which is W-H15's own case: recorded as
-   not having reached the ticket, the notes back and shown under the notes on tickets no longer waiting.
+1. A Start whose update landed and whose comment never did: by W-H16 it stands done (the ticket stands as the press sets it, W-J22: out
+   of the Backlog, `todo` or on from there, or `blocked` where the press found an open blocker), its section kept with the remark, its
+   notes back as unsent drafts (W-H15).
 2. The pressed section of a Start says which outcome the press had, from the press record (its `waits_on`), on every draw.
 3. A Start pressed from a page drawn while the switch was on, after it went off, says so in its section.
-4. Start refuses when the fresh read finds fdr_start gone: the ticket was started or moved by another hand.
+4. Start refuses when the fresh read finds it out of the Backlog: the ticket was started or moved by another hand.
 5. "It waits on ..." is said only of a blocked-by link (blockerAttention.reason "active_dependency", or no reason given).
 Through the WSGI app against the fake board; every value is made up."""
 import os
@@ -226,7 +225,7 @@ class OutcomeTest(Case):
                 self.assertIn(STARTED_SAID, plain(text))
                 self.assertNotIn(WAITS_SAID, plain(text))
                 head = plain(article(text, "ACM-30") if name.startswith("reload") else text)    # the answer and a redraw: the block alone
-                self.assertNotIn("Not started.", head)
+                self.assertNotIn("In the Backlog.", head)
                 self.assertIn("Started.", head)
                 self.assertNotIn("Waiting", head)
 
@@ -236,7 +235,7 @@ class OutcomeTest(Case):
                 self.assertIn(WAITS_SAID, plain(text))
                 self.assertNotIn(STARTED_SAID, plain(text))
                 head = plain(article(text, "ACM-31") if name.startswith("reload") else text)
-                self.assertNotIn("Not started.", head)
+                self.assertNotIn("In the Backlog.", head)
                 self.assertNotIn("Started.", head)
                 self.assertNotIn("which is still open. Once started", head)
                 self.assertIn("Start pressed while it waited on ACM-40.", head)      # as of the press: true when ACM-40 has closed
@@ -308,7 +307,7 @@ class OldRecordTest(helpers.unittest.TestCase):
 
 
 class LabelGoneTest(Case):
-    """Ruling 4: the fresh read finds fdr_start gone."""
+    """Ruling 4: the fresh read finds it out of the Backlog."""
 
     def check(self, note, listed):
         self.page()

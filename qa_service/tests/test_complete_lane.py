@@ -401,8 +401,7 @@ class LayoutTest(Case):
 
 class LongCountTest(tp.PhaseCase):
     def test_a_lane_counting_a_hundred_or_more_gives_its_name_the_whole_head(self):
-        # Measured in Chromium: beside a three-digit count "Acceptance" broke inside the word (on six lanes at 1100 and 1120 px; on
-        # seven also at 1280 and 1300). Such a head puts its count beside the line above the name; no other head changes.
+        # Measured in Chromium: beside a three-digit count a long lane name broke inside the word (on six lanes at 1100 and 1120 px). Such a head puts its count beside the line above the name; no other head changes.
         heads = lambda text: re.findall(r'<div class="(qa-lane-head[^"]*)">\s*<p class="qa-lane-whose">[^<]*</p>\s*<h3[^>]*>'      # noqa: E731
                                         r'<span class="qa-lane-n">\d</span> ([^<]+)</h3>\s*<p class="qa-lane-count">(\d+)', text)
         self.board.open_rows += [tl.open_row(number) for number in range(500, 598)]

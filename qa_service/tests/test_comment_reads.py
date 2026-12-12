@@ -55,7 +55,7 @@ class IdleTest(ReadsCase):
         self.assertGreaterEqual(kinds["comments"], 3 * 3600 // comment_reads.SAFETY_S)
         self.assertLessEqual(kinds["comments"], 3 * 3600 // (comment_reads.SAFETY_S // 2))
         self.assertEqual(kinds.get("labels", 0), 0)            # W-J22: every wanted label is on this board: none is asked again
-        self.assertEqual(kinds["issues_with_status"], 60)     # W-J22: the Backlog's list (Start), at every refresh, where fdr_start's was
+        self.assertEqual(kinds["issues_with_status"], 60)     # W-J22: the Backlog's list (Start), at every refresh
         self.assertEqual((kinds["open_tickets"], kinds["goals"]), (60, 60))         # the lanes' read, at every refresh (W-J16)
         self.assertEqual(kinds["closed_tickets"], 3600 // archive.LIST_EVERY_S)     # W-J19: the board's Complete lane, one read a period
         self.assertEqual(set(kinds), {"who_am_i", "issues_with_label", "agents", "comments", "issues_with_status", "open_tickets", "goals",

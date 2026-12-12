@@ -1,8 +1,8 @@
 """W-J1: the Start press, on today's page.
 
-A ticket carrying `fdr_start` waits in a stage "Not started" in its project's tab until a presser presses Start: the press posts a
-comment whose first line is `Start` with his notes, clears `fdr_start`, and sets `in_progress` when the fresh read of the ticket shows no
-open blocker; with one open it leaves the status alone. Through the WSGI app against the fake board; every value is made up."""
+A ticket in the Backlog (W-J22) waits in a stage of its own in its project's tab until a presser presses Start: the press posts a
+comment whose first line is `Start` with his notes and sets `todo` when the fresh read of the ticket shows no open blocker, `blocked`
+with one open. Through the WSGI app against the fake board; every value is made up."""
 import os
 import re
 import shutil
@@ -19,7 +19,6 @@ from qa.fakes.services import FakeServices
 from qa.wsgi import App
 
 HOST = tn.HOST
-L5 = {"id": "label-5", "name": "fdr_start"}
 AGENTS = tn.AGENTS + [{"id": "a-builder", "name": "FW_Parallel_Developer"}]
 SAID_OPEN = "It waits on ACM-40, which is still open. Once started, it begins by itself when that one closes."
 
@@ -47,7 +46,7 @@ DONE_40 = dict(OPEN_40, status="done")
 
 
 class Case(tn.Case):
-    """The board of test_notes_presses, with fdr_start on it and two tickets carrying it: ACM-30 with no blocker, ACM-31 waiting on
+    """The board of test_notes_presses, with two tickets in the Backlog: ACM-30 with no blocker, ACM-31 waiting on
     ACM-40, which is open."""
 
     def setUp(self):
@@ -70,7 +69,7 @@ class Case(tn.Case):
 
 class DecideTest(helpers.unittest.TestCase):
     """presses.decide for Start: the fresh read alone decides; the status before the press decides nothing."""
-    LABELS = {"fdr_start": "label-5", "fdr_qa_1": "label-1"}
+    LABELS = {"fdr_qa_1": "label-1"}
 
     def decide(self, row, drafts=()):
         return presses.decide("start", row, self.LABELS, {}, list(drafts), "alice", [("app", tn.SHA)])
@@ -122,7 +121,7 @@ class DecideTest(helpers.unittest.TestCase):
             got = self.decide(start_issue(31, blocked_by=[dict(OPEN_40, identifier=name)])).value
             self.assertEqual((got.status, got.waits_on), ("blocked", ("a ticket",)), name)
 
-    def test_a_ticket_no_longer_carrying_fdr_start_is_refused(self):
+    def test_a_ticket_no_longer_in_the_backlog_is_refused(self):
         for status in ("todo", "in_progress", "blocked", "in_review"):      # W-J22: out of the Backlog, by any hand
             got = self.decide(start_issue(30, status=status))
             self.assertFalse(got.ok)
@@ -130,7 +129,7 @@ class DecideTest(helpers.unittest.TestCase):
 
 
 class StartTicketsTest(helpers.unittest.TestCase):
-    def test_a_row_carrying_fdr_start_is_a_not_started_ticket_with_the_rows_blocker(self):
+    def test_a_row_of_the_backlog_is_a_ticket_waiting_for_start_with_the_rows_blocker(self):
         found, unreadable = waiting.start_tickets_from([start_row(30), start_row(31, blockers=1, blocker="ACM-40"),
                                                         start_row(32, identifier="OTH-32")], {"p1": "App"}, "ACM", set())
         self.assertEqual(unreadable, 0)
@@ -164,7 +163,7 @@ class StartTicketsTest(helpers.unittest.TestCase):
 
 
 class PageTest(Case):
-    def test_a_ticket_carrying_fdr_start_is_drawn_not_started_in_its_projects_tab_before_the_qa_stage_and_counted(self):
+    def test_a_ticket_in_the_backlog_is_drawn_in_its_projects_tab_before_the_qa_stage_and_counted(self):
         text = self.page()
         panel = re.search(r'data-qa-panel="p-p1".*?</div>\n  </div>', text, re.S) or re.search(r'data-qa-panel="p-p1".*', text, re.S)
         body = panel.group(0)
@@ -172,7 +171,7 @@ class PageTest(Case):
         self.assertLess(body.index("ACM-31"), body.index("ACM-1<"))
         self.assertIn("In the Backlog.", tn.section(text, "t-ACM-30") and body)
         tab = re.search(r'data-qa-tab="p-p1"[^>]*><bdi>[^<]*</bdi> <span class="qa-count">(\d+)', text).group(1)
-        self.assertEqual(tab, "4")                                   # ACM-1, ACM-2 and the two not started
+        self.assertEqual(tab, "4")                                   # ACM-1, ACM-2 and the two in the Backlog
         self.assertIn('name="kind" value="start">Start</button>', tn.section(text, "t-ACM-30"))
         self.assertIn('name="kind" value="start">Start</button>', tn.section(text, "t-ACM-31"))
         self.assertIn("A note on ACM-30", tn.section(text, "t-ACM-30"))
@@ -396,7 +395,7 @@ class ForgedStartTest(Case):
         self.assertEqual(self.registry_store().all_presses(), [], fields)
         return response.text
 
-    def test_for_a_ticket_that_does_not_carry_fdr_start_or_is_not_this_projects_nothing_is_read_or_sent(self):
+    def test_for_a_ticket_that_is_not_in_the_backlog_or_is_not_this_projects_nothing_is_read_or_sent(self):
         self.page()
         own = helpers.drawn_stay(self.registry_store(), "id-1", "1")              # ACM-1 waits in round 1: its own page's token
         for ticket, stay in (("id-1", own), ("id-1", "0:1"), ("id-20", "0:1"), ("id-999", "0:1"), ("", "0:1")):
@@ -416,7 +415,7 @@ class ForgedStartTest(Case):
 
 
 class OthersNotesTest(Case):
-    """W-J14 refactor pass: a note written in the Not started stage is its writer's alone, as in every other stage."""
+    """W-J14 refactor pass: a note written in the Backlog stage is its writer's alone, as in every other stage."""
 
     def test_a_pressers_draft_on_a_start_ticket_is_shown_to_him_and_to_no_other_presser_or_viewer(self):
         self.page()

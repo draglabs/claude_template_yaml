@@ -11,7 +11,7 @@ Decides only: no request, no file, no clock.
   ticket. A ticket with a section of its own (waiting in a round, a planning ticket) has no team round; the rest of that rule (a pressed
   section) is the view's (view.team_rounds). Every other ticket keeps its card as it was.
 - **The post's fresh read** (`moved_on_board`): the one ticket read before the comment is written. Whatever moved since the page (closed,
-  waiting for him in a round, no longer asking him, no longer In progress) is said, and nothing is posted.
+  waiting for him in a round, no longer asking him, no longer In Progress) is said, and nothing is posted.
 - **What he is asked** (`asked_of`): the last comment an agent wrote, read when the Open to answer panel is opened (one ticket's
   comments, under the one-ticket floor) and kept; drawn from what is kept.
 """
@@ -56,13 +56,13 @@ DRAFT_CLOSED = " What you typed is kept as your draft: under the ticket in the A
 DRAFT_THERE = " What you typed is kept as your draft, under the ticket there."
 
 # What the panel says of each kind, above the notes box.
-SAYS = {ASK: ("It has been In progress a long time with no run seen on it. Notify the team posts your note as one comment on it, which "
+SAYS = {ASK: ("It has been In Progress a long time with no run seen on it. Notify the team posts your note as one comment on it, which "
               "wakes the agent that holds it; nothing else on the ticket is changed."),
         ANSWER: ("It waits for your answer. Notify the team posts your note as one comment on it, which wakes the agent that holds it; the "
                  "label is not changed by this page.")}
 # W-J17: the same, for a ticket whose kept row SAYS nobody holds it (lanes.nobody_holds): a comment wakes nobody. A row that does not say
 # is taken as held, as the Archive takes it.
-UNHELD_SAYS = {ASK: ("It has been In progress a long time with no run seen on it. Nobody holds this ticket, so Notify the team posts your "
+UNHELD_SAYS = {ASK: ("It has been In Progress a long time with no run seen on it. Nobody holds this ticket, so Notify the team posts your "
                      "note as one comment on it and nobody is woken; nothing else on the ticket is changed."),
                ANSWER: ("It waits for your answer. Nobody holds this ticket, so Notify the team posts your note as one comment on it and "
                         "nobody is woken; the label is not changed by this page.")}

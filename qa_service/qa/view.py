@@ -625,7 +625,7 @@ def sections_of(snapshot: Optional[Snapshot], viewer: Viewer) -> Dict[str, Tuple
 
 def link_sections(snapshot: Optional[Snapshot], viewer: Viewer) -> Dict[str, Tuple[str, str]]:
     """The sections a link to a ticket can land on (ticket_links.index_of): every one of `sections_of` but an Ask the team round's,
-    which is drawn only as the wide page's panel, never in the stacked list or the window: a slow In progress ticket links to the board,
+    which is drawn only as the wide page's panel, never in the stacked list or the window: a slow In Progress ticket links to the board,
     at every width, as an ordinary team card does (ruled 2026-12-11). Its card's Ask the team and panel are as they are."""
     found = sections_of(snapshot, viewer)
     for one in team_rounds(snapshot, viewer):
