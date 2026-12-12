@@ -20,6 +20,9 @@ When every recent run on the company failed (`runs-all-failing`) it does none of
 would start one more run that dies. It says so, exits 1, and wakes only the Lead, once every
 PROBE_MIN, as a probe: the Lead's first run that starts means the host is usable again, the Lead
 says what filled it, and that run's success lifts the hold.
+It also deletes, for good, the closed tickets of the framework's two routines (`Board review`,
+`Framework alignment check`) ROUTINE_KEEP_DAYS after they closed, at most ROUTINE_DELETE_MAX a pass: the
+Lead's log and the Curator's findings live in the planning repo, and runs and costs stay on the board.
 It never touches a run that has started. It needs a board key (cancel and wake are board
 operations in Paperclip) and is meant to run every five minutes, with no agent, from a schedule
 the project sets up. Exit 1 when an action was refused.
@@ -90,6 +93,9 @@ QUIET_MIN = setting("QUIET_MIN", 15)
 QUEUED_MIN = setting("QUEUED_MIN", 10)
 ASSIGNED_MIN = setting("ASSIGNED_MIN", 5)
 FAILED_MIN = setting("FAILED_MIN", 15)
+ROUTINE_KEEP_DAYS = setting("ROUTINE_KEEP_DAYS", 3)
+ROUTINE_DELETE_MAX = int(setting("ROUTINE_DELETE_MAX", 25))
+ROUTINE_TITLES = ("Board review", "Framework alignment check")
 FAILED_RETRIES = setting("FAILED_RETRIES", 2)
 ORPHAN_HOURS = setting("ORPHAN_HOURS", 24)
 FAMILY_SIZE = setting("FAMILY_SIZE", 3)
@@ -421,6 +427,21 @@ def main(argv: list[str]) -> None:
                 print(f"housekeep: REFUSED ({e.code}) moving {i['identifier']} to {target_name}")
                 tally["refused"] += 1
                 failed = True
+        parents = {i.get("parentId") for i in issues if i["status"] in OPEN}
+        old_routine = [i for i in issues if i.get("originKind") == "routine_execution" and i.get("title") in ROUTINE_TITLES
+                       and i["status"] in ("done", "cancelled") and i["id"] not in parents
+                       and (closed := when(i.get("completedAt") or i.get("cancelledAt") or i.get("updatedAt")))
+                       and (now - closed).total_seconds() > ROUTINE_KEEP_DAYS * 86400]
+        for i in old_routine[:ROUTINE_DELETE_MAX]:  # irreversible, on the founder's word; never an open ticket
+            try:
+                req = urllib.request.Request(base + f"/issues/{i['id']}", method="DELETE", headers={"Authorization": "Bearer " + key})
+                urllib.request.urlopen(req, timeout=60).read()
+                tally["deleted"] += 1
+            except urllib.error.HTTPError as e:
+                print(f"housekeep: REFUSED ({e.code}) deleting {i['identifier']} ({i['title']})")
+                tally["refused"] += 1
+        if tally["deleted"]:
+            print(f"housekeep: deleted {tally['deleted']} closed routine ticket(s) older than {ROUTINE_KEEP_DAYS:g} days")
         print(f"housekeep: {sum(summary['open'].values())} open, {sum(working.values())} running, "
               f"{sum(1 for r in runs if r.get('status') == 'queued')} queued; woke {tally['woke']}, "
               f"cancelled {tally['cancelled']}, moved {tally['moved']}, refused {tally['refused']}; waiting on the founder "

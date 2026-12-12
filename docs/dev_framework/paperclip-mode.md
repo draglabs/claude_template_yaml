@@ -553,7 +553,9 @@ agent:** `board_meter.py --housekeep` cancels a run that sat queued without ever
 and wakes the ticket's current assignee, wakes the assignee of a ticket that never got a
 run or whose blockers closed with nothing run since, and wakes the holder of a ticket whose run died 15 minutes ago with nothing since.
 A run that dies twice more in a row is not woken a third time: the ticket stays flagged
-for a person. It touches nothing that has started. **When the last four runs on the
+for a person. It also deletes for good the closed tickets of the two routines (board
+review, alignment check) three days after they close; the founder: "I see no reason to
+keep them beyond a few days". It touches nothing that has started. **When the last four runs on the
 company all failed, on more than one agent, it wakes no ticket:** the agent host or
 Paperclip is at fault, a wake would start one more run that dies, and it reports
 `runs-all-failing` until a run succeeds again, or a run created after the last failure
