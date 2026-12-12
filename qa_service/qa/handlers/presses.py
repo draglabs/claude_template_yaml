@@ -286,11 +286,12 @@ def _press_locked(request: Request, kind: presses.Kind, where: str, ticket) -> s
         if found is not None:
             request.typed_said = notes.once_words(found, ticket, request.app.clock())
         commits = section.commits(request)
-        seen, _, listed = settle.ids_and_comments(board, ticket.id)       # what was on the ticket when this press began: never its own comment
+        # What was on the ticket when this press began (never its own comment); and, for a Send back on round 1, who made the round: an
+        # agent of this board's own list, by the board's own word of who wrote the comment. Nothing of the request names it.
+        seen, unread, listed = settle.ids_and_comments(board, ticket.id)
         maker = presses.tried_by(listed, list(snapshot.agents.values())) if kind.agent == "" else ""
-        planned = presses.decide(kind.name, row, snapshot.labels, snapshot.agents, [one.body for one in drafts], user, commits, maker)
-        if not planned.ok and kind.agent == "" and listed is None and planned.problem.startswith(presses.NO_MAKER.split("%")[0]):
-            planned = Answer(problem=presses.NO_MAKER % (ticket.identifier, "its comments could not be read: " + _))
+        planned = presses.decide(kind.name, row, snapshot.labels, snapshot.agents, [one.body for one in drafts], user, commits, maker,
+                                 presses.NO_MAKER_COMMENT if listed is not None else presses.NO_MAKER_UNREAD % unread)
         if not planned.ok:
             settled = True
             store.release_claim(token)

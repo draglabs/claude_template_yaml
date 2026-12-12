@@ -47,7 +47,8 @@ from . import tabs as tab_rules
 from .archive import holder_of
 from .ticket_links import is_identifier
 from .times import parse_time
-from .presses import RESOLVED as CLOSED_STATUSES            # a closed ticket's statuses: not kept, and in no lane
+# The board's statuses are named once, in presses.py. RESOLVED: a closed ticket's statuses, not kept and in no lane.
+from .presses import BACKLOG, BLOCKED, IN_PROGRESS, IN_REVIEW, TODO, RESOLVED as CLOSED_STATUSES
 from .waiting import TITLE_MAX, blockers_of, label_names, words as _words  # noqa: F401  (TITLE_MAX: read as lanes.TITLE_MAX)
 from .wellformed import as_kept, is_ticket_name, ticket_name, usable_id
 
@@ -56,15 +57,17 @@ if TYPE_CHECKING:
 
 # W-J22: the lanes are the board's own statuses, in the order the spec names them (Done, the closed tickets, ends the row and is drawn
 # from the Archive's kept list, archive_page.complete). A ticket's lane is its status and nothing else.
-BACKLOG, TODO, IN_PROGRESS, IN_REVIEW, BLOCKED = "backlog", "todo", "in_progress", "in_review", "blocked"
 LANES = (BACKLOG, TODO, IN_PROGRESS, IN_REVIEW, BLOCKED)
 # The statuses of an open ticket, as the board's list is asked for them (read on the live board, 2026-12-10).
-OPEN_STATUSES = ("todo", "in_progress", "blocked", "backlog", "in_review")
+OPEN_STATUSES = (TODO, IN_PROGRESS, BLOCKED, BACKLOG, IN_REVIEW)
 # The most rows the one list is asked for. A live row is about 5.3 KB (29 rows, 153 KB, read 2026-12-10): 500 rows are about 2.6 MB,
 # under the 4 MB a board answer may be (transport.MAX_BODY_BYTES). A list that comes back this long is kept as full.
 OPEN_LIMIT = 500
-# The tags the framework puts on a ticket (paperclip-mode.md "Statuses and tags"), each kept whatever else a ticket carries.
-TAGS = ("dev_build", "dev_refactor", "lead_review", "fdr_qa_1", "fdr_qa_2", "fdr_blocked", "fdr_question", "str_question")
+# The tags the framework puts on a ticket, by the status they are a stop of (the spec's table; paperclip-mode.md "Statuses and tags"):
+# the one table, for what a lane's head lists (lanes_page) and for what is kept of a ticket's tags whatever else it carries (TAGS).
+LANE_TAGS = {BACKLOG: (), TODO: (), IN_PROGRESS: ("dev_build", "dev_refactor", "lead_review"), IN_REVIEW: ("fdr_qa_1", "fdr_qa_2"),
+             BLOCKED: ("fdr_blocked", "fdr_question", "str_question")}
+TAGS = tuple(one for lane in LANES for one in LANE_TAGS[lane])
 # What is kept of the board's words, at most (the module's "Bounded"): characters of a title, of a holder's, goal's or project's name (TITLE_MAX,
 # from qa/waiting.py, which the kept closed, waiting and planning lists cut by too, W-J20);
 # characters of an id that is used; tags of one ticket besides the framework's, and characters of one; goals; statuses not known.

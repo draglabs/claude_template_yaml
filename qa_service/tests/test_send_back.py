@@ -126,7 +126,7 @@ class WhoMadeTheRoundTest(BackCase):
         self.board.problems["comments"] = "reading the comments could not be done: the board answered HTTP 500"
         answer = self.back()
         self.assertEqual(self.writes(), [])
-        self.assertIn("cannot be found", answer.text)
+        self.assertIn("cannot be found (its comments could not be read", answer.text)
         self.assertEqual([one.body for one in self.drafts()], ["it breaks on save"])
 
 

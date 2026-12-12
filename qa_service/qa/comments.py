@@ -12,6 +12,9 @@ from .times import parse_time
 NOTES, COMPLETE, ACCEPT, ACCEPT_KEEP = "QA notes", "QA complete", "Accept", "Accept, keep the flag"
 WRITE, CUT, NEW_TICKET = "Write the ticket", "Cut the ticket", "New ticket"
 START = "Start"                                     # W-J1
+# The heading of the comment the builder writes for a QA round (the ticket contract): what the page shows as what to try, and whose
+# author a Send back on round 1 returns the ticket to (presses.tried_by).
+WHAT_TO_TRY = "## What to try"
 BACK = "Back to the team"                           # W-J22: Send back to the team, on a ticket In Review
 FIRST_LINES = {"complete": COMPLETE, "accept": ACCEPT, "accept_keep": ACCEPT_KEEP, "write": WRITE, "cut": CUT, "start": START,
                "back_1": BACK, "back_2": BACK}

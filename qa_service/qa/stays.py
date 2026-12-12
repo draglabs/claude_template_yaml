@@ -25,6 +25,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from typing import Any, Dict, List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple
 
+from .presses import BACKLOG, IN_REVIEW          # the board's statuses, named once (presses.py)
 from .times import parse_time
 
 QA_LABELS = ("fdr_qa_1", "fdr_qa_2")
@@ -32,7 +33,7 @@ PLANNING_LABEL = "fdr_question"
 LABELS = QA_LABELS + (PLANNING_LABEL,)
 # W-J1, W-J22: a ticket in the Backlog has stays as one carrying a waiting label does, under this name (no label: its status), from a read
 # that read the Backlog's list; a row of that list counts only while its status is still `backlog`.
-START_STOP = "backlog"
+START_STOP = BACKLOG
 # What a round's ticket waits at: the label its press takes off (presses.KINDS[...].remove), or the Backlog for Start.
 LABEL_OF_ROUND = {"1": "fdr_qa_1", "2": "fdr_qa_2", "planning": PLANNING_LABEL, "start": START_STOP}
 ROUND_OF_LABEL = {label: round_ for round_, label in LABEL_OF_ROUND.items()}
@@ -126,7 +127,7 @@ def seen_in(rows_by_label: Mapping[str, Sequence[Mapping[str, Any]]], prefix: st
                 if label == START_STOP and (ticket.strip(), label) not in sightings:
                     sightings[(ticket.strip(), label)] = Sighting(ticket.strip(), label, None, _old_since(row), parse_time(row.get("updatedAt")))
                     continue
-                if label in QA_LABELS and row.get("status") != "in_review":
+                if label in QA_LABELS and row.get("status") != IN_REVIEW:
                     continue            # W-J22: a QA round's ticket waits for him only In Review (waiting.tickets_from): its stay too
                 if label in wanted and (ticket.strip(), label) not in sightings:
                     sightings[(ticket.strip(), label)] = Sighting(ticket.strip(), label, blocked_of(row), _old_since(row),

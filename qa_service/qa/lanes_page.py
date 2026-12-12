@@ -41,8 +41,7 @@ SLOW_AFTER_S = 6 * 3600
 LANE_NAMES = {BACKLOG: "Backlog", TODO: "Todo", IN_PROGRESS: "In Progress", IN_REVIEW: "In Review", BLOCKED: "Blocked"}
 WHOSE = {BACKLOG: "Nobody, until you start it", TODO: "Its builder picks it up", IN_PROGRESS: "The builder, refactor developer or Lead",
          IN_REVIEW: "You", BLOCKED: "You, the Strategist, or another ticket"}
-LANE_TAGS = {BACKLOG: (), TODO: (), IN_PROGRESS: ("dev_build", "dev_refactor", "lead_review"), IN_REVIEW: ("fdr_qa_1", "fdr_qa_2"),
-             BLOCKED: ("fdr_blocked", "fdr_question", "str_question")}
+LANE_TAGS = lanes.LANE_TAGS
 # Under a lane's name: its tags (drawn as code), or that it has none.
 FILLS = {lane: tuple(("label", one) for one in tags) or (("text", "No tags"),) for lane, tags in LANE_TAGS.items()}
 # A lane's closing line, said only when it is true of the cards in it (the Blocked lane's from its counts, closing_of).

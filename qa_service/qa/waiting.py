@@ -10,6 +10,7 @@ from dataclasses import asdict, dataclass, field, fields
 from typing import Any, Collection, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from .answer import Answer
+from .presses import BACKLOG, IN_REVIEW          # the board's statuses, named once (presses.py)
 from . import comments as comments_module
 from .wellformed import as_kept, is_ticket_name, ticket_name
 from .times import parse_time  # noqa: F401  (kept here: callers read it as waiting.parse_time)
@@ -18,12 +19,11 @@ FIRST, SECOND = "1", "2"
 LABELS = {"fdr_qa_1": FIRST, "fdr_qa_2": SECOND}
 # W-J1, W-J22: a ticket in the Backlog waits for Start, in a stage of its own before the QA stage. Its list is the Backlog's (a status, not
 # a label): BACKLOG names it where the stays and the lists go by a label's name (stays.START_STOP).
-START, BACKLOG = "start", "backlog"
+START = "start"
 # W-J22: a ticket waits for him in round 1 or 2 only while it is In Review (its tag says the round); one tagged so in another status is
 # the team's, drawn in that status's lane and not counted.
-IN_REVIEW = "in_review"
 ROUND_WORDS = {FIRST: "First look", SECOND: "Final accept", START: "Backlog"}
-WHAT_TO_TRY = "## What to try"
+WHAT_TO_TRY = comments_module.WHAT_TO_TRY
 _REVIEW = re.compile(r"## Review(\s+[—–-].*)?")
 # How many of a ticket's newest comments are asked for. A waiting ticket's "what to try" is within the newest few.
 COMMENTS_READ = 20

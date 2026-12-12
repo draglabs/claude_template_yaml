@@ -1847,8 +1847,14 @@ under the once rule (W-J20).
 | Send back to the team (Notify the team on In Review) | In Review, `fdr_qa_1` | `fdr_qa_1` swapped for `dev_build`, assigned to the agent that wrote the latest `## What to try` (`presses.tried_by`, from the comments the press reads anyway), the person cleared, `in_progress` | "Back to the team posted on X. Sent, with your note. It goes back to the team: fdr_qa_1 is replaced by dev_build and the ticket is handed to <agent>, In Progress." |
 | Send back to the team | In Review, `fdr_qa_2` | `fdr_qa_2` swapped for `dev_refactor`, FW_Refactor_Developer, the person cleared, `in_progress` | as above |
 
-Send back needs a note (with none: "Nothing was sent: a ticket goes back to the team with your note saying why…", no board call). On
-round 1 with no agent to return to (no `## What to try` among the newest 100 comments written by an agent the board lists, or the
+Send back needs a note (with none: "Nothing was sent: a ticket goes back to the team with your note saying why…", no board call). It
+takes **every unsent note of his on the ticket, whichever round it was written in** (`view.goes_back`, `store.claim_notes` `also`): on
+a section In Review that can still be pressed, a note of another round has no Notify the team of its own (ruled 2026-12-11: its comment
+woke nobody, a person holds the ticket), and the button's count is all of them. QA complete and Accept take their own round's notes, as
+before. The agent a round 1 Send back names is the author (`authorAgentId`) of the latest live comment **an agent wrote** whose first
+line is `## What to try`, when the board lists that agent: a person's comment under the heading, one that does not say who wrote it,
+the heading quoted or lower down in a comment, and anything the request carries, name nobody. On
+round 1 with no agent to return to (no such comment among the newest 100, or the
 comments could not be read) nothing is sent, the note stays a draft and the answer says why. An In Review ticket with no person
 assigned has no button and says why (its card and its section); one with neither tag is not a section (its card says so). The planning
 presses (Write, Cut) are as before. **Landed** is the ticket's fresh read standing as the press set it (`settle.applied_by`): the

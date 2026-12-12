@@ -81,18 +81,10 @@ def held_by(press: PressRow, now: float) -> bool:
     return press.state == "unconfirmed" or (press.state == "inflight" and now - press.pressed_at > presses.STALE_INFLIGHT_S)
 
 
-def ids_now(board: Board, ticket_id: str) -> Tuple[str, str]:
-    """The ids of the ticket's comments as JSON, to be kept on a press as what was there when it began; ("", what is known) when
-    they could not be read (the press is then settled by the label alone)."""
-    listed = board.comments(ticket_id, COMMENTS_READ)
-    if not listed.ok:
-        return "", "the comments read: " + listed.what_is_known
-    return json.dumps([one["id"] for one in listed.value if isinstance(one.get("id"), str)]), ""
-
-
 def ids_and_comments(board: Board, ticket_id: str) -> Tuple[str, str, Optional[List[Any]]]:
-    """As ids_now, and the comments read with it (None when they could not be read): a press reads them once (W-J22: Send back finds in
-    them who wrote the latest `## What to try`)."""
+    """(the ids of the ticket's comments as JSON, to be kept on a press as what was there when it began; ""; the comments), or ("", what
+    is known, None) when they could not be read (the press is then settled by the label alone). A press reads them once (W-J22: Send
+    back finds in them who wrote the latest `## What to try`)."""
     listed = board.comments(ticket_id, COMMENTS_READ)
     if not listed.ok:
         return "", "the comments read: " + listed.what_is_known, None

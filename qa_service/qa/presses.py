@@ -157,7 +157,6 @@ BACKLOG, TODO, IN_REVIEW, BLOCKED = "backlog", "todo", "in_review", "blocked"
 # found an open blocker, which the board moves on when that one closes).
 STARTED = (TODO, IN_PROGRESS)
 WAITED = (BLOCKED, TODO, IN_PROGRESS)
-WHAT_TO_TRY = "## What to try"
 
 
 @dataclass(frozen=True)
@@ -247,7 +246,7 @@ def tried_by(listed: Optional[Sequence[Any]], agent_ids: Sequence[str]) -> str:
     it, or the heading quoted or lower down in another comment, neither names an agent nor hides the one that made the round."""
     found = comments.newest([one for one in listed or () if isinstance(one, Mapping) and not one.get("deletedAt")
                              and isinstance(one.get("authorAgentId"), str) and one["authorAgentId"].strip()
-                             and isinstance(one.get("body"), str) and comments.first_line(one["body"]) == WHAT_TO_TRY])
+                             and isinstance(one.get("body"), str) and comments.first_line(one["body"]) == comments.WHAT_TO_TRY])
     author = found["authorAgentId"].strip() if found else ""
     return author if author in set(agent_ids) else ""
 
@@ -262,6 +261,7 @@ NO_PERSON = ("%s is not assigned to a person on the board, so this press is not 
              "is assigned to. Nothing was sent.")
 NO_MAKER = "Nothing was sent: the agent to send %s back to cannot be found (%s). Your note is kept here as your draft."
 NO_MAKER_COMMENT = "no ## What to try comment among its newest comments was written by an agent this board lists"
+NO_MAKER_UNREAD = "its comments could not be read: %s"
 NO_NOTE = ("Nothing was sent: a ticket goes back to the team with your note saying why. Write it in the box, then press Send back to the "
            "team again.")
 
@@ -279,9 +279,10 @@ def open_blockers(row: Mapping[str, Any]) -> Optional[Tuple[str, ...]]:
 
 
 def decide(kind_name: str, row: Mapping[str, Any], board_labels: Mapping[str, str], board_agents: Mapping[str, str],
-           drafts: Sequence[str], by: str, commits: Commits, maker: str = "") -> Answer[Planned]:
+           drafts: Sequence[str], by: str, commits: Commits, maker: str = "", no_maker: str = NO_MAKER_COMMENT) -> Answer[Planned]:
     """The exact update a press sends, from the ticket as its fresh read has it, or why nothing is sent. Every check is made before any
-    write. `maker` (Send back on round 1): the agent that wrote the latest `## What to try`, as presses.tried_by found it ("": none)."""
+    write. `maker` (Send back on round 1): the agent that wrote the latest `## What to try`, as presses.tried_by found it ("": none,
+    and `no_maker` says why: none among the comments read, or they could not be read)."""
     kind = KINDS.get(kind_name)
     ticket = str(row.get("identifier") or "that ticket")
     if kind is None:
@@ -320,7 +321,7 @@ def decide(kind_name: str, row: Mapping[str, Any], board_labels: Mapping[str, st
         return Answer(problem=behind(missing))
     if kind.agent == "":
         if not maker:
-            return Answer(problem=NO_MAKER % (ticket, NO_MAKER_COMMENT))
+            return Answer(problem=NO_MAKER % (ticket, no_maker))
         agent_id = maker
     elif not kind.agent:
         # The board refuses in_progress with no assignee in the same update, so the holder it has is named again.
