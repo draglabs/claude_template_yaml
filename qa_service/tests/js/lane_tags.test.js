@@ -232,3 +232,39 @@ test("the focus resting on a card that a draw hides goes to the board's head, as
   assert.ok(!inHiddenCard(h.doc.activeElement));
   assert.ok(h.doc.activeElement.matches(".qa-board-count"), String(h.doc.activeElement && h.doc.activeElement.outerHTML).slice(0, 80));
 });
+
+// A pointer's click, as a browser sends it: the pointer goes down on the element, then the click (the keyboard's has no pointerdown).
+const pointerClick = (doc, el) => { el.dispatchEvent({ type: "pointerdown", target: el, button: 0 }); return click(doc, el); };
+
+test("a pointer's click on a filter button never closes the open panel: the card stays in the address, the text typed stays", async () => {
+  for (const which of ["in_review fdr_qa_1", "in_progress ~"]) {                 // the open card's lane, and another
+    const h = harness();
+    click(h.doc, card(h.doc, "ACM-1").querySelector("a[data-qa-card-open]"));
+    await settle();
+    h.doc.getElementById("note-t-ACM-1").value = "typed before the filter";
+    const event = pointerClick(h.doc, button(h.doc, which));
+    assert.ok(event.defaultPrevented);
+    await settle();
+    assert.ok(article(h.doc, "ACM-1").hasAttribute("data-qa-open-card"), which);
+    assert.match(h.replaced.slice(-1)[0], /^\/\?tab=p-p1&card=ACM-1&tags=/, which);
+    assert.equal(h.doc.getElementById("note-t-ACM-1").value, "typed before the filter");
+  }
+});
+
+test("any other pointer's click on the board outside the open panel still closes it", async () => {
+  const h = harness();
+  click(h.doc, card(h.doc, "ACM-1").querySelector("a[data-qa-card-open]"));
+  await settle();
+  pointerClick(h.doc, h.doc.querySelectorAll(".qa-lane-head h3")[0]);
+  assert.ok(!article(h.doc, "ACM-1").hasAttribute("data-qa-open-card"));
+});
+
+test("two buttons clicked before the first is drawn: the second adds to the first's choice, which is not lost", async () => {
+  const h = harness({ hold: true });
+  click(h.doc, button(h.doc, "in_review fdr_qa_1"));
+  click(h.doc, button(h.doc, "in_progress ~"));                    // drawn, still, as with no choice: its own value names it alone
+  assert.deepEqual(h.replaced, ["/?tab=p-p1&tags=in_review:fdr_qa_1", "/?tab=p-p1&tags=in_review:fdr_qa_1;in_progress:~"]);
+  assert.equal(h.fetched[1], "/view/board?tab=p-p1&tags=in_review%3Afdr_qa_1%3Bin_progress%3A~");
+  click(h.doc, button(h.doc, "in_review fdr_qa_1"));               // and the same one again, still drawn off, switches it off
+  assert.deepEqual(h.replaced.slice(-1), ["/?tab=p-p1&tags=in_progress:~"]);
+});
