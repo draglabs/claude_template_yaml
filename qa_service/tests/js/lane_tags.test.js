@@ -179,3 +179,35 @@ test("after a click the button is his own control again: no resting mark is left
   assert.equal(h.doc.activeElement, button(h.doc, "in_review fdr_qa_1"));
   assert.equal(h.doc.querySelectorAll("button[data-qa-rest]").length, 0);
 });
+
+// A card the choice does not show is in the page, hidden (display: none): the focus cannot go to it, and is never sent there.
+const inHiddenCard = (el) => Boolean(el && el.closest && el.closest("li[data-qa-card][hidden]"));
+
+test("a card open and then filtered out keeps its panel and what is typed; closed, the focus goes to the board's head, not into the hidden card", async () => {
+  const h = harness();
+  click(h.doc, card(h.doc, "ACM-2").querySelector("a[data-qa-card-open]"));
+  await settle();
+  h.doc.getElementById("note-t-ACM-2").value = "typed, then its card is filtered out";
+  click(h.doc, button(h.doc, "in_review fdr_qa_1"));
+  await settle();
+  assert.ok(card(h.doc, "ACM-2").hasAttribute("hidden"));
+  assert.ok(article(h.doc, "ACM-2").hasAttribute("data-qa-open-card"));               // the panel stays open
+  assert.equal(h.doc.getElementById("note-t-ACM-2").value, "typed, then its card is filtered out");
+  assert.deepEqual(h.replaced.slice(-1), ["/?tab=p-p1&card=ACM-2&tags=in_review:fdr_qa_1"]);
+  click(h.doc, article(h.doc, "ACM-2").querySelector("button[data-qa-card-close]"));
+  assert.ok(!article(h.doc, "ACM-2").hasAttribute("data-qa-open-card"));
+  assert.equal(h.doc.getElementById("note-t-ACM-2").value, "typed, then its card is filtered out");
+  assert.ok(!inHiddenCard(h.doc.activeElement));
+  assert.ok(h.doc.activeElement.matches(".qa-board-count"), h.doc.activeElement.outerHTML.slice(0, 80));
+});
+
+test("the focus resting on a card that a draw hides goes to the board's head, as when its ticket left", async () => {
+  const h = harness();
+  const link = card(h.doc, "ACM-2").querySelector("a[data-qa-card-open]");
+  link.setAttribute("data-qa-rest", "");                        // where the page rests the focus after a card's press (restOnCard)
+  link.focus();
+  await poll(h);                                                // the board drawn again, In Review narrowed to fdr_qa_1
+  assert.ok(card(h.doc, "ACM-2").hasAttribute("hidden"));
+  assert.ok(!inHiddenCard(h.doc.activeElement));
+  assert.ok(h.doc.activeElement.matches(".qa-board-count"), String(h.doc.activeElement && h.doc.activeElement.outerHTML).slice(0, 80));
+});
