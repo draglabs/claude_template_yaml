@@ -15,7 +15,8 @@
         <div class="qa-lane-head{% if lane.count > 99 %} qa-lane-head-long{% endif %}">
           <p class="qa-lane-whose">{{ lane.whose }}</p>
           <h3 id="{{ heading }}"><span class="qa-lane-n">{{ loop.index }}</span> {{ lane.name }}</h3>
-          <p class="qa-lane-count">{{ lane.count }}<span class="qa-sr"> {% if lane.count == 1 %}ticket{% else %}tickets{% endif %}</span></p>
+          {% if lane.get("filter") and lane.filter.on %}<p class="qa-lane-count qa-lane-count-of">{{ lane.filter.shown }} of {{ lane.count }}<span class="qa-sr"> tickets shown</span></p>{% else %}<p class="qa-lane-count">{{ lane.count }}<span class="qa-sr"> {% if lane.count == 1 %}ticket{% else %}tickets{% endif %}</span></p>{% endif %}{% if lane.get("filter") %}
+          <form class="qa-lane-tags" method="get" action="/" aria-label="Filter {{ lane.name }} by tag"><input type="hidden" name="tab" value="{{ tab.id }}">{% include "_phase_field.html" %}{% for b in lane.filter.buttons %}<button class="qa-lane-tag" type="submit" name="tags" value="{{ b.value }}" aria-pressed="{% if b.on %}true{% else %}false{% endif %}" data-qa-lane-tag="{{ lane.lane }} {{ b.token }}"><bdi>{{ b.words }}</bdi> <span class="qa-lane-tag-n">{{ b.count }}</span><span class="qa-sr"> {% if b.count == 1 %}ticket{% else %}tickets{% endif %}</span></button>{% endfor %}</form>{% endif %}
         </div>
         <div class="qa-lane-body">
         <p class="qa-lane-fill">{% for kind, words in lane.fills %}{% if kind == "label" %}<code>{{ words }}</code>{% else %}{{ words }}{% endif %}{% if not loop.last %} {% endif %}{% endfor %}</p>

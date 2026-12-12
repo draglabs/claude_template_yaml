@@ -7,7 +7,7 @@ held press or says a sentence that is said once: that is the open's and the sect
 import json
 from typing import Any, Dict
 
-from .. import fresh, lanes, pages, phases, version_memo, view
+from .. import fresh, lane_filter, lanes, pages, phases, version_memo, view
 from ..web import Request, Response
 from . import archive as archive_handlers, lanes_part, section
 
@@ -44,8 +44,11 @@ def page_part(request: Request, page: Dict[str, Any]) -> Dict[str, Any]:
     and when the board was last heard from."""
     kept = request.store.load_list()
     words, _ = fresh.heard(kept.read_at if kept else None, kept.problem if kept else "", kept.tried_at if kept else None, request.now)
-    return {"config": json.dumps(fresh.config(request.app.services.page_periods), sort_keys=True), "version": version_of(request, page), "ages": fresh.ages(request.now),
-            "heard": words, "phase": phase_id(page)}
+    found = {"config": json.dumps(fresh.config(request.app.services.page_periods), sort_keys=True), "version": version_of(request, page),
+             "ages": fresh.ages(request.now), "heard": words, "phase": phase_id(page)}
+    if "tag_filter" in page:
+        found["tags"] = page["tag_filter"]          # W-J23: the lanes' filter drawn, which the page's own asks carry
+    return found
 
 
 def version(request: Request) -> Response:
@@ -74,9 +77,10 @@ def built_answer(request: Request) -> version_memo.Answer:
 
 def _memo_key(request: Request):
     """Everything the poll's build reads that the store does not hold (version_memo): the person, framed or not, the sub-tab, the tab an
-    open Archive names (archive handlers.asked_tab), the phase as the address gives it, the deployed framework commit."""
+    open Archive names (archive handlers.asked_tab), the phase and the lanes' filter (W-J23) as the address gives them, the deployed
+    framework commit."""
     return (request.user, bool(request.frame_suffix), archive_handlers.sub_of(request), archive_handlers.asked_tab(request),
-            request.query.get(phases.PARAM, ""), request.app.framework_commit)
+            request.query.get(phases.PARAM, ""), request.app.framework_commit, request.query.get(lane_filter.PARAM, ""))
 
 
 def poll_answer(request: Request) -> version_memo.Answer:

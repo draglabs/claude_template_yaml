@@ -60,7 +60,7 @@ def alive(pid):
     return True
 
 
-NONE = "is not a declared switch: this version of the service declares none"
+NONE = "is not a declared switch: the switches are lane-tag-filter"       # W-J23: the one switch declared
 
 
 class Run:
@@ -347,12 +347,23 @@ class ControlTest(unittest.TestCase):
         self.assertIn("'self-refresh' %s" % NONE, answer.get("error", ""))
 
     def test_the_lanes_are_no_switch_the_control_knows_and_every_page_draws_them(self):
-        # W-J16: the last switch is gone; the control's `switch` refuses every name in one sentence (it stays for a later switch).
+        # W-J16: `lanes` is gone; the control's `switch` refuses a name not declared in one sentence, naming those that are.
         status, answer = self.try_run.ctl("switch", {"project": "north", "name": "lanes", "on": True})
         self.assertEqual(status, 400)
         self.assertIn("'lanes' %s" % NONE, answer.get("error", ""))
         for project in ("north", "south"):
             self.assertIn('data-qa-wide="(min-width: 1100px)"', self.signed_in(project).request("/")[1])
+
+    def test_the_lane_filter_is_switched_on_and_off_from_the_control(self):
+        # W-J23: one project's switch; the other's page is as it was.
+        try:
+            status, answer = self.try_run.ctl("switch", {"project": "south", "name": "lane-tag-filter", "on": True})
+            self.assertEqual((status, answer["switches"]), (200, {"lane-tag-filter": True}))
+            self.assertIn('class="qa-lane-tag"', self.signed_in("south").request("/")[1])
+            self.assertNotIn('class="qa-lane-tag"', self.signed_in("north").request("/")[1])
+        finally:
+            self.try_run.ctl("switch", {"project": "south", "name": "lane-tag-filter", "on": False})
+        self.assertNotIn('class="qa-lane-tag"', self.signed_in("south").request("/")[1])
 
     def test_the_short_periods_are_on_the_page(self):
         page = self.signed_in("south").request("/")[1]

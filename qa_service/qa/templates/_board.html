@@ -11,7 +11,7 @@
     {% if waiting.unreadable %}<p class="qa-problem">{{ waiting.unreadable }}</p>{% endif %}{% for lost in waiting.get("lost", ()) %}
     <p class="qa-problem">{{ lost.said }}{% if lost.href %} What you wrote for it is your unsent draft again, under <a href="{{ lost.href }}">Notes on tickets that are no longer waiting</a> in the Planning tab.{% endif %}</p>{% endfor %}
     {% if not waiting.tickets and not waiting.unreadable %}<p class="qa-empty">{{ waiting.empty }}</p>{% endif %}{% if page.get("phase") %}
-{% include "_phases.html" %}{% endif %}
+{% include "_phases.html" %}{% endif %}{% if page.get("tag_filter") is not none %}{% include "_lane_tags_style.html" %}{% endif %}
   {% endif %}</div><!-- board head -->
 
   <nav class="qa-tabs" aria-label="Board projects"><ul>

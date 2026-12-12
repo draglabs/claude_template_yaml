@@ -1464,7 +1464,7 @@ the running service with no deploy and no restart. If switching one on breaks so
 - **One list.** `qa/switches.py` `SWITCHES` declares every switch: `Switch(name, sentence, item, added)`, the name
   the code asks for (lower-case letters, digits and `-`), the sentence a presser reads on the settings page, the
   W-item that added it and the date (`YYYY-MM-DD`). The list is checked when the module loads; a malformed entry or
-  a name declared twice stops the service. It is empty while no feature waits for acceptance.
+  a name declared twice stops the service. It holds every feature that waits for acceptance: today `lane-tag-filter` (W-J23).
 - **One call.** `switches.is_on(project, name)` answers whether the switch is on for that project now. It reads the
   project's store (`feature_switches`) on every call: nothing is kept across requests, so a switch changed by one
   request is seen by the next, on any thread. A name not on the list raises `UndeclaredSwitch` and logs the name; it
@@ -1475,9 +1475,8 @@ the running service with no deploy and no restart. If switching one on breaks so
   when, its state, and a button to switch it. The post (`/settings/switch`, `name` and `state` = `on` or `off`) passes the same gate as every
   settings change and the presser check; a name not on the list or another state is refused with one sentence and
   changes nothing. Each change is a row of the record: who, when, and `feature switch <name>: on` (or `off`). With
-  no switch declared, the section says so in one line: **the list is empty since W-J16** (the switches are paused until the new
-  structure is fully live, the spec's settings page; `lanes` was the last, removed with its feature on for good), and stays as the
-  place a later switch would go. The try harness's `switch` control refuses every name in a sentence.
+  no switch declared, the section says so in one line (the list was empty from W-J16, when `lanes` was removed with its feature on for
+  good, to W-J23). The try harness's `switch` control sets a declared one, and refuses any other name in a sentence naming those declared.
 - **A stored name no longer on the list** is never shown and never on; it is deleted when the store is opened, and
   one log line names what was removed.
 
@@ -1867,6 +1866,30 @@ press sends the same update again without the comment (`assigneeUserId: null` in
 **What stays**, on the new lanes: Open to answer on a Blocked card tagged `fdr_blocked`/`fdr_question` (a comment to its holder, not a
 return; `str_question` is drawn, not counted, no button), Ask the team on an In Progress card slow six hours with no run, the phase
 filter, identifier links, the Archive and its Send to team, Planning, the poll's memo, note-once and drafts.
+
+**A lane's tags are its filter** (W-J23, spec `f706cfa`; behind the switch `lane-tag-filter`, off until switched on on the settings
+page; off, the page is as it was and a choice in the address is ignored). The rule is `qa/lane_filter.py`, applied in `view.build`
+after every count is made.
+
+- **The buttons.** With the switch on, the head of each lane lists the tags its cards carry (the tags each card shows), each with how
+  many cards there carry it, and `no tag` where a card there shows none; a lane with no card lists none, and Done has none. Each is a
+  real button (`aria-pressed`), in a GET form of the page (`tab`, the phase), so it works without script.
+- **What it shows.** None on: every card. One or more on: the cards carrying any of them; the others stay in their place, drawn
+  `hidden`, and the lane's count says `2 of 5`. That lane only: the board's head, its tag list, the tab numbers, the default tab, the
+  other lanes and the stacked list are as they were (the board is narrowed after they are counted).
+- **The address.** `tags=<lane>:<tag>,<tag>;<lane>:...`, lanes by status, `~` for `no tag`, e.g. `/?tab=p-p1&tags=in_review:fdr_qa_1,~`.
+  A tag is written as it is when it is letters, digits, `_`, `.` and `-`, else each other character as %XX of its UTF-8, and the
+  whole value is quoted once more in the address. The choice is the page's, by lane: it holds for that lane on every tab, and a tab
+  whose lane carries none of the chosen tags shows the lane whole. What the address asks is compared with the tags the lanes carry
+  now: an unknown lane or tag is ignored, never an error, and a tag that left every tab's lane drops out (the tab and phase links,
+  the buttons and `#qa-refresh`'s `data-qa-tags` carry the choice as it now holds).
+- **Script.** A button's click changes the address (`history.replaceState`, no page load: an open card's panel and what is typed in
+  it stay) and draws the board part again from `/view/board` with the choice, the focus back on the same button. The page's own
+  asks (`/view/version`, `/view/board`) carry `data-qa-tags`, and every address the script writes (a tab, a card opened or closed,
+  the Archive sub-tab) keeps it. The poll's version covers it: the choice is in the board's print (`tag_filter`, the cards'
+  `hidden`) and the raw `tags=` is in the memo's key.
+- **Not drawn:** in the bubble's window (`frame=1`) nothing of it is drawn and the address's choice is ignored; the stacked list (below
+  1100 px) is today's sections, which the filter does not touch. Nothing is stored and no board call is added.
 
 **What it costs the board.** One refresh (one a minute while a page asks): who, the tag lists (`fdr_qa_1`, `fdr_qa_2`, `fdr_question`),
 the Backlog's list, the agents, the open list and the goals, plus comment reads as before. Before W-J22 the Backlog's place was
@@ -2628,6 +2651,12 @@ variable into words):
   `c read '{"project":"north"}'`, open the view at 1100 px or wider. A card on the move:
   `c ticket '{"project":"north","identifier":"NTH-404","status":"blocked","tags":["fdr_blocked"]}'`, then `c clock
   '{"forward":70}'` for the poll's next read. A list that comes back full: `c board '{"project":"north","filler":600}'`.
+- *A lane's tags are its filter* (W-J23; start with `--with w_j3 --with w_j1`): `c switch
+  '{"project":"north","name":"lane-tag-filter","on":true}'` (or the settings page's switch), `c read '{"project":"north"}'`, open the
+  view at 1100 px or wider. Press a tag in a lane's head; press a second; the lane says `N of M` and the address holds the choice
+  (`tags=in_progress:dev_build`). Reload, copy the address to another tab, wait for the poll (`c clock '{"forward":70}'`). A tag
+  leaving the lane: move the only card carrying it, `c ticket '{"project":"north","identifier":"NTH-404","status":"blocked","tags":["fdr_blocked"]}'`.
+  `"on":false` puts the page back as it was.
 - *The presses' refusals* (W-J22): take a tag or an agent off the board, `c board '{"project":"north","remove_label":"dev_refactor"}'`
   or `'{"project":"north","remove_agent":"FW_Refactor_Developer"}'`, then `c forget '{"project":"north","tables":["board_list"]}'` (the
   ids kept from the board are dropped, as a refusal over an id drops them) and reload; press QA complete on NTH-1: nothing is written and the answer names

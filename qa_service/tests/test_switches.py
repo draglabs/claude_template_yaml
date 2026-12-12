@@ -6,6 +6,8 @@ import sqlite3
 import threading
 from unittest import mock
 
+from markupsafe import escape
+
 import helpers
 import switch_help
 from qa import switches, wsgi
@@ -130,12 +132,13 @@ class PageTest(SettingsCase):
         self.assertIn("No feature switch is declared in this version of the service.", self.section(text))
         self.assertNotIn("<form", self.section(text))
 
-    def test_the_shipped_list_is_empty_and_the_section_first_says_so(self):
-        # W-J16: `lanes` was the last switch; the list stays, empty, as the place a later one would go.
-        self.assertEqual(switches.SWITCHES, ())
+    def test_the_shipped_list_holds_the_lane_filter_and_the_section_first_lists_it(self):
+        # W-J16 emptied the list (`lanes` was the last); W-J23 adds `lane-tag-filter`, off until a presser switches it on.
+        self.assertEqual(switches.names(), ["lane-tag-filter"])
         text = self.client.get("/settings", ALPHA).text
         self.assertEqual(self.headings(text)[1], ("h2", "Feature switches"))
-        self.assertEqual(self.section(text).strip(), "<p>No feature switch is declared in this version of the service.</p>")
+        self.assertIn(str(escape(switches.find("lane-tag-filter").sentence)), self.section(text))
+        self.assertNotIn("No feature switch is declared", self.section(text))
 
     def test_the_intro_says_nothing_of_how_soon_the_view_follows_a_switch(self):
         # W-J16: that sentence went with the last switch (the lists' floor is the view's own business).

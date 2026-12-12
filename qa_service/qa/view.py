@@ -11,7 +11,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Collection, Dict, List, Mapping, Optional, Sequence, Tuple
 
-from . import archive as archive_rules, comments, lanes_page, phases, team as team_rules, presses as press_rules, pressed as pressed_rules, pulls as pull_rules, statuses, tabs as tab_rules
+from . import archive as archive_rules, comments, lane_filter, lanes_page, phases, team as team_rules, presses as press_rules, pressed as pressed_rules, pulls as pull_rules, statuses, tabs as tab_rules
 from .appsite import DEV
 from .board import api_base, issue_url
 from .planning import PlanningTicket
@@ -687,7 +687,7 @@ def _longest_counted(boards: Optional[Mapping[str, Dict[str, Any]]], kept: Any) 
 def _tabs(registration: "Registration", snapshot: Optional[Snapshot], waiting: Dict[str, Any], planning: Dict[str, Any],
           asked: str, framed: bool, extra: Optional[Mapping[str, str]] = None, sub: str = "",
           boards: Optional[Mapping[str, Dict[str, Any]]] = None, board_tabs: Optional[Mapping[str, str]] = None,
-          phase: str = "", kept: Any = None) -> Dict[str, Any]:
+          phase: str = "", kept: Any = None, tags: str = "") -> Dict[str, Any]:
     """The row of tabs: each project that has a ticket on the page, and Planning last. A tab counts the tickets waiting in it
     (a pressed ticket that has left the lists keeps its section and its tab, and is not counted). W-J5, with the lanes drawn (`boards`):
     a tab for every board project with an open ticket (`board_tabs`, id -> the board's name), each counting what its board's head
@@ -725,7 +725,7 @@ def _tabs(registration: "Registration", snapshot: Optional[Snapshot], waiting: D
                or _longest_counted(boards, kept) or tab_rules.PLANNING_TAB)
     current = tab_rules.chosen(asked, ids, default)
     for index, tab in enumerate(ordered):
-        tab.update(href=tab_rules.address(tab["id"], framed, sub=sub, phase=phase), current=tab["id"] == current, index=index)
+        tab.update(href=tab_rules.address(tab["id"], framed, sub=sub, phase=phase, tags=tags), current=tab["id"] == current, index=index)
     return {"tabs": ordered, "tab": current}
 
 
@@ -791,7 +791,7 @@ def build(registration: "Registration", kept: Optional["KeptList"], rows: Mappin
     apps = [_app(repo.name, statuses.for_repo(repo, DEV, rows), today) for repo in registration.repos]
     for app in apps:
         app["tested"] = (tested or {}).get(app["name"]) or {"state": "none", "sentence": NO_RESULT}
-    boards, board_tabs, opened = None, None, None
+    boards, board_tabs, opened, choice = None, None, None, None
     if waiting["state"] == "list":
         entries = list(waiting["tickets"]) + list(planning.get("tickets", [])) + team
         cut = cut_from_of(lanes_in.cut_from, registration.board.ticket_prefix)
@@ -802,6 +802,9 @@ def build(registration: "Registration", kept: Optional["KeptList"], rows: Mappin
                                    presses=_pressed_words(viewer), phases=phases.titles_of(lanes_kept),
                                    standing=lanes_in.kept, cut_from=cut)
         board_tabs = lanes_page.tab_of_ticket(lanes_kept)
+        if lanes_in.tags is not None:
+            # W-J23: the lanes' filter, the page's by lane: of what the address asks, the tags the lanes carry now on any tab.
+            choice = lane_filter.chosen(lane_filter.parse(lanes_in.tags), lane_filter.carried(boards.values()))
         if not waiting["tickets"] and waiting["empty"] in (NOTHING_WAITING, NOTHING_WAITING_PHASE) and any(
                 one["count"] for one in boards.values()):
             # W-J18: a ticket he must answer is counted: the head does not say nothing is waiting above a count that says one is.
@@ -819,7 +822,8 @@ def build(registration: "Registration", kept: Optional["KeptList"], rows: Mappin
             "site_url": registration.dev_origins[0] if registration.dev_origins else "",
             "release_url": "https://%s/release" % registration.qa_host if registration.releases else "",
             "no_result": NO_RESULT, "rerun": rerun or {"state": "absent"}, "harness_said": harness_said or {},
-            **_tabs(registration, snapshot, waiting, planning, tab, framed, archive_tabs, sub, boards, board_tabs, phase, lanes_kept)}
+            **_tabs(registration, snapshot, waiting, planning, tab, framed, archive_tabs, sub, boards, board_tabs, phase, lanes_kept,
+                    lane_filter.encode(choice) if choice else "")}
     # W-J7: which tickets have a section, for where a link to one leads (pages._index); no part of any print
     page["sections"] = link_sections(snapshot, viewer) if waiting["state"] == "list" else {}
     if boards is not None:
@@ -830,9 +834,13 @@ def build(registration: "Registration", kept: Optional["KeptList"], rows: Mappin
                                        page["sections"], api_base(registration.board.base_url), registration.board.ticket_prefix)
         page["boards"] = {one["id"]: dict(boards.get(one["id"]) or lanes_page.empty_board(lanes_in.kept), label=one["label"],
                                           complete=closed[one["id"]]) for one in page["tabs"]}
+        if choice is not None:
+            # W-J23: each board's lanes narrowed by the choice, after every count was made (the head's, the tabs', the default tab's)
+            page["boards"] = {tab_id: lane_filter.narrow(drawn, choice) for tab_id, drawn in page["boards"].items()}
+            page["tag_filter"] = lane_filter.encode(choice)
         page["open_key"] = opened["acts"]["key"] if opened is not None else ""
         page["new_ticket_href"] = tab_rules.address(tab_rules.PLANNING_TAB, framed, "acts-" + NEW_KEY, phase=phase)
-        shown = phases.part(everyone, lanes_in.kept, phase, lanes_in.phase, page["tab"], framed, sub)
+        shown = phases.part(everyone, lanes_in.kept, phase, lanes_in.phase, page["tab"], framed, sub, page.get("tag_filter", ""))
         if shown is not None:
             page["phase"] = shown          # W-J6: the head's phases; no part of any print (a narrowed page's version is the phase's)
         page["team"] = team
@@ -873,6 +881,9 @@ class LanesIn:
     card: str = ""
     asked: Mapping[str, Any] = field(default_factory=dict)        # W-J12: ticket id -> what is kept of what it asks him (store.TeamRead)
     phase: str = ""            # W-J6: the filter the address asks for, as the request gave it: only ever compared (phases.chosen)
+    # W-J23: the lanes' filter the address asks for (`tags=`), as the request gave it: only ever compared (lane_filter.chosen). None: no
+    # filter is drawn (the switch `lane-tag-filter` is off, or the page is the bubble's window).
+    tags: Optional[str] = None
     cut_from: Mapping[str, str] = field(default_factory=dict)     # W-J7: ticket id -> the planning ticket it was cut from (store.load_cut_from)
     closed: Any = None         # W-J19: the Archive's kept closed list (store.ArchiveList, or None): the Complete lane is drawn from it
 
