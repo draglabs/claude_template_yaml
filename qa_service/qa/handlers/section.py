@@ -371,6 +371,33 @@ def with_names(request: Request, board: Board, found: Snapshot, labels: Tuple[st
     return updated
 
 
+TAGS_UNREAD = ("Nothing was sent: the board's tags could not be read, so it could not be confirmed that it still has %s (%s). Try again "
+               "in a moment; nothing is lost.")
+
+
+def with_tag_confirmed(request: Request, board: Board, found: Snapshot, name: str, on_ticket: bool) -> Tuple[Snapshot, str]:
+    """W-J22: the tag a press puts on a ticket, confirmed with the board before the write: (the kept list with the board's own id of it
+    now, or without it when the board no longer has the tag, so the press is refused naming it; ""), or (the list as kept, why) when
+    the board's tags could not be read. An id kept from an earlier read may be of a tag removed since, and an update naming it could
+    hand the ticket on without its tag. Not asked when the ticket itself carries the tag (`on_ticket`: its own fresh read names the id)
+    or the press adds none. One call."""
+    if not name or on_ticket:
+        return found, ""
+    asked = board.labels()
+    if not asked.ok:
+        return found, TAGS_UNREAD % (name, asked.what_is_known)
+    labels = {key: value for key, value in found.labels.items() if key != name}
+    if name in asked.value:
+        labels[name] = asked.value[name]
+    if labels == dict(found.labels):
+        return found, ""
+    updated = replace(found, labels=labels)
+    kept = request.store.load_list()
+    if kept is not None and kept.read_at is not None:
+        request.store.save_list(kept.read_at, updated.to_json())
+    return updated, ""
+
+
 NOT_CONFIRMED = ("Nothing was sent: this page could not confirm that %s is one of this project's tickets (%s). "
                  "Your notes are safe here.")
 

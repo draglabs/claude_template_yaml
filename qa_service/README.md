@@ -1872,8 +1872,11 @@ filter, identifier links, the Archive and its Send to team, Planning, the poll's
 the Backlog's list, the agents, the open list and the goals, plus comment reads as before. Before W-J22 the Backlog's place was
 `fdr_start`'s list, read only on a board with that label: **on such a board (the live one) 8 calls a refresh before and after; on a
 board without it, 7 before and 8 after** (60 more an hour). The labels asked now include `dev_build` and `dev_refactor` (the presses'
-tags), so a board missing one is asked its labels once an hour, as for any wanted label. A press is the same calls as before: one
-ticket read, one comments read, one update.
+tags), so a board missing one is asked its labels once an hour, as for any wanted label. A press that hands a ticket on is four calls: one
+ticket read, the board's tags (the tag it adds is confirmed to be the board's still before the write, `section.with_tag_confirmed`: a
+kept id of a tag removed since is never sent, the press is refused naming the tag, and a tag made again goes with its new id; not asked
+when the ticket carries the tag already), one comments read, one update. Start and the planning presses add no tag: three, as before.
+Finish this press confirms the tag likewise.
 
 **The store.** The open list is kept in a table of its own, `open_lanes` (the lanes are named anew, and the version before would draw a
 lane it does not know); `open_tickets` is emptied at each save. From `a70c959`'s store this version opens clean and reads the open list

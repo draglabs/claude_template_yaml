@@ -350,12 +350,13 @@ class PressTest(Case):
         self.assertEqual(len(self.writes()), 1)
         self.assertEqual(self.board.count("agents"), 1)
 
-    def test_a_press_is_three_board_calls_a_fresh_read_the_comments_that_were_there_and_the_update(self):
-        # The comments are read so that the press's own comment can be told from one already there (W-H4).
+    def test_a_hand_over_is_four_board_calls_a_fresh_read_its_tag_confirmed_the_comments_that_were_there_and_the_update(self):
+        # The comments are read so that the press's own comment can be told from one already there (W-H4); the tag it adds is confirmed
+        # to be the board's still, before the write (W-J22: a kept id of a tag removed since never goes in an update).
         self.page()
         self.board.calls.clear()
         self.post("/press", ticket="id-1", kind="complete")
-        self.assertEqual([name for name, _ in self.board.calls], ["issue", "comments", "update_issue"])
+        self.assertEqual([name for name, _ in self.board.calls], ["issue", "labels", "comments", "update_issue"])
 
     def test_a_ticket_that_comes_back_into_the_round_later_can_be_pressed_again(self):
         self.page()

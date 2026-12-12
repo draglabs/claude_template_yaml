@@ -193,6 +193,47 @@ class BoardBehindTest(BackCase):
         self.assertEqual([(one.round, one.body) for one in self.drafts()], [("1", "it breaks on save"), ("2", "it breaks on save")])
 
 
+class TagRemovedSinceTest(BackCase):
+    """The kept list still holds the id of a tag the board has since removed: no update ever names it."""
+
+    def test_each_hand_over_is_refused_naming_the_tag_with_nothing_written_and_nothing_recorded(self):
+        for kind, ticket, round_, tag in (("back_1", "id-1", "1", "dev_build"), ("complete", "id-1", "1", "dev_refactor"),
+                                          ("accept", "id-2", "2", "lead_review"), ("back_2", "id-2", "2", "dev_refactor")):
+            self.board.label_ids.pop(tag, None)
+            answer = self.back(ticket, kind, round_)
+            self.assertEqual(self.writes(), [], kind)
+            self.assertIn("no tag named %s" % tag, answer.text)
+            self.assertIsNone(self.registry_store().live_press(ticket, round_))
+        self.assertEqual(sorted((one.round, one.body) for one in self.drafts()), [("1", "it breaks on save"), ("2", "it breaks on save")])
+
+    def test_a_tag_made_again_on_the_board_goes_with_its_new_id(self):
+        self.board.label_ids["dev_build"] = "label-10-made-again"
+        self.back()
+        self.assertEqual(sorted(self.writes()[0]["labels"]), ["label-10-made-again", "label-9"])
+
+    def test_tags_that_cannot_be_read_send_nothing(self):
+        self.board.problems["labels"] = "reading the labels could not be done: the board answered HTTP 500"
+        answer = self.back()
+        self.assertEqual(self.writes(), [])
+        self.assertIn("the board&#39;s tags could not be read", answer.text)
+        self.assertEqual([one.body for one in self.drafts()], ["it breaks on save"])
+
+    def test_finish_this_press_does_not_name_a_removed_tag_either(self):
+        self.page()
+        self.board.clock = self.clock
+        self.board.slow = (5, 10 ** 9)                          # the comment is written, the rest never applied
+        self.post("/press", ticket="id-1", kind="complete", inplace=True)
+        self.board.slow = None
+        self.page()
+        self.clock.now = self.registry_store().live_press("id-1", "1").comment_seen_at + 600
+        self.assertIn("Finish this press</button>", self.page())
+        self.board.label_ids.pop("dev_refactor")
+        before = len(self.writes())
+        answer = self.post("/finish", ticket="id-1", round="1", inplace=True)
+        self.assertEqual(len(self.writes()), before)
+        self.assertIn("no tag named dev_refactor", answer.text)
+
+
 class LostAnswerTest(BackCase):
     def test_a_send_back_whose_answer_was_lost_is_never_sent_again_and_lands_by_the_tickets_own_read(self):
         self.board.answer_lost["update_issue"] = "update without its comment"

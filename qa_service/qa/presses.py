@@ -228,6 +228,11 @@ def waits_here(row: Mapping[str, Any], kind: Kind) -> bool:
     return any(isinstance(one, Mapping) and one.get("name") == kind.remove for one in row.get("labels") or [])
 
 
+def carries(row: Mapping[str, Any], tag: str) -> bool:
+    """Whether the ticket, as a read has it, carries the tag of this name with an id of its own."""
+    return bool(tag) and tag in _labels(row)
+
+
 def stop_of(kind: Kind) -> str:
     """What the press's round waits at, for the stays (stays.LABEL_OF_ROUND): its tag, or the Backlog for Start."""
     return kind.remove or BACKLOG

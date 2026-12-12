@@ -90,7 +90,8 @@ class EveryDrawnFactMovesTheVersionTest(Case):
 
 
 class WhatAPressCostsTest(Case):
-    """The board calls of one press: the ticket read, the comments read, the update. No list, no labels, no agents."""
+    """The board calls of one press that hands a ticket on: the ticket read, the tags (the one it adds is confirmed to be the board's
+    still), the comments read, the update. No list, no agents."""
 
     def calls_of(self, **fields):
         self.page()
@@ -98,12 +99,12 @@ class WhatAPressCostsTest(Case):
         self.post("/press", inplace=True, **fields)
         return sorted(name for name, _ in self.board.calls)
 
-    def test_each_hand_over_is_three_calls(self):
+    def test_each_hand_over_is_four_calls(self):
         self.board.comments_by_issue["id-1"] = [{"id": "c1", "body": "## What to try\nx", "createdAt": "2026-12-01T09:00:00Z",
                                                  "authorAgentId": "a-par"}]
         stay = helpers.drawn_stay(self.store(), "id-1", "1")
-        self.assertEqual(self.calls_of(ticket="id-1", kind="back_1", drawn=stay, note="again please"), ["comments", "issue", "update_issue"])
-        self.assertEqual(self.calls_of(ticket="id-2", kind="accept"), ["comments", "issue", "update_issue"])
+        self.assertEqual(self.calls_of(ticket="id-1", kind="back_1", drawn=stay, note="again please"), ["comments", "issue", "labels", "update_issue"])
+        self.assertEqual(self.calls_of(ticket="id-2", kind="accept"), ["comments", "issue", "labels", "update_issue"])
 
     def test_a_refresh_is_eight_calls_and_the_labels_are_not_asked_again(self):
         self.board.calls.clear()

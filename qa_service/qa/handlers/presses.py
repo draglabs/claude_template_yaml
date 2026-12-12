@@ -273,6 +273,12 @@ def _press_locked(request: Request, kind: presses.Kind, where: str, ticket) -> s
     # and is that same press again (W-J11) only when this one sent ids it had just looked up.
     looked_up = all(name not in ids for name, ids in ((kind.add, kept.labels), (kind.agent, kept.agents)) if name)
     snapshot = section.with_names(request, board, kept, (kind.add,) if kind.add else (), (kind.agent,) if kind.agent else ())
+    # The tag it adds is the board's own as of now: a kept id of a tag removed since never goes in an update (one call, before any write).
+    # Not when it was looked up just above (no id of it was kept).
+    snapshot, unconfirmed = section.with_tag_confirmed(request, board, snapshot, kind.add or "",
+                                                       presses.carries(row, kind.add or "") or kind.add not in kept.labels)
+    if unconfirmed:
+        return unconfirmed
     token = secrets.token_hex(8)
     recorded, settled = None, False
     try:
@@ -460,6 +466,9 @@ def _finish_locked(request: Request, live, kind: presses.Kind, ticket) -> str:
         store.mark_rest_applied(live.id, request.app.clock())
         return FINISH_ALREADY % (ticket.identifier, kind.remove or "the Backlog")
     snapshot = section.with_names(request, board, section.snapshot(request), (kind.add,) if kind.add else (), (kind.agent,) if kind.agent else ())
+    snapshot, unconfirmed = section.with_tag_confirmed(request, board, snapshot, kind.add or "", presses.carries(row, kind.add or ""))
+    if unconfirmed:
+        return unconfirmed
     # The same update as the press's: a Send back's agent is the one it named (its record), and its note went in the comment.
     planned = presses.decide(kind.name, row, snapshot.labels, snapshot.agents, ["(sent)"] if kind.name.startswith("back_") else [], user,
                              section.commits(request), live.agent)
