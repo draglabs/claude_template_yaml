@@ -153,3 +153,29 @@ test("switch off: a page with no filter drawn writes its addresses as before, wh
   await poll(h);
   assert.ok(h.fetched.every((url) => !url.includes("tags")), JSON.stringify(h.fetched));
 });
+
+test("a tag that left the lane, drawn by the poll, leaves the choice: the next ask and the next address are without it", async () => {
+  const h = harness();
+  click(h.doc, button(h.doc, "in_review fdr_qa_1"));
+  await settle();
+  h.answers.board = () => ({ status: 200, body: FIX("lanes_tags_fragment_left.html") });
+  await poll(h);
+  assert.equal(h.doc.querySelectorAll("#qa-refresh")[0].getAttribute("data-qa-tags"), "");
+  h.fetched.length = 0;
+  h.answers.version = () => ({ status: 200, body: JSON.stringify({ version: "again", ages: 6000000, heard: "Heard.", board_ok: true, signed_in: true }) });
+  await poll(h);
+  assert.ok(h.fetched.length >= 1 && h.fetched.every((url) => !url.includes("tags")), JSON.stringify(h.fetched));
+  const tab = h.doc.querySelectorAll("a[data-qa-tab]").filter((one) => one.getAttribute("data-qa-tab") === "planning")[0];
+  click(h.doc, tab);
+  assert.deepEqual(h.replaced.slice(-1), ["/?tab=planning"]);
+});
+
+test("after a click the button is his own control again: no resting mark is left on it", async () => {
+  const h = harness();
+  const one = button(h.doc, "in_review fdr_qa_1");
+  one.focus();
+  click(h.doc, one);
+  await settle();
+  assert.equal(h.doc.activeElement, button(h.doc, "in_review fdr_qa_1"));
+  assert.equal(h.doc.querySelectorAll("button[data-qa-rest]").length, 0);
+});

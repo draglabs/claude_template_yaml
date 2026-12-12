@@ -1227,6 +1227,10 @@
           state.ages = fragment.getAttribute("data-qa-ages");
           el.setAttribute("data-qa-version", state.version);
           el.setAttribute("data-qa-ages", state.ages);
+          // W-J23: the lanes' filter as it now holds (a tag that left the lane is out of it, so out of the next address and ask); none
+          // drawn (the switch turned off): the page writes its addresses as before.
+          if (fragment.hasAttribute("data-qa-tags")) el.setAttribute("data-qa-tags", fragment.getAttribute("data-qa-tags"));
+          else el.removeAttribute("data-qa-tags");
           lines.count();
           if (result.held) result.held = heldUnits(doc).length;     // said as the bar says it: what is held back now
           var words = announcement(result);
@@ -1300,12 +1304,13 @@
       var where = win.location;
       win.history.replaceState(null, "", withTags(doc, (where.pathname || "/") + (where.search || "") + (where.hash || "")));
       var board = pressed.closest("[data-qa-board]"), which = pressed.getAttribute("data-qa-lane-tag");
+      if (doc.activeElement !== pressed) pressed.focus({ preventScroll: true });     // not every browser focuses a clicked button
       pressed.setAttribute("data-qa-rest", "");
       draw().then(function () {
         var again = board && doc.contains(board) ? byAttr(board, "button[data-qa-lane-tag]", "data-qa-lane-tag", which) : null;
+        pressed.removeAttribute("data-qa-rest");
         if (!again || again === pressed) return;
-        again.setAttribute("data-qa-rest", "");
-        again.focus({ preventScroll: true });
+        again.focus({ preventScroll: true });      // his own control again: a later change of the board is held back under it
       }).catch(failed);
     });
     doc.addEventListener("visibilitychange", function () {

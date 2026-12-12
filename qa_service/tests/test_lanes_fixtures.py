@@ -138,6 +138,13 @@ class TagFilterFixturesTest(tl.LanesCase):
         self.keep("lanes_tags_fragment_none.html", self.client.get("/view/board?tab=p-p1", tl.HOST))
         self.keep("lanes_tags_fragment_one.html", self.client.get("/view/board?tab=p-p1&tags=in_review:fdr_qa_1", tl.HOST))
         self.keep("lanes_tags_fragment_two.html", self.client.get("/view/board?tab=p-p1&tags=in_review:fdr_qa_1,fdr_qa_2", tl.HOST))
+        # fdr_qa_1 leaves In Review (ACM-1 carries fdr_qa_2 now): the choice drawn is none, though the address still asks for it.
+        self.board.open_rows[0] = tl.open_row(1, "in_review", None, (tv.L2,), assigneeUserId="u-founder")
+        self.board.issues["id-1"]["labels"] = [tv.L2]
+        self.board.rows_by_label["label-1"], self.board.rows_by_label["label-2"] = [], [tv.row(1, (tv.L2,)), tv.row(2, (tv.L2,))]
+        self.refresh()
+        self.keep("lanes_tags_fragment_left.html", self.client.get("/view/board?tab=p-p1&tags=in_review:fdr_qa_1", tl.HOST))
+        self.assertIn('data-qa-lanes data-qa-tags="">', self.found["lanes_tags_fragment_left.html"])
         self.assertIn('data-qa-tags=""', self.found["lanes_tags_page.html"])
         self.assertIn(">1 of 3<", self.found["lanes_tags_fragment_one.html"])
         self.check()
