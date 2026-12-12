@@ -13,7 +13,7 @@ import switch_help
 import test_lanes_board as tb
 import test_lanes_refresh as tl
 import test_view_page as tv
-from qa import lane_filter, switches
+from qa import lane_filter, switches, version_memo
 
 HOST = tb.HOST
 ONE = "in_review:fdr_qa_1"
@@ -221,6 +221,43 @@ class AddressTest(Case):
         self.client.get("/view/version?tags=" + ONE, HOST)
         self.fake.run_behind()
         self.assertEqual(self.board.calls, [])
+
+
+class MemoTest(Case):
+    """The poll's memo (qa/version_memo.py) is keyed by the choice the address asks, read and written again (lane_filter.parse, encode),
+    never by the address's own text: text that names no choice, or the same choice another way, makes no entry of its own, and where no
+    filter is drawn (the switch off, the bubble's window) the parameter is no part of the key."""
+    def polled(self, query):
+        answer = self.client.get("/view/version" + query, HOST)
+        self.assertEqual(answer.status, 200, answer.text[:300])
+        return json.loads(answer.text)["version"]
+
+    def shares_one_entry(self, plain_query, queries):
+        memo = self.app.version_memo
+        plain = self.polled(plain_query)
+        size, used = memo.size("alpha"), memo.used
+        for query in queries:
+            self.assertEqual(self.polled(query), plain, query[:60])
+        self.assertEqual(memo.size("alpha"), size)
+        self.assertEqual(memo.used, used + len(queries))          # each was answered by the entry the plain poll made
+
+    def test_text_that_names_no_choice_is_the_plain_polls_entry(self):
+        self.on()
+        self.shares_one_entry("", ["?tags=garbage%d" % n for n in range(version_memo.PER_PROJECT + 3)]
+                              + ["?tags=done:fdr_qa_%d" % n for n in range(3)] + ["?tags=in_review:" + "x" * lane_filter.MAX_ASKED, "?tags=;;,:"])
+
+    def test_one_choice_is_one_entry_however_the_address_spells_it(self):
+        self.on()
+        self.shares_one_entry("?tags=in_review:fdr_qa_1,fdr_qa_2",
+                              ["?tags=in_review:fdr_qa_2,fdr_qa_1", "?tags=in_review:fdr_qa_2;nonsense;in_review:fdr_qa_1,,;done:x",
+                               "?tags=in_review:%2566dr_qa_1,fdr_qa_2", "?tags=in_review%3Afdr_qa_1%2Cfdr_qa_2"])
+        self.assertNotEqual(self.polled("?tags=in_review:fdr_qa_1"), self.polled("?tags=in_review:fdr_qa_1,fdr_qa_2"))
+
+    def test_where_no_filter_is_drawn_the_parameter_is_no_part_of_the_key(self):
+        asked = ["tags=in_review:fdr_qa_%d" % n for n in range(1, 6)]
+        self.shares_one_entry("", ["?" + one for one in asked])                         # the switch off
+        self.on()
+        self.shares_one_entry("?frame=1", ["?frame=1&" + one for one in asked])         # the bubble's window
 
 
 class EscapedTest(Case):
