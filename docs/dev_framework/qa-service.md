@@ -293,7 +293,7 @@ moves no card, changes no count at the head of the board, and hides no lane. A c
 with no tag has the button `no tag` where a lane holds one. The choice is his view, not
 the board's: it is kept in the page's address, so a refresh, a redraw and a link keep
 it, and a tag that leaves the lane drops out of the choice. The stacked list has no
-lanes and no filter. It ships behind the switch `lane_tag_filter`.
+lanes and no filter. It ships behind the switch `lane-tag-filter`.
 
 **Done ends the row.** The user: "i do not see a column 'complete' at all." It holds
 the tab's ten most recently closed tickets, newest first, each a link to its place in
