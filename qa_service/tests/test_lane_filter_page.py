@@ -112,6 +112,10 @@ class NarrowedTest(Case):
         self.assertEqual(board.count("qa-lane-count-of"), 1)
         # "1 of 3" beside a lane's name leaves it too little room at 1100 px: the count has a line of its own under it.
         self.assertRegex(self.page(path="/?tab=p-p1&tags=" + ONE), r"\.qa-lane-head \.qa-lane-count-of \{ grid-column: 1 / -1; grid-row: 3;")
+        # A card is laid out by its class (display: flex), which the `hidden` attribute alone does not undo: the filter's own rule does,
+        # and it comes with the board's head, so a page drawn before the switch was on gets it with the first fragment.
+        fragment = self.client.get("/view/board?tab=p-p1&tags=" + ONE, HOST).text
+        self.assertIn(".qa-card[hidden] { display: none; }", fragment[fragment.index("data-qa-board-head"):fragment.index("<!-- board head -->")])
 
     def test_several_on_show_any_and_no_tag_works_like_a_tag(self):
         self.on()
