@@ -21,7 +21,7 @@ class OneDraftTest(n.Case):
         self.assertEqual(self.bodies(), ["the same words"])
         self.assertIn("Note saved", first.text)
         self.assertIn("already saved as a draft", second.text)
-        self.assertIn("Notify the team (1)", second.text)
+        self.assertIn("Send back to the team (1)", second.text)          # W-J22: Notify the team on In Review sends it back
 
     def test_a_plain_post_twice_keeps_one_draft_and_lands_on_the_section(self):
         for _ in range(2):
