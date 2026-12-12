@@ -7,6 +7,7 @@ import test_start_press as tsp
 import test_refresh_fixtures as sf
 import test_team_round_http as tt
 import test_view_page as tv
+from qa import lane_filter
 
 FIXTURES = sf.FIXTURES
 
@@ -116,6 +117,29 @@ class PhaseFixturesTest(tl.LanesCase):
         self.refresh()
         self.keep("lanes_phase_fragment_no_app.html", self.client.get("/view/board?tab=p-p1&phase=goal-2", tl.HOST))
         self.assertNotIn('data-qa-tab="p-p1"', self.found["lanes_phase_fragment_no_app.html"])
+        self.check()
+
+
+class TagFilterFixturesTest(tl.LanesCase):
+    """W-J23: the lanes' filter, switched on: the page and its fragment with no choice, the fragment with In Review narrowed to fdr_qa_1
+    and the fragment with that choice and fdr_qa_2 (what a button's click draws)."""
+    keep, check = LanesFixturesTest.keep, LanesFixturesTest.check
+
+    def setUp(self):
+        super().setUp()
+        self.board.blocked_at = "2026-12-01T10:00:00Z"
+        self.refresh()
+        self.refresh()
+        self.found = {}
+        self.store().set_switch(lane_filter.SWITCH, True)
+
+    def test_the_lanes_filter(self):
+        self.keep("lanes_tags_page.html", self.client.get("/?tab=p-p1", tl.HOST))
+        self.keep("lanes_tags_fragment_none.html", self.client.get("/view/board?tab=p-p1", tl.HOST))
+        self.keep("lanes_tags_fragment_one.html", self.client.get("/view/board?tab=p-p1&tags=in_review:fdr_qa_1", tl.HOST))
+        self.keep("lanes_tags_fragment_two.html", self.client.get("/view/board?tab=p-p1&tags=in_review:fdr_qa_1,fdr_qa_2", tl.HOST))
+        self.assertIn('data-qa-tags=""', self.found["lanes_tags_page.html"])
+        self.assertIn(">1 of 3<", self.found["lanes_tags_fragment_one.html"])
         self.check()
 
 

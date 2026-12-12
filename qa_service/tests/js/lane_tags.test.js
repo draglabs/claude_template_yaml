@@ -1,0 +1,155 @@
+/* W-J23: a lane's tags are its filter. The real view.js, run against the service's own page and fragments with the switch on
+   (tests/js/fixtures/lanes_tags_*, drawn by test_lanes_fixtures.py) and, for the switch off, lanes_page.html, in a stand-in document
+   (mini_dom.js). The address is a stand-in location that history.replaceState moves, as a browser's does. */
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const dom = require("./mini_dom.js");
+const api = require("../../qa/static/view.js");
+
+const FIX = (name) => fs.readFileSync(path.join(__dirname, "fixtures", name), "utf8");
+const settle = async () => { for (let i = 0; i < 20; i += 1) await new Promise((resolve) => setImmediate(resolve)); };
+
+function harness(options = {}) {
+  const doc = dom.page(options.html || FIX("lanes_tags_page.html"));
+  const fetched = [], replaced = [], timers = [], held = [];
+  const media = { matches: true, listeners: [], addEventListener(type, fn) { this.listeners.push(fn); } };
+  const answers = {
+    version: () => ({ status: 200, body: JSON.stringify({ version: "moved", ages: 6000000, heard: "Heard.", board_ok: true, signed_in: true }) }),
+    board: (url) => ({ status: 200, body: FIX(/fdr_qa_2/.test(url) ? "lanes_tags_fragment_two.html" : "lanes_tags_fragment_one.html") }),
+  };
+  const location = { pathname: "/", search: options.search || "?tab=p-p1", hash: "" };
+  const win = {
+    document: doc, location,
+    history: { replaceState: (s, t, url) => { replaced.push(url); const at = url.indexOf("?"); location.search = at >= 0 ? url.slice(at).split("#")[0] : ""; } },
+    DOMParser: dom.DOMParser, URLSearchParams,
+    matchMedia: (query) => { media.query = query; return media; },
+    setTimeout: (fn, ms) => { const one = { fn, ms, cleared: false }; timers.push(one); return one; },
+    clearTimeout: (one) => { if (one) one.cleared = true; },
+    scrollBy: () => {}, addEventListener: () => {},
+    fetch: (url, init) => {
+      fetched.push(url);
+      const which = url.startsWith("/view/version") ? "version" : url.startsWith("/view/board") ? "board" : "other";
+      const answer = answers[which] ? answers[which](url) : { status: 200, body: "" };
+      const response = { ok: answer.status < 300, status: answer.status, redirected: false, url,
+                         json: () => Promise.resolve(JSON.parse(answer.body)), text: () => Promise.resolve(answer.body) };
+      if (options.hold && which === "board") return new Promise((resolve) => held.push(() => resolve(response)));      // answered when the test says
+      return Promise.resolve(response);
+    },
+  };
+  win.parent = win;
+  api.start(win, doc);
+  return { doc, win, fetched, replaced, timers, held, answers };
+}
+
+const card = (doc, id) => doc.querySelectorAll("li[data-qa-card]").filter((one) => one.getAttribute("data-qa-card") === "t-" + id)[0];
+const article = (doc, id) => doc.querySelectorAll("article[data-qa-card-of]").filter((one) => one.getAttribute("data-qa-card-of") === "t-" + id)[0];
+const button = (doc, which) => doc.querySelectorAll("button[data-qa-lane-tag]").filter((one) => one.getAttribute("data-qa-lane-tag") === which)[0];
+const click = (doc, el) => { const event = { type: "click", target: el, button: 0 }; el.dispatchEvent(event); return event; };
+const poll = async (h) => { h.timers.filter((one) => !one.cleared && one.ms === 20000).slice(-1)[0].fn(); await settle(); };
+const said = (doc) => doc.querySelectorAll("[data-qa-lines] p, [data-qa-live]").map((one) => one.textContent).join(" ");
+
+test("a page with no choice asks as before, with nothing of the filter in its asks", async () => {
+  const h = harness();
+  await poll(h);
+  assert.ok(h.fetched.length >= 2, JSON.stringify(h.fetched));
+  assert.ok(h.fetched.every((url) => !url.includes("tags")), JSON.stringify(h.fetched));
+});
+
+test("a button's click narrows its lane in place: the address, the board drawn again, the focus back on the button", async () => {
+  const h = harness();
+  const one = button(h.doc, "in_review fdr_qa_1");
+  assert.equal(one.getAttribute("aria-pressed"), "false");
+  assert.ok(!card(h.doc, "ACM-2").hasAttribute("hidden"));
+  one.focus();
+  const event = click(h.doc, one);
+  assert.ok(event.defaultPrevented);                             // no page load
+  await settle();
+  assert.deepEqual(h.replaced, ["/?tab=p-p1&tags=in_review:fdr_qa_1"]);
+  assert.deepEqual(h.fetched, ["/view/board?tab=p-p1&tags=in_review%3Afdr_qa_1"]);
+  assert.ok(card(h.doc, "ACM-2").hasAttribute("hidden"));
+  assert.ok(!card(h.doc, "ACM-1").hasAttribute("hidden"));
+  const again = button(h.doc, "in_review fdr_qa_1");
+  assert.notEqual(again, one);
+  assert.equal(again.getAttribute("aria-pressed"), "true");
+  assert.equal(h.doc.activeElement, again);
+  assert.equal(h.doc.querySelectorAll("[data-qa-newer]").length, 0);          // drawn, not held back under him
+  assert.doesNotMatch(said(h.doc), /ticket/);                                  // no card arrived, left or changed
+});
+
+test("a second button adds to the choice, and the poll then asks with it", async () => {
+  const h = harness();
+  click(h.doc, button(h.doc, "in_review fdr_qa_1"));
+  await settle();
+  click(h.doc, button(h.doc, "in_review fdr_qa_2"));
+  await settle();
+  assert.deepEqual(h.replaced.slice(-1), ["/?tab=p-p1&tags=in_review:fdr_qa_1,fdr_qa_2"]);
+  assert.ok(!card(h.doc, "ACM-2").hasAttribute("hidden"));
+  h.fetched.length = 0;
+  await poll(h);
+  assert.ok(h.fetched.includes("/view/version?tags=in_review%3Afdr_qa_1%2Cfdr_qa_2"), JSON.stringify(h.fetched));
+  assert.ok(h.fetched.includes("/view/board?tab=p-p1&tags=in_review%3Afdr_qa_1%2Cfdr_qa_2"), JSON.stringify(h.fetched));
+});
+
+test("an open card's panel and what is typed in it stay through a click, and the address keeps the card", async () => {
+  const h = harness();
+  click(h.doc, card(h.doc, "ACM-1").querySelector("a[data-qa-card-open]"));
+  await settle();
+  assert.deepEqual(h.replaced, ["/?tab=p-p1&card=ACM-1"]);
+  h.doc.getElementById("note-t-ACM-1").value = "typed before the filter";
+  click(h.doc, button(h.doc, "in_review fdr_qa_1"));
+  await settle();
+  assert.deepEqual(h.replaced.slice(-1), ["/?tab=p-p1&card=ACM-1&tags=in_review:fdr_qa_1"]);
+  assert.ok(article(h.doc, "ACM-1").hasAttribute("data-qa-open-card"));
+  assert.equal(h.doc.getElementById("note-t-ACM-1").value, "typed before the filter");
+});
+
+test("every address the page writes afterwards keeps the choice: a tab, a card opened and closed", async () => {
+  const h = harness();
+  click(h.doc, button(h.doc, "in_review fdr_qa_1"));
+  await settle();
+  const tab = h.doc.querySelectorAll("a[data-qa-tab]").filter((one) => one.getAttribute("data-qa-tab") === "planning")[0];
+  click(h.doc, tab);
+  assert.deepEqual(h.replaced.slice(-1), ["/?tab=planning&tags=in_review:fdr_qa_1"]);
+  const back = h.doc.querySelectorAll("a[data-qa-tab]").filter((one) => one.getAttribute("data-qa-tab") === "p-p1")[0];
+  click(h.doc, back);
+  click(h.doc, card(h.doc, "ACM-1").querySelector("a[data-qa-card-open]"));
+  assert.deepEqual(h.replaced.slice(-1), ["/?tab=p-p1&card=ACM-1&tags=in_review:fdr_qa_1"]);
+  click(h.doc, article(h.doc, "ACM-1").querySelector("button[data-qa-card-close]"));
+  assert.deepEqual(h.replaced.slice(-1), ["/?tab=p-p1&tags=in_review:fdr_qa_1"]);
+});
+
+test("switching the last one off takes the choice out of the address", async () => {
+  const h = harness();
+  click(h.doc, button(h.doc, "in_review fdr_qa_1"));
+  await settle();
+  h.answers.board = () => ({ status: 200, body: FIX("lanes_tags_fragment_none.html") });
+  click(h.doc, button(h.doc, "in_review fdr_qa_1"));
+  await settle();
+  assert.deepEqual(h.replaced.slice(-1), ["/?tab=p-p1"]);
+  assert.deepEqual(h.fetched.slice(-1), ["/view/board?tab=p-p1"]);
+  assert.equal(button(h.doc, "in_review fdr_qa_1").getAttribute("aria-pressed"), "false");
+});
+
+test("a board drawn for an older choice that answers last is not drawn over the newer one", async () => {
+  const h = harness({ hold: true });
+  click(h.doc, button(h.doc, "in_review fdr_qa_1"));
+  click(h.doc, button(h.doc, "in_review fdr_qa_2"));
+  assert.equal(h.held.length, 2);
+  h.held[1]();
+  await settle();
+  h.held[0]();
+  await settle();
+  assert.equal(button(h.doc, "in_review fdr_qa_2").getAttribute("aria-pressed"), "true");
+});
+
+test("switch off: a page with no filter drawn writes its addresses as before, whatever the address holds", async () => {
+  const h = harness({ html: FIX("lanes_page.html"), search: "?tab=p-p1&tags=in_review:fdr_qa_1" });
+  assert.equal(h.doc.querySelectorAll("button[data-qa-lane-tag]").length, 0);
+  const tab = h.doc.querySelectorAll("a[data-qa-tab]").filter((one) => one.getAttribute("data-qa-tab") === "planning")[0];
+  click(h.doc, tab);
+  assert.deepEqual(h.replaced, ["/?tab=planning"]);
+  await poll(h);
+  assert.ok(h.fetched.every((url) => !url.includes("tags")), JSON.stringify(h.fetched));
+});
