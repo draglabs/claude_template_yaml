@@ -1885,7 +1885,9 @@ after every count is made.
   the buttons and `#qa-refresh`'s `data-qa-tags` carry the choice as it now holds; the fragment carries it too, and the page takes it
   from each draw).
 - **Script.** A button's click changes the address (`history.replaceState`, no page load: an open card's panel and what is typed in
-  it stay) and draws the board part again from `/view/board` with the choice, the focus back on the same button. The page's own
+  it stay) and draws the board part again from `/view/board` with the choice, the focus back on the same button. The new choice is
+  the one the page holds with that button switched (not the button's own value, which is for the page without script: a second
+  click before the first is drawn adds to it), and a pointer's click on a button does not close the open panel. The page's own
   asks (`/view/version`, `/view/board`) carry `data-qa-tags`, and every address the script writes (a tab, a card opened or closed,
   the Archive sub-tab) keeps it. The poll's version covers it: the choice is in the board's print (`tag_filter`, the cards'
   `hidden`), and the memo's key holds the choice asked as it is read and written again (`lane_filter.parse`, `encode`), never the

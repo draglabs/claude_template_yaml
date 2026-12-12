@@ -118,6 +118,23 @@
     return (mark >= 0 ? head.slice(0, mark) : head) + (pairs.length ? "?" + pairs.join("&") : "") + tail;
   }
 
+  // A choice (as data-qa-tags holds it: `<lane>:<token>,<token>;<lane>:...`) with one lane's tag switched: taken out if it is in it,
+  // else added. `which`: a button's data-qa-lane-tag, "<lane> <token>". The service writes the choice in its own order at the next draw.
+  function tagSwitched(choice, which) {
+    var space = which.indexOf(" "), lane = which.slice(0, space), token = which.slice(space + 1), found = false;
+    var parts = (choice ? choice.split(";") : []).map(function (part) {
+      var colon = part.indexOf(":");
+      if (colon < 0 || part.slice(0, colon) !== lane) return part;
+      found = true;
+      var tokens = part.slice(colon + 1).split(",").filter(Boolean);
+      var at = tokens.indexOf(token);
+      if (at >= 0) tokens.splice(at, 1); else tokens.push(token);
+      return tokens.length ? lane + ":" + tokens.join(",") : "";
+    }).filter(Boolean);
+    if (!found) parts.push(lane + ":" + token);
+    return parts.join(";");
+  }
+
   // Whether an answer to one of the page's own asks says he is signed out: a 401, or the redirect to the sign-in page, followed.
   function saysSignedOut(response) {
     return response.status === 401 || (Boolean(response.redirected) && /\/signin([?#]|$)/.test(String(response.url || "")));
@@ -1300,10 +1317,14 @@
       var pressed = event.target && event.target.closest ? event.target.closest("button[data-qa-lane-tag]") : null;
       if (!pressed || event.defaultPrevented || state.stopped || tagsDrawn(doc) === null || !win.history || !win.history.replaceState) return;
       event.preventDefault();
-      el.setAttribute("data-qa-tags", pressed.getAttribute("value") || "");
+      // The choice with this button switched, from the choice the page holds now (the one the last click asked a draw for, or the
+      // last draw's), never the button's own value: that was written for the board as drawn, and a click made before an earlier
+      // click's board is drawn would undo that click.
+      var which = pressed.getAttribute("data-qa-lane-tag");
+      el.setAttribute("data-qa-tags", tagSwitched(tagsDrawn(doc), which));
       var where = win.location;
       win.history.replaceState(null, "", withTags(doc, (where.pathname || "/") + (where.search || "") + (where.hash || "")));
-      var board = pressed.closest("[data-qa-board]"), which = pressed.getAttribute("data-qa-lane-tag");
+      var board = pressed.closest("[data-qa-board]");
       if (doc.activeElement !== pressed) pressed.focus({ preventScroll: true });     // not every browser focuses a clicked button
       pressed.setAttribute("data-qa-rest", "");
       draw().then(function () {
@@ -1869,7 +1890,8 @@
       var target = event.target && event.target.closest ? event.target : null;
       if (!target) return;
       var panel = openOne();
-      if (panel && wide() && onBoard(target, panel) && onBoard(down, panel)) {
+      // W-J23: but a lane's filter button: it narrows the lane under the open panel, which stays, as it does from the keyboard.
+      if (panel && wide() && onBoard(target, panel) && onBoard(down, panel) && !target.closest("button[data-qa-lane-tag]")) {
         var control = target.closest("a, button, input, select, textarea, summary, label");
         if (!(control && control.matches("a[data-qa-card-open]"))) close(!control);
       }
