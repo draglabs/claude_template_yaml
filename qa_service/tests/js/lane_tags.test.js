@@ -139,9 +139,30 @@ test("a board drawn for an older choice that answers last is not drawn over the 
   assert.equal(h.held.length, 2);
   h.held[1]();
   await settle();
+  const drawn = h.doc.querySelectorAll("#qa-refresh")[0].getAttribute("data-qa-tags");
+  assert.equal(drawn, "in_review:fdr_qa_1,fdr_qa_2");
   h.held[0]();
   await settle();
   assert.equal(button(h.doc, "in_review fdr_qa_2").getAttribute("aria-pressed"), "true");
+  // The late answer is dropped whole: it is not kept as a newer board held back under him, and the choice the page asks and writes
+  // its addresses with is still the newer one's.
+  assert.equal(h.doc.querySelectorAll("[data-qa-newer]").length, 0);
+  assert.equal(h.doc.querySelectorAll("#qa-refresh")[0].getAttribute("data-qa-tags"), drawn);
+});
+
+test("a click whose draw the service does not answer leaves the button his own control: no resting mark, the next poll asks with the choice", async () => {
+  const h = harness();
+  h.answers.board = () => ({ status: 500, body: "" });
+  const one = button(h.doc, "in_review fdr_qa_1");
+  one.focus();
+  click(h.doc, one);
+  await settle();
+  assert.equal(button(h.doc, "in_review fdr_qa_1"), one);                   // not drawn again
+  assert.ok(!one.hasAttribute("data-qa-rest"));
+  h.fetched.length = 0;
+  h.timers.filter((timer) => !timer.cleared).slice(-1)[0].fn();
+  await settle();
+  assert.ok(h.fetched.includes("/view/version?tags=in_review%3Afdr_qa_1"), JSON.stringify(h.fetched));
 });
 
 test("switch off: a page with no filter drawn writes its addresses as before, whatever the address holds", async () => {
