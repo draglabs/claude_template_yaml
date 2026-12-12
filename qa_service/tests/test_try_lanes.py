@@ -188,11 +188,13 @@ class LayerDataTest(unittest.TestCase):
         for name in ("north", "south"):
             board = self.world.boards[name]
             agents = names(board)
-            unlabelled = [row for row in open_rows(board, name).values() if not row["labels"]]
-            held = {agents.get(row["assigneeAgentId"]) if row["assigneeAgentId"] else None for row in unlabelled}
+            rows = list(open_rows(board, name).values())
+            held = {agents.get(row["assigneeAgentId"]) if row["assigneeAgentId"] else None for row in rows}
             self.assertLessEqual({"FW_Parallel_Developer", "FW_Orchestrator", "FW_Refactor_Developer", "FW_Paperclip_Lead",
                                   "FW_Strategist", None}, held, name)
-            self.assertEqual({row["status"] for row in unlabelled}, set(OPEN.split(",")), name)
+            self.assertEqual({row["status"] for row in rows}, set(OPEN.split(",")), name)
+            # W-J22: one assignee each, an agent or a person, never both
+            self.assertEqual([row["identifier"] for row in rows if row.get("assigneeAgentId") and row.get("assigneeUserId")], [], name)
 
     def test_nobody_holds_a_ticket_as_null(self):
         row = open_rows(self.world.boards["north"])["NTH-404"]
@@ -316,37 +318,35 @@ class LayerDataTest(unittest.TestCase):
 
 
 class StartChildTest(unittest.TestCase):
-    """The fdr_start ticket the w_j3 layer puts on north: counted 1 on its row because of an open child, while its single read's
-    blockedBy is [], so the real Start press (presses.decide, from that read) sets it in progress."""
+    """The Backlog ticket the w_j3 layer puts on north: counted 1 on its row because of an open child, while its single read's
+    blockedBy is [], so the real Start press (presses.decide, from that read) sets it Todo."""
 
     def setUp(self):
         self.made = world("w_j1", "w_j3")
         self.north = self.made.boards["north"]
 
     def test_its_row_counts_the_child_and_its_single_read_names_no_blocker(self):
-        start = self.north.label_ids["fdr_start"]
-        self.assertEqual(start, trydata.START_LABEL_ID)
-        rows = {row["identifier"]: row for row in self.north.issues_with_label(start).value}
+        rows = {row["identifier"]: row for row in self.north.issues_with_status("backlog").value}
         self.assertLessEqual({"NTH-60", "NTH-61", "NTH-63", "NTH-418"}, set(rows))
         attention = rows["NTH-418"]["blockerAttention"]
         self.assertEqual((attention["unresolvedBlockerCount"], attention["reason"], attention["sampleBlockerIdentifier"]),
                          (1, "active_child", "NTH-419"))
         self.assertEqual(set(attention), ATTENTION_KEYS)
         self.assertEqual(get(self.north, "north", "issues/id-NTH-418")[1]["blockedBy"], [])
-        self.assertNotIn("fdr_start", self.made.boards["south"].labels().value)
+        self.assertNotIn("fdr_start", self.north.labels().value)
 
     def test_the_real_start_press_sets_it_in_progress(self):
         from qa import presses
         planned = presses.decide("start", get(self.north, "north", "issues/id-NTH-418")[1], self.north.label_ids, {}, [], "presser",
                                  [("app", None)])
         self.assertTrue(planned.ok, planned.problem)
-        self.assertEqual((planned.value.status, planned.value.waits_on), ("in_progress", ()))
+        self.assertEqual((planned.value.status, planned.value.waits_on), ("todo", ()))
         blocked = presses.decide("start", get(self.north, "north", "issues/id-NTH-61")[1], self.north.label_ids, {}, [], "presser",
                                  [("app", None)])
-        self.assertEqual((blocked.value.status, blocked.value.waits_on), ("", ("NTH-62",)))
+        self.assertEqual((blocked.value.status, blocked.value.waits_on), ("blocked", ("NTH-62",)))
 
     def test_the_two_layers_together_keep_w_j1s_tickets_with_the_full_shapes(self):
-        rows = {row["identifier"]: row for row in self.north.issues_with_label(trydata.START_LABEL_ID).value}
+        rows = {row["identifier"]: row for row in self.north.issues_with_status("backlog").value}
         self.assertEqual(rows["NTH-61"]["blockerAttention"]["reason"], "active_dependency")
         self.assertEqual(set(get(self.north, "north", "issues/id-NTH-61")[1]["blockedBy"][0]), LINK_KEYS)
         self.assertEqual(set(rows["NTH-60"]["blockerAttention"]), ATTENTION_KEYS)
@@ -359,11 +359,14 @@ class AsBeforeTest(unittest.TestCase):
         plain, layered = world(), world("w_j3")
         for name in ("north", "south"):
             before, after = label_lists(plain.boards[name]), label_lists(layered.boards[name])
-            # W-J12: but P-420, fdr_question outside Planning (not a planning ticket: today's page draws it in no section)
-            question = trydata.LABELS["fdr_question"]
-            self.assertEqual(sorted(set(after[question]) - set(before[question])), [{"north": "NTH-420", "south": "STH-420"}[name]])
-            after[question] = [one for one in after[question] if not one.endswith("-420")]
-            self.assertEqual(before, {label: after[label] for label in before}, name)
+            # W-J12: but P-420, fdr_question outside Planning (not a planning ticket: today's page draws it in no section); W-J22: and
+            # P-422, In Review tagged fdr_qa_1 with no person (its section says why it has no button)
+            p = {"north": "NTH", "south": "STH"}[name]
+            for label, extra in ((trydata.LABELS["fdr_question"], p + "-420"), (trydata.LABELS["fdr_qa_1"], p + "-422")):
+                self.assertEqual(sorted(set(after[label]) - set(before[label])), [extra])
+                after[label] = [one for one in after[label] if one != extra]
+            waiting = [trydata.LABELS[one] for one in ("fdr_qa_1", "fdr_qa_2", "fdr_question")]      # the lists the page reads by tag
+            self.assertEqual({label: before.get(label) for label in waiting}, {label: after.get(label) for label in waiting}, name)
 
     def test_without_the_layer_there_are_no_goals_no_runs_and_only_the_standard_tickets(self):
         plain = world()
@@ -595,7 +598,8 @@ class LayerRunTest(unittest.TestCase):
         # W-J14: but the layer's one ticket carrying fdr_start (NTH-418, north), drawn Not started. The board's cards (W-J5) show the
         # layer's other open tickets; the sections, the stacked list, are as without it, but (W-J12, ruled 2026-12-11) the one line of
         # each ticket asking his answer outside Planning (P-415 fdr_blocked, P-420 fdr_question).
-        for project, more in (("north", ["NTH-415", "NTH-418", "NTH-420"]), ("south", ["STH-415", "STH-420"])):
+        for project, more in (("north", ["NTH-405", "NTH-415", "NTH-418", "NTH-420", "NTH-422"]),
+                              ("south", ["STH-405", "STH-415", "STH-420", "STH-422"])):          # W-J22: the Backlog's and P-422 too
             self.assertEqual(page_identifiers(helpers.stack(self.page(self.try_run, project))),
                              sorted(page_identifiers(helpers.stack(self.page(self.plain, project))) + more), project)
 

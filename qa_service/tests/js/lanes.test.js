@@ -172,7 +172,7 @@ test("kept current: the board is drawn again in place and what the cards did is 
   assert.equal(card(h.doc, "ACM-43"), undefined);
   assert.ok(card(h.doc, "ACM-45"));
   const lanes = h.doc.querySelector('[data-qa-board="p-p1"]').querySelectorAll("section.qa-lane");
-  assert.ok(lanes[4].querySelectorAll("li[data-qa-card]").some((one) => one.getAttribute("data-qa-card") === "t-ACM-41"));
+  assert.ok(lanes[3].querySelectorAll("li[data-qa-card]").some((one) => one.getAttribute("data-qa-card") === "t-ACM-41"));   // moved to In Review
   await settle();
   assert.equal(h.doc.querySelector("[data-qa-said]").textContent, "1 ticket arrived, 1 left and 1 changed.");
 });

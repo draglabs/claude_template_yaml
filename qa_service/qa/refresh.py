@@ -96,7 +96,7 @@ def read_board(board: Board, company: str, prefix: str, previous: Optional[Snaps
     `planning_project` is the name of the board's Planning project. With `reads`, a ticket's comments are read only when
     comment_reads says so; the kept ones are used otherwise, and what was read or used is left in `reads.fresh`. What the label lists
     showed is appended to `seen`, for the stays (qa/stays.py): the tickets it returns carry none until they are stamped on. W-J22: the
-    Backlog's list (a status) is read beside the label lists, and its tickets wait for Start (they were fdr_start's before)."""
+    Backlog's list (a status) is read beside the label lists, and its tickets wait for Start."""
     who = board.who_am_i()
     if not who.ok:
         return Answer(problem=who.problem, status=who.status)
@@ -729,7 +729,7 @@ class Refresher:
         # A branch is asked for only when some repo has a pull request to match it with.
         registered = {repo.name for repo in project.registration.repos}
         lists = [pulls.from_json(row.body) for name, row in store.load_pulls().items() if name in registered]
-        # A ticket not started has no branch yet: its single read is not made for one (W-J1).
+        # A ticket in the Backlog has no branch yet: its single read is not made for one (W-J1).
         tickets = [one.id for one in snapshot.tickets if not one.is_start] + [one.id for one in snapshot.planning]
         with self._held(project) as current:
             if current:

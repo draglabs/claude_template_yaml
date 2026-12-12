@@ -164,7 +164,7 @@ def press(request: Request) -> Response:
     if found is None or found[0] in ("new", "orphan"):
         said = section.left_the_list(request, ticket_id, kind.round)
         if kind.name == "start" and said.startswith(section.LEFT_THE_LIST.split(".")[0]):
-            # W-J1 fix-1: it no longer carries fdr_start (another hand); a note typed is kept as a draft all the same, and said so.
+            # W-J1 fix-1: it is no longer in the Backlog (another hand); a note typed is kept as a draft all the same, and said so.
             said = START_LEFT + (section.SAVED_AS_DRAFT if said.endswith(section.SAVED_AS_DRAFT) else "")
         return section.answer(request, "", said)
     where, ticket = found

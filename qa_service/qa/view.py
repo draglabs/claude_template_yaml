@@ -119,7 +119,7 @@ def _waiting(registration: "Registration", kept: Optional["KeptList"], snapshot:
                                  project_id=one.project_id, project=one.project, summary=one.summary),
                 "url": issue_url(board.base_url, board.ticket_prefix, one.identifier), "waited": "", "since": one.since or None,
                 "pressed_only": True, "tab": press_tab(one, snapshot)})
-    # W-J1: the tickets not started come first in a tab, the stage before the QA stage.
+    # W-J1: the tickets in the Backlog come first in a tab, the stage before the QA stage.
     tickets.sort(key=lambda entry: (not entry["ticket"].is_start, not entry["since"], entry["since"] or 0.0, entry["ticket"].identifier))
     unreadable = unreadable_words(snapshot.unreadable)
     return {"state": "list", "tickets": tickets, "empty": NOTHING_WAITING, "unreadable": unreadable,
@@ -532,7 +532,7 @@ START_ROUND = press_rules.START_ROUND
 def start_stage(block: Mapping[str, Any], ticket: Any, viewer: Viewer) -> Dict[str, Any]:
     """W-J1 fix-1: where a Start ticket stands, said at the top of its block, so a press's answer (the block alone) says it at once: "In
     the Backlog." with the open blocker its list row names, or, once a Start of it stands, what that press did (presses.start_head, from the
-    record). A held press is not known to have landed: the ticket is said not started until it settles."""
+    record). A held press is not known to have landed: the ticket is said to be in the Backlog until it settles."""
     press = block.get("press")
     if press and not press["unconfirmed"]:
         ticket_id = getattr(ticket, "ticket", None) or ticket.id

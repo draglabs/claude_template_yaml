@@ -1636,7 +1636,7 @@ test("W-J9 refactor: while a press or a send of a section is on its way, the but
     const other = h.doc.getElementById("acts-t-ACM-2").querySelectorAll("button");
     press(h, "t-ACM-1", "QA complete");
     await settle();
-    assert.deepEqual(acts.querySelectorAll("button").map((one) => one.disabled), [true, true, true, true]);   // the draft's two, Save note, QA complete
+    assert.deepEqual(acts.querySelectorAll("button").map((one) => one.disabled), [true, true, true, true, true]);   // the draft's two, Save note, Send back, QA complete
     assert.ok(other.every((one) => !one.disabled));                      // another ticket's are his to press
     assert.equal(sending(h.doc).length, 1);                              // one line, by the pressed button
     await post.answer("throw");
