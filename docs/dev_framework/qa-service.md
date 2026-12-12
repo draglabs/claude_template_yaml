@@ -283,6 +283,18 @@ decision.
 | Blocked (`blocked`) | `fdr_blocked`, `fdr_question`, `str_question`; none when it waits on another ticket | he does, the Strategist, or the other ticket | Open to answer, on his two |
 | Done (`done`) | none | nobody | none |
 
+**A lane's tags are its filter.** The user: "in review has fdr_qa_1 and fdr_qa_2
+well... those should be a clickable filter.. that way I can select one or both and it
+will filter the list accordingly." The head of each lane lists the tags its cards carry,
+each with its count, and each is a button he switches on or off. With none on, the lane
+shows every card. With one or more on, it shows the cards carrying any of them, and its
+head says how many of how many (`2 of 5`). A lane's filter narrows that lane only; it
+moves no card, changes no count at the head of the board, and hides no lane. A card
+with no tag has the button `no tag` where a lane holds one. The choice is his view, not
+the board's: it is kept in the page's address, so a refresh, a redraw and a link keep
+it, and a tag that leaves the lane drops out of the choice. The stacked list has no
+lanes and no filter. It ships behind the switch `lane_tag_filter`.
+
 **Done ends the row.** The user: "i do not see a column 'complete' at all." It holds
 the tab's ten most recently closed tickets, newest first, each a link to its place in
 the Archive, and under them a link to the whole Archive. It is not counted, has no
