@@ -1658,6 +1658,12 @@
   // section carry the same key.
   function lanesRoot(doc) { return doc.querySelectorAll("main[data-qa-wide]")[0] || null; }
   function cardOf(within, key) { return key ? byAttr(within, "li[data-qa-card]", "data-qa-card", key) : null; }
+  // W-J23: the card where the focus can go: one the lane's filter does not show is in the page, hidden, and takes no focus (the focus
+  // sent to it would be dropped to the page), so it is as a card whose ticket left.
+  function shownCard(within, key) {
+    var card = cardOf(within, key);
+    return card && !card.hasAttribute("hidden") ? card : null;
+  }
   function sectionOf(doc, key) { return key ? byAttr(doc, "article[data-qa-card-of]", "data-qa-card-of", key) : null; }
   function cardHolding(el) { return el && el.closest ? el.closest("li[data-qa-card]") : null; }
   // Where the focus goes from a card that is no longer shown (narrowed): its ticket's title, else the tab.
@@ -1733,7 +1739,7 @@
   // Where the focus goes on a board drawn again when it was on a card: the same card's first link or button, else the board's head
   // (its count), never the page.
   function boardSpot(board, key) {
-    var card = board ? cardOf(board, key) : null;
+    var card = board ? shownCard(board, key) : null;
     var control = card ? card.querySelector("a, button") : null;
     if (control) return control;
     var head = board ? board.querySelector(".qa-board-count") : null;
@@ -1753,7 +1759,7 @@
   }
 
   function restOnCard(board, rest, doc, ctx) {
-    var card = cardOf(board, rest.key);
+    var card = shownCard(board, rest.key);
     var part = card ? card.querySelector("[data-qa-card-act]") : null;
     if (part && rest.said && !part.querySelector(".qa-card-said")) part.insertBefore(doc.importNode(rest.said, true), part.firstChild);
     var sentence = part ? part.querySelector("[tabindex]") : null;
@@ -1796,7 +1802,7 @@
     var cards = { released: null, wide: wide };
     var openOne = function () { return doc.querySelectorAll("article[data-qa-open-card]")[0] || null; };
     var cardLink = function (key) {
-      var card = cardOf(doc, key);
+      var card = shownCard(doc, key);
       return card ? card.querySelector("a[data-qa-card-open]") || card.querySelector("a") : null;
     };
     // The address of an open card (fix-1, b): whenever a panel is open, the address names it, so a reload lands on it. Opening and
