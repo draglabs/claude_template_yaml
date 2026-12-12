@@ -10,7 +10,7 @@ import helpers  # noqa: F401  (puts the service on the path)
 
 import test_lanes_page as tp
 from qa import lanes, lanes_page, team
-from qa.lanes import BLOCKED, IN_PROGRESS, IN_REVIEW, NOT_STARTED, QA
+from qa.lanes import BACKLOG, BLOCKED, IN_PROGRESS, IN_REVIEW
 from qa.waiting import Snapshot, Ticket
 
 NOW, HOUR = tp.NOW, tp.HOUR
@@ -40,11 +40,13 @@ class KindTest(unittest.TestCase):
             (tp.kept("ACM-19", BLOCKED, labels=BLOCKED_LABEL, status="blocked", tab="planning", holder="FW_Strategist"), team.ANSWER),
             (tp.kept("ACM-20", BLOCKED, labels=QUESTION, status="blocked", holder="FW_Strategist"), team.ANSWER),   # the Strategist's, elsewhere
             (tp.kept("ACM-11", BLOCKED, status="blocked", blockers=1, blocker="ACM-2"), None),           # waits on a link: not his
-            (tp.kept("ACM-12", QA, labels=("fdr_qa_1",)), None),
-            (tp.kept("ACM-13", NOT_STARTED, labels=("fdr_start",)), None),
-            (tp.kept("ACM-14", IN_REVIEW, holder="FW_Refactor_Developer", status="in_review", **SLOW), None),   # slow, but in review
-            (tp.kept("ACM-15", BLOCKED, labels=("fdr_blocked", "fdr_qa_1"), status="blocked"), team.ANSWER),   # the label that wins
-            (tp.kept("ACM-16", IN_PROGRESS, status="blocked", **SLOW), team.ASK),                        # stopped, In progress, slow
+            (tp.kept("ACM-12", IN_REVIEW, labels=("fdr_qa_1",)), None),
+            (tp.kept("ACM-13", BACKLOG), None),
+            (tp.kept("ACM-14", IN_REVIEW, holder="FW_Refactor_Developer", **SLOW), None),                # slow, but In Review
+            (tp.kept("ACM-15", BLOCKED, labels=("fdr_blocked", "fdr_qa_1")), team.ANSWER),               # Blocked, tagged for him
+            (tp.kept("ACM-16", BLOCKED, **SLOW), None),                                                  # W-J22: Blocked is not In Progress
+            (tp.kept("ACM-21", IN_PROGRESS, labels=("fdr_blocked",)), None),                             # W-J22: his tag in another status
+            (tp.kept("ACM-22", BLOCKED, labels=("str_question",), holder="FW_Strategist"), None),        # the Strategist's: drawn only
         ]
         for ticket, kind in rows:
             with self.subTest(ticket.identifier):
@@ -83,23 +85,17 @@ class StillTest(unittest.TestCase):
         return team.moved_on_board(kind, data, "ACM-7", planning_project_id="pp", agents=AGENTS, was=was)
 
     def test_ask_the_team_is_refused_once_the_status_left_what_the_page_had_whoever_holds_it(self):
-        # QA of the build: set to in_review with its builder still on it, the lane rule alone (the status decides nothing but blocked)
-        # still read In progress and the note was posted.
-        in_review = row((), status="in_review")
-        self.assertEqual(self.moved(team.ASK, in_review, was="in_progress"), team.STATUS_NOW % ("ACM-7", "in progress", "in review"))
-        self.assertEqual(self.moved(team.ASK, row((), status="blocked"), was="in_progress"), team.STATUS_NOW % ("ACM-7", "in progress", "blocked"))
-        self.assertEqual(self.moved(team.ASK, row((), status="in_progress"), was="blocked"), team.STATUS_NOW % ("ACM-7", "blocked", "in progress"))
-        self.assertEqual(self.moved(team.ASK, row((), status="blocked"), was="blocked"), "")           # a stopped one, slow, as the page had it
-        self.assertEqual(self.moved(team.ASK, row((), status="in_review", assignee="a-ref"), was="in_progress"),
-                         team.LANE_NOW % ("ACM-7", "In review"))                                       # the lane, where it left it
-        self.assertEqual(self.moved(team.ANSWER, row(BLOCKED_LABEL, status="in_progress"), was="blocked"), "")   # the label asks, not the status
-        self.assertIn("nothing was sent", team.STATUS_NOW)
+        # W-J22: the lane is the status: Ask the team goes only while the ticket is In Progress.
+        self.assertEqual(self.moved(team.ASK, row((), status="in_review"), was="in_progress"), team.LANE_NOW % ("ACM-7", "In Review"))
+        self.assertEqual(self.moved(team.ASK, row((), status="blocked"), was="in_progress"), team.LANE_NOW % ("ACM-7", "Blocked"))
+        self.assertEqual(self.moved(team.ASK, row((), status="in_progress"), was="in_progress"), "")
+        self.assertEqual(self.moved(team.ANSWER, row(BLOCKED_LABEL, status="in_progress"), was="blocked"), team.NO_LONGER_ASKS % "ACM-7")
 
     def test_still_the_same(self):
         self.assertEqual(self.moved(team.ANSWER, row(BLOCKED_LABEL)), "")
-        self.assertEqual(self.moved(team.ANSWER, row(QUESTION, status="in_progress")), "")
+        self.assertEqual(self.moved(team.ANSWER, row(QUESTION)), "")
         self.assertEqual(self.moved(team.ASK, row((), status="in_progress")), "")
-        self.assertEqual(self.moved(team.ASK, row((), status="todo", assignee=None)), "")
+        self.assertEqual(self.moved(team.ASK, row((), status="in_progress", assignee=None)), "")
         # In the Planning project only the Strategist's fdr_question ticket waits in Planning's own section (ruled 2026-12-11)
         self.assertEqual(self.moved(team.ANSWER, row(QUESTION, project="pp")), "")
         self.assertEqual(self.moved(team.ANSWER, row(BLOCKED_LABEL, project="pp", assignee="a-strat")), "")
@@ -108,14 +104,14 @@ class StillTest(unittest.TestCase):
         cases = [
             (team.ANSWER, row(BLOCKED_LABEL, status="done"), team.CLOSED_NOW % ("ACM-7", "done")),
             (team.ASK, row((), status="cancelled"), team.CLOSED_NOW % ("ACM-7", "cancelled")),
-            (team.ANSWER, row(("fdr_blocked", "fdr_qa_1")), team.WAITS_NOW % ("ACM-7", "QA (round 1)")),
-            (team.ASK, row(("fdr_qa_2",), status="in_progress"), team.WAITS_NOW % ("ACM-7", "Acceptance (round 2)")),
-            (team.ASK, row(("fdr_start",), status="todo"), team.WAITS_NOW % ("ACM-7", "Not started")),
+            (team.ANSWER, row(("fdr_qa_1",), status="in_review"), team.WAITS_NOW % ("ACM-7", "In Review (fdr_qa_1)")),
+            (team.ASK, row(("fdr_qa_2",), status="in_review"), team.WAITS_NOW % ("ACM-7", "In Review (fdr_qa_2)")),
+            (team.ASK, row((), status="backlog"), team.WAITS_NOW % ("ACM-7", "the Backlog")),
             (team.ANSWER, row(QUESTION, project="pp", assignee="a-strat"), team.WAITS_NOW % ("ACM-7", "Planning")),
             (team.ANSWER, row(("fdr_blocked", "fdr_question"), project="pp", assignee="a-strat"), team.WAITS_NOW % ("ACM-7", "Planning")),
             (team.ANSWER, row((), status="in_progress"), team.NO_LONGER_ASKS % "ACM-7"),
             (team.ASK, row(BLOCKED_LABEL), team.LANE_NOW % ("ACM-7", "Blocked")),
-            (team.ASK, row((), status="in_review", assignee="a-ref"), team.LANE_NOW % ("ACM-7", "In review")),
+            (team.ASK, row((), status="in_review", assignee="a-ref"), team.LANE_NOW % ("ACM-7", "In Review")),
             (team.ASK, row((), status="blocked", blocked_by=[{"identifier": "ACM-2", "status": "todo"}]), team.LANE_NOW % ("ACM-7", "Blocked")),
         ]
         for kind, data, said in cases:

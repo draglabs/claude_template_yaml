@@ -3,6 +3,7 @@ tickets and its goals. Pure: no request, no file, no clock. Every value is made 
 import json
 import unittest
 
+import helpers  # noqa: F401
 from qa import lanes
 
 NOW = 1_800_000_000.0
@@ -39,80 +40,6 @@ def one(kept, n):
     return found[0] if found else None
 
 
-class LaneTableTest(unittest.TestCase):
-    """The spec's table (qa-service.md, "Each tab is a board of six lanes"), one row a line: labels, status, open blockers, holder."""
-
-    def test_the_table(self):
-        L = lanes
-        table = [
-            # labels                      status         blockers holder                     lane
-            (("fdr_start",),               "blocked",     0, "FW_Parallel_Developer",  L.NOT_STARTED),
-            (("fdr_start",),               "blocked",     1, "FW_Parallel_Developer",  L.NOT_STARTED),   # a label wins over a link
-            (("fdr_blocked",),             "blocked",     0, "FW_Orchestrator",        L.BLOCKED),
-            (("fdr_question",),            "blocked",     0, "FW_Strategist",          L.BLOCKED),
-            (("fdr_blocked",),             "blocked",     1, "FW_Parallel_Developer",  L.BLOCKED),
-            ((),                           "blocked",     1, "FW_Orchestrator",        L.BLOCKED),       # waits on an open ticket
-            ((),                           "in_progress", 0, "FW_Parallel_Developer",  L.IN_PROGRESS),
-            ((),                           "todo",        0, "FW_Orchestrator",        L.IN_PROGRESS),
-            ((),                           "backlog",     0, "FW_Strategist",          L.IN_PROGRESS),   # anyone else
-            ((),                           "in_progress", 0, "",                       L.IN_PROGRESS),   # nobody
-            ((),                           "in_review",   0, "FW_Parallel_Developer",  L.IN_PROGRESS),   # the status decides nothing
-            (("fdr_qa_1",),                "in_review",   0, "FW_Developer",           L.QA),
-            ((),                           "in_review",   0, "FW_Refactor_Developer",  L.IN_REVIEW),
-            ((),                           "todo",        0, "FW_Refactor_Developer",  L.IN_REVIEW),
-            (("fdr_qa_2",),                "blocked",     0, "FW_Developer",           L.ACCEPTANCE),
-            (("lead_review",),             "in_review",   0, "FW_Paperclip_Lead",      L.ACCEPTANCE),
-            ((),                           "in_review",   0, "FW_Paperclip_Lead",      L.ACCEPTANCE),
-            # a blocked ticket with no label and no link: its assignee's lane (stopped)
-            ((),                           "blocked",     0, "FW_Parallel_Developer",  L.IN_PROGRESS),
-            ((),                           "blocked",     0, "FW_Refactor_Developer",  L.IN_REVIEW),
-            ((),                           "blocked",     0, "FW_Paperclip_Lead",      L.ACCEPTANCE),
-            # a label that names no lane is no label
-            (("other",),                   "in_progress", 0, "FW_Parallel_Developer",  L.IN_PROGRESS),
-            # two lane labels: where today's page has a rule, it holds (round 2 over round 1, a QA round over fdr_start, any over
-            # lead_review); two that name the same lane are that lane
-            (("fdr_qa_1", "fdr_qa_2"),     "blocked",     0, "FW_Developer",           L.ACCEPTANCE),
-            (("fdr_start", "fdr_qa_1"),    "blocked",     0, "FW_Developer",           L.QA),
-            (("fdr_qa_1", "lead_review"),  "blocked",     0, "FW_Developer",           L.QA),
-            (("fdr_start", "lead_review"), "blocked",     0, "FW_Developer",           L.NOT_STARTED),
-            (("fdr_blocked", "fdr_question"), "blocked",  0, "FW_Developer",           L.BLOCKED),
-            # what stops the work wins (the spec's owner, 2026-12-10): fdr_blocked, fdr_question, then today's page's order
-            (("fdr_blocked", "fdr_qa_1"),  "blocked",     0, "FW_Developer",           L.BLOCKED),
-            (("fdr_question", "fdr_start"), "blocked",    0, "FW_Developer",           L.BLOCKED),
-            (("fdr_qa_2", "fdr_question"), "blocked",     0, "FW_Developer",           L.BLOCKED),
-            (("lead_review", "fdr_blocked", "fdr_qa_2"), "blocked", 0, "FW_Developer", L.BLOCKED),
-            # a label wins over whose the ticket is: the Lead's with a round's label, a builder's with lead_review
-            (("fdr_qa_1",),                "in_review",   0, "FW_Paperclip_Lead",      L.QA),
-            (("fdr_start",),               "todo",        0, "FW_Refactor_Developer",  L.NOT_STARTED),
-            (("lead_review",),             "in_progress", 0, "FW_Parallel_Developer",  L.ACCEPTANCE),
-            # an open link decides only for a `blocked` ticket; a status the list never asked for decides nothing
-            ((),                           "in_progress", 2, "FW_Parallel_Developer",  L.IN_PROGRESS),
-            ((),                           "in_review",   1, "FW_Refactor_Developer",  L.IN_REVIEW),
-            ((),                           "blocked",     3, "FW_Refactor_Developer",  L.BLOCKED),
-            ((),                           "blocked",     1, "",                       L.BLOCKED),
-            ((),                           "something",   0, "FW_Paperclip_Lead",      L.ACCEPTANCE),
-            ((),                           "blocked",     0, "",                       L.IN_PROGRESS),   # stopped, nobody's
-        ]
-        for labels, status, blockers, holder, lane in table:
-            with self.subTest(labels=labels, status=status, blockers=blockers, holder=holder):
-                self.assertEqual(lanes.lane_of(labels, status, blockers, holder), lane)
-
-    def test_every_pair_of_lane_labels_follows_the_one_order(self):
-        order = ("fdr_blocked", "fdr_question", "fdr_qa_2", "fdr_qa_1", "fdr_start", "lead_review")
-        self.assertEqual(lanes.LABEL_ORDER, order)
-        for i, first in enumerate(order):
-            for second in order[i + 1:]:
-                with self.subTest(first=first, second=second):
-                    self.assertEqual(lanes.lane_of((second, first), "blocked", 1, "FW_Paperclip_Lead"), lanes.LANE_OF_LABEL[first])
-
-    def test_stopped_is_blocked_with_no_lane_label_and_no_open_link(self):
-        self.assertTrue(lanes.stopped((), "blocked", 0))
-        self.assertTrue(lanes.stopped(("other",), "blocked", 0))
-        self.assertFalse(lanes.stopped((), "blocked", 1))
-        self.assertFalse(lanes.stopped(("fdr_qa_1",), "blocked", 0))
-        self.assertFalse(lanes.stopped((), "in_progress", 0))
-
-
 class WhatIsKeptTest(unittest.TestCase):
     def test_per_ticket_the_fields_the_lanes_need(self):
         kept = read([row(1, "in_progress", "a-orch", labels=("other",), goalId="goal-1", activeRun={"id": "run-1", "status": "running"},
@@ -144,8 +71,8 @@ class WhatIsKeptTest(unittest.TestCase):
                      row(7, "blocked", "a-orch", blockerAttention=dict(NO_LINK, state="needs_attention", reason="attention_required")),
                      row(8, "blocked", "a-orch", blockerAttention="junk")])
         self.assertEqual((one(kept, 4).blockers, one(kept, 4).blocker, one(kept, 4).lane), (1, "ACM-9", lanes.BLOCKED))
-        # an open child is no blocker: that ticket, blocked with no label and no link, is stopped, in its holder's lane
-        self.assertEqual((one(kept, 5).blockers, one(kept, 5).blocker, one(kept, 5).lane), (0, "", lanes.IN_PROGRESS))
+        # an open child is no blocker; its lane is its status (W-J22)
+        self.assertEqual((one(kept, 5).blockers, one(kept, 5).blocker, one(kept, 5).lane), (0, "", lanes.BLOCKED))
         self.assertEqual((one(kept, 6).blockers, one(kept, 6).blocker), (2, ""))
         self.assertEqual(one(kept, 7).blockers, 0)
         self.assertEqual(one(kept, 8).blockers, 0)
@@ -153,14 +80,6 @@ class WhatIsKeptTest(unittest.TestCase):
     def test_a_goal_id_that_cannot_be_used_is_no_goal(self):
         kept = read([row(9, goalId=" goal-1"), row(10, goalId=7), row(11, goalId="")])
         self.assertEqual([one(kept, n).goal for n in (9, 10, 11)], ["", "", ""])
-
-    def test_a_ticket_with_two_lane_labels_names_them_all_in_the_order(self):
-        ticket = one(read([row(1, "blocked", labels=("fdr_qa_1", "other", "fdr_blocked"))]), 1)
-        self.assertEqual(ticket.lane, lanes.BLOCKED)
-        self.assertEqual(ticket.lane_labels, ("fdr_blocked", "fdr_qa_1"))
-        self.assertTrue(ticket.several_lane_labels)
-        single = one(read([row(2, "blocked", labels=("fdr_qa_1", "other"))]), 2)
-        self.assertEqual((single.lane_labels, single.several_lane_labels), (("fdr_qa_1",), False))
 
     def test_a_title_missing_is_the_identifier(self):
         self.assertEqual(one(read([row(12, title=None)]), 12).title, "ACM-12")
@@ -279,7 +198,7 @@ class BoundedTest(unittest.TestCase):
     def test_a_ticket_keeps_its_lane_labels_and_a_few_others(self):
         names = ["z%03d" % n for n in range(100)] + ["fdr_qa_1", "lead_review", "L" * 500, " "]
         ticket = one(read([row(1, labels=names)]), 1)
-        self.assertEqual(ticket.lane_labels, ("fdr_qa_1", "lead_review"))
+        self.assertEqual([one for one in ticket.labels if one in lanes.TAGS], ["fdr_qa_1", "lead_review"])
         self.assertEqual(len(ticket.labels), lanes.LABELS_MAX + 2)
         self.assertIn("L" * lanes.LABEL_MAX + "…", ticket.labels)
         self.assertNotIn("", ticket.labels)
@@ -344,8 +263,8 @@ class TimeInLaneTest(unittest.TestCase):
         self.assertEqual(one(back, 1).lane_since, NOW + 120)
 
     def test_a_ticket_waiting_under_a_label_shows_the_wait_todays_page_shows(self):
-        waiting = {"id-1": (lanes.QA, NOW - 7200, False), "id-2": (lanes.QA, NOW - 3600, True)}
-        kept = read([row(1, "blocked", labels=("fdr_qa_1",)), row(2, "in_review", labels=("fdr_qa_2",))], waiting=waiting)
+        waiting = {"id-1": (lanes.IN_REVIEW, NOW - 7200, False), "id-2": (lanes.IN_REVIEW, NOW - 3600, True)}
+        kept = read([row(1, "in_review", labels=("fdr_qa_1",)), row(2, "blocked", labels=("fdr_qa_2",))], waiting=waiting)
         self.assertEqual((one(kept, 1).waited_from, one(kept, 1).at_least), (NOW - 7200, False))
         # its lane is not the one today's page has it waiting in: the lane's own sighting
         self.assertEqual((one(kept, 2).waited_from, one(kept, 2).at_least), (min(lanes.parse_time("2027-01-15T06:00:00Z"), NOW), True))
@@ -419,9 +338,10 @@ class KeptTest(unittest.TestCase):
 class UnknownStatusTest(unittest.TestCase):
     """W-J5 fix-1: a status the board has not is a row that could not be read, and is said; a closed one has only left."""
     def test_a_status_the_board_has_not_is_counted_and_a_closed_one_is_not(self):
+        # W-J22: a status not known is counted by status and said, in no lane; never a row that could not be read
         kept = read([row(1), row(2, status="weird"), row(3, status="done"), row(4, status="cancelled")])
         self.assertEqual([ticket.identifier for ticket in kept.tickets], ["ACM-1"])
-        self.assertEqual(kept.unreadable, 1)
+        self.assertEqual((kept.unreadable, kept.strange), (0, (("weird", 1),)))
 
 
 if __name__ == "__main__":

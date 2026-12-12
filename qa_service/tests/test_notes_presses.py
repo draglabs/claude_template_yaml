@@ -24,7 +24,9 @@ AGENTS = [{"id": "a-ref", "name": "FW_Refactor_Developer"}, {"id": "a-lead", "na
 
 
 def fresh(n, *labels, **extra):
-    data = tv.row(n, labels, labelIds=[one["id"] for one in labels], assigneeAgentId="a-builder", status="blocked")
+    # W-J22: a ticket in round 1 or 2 is In Review and the person's (tv.row); any other a builder's, blocked.
+    qa = any(one.get("name") in helpers.QA_TAGS for one in labels)
+    data = tv.row(n, labels, labelIds=[one["id"] for one in labels], **({} if qa else {"assigneeAgentId": "a-builder", "status": "blocked"}))
     data.update(extra)
     return data
 
@@ -145,8 +147,8 @@ class DraftsTest(Case):
         self.save(note="carol's private draft", client=carol)
         mine = self.page()
         self.assertNotIn("carol's private draft", mine)
-        self.assertIn("Notify the team (1)", self.page(carol))
-        self.assertNotIn("Notify the team", section(mine, "t-ACM-1"))
+        self.assertIn("Send back to the team (1)", self.page(carol))         # W-J22: Notify the team on a ticket In Review sends it back
+        self.assertNotIn("Send back to the team (", section(mine, "t-ACM-1"))
         response = self.post("/notify", ticket="id-1", round="1")
         self.assertEqual(self.writes(), [])           # alice has nothing to send; carol's draft stays
         self.assertEqual(len(self.drafts("carol")), 1)
@@ -234,8 +236,9 @@ class PressTest(Case):
         response = self.post("/press", ticket="id-1", kind="complete", inplace=True)
         self.assertEqual(response.status, 200)
         write, = self.writes()
-        self.assertEqual((write["call"], write["ticket"], write["assignee"], write["status"]), ("update_issue", "id-1", "a-ref", "in_progress"))
-        self.assertEqual(write["labels"], ["label-9"])                        # fdr_qa_1 cleared, the ticket's other label kept
+        self.assertEqual((write["call"], write["ticket"], write["assignee"], write["status"], write["clear_user"]),
+                         ("update_issue", "id-1", "a-ref", "in_progress", True))           # W-J22: the person cleared in the same update
+        self.assertEqual(write["labels"], ["label-9", "label-11"])            # fdr_qa_1 swapped for dev_refactor, the other label kept
         self.assertEqual(write["body"].split("\n")[0], "QA complete")
         self.assertIn("> the header is off", write["body"])
         self.assertEqual(self.board.count("add_comment"), 0)                  # no separate comment, so no second wake

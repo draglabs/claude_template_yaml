@@ -154,7 +154,7 @@ class NarrowTest(PhaseCase):
         # ACM-43 (in the phase) is blocked by ACM-41 (open, outside it): narrowed, its box names where ACM-41 stands, not "not read".
         card = tb.card_of(tb.board_of(self.page(path="/?tab=p-p1&phase=goal-2"), "p-p1"), "ACM-43")
         self.assertIn("Waits for ACM-41", card)
-        self.assertIn("In progress, held by Parallel Developer.", card)
+        self.assertIn("In Progress, held by FW_Parallel_Developer.", card)
         self.assertNotIn("not in the open tickets read", card)
 
     def test_counts_follow_the_filter_tab_numbers_included(self):

@@ -144,7 +144,8 @@ def other_of(spec):
 
 
 def label_ids(spec):
-    return {"fdr_qa_1": spec.key + "-l1", "fdr_qa_2": spec.key + "-l2", "lead_review": spec.key + "-l3", "fdr_question": spec.key + "-l4"}
+    return {"fdr_qa_1": spec.key + "-l1", "fdr_qa_2": spec.key + "-l2", "lead_review": spec.key + "-l3", "fdr_question": spec.key + "-l4",
+            "dev_build": spec.key + "-l10", "dev_refactor": spec.key + "-l11"}
 
 
 def ticket_row(spec, n, label, project_id, **extra):
@@ -153,6 +154,7 @@ def ticket_row(spec, n, label, project_id, **extra):
     data = {"id": spec.tid(n), "identifier": spec.ticket(n), "title": "%s ticket %d" % (spec.key, n), "labels": labels,
             "labelIds": [one["id"] for one in labels], "updatedAt": "2026-12-01T10:00:00Z", "projectId": project_id,
             "assigneeAgentId": spec.key + "-builder", "status": "blocked"}
+    helpers.in_review(data, extra)
     data.update(extra)
     return data
 

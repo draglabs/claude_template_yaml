@@ -1,18 +1,21 @@
-"""W-J5: each tab drawn as a board of six lanes (the only full page since W-J16; the bubble's window and a narrow window lay the same page
-out as the stacked list). The cards, their lanes and the head's counts, decided from the
-lanes' kept read (W-J4, `lanes.kept_of`) and today's sections (view.build's entries). Decides only: no request, no file, no clock.
+"""W-J5, W-J22: each tab drawn as a board of lanes, and the lanes are the board's own statuses (the only full page since W-J16; the
+bubble's window and a narrow window lay the same page out as the stacked list). The cards, their lanes and the head's counts, decided
+from the lanes' kept read (W-J4, `lanes.kept_of`) and today's sections (view.build's entries). Decides only: no request, no file, no
+clock.
 
-- **A card for every open ticket the service knows on a tab.** A ticket of the kept open list is in the lane `lanes.lane_of` gave it. A
-  ticket today's page has a section for (waiting in a round, a planning ticket, a pressed one keeping its section) is a card too, in its
-  section's tab: one still waiting in a round is in that round's lane, by `lanes.lane_of` with the round's label, whatever the open list
-  says (the label lists are what its presses go by); one the open list does not hold (not read yet, cut at its limit) is in its round's
-  lane. A pressed one that left the lists is in the lane the open list gives it, else in its round's.
-- **What waits for him** (`counted`): a card in one of his lanes by a label that asks him to act (`fdr_start`, `fdr_blocked`,
-  `fdr_question`, `fdr_qa_1`, `fdr_qa_2`), not a pressed one, and not one whose press the board has not answered (said apart:
-  `settling`). `lead_review` and the Lead's unlabelled tickets are shown as accepted and not counted. The head and the tab count it alike.
+- **A card for every open ticket the service knows on a tab, in the lane of its status** (Backlog, Todo, In Progress, In Review, Blocked;
+  Done, the closed tickets, ends the row: archive_page.complete). No rule but the status places a card. A ticket today's page has a
+  section for (waiting in a round, a planning ticket, a pressed one keeping its section) is a card too, in its section's tab: one still
+  waiting in a round is in that round's status (round 1 and 2 In Review, Start the Backlog, a planning ticket Blocked: what the round's
+  list holds it by), whatever an older open list says; a pressed one that left the lists is in the lane the open list gives it.
+- **Tags** (a ticket's labels, as the board names them) are on every card, and the board's head lists every tag on the tab, with how
+  many cards carry it. A card with no tag where its status has tags (In Progress, In Review; Blocked when it waits on no ticket) says so.
+- **What waits for him** (`counted`, the one count of the tab, the head, the stack and the window): every Backlog card; an In Review
+  card tagged `fdr_qa_1` or `fdr_qa_2`; a Blocked card tagged `fdr_blocked` or `fdr_question`. Not a pressed one, and not one whose press
+  the board has not answered (said apart: `settling`).
 - **What a card cannot know is not said.** The list row carries no run's history: "not picked up" is said only where the row's
   `startedAt` is null AND this service saw no run on it (no run active at a read, none in the runs it read); "slow" only for an In
-  progress card, in that lane SLOW_AFTER_S, with no run now, whose last run known (the runs read, else this service's own sightings)
+  Progress card, in that lane SLOW_AFTER_S, with no run now, whose last run known (the runs read, else this service's own sightings)
   is as old. Where neither knows, nothing is said.
 - **Cost.** Nothing here reads anything: the board is drawn from what is kept.
 """
@@ -22,8 +25,8 @@ import hashlib
 import re
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
-from . import agent_names, lanes, tabs as tab_rules
-from .lanes import ACCEPTANCE, BLOCKED, IN_PROGRESS, IN_REVIEW, LANES, NOT_STARTED, QA
+from . import lanes, tabs as tab_rules
+from .lanes import BACKLOG, BLOCKED, IN_PROGRESS, IN_REVIEW, LANES, TODO
 from .times import parse_time
 from .waiting import how_long
 
@@ -31,55 +34,47 @@ from .waiting import how_long
 # columns need about 160 px each to keep an identifier, a two-line title and a button readable: 6 x 160 + 5 gaps + the page's margins.
 WIDE_PX = 1100
 WIDE_QUERY = "(min-width: %dpx)" % WIDE_PX
-# W-J19: seven lanes share the row (Complete ends it). Below this width a lane is under about 160 px, and the stylesheet tightens the row
-# (gaps, a lane head's padding and type) so a lane's name breaks between words, never inside one ("Acceptance" at exactly 1100).
-ROOMY_PX = 1280
-TIGHT_QUERY = "(max-width: %dpx)" % (ROOMY_PX - 1)
-# A ticket In progress whose last run known ended this long ago, with none now, is slow (the spec: "six hours with no run").
+# A ticket In Progress whose last run known ended this long ago, with none now, is slow (the spec: "six hours with no run").
 SLOW_AFTER_S = 6 * 3600
 
-LANE_NAMES = {NOT_STARTED: "Not started", BLOCKED: "Blocked", IN_PROGRESS: "In progress", QA: "QA", IN_REVIEW: "In review",
-              ACCEPTANCE: "Acceptance"}
-WHOSE = {NOT_STARTED: "Yours", BLOCKED: "Yours, or another ticket", IN_PROGRESS: "The team builds", QA: "Yours",
-         IN_REVIEW: "The team reviews", ACCEPTANCE: "Yours"}
-# What fills each lane, said under its name: plain words and label names (drawn as code), in order.
-FILLS = {
-    NOT_STARTED: (("label", "fdr_start"), ("text", "until you press Start")),
-    BLOCKED: (("label", "fdr_blocked"), ("label", "fdr_question"), ("text", "wait for you. No label: a blocker link to another ticket")),
-    IN_PROGRESS: (("text", "No label: a builder is working on it"),),
-    QA: (("label", "fdr_qa_1"),),
-    IN_REVIEW: (("text", "No label: the Refactor Developer is working on it"),),
-    ACCEPTANCE: (("label", "fdr_qa_2"), ("text", "then"), ("label", "lead_review"), ("text", "once accepted")),
-}
-# A lane's closing line, said only when it is true of the cards in it (the drawing's three; the Blocked lane's from its counts, closing_of).
-CLOSING = {NOT_STARTED: "Nothing here is built until you press Start.",
-           IN_REVIEW: "Code review and clean-up after your QA. Each comes to Acceptance next."}
+# The spec's table (W-J22): each lane named as Paperclip names its status, the tags there, who acts.
+LANE_NAMES = {BACKLOG: "Backlog", TODO: "Todo", IN_PROGRESS: "In Progress", IN_REVIEW: "In Review", BLOCKED: "Blocked"}
+WHOSE = {BACKLOG: "Nobody, until you start it", TODO: "Its builder picks it up", IN_PROGRESS: "The builder, refactor developer or Lead",
+         IN_REVIEW: "You", BLOCKED: "You, the Strategist, or another ticket"}
+LANE_TAGS = {BACKLOG: (), TODO: (), IN_PROGRESS: ("dev_build", "dev_refactor", "lead_review"), IN_REVIEW: ("fdr_qa_1", "fdr_qa_2"),
+             BLOCKED: ("fdr_blocked", "fdr_question", "str_question")}
+# Under a lane's name: its tags (drawn as code), or that it has none.
+FILLS = {lane: tuple(("label", one) for one in tags) or (("text", "No tags"),) for lane, tags in LANE_TAGS.items()}
+# A lane's closing line, said only when it is true of the cards in it (the Blocked lane's from its counts, closing_of).
+CLOSING = {BACKLOG: "Nothing here is built until you press Start."}
 # The ticket's section, which carries its Start button, has not been read yet (a fresh ticket: the lists are read at the next refresh).
 START_NOT_READ = "It waits to be started. Its Start button will be here when this page has next read the board."
-# How the head says each of his lanes' counts.
-DOING = {NOT_STARTED: "to start", BLOCKED: "to answer", QA: "to try", ACCEPTANCE: "to accept"}
-# The label a section's round carries, for lanes.lane_of.
-ROUND_LABEL = {"start": "fdr_start", "1": "fdr_qa_1", "2": "fdr_qa_2", "planning": "fdr_question"}
-HIS_LABELS = ("fdr_start", "fdr_blocked", "fdr_question", "fdr_qa_1", "fdr_qa_2")
+# What a counted card asks of him, and how the head says each count.
+FIRST_TAG, SECOND_TAG = "fdr_qa_1", "fdr_qa_2"
 ANSWERED_BY_HIM = ("fdr_blocked", "fdr_question")
+DOING = (("start", "to start"), ("try", "to try"), ("accept", "to accept"), ("answer", "to answer"))
+# The tag a section's round carries (a section of a round whose ticket the open list does not hold yet).
+ROUND_LABEL = {"1": FIRST_TAG, "2": SECOND_TAG, "planning": "fdr_question"}
+ROUND_LANE = {"1": IN_REVIEW, "2": IN_REVIEW, "start": BACKLOG, "planning": BLOCKED}
 
 NOT_READ = "The team's open tickets have not been read yet, so only the tickets waiting for you are in the lanes."
 FULL = "The board's list of open tickets came back full (%d tickets): it may hold more than the lanes show."
-UNDER = ("A lane shows a ticket of this tab's board project by its label; a label names who must act, so the two lanes where the team is "
-         "working have none.")
-STOPPED = "Blocked, with no label and no ticket it waits on: nothing will start it by itself."
-# Ruled 2026-12-11: a stopped ticket whose row says an open child holds it (lanes.child_of).
-STOPPED_CHILD, STOPPED_CHILD_UNNAMED = ("It has an open child ticket, %s. Nothing will start it by itself.",
-                                        "It has an open child ticket. Nothing will start it by itself.")
+UNDER = "A ticket is in the lane of its status on the board. Its tags say which stop it is at there, and who acts."
+STRANGE = "%s in a status this page does not know (%s), so in no lane."
+NO_TAG = "It has no tag."
+# Ruled 2026-12-11: a Blocked ticket whose row says an open child holds it (lanes.child_of). A child is not a blocker.
+CHILD, CHILD_UNNAMED = ("It has an open child ticket, %s. Nothing will start it by itself.",
+                       "It has an open child ticket. Nothing will start it by itself.")
+NO_PERSON = "No person is assigned to it, so it has no button here: a ticket In Review is handed on by the person it is assigned to."
+NO_ROUND_TAG = "It carries neither fdr_qa_1 nor fdr_qa_2, so it has no button here."
 NOT_PICKED_UP = "No run has picked it up yet."
 SLOW = "No run seen on it for %s."
-TWO_LABELS = "It carries two lane labels, %s, which it should not; it is shown in %s."
 STARTS = "It starts by itself when that one closes."
 STARTS_ONCE_STARTED = "Once started, it begins by itself when that one closes."
 NOT_IN_LIST = "Where it stands is not in the open tickets read."
-ACCEPTED = "Accepted: the Lead closes it, and it goes to the Archive."
 NOT_COUNTED = "Not counted"
 ANSWER_ON_BOARD, OPEN_ON_BOARD = "Answer on the board", "Open on the board"
+A_PERSON, NOBODY = "A person", "Nobody"
 
 
 NUMBERS = ("One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve")
@@ -91,7 +86,8 @@ def in_words(n: int) -> str:
 
 
 def display_name(name: str) -> str:
-    """An agent's name as a card says it: the framework's `FW_` and underscores taken off ("FW_Parallel_Developer": "Parallel Developer")."""
+    """An agent's name as a monogram reads it: the framework's `FW_` and underscores taken off ("FW_Parallel_Developer": "Parallel
+    Developer"). A card names the holder as the board names it (holder_name)."""
     plain = name[3:] if name.startswith("FW_") else name
     return plain.replace("_", " ").strip() or name
 
@@ -102,9 +98,14 @@ def monogram(name: str) -> str:
     return "".join(word[0] for word in [one for one in words if one][:2]).upper()
 
 
+def holder_name(ticket: lanes.OpenTicket) -> str:
+    """Who holds the ticket, as the board names them (W-J22): the agent's name; a person (the service reads no names of people, so a
+    person is said as one); nobody."""
+    return ticket.holder or (A_PERSON if ticket.person else "An agent this page does not know" if ticket.assignee_id else NOBODY)
+
+
 def _ticket_words(ticket: lanes.OpenTicket) -> str:
-    holder = ("held by " + display_name(ticket.holder)) if ticket.holder else "held by nobody"
-    return "%s, %s." % (LANE_NAMES[ticket.lane], holder)
+    return "%s, held by %s." % (LANE_NAMES.get(ticket.lane, ticket.lane), holder_name(ticket))
 
 
 def _first_line(text: str) -> str:
@@ -144,9 +145,9 @@ def not_picked_up(ticket: lanes.OpenTicket, mine: Sequence[Mapping[str, Any]]) -
 
 
 def is_slow(ticket: lanes.OpenTicket, mine: Sequence[Mapping[str, Any]], read_at: float) -> Tuple[bool, Optional[float]]:
-    """(slow, since when no run is known): a ticket In progress for SLOW_AFTER_S (the time its card says it has been in the lane,
+    """(slow, since when no run is known): a ticket In Progress for SLOW_AFTER_S (the time its card says it has been in the lane,
     `waited_from`) with no run now, its last run known as long before the read. One that has just come to the lane (sent back from
-    QA, its last run days old) is not slow until it has been there that long: the spec's "In progress six hours with no run"."""
+    QA, its last run days old) is not slow until it has been there that long: the spec's "In Progress six hours with no run"."""
     if ticket.lane != IN_PROGRESS or _run_now(ticket, mine):
         return False, None
     last = last_run(ticket, mine)
@@ -170,29 +171,38 @@ def starts_words(started: bool) -> str:
     return STARTS if started else STARTS_ONCE_STARTED
 
 
+def doing_of(lane: str, tags: Sequence[str]) -> str:
+    """What a card in this lane with these tags asks of him (DOING's key), "" for nothing: the one rule of the count (W-J22)."""
+    if lane == BACKLOG:
+        return "start"
+    if lane == IN_REVIEW and SECOND_TAG in tags:
+        return "accept"
+    if lane == IN_REVIEW and FIRST_TAG in tags:
+        return "try"
+    if lane == BLOCKED and any(one in tags for one in ANSWERED_BY_HIM):
+        return "answer"
+    return ""
+
+
 def _card(ticket: Optional[lanes.OpenTicket], entry: Optional[Mapping[str, Any]], lane: str, by_identifier: Mapping[str, lanes.OpenTicket],
           runs: Any, read_at: float, presses: Mapping[str, Mapping[str, Any]], phase: str = "", cut_from: str = "") -> Dict[str, Any]:
     section = entry is not None
     acts = entry["acts"] if section else None
     shown = entry["ticket"] if section else None
     identifier = shown.identifier if shown is not None else ticket.identifier
-    labels = set(ticket.labels if ticket is not None else ())
-    team = bool(section and entry.get("team"))          # W-J12: a team round's labels and lane are the open list's alone
-    if section and not entry.get("pressed_only") and not team:
-        labels.add(ROUND_LABEL.get(getattr(shown, "round", "planning"), "fdr_question"))
-    carried = lanes.lane_labels(labels)
+    tags = set(ticket.labels if ticket is not None else ())
+    team = bool(section and entry.get("team"))          # W-J12: a team round's tags and lane are the open list's alone
+    pressed_only = bool(section and entry.get("pressed_only"))
+    if section and not pressed_only and not team and getattr(shown, "round", "planning") in ROUND_LABEL:
+        tags.add(ROUND_LABEL[getattr(shown, "round", "planning")])
+    tags_drawn = sorted(tags)
     press = _press_said(acts)
     held = bool(press and press.get("unconfirmed"))
-    pressed_only = bool(section and entry.get("pressed_only"))
-    asks_him = bool(carried) and carried[0] in HIS_LABELS and lane in DOING
-    counted = asks_him and not held and not pressed_only
+    doing = doing_of(lane, tags_drawn)
+    counted = bool(doing) and not held and not pressed_only
     chips, lines, timed = [], [], None
-    if lane == BLOCKED and asks_him and carried[0] in ANSWERED_BY_HIM:
+    if doing == "answer":
         chips.append("Needs your answer")
-    accepted = lane == ACCEPTANCE and (carried[:1] == ("lead_review",) or (not carried and ticket is not None and ticket.holder == agent_names.LEAD))
-    if accepted:
-        chips += ["Accepted", NOT_COUNTED]
-        lines.append(ACCEPTED)
     if held:
         chips.append(NOT_COUNTED)          # marked on the card (_card.html): view.js takes it off when the press settles
     mine = runs_of(runs, ticket.id) if ticket is not None else []
@@ -201,18 +211,22 @@ def _card(ticket: Optional[lanes.OpenTicket], entry: Optional[Mapping[str, Any]]
         chips.append("Slow")
         timed = SLOW % how_long(read_at - last)
         lines.append(timed)
-    if ticket is not None and not section and lane == IN_PROGRESS and not_picked_up(ticket, mine):
+    if ticket is not None and not section and lane in (TODO, IN_PROGRESS) and not_picked_up(ticket, mine):
         chips.append("Not picked up")
         lines.append(NOT_PICKED_UP)
-    if ticket is not None and ticket.is_stopped:
-        chips.append("Stopped")
-        lines.append(STOPPED if ticket.child is None else STOPPED_CHILD % ticket.child if ticket.child else STOPPED_CHILD_UNNAMED)
-    if lane == NOT_STARTED and not section:
+    count, named = (ticket.blockers, ticket.blocker) if ticket is not None else (getattr(shown, "blockers", 0), getattr(shown, "blocker", ""))
+    waiting_on = bool(count) and lane in (BLOCKED, BACKLOG) and doing != "answer"
+    his_tags = [one for one in tags_drawn if one in lanes.TAGS]
+    if lane in (IN_PROGRESS, IN_REVIEW) and not his_tags or lane == BLOCKED and not his_tags and not waiting_on:
+        lines.append(NO_TAG)
+    if lane == BLOCKED and ticket is not None and ticket.child is not None and not waiting_on:
+        lines.append(CHILD % ticket.child if ticket.child else CHILD_UNNAMED)
+    if lane == IN_REVIEW and ticket is not None and not pressed_only and not ticket.person:
+        lines.append(NO_PERSON)
+    elif lane == IN_REVIEW and his_tags and not (FIRST_TAG in tags or SECOND_TAG in tags):
+        lines.append(NO_ROUND_TAG)
+    if lane == BACKLOG and not section:
         lines.append(START_NOT_READ)
-    if len(carried) > 1:
-        lines.append(TWO_LABELS % (" and ".join(carried), LANE_NAMES[lane]))
-    elif section and getattr(shown, "both_labels", False):
-        lines.append(TWO_LABELS % ("fdr_qa_2 and fdr_qa_1", LANE_NAMES[lane]))
     # What matters now, from what today's section already reads (no read of its own).
     if section and not pressed_only:
         if hasattr(shown, "strategist_last"):
@@ -228,47 +242,46 @@ def _card(ticket: Optional[lanes.OpenTicket], entry: Optional[Mapping[str, Any]]
     record = presses.get(ticket.id if ticket is not None else shown.id)
     if record and (not section or team):
         lines.append("%s was pressed by %s on %s." % (record["first_line"], record["by"], record["when"]))
-    # A card waiting on a link (no label asking him first): the ticket it waits for and where that one stands.
-    count, named = (ticket.blockers, ticket.blocker) if ticket is not None else (getattr(shown, "blockers", 0), getattr(shown, "blocker", ""))
+    # A card waiting on another ticket (no tag asking him): the ticket it waits for, where that one stands, that it starts by itself.
     waits = None
-    if count and lane in (BLOCKED, NOT_STARTED) and not (lane == BLOCKED and asks_him):
+    if waiting_on:
         other = by_identifier.get(named) if named else None
         waits = {"on": named or "another ticket", "more": count - 1,
                  "stands": _ticket_words(other) if other is not None else NOT_IN_LIST if named else "",
-                 # Not started: "once started" until a Start of it stands (pressed with this blocker open, the lists not read again yet).
-                 "starts": starts_words(lane != NOT_STARTED or (press is not None and not held))}
+                 # The Backlog: "once started" until a Start of it stands (pressed with this blocker open, the lists not read again yet).
+                 "starts": starts_words(lane != BACKLOG or (press is not None and not held))}
     holder = None
-    if ticket is not None and (lane in (IN_PROGRESS, IN_REVIEW) or accepted or ticket.is_stopped):
-        name = display_name(ticket.holder) if ticket.holder else ""
-        holder = {"name": name or "Held by nobody", "mono": monogram(ticket.holder) if ticket.holder else "",
+    if ticket is not None:
+        name = holder_name(ticket)
+        holder = {"name": name, "mono": monogram(ticket.holder) if ticket.holder else "",
                   "doing": "a run is on it now" if _run_now(ticket, mine) else "",
                   "since": "in this lane " + _waited_words(ticket.waited_from, ticket.at_least, read_at)}
     if section and not pressed_only and entry.get("waited"):
         waited = "waiting " + entry["waited"]
-    elif ticket is not None and holder is None:
+    elif ticket is not None and doing:
         waited = "waiting " + _waited_words(ticket.waited_from, ticket.at_least, read_at)
     else:
         waited = ""
     since = (entry.get("since") if "since" in entry else getattr(shown, "since", None)) if section else None
     order = since if since else (ticket.waited_from if ticket is not None else None)
     # A card with no section leads to the ticket on the board, and says so (the spec's owner, 2026-12-10; W-J12 builds what would open).
-    board_link = "" if section else ANSWER_ON_BOARD if (lane == BLOCKED and asks_him and carried[0] in ANSWERED_BY_HIM) else \
-        OPEN_ON_BOARD if slow else ""
+    board_link = "" if section else ANSWER_ON_BOARD if doing == "answer" else OPEN_ON_BOARD if slow else ""
     # What the Blocked lane's closing line counts: a card waiting for his answer, or one waiting on another ticket.
-    waits_for = "answer" if lane == BLOCKED and asks_him and carried[0] in ANSWERED_BY_HIM else "link" if waits is not None else ""
+    waits_for = "answer" if doing == "answer" else "link" if waits is not None else ""
     title = ticket.title if ticket is not None else shown.title
     # The card's own content, for the page to tell a card that changed from one that did not (view.js: "1 ticket changed."): what it
     # says of the ticket, and never a time that moves by itself (how long, the slow line's hours)
     # or "Longest wait" (another ticket's doing, added by `boards`).
     said = (identifier, title, tuple(chips), tuple(one for one in lines if one is not timed),
-            tuple(sorted(waits.items())) if waits else None, (holder["name"], holder["doing"]) if holder else None, board_link)
+            tuple(sorted(waits.items())) if waits else None, (holder["name"], holder["doing"]) if holder else None, board_link,
+            tuple(tags_drawn))
     if phase:           # W-J6: only a card with a phase has it in what it says (a card with none is as it was before)
         said += (phase,)
     if cut_from:        # W-J7: the planning ticket it was cut from, only on a card that names one
         said += ("cut_from", cut_from)
     mark = hashlib.sha256(repr(said).encode("utf-8")).hexdigest()[:12]
     card = {"mark": mark, "key": "t-" + re.sub(r"[^A-Za-z0-9_-]", "-", identifier), "identifier": identifier, "board_link": board_link,
-            "waits_for": waits_for,
+            "waits_for": waits_for, "tags": tags_drawn, "doing": doing,
             "title": title, "lane": lane, "tab": entry["tab"] if section else ticket.tab,
             "section": section, "acts": acts, "chips": chips, "lines": lines, "waits": waits, "holder": holder, "waited": waited,
             "counted": counted, "held": held, "order": order}
@@ -280,22 +293,23 @@ def _card(ticket: Optional[lanes.OpenTicket], entry: Optional[Mapping[str, Any]]
 
 
 def _lane_of_entry(entry: Mapping[str, Any], ticket: Optional[lanes.OpenTicket]) -> str:
-    """A section's lane: by its round's label while it waits in the round; a pressed one by the open list, else its round's."""
+    """A section's lane: its round's status while it waits in the round (the round's list holds it so); a pressed or team one by the open
+    list, else its round's."""
     shown = entry["ticket"]
     if (entry.get("pressed_only") or entry.get("team")) and ticket is not None:
         return ticket.lane
-    return lanes.lane_of((ROUND_LABEL.get(getattr(shown, "round", "planning"), "fdr_question"),), "", 0, "")
+    return ROUND_LANE.get(getattr(shown, "round", "planning"), BLOCKED)
 
 
 def boards(entries: Sequence[Mapping[str, Any]], kept: Optional[lanes.Kept], *, read_at: Optional[float], runs: Any, now: float,
            presses: Mapping[str, Mapping[str, Any]], phases: Optional[Mapping[str, str]] = None,
            standing: Optional[lanes.Kept] = None, cut_from: Optional[Mapping[str, str]] = None) -> Dict[str, Dict[str, Any]]:
-    """Each tab's board, by tab id: its six lanes in order, each with its cards (the longest-waiting first), the head's count and its
-    parts by lane, how many presses are settling, and what is said of the open list. `entries`: today's sections (view.build's waiting
-    and planning entries); `presses`: ticket id -> the newest press of it that stands (first line, by, when), for a card with no section;
-    `read_at`: when the kept read was made; `phases`: ticket id -> its phase's title (W-J6, phases.titles_of), for those with one;
-    `standing`: the whole kept read when `kept` is narrowed to a phase (W-J6): where a ticket waited on stands is looked up in it;
-    `cut_from`: ticket id -> the planning ticket it was cut from (W-J7), for those with one."""
+    """Each tab's board, by tab id: its lanes in order, each with its cards (the longest-waiting first), the head's count and its parts,
+    the tags on the tab with their counts, how many presses are settling, and what is said of the open list. `entries`: today's sections
+    (view.build's waiting and planning entries); `presses`: ticket id -> the newest press of it that stands (first line, by, when), for a
+    card with no section; `read_at`: when the kept read was made; `phases`: ticket id -> its phase's title (W-J6, phases.titles_of), for
+    those with one; `standing`: the whole kept read when `kept` is narrowed to a phase (W-J6): where a ticket waited on stands is looked up
+    in it; `cut_from`: ticket id -> the planning ticket it was cut from (W-J7), for those with one."""
     phases = phases or {}
     cut_from = cut_from or {}
     read_at = read_at if read_at is not None else now
@@ -327,20 +341,28 @@ def boards(entries: Sequence[Mapping[str, Any]], kept: Optional[lanes.Kept], *, 
             longest = min(counted, key=lambda one: (one["order"] is None, one["order"] or 0.0, one["identifier"]))
             longest["chips"].insert(0, "Longest wait")
         lanes_drawn = lanes_of(mine)
-        parts = ["%d %s" % (sum(1 for one in counted if one["lane"] == lane), DOING[lane]) for lane in LANES
-                 if lane in DOING and any(one["lane"] == lane for one in counted)]
+        parts = ["%d %s" % (sum(1 for one in counted if one["doing"] == key), words) for key, words in DOING
+                 if any(one["doing"] == key for one in counted)]
+        tags: Dict[str, int] = {}
+        for one in mine:
+            for tag in one["tags"]:
+                tags[tag] = tags.get(tag, 0) + 1
         result[tab] = {"lanes": lanes_drawn, "count": len(counted), "parts": parts, "settling": sum(1 for one in mine if one["held"]),
-                       "notes": list(notes)}
+                       "notes": list(notes), "tags": sorted(tags.items())}
     return result
 
 
 def notes_of(kept: Optional[lanes.Kept]) -> List[str]:
-    """What is said of the open list on every board: not read yet, came back full, rows that could not be read."""
+    """What is said of the open list on every board: not read yet, came back full, rows that could not be read, statuses not known."""
     if kept is None:
         return [NOT_READ]
     notes = [FULL % kept.came] if kept.full else []
     if kept.unreadable:
         notes.append("%d ticket%s from the board could not be read." % (kept.unreadable, "" if kept.unreadable == 1 else "s"))
+    if kept.strange:
+        total = sum(count for _, count in kept.strange)
+        notes.append(STRANGE % ("One ticket is" if total == 1 else "%d tickets are" % total,
+                                ", ".join("%s: %d" % (status, count) for status, count in kept.strange)))
     return notes
 
 
@@ -366,13 +388,13 @@ def closing_of(lane: str, cards: Sequence[Dict[str, Any]]) -> str:
 
 
 def lanes_of(cards: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """The six lanes in order, each with its cards, the longest-waiting first (a card whose time is not known last)."""
+    """The lanes in order, each with its cards, the longest-waiting first (a card whose time is not known last)."""
     drawn = []
     for lane in LANES:
         here = sorted((one for one in cards if one["lane"] == lane),
                       key=lambda one: (one["order"] is None, one["order"] or 0.0, one["identifier"]))
         drawn.append({"lane": lane, "name": LANE_NAMES[lane], "whose": WHOSE[lane], "fills": FILLS[lane], "closing": closing_of(lane, here),
-                      "cards": [{key: value for key, value in one.items() if key not in ("order", "waits_for")} for one in here],
+                      "cards": [{key: value for key, value in one.items() if key not in ("order", "waits_for", "doing")} for one in here],
                       "count": len(here)})
     return drawn
 
@@ -393,4 +415,4 @@ def tab_of_ticket(kept: Optional[lanes.Kept]) -> Dict[str, str]:
 
 def empty_board(kept: Optional[lanes.Kept]) -> Dict[str, Any]:
     """The board of a tab with no card: every lane in its place, empty."""
-    return {"lanes": lanes_of(()), "count": 0, "parts": [], "settling": 0, "notes": notes_of(kept)}
+    return {"lanes": lanes_of(()), "count": 0, "parts": [], "settling": 0, "notes": notes_of(kept), "tags": []}

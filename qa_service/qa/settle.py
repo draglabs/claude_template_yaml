@@ -41,7 +41,7 @@ LATE_ANSWER = "settled by a read: the press's own comment was on the ticket afte
 
 @dataclass(frozen=True)
 class Signs:
-    carries: bool          # the ticket still carries the round's label
+    carries: bool          # the ticket still waits where the press was made (presses.waits_here: the round's tag, or the Backlog)
     commented: bool        # the press's own comment is on the ticket
     blind: bool = False    # the press's comment cannot be looked for (no closing lines, or no note of what was there when it began)
     body: str = ""         # the press's own comment, as it is on the ticket
@@ -56,16 +56,19 @@ def blind(press: PressRow) -> bool:
 
 
 def applied_by(row: Optional[Mapping[str, Any]], press: PressRow, agents: Optional[Mapping[str, str]]) -> bool:
-    """Whether the ticket, as a read that had it in hand found it, stands as this press sets it: in progress, handed to the press's
-    agent, and carrying the label the press adds. False when it does not, and when it cannot be told (no row in hand, a press that
-    names no agent of its own, or the agent's id is not kept): nothing is claimed then."""
+    """Whether the ticket, as a read that had it in hand found it, stands as this press sets it (W-J22: the status, the assignee and the
+    tag the press set): in progress, handed to the press's agent with no person left on it, carrying the tag the press adds and not the
+    one it took off. False when it does not, and when it cannot be told (no row in hand, a press that names no agent of its own, or the
+    agent's id is not kept): nothing is claimed then."""
     kind = presses.KINDS.get(press.kind)
     if kind is not None and kind.name == "start":
-        return presses.start_applied(row, press)          # W-J1: the label gone and in progress, where the press wrote it
-    wanted = (agents or {}).get(kind.agent) if kind is not None and kind.agent else None
+        return presses.start_applied(row, press)          # out of the Backlog, as the press set it
+    wanted = (press.agent or None) if kind is not None and kind.agent == "" else \
+        (agents or {}).get(kind.agent) if kind is not None and kind.agent else None
     if row is None or not wanted:
         return False
     return (row.get("assigneeAgentId") == wanted and row.get("status") == presses.IN_PROGRESS
+            and (not kind.hand_over or not presses.person_of(row)) and not carries_label(row, kind.remove)
             and (not kind.add or carries_label(row, kind.add)))
 
 
@@ -85,6 +88,15 @@ def ids_now(board: Board, ticket_id: str) -> Tuple[str, str]:
     if not listed.ok:
         return "", "the comments read: " + listed.what_is_known
     return json.dumps([one["id"] for one in listed.value if isinstance(one.get("id"), str)]), ""
+
+
+def ids_and_comments(board: Board, ticket_id: str) -> Tuple[str, str, Optional[List[Any]]]:
+    """As ids_now, and the comments read with it (None when they could not be read): a press reads them once (W-J22: Send back finds in
+    them who wrote the latest `## What to try`)."""
+    listed = board.comments(ticket_id, COMMENTS_READ)
+    if not listed.ok:
+        return "", "the comments read: " + listed.what_is_known, None
+    return json.dumps([one["id"] for one in listed.value if isinstance(one.get("id"), str)]), "", list(listed.value)
 
 
 def read_comments(board: Board, press: PressRow):
@@ -139,7 +151,7 @@ def read(board: Board, press: PressRow, carries: Optional[bool] = None, row: Opt
         got = board.issue(press.ticket)
         if not got.ok:
             return None, "the re-read: " + got.what_is_known
-        carries, row = carries_label(got.value, kind.remove), got.value
+        carries, row = presses.waits_here(got.value, kind), got.value
     body, said = own_comment(board, press)
     if body is None:
         return None, said
@@ -197,13 +209,13 @@ def end_stay(store: Store, press: PressRow, at: float) -> None:
     """The press's ticket was seen without the label its round waits on, at `at`: its stay under that label ends (qa/stays.py)."""
     kind = presses.KINDS.get(press.kind)
     if kind is not None:
-        store.end_stay(press.ticket, kind.remove, at)
+        store.end_stay(press.ticket, presses.stop_of(kind), at)
 
 
 def seen_alone(store: Store, press: PressRow, row: Mapping[str, Any], at: float) -> None:
     """The press's ticket as a read of it alone, begun at `at`, found it: without the label its round waits on, its stay ends."""
     kind = presses.KINDS.get(press.kind)
-    if kind is not None and not carries_label(row, kind.remove):
+    if kind is not None and not presses.waits_here(row, kind):
         end_stay(store, press, at)
 
 
@@ -211,7 +223,7 @@ def of_another_stay(store: Store, press: PressRow, row: Mapping[str, Any]) -> bo
     """Whether the press belongs to an earlier stay of its ticket than the latest one (qa/stays.py), by the stays the store keeps and the
     ticket as just read."""
     kind = presses.KINDS.get(press.kind)
-    return kind is not None and stays.of_another_stay(press.since, store.latest_stay(press.ticket, kind.remove), row)
+    return kind is not None and stays.of_another_stay(press.since, store.latest_stay(press.ticket, presses.stop_of(kind)), row)
 
 
 def given_back_press(store: Store, ticket_id: str, round_: str, now: float) -> Optional[PressRow]:
@@ -234,7 +246,7 @@ def upgrade(store: Store, rows: Sequence[Mapping[str, Any]], agents: Optional[Ma
     for press in store.all_presses() if by_id else ():
         row, kind = by_id.get(press.ticket), presses.KINDS.get(press.kind)
         if (row is None or kind is None or press.state != "superseded" or press.unsent_at is None
-                or not presses.not_seen_in_hand(press) or carries_label(row, kind.remove) or not applied_by(row, press, agents)):
+                or not presses.not_seen_in_hand(press) or presses.waits_here(row, kind) or not applied_by(row, press, agents)):
             continue
         latest = store.latest_press(press.ticket, press.round)
         if latest is None or latest.id != press.id or of_another_stay(store, press, row):
@@ -264,7 +276,7 @@ def settle_late(store: Store, board: Board, ticket_id: str, round_: str, now: fl
     if not got.ok:
         return LATE_UNREAD % ("the re-read: " + got.what_is_known)
     kind = presses.KINDS.get(latest.kind)
-    carries = kind is not None and carries_label(got.value, kind.remove)
+    carries = kind is not None and presses.waits_here(got.value, kind)
     if not carries:
         end_stay(store, latest, now)
     if of_another_stay(store, latest, got.value):

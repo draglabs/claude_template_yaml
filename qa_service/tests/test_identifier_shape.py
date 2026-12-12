@@ -102,7 +102,7 @@ class RegisteredPrefixTest(unittest.TestCase):
             self.assertEqual([row["identifier"] for row in waiting.wanted_rows(rows, prefix)], [good], prefix)
             tickets, unreadable = waiting.tickets_from(rows, {}, {}, prefix)
             self.assertEqual(([one.identifier for one in tickets], unreadable), ([good], len(twins)), prefix)
-            starts = [tv.row(n, ({"id": "label-s", "name": waiting.START_LABEL},), identifier=one) for n, one in enumerate((good,) + twins)]
+            starts = [tv.row(n, (), identifier=one, status="backlog") for n, one in enumerate((good,) + twins)]
             tickets, unreadable = waiting.start_tickets_from(starts, {}, prefix, ())
             self.assertEqual(([one.identifier for one in tickets], unreadable), ([good], len(twins)), prefix)
             plans = [tn.prow(n, identifier=one) for n, one in enumerate((good,) + twins)]

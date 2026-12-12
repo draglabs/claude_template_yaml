@@ -172,7 +172,9 @@ def viewer_for(request: Request, said: Optional[Dict[str, str]] = None) -> view.
     listed = archive.Kept.from_json(kept.body if kept else None)
     archived = frozenset(one.id for one in listed.entries) if listed else frozenset()
     hold_stale_claims(request)
+    kept_open = lanes.kept_of(request.project)
     return view.Viewer(
+        no_person=frozenset(one.id for one in kept_open.tickets if one.lane == lanes.IN_REVIEW and not one.person) if kept_open else frozenset(),
         team=team_candidates(request),
         archived=archived,
         user=request.user or "", may_press=mine,

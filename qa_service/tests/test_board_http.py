@@ -124,8 +124,23 @@ class BoardWritesTest(unittest.TestCase):
         self.assertEqual(self.sent()[3], {"comment": "c", "labelIds": [], "assigneeAgentId": "ag", "status": "in_progress"})
         self.assertEqual(len(self.transport.writes), 2)
 
+    def test_a_hand_over_clears_the_person_with_a_null_in_the_same_patch(self):
+        # W-J22: a ticket has one assignee; a press that hands an In Review ticket to an agent clears the person in the same update.
+        self.transport.write_replies[("PATCH", self.url("issues/i1"))] = ok({"id": "i1"})
+        self.board.update_issue("i1", comment="c", label_ids=["a"], assignee_agent_id="ag", status="in_progress", clear_user=True)
+        self.assertEqual(self.sent()[3], {"comment": "c", "labelIds": ["a"], "assigneeAgentId": "ag", "assigneeUserId": None,
+                                          "status": "in_progress"})
+        self.assertIn('"assigneeUserId": null', json.dumps(self.sent()[3]))
+
+    def test_start_sets_todo_or_blocked_with_no_assignee_and_no_labels(self):
+        # W-J22: Start is Backlog to Todo (or Blocked with an open blocker); the builder assigned stays as it is.
+        self.transport.write_replies[("PATCH", self.url("issues/i1"))] = ok({"id": "i1"})
+        for status in ("todo", "blocked"):
+            self.board.update_issue("i1", comment="Start", status=status)
+            self.assertEqual(self.sent()[3], {"comment": "Start", "status": status})
+
     def test_an_update_to_a_status_the_service_does_not_set_is_refused_before_anything_is_sent(self):
-        for status in ("blocked", "done", "in_review"):
+        for status in ("done", "in_review", "backlog", "cancelled"):
             answer = self.board.update_issue("i1", comment="c", status=status)
             self.assertFalse(answer.ok)
         self.assertEqual(self.transport.writes, [])

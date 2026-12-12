@@ -1,10 +1,10 @@
-{# W-J19: the seventh lane, Complete (archive_page.complete): the tab's newest closed tickets from the Archive's kept list, each a link to its
+{# W-J19, W-J22: the last lane, Done (archive_page.complete; it was Complete): the tab's newest closed tickets from the Archive's kept list, each a link to its
    place in the Archive. Its cards wear the cards' classes but not their mark (data-qa-card): nothing here is counted, pressed or opened
    on the board, and view.js says nothing of them. #}
       <section class="qa-lane qa-lane-complete" aria-labelledby="qa-complete-{{ tab.index }}" data-qa-complete="{{ tab.id }}">
         <div class="qa-lane-head">
-          <p class="qa-lane-whose">Closed</p>
-          <h3 id="qa-complete-{{ tab.index }}"><span class="qa-lane-n">7</span> Complete</h3>
+          <p class="qa-lane-whose">Nobody</p>
+          <h3 id="qa-complete-{{ tab.index }}"><span class="qa-lane-n">6</span> Done</h3>
         </div>
         <div class="qa-lane-body">
         <p class="qa-lane-fill">{{ c.fill }}</p>

@@ -10,6 +10,7 @@ L1, L2 = {"id": "l1", "name": "fdr_qa_1"}, {"id": "l2", "name": "fdr_qa_2"}
 def row(identifier="ACM-1", labels=(L1,), **extra):
     data = {"id": "id-" + identifier, "identifier": identifier, "title": "Title " + identifier,
             "labels": list(labels), "updatedAt": "2026-12-01T10:00:00.000Z"}
+    helpers.in_review(data, extra)
     data.update(extra)
     return data
 

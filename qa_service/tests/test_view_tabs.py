@@ -45,7 +45,7 @@ class TabsCase(Case):
         self.board.rows_by_label = {"label-1": [r for r in rows if r["labels"] == [L1]], "label-2": [r for r in rows if r["labels"] == [L2]],
                                     "label-4": [prow(20)] if planning else []}
         for one in rows:
-            self.board.issues[one["id"]] = dict(one, labelIds=[one["labels"][0]["id"]], status="blocked", assigneeAgentId="a-builder")
+            self.board.issues[one["id"]] = dict(one, labelIds=[one["labels"][0]["id"]])
 
 
 class TabRowTest(TabsCase):

@@ -217,7 +217,7 @@ class HttpBoard(Board):
         return self._call("POST", "issues/%s/comments" % quote(issue_id, safe=""), "posting the comment", dict, {"body": body})
 
     def update_issue(self, issue_id: str, *, comment: str = "", label_ids: Optional[Sequence[str]] = None,
-                     assignee_agent_id: str = "", status: str = "") -> Answer[Dict[str, Any]]:
+                     assignee_agent_id: str = "", status: str = "", clear_user: bool = False) -> Answer[Dict[str, Any]]:
         what = "updating the ticket"
         if status and status not in SETTABLE_STATUSES:
             return Answer(problem=_problem(what, "%r is not a status this service sets" % status))
@@ -228,6 +228,8 @@ class HttpBoard(Board):
             body["labelIds"] = list(label_ids)
         if assignee_agent_id:
             body["assigneeAgentId"] = assignee_agent_id
+        if clear_user:
+            body["assigneeUserId"] = None            # one assignee: the person is cleared as the agent is named (W-J22)
         if status:
             body["status"] = status
         return self._call("PATCH", "issues/%s" % quote(issue_id, safe=""), what, dict, body, whole=True)

@@ -56,7 +56,7 @@ class OneCountCase(tl.LanesCase):
     def round_ticket(self, n=3, project="p2", when="2026-12-01T10:00:00Z"):
         row = tn.fresh(n, tn.L1, projectId=project, updatedAt=when, blockedTransitionAt=when)
         self.board.rows_by_label["label-1"].append(row)
-        self.board.issues[row["id"]] = dict(row, labelIds=[tn.L1["id"]], status="blocked", assigneeAgentId="a-builder")
+        self.board.issues[row["id"]] = dict(row, labelIds=[tn.L1["id"]])
         self.board.open_rows.append(tl.open_row(n, "blocked", "a-builder", (tn.L1,), project=project))
 
 

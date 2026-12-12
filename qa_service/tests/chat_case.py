@@ -17,6 +17,7 @@ MARKER = "MARKER-7731-text"
 def row(n, labels=(L1,), **extra):
     data = {"id": "id-%d" % n, "identifier": "ACM-%d" % n, "title": "Ticket %d" % n, "labels": list(labels),
             "updatedAt": "2026-12-01T10:00:00Z", "projectId": "p1", "description": "**What:** ticket %d does a thing." % n}
+    helpers.in_review(data, extra)
     data.update(extra)
     return data
 

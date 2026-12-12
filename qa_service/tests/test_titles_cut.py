@@ -50,7 +50,7 @@ class TitlesTest(unittest.TestCase):
     def test_the_start_list(self):
         for name, (title, kept) in self.cases.items():
             with self.subTest(name):
-                found, _ = waiting.start_tickets_from([labelled(1, title, "fdr_start")], {}, PREFIX, ())
+                found, _ = waiting.start_tickets_from([dict(labelled(1, title, "other"), status="backlog")], {}, PREFIX, ())
                 self.assertEqual(found[0].title, kept)
 
     def test_the_planning_list(self):

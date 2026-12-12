@@ -210,7 +210,8 @@ class StayTest(Slow):
                 self.read(3600)                                         # the list no longer holds it
                 self.assertFalse(any(one["id"] == ticket for one in self.board.rows_by_label[listed]))
                 self.board.rows_by_label[listed].append(again)          # back in the round
-                self.board.issues[ticket] = dict(self.board.issues[ticket], labels=again["labels"], labelIds=[one["id"] for one in again["labels"]])
+                self.board.issues[ticket] = dict(self.board.issues[ticket], labels=again["labels"], labelIds=[one["id"] for one in again["labels"]],
+                                                 **{key_: again.get(key_) for key_ in ("status", "assigneeUserId", "assigneeAgentId")})
                 self.read(3600)
                 self.assertGreater(self.stay_now(ticket, label), first)
                 self.assertTrue(self.offered(key, kind))
@@ -236,7 +237,7 @@ class StayTest(Slow):
         self.page()
         first = self.stay_now("id-1", L1)
         self.board.answer_lost["update_issue"] = "comment and label"   # the board did it, and its answer was lost (W-H15: named)
-        self.assertIn("no longer carries", self.post("/press", ticket="id-1", kind="complete", inplace=True).text)
+        self.assertIn("no longer waits where it was pressed", self.post("/press", ticket="id-1", kind="complete", inplace=True).text)
         self.board.answer_lost.clear()
         self.board.issues["id-1"] = n.fresh(1, n.L1, n.OTHER)             # and the ticket came back into the round by another hand
         self.board.rows_by_label["label-1"] = [n.tv.row(1, (n.L1,))]

@@ -1,9 +1,10 @@
-{# W-J5: a tab's board of six lanes (lanes_page.boards), drawn wide outside the bubble's window; the stacked list is today's sections, below. #}
+{# W-J5, W-J22: a tab's board of lanes, the board's statuses (lanes_page.boards), drawn wide outside the bubble's window; the stacked list is today's sections, below. #}
   <div class="qa-board" data-qa-board="{{ tab.id }}" data-qa-unit="board-{{ tab.id }}" data-qa-fp="{{ board|board_print }}">
     <div class="qa-board-head">
       <div>
         <p class="qa-board-count"><span class="qa-board-number">{{ board.count }}</span> waiting for you</p>
         {% set narrowed = page.get("phase") and page.phase.narrowed %}<p class="qa-board-says">{% if board.parts %}on <bdi>{{ board.label }}</bdi>{% if narrowed %} in this phase{% endif %}: {{ board.parts|join(", ") }}.{% else %}Nothing on <bdi>{{ board.label }}</bdi>{% if narrowed %} in this phase{% endif %} waits for you.{% endif %}{% if board.settling %} {% if board.settling == 1 %}One press is still settling, and is not counted.{% else %}{{ board.settling }} presses are still settling, and are not counted.{% endif %}{% endif %}</p>
+        {% if board.tags %}<ul class="qa-board-tags" aria-label="Tags on this tab">Tags:{% for name, count in board.tags %} <li><code><bdi>{{ name }}</bdi></code> {{ count }}</li>{% endfor %}</ul>{% endif %}
       </div>
       <a class="qa-btn qa-board-new" href="{{ page.new_ticket_href }}" data-qa-goto-new>New ticket</a>
     </div>

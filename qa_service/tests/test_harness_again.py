@@ -188,7 +188,7 @@ class CallTest(AgainCase):
         board = self.fake.board("alpha")
         board.project_names = {"p1": "App"}
         board.rows_by_label = {"label-1": [{"id": "id-1", "identifier": "ACM-1", "title": "T", "projectId": "p1", "updatedAt": "2026-12-01T10:00:00Z",
-                                            "labels": [{"id": "label-1", "name": "fdr_qa_1"}]}]}
+                                            "labels": [{"id": "label-1", "name": "fdr_qa_1"}], "status": "in_review"}]}
         self.clock.forward(LISTS_FLOOR_S)          # past the floor under an open's read (W-J8)
         self.client.get("/", HOST)
         self.fake.run_behind()

@@ -37,7 +37,8 @@ def lane_board(board):
     the registration does not name; and two goals."""
     board.agent_rows = list(AGENTS)
     board.open_rows = [
-        open_row(1, "blocked", "a-builder", (tv.L1,)), open_row(2, "blocked", "a-builder", (tv.L2,)),
+        open_row(1, "in_review", None, (tv.L1,), assigneeUserId="u-founder"),
+        open_row(2, "in_review", None, (tv.L2,), assigneeUserId="u-founder"),          # W-J22: In Review, the person's
         open_row(20, "blocked", "a-strat", (tn.L4,), project="pp"),
         open_row(41, "in_progress", "a-par", goalId="goal-1", activeRun={"id": "run-1"}),
         open_row(42, "in_review", "a-ref"),
@@ -90,7 +91,7 @@ class ReadTest(LanesCase):
         self.assertEqual(self.ticket(42).lane, lanes.IN_REVIEW)
         self.assertEqual((self.ticket(43).blockers, self.ticket(43).blocker, self.ticket(43).lane), (1, "ACM-41", lanes.BLOCKED))
         self.assertEqual(self.ticket(1).labels, ("fdr_qa_1",))
-        self.assertEqual(self.ticket(1).lane, lanes.QA)
+        self.assertEqual(self.ticket(1).lane, lanes.IN_REVIEW)
         self.assertEqual(self.ticket(20).lane, lanes.BLOCKED)
         self.assertEqual(self.ticket(44).tab, "p-p2")   # Website, named by no repo of this registration: its own tab, as today's view
         self.assertEqual(self.ticket(41).tab, "p-p1")
@@ -107,7 +108,7 @@ class ReadTest(LanesCase):
         snapshot = waiting.snapshot_of(self.store().load_list().body)
         mine = [one for one in snapshot.tickets if one.id == "id-1"][0]
         self.assertFalse(mine.waited_at_least)
-        self.assertEqual((self.ticket(1).lane, self.ticket(1).waited_from, self.ticket(1).at_least), (lanes.QA, mine.waiting_since, False))
+        self.assertEqual((self.ticket(1).lane, self.ticket(1).waited_from, self.ticket(1).at_least), (lanes.IN_REVIEW, mine.waiting_since, False))
         planned = snapshot.planning[0]
         self.assertEqual((self.ticket(20).waited_from, self.ticket(20).at_least), (planned.since, False))
         self.assertTrue(self.ticket(41).at_least)             # no label: the lane's own sighting

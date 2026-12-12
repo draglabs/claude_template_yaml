@@ -6,7 +6,7 @@ import threading
 from typing import Any, Dict, List, Optional, Tuple
 
 from ..answer import Answer, Deadline
-from ..board import Board, Identity
+from ..board import SETTABLE_STATUSES, Board, Identity
 from ..times import parse_time
 
 
@@ -20,6 +20,15 @@ LANDED = {"update_issue": (UPDATE_ONLY, BOTH), "add_comment": ("comment",), "cre
 LANDED_WORDS = ('answer_lost names what reached the board for each write call: update_issue "update without its comment" or "comment and '
                 'label", add_comment "comment", create_issue "ticket"; when nothing reached it, use write_lost. The board writes the '
                 'update first, then the comment; so a comment without its update cannot happen.')
+
+
+# The open statuses (W-J22): a ticket's row is in the status list of the one it has, and leaves another open one's when it moves.
+OPEN = ("backlog", "todo", "in_progress", "in_review", "blocked")
+
+
+def _changes(write) -> bool:
+    """Whether an update changes the ticket beyond its comment: its labels, its assignee or its status (a finish sends no comment)."""
+    return write.get("labels") is not None or bool(write.get("assignee")) or bool(write.get("status")) or bool(write.get("clear_user"))
 
 
 class LostAnswers(dict):
@@ -59,7 +68,8 @@ class FakeBoard(Board):
     def __init__(self, company: str = "acme", prefix: str = "ACM"):
         self.prefix = prefix                                          # the ticket prefix of the identifiers a created ticket gets
         self.identity = Answer(value=Identity((company,), False))
-        self.label_ids: Dict[str, str] = {"fdr_qa_1": "label-1", "fdr_qa_2": "label-2", "lead_review": "label-3"}
+        self.label_ids: Dict[str, str] = {"fdr_qa_1": "label-1", "fdr_qa_2": "label-2", "lead_review": "label-3", "dev_build": "label-10",
+                                          "dev_refactor": "label-11"}
         self.project_names: Dict[str, str] = {}
         self.agent_rows: List[Dict[str, Any]] = []
         self.rows_by_label: Dict[str, List[Dict[str, Any]]] = {}      # label id -> ticket rows
@@ -136,9 +146,9 @@ class FakeBoard(Board):
         if not sent:
             raise ValueError("no update for %s reached this board, so nothing of one can land" % ticket)
         last = sent[-1]
-        if last.get("labels") is not None and not any(one is last for one in self._applied):
+        if _changes(last) and not any(one is last for one in self._applied):
             self._applied.append(last)
-            self._apply_rest(ticket, last["labels"], last["assignee"], last["status"])
+            self._apply_rest(ticket, last["labels"], last["assignee"], last["status"], last.get("clear_user", False))
         if landed == BOTH and last.get("body") and not any(one.get("body") == last["body"] for one in self.comments_by_issue.get(ticket, [])):
             self._lost_comment(ticket, last["body"])
 
@@ -158,24 +168,35 @@ class FakeBoard(Board):
                      "authorType": "user"})
                 continue
             self._applied.append(what["write"])
-            self._apply_rest(ticket, what["labels"], what["assignee"], what["status"])
+            self._apply_rest(ticket, what["labels"], what["assignee"], what["status"], what.get("clear_user", False))
 
-    def _apply_rest(self, ticket: str, labels, assignee: str, status: str) -> None:
+    def _apply_rest(self, ticket: str, labels, assignee: str, status: str, clear_user: bool = False) -> None:
         """The label change, the hand-over and the status of an update, applied: the ticket row carries them, and it leaves the lists of
-        the labels it no longer carries."""
+        the labels it no longer carries (None: the labels are left as they were, as Start sends none, W-J22)."""
         row = dict(self.issues.get(ticket) or {"id": ticket})
         names = {one: name for name, one in self.label_ids.items()}
         names.update({one.get("id"): one.get("name") for one in row.get("labels") or [] if isinstance(one, dict)})
-        row["labelIds"] = list(labels)
-        row["labels"] = [{"id": one, "name": names.get(one, one)} for one in labels]
-        # Only what the update sent: a Start with a blocker open (W-J1) sends neither, and the board leaves both as they were.
+        if labels is not None:
+            row["labelIds"] = list(labels)
+            row["labels"] = [{"id": one, "name": names.get(one, one)} for one in labels]
+        # Only what the update sent: Start sends no assignee (W-J22), and the board leaves the one it has.
         row.update({key: value for key, value in (("assigneeAgentId", assignee), ("status", status)) if value})
+        if clear_user:
+            row["assigneeUserId"] = None
         self.issues[ticket] = row
+        if row.get("status") is not None:
+            for rows in self.rows_by_status.values():
+                rows[:] = [dict(row) if one.get("id") == ticket else one for one in rows]
+            for state, rows in list(self.rows_by_status.items()):
+                if state != row.get("status") and state in OPEN and any(one.get("id") == ticket for one in rows):
+                    self.rows_by_status[state] = [one for one in rows if one.get("id") != ticket]
         for label_id, rows in self.rows_by_label.items():
-            if label_id not in labels:
+            if labels is not None and label_id not in labels:
                 self.rows_by_label[label_id] = [one for one in rows if one.get("id") != ticket]
+            else:
+                rows[:] = [dict(row) if one.get("id") == ticket else one for one in rows]
 
-    def _slow_update(self, ticket: str, body: str, labels, assignee: str, status: str) -> Answer:
+    def _slow_update(self, ticket: str, body: str, labels, assignee: str, status: str, clear_user: bool = False) -> Answer:
         """An update to a slow board: sent at once, applied later. The call waits as long as the real side would let it, which is
         all that is left of the press's budget, and gives the answer if the board is done by then, else "no answer"."""
         left = self.deadline.remaining() if self.deadline is not None else float("inf")
@@ -184,12 +205,12 @@ class FakeBoard(Board):
         sent = self.clock.now
         with self._lock:
             self.writes.append(dict(call="update_issue", ticket=ticket, body=body, labels=list(labels) if labels is not None else None,
-                                    assignee=assignee, status=status))
+                                    assignee=assignee, status=status, clear_user=clear_user))
             written = self.writes[-1]
         if body:
             self._pending.append((sent + comment_after, "comment", ticket, {"body": body}))
-        self._pending.append((sent + rest_after, "rest", ticket, {"labels": list(labels or []), "assignee": assignee, "status": status,
-                                                                    "write": written}))
+        self._pending.append((sent + rest_after, "rest", ticket, {"labels": list(labels) if labels is not None else None, "assignee": assignee,
+                                                                    "status": status, "clear_user": clear_user, "write": written}))
         if rest_after <= left:
             self.clock.forward(rest_after)
             self._tick()
@@ -258,6 +279,15 @@ class FakeBoard(Board):
         return self._note("issues_with_label", label_id) or Answer(value=[self._moved(one) for one in self.rows_by_label.get(label_id, [])])
 
     def issues_with_status(self, status):
+        if status == "backlog":
+            # W-J22: the Backlog's list (Start's), read at every board step: a test fails it by its own name, "issues_with_status:backlog",
+            # so one that fails the accepted tickets' read ("issues_with_status", the done list) fails that read alone, as before.
+            self._tick()
+            with self._lock:
+                self.calls.append(("issues_with_status", (status,)))
+            if "issues_with_status:backlog" in self.problems:
+                return Answer(problem=self.problems["issues_with_status:backlog"])
+            return Answer(value=list(self.rows_by_status.get(status, [])))
         return self._note("issues_with_status", status) or Answer(value=list(self.rows_by_status.get(status, [])))
 
     def closed_tickets(self, limit):
@@ -317,32 +347,38 @@ class FakeBoard(Board):
             written, number = self.writes[-1], len(self.writes)
         landed = self.answer_lost.get(call)
         if landed:
-            if call == "update_issue" and fields.get("labels") is not None:
+            if call == "update_issue" and _changes(fields):
                 self._applied.append(written)
-                self._apply_rest(fields["ticket"], fields["labels"], fields["assignee"], fields["status"])
+                self._apply_rest(fields["ticket"], fields["labels"], fields["assignee"], fields["status"], fields.get("clear_user", False))
             if call == "add_comment" or landed == BOTH:
                 self._lost_comment(fields["ticket"], fields.get("body", ""))
             return Answer(problem="the call could not be done: " + lost, unknown=True, cause="no answer after 5 s")
-        if call == "update_issue" and fields.get("labels") is not None and self.applies_updates:
+        if call == "update_issue" and _changes(fields) and self.applies_updates:
             self._applied.append(written)
-            self._apply_rest(fields["ticket"], fields["labels"], fields["assignee"], fields["status"])
+            self._apply_rest(fields["ticket"], fields["labels"], fields["assignee"], fields["status"], fields.get("clear_user", False))
         return Answer(value={"id": "new-%d" % number, "identifier": "%s-%d" % (self.prefix, 900 + number)})
 
     def add_comment(self, issue_id, body):
         return self._write("add_comment", ticket=issue_id, body=body)
 
-    def update_issue(self, issue_id, *, comment="", label_ids=None, assignee_agent_id="", status=""):
-        if status and status != "in_progress":
+    def update_issue(self, issue_id, *, comment="", label_ids=None, assignee_agent_id="", status="", clear_user=False):
+        if status and status not in SETTABLE_STATUSES:
             return Answer(problem="updating the ticket could not be done: %r is not a status this service sets" % status)
         if status == "in_progress" and not assignee_agent_id:
             # The real board answers 422 to an in_progress update that names no assignee; so does the fake.
             self._note("update_issue", issue_id)
             return Answer(problem="updating the ticket could not be done: the board answered HTTP 422: in_progress needs an assignee", status=422)
+        person = (self.issues.get(issue_id) or {}).get("assigneeUserId")
+        if assignee_agent_id and person and not clear_user:
+            # W-J22, seen on a live board: a ticket has ONE assignee, an agent or a person. Naming an agent while a person holds it, and
+            # not clearing the person, is refused.
+            self._note("update_issue", issue_id)
+            return Answer(problem="updating the ticket could not be done: the board answered HTTP 422: a ticket has one assignee", status=422)
         if self.slow is not None and self.clock is not None and "update_issue" not in self.problems:
             self._note("update_issue", issue_id)
-            return self._slow_update(issue_id, comment, label_ids, assignee_agent_id, status)
-        return self._write("update_issue", ticket=issue_id, body=comment,
-                           labels=list(label_ids) if label_ids is not None else None, assignee=assignee_agent_id, status=status)
+            return self._slow_update(issue_id, comment, label_ids, assignee_agent_id, status, clear_user)
+        return self._write("update_issue", ticket=issue_id, body=comment, labels=list(label_ids) if label_ids is not None else None,
+                           assignee=assignee_agent_id, status=status, clear_user=clear_user)
 
     def create_issue(self, *, title, description, assignee_agent_id, project_id):
         return self._write("create_issue", ticket=None, title=title, body=description, assignee=assignee_agent_id, project=project_id)

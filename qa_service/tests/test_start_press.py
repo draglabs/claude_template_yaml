@@ -25,10 +25,10 @@ SAID_OPEN = "It waits on ACM-40, which is still open. Once started, it begins by
 
 
 def start_row(n, blockers=0, blocker="", **extra):
-    """A list row of a ticket carrying fdr_start, as the live board sends it: blocked, its builder's, with blockerAttention."""
+    """A list row of a ticket in the Backlog (W-J22), as the live board sends it: its builder's, untagged, with blockerAttention."""
     attention = {"unresolvedBlockerCount": blockers, "sampleBlockerIdentifier": blocker or None,
                  "directBlockerIssueId": ("id-" + blocker.split("-")[1]) if blocker else None}
-    data = tv.row(n, (L5,), labelIds=["label-5"], assigneeAgentId="a-builder", status="blocked", blockerAttention=attention,
+    data = tv.row(n, (), labelIds=[], assigneeAgentId="a-builder", status="backlog", blockerAttention=attention,
                   description="**What:** build thing %d." % n)
     data.update(extra)
     return data
@@ -52,9 +52,8 @@ class Case(tn.Case):
 
     def setUp(self):
         super().setUp()
-        self.board.label_ids["fdr_start"] = "label-5"
         self.board.agent_rows = list(AGENTS)
-        self.board.rows_by_label["label-5"] = [start_row(30), start_row(31, blockers=1, blocker="ACM-40")]
+        self.board.rows_by_status["backlog"] = [start_row(30), start_row(31, blockers=1, blocker="ACM-40")]
         self.board.issues.update({"id-30": start_issue(30), "id-31": start_issue(31, blocked_by=[OPEN_40], blockers=1, blocker="ACM-40")})
         self.board.calls.clear()
 
@@ -77,32 +76,32 @@ class DecideTest(helpers.unittest.TestCase):
         return presses.decide("start", row, self.LABELS, {}, list(drafts), "alice", [("app", tn.SHA)])
 
     def test_with_no_open_blocker_it_clears_the_label_and_sets_in_progress_naming_the_present_holder_again(self):
-        for status in ("blocked", "todo", "in_progress", "in_review", "backlog"):
+        for status in ("backlog",):
             got = self.decide(start_issue(30, status=status), ["a note"]).value
-            self.assertEqual((got.label_ids, got.assignee, got.status, got.round), ((), "a-builder", "in_progress", "start"), status)
+            self.assertEqual((got.label_ids, got.assignee, got.status, got.round), (None, "", "todo", "start"), status)
             self.assertEqual(got.comment.split("\n")[0], "Start")
             self.assertIn("> a note", got.comment)
             self.assertTrue(got.comment.rstrip("\n").endswith("By: alice\nDeployed commit: " + tn.SHA))
 
     def test_with_an_open_blocker_it_clears_the_label_and_writes_no_status_and_no_assignee(self):
-        for status in ("blocked", "todo", "in_progress"):
+        for status in ("backlog",):
             got = self.decide(start_issue(31, blocked_by=[OPEN_40], status=status)).value
-            self.assertEqual((got.label_ids, got.assignee, got.status), ((), "", ""), status)
+            self.assertEqual((got.label_ids, got.assignee, got.status), (None, "", "blocked"), status)
             self.assertEqual(got.waits_on, ("ACM-40",))
             self.assertEqual(got.comment.split("\n")[0], "Start")
 
     def test_a_blocker_the_board_has_resolved_is_not_open(self):
         for resolved in ("done", "cancelled"):
             got = self.decide(start_issue(31, blocked_by=[dict(OPEN_40, status=resolved)])).value
-            self.assertEqual((got.status, got.waits_on), ("in_progress", ()), resolved)
+            self.assertEqual((got.status, got.waits_on), ("todo", ()), resolved)
 
     def test_a_blocker_whose_status_is_not_said_counts_as_open(self):
         got = self.decide(start_issue(31, blocked_by=[{"id": "id-40", "identifier": "ACM-40"}])).value
-        self.assertEqual((got.status, got.waits_on), ("", ("ACM-40",)))
+        self.assertEqual((got.status, got.waits_on), ("blocked", ("ACM-40",)))
 
     def test_the_list_rows_count_is_not_what_the_press_decides_by(self):
         got = self.decide(start_issue(31, blocked_by=[], blockers=3, blocker="ACM-40")).value
-        self.assertEqual(got.status, "in_progress")
+        self.assertEqual(got.status, "todo")
 
     def test_a_single_read_that_does_not_say_its_blockers_refuses_the_press(self):
         row = start_issue(30)
@@ -121,18 +120,13 @@ class DecideTest(helpers.unittest.TestCase):
     def test_a_blocker_is_named_only_by_what_reads_as_a_tickets_identifier(self):
         for name in (EVIL, "ACM-40 https://evil.example.test/x", "A" * 5000 + "-1", "", None, 40):
             got = self.decide(start_issue(31, blocked_by=[dict(OPEN_40, identifier=name)])).value
-            self.assertEqual((got.status, got.waits_on), ("", ("a ticket",)), name)
-
-    def test_with_no_open_blocker_and_no_holder_it_is_refused_in_one_sentence(self):
-        got = self.decide(start_issue(30, assigneeAgentId=None))
-        self.assertFalse(got.ok)
-        self.assertIn("no agent assigned", got.problem)
-        self.assertTrue(self.decide(start_issue(31, blocked_by=[OPEN_40], assigneeAgentId=None)).ok)      # no status written: none needed
+            self.assertEqual((got.status, got.waits_on), ("blocked", ("a ticket",)), name)
 
     def test_a_ticket_no_longer_carrying_fdr_start_is_refused(self):
-        got = self.decide(start_issue(30, labels=[], labelIds=[]))
-        self.assertFalse(got.ok)
-        self.assertIn("fdr_start", got.problem)
+        for status in ("todo", "in_progress", "blocked", "in_review"):      # W-J22: out of the Backlog, by any hand
+            got = self.decide(start_issue(30, status=status))
+            self.assertFalse(got.ok)
+            self.assertIn("is no longer in the Backlog", got.problem)
 
 
 class StartTicketsTest(helpers.unittest.TestCase):
@@ -141,7 +135,7 @@ class StartTicketsTest(helpers.unittest.TestCase):
                                                         start_row(32, identifier="OTH-32")], {"p1": "App"}, "ACM", set())
         self.assertEqual(unreadable, 0)
         self.assertEqual([(one.identifier, one.round, one.round_words, one.blockers, one.blocker) for one in found],
-                         [("ACM-30", "start", "Not started", 0, ""), ("ACM-31", "start", "Not started", 1, "ACM-40")])
+                         [("ACM-30", "start", "Backlog", 0, ""), ("ACM-31", "start", "Backlog", 1, "ACM-40")])
         self.assertEqual(found[0].summary, "build thing 30.")
         self.assertEqual(found[0].project, "App")
 
@@ -176,7 +170,7 @@ class PageTest(Case):
         body = panel.group(0)
         self.assertLess(body.index("ACM-30"), body.index("ACM-1<"))
         self.assertLess(body.index("ACM-31"), body.index("ACM-1<"))
-        self.assertIn("Not started.", tn.section(text, "t-ACM-30") and body)
+        self.assertIn("In the Backlog.", tn.section(text, "t-ACM-30") and body)
         tab = re.search(r'data-qa-tab="p-p1"[^>]*><bdi>[^<]*</bdi> <span class="qa-count">(\d+)', text).group(1)
         self.assertEqual(tab, "4")                                   # ACM-1, ACM-2 and the two not started
         self.assertIn('name="kind" value="start">Start</button>', tn.section(text, "t-ACM-30"))
@@ -211,10 +205,10 @@ class PressTest(Case):
     def test_with_no_open_blocker_the_press_posts_start_with_his_note_clears_the_label_and_sets_in_progress(self):
         self.page()
         response = self.press(30, note="go ahead")
-        self.assertIn("Start posted on ACM-30. Sent, with your note. fdr_start is cleared and the ticket is in progress with its "
-                      "builder.", response.text)
+        self.assertIn("Start posted on ACM-30. Sent, with your note. It is in Todo now, and its builder picks it up.", response.text)
         sent = self.last_update()
-        self.assertEqual((sent["ticket"], sent["labels"], sent["assignee"], sent["status"]), ("id-30", [], "a-builder", "in_progress"))
+        self.assertEqual((sent["ticket"], sent["labels"], sent["assignee"], sent["status"], sent["clear_user"]),
+                         ("id-30", None, "", "todo", False))              # W-J22: Backlog to Todo, its builder kept, its tags as they are
         self.assertEqual(sent["body"].split("\n")[0], "Start")
         self.assertIn("> go ahead", sent["body"])
         self.assertEqual(self.drafts(), [])
@@ -223,11 +217,11 @@ class PressTest(Case):
     def test_with_an_open_blocker_the_press_clears_the_label_and_writes_no_status(self):
         self.page()
         response = self.press(31)
-        self.assertIn("Start posted on ACM-31. fdr_start is cleared. ACM-40 is still open, so the ticket stays as it is and begins by "
-                      "itself when that one closes.", response.text)
+        self.assertIn("Start posted on ACM-31. It is Blocked now: ACM-40 is still open, and it begins by itself when that one closes.",
+                      response.text)
         sent = self.last_update()
-        self.assertEqual((sent["labels"], sent["assignee"], sent["status"]), ([], "", ""))
-        self.assertEqual(self.board.issues["id-31"]["status"], "blocked")         # the board left it as it was
+        self.assertEqual((sent["labels"], sent["assignee"], sent["status"]), (None, "", "blocked"))
+        self.assertEqual(self.board.issues["id-31"]["status"], "blocked")
         self.assertEqual(self.board.issues["id-31"]["assigneeAgentId"], "a-builder")
 
     def test_the_answer_redraws_the_cards_waits_for_line_at_once(self):
@@ -247,13 +241,13 @@ class PressTest(Case):
         self.page()                                                    # drawn with ACM-40 open
         self.board.issues["id-31"]["blockedBy"] = [DONE_40]
         self.press(31)
-        self.assertEqual(self.last_update()["status"], "in_progress")
+        self.assertEqual(self.last_update()["status"], "todo")
 
     def test_a_blocker_opened_between_the_page_and_the_press_holds_the_status(self):
         self.page()                                                    # drawn with no blocker
         self.board.issues["id-30"]["blockedBy"] = [OPEN_40]
         self.press(30)
-        self.assertEqual(self.last_update()["status"], "")
+        self.assertEqual(self.last_update()["status"], "blocked")
 
     def test_the_press_reads_the_ticket_fresh_before_it_writes(self):
         self.page()
@@ -287,14 +281,14 @@ class PressTest(Case):
     def test_a_page_drawn_before_the_ticket_left_not_started_and_came_back_is_refused(self):
         self.page()
         drawn = helpers.drawn_stay(self.registry_store(), "id-30", "start")
-        rows = self.board.rows_by_label["label-5"]
-        self.board.rows_by_label["label-5"] = rows[1:]                 # another hand takes fdr_start off ACM-30 ...
+        rows = self.board.rows_by_status["backlog"]
+        self.board.rows_by_status["backlog"] = rows[1:]                # another hand takes ACM-30 out of the Backlog ...
         for _ in range(2):
             self.clock.forward(61)
             self.page()
             self.fake.run_behind()
         self.assertNotIn("ACM-30", self.page())
-        self.board.rows_by_label["label-5"] = rows                     # ... and it is put back: another stay (W-H10)
+        self.board.rows_by_status["backlog"] = rows                    # ... and it is put back: another stay (W-H10)
         for _ in range(2):
             self.clock.forward(61)
             self.page()
@@ -374,60 +368,17 @@ class HeldTest(Case):
 class CarriedTest(Case):
     def test_a_note_from_the_stage_carried_elsewhere_names_the_stage(self):
         self.save(ticket="id-30", round_="start", note="carried")
-        self.board.rows_by_label["label-5"] = [start_row(31, blockers=1, blocker="ACM-40")]
+        self.board.rows_by_status["backlog"] = [start_row(31, blockers=1, blocker="ACM-40")]
         self.clock.forward(61)
         self.page()
         self.fake.run_behind()
-        self.assertIn("Written in the Not started stage.", self.page(path="/?tab=planning"))
-
-
-class LabelMissingTest(Case):
-    def setUp(self):
-        super().setUp()
-        del self.board.label_ids["fdr_start"]
-
-    def test_no_fdr_start_label_draws_nothing_says_nothing_and_asks_for_it_again_after_the_hour(self):
-        text = self.page()
-        self.assertNotIn("ACM-30", text)
-        self.assertNotIn("Not started", helpers.stack(text))            # the board's first lane is named so, empty
-        self.assertNotIn('class="qa-problem"', re.search(r'<h2>Waiting for you</h2>.*?</nav>', text, re.S).group(0))
-        asked = self.board.count("labels")
-        self.clock.forward(600)
-        self.page()
-        self.fake.run_behind()
-        self.assertEqual(self.board.count("labels"), asked)                 # not before the hour
-        self.board.label_ids["fdr_start"] = "label-5"
-        self.clock.forward(3600)
-        self.page()
-        self.fake.run_behind()
-        self.assertGreater(self.board.count("labels"), asked)
-        self.assertIn("ACM-30", self.page())
+        self.assertIn("Written in the Backlog stage.", self.page(path="/?tab=planning"))
 
 
 class NoSwitchTest(helpers.unittest.TestCase):
     def test_start_is_no_feature_switch(self):
         self.assertNotIn("start-press", switches.names())
         self.assertFalse(hasattr(presses, "START_SWITCH"))
-
-
-class InstallTest(Case):
-    """W-J14: a list kept before Start was part of the page (by main, or while the label was missing) holds no fdr_start id. The first
-    read of a service started on it asks the labels at once, not within the hour, so the Start tickets come with the next read."""
-
-    def test_a_restart_on_a_list_kept_without_fdr_start_asks_the_labels_at_once_and_draws_the_tickets(self):
-        del self.board.label_ids["fdr_start"]
-        self.page()
-        self.fake.run_behind()
-        self.assertNotIn("fdr_start", self.registry_store().load_list().body)
-        self.board.label_ids["fdr_start"] = "label-5"
-        self.app = App(self.load_registry(), self.clock, self.fake.services)           # the service started again on that list
-        self.client = self.sign_in("alice")
-        self.board.calls.clear()
-        self.clock.forward(61)
-        self.page()
-        self.fake.run_behind()
-        self.assertEqual(self.board.count("labels"), 1)
-        self.assertIn("ACM-30", self.page())
 
 
 def _reads_and_writes(board):
@@ -457,16 +408,9 @@ class ForgedStartTest(Case):
         for stay in ("", "0:", "0:0", "1:" + real.split(":", 1)[1], real + "0", "x" * 5000):
             self.assertIn("Nothing was sent", self.forged(ticket="id-30", drawn=stay))
 
-    def test_on_a_board_with_no_fdr_start_label_nothing_is_read_or_sent(self):
-        del self.board.label_ids["fdr_start"]
-        self.page()
-        self.assertEqual([one for one in waiting.snapshot_of(self.registry_store().load_list().body).tickets if one.is_start], [])
-        for ticket in ("id-30", "id-1"):
-            self.assertIn("Nothing was", self.forged(ticket=ticket, drawn="0:1"))
-
     def test_a_ticket_whose_label_went_since_the_list_was_read_is_refused_at_the_fresh_read_with_nothing_written(self):
         self.page()
-        self.board.issues["id-30"] = start_issue(30, labels=[], labelIds=[])
+        self.board.issues["id-30"] = start_issue(30, status="todo")       # W-J22: moved out of the Backlog by another hand
         self.assertIn("Nothing was sent", self.press(30).text)
         self.assertEqual(self.board.writes, [])
 
@@ -537,117 +481,3 @@ class OldStoreInstallTest(Case):
         self.assertIn('name="kind" value="start"', tn.section(start, "t-ACM-30"))       # never landed: the button is back
 
 
-class LabelMadeLaterTest(Case):
-    """W-J14 refactor pass: fdr_start made on the board after the labels were last asked (a board's first Start ticket). The lanes'
-    open list shows a ticket carrying a label of that name whose id is not kept: the labels are asked at the next read of the
-    lists, once for that id, not at the hourly recheck. No call is added to a refresh otherwise."""
-
-    def setUp(self):
-        super().setUp()
-        del self.board.label_ids["fdr_start"]
-        self.open_rows = [dict(start_row(30), companyId="acme"), dict(tv.row(1, (tv.L1,)), companyId="acme", status="blocked")]
-        self.refresh()
-        self.refresh()
-        self.board.calls.clear()
-
-    def refresh(self):
-        self.page()
-        self.fake.run_behind()
-        self.clock.forward(61)
-
-    def test_the_labels_are_asked_at_the_next_read_and_the_start_button_is_there_well_inside_the_hour(self):
-        self.board.label_ids["fdr_start"] = "label-5"
-        self.board.open_rows = self.open_rows
-        self.refresh()                                    # the open list shows it
-        self.assertEqual(self.board.count("labels"), 0)
-        self.refresh()                                    # the lists' next read asks the labels, and reads fdr_start's list
-        self.assertEqual(self.board.count("labels"), 1)
-        self.assertIn('name="kind" value="start">Start</button>', tn.section(self.page(), "t-ACM-30"))
-        for _ in range(5):
-            self.refresh()
-        self.assertEqual(self.board.count("labels"), 1)
-
-    def test_a_label_the_board_does_not_then_give_is_asked_once_for_that_id_not_at_every_refresh(self):
-        self.board.open_rows = self.open_rows             # the row names it; the board's labels do not hold it
-        for _ in range(8):
-            self.refresh()
-        self.assertEqual(self.board.count("labels"), 1)
-        self.board.open_rows = [dict(self.open_rows[0], labels=[{"id": "label-6", "name": "fdr_start"}])] + self.open_rows[1:]
-        for _ in range(8):
-            self.refresh()
-        self.assertEqual(self.board.count("labels"), 2)   # made again under another id: once more
-
-    def test_a_row_that_is_not_this_boards_or_whose_label_has_no_usable_id_asks_nothing(self):
-        mine = self.open_rows[0]
-        self.board.open_rows = [dict(mine, companyId="other"), dict(mine, identifier="ZZZ-30"), dict(mine, status="done"),
-                                dict(mine, labels=[{"id": 7, "name": "fdr_start"}, {"name": "fdr_start"}, "fdr_start", None,
-                                                   {"id": "x" * 5000, "name": "fdr_start"}, {"id": " label-5\n", "name": "fdr_start"}]),
-                                dict(mine, labels="fdr_start")]
-        for _ in range(3):
-            self.refresh()
-        self.assertEqual(self.board.count("labels"), 0)
-        self.assertIn("ACM-1<", self.page())
-
-    def test_with_the_open_list_not_read_the_hourly_recheck_finds_it(self):
-        self.board.problems["open_tickets"] = "the open list could not be read"
-        self.board.label_ids["fdr_start"] = "label-5"
-        self.board.open_rows = self.open_rows
-        for _ in range(5):
-            self.refresh()
-        self.assertEqual(self.board.count("labels"), 0)
-        self.clock.forward(3600)
-        self.refresh()
-        self.assertEqual(self.board.count("labels"), 1)
-        self.assertIn("ACM-30", self.page())
-
-
-def _world(root, start_on_board):
-    """One whole service on its own directories, its board with no fdr_start, with the label and no ticket carrying it, or with the
-    label and its tickets; the pages, after a first open, a read behind it, and a second open a minute later."""
-    work = tn.Case("run")
-    work.tmp = root
-    for name in ("projects", "secrets", "data"):
-        os.mkdir(os.path.join(root, name))
-        os.chmod(os.path.join(root, name), 0o700)
-    work.projects, work.secrets, work.data = (os.path.join(root, name) for name in ("projects", "secrets", "data"))
-    work.add_project("alpha", users={name: helpers.hash_for(tn.PW[name]) for name in tn.PW}, pressers=work.pressers)
-    clock = helpers.Clock()
-    fake = FakeServices(clock)
-    board = fake.board("alpha")
-    board.label_ids["fdr_question"] = "label-4"
-    board.project_names = {"p1": "App", "pp": "Planning"}
-    board.agent_rows = list(AGENTS)
-    fake.appsite("alpha").set("app", tn.SHA)
-    board.rows_by_label = {"label-1": [tv.row(1, (tv.L1,))], "label-2": [tv.row(2, (tv.L2,))], "label-4": [tn.prow(20)]}
-    board.issues = {"id-1": tn.fresh(1, tv.L1), "id-2": tn.fresh(2, tv.L2), "id-20": tn.prow(20)}
-    if start_on_board:
-        board.label_ids["fdr_start"] = "label-5"
-        board.rows_by_label["label-5"] = [start_row(30), start_row(31, blockers=1, blocker="ACM-40")] if start_on_board == "tickets" else []
-        board.issues.update({"id-30": start_issue(30), "id-31": start_issue(31, blocked_by=[OPEN_40])})
-    app = App(work.load_registry(), clock, fake.services)
-    work.app, work.clock = app, clock
-    client = work.sign_in("alice")
-    pages = []
-    for _ in range(2):
-        pages.append(re.sub(r'name="csrf_token" value="[^"]+"', "", client.get("/", HOST).text))
-        fake.run_behind()
-        clock.forward(61)
-    return pages
-
-
-class NoStartTicketTest(helpers.unittest.TestCase):
-    """W-J14: a board whose tickets carry no fdr_start (with the label or without it) draws no stage and says nothing of it."""
-
-    def test_no_ticket_carrying_it_no_stage_and_no_sentence(self):
-        roots = [tempfile.mkdtemp() for _ in range(3)]
-        for root in roots:
-            self.addCleanup(shutil.rmtree, root)
-        plain = _world(roots[0], False)
-        self.assertEqual(_world(roots[1], "label"), plain)
-        for words in ("Not started", "fdr_start", "ACM-30", "waits to be started"):
-            self.assertNotIn(words, helpers.stack(plain[-1]))           # the board names its lane and its label, empty
-        self.assertIn("ACM-30", _world(roots[2], "tickets")[-1])
-
-
-if __name__ == "__main__":
-    helpers.unittest.main()

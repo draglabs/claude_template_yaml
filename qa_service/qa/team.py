@@ -1,5 +1,5 @@
 """W-J12: the "team" round. Two of the lanes' buttons had no place to post a note, because their tickets wait in no round of his: Ask the
-team on a slow In progress card, and Open to answer on a card carrying fdr_blocked or fdr_question that is not the Strategist's
+team on a slow In Progress card, and Open to answer on a Blocked card tagged fdr_blocked or fdr_question that is not the Strategist's
 planning ticket (that one has its section in Planning). Each now opens a
 section of its own (a panel at wide width): the notes box, Save note and Notify the team, no press. The note goes by Notify the team's
 own path, one comment; the service writes no label and no status. On the board a person's comment on a ticket with an assigned agent
@@ -21,15 +21,16 @@ from dataclasses import dataclass
 from typing import Any, Collection, Mapping, Optional, Sequence, Tuple
 
 from . import archive, comments, lanes, lanes_page, planning, tabs as tab_rules
-from .presses import open_blockers
 from .times import parse_time
 from .waiting import label_names
 
 ROUND = "team"
 ROUND_WORDS = "team round"
 ASK, ANSWER = "ask", "answer"
-# The waiting rounds a label puts a ticket in, as the post's fresh read names them.
-WAITING_LABELS = (("fdr_qa_2", "Acceptance (round 2)"), ("fdr_qa_1", "QA (round 1)"), ("fdr_start", "Not started"))
+# The rounds that make a ticket wait for him in a section of its own (W-J22: In Review by its tag, the Backlog), as the post's fresh read
+# names them.
+WAITING_LABELS = (("fdr_qa_2", "In Review (fdr_qa_2)"), ("fdr_qa_1", "In Review (fdr_qa_1)"))
+BACKLOG_WORDS = "the Backlog"
 
 # Where a team round's draft is shown once its ticket has no team round: with the notes on tickets no longer waiting (deleted there,
 # never sent from there). A closed ticket's is under it in the Archive, a waiting ticket's under it in its round.
@@ -40,9 +41,9 @@ CLOSED_NOW = ("%s is %s on the board now, so nothing was sent: a note on a close
               "it, " + NOTES_PLACE + ".")
 WAITS_NOW = ("%s now waits for you in %s on the board, so nothing was sent to the team here. What you typed is kept as your draft, and is "
              "shown under the ticket there once this page has read the board again.")
-NO_LONGER_ASKS = ("%s no longer asks for your answer on the board (neither fdr_blocked nor fdr_question is on it), so nothing was sent."
+NO_LONGER_ASKS = ("%s no longer asks for your answer on the board (it is not Blocked with fdr_blocked or fdr_question), so nothing was sent."
                   + LATER)
-LANE_NOW = "%s is no longer In progress on the board: it is in %s now, so nothing was sent." + LATER
+LANE_NOW = "%s is no longer In Progress on the board: it is in %s now, so nothing was sent." + LATER
 # Ask the team: its status is not the one this page read (QA of the build: in_review with its builder still on it is the same lane).
 STATUS_NOW = "%s is no longer %s on the board: its status is %s now, so nothing was sent." + LATER
 # Said of a ticket the kept lists no longer give a team round, from what they hold: no board call. What follows says where his note is,
@@ -98,11 +99,10 @@ class TeamTicket:
 
 
 def kind_of(ticket: lanes.OpenTicket, runs: Any, read_at: float) -> Optional[str]:
-    """ANSWER: it carries fdr_blocked or fdr_question (the label that wins) and is not the Strategist's planning ticket, which has its
+    """ANSWER: it is Blocked, tagged fdr_blocked or fdr_question (W-J22), and is not the Strategist's planning ticket, which has its
     own section in Planning (ruled 2026-12-11: every other ticket he must answer gets the team round, in the Planning tab too); ASK: it
-    is In progress and slow (lanes_page.is_slow, as its card says Slow); None for every other ticket."""
-    carried = ticket.lane_labels
-    if ticket.lane == lanes.BLOCKED and carried and carried[0] in lanes_page.ANSWERED_BY_HIM:
+    is In Progress and slow (lanes_page.is_slow, as its card says Slow); None for every other ticket."""
+    if lanes_page.doing_of(ticket.lane, ticket.labels) == "answer":
         planned = ticket.tab == tab_rules.PLANNING_TAB and planning.is_planning(ticket.labels, ticket.holder)
         return None if planned else ANSWER
     if ticket.lane == lanes.IN_PROGRESS and lanes_page.is_slow(ticket, lanes_page.runs_of(runs, ticket.id), read_at)[0]:
@@ -138,18 +138,18 @@ def moved_on_board(kind: str, row: Mapping[str, Any], identifier: str, *, planni
         return CLOSED_NOW % (identifier, status if isinstance(status, str) and status else "not known")
     labels = set(label_names(row))
     for label, words in WAITING_LABELS:
-        if label in labels:
+        if label in labels and status == lanes.IN_REVIEW:
             return WAITS_NOW % (identifier, words)
+    if status == lanes.BACKLOG:
+        return WAITS_NOW % (identifier, BACKLOG_WORDS)
     assignee = row.get("assigneeAgentId")
     holder = agents.get(assignee, "") if isinstance(assignee, str) else ""
     if planning_project_id and row.get("projectId") == planning_project_id and planning.is_planning(labels, holder):
         return WAITS_NOW % (identifier, "Planning")
-    asks = bool(labels & set(lanes_page.ANSWERED_BY_HIM))
     if kind == ANSWER:
-        return "" if asks else NO_LONGER_ASKS % identifier
-    lane = lanes.lane_of(labels, status, len(open_blockers(row) or ()), holder)
-    if lane != lanes.IN_PROGRESS:
-        return LANE_NOW % (identifier, lanes_page.LANE_NAMES[lane])
+        return "" if lanes_page.doing_of(status, tuple(labels)) == "answer" else NO_LONGER_ASKS % identifier
+    if status != lanes.IN_PROGRESS:
+        return LANE_NOW % (identifier, lanes_page.LANE_NAMES[status])
     return STATUS_NOW % (identifier, _words(was), _words(status)) if was and status != was else ""
 
 
@@ -168,7 +168,7 @@ def where_now(ticket_id: str, identifier: str, waiting: Sequence[Tuple[str, str,
     ticket = next((one for one in (kept.tickets if kept else ()) if one.id == ticket_id), None)
     if ticket is None:
         return NOT_OPEN_NOW % (identifier or "That ticket") + (DRAFT_CLOSED if drafted else ""), ""
-    return NOT_ASKING_NOW % (ticket.identifier, lanes_page.LANE_NAMES[ticket.lane]) + (DRAFT_KEPT if drafted else ""), ticket.identifier
+    return NOT_ASKING_NOW % (ticket.identifier, lanes_page.LANE_NAMES.get(ticket.lane, ticket.lane)) + (DRAFT_KEPT if drafted else ""), ticket.identifier
 
 
 def last_by_agent(listed: Sequence[Any]) -> Optional[Mapping[str, Any]]:

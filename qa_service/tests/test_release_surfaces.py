@@ -92,7 +92,7 @@ class PageTest(ReleaseCase):
         self.client.get("/release", RELEASE)
         self.fake.run_behind()
         self.assertNotIn("<img src=x", self.client.get("/release", RELEASE).text)
-        self.board.rows_by_label = {"label-1": [{"id": "id-1", "identifier": "ACM-1", "title": "<img src=x onerror=1>", "labels": [{"id": "label-1", "name": "fdr_qa_1"}],
+        self.board.rows_by_label = {"label-1": [{"id": "id-1", "identifier": "ACM-1", "title": "<img src=x onerror=1>", "labels": [{"id": "label-1", "name": "fdr_qa_1"}], "status": "in_review",
                                                  "updatedAt": "2026-12-01T10:00:00Z", "projectId": "p1"}]}
         self.board.project_names = {"p1": "App"}
         self.board.comments_by_issue = {"id-1": [{"body": "## What to try\nx", "createdAt": "2026-12-01T09:00:00Z"}]}
@@ -108,9 +108,9 @@ class PageTest(ReleaseCase):
 
     def test_waiting_tickets_are_listed_with_what_they_mean_and_never_block(self):
         self.board.rows_by_label = {"label-1": [
-            {"id": "id-1", "identifier": "ACM-1", "title": "Flagged", "labels": [{"id": "label-1", "name": "fdr_qa_1"}],
+            {"id": "id-1", "identifier": "ACM-1", "title": "Flagged", "labels": [{"id": "label-1", "name": "fdr_qa_1"}], "status": "in_review",
              "updatedAt": "2026-12-01T10:00:00Z", "projectId": "p1"},
-            {"id": "id-2", "identifier": "ACM-2", "title": "Unflagged", "labels": [{"id": "label-1", "name": "fdr_qa_1"}],
+            {"id": "id-2", "identifier": "ACM-2", "title": "Unflagged", "labels": [{"id": "label-1", "name": "fdr_qa_1"}], "status": "in_review",
              "updatedAt": "2026-12-01T10:00:00Z", "projectId": "p1"}]}
         self.board.project_names = {"p1": "App"}
         for n in (1, 2):
@@ -134,7 +134,7 @@ class NoFlagsTest(ReleaseCase):
     releases = [dict(TAB, flags=False)]
 
     def test_without_flags_everything_waiting_ships_live_and_the_tab_says_so_before_the_press(self):
-        self.board.rows_by_label = {"label-1": [{"id": "id-1", "identifier": "ACM-1", "title": "T", "labels": [{"id": "label-1", "name": "fdr_qa_1"}],
+        self.board.rows_by_label = {"label-1": [{"id": "id-1", "identifier": "ACM-1", "title": "T", "labels": [{"id": "label-1", "name": "fdr_qa_1"}], "status": "in_review",
                                                  "updatedAt": "2026-12-01T10:00:00Z", "projectId": "p1"}]}
         self.board.project_names = {"p1": "App"}
         self.board.comments_by_issue["id-1"] = [{"body": "## What to try\nx", "createdAt": "2026-12-01T09:00:00Z"}]

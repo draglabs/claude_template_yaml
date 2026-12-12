@@ -107,7 +107,7 @@ class CarryOverTest(Tmp):
         before = rows_of(self.path)
         self.assertNotIn("outcome", next(iter(before.values())))
         Store(self.path)
-        self.assertEqual(without(rows_of(self.path), "outcome"), before)
+        self.assertEqual(without(without(rows_of(self.path), "outcome"), "agent"), before)    # W-J22: the new column, empty
 
     def test_the_codes_say_what_the_four_endings_said_on_every_row_main_wrote(self):
         main_wrote(self.path)
