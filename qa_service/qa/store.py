@@ -9,6 +9,7 @@ import json
 import logging
 import os
 import sqlite3
+import threading
 from contextlib import closing
 from typing import TYPE_CHECKING, Callable, Collection, Dict, FrozenSet, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
@@ -229,6 +230,15 @@ create table if not exists note_sends (
     at        real not null       -- when it was claimed; when the board answered, once it has (or did not)
 );
 create index if not exists note_sends_by_ticket on note_sends (ticket, digest);
+-- W-J20: when each claim on drafts was made and which drafts it took. A claim no request is sending any more (its outcome could not be
+-- written) is held at the next draw, by the rule the open applies to every claim (hold_stale_claims); an outcome written after that
+-- still counts, by the ids kept here. Deleted with the outcome.
+create table if not exists draft_claims (
+    token     text primary key,   -- the claim, as drafts.claim and note_sends.token carry it
+    at        real not null,      -- when it was made
+    ids       text not null,      -- the drafts it took, a JSON list
+    held_at   real                -- when it was held as no longer sent by anyone; null while a request may be sending it
+);
 create table if not exists results (
     session_hash text not null,   -- the session the sentence is for
     key       text not null,      -- the section it is shown in
@@ -502,10 +512,12 @@ class Posted(NamedTuple):
 
 class NoteSend(NamedTuple):
     """W-J17: a note of the same text on the ticket, as note_sends keeps it: its state (sending, sent, held), when, and whether it is the
-    asking person's own."""
+    asking person's own. W-J20: `riding`, held because it went with a press the board has not answered (press_token): its press settles
+    it, never Send again or Discard."""
     state: str
     at: float
     mine: bool
+    riding: bool = False
 
 
 def note_digest(text: str) -> str:
@@ -522,7 +534,20 @@ def once_ticket(ticket: str, username: str) -> str:
 # The newest record of a text on a ticket that refuses it: on its way, sent or held inside the minute. A send on its way lasts as long as
 # one call of the board (services.BOARD_TIMEOUT_S): one still recorded so after the minute lost its request (this service failed after the
 # board answered and could not record it), and refuses nothing more.
-NOTE_SEND_FOUND = "select state, at, username from note_sends where ticket = ? and digest = ? and at > ? order by at desc, rowid desc limit 1"
+NOTE_SEND_FOUND = ("select state, at, username, token from note_sends where ticket = ? and digest = ? and at > ? "
+                   "order by at desc, rowid desc limit 1")
+
+
+def press_token(press_id: int) -> str:
+    """W-J20: what note_sends keeps the notes of a held press under, once its request has let them go (they ride the press): its press
+    settles them by it. No claim token is this (secrets.token_hex writes no colon)."""
+    return "press:%d" % press_id
+
+
+def _note_send(found, username: str) -> Optional["NoteSend"]:
+    if found is None:
+        return None
+    return NoteSend(found[0], found[1], found[2] == username, found[0] == "held" and found[3].startswith("press:"))
 
 
 # What Notify the team posted is shown from here until the board has been read again, and kept no longer than this.
@@ -598,9 +623,29 @@ def _hash(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
+class _Connection(sqlite3.Connection):
+    """A call's connection (Store._connect). W-J20: its close leaves the `.sqlite3` file whole, as it was when each call's close was
+    the file's last connection and SQLite then checkpointed the write-ahead log and removed it. The connection the store now keeps
+    open for its revision would leave up to 1,000 pages of finished writes in the `-wal` file alone (a copy of the `.sqlite3` file
+    would miss them, and an older file put back beside that `-wal` would have them replayed over it). So a close that finds the log
+    not empty checkpoints and empties it, without waiting: when another connection is reading or writing, as much as can be, and the
+    next close finishes it (as the last of several to close did before). A stat when the log is empty, which it is after every read."""
+    wal = ""
+
+    def close(self) -> None:
+        try:
+            if self.wal and not self.in_transaction and os.path.getsize(self.wal):
+                self.execute("pragma busy_timeout = 0")
+                self.execute("pragma wal_checkpoint(truncate)").fetchall()
+        except (OSError, sqlite3.Error):
+            pass            # no log, or it is in use: nothing is lost (the log is read with the file), and a later close empties it
+        super().close()
+
+
 class Store:
     def __init__(self, path: str):
         self.path = path
+        self._nonce, self._watch, self._watched, self._watch_lock = "", None, None, threading.Lock()     # W-J20: revision()
         self.max_failure_rows = MAX_FAILURE_ROWS
         self.max_runs_per_app = MAX_RUNS_PER_APP
         if not os.path.exists(path):
@@ -633,6 +678,7 @@ class Store:
             # now: it is held for its owner to choose, never released as if it had not gone and never hidden.
             conn.execute("update drafts set claim = '', held = 1 where claim != ''")
             conn.execute("update note_sends set state = 'held' where state = 'sending'")      # W-J17: the same, for the refusal's minute
+            conn.execute("delete from draft_claims")          # W-J20: every claim is held now, and no request of before writes an outcome
         self._carry_over()
         self._clean_switches()
         with closing(self._connect()) as conn, conn:
@@ -659,10 +705,39 @@ class Store:
                 conn.execute("rollback")
                 raise
 
+    def revision(self) -> Tuple[str, int]:
+        """W-J20: (a nonce, SQLite's data_version on a connection kept for it): the second moves whenever any other connection, of
+        this process or another (an earlier version after a rollback, a person at the file), commits a write to the file, whatever it
+        wrote (and when one checkpoints it: a build for nothing, never a miss); the first is new with every Store and with every file
+        found at the store's path (a file put in its place under the running service is not the one the kept connection has open: it
+        is opened anew, and nothing kept by the old one's number is used), so two files never share a number. Equal twice, nothing was
+        written between. A stat and a query on a connection already open: no schema read, no file opened (the poll's memo,
+        qa/version_memo.py). The kept connection never writes; what it does to the write-ahead log is undone by _Connection.close."""
+        with self._watch_lock:
+            found = os.stat(self.path)
+            if self._watch is None or self._watched != (found.st_dev, found.st_ino):
+                if self._watch is not None:
+                    self._watch.close()
+                self._watch = sqlite3.connect(self.path, timeout=10, isolation_level=None, check_same_thread=False)
+                self._watched, self._nonce = (found.st_dev, found.st_ino), os.urandom(8).hex()
+            return self._nonce, self._watch.execute("pragma data_version").fetchone()[0]
+
+    def memo_inputs(self) -> Tuple[List["PressRow"], Optional[KeptList], bool]:
+        """W-J20: what the poll's memo keeps a version by, besides the revision (read before this: a write after it moves the revision, so
+        a version kept with these is never used once they could differ): every press row and the runs read (the clock's turns,
+        view.clock_turns), and whether a kept list or open read has a body with no time of its own (drawn as of the clock: not kept)."""
+        with closing(self._connect()) as conn:
+            presses = [_press(row) for row in conn.execute("select %s from presses" % PRESS_COLUMNS).fetchall()]
+            runs = conn.execute("select read_at, body, problem, tried_at from board_runs where id = 1").fetchone()
+            timeless = any(conn.execute("select 1 from %s where id = 1 and body is not null and read_at is null" % table).fetchone()
+                           for table in ("board_list", "open_tickets"))
+        return presses, KeptList(*runs) if runs else None, timeless
+
     def _connect(self) -> sqlite3.Connection:
         # One connection per call: the server is threaded and a connection is not shared.
-        conn = sqlite3.connect(self.path, timeout=10, isolation_level=None)
+        conn = sqlite3.connect(self.path, timeout=10, isolation_level=None, factory=_Connection)
         conn.execute("pragma journal_mode=wal")
+        conn.wal = self.path + "-wal"
         return conn
 
     # --- sessions ---
@@ -1267,7 +1342,8 @@ class Store:
 
     def claim_drafts(self, username: str, ticket: str, round_: str, token: str, include_held: bool = False) -> List[Draft]:
         """The user's drafts of one section, marked as being sent by `token`, in one transaction: a second request finds
-        none to send. Drafts that may already have been sent are left alone unless `include_held`."""
+        none to send. Drafts that may already have been sent are left alone unless `include_held`. (A send claims by claim_notes, which
+        also records the claim's time, W-J20.)"""
         with closing(self._connect()) as conn:
             conn.execute("begin immediate")
             rows = conn.execute("select id, username, ticket, round, body, created from drafts where username = ? and ticket = ? and round = ? "
@@ -1276,6 +1352,42 @@ class Store:
                 conn.execute("update drafts set claim = ?, held = 0 where id = ?", (token, row[0]))
             conn.execute("commit")
         return [Draft(*row) for row in rows]
+
+    @staticmethod
+    def _late_ids(conn: sqlite3.Connection, token: str) -> List[int]:
+        """W-J20: the drafts a claim took when it was held as no longer sent (hold_stale_claims) before its outcome came; [] otherwise.
+        Its outcome, written late, is theirs still: only while they are held and no other request has claimed them."""
+        row = conn.execute("select ids from draft_claims where token = ? and held_at is not null", (token,)).fetchone()
+        return [int(one) for one in json.loads(row[0])] if row else []
+
+    def _late(self, conn: sqlite3.Connection, token: str, statement: str) -> int:
+        """`statement` (on drafts, ending in a where clause) on the drafts of a claim held before its outcome came, then the claim's time
+        is forgotten: its outcome is written. How many drafts it touched."""
+        count = sum(conn.execute(statement + " and id = ? and held = 1 and claim = ''", (one,)).rowcount for one in self._late_ids(conn, token))
+        conn.execute("delete from draft_claims where token = ?", (token,))
+        return count
+
+    def hold_stale_claims(self, now: float, older_than: float) -> int:
+        """W-J20: the claims made `older_than` or more before `now` whose outcome was never written (the store write failed after the board
+        answered, or did not): no request is sending them any more, so their drafts are held, may have been sent, as the open holds every
+        claim (Send again, Discard), and their texts held for the once rule. A read when there is none: called at each draw. How many."""
+        with closing(self._connect()) as conn:
+            if conn.execute("select 1 from draft_claims where held_at is null and at <= ? limit 1", (now - older_than,)).fetchone() is None:
+                return 0
+            conn.execute("begin immediate")
+            try:
+                tokens = [row[0] for row in conn.execute("select token from draft_claims where held_at is null and at <= ?",
+                                                         (now - older_than,)).fetchall()]
+                for token in tokens:
+                    conn.execute("update drafts set claim = '', held = 1 where claim = ?", (token,))
+                    conn.execute("update note_sends set state = 'held' where token = ? and state = 'sending'", (token,))
+                    conn.execute("update draft_claims set held_at = ? where token = ?", (now, token))
+                conn.execute("delete from draft_claims where held_at is not null and held_at <= ?", (now - POSTED_KEPT_S,))
+                conn.execute("commit")
+            except BaseException:
+                conn.execute("rollback")
+                raise
+        return len(tokens)
 
     def claim_notes(self, username: str, ticket: str, round_: str, token: str, *, typed: str, typed_draft: Optional[int], now: float,
                     within: float, include_held: bool = False) -> Tuple[List[Draft], Optional[NoteSend]]:
@@ -1300,6 +1412,8 @@ class Store:
                 rows = [row for row in rows if found is None or row[4] != typed]
                 for row in rows:
                     conn.execute("update drafts set claim = ?, held = 0 where id = ?", (token, row[0]))
+                if rows:
+                    conn.execute("insert into draft_claims (token, at, ids) values (?, ?, ?)", (token, now, json.dumps([row[0] for row in rows])))
                 for digest in dict.fromkeys(note_digest(row[4]) for row in rows):
                     if any(row[6] for row in rows if note_digest(row[4]) == digest):
                         conn.execute("delete from note_sends where ticket = ? and digest = ? and username = ? and state = 'held'",
@@ -1309,20 +1423,21 @@ class Store:
             except BaseException:
                 conn.execute("rollback")
                 raise
-        return [Draft(*row[:6]) for row in rows], NoteSend(found[0], found[1], found[2] == username) if found is not None else None
+        return [Draft(*row[:6]) for row in rows], _note_send(found, username)
 
     def note_send(self, ticket: str, text: str, now: float, within: float, username: str) -> Optional[NoteSend]:
         """The newest note of this text on the ticket being sent now, or sent or held less than `within` ago (claim_notes' rule, read
         only: what it says decides nothing that is sent); None when there is none."""
         with closing(self._connect()) as conn:
             found = conn.execute(NOTE_SEND_FOUND, (once_ticket(ticket, username), note_digest(text), now - within)).fetchone()
-        return NoteSend(found[0], found[1], found[2] == username) if found is not None else None
+        return _note_send(found, username)
 
     def release_claim(self, token: str) -> None:
         """The board refused: the drafts are the user's again, as they were, and their texts are no longer being sent (W-J17)."""
         with closing(self._connect()) as conn:
             conn.execute("begin immediate")
             conn.execute("update drafts set claim = '' where claim = ?", (token,))
+            self._late(conn, token, "update drafts set held = 0 where 1")
             conn.execute("delete from note_sends where token = ?", (token,))
             conn.execute("commit")
 
@@ -1331,9 +1446,36 @@ class Store:
         with closing(self._connect()) as conn:
             conn.execute("begin immediate")
             gone = conn.execute("delete from drafts where claim = ?", (token,)).rowcount
+            gone += self._late(conn, token, "delete from drafts where 1")
             conn.execute("update note_sends set state = 'sent', at = coalesce(?, at) where token = ?", (at, token))
             conn.execute("commit")
         return gone
+
+    def ride_claim(self, token: str, press_id: int, at: float) -> None:
+        """W-J20: a press the board has not answered (held): the drafts it carried are no longer claimed by the request, they ride the
+        press (its draft_ids, riding_draft_ids), and their texts are recorded as held under the press (press_token), from `at`, until the
+        press settles them (settle_press_notes)."""
+        with closing(self._connect()) as conn:
+            conn.execute("begin immediate")
+            conn.execute("update drafts set claim = '' where claim = ?", (token,))
+            self._late(conn, token, "update drafts set held = 0 where 1")
+            conn.execute("update note_sends set state = 'held', token = ?, at = ? where token = ? and state in ('sending', 'held')",
+                         (press_token(press_id), at, token))
+            conn.execute("commit")
+
+    def settle_press_notes(self, press_id: int, at: float, sent: Sequence[str] = (), held: Sequence[str] = ()) -> None:
+        """W-J20: a held press settled. Of the texts that rode it: those `sent` (its comment is on the ticket with their words) are
+        recorded as sent at `at`; those `held` (it landed and whether its comment is there could not be told: his to Send again or
+        Discard) as held, no longer riding; every other is no longer recorded (it did not land: his drafts again)."""
+        token = press_token(press_id)
+        with closing(self._connect()) as conn:
+            conn.execute("begin immediate")
+            conn.executemany("update note_sends set state = 'sent', at = ?, token = ? where token = ? and digest = ?",
+                             [(at, "sent-" + token, token, note_digest(text)) for text in dict.fromkeys(sent)])
+            conn.executemany("update note_sends set token = ? where token = ? and digest = ?",
+                             [("held-" + token, token, note_digest(text)) for text in dict.fromkeys(held)])
+            conn.execute("delete from note_sends where token = ?", (token,))
+            conn.execute("commit")
 
     def hold_drafts(self, username: str, ids: Sequence[int]) -> None:
         """Exactly these drafts of the user's may have been sent, and it cannot be told: they stay, held back from a blind resend."""
@@ -1346,6 +1488,7 @@ class Store:
         with closing(self._connect()) as conn:
             conn.execute("begin immediate")
             conn.execute("update drafts set claim = '', held = 1 where claim = ?", (token,))
+            self._late(conn, token, "update drafts set held = 1 where 1")
             conn.execute("update note_sends set state = 'held', at = coalesce(?, at) where token = ? and state = 'sending'", (at, token))
             conn.execute("commit")
 

@@ -866,7 +866,14 @@ and protected release tags that only the service's release token may create. Wha
   ticket leaves its round) is answered the same, before any draft is kept (read only: nothing is sent on that path). The New Ticket
   box is under the rule per person (no ticket yet: the record is kept under that person's box, `store.once_ticket`): the same words
   typed there twice within the minute, ten at once or a replay, open one ticket, and the answer says "This note was already sent to
-  the team as a new ticket 12 seconds ago..."; another presser's same words open their own. A press's note is not under this rule. When he has
+  the team as a new ticket 12 seconds ago..."; another presser's same words open their own. **A press's note is under the rule
+  too (W-J20)**: a press's claim records the notes it takes as Notify's does (`store.claim_notes`), so a note sent with QA complete or
+  Accept and typed into Notify within the minute is refused, and the reverse. A press itself is never refused by the rule: it goes
+  without a typed note already sent, on its way or held for that ticket, and its one answer says both ("QA complete posted on NTH-1. ...
+  What you typed in the box did not go with it. This note was already sent to NTH-1 12 seconds ago, ..."). Each outcome of the press
+  settles its record: landed, sent; refused, freed; held, held under the press (`store.ride_claim`, "This note went to NTH-1 N seconds
+  ago with a press the board has not answered yet, ..."), until the press settles (`settle.apply`): landed with its comment, sent;
+  landed with its comment not to be looked for, held for Send again or Discard; not landed, freed. When he has
   other saved drafts in the section, they are sent as one comment without the typed words (a saved draft of the same words stays his
   draft), and the one answer says both: the result for the drafts, then "What you typed in the box was not one of them." and the
   sentence above. A draft saved and then sent with an empty box is never refused, whatever was sent before.
@@ -1134,7 +1141,12 @@ and protected release tags that only the service's release token may create. Wha
   left into held, which Discard deletes. Then as before: sent, it is gone; may have been sent, it is
   kept held; refused, it is back as a draft and can be deleted or changed. A note riding a press in flight says, as before, that it
   went with a press the board has not answered yet. When the service starts, every claim an earlier process left is turned into held: it may have
-  been sent, so it is neither released nor hidden, and its owner sees the two choices. Text typed that equals a draft already
+  been sent, so it is neither released nor hidden, and its owner sees the two choices. **A claim whose end could not be written**
+  (W-J20: the board took the comment, or did not answer, and the store write that records it failed) is held by the same rule at the
+  next draw, with no restart: a claim older than the longest a request holds one (`presses.STALE_INFLIGHT_S`, 45 s: the press's 30 s of
+  board time, the re-read's 5, and a margin) is held (`store.hold_stale_claims`, the claim's time kept in `draft_claims`), and its
+  drafts are drawn as may have been sent, with Send again and Discard these notes. An end written later still counts: sent, they go;
+  refused or riding a press, they are drafts again. Text typed that equals a draft already
   saved in that section is not saved again, so it is not sent twice. **The same words are one draft** (W-H7 fix 3): Save note with
   the words of a draft he already keeps for that ticket and round (unsent, not held back, not being sent) keeps nothing new and says
   "That note is already saved as a draft, so nothing new was saved."; and the store itself (`Store.save_draft`, in one transaction)
@@ -1500,6 +1512,31 @@ reload is the new one. The numbers are in one place, `qa/fresh.py`, and reach th
   pressed ticket's section ending). A read that found nothing new does not move it, nor does a poll. Ages ("Waiting 3 hours", "as of 5
   minutes ago") are drawn again on their own period: the answer's `ages` moves every 5 minutes (`fresh.AGES_EVERY_S`), and the page then
   draws again, silently, only the sections nobody is in. A label recheck (once an hour) moves the version once; nothing is drawn for it.
+- **The poll remembers its version** (W-J20, `qa/version_memo.py`). The poll used to build the whole view to digest it (13 ms a poll at
+  30 open tickets, 46 to 53 ms at 500: a viewer scripting 50 polls a second took a core). Now its answer (the version, whether the
+  waiting list and the boards are drawn) is remembered per project, under a key of everything the poll's build reads that the store
+  does not hold (the person, so his role and his drafts; framed or not; the sub-tab; the tab an open Archive names; the phase as the
+  address gives it; the deployed framework commit), and is used again only while (1) the store's revision is the one it was built at:
+  SQLite's `data_version` on a connection the store keeps open for it (`store.revision`), which moves whenever any other connection
+  commits a write to the file, whatever it wrote and whoever wrote it (an earlier version after a rollback too), with a nonce made
+  with each Store and with each file found at the store's path (a file put in its place under the running service is opened anew);
+  no table or trigger is added (a first try with a trigger per drawn table cost every connection of every request about 0.2 ms of
+  schema reading). With that connection open, the last of a request's connections to close is no longer the file's last, and SQLite
+  would no longer checkpoint the write-ahead log at each close: finished writes would sit in the `-wal` file alone (measured: a copy
+  of the `.sqlite3` file alone then missed writes, or could not be read). So each of the store's connections does it at its own close
+  when the log is not empty (`store._Connection`): the log is copied into the file and emptied, without waiting for another
+  connection, whose close then does it. The `.sqlite3` file holds every finished write when no request is in flight, as before; what
+  differs is that an empty `-wal` and a `-shm` stay beside it (they were removed at each close) and that a read's close costs a stat
+  and not a checkpoint (a poll's build at 30 open tickets 29 ms before, 11 ms after). "Backup" is as it was; (2) the registration is the one it was built under (a settings change makes a new one); (3) the clock has crossed
+  none of the times at which the clock alone can change the version (`view.clock_turns`: a press's day from when it was pressed and
+  from when its comment was said not to have reached the ticket, Finish this press's ten minutes from its comment seen, a finish's two,
+  the runs read growing stale after two minutes), each widened by a millisecond. Every other use of the clock in a build is words the
+  version leaves out, the apps' day (not in it) or a kept read's own time. It is kept only when the store's revision was the same before
+  and after the build and the clock is not at a turn; at most 32 a project, the least lately asked going first. So the answer is the
+  build's, always: the suites build every remembered answer again and compare (`QA_VERSION_MEMO_CHECK=1`, set by `tests/helpers.py`,
+  never in production), and `tests/test_version_memo.py` drives generated boards through events and the clock across every turn.
+  The fragment, the page and an open Archive's print are built as before. A new comparison of the clock in a build that can change the
+  version adds its turn to `view.clock_turns`.
 - **The service reads the board while a page asks.** A poll that finds the board due (a minute, `fresh.BOARD_EVERY_S`, after its
   latest try) has the refresher read it behind the request, with the view's steps (`Refresher.on_poll`, built on the refresher's one
   read at a time per project). A claim kept per project in memory, under the refresher's lock, lets one poll in a period queue the read,
@@ -1668,7 +1705,9 @@ in `qa/handlers/archive.py`, the templates `_subtabs.html`, `_archive*.html`.
   more, the end of the list says it may be cut. With a row naming a board project whose name is not known, one more call reads the project names.
 - **When it is read.** Never in a request: behind a page that shows an Archive (an open with `sub=archive`, a tab's Archive fetched,
   the open view's poll naming an open Archive) when the kept list is 5 minutes old (`archive.LIST_EVERY_S`), and right after a note is
-  sent from it; a read that failed is not tried again for a minute (`LIST_RETRY_S`) and leaves the last list, said under the heading.
+  sent from it; a read that failed leaves the last list, said under the heading, and is tried again by the board's own back-off (W-J20,
+  `fresh.backed_off_wait`): as long after its latest try as it has been failing since the last good read, at least a minute
+  (`LIST_RETRY_S`), at most five; a good read brings it back to the period. A list never read is tried once a minute, as the board's own.
   The first open with nothing kept says the Archive is being read: with script it fills in place when the read lands (asked again after
   1.5, 3, 6, 12 and 24 seconds: `archive.RETRY_MS`, given to the page by the service), without script at the next load. So the list call is **one per 5 minutes while an Archive is shown,
   plus one after each note sent from it**, not one per ten shown: paging costs nothing.
@@ -1873,6 +1912,10 @@ stay as reads: the presses go by them.
   no history. Measured: 500 tickets as the live board writes them are kept in about 210 kB; 500 tickets and 500 remembered, every
   field at its most, in 2.3 MB of plain text (text outside ASCII is written as JSON escapes, up to six bytes a character: 14.8 MB at
   the very most), read back for a poll in under 0.05 s. Before these bounds one answer with a 1 MB title was kept whole.
+  W-J20: the kept closed, waiting (QA rounds and Start) and planning lists cut a title by the same rule where they read it
+  (`waiting.words`, `TITLE_MAX`, the same mark), so no kept body holds more of a title than this: 200 closed tickets with 5,000-character
+  titles were kept in 1.03 MB, now 95 kB; a title within the bound is kept, and drawn, as before. No field is added, so an earlier
+  version reads a list this code kept.
 - **What the list row cannot say.** When a run last touched a ticket, and whether one ever did: the row carries only `activeRun`. So
   "not picked up" and "slow" (In progress six hours with no run) can be said only from this service's own reads, which see a run only
   while it is active at a read and only while a page asks: a run that began and ended between two reads is not seen. The one read that
@@ -2218,12 +2261,12 @@ are in `qa/lanes_page.py`, the page's part in `_lanes.html`, `_card.html`, `_car
   | over the first 6 minutes (counts reset at the open) | 88 | 91: 1 `closed_tickets`; the other 2 (1 `comments`, 1 `issue`) appear in minute 2 and stay level, not the lane's kind: reads of tickets that landed in another minute of the two runs |
   | a board and an Archive both shown | 1 `closed_tickets` a period (the Archive's) | 1 a period: the same read (`tests/test_complete_lane.py`) |
   | every tab hidden | 0 | 0 (no poll, no read) |
-  | the closed list failing | (Archive shown only) 1 try a minute | 1 try a minute (`archive.LIST_RETRY_S`) while any board or Archive is open |
+  | the closed list failing | (Archive shown only) 1 try a minute | W-J20: backed off as the board's own read, to 1 try in 5 minutes (about 12 an hour) while any board or Archive is open |
   | a Complete card clicked | (none) | the Archive at it: 1 `comments` read for its rundown when none is kept for it (the Archive's own open) |
 
   So **+1 `closed_tickets` call per project per 5 open minutes, about 12 an hour**, and 1 at a first show when the list is missing or old.
   However many pages, tabs and people ask (measured: 500 requests of `/` and `/view/version` from 10 sessions of 2 people at once, with
-  the list due: 1 call), and 60 tries an hour per project while the closed list fails and a board or an Archive is open.
+  the list due: 1 call), and, since W-J20, about 12 tries an hour per project (before: 60) while the closed list fails and a board or an Archive is open.
   The read is behind the page, as the lanes' reads are, and takes the project's read lock as an open Archive's did. *With the closed
   read hanging* (measured, the read held for 30 s; the real board call gives up after 5): the page, the poll, the fragment, a press
   and a saved note answer in their usual time (24 to 65 ms), a press calls the board itself and waits for nothing; the lists' own
@@ -2854,7 +2897,7 @@ the run's clock is ahead. The actions, named in `tools/try/trycontrol.py`:
 | `raw` | `{"source": "board"\|"git"\|"app"\|"webhook", "project", "status", "body", ...}`, `{"source", "project", "clear": true}` | with that source on `http`, it answers exactly that status and body (`body` is text, the bytes of the answer, not a JSON value): the board a `"path"` (after `/api/`) for `"method"` GET, POST or PATCH; the git host a `"path"` after its API root without the query (`projects/north%2Fapp/merge_requests`); an app its `"app"` and `"environment"`; the webhook its POST. A body of megabytes is too long for a command line: post the JSON to the control address itself (`curl -H "X-Try-Token: ..." --data-binary @body.json http://127.0.0.1:<ports.control>/raw`, as under "The control") |
 | `model` | `{"project", "pieces": ["A split ", "\ud83d", "\ude00", " pair."], "delay_s": 0.5, "sdk_encoding": true}` | the chat model's next answers, streamed one piece at a time (a pause before each); with `sdk_encoding` (the default) a conversation holding a lone half fails before it is sent, as the SDK does |
 | `pull` | `{"project", "repo", "number", "identifier", "state": "open"\|"merged"\|"closed"}` | a pull request on the stand-in git host, on the ticket by the prefix rule |
-| `scenario` | `{"name": "planning", "project", "identifier", "blocked": true}`, `{"name": "held-closed" \| "held-landed" \| "held-no-comment", "project", "identifier", "note"}` | a planning ticket (the Strategist's, `fdr_question`, the Planning project), with or without a blocked time; a held Accept: nothing of it reached the board and another hand closed the ticket, all of it reached the board and another hand closed the ticket, or its update was applied and its comment never written (below) |
+| `scenario` | `{"name": "planning", "project", "identifier", "blocked": true}`, `{"name": "held-closed" \| "held-landed" \| "held-no-comment", "project", "identifier", "note"}` | a planning ticket (the Strategist's, `fdr_question`, the Planning project), with or without a blocked time; a held Accept: nothing of it reached the board and another hand closed the ticket, all of it reached the board and another hand closed the ticket, or its update was applied and its comment never written (below); W-J20, `{"name": "claim-unwritten", "project", "identifier", "note"}`: a Notify the board took whose outcome the store could not write (the ticket waits in round 1; its note is on it once, its draft claimed and drawn nowhere for 45 s; `clock {"forward": 46}`, then the page's next poll or a load draws it held, "may already have been sent", with Send again, which posts it once, and Discard these notes) |
 | `forget` | `{"project", "tables": [...]}` (all by default) | deletes what the store keeps of what the service read (the waiting, accepted and Archive lists, pull requests, counts, branches, asked statuses, release facts, the lanes' read `open_tickets`): the next open finds no list kept, as on a first start. Posted statuses, presses, drafts, notes and sessions stay |
 | `kept` | `{"project", "table": "board_list"\|"accepted_list"\|"archive_list"\|"repo_pulls"\|"release_facts"\|"open_tickets", "key", "body"}` | **test only**: writes `body` (text, JSON or not) exactly as that kept list, read now (`key`: the repo, or the release's name, of the two kept per key), as an earlier version might have left it. Its answer says `read_as_kept`: whether the service reads that body as what is kept; `false` means the service treats it as nothing kept (not the shape it writes, or text the cleaning would change) and reads its source again. GET `kept?project=south&table=board_list` (`&key=app` for the two kept per key) answers the body kept now, as text, to change and write back, with `read_at`, `problem` (why the latest try failed; `""` when it did not) and `tried_at` |
 | `get` | `{"project", "path"}` (W-J3 fix-1) | the stand-in board's answer to a GET of `path` (after `/api/`, with its query), through the same transport and reader path the service's `--board http` reader uses: `status` and `body` (the JSON as the board gives it; `text` instead when it is not JSON; `status` null and `no_answer` when the board did not answer, `dead` or a `sleep` as long as a read's 5 s). Read-only: a `method` other than GET is refused in a sentence. Not counted in `counts`, and it moves nothing the service reads, so a pass can look without changing what it measures; `fail`, `dead`, `sleep` and `issue_fails` apply as to the service. `--board fake` and `--board http` answer alike, except that a `raw` answer (which needs `http`) is what `get` shows there. The open list `c get '{"project":"north","path":"companies/co-north/issues?status=todo,in_progress,blocked,backlog,in_review&limit=500"}'`; a label's list `c get '{"project":"north","path":"companies/co-north/issues?labelId=label-1"}'`; one ticket (the single read, with `blockedBy` and `blocks`) `c get '{"project":"north","path":"issues/id-NTH-409"}'`; the goals `c get '{"project":"north","path":"companies/co-north/goals"}'`; its comments `c get '{"project":"north","path":"issues/id-NTH-415/comments"}'` (south: `co-south`, `STH`) |

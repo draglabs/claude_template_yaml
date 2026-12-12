@@ -9,7 +9,7 @@ import threading
 import test_archive as ta
 import test_notes_presses as tn
 import test_team_round_http as tt
-from qa import fresh
+from qa import fresh, presses
 from qa.handlers import notes
 
 WAIT_S = 10
@@ -331,21 +331,27 @@ class OursFailedAfterTheBoardTest(Case):
         self.assertEqual(self.drafts(), [])
         self.assertIn("This note was already sent to ACM-1 0 seconds ago", self.notify())
 
-    def test_with_no_outcome_recorded_it_is_on_its_way_for_the_minute_and_no_longer(self):
+    def test_with_no_outcome_recorded_it_is_on_its_way_then_held_for_the_minute_and_no_longer(self):
+        # W-J20: on its way while a request could still be sending it (presses.STALE_INFLIGHT_S); then held, as the open holds it,
+        # with its draft drawn held (tests/test_outcome_unwritten.py); after the minute the same words typed again are sent.
         self.failing("delete_claimed", "hold_claim")
-        self.clock.forward(fresh.NOTE_ONCE_S - 1)
-        self.assertIn("This note is on its way to ACM-1 (sent 59 seconds ago", self.notify())
+        self.clock.forward(presses.STALE_INFLIGHT_S - 1)
+        self.assertIn("This note is on its way to ACM-1 (sent 44 seconds ago", self.notify())
+        self.clock.forward(fresh.NOTE_ONCE_S - presses.STALE_INFLIGHT_S)
+        self.assertIn("The same note is held: it was sent to ACM-1 59 seconds ago", self.notify())
         self.clock.forward(1)
         self.assertIn("Sent 1 note on ACM-1", self.notify())
 
 
-class PressUnchangedTest(Case):
-    def test_a_press_with_the_same_text_goes_as_today(self):
+class PressTest(Case):
+    def test_a_press_with_the_same_text_goes_without_it(self):
+        # W-J20 (was: the press carried it again): the press goes, its note does not; tests/test_press_note_once.py has the rest.
         self.notify()
         answer = self.post("/press", ticket="id-1", kind="complete", note=TEXT, inplace=True).text
-        self.assertIn("Sent, with your note.", answer)
+        self.assertNotIn("Sent, with your note.", answer)
+        self.assertIn("This note was already sent to ACM-1", answer)
         self.assertEqual(len(comments_made(self.board)), 1)
-        self.assertIn(TEXT, self.board.writes[-1]["body"])
+        self.assertNotIn(TEXT, self.board.writes[-1]["body"])
 
 
 class NewTicketTest(Case):

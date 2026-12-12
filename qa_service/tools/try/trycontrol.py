@@ -42,7 +42,9 @@ POST /kept                       {"project", "table", "key", "body"}: TEST ONLY,
 GET  /kept?project=P&table=T&key=K   the body kept now, as text (null: none), and `read_as_kept`: change it and write it back
 POST /forget                     {"project", "tables"}: deletes what the store keeps of what the service read (no list kept)
 POST /pull                       {"project", "repo", "number", "identifier", "state"}: a pull request on the stand-in git host
-POST /scenario                   {"name": planning | held-closed | held-landed | held-no-comment, "project", "identifier", "blocked" | "note"}: a named state
+POST /scenario                   {"name": planning | held-closed | held-landed | held-no-comment | claim-unwritten, "project", "identifier",
+                                  "blocked" | "note"}: a named state (claim-unwritten, W-J20: a Notify the board took whose outcome the
+                                  store could not write; its draft is held at the first draw 46 s on, tryserve.claim_unwritten)
 POST /front   GET /front         {"hold": {"path", "seconds", "method": POST | GET, "when": before | after} | null}: the TLS
                                   front holds that request (a press's POST past its 30 s), really waiting; a run with no front refuses.
                                   No "hold" key (or a GET): only reads. "held": requests held since the hold was set (kept after
@@ -432,8 +434,8 @@ class Control:
     def scenario(self, body):
         name = self._project(body)
         kind, identifier = body.get("name"), body.get("identifier")
-        if kind not in ("planning",) + tuple(HELD):
-            raise Refused("name is planning, held-closed, held-landed or held-no-comment")
+        if kind not in ("planning", "claim-unwritten") + tuple(HELD):
+            raise Refused("name is planning, held-closed, held-landed, held-no-comment or claim-unwritten")
         if not isinstance(identifier, str) or not identifier:
             raise Refused("identifier is the ticket's identifier, e.g. %s-90" % trydata.PROJECTS[name]["prefix"])
         if kind == "planning":
@@ -443,6 +445,10 @@ class Control:
         note = body.get("note", "A note that rode with the Accept.")
         if not isinstance(note, str):
             raise Refused("note is text (empty: no note)")
+        if kind == "claim-unwritten":
+            if not note:
+                raise Refused("claim-unwritten needs a note: it is what was sent")
+            return dict(self.run.claim_unwritten(name, identifier, note), project=name)
         return dict(self.run.held_closed(name, identifier, note, reached=HELD[kind]), project=name)
 
     def pull(self, body):

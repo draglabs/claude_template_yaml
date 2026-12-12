@@ -101,6 +101,9 @@ NOTE_ON_ITS_WAY = ("This note is on its way to %s (sent %s ago, and the board ha
                    "new was saved.")
 NOTE_HELD = ("The same note is held: it was sent to %s %s ago and the board did not answer, so it was not sent again; look at the ticket, "
              "then use Send again or Discard these notes.")
+# W-J20: held because it went with a press the board has not answered (store.ride_claim): that press settles it, nothing else sends it.
+NOTE_RIDING = ("This note went to %s %s ago with a press the board has not answered yet, so it was not sent again and nothing new was "
+               "saved: it is on the ticket if that press lands.")
 NOTE_HELD_ELSEWHERE = ("This note was sent to %s %s ago by another presser and the board did not answer, so it may be there; it was not "
                        "sent again and nothing new was saved.")
 
@@ -118,13 +121,15 @@ NEW_TICKET = "the team as a new ticket"          # where a note of the New Ticke
 def once_words(found: NoteSend, ticket, now: float) -> str:
     """The refusal of a typed note already sent, on its way, or held (store.claim_notes), with when. `ticket`: None for the New Ticket
     box."""
-    words = {"sent": NOTE_SENT, "sending": NOTE_ON_ITS_WAY}.get(found.state) or (NOTE_HELD if found.mine else NOTE_HELD_ELSEWHERE)
+    words = ({"sent": NOTE_SENT, "sending": NOTE_ON_ITS_WAY}.get(found.state) or (NOTE_RIDING if found.riding else NOTE_HELD if found.mine
+             else NOTE_HELD_ELSEWHERE))
     return words % (NEW_TICKET if ticket is None else ticket.identifier or "that ticket", _ago(now - found.at))
 
 
-def _typed(request: Request) -> str:
-    """The note typed with this post as it is posted, for the once rule."""
+def typed_of(request: Request) -> str:
+    """The note typed with this post as it is posted, for the once rule (Notify's, and a press's, W-J20)."""
     return _clean(request.form.get("note", ""))
+
 
 
 def notify(request: Request) -> Response:
@@ -141,7 +146,7 @@ def notify(request: Request) -> Response:
         # W-J17: the send itself can move the ticket out of the section it was sent from (a held closed ticket reopens on the comment and
         # leaves the Archive; a team ticket leaves its round): a replay of it is refused here too, before any draft is kept. Read only:
         # nothing is sent on this path. Only for what could be a ticket's id: never the name another person's New Ticket box is kept under.
-        typed = _typed(request) if usable_id(ticket_form) else ""
+        typed = typed_of(request) if usable_id(ticket_form) else ""
         sent = store.note_send(ticket_form, typed, request.now, fresh.NOTE_ONCE_S, user) if typed else None
         if sent is not None:
             named = section.PressedHead(ticket_form, section.identifier_of(request, request.form.get("identifier", "")))
@@ -161,7 +166,7 @@ def notify(request: Request) -> Response:
     if not too_long and not any(resend or not one.held for one in store.drafts_for(user, ticket_id, draft_round)):
         # W-J9: nothing it could send (claim_drafts' own rule): said before any read, so a post with nothing to send costs the board nothing.
         # W-J17: what he typed was taken by another request sending the same words: that is said, as the claim would say it.
-        typed = _typed(request)
+        typed = typed_of(request)
         found = store.note_send(ticket_id, typed, request.now, fresh.NOTE_ONCE_S, user) if typed else None
         return section.answer(request, key, once_words(found, ticket, request.now) if found is not None
                               else _held_words(store, user, ticket_id, round_, draft_round) or NOTHING_TO_SEND)
@@ -225,7 +230,7 @@ def notify(request: Request) -> Response:
     try:
         # W-J17: the once rule is decided in the claim's own transaction: the second of two posts at once finds the first's claim.
         # Claimed at the clock's time, not the request's (the reads above took theirs): a send is on its way from here.
-        drafts, found = store.claim_notes(user, ticket_id, draft_round, token, typed=_typed(request),
+        drafts, found = store.claim_notes(user, ticket_id, draft_round, token, typed=typed_of(request),
                                           typed_draft=getattr(request, "typed_draft", None), now=request.app.clock(),
                                           within=fresh.NOTE_ONCE_S, include_held=resend)
         typed_said = once_words(found, ticket, request.app.clock()) if found is not None else ""

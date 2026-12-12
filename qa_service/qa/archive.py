@@ -24,7 +24,7 @@ import re
 from dataclasses import asdict, dataclass, fields
 from typing import Any, Dict, Iterable, Iterator, List, Mapping, Optional, Sequence, Tuple
 
-from . import comments, redact, tabs as tab_rules
+from . import comments, fresh, redact, tabs as tab_rules, waiting as waiting_rules
 from .times import parse_time
 from .wellformed import as_kept, is_ticket_name, usable_id, whole_number
 
@@ -42,7 +42,7 @@ LIST_BOUND = 200
 PAGE = 10
 # The kept list is read again behind a page that shows an Archive or a board (an open, or the open view's poll) when it is this old.
 LIST_EVERY_S = 300
-# A list read that failed is not tried again for this long.
+# A list read that failed is not tried again for at least this long, then as long as it has been failing, to five minutes (W-J20).
 LIST_RETRY_S = 60
 # A rundown read that failed is not tried again for this long, however often the ticket is opened.
 RUNDOWN_RETRY_S = 60
@@ -191,7 +191,7 @@ def select(rows: Iterable[Any], prefix: str, company: str) -> List[Entry]:
     for row in _ours(rows, prefix, company):
         issue_id, identifier = _text(row.get("id")), _text(row.get("identifier"))
         project = _text(row.get("projectId"))
-        found.append(Entry(issue_id, identifier, _text(row.get("title")) or identifier, tab_rules.writable_id(project),
+        found.append(Entry(issue_id, identifier, waiting_rules.words(row.get("title")) or identifier, tab_rules.writable_id(project),
                            _text(row.get("completedAt")), _text(row.get("updatedAt")), holder_of(row)))
     return sorted(found, key=lambda one: (one.accepted is None, -(one.accepted or 0.0), one.identifier))[:LIST_BOUND]
 
@@ -292,12 +292,13 @@ def kept_text(text: str, secrets: Iterable[Optional[str]]) -> str:
 
 
 def list_due(read_at: Optional[float], tried_at: Optional[float], problem: str, asked_at: Optional[float], now: float) -> bool:
-    """Whether the list should be read now: never read; a failed try (the latest) only LIST_RETRY_S after it, whatever asked; asked
-    for since the last good read (a note was sent from it; a good read clears the ask); else when it is LIST_EVERY_S old."""
+    """Whether the list should be read now: never read; a failed try (the latest) only after the board's own back-off
+    (fresh.backed_off_wait from LIST_RETRY_S: as long as it has been failing, to five minutes, W-J20), whatever asked; asked for since
+    the last good read (a note was sent from it; a good read clears the ask); else when it is LIST_EVERY_S old."""
     if read_at is None and tried_at is None:
         return True
     if problem and tried_at is not None and (read_at is None or tried_at >= read_at):
-        return now - tried_at >= LIST_RETRY_S
+        return now - tried_at >= fresh.backed_off_wait(read_at, tried_at, LIST_RETRY_S)
     if asked_at is not None and (read_at is None or asked_at >= read_at):
         return True
     return read_at is None or now - read_at >= LIST_EVERY_S

@@ -156,6 +156,16 @@ def apply(store: Store, press: PressRow, signs: Signs, began: float, now: float)
     outcome = presses.settle(gave_up, began, signs.carries, signs.commented, not signs.blind)
     if not signs.carries:
         end_stay(store, press, began)
+    if outcome != presses.WAIT and press.draft_ids:
+        # W-J20: the notes that rode it, as the once rule (store.note_sends) keeps them: settled by what this read found, before any
+        # draft goes. Sent: those whose words its comment carries; held, when whether it is there cannot be told; else freed.
+        carried = [one.body for one in store.drafts_of(press.username) if one.id in set(press.draft_ids)]
+        if outcome == presses.LANDED and signs.commented:
+            store.settle_press_notes(press.id, now, sent=[one for one in carried if comments.carries_note(signs.body, one)])
+        elif outcome == presses.LANDED:
+            store.settle_press_notes(press.id, now, held=carried)
+        else:
+            store.settle_press_notes(press.id, now)
     if outcome == presses.LANDED:
         how, ended = ((COMMENT_THERE, presses.ENDED_COMMENT_SEEN) if signs.commented
                       else (BLIND, presses.ENDED_LABEL_GONE_NOTES_HELD) if signs.blind and press.draft_ids

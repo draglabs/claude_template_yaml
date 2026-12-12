@@ -149,6 +149,14 @@ def forget_ids(request: Request) -> None:
         request.store.save_list(kept.read_at, replace(found, labels={}, labels_at=0.0, agents={}).to_json())
 
 
+def hold_stale_claims(request: Request) -> None:
+    """W-J20: before a presser's draw, a claim no request can still be sending (older than the longest a press or a note holds one) is
+    held, as the open holds every claim: its drafts are drawn as may have been sent, with Send again and Discard, from this draw on.
+    The poll applies it too before it reads the store's revision (handlers/fresh.poll_answer): a remembered version never hides it."""
+    if request.user and request.user in request.project.registration.pressers:
+        request.store.hold_stale_claims(request.now, presses.STALE_INFLIGHT_S)
+
+
 def viewer_for(request: Request, said: Optional[Dict[str, str]] = None) -> view.Viewer:
     registration = request.project.registration
     mine = request.user in registration.pressers
@@ -163,6 +171,7 @@ def viewer_for(request: Request, said: Optional[Dict[str, str]] = None) -> view.
     kept = request.store.load_archive()
     listed = archive.Kept.from_json(kept.body if kept else None)
     archived = frozenset(one.id for one in listed.entries) if listed else frozenset()
+    hold_stale_claims(request)
     return view.Viewer(
         team=team_candidates(request),
         archived=archived,
