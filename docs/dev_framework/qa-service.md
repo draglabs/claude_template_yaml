@@ -250,17 +250,21 @@ the address, so a reload, a press and a link all land on the tab they came from,
 the tabs are plain links that work without script. What belongs to no one project
 (what was tested, the flags, the Release row) is below the tabs on every tab.
 
-**Each tab is a board of lanes.** The user: "I am imagining our swim lane to be
-grouped by labels... if a ticket carried the label and matches the project it will
-appear below." A project's open tickets are drawn as cards in six lanes, in the order
-work moves, and a ticket is in exactly one. A label names who must act
-([`paperclip-mode.md`](paperclip-mode.md) §"Labels"), so the lanes that wait for him
-are filled by label and the two where the team is working have none. Under its name
-each lane says what fills it, labels by name. The lanes are the full page, the detail
-view, and its only layout: no earlier page is kept beside them. The bubble's window, and any window too narrow for lanes, keeps the stacked
-list it has today: the tickets that wait for him, one under the other. The user: "we
-want the plugin to present... more of a stacked appeal.. this thing we have been
-working on is like the details view".
+**Each tab is a board of lanes, and the lanes are the board's own statuses.** The
+user: "I am beginning to wonder if we are working against the system... paperclip is
+calling these things Todo, Backlog, In Progress", and: "the system statuses would be
+our swimlanes in the QA app., and the tags would be included on the cards and listed at
+the top... then there would be no 'filtering' of tickets." A project's tickets are drawn
+as cards in six lanes named as Paperclip names them, and a ticket's lane is its status
+and nothing else. A tag (a label; Paperclip's screen says tag) says which stop the
+ticket is at inside its status and who acts ([`paperclip-mode.md`](paperclip-mode.md)
+§"Statuses and tags"); a status has several tags and a ticket carries one. Each card
+shows its tags, and the head of the board lists every tag on the tab with its count.
+The lanes are the full page, the detail view, and its only layout: no earlier page is
+kept beside them. The bubble's window, and any window too narrow for lanes, keeps the
+stacked list: the tickets that wait for him, one under the other. The user: "we want
+the plugin to present... more of a stacked appeal.. this thing we have been working on
+is like the details view".
 
 **The bubble's window follows the new flow and gains nothing else.** It has far less
 room, so it shows no team lanes, no summary of the team's work and nothing made up for
@@ -270,49 +274,61 @@ for it. It is the stacked list as the narrow page draws it, by the same code, so
 set of rules counts and draws both. A redesign of the window is a later
 decision.
 
-| Lane | Whose | A ticket is here when | His button |
+| Lane (status) | Tags there | Who acts | His button |
 |---|---|---|---|
-| Not started | his | it carries `fdr_start` | Start |
-| Blocked | his, or another ticket's | it carries `fdr_blocked` or `fdr_question`; or it has no label, is `blocked`, and has an open blocked-by link | Open to answer; none for a link |
-| In progress | the team's | it has no label, is open, and is not the refactor developer's or the Lead's | Ask the team, when slow |
-| QA | his | it carries `fdr_qa_1` | Open to try |
-| In review | the team's | it has no label, is open, and is the refactor developer's | none |
-| Acceptance | his | it carries `fdr_qa_2`; or it carries `lead_review` or is the Lead's with no label, shown as accepted and not counted | Accept |
+| Backlog (`backlog`) | none | nobody, until he starts it | Start |
+| Todo (`todo`) | none | the assigned builder picks it up | none |
+| In Progress (`in_progress`) | `dev_build`, `dev_refactor`, `lead_review` | the builder, the refactor developer, the Lead | Ask the team, when slow |
+| In Review (`in_review`) | `fdr_qa_1`, `fdr_qa_2` | he does; the ticket is assigned to him | Open to try; Accept |
+| Blocked (`blocked`) | `fdr_blocked`, `fdr_question`, `str_question`; none when it waits on another ticket | he does, the Strategist, or the other ticket | Open to answer, on his two |
+| Done (`done`) | none | nobody | none |
 
-**A seventh lane, Complete, ends the row.** The user: "i do not see a column
-'complete' at all." It holds the project's ten most recently closed tickets, newest
-first, each a link to its place in the Archive, and under them a link to the whole
-Archive. It is not counted, has no press, and is drawn from the Archive's kept closed
-list, read once when the board is first shown and every five minutes while it is.
+**Done ends the row.** The user: "i do not see a column 'complete' at all." It holds
+the tab's ten most recently closed tickets, newest first, each a link to its place in
+the Archive, and under them a link to the whole Archive. It is not counted, has no
+press, and is drawn from the Archive's kept closed list, read once when the board is
+first shown and every five minutes while it is. A cancelled ticket is in no lane.
 
-A label wins over a blocked-by link: a ticket with `fdr_start` and an open blocker is
-in Not started. A card waiting on a link names the ticket it waits for, where that one
-stands, and that it starts by itself. Every card is drawn alike, whichever lane it is
-in: the user, "they should all track the same color / pattern". The head of the board
-counts what waits for him, by lane. A `blocked` ticket with no label and no link is
-drawn in the lane of its assignee and marked as stopped.
+**No rule but the status places a card.** Every open ticket the board lists is in the
+lane of its status, whoever holds it and whatever it carries; a status the service does
+not know is said on the page with its count, never dropped. Every card is drawn alike,
+whichever lane it is in: the user, "they should all track the same color / pattern".
+The head of the board counts what waits for him: the Backlog, the In Review cards
+tagged for him, and the Blocked cards tagged `fdr_blocked` or `fdr_question`. A card
+with no tag where its status has tags says so. A Blocked card waiting on another ticket
+names it, where that one stands, and that it starts by itself: an open blocker is the
+list row's own count (`blockerAttention.unresolvedBlockerCount`) when its reason is a
+blocked-by link (`active_dependency`); an open child ticket is not a blocker. A card
+names its holder, an agent or a person, as the board names them. A ticket is slow when
+it has been In Progress six hours with no run; Ask the team opens its notes box, and
+the note goes as Notify the team does. The open tickets are read in one list for the
+company; a list that comes back full is said so on the page, with how many are shown.
 
-Whose a ticket is, is its assignee's name on the board: `FW_Refactor_Developer`,
-`FW_Paperclip_Lead`, and a builder is `FW_Parallel_Developer` or `FW_Orchestrator`. An
-In progress card held by anyone else, or by nobody, names its holder; one that no run
-has touched says it has not been picked up. An open blocker is the list row's own count
-(`blockerAttention.unresolvedBlockerCount`) when its reason is a blocked-by link
-(`active_dependency`); the row also names the blocker. An open child ticket is not a
-blocker: Start starts such a ticket, and the page promises no wait. The status
-decides nothing but that: the board sets `in_review` and `in_progress` by itself. A
-ticket is slow when it has been In progress six hours with no run; Ask the team opens
-its notes box, and the note goes as Notify the team does. The open tickets are read in
-one list for the company; a list that comes back full is said so on the page, with how
-many are shown.
+**Start is a press: Backlog to Todo.** A new ticket is cut into the Backlog, assigned
+to its builder, and the board wakes nobody for it (seen on a live board: 150 seconds in
+`backlog`, no run; set to `todo`, a run within seconds). The press posts a comment
+whose first line is `Start` and sets `todo`, or `blocked` when the ticket has an open
+blocker, which the board starts by itself when that one closes. Moving the ticket to
+Todo on the board is the same Start. Start carries his notes like the other presses,
+reads the ticket again before it writes, so the blocker is as the board has it at the
+press, and is recorded, checked and held as they are.
 
-**Start is a press.** A new ticket is not built until he presses Start. The press posts
-a comment whose first line is `Start`, clears `fdr_start`, and sets `in_progress`, or
-leaves `blocked` when the ticket has an open blocker; the comment wakes the builder,
-which begins, or ends its run at once while a blocker is open. One press is enough: a
-started ticket whose blocker closes later begins by itself. A blocker that closes
-before he pressed changes nothing; the ticket waits in Not started. Start carries his
-notes like the other presses, reads the ticket again before it writes, so the blocker
-is as the board has it at the press, and is recorded, checked and held as they are.
+**In Review is his, and his press hands the ticket on.** The board lets a ticket be In
+Review only when a person owns the next step, and a ticket has one assignee, so a
+ticket waiting for him is assigned to him and no agent holds it; his comment there
+wakes nobody (seen on a live board). Each press is one update with its comment:
+
+- **QA complete** (`fdr_qa_1`): assigns `FW_Refactor_Developer`, sets `in_progress`,
+  swaps the tag for `dev_refactor`.
+- **Accept** (`fdr_qa_2`): assigns `FW_Paperclip_Lead`, sets `in_progress`, swaps the
+  tag for `lead_review`.
+- **Notify the team** on a ticket In Review returns it to whoever made the round, with
+  his note: on `fdr_qa_1` the agent that wrote the latest `## What to try` comment,
+  tagged `dev_build`; on `fdr_qa_2` the refactor developer, tagged `dev_refactor`;
+  status `in_progress`. The button says the ticket goes back to the team.
+
+The assignment starts the agent's run by itself. An In Review ticket that is not
+assigned to a person, or carries neither tag, has no button and says why.
 
 **A card names its phase.** The user: "the folder name the parent ticket from the
 planning repo lives. that we call the phase... almost identical to the concept of epics
