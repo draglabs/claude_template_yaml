@@ -93,6 +93,7 @@ Items started before 2026-12-04 (through W-H4 and W-H6) ran the earlier cycle: a
 | W-J20 | [Hardening: the closed read backs off, titles cut, the poll remembers its version, a press's note under the once rule, drafts never hidden](w-j20.md) | M | ⚠️ | done | Orchestrator (template orchestrator) | W-J19 |
 | W-J21 | [Looks: lane heads, the chat button, a typed panel on narrowing, the Archive's answer, tabs when narrowed](w-j21.md) | S | — | done | Orchestrator (template orchestrator) | W-J19 |
 | W-J22 | [The lanes are Paperclip's statuses; tags say the stop; the presses hand the ticket on](w-j22.md) | L | ⚠️ | done | Orchestrator (template orchestrator) | W-J20 |
+| W-J23 | [A lane's tags are its filter (switch `lane-tag-filter`)](w-j23.md) | M | — | pending | — | W-J22 |
 
 ## Notes
 
