@@ -184,7 +184,9 @@ if [[ $SKIP_SERVER == 0 ]]; then
   say "The Paperclip server ($H), company $PAPERCLIP_COMPANY:"
   ( umask 077
     printf 'PAPERCLIP_API_URL=%s\nPAPERCLIP_API_KEY=%s\nPAPERCLIP_COMPANY=%s\n' \
-      "${PAPERCLIP_HOUSEKEEP_URL:-$PAPERCLIP_API_URL}" "${PAPERCLIP_HOUSEKEEP_KEY:-$PAPERCLIP_API_KEY}" "$PAPERCLIP_COMPANY" > "$TMP/$U.env" )
+      "${PAPERCLIP_HOUSEKEEP_URL:-$PAPERCLIP_API_URL}" "${PAPERCLIP_HOUSEKEEP_KEY:-$PAPERCLIP_API_KEY}" "$PAPERCLIP_COMPANY" > "$TMP/$U.env"
+    printf 'PAPERCLIP_PLANNING_REPO=%s\nGIT_HOST=%s\nGIT_HOST_URL=%s\n' \
+      "${PAPERCLIP_PLANNING_REPO:-}" "${GIT_HOST:-}" "${GIT_HOST_URL:-}" >> "$TMP/$U.env" )
   cat > "$TMP/$U.service" <<EOF
 [Unit]
 Description=Keep the $PAPERCLIP_COMPANY board's queue moving (dev framework, FWADR-043)
@@ -206,12 +208,40 @@ AccuracySec=30s
 [Install]
 WantedBy=timers.target
 EOF
+  # An agent's key may not read the tags or the agents' files: the server keeps the agents current.
+  Y="paperclip-sync-$slug"
+  cat > "$TMP/$Y.service" <<EOF
+[Unit]
+Description=Keep the $PAPERCLIP_COMPANY agents at the framework's main (dev framework, FWADR-043)
+
+[Service]
+Type=oneshot
+DynamicUser=yes
+EnvironmentFile=/etc/$U.env
+ExecStart=/bin/sh -c 'python3 /usr/local/sbin/paperclip_company.py status || python3 /usr/local/sbin/paperclip_company.py sync'
+EOF
+  cat > "$TMP/$Y.timer" <<EOF
+[Unit]
+Description=Hourly: keep the $PAPERCLIP_COMPANY agents at the framework's main
+
+[Timer]
+OnCalendar=*:50
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target
+EOF
   ch=0
   current board_meter.py && { put "$H" "$HERE/board_meter.py" /usr/local/sbin/board_meter.py 755 "board_meter.py" || true; }
+  put "$H" "$HERE/paperclip_company.py" /usr/local/sbin/paperclip_company.py 755 "paperclip_company.py" || true
+  ych=0
+  put "$H" "$TMP/$Y.service" "/etc/systemd/system/$Y.service" 644 "$Y.service" && ych=1
+  put "$H" "$TMP/$Y.timer" "/etc/systemd/system/$Y.timer" 644 "$Y.timer" && ych=1
   put "$H" "$TMP/$U.env" "/etc/$U.env" 600 "the board key for housekeeping (/etc/$U.env, root only)" || true
   put "$H" "$TMP/$U.service" "/etc/systemd/system/$U.service" 644 "$U.service" && ch=1
   put "$H" "$TMP/$U.timer" "/etc/systemd/system/$U.timer" 644 "$U.timer" && ch=1
   timer "$H" "$U" "$ch"
+  timer "$H" "$Y" "$ych"
 fi
 
 # ---- the stamp the session-start sync reads -------------------------------

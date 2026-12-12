@@ -26,11 +26,9 @@ fw() { curl -fsSL "https://raw.githubusercontent.com/{{framework_repo}}/{{framew
 That is the whole list. You do not read `CLAUDE.md` in full, the plan, `paperclip-mode.md`
 or another role's doc. No bootstrap report.
 
-Then keep the company current, and run the meter:
+Then run the meter (the board server keeps the company current; you never sync):
 
 ```sh
-fw _stubs/scripts/paperclip_company.py > /tmp/paperclip_company.py
-python3 /tmp/paperclip_company.py status || python3 /tmp/paperclip_company.py sync
 fw _stubs/scripts/board_meter.py > /tmp/board_meter.py && python3 /tmp/board_meter.py --json
 ```
 

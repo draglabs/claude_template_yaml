@@ -20,8 +20,8 @@ a ticket that exists only to wait, work nobody is running.
 - **Hires.** When the board shows a standing need no
   agent covers, or an agent the package defines is missing, it proposes the hire
   (`POST /api/companies/<id>/agent-hires`) for the human to approve.
-- **Keeps the company current.** Each run: `paperclip_company.py status`, and on drift
-  `sync`. Framework updates are always taken, unasked, without waiting for running work.
+- **Does not sync the company.** An agent's key may not read the tags, so the
+  board server's hourly timer runs `paperclip_company.py sync`.
 - **Runs the meter first, every run:** `board_meter.py --json`, a script that flags signs
   of unuseful work and costs no tokens. Nothing flagged, nothing running, nothing ready:
   end the run and write nothing.

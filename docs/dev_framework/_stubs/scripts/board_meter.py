@@ -72,6 +72,7 @@ can see). Stdlib only.
 from __future__ import annotations
 
 import collections
+import time
 import datetime as dt
 import json
 import os
@@ -146,8 +147,15 @@ def main(argv: list[str]) -> None:
     base, key = creds()
 
     def get(path: str):
-        req = urllib.request.Request(base + path, headers={"Authorization": "Bearer " + key})
-        return json.loads(urllib.request.urlopen(req, timeout=60).read())
+        # An agent's calls cross a bridge that times out under load (409, 502, 503, 504): a read is tried again.
+        for n in range(5):
+            req = urllib.request.Request(base + path, headers={"Authorization": "Bearer " + key})
+            try:
+                return json.loads(urllib.request.urlopen(req, timeout=60).read())
+            except urllib.error.HTTPError as e:
+                if e.code not in (409, 502, 503, 504) or n == 4:
+                    raise
+                time.sleep(5 * (n + 1))
 
     # An agent's key may not list companies or labels (403) but knows its own company id.
     if os.environ.get("PAPERCLIP_COMPANY_ID"):
@@ -181,7 +189,13 @@ def main(argv: list[str]) -> None:
     def labels_of(i) -> set[str]:
         ids = i.get("labelIds") or [l.get("id") for l in i.get("labels") or []]
         return {label_name.get(x, "") for x in ids} & set(LABELS)
-    runs = sorted(get(f"/companies/{cid}/heartbeat-runs?limit=1000"), key=lambda r: r.get("createdAt") or "")
+    try:
+        runs = sorted(get(f"/companies/{cid}/heartbeat-runs?limit=1000"), key=lambda r: r.get("createdAt") or "")
+    except urllib.error.HTTPError as e:
+        if e.code != 403:
+            raise
+        runs = []  # an agent's key may be refused the runs list: the checks that need runs stay silent
+        print("board_meter: the runs list was refused (403); run-derived flags are not checked", file=sys.stderr)
     now = dt.datetime.now(dt.timezone.utc)
 
     def post(path: str, body: dict):
