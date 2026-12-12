@@ -67,6 +67,24 @@ class AddressTest(unittest.TestCase):
                 self.assertTrue(all(lane in lanes.LANES for lane in found), found)
         self.assertEqual(lane_filter.parse("done:fdr_qa_1;in_review:fdr_qa_1"), {IN_REVIEW: frozenset({"fdr_qa_1"})})
         self.assertEqual(lane_filter.parse("in_review:fdr_qa_1;in_review:fdr_qa_2"), {IN_REVIEW: frozenset({"fdr_qa_1", "fdr_qa_2"})})
+        self.assertEqual(lane_filter.parse("in_review:%ff,%ED%A0%BD"), {})          # bytes that are no text name no tag
+
+    def test_past_its_most_characters_nothing_is_read_whatever_it_names(self):
+        # The bound on what one address can have the service read, and on the poll's memo key made of it (handlers/fresh._tags_key).
+        most = "%s:fdr_qa_1,%s" % (IN_REVIEW, "x" * (lane_filter.MAX_ASKED - len(IN_REVIEW) - 10))
+        self.assertEqual(len(most), lane_filter.MAX_ASKED)
+        self.assertEqual(len(lane_filter.parse(most)[IN_REVIEW]), 2)
+        self.assertEqual(lane_filter.parse(most + "x"), {})
+
+    def test_a_choice_read_and_written_again_reads_the_same(self):
+        # The poll's memo is keyed by encode(parse(asked)): two addresses share a key only when they ask the same choice.
+        for raw in ("%s:b,a;%s:~;%s:c,b" % (IN_REVIEW, BLOCKED, IN_REVIEW), "%s:%%41,A,%%2541,~,%%7E" % IN_REVIEW,
+                    "%s:a b,a+b,\u00e9,%%C3%%A9;%s:%%00,%%0A,%%zz,%%,%%%%" % (IN_PROGRESS, BLOCKED)):
+            with self.subTest(raw=raw):
+                asked = lane_filter.parse(raw)
+                self.assertTrue(asked)
+                self.assertEqual(lane_filter.parse(lane_filter.encode(asked)), asked)
+        self.assertEqual(lane_filter.encode(lane_filter.parse("%s:b,a;x:y;%s:a" % (IN_REVIEW, IN_REVIEW))), "%s:a,b" % IN_REVIEW)
 
 
 class ChoiceTest(unittest.TestCase):
