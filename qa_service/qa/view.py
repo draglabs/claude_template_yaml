@@ -9,7 +9,7 @@ import json
 import re
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import TYPE_CHECKING, Any, Collection, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from . import archive as archive_rules, comments, lanes_page, phases, team as team_rules, presses as press_rules, pressed as pressed_rules, pulls as pull_rules, statuses, tabs as tab_rules
 from .appsite import DEV
@@ -265,6 +265,15 @@ NO_PERSON_WHY = ("No person is assigned to this ticket on the board, so it has n
                  "person it is assigned to.")
 
 
+def goes_back(drafts: Sequence["Draft"], ticket_id: str, riding: Collection[int]) -> List["Draft"]:
+    """Ruled 2026-12-11: his notes that go with Send back to the team: every unsent one of the ticket, whichever round it was written in
+    (a comment of its own on a ticket In Review wakes nobody: a person holds it). Not one held as may have been sent, and not one riding a
+    press the board has not answered (`riding`: store.riding_draft_ids). The one rule of the button's count, of the press's early
+    refusal, and (store.claim_notes, `also`) of what the press takes."""
+    return [one for one in drafts if ticket_id and one.ticket == ticket_id and one.round in ROUND_WORDS and not one.held
+            and one.id not in riding]
+
+
 def _unconfirmed_starts(viewer: Viewer, shown: set) -> List["PressRow"]:
     """His Start presses recorded as not having reached the ticket (W-H15: the label gone, no comment of the press), for a day from then,
     while the ticket is shown nowhere on the page."""
@@ -418,6 +427,12 @@ FINISH_SENT_WORDS = ("A finish of this press was sent %s ago. %s It may still be
                      "minutes after it was sent, if the label is still there then.")
 
 
+def _riding(ticket_id: str, viewer: Viewer) -> set:
+    """The drafts riding a press of this ticket that the board has not answered, in any round (as store.riding_draft_ids has his)."""
+    return {one for (ticket, _), (_, live) in viewer.presses.items()
+            if ticket == ticket_id and live is not None and live.state in ("unconfirmed", "inflight") for one in live.draft_ids}
+
+
 def stay_token(count: int, since: Optional[float] = None) -> str:
     """What a press form carries of the section it was drawn in (its `stay` field): how many presses of the round have stood and,
     for a ticket in a waiting list, which stay of the ticket the section shows (qa/stays.py). The press makes it again from its own
@@ -434,11 +449,12 @@ def acts(key: str, kind: str, ticket_id: str, identifier: str, round_: str, sinc
     mine = [one for one in viewer.drafts if (one.ticket, one.round) == (ticket_id, round_)] if viewer.may_press else []
     held_row = viewer.presses.get((ticket_id, round_), (0, None))[1] if ticket_id else None
     riding_ids = set(held_row.draft_ids) if held_row is not None and held_row.state == "unconfirmed" else set()
-    riding = [one for one in mine if one.id in riding_ids]
+    # A held Send back carried his notes of every round (goes_back): each rides it, whichever round it was written in.
+    riding = [one for one in viewer.drafts if ticket_id and one.ticket == ticket_id and one.id in riding_ids] if viewer.may_press else []
     mine = [one for one in mine if one.id not in riding_ids]
     # His drafts for this ticket from another round follow the ticket: shown here, under the round they were written in.
     carried = _round_groups([one for one in viewer.drafts if ticket_id and one.ticket == ticket_id and one.round != round_
-                             and one.round in ROUND_WORDS]) if viewer.may_press else []
+                             and one.round in ROUND_WORDS and one.id not in riding_ids]) if viewer.may_press else []
     stay, live = viewer.presses.get((ticket_id, round_), (0, None)) if ticket_id else (0, None)
     pressed = live if live is not None and live.state in ("done", "unconfirmed") and live.since == since else None
     finish, comment_only = None, None
@@ -489,7 +505,9 @@ def acts(key: str, kind: str, ticket_id: str, identifier: str, round_: str, sinc
         "button": button, "keep_flag": bool(button and button["kind"] == "accept"),
         # W-J22: an In Review section's second press, Send back to the team (Notify the team there returns the ticket); and, for one with
         # no button, why. Each only when there is one: a block without them is the block it was.
-        **({"back": back_button} if back_button else {}), **({"why": why} if why else {}),
+        # `count`: the notes that go with it, of every round (goes_back): on such a section no note has a Notify the team of its own.
+        **({"back": dict(back_button, count=len(goes_back(viewer.drafts, ticket_id, _riding(ticket_id, viewer))) if viewer.may_press else 0)}
+           if back_button else {}), **({"why": why} if why else {}),
         "carried": carried,
         "place": ({"state": "applying", "sentence": comment_only, "age": "", "pending": False, "problem": ""} if comment_only
                   else place_of(pressed, viewer, agents or {}) if pressed is not None and pressed.state == "done" else None),

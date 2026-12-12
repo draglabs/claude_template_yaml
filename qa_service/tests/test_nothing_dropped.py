@@ -99,19 +99,9 @@ class DraftsFollowTheTicketTest(PressedCase):
         self.assertIn("Final accept", text)
         self.assertIn("a round one thought", words)
         self.assertIn("written in the First look", words)
-        self.assertIn("Notify the team (1)", words)
-
-    def test_it_is_sent_from_there_as_one_qa_notes_comment_on_that_ticket(self):
-        self.left_over()
-        self.board.rows_by_label["label-2"].append(tv.row(1, (tv.L2,), updatedAt="2026-12-05T10:00:00Z"))
-        self.refresh()
-        before = len(self.writes())
-        self.post("/notify", ticket="id-1", round="2", draft_round="1")
-        sent = self.writes()[before:]
-        self.assertEqual([w["call"] for w in sent], ["add_comment"])
-        self.assertTrue(sent[0]["body"].startswith("QA notes\n"))
-        self.assertIn("a round one thought", sent[0]["body"])
-        self.assertEqual(self.drafts(), [])
+        # Ruled 2026-12-11: In Review, it has no Notify the team of its own (the comment would wake nobody): it goes with Send back.
+        self.assertNotIn("Notify the team", words)
+        self.assertIn("Send back to the team (1)", words)
 
     def test_it_is_deleted_from_there(self):
         self.left_over()

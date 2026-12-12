@@ -1404,14 +1404,15 @@ class Store:
         return len(tokens)
 
     def claim_notes(self, username: str, ticket: str, round_: str, token: str, *, typed: str, typed_draft: Optional[int], now: float,
-                    within: float, include_held: bool = False) -> Tuple[List[Draft], Optional[NoteSend]]:
+                    within: float, include_held: bool = False, also: Sequence[str] = ()) -> Tuple[List[Draft], Optional[NoteSend]]:
         """W-J17: Notify the team's claim (claim_drafts), deciding in the same transaction whether the note typed with it goes. `typed`:
         the text typed in the box as it is posted ("" for none). When a note of that text on this ticket is being sent now, or was sent
         or is held as may have been sent less than `within` ago, by anyone, that note is returned, the draft this request made of it
         (`typed_draft`) is deleted when nothing has claimed it since (the same words are on the ticket, on their way, or held), and no
         draft of those words is claimed: his other drafts of the section are, and go without it. Else the drafts are claimed and each text is recorded as being sent under `token` at `now`, so a second request
         finds it; a held draft claimed again replaces its own held record. Records past `within` are pruned here. With no ticket (the New
-        Ticket box) the rule is per person (once_ticket)."""
+        Ticket box) the rule is per person (once_ticket). `also` (W-J22, Send back to the team): the other rounds whose unsent drafts of
+        this ticket go too, but those riding a press the board has not answered (they are that press's until it settles)."""
         where = once_ticket(ticket, username)
         with closing(self._connect()) as conn:
             conn.execute("begin immediate")
@@ -1423,6 +1424,13 @@ class Store:
                 rows = conn.execute("select id, username, ticket, round, body, created, held from drafts where username = ? and ticket = ? "
                                     "and round = ? and claim = '' and (held = 0 or ?) order by created, id",
                                     (username, ticket, round_, int(include_held))).fetchall()
+                if also:
+                    riding = {int(one) for row in conn.execute("select draft_ids from presses where username = ? and state in "
+                                                               "('unconfirmed', 'inflight')", (username,)) for one in json.loads(row[0])}
+                    others = conn.execute("select id, username, ticket, round, body, created, held from drafts where username = ? and "
+                                          "ticket = ? and round in (%s) and round != ? and claim = '' and held = 0 order by created, id"
+                                          % ", ".join("?" * len(also)), (username, ticket, *also, round_)).fetchall()
+                    rows = sorted(rows + [row for row in others if row[0] not in riding], key=lambda row: (row[5], row[0]))
                 rows = [row for row in rows if found is None or row[4] != typed]
                 for row in rows:
                     conn.execute("update drafts set claim = ?, held = 0 where id = ?", (token, row[0]))

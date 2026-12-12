@@ -178,8 +178,8 @@ def press(request: Request) -> Response:
         return section.answer(request, key, said + (section.SAVED_AS_DRAFT if form.get("note", "").strip() else ""))
     if where == "planning" and (kind.name == "cut") != ticket.written:
         return section.answer(request, key, WRONG_STAGE % ("Cut the ticket" if ticket.written else "Write the ticket"))
-    if kind.name.startswith("back_") and not form.get("note", "").strip() and not any(
-            not one.held for one in request.store.drafts_for(request.user, ticket.id, kind.round)):
+    if kind.name.startswith("back_") and not form.get("note", "").strip() and not view.goes_back(
+            request.store.drafts_of(request.user), ticket.id, request.store.riding_draft_ids(request.user)):
         return section.answer(request, key, presses.NO_NOTE)          # W-J22: nothing to say why: no board call
     lock = section.ticket_lock(request, ticket.id)
     if not lock.acquire(timeout=section.LOCK_WAIT_S):
@@ -280,7 +280,9 @@ def _press_locked(request: Request, kind: presses.Kind, where: str, ticket) -> s
         # on its way or held for this ticket within the minute does not go with the press, and the press goes all the same.
         drafts, found = store.claim_notes(user, ticket.id, kind.round, token, typed=notes.typed_of(request),
                                           typed_draft=getattr(request, "typed_draft", None), now=request.app.clock(),
-                                          within=fresh.NOTE_ONCE_S)
+                                          within=fresh.NOTE_ONCE_S,
+                                          # Ruled 2026-12-11: Send back to the team takes his unsent notes of every round of the ticket.
+                                          also=tuple(view.ROUND_WORDS) if kind.name.startswith("back_") else ())
         if found is not None:
             request.typed_said = notes.once_words(found, ticket, request.app.clock())
         commits = section.commits(request)
