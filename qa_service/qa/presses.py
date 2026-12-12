@@ -241,12 +241,15 @@ def person_of(row: Mapping[str, Any]) -> str:
 
 
 def tried_by(listed: Optional[Sequence[Any]], agent_ids: Sequence[str]) -> str:
-    """W-J22: the agent that wrote the latest live `## What to try` comment among those read (its `authorAgentId`), when it is one of the
-    board's agents (`agent_ids`); "" when there is none such, it was not an agent's, or that agent is not on the board."""
+    """W-J22: the agent that wrote the latest live `## What to try` comment among those read, when it is one of the board's agents
+    (`agent_ids`); "" when there is none such, or that agent is not on the board. Only a comment the board says an agent wrote
+    (`authorAgentId`) and whose first line is the heading counts: a person's comment under the heading, one that does not say who wrote
+    it, or the heading quoted or lower down in another comment, neither names an agent nor hides the one that made the round."""
     found = comments.newest([one for one in listed or () if isinstance(one, Mapping) and not one.get("deletedAt")
+                             and isinstance(one.get("authorAgentId"), str) and one["authorAgentId"].strip()
                              and isinstance(one.get("body"), str) and comments.first_line(one["body"]) == WHAT_TO_TRY])
-    author = found.get("authorAgentId") if found else None
-    return author if isinstance(author, str) and author and author in set(agent_ids) else ""
+    author = found["authorAgentId"].strip() if found else ""
+    return author if author in set(agent_ids) else ""
 
 
 # W-J1, W-J22: a Start whose fresh read finds the ticket no longer in the Backlog sends nothing: another hand started it or moved it on.
