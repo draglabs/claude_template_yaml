@@ -3,6 +3,8 @@ line's numbers, a tag that left the lane. Decides only: no request. Every value 
 import unittest
 from urllib.parse import parse_qs
 
+import helpers  # noqa: F401  (the service on the path, as every test has it)
+
 from qa import lane_filter, lanes, tabs as tab_rules
 
 IN_REVIEW, BLOCKED, IN_PROGRESS = lanes.IN_REVIEW, lanes.BLOCKED, lanes.IN_PROGRESS
