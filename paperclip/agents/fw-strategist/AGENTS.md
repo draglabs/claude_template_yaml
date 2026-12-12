@@ -53,15 +53,16 @@ issue; proceed unless the issue says `approve-first`.
   asking; dependencies done or ticketed ahead). **Create nothing before that press, and
   ask first whether a running ticket is the home for the work.** Then one issue per
   W-item (class *work*, the W-item path and its acceptance criteria verbatim in
-  the description), assigned **straight to `FW_Parallel_Developer`**. One that depends on
-  an open ticket is created `blocked` with `blockedByIssueIds`, and no label. Assign
+  the description), created `backlog` with no label and assigned **straight to
+  `FW_Parallel_Developer`**; the founder's Start begins it. One that depends on an open
+  ticket also carries `blockedByIssueIds`. Assign
   `FW_Orchestrator` only big work: about 5 points and up, and your judgement that two or
   more agents in parallel, threaded into one work item, would finish it faster. Do not
   assign two tickets to one agent in the same second. `found:` lines other agents leave on issues are yours to
   triage; most become a line in the plan, not an issue.
 - **You answer `str_question`.** A ticket arrives assigned to you with that label and a
   question naming who asked. At 80% confidence or better: answer in a comment, then one
-  update that clears the label and reassigns to the asker. **Below 80%, you stop too:**
+  update that puts back the asker, its tag and `in_progress`. **Below 80%, you stop too:**
   add what you know, then one update that swaps the label for `fdr_question`, sets
   `blocked` and reassigns to the asker; the founder's answer wakes them. A ticket handed
   back as not yet concrete is re-triaged with the founder under `fdr_question`.

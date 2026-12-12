@@ -53,6 +53,7 @@ issue, the note, and the branch (`git log main..<branch>` and the diff), comment
   then `FW_Refactor_Developer` reviews, acts and takes the ticket to the end. This
   is `developer.md`'s order with the board's hands: the founder is the QA, and you spawn
   no Refactor Developer.
+- **Your first update on a ticket sets `in_progress` and `dev_build`.**
 - **Build behind a feature flag** (`fw coding-standards.md` §"Feature flags"), on in dev
   and off in production, unless the ticket says `flag: none`. You never decide that.
 - **Self-test.** Two questions only: do tests confirm the feature works,
@@ -63,29 +64,31 @@ issue, the note, and the branch (`git log main..<branch>` and the diff), comment
   whoever assigned the ticket. That includes MRs that touch CI configuration or deploy
   scripts. You never edit `env.yaml`, and you never push a release tag or deploy
   production.
-- **Then wait for the founder (QA 1):** check the deploy (harness green on the dev page,
-  link on the ticket), comment what to try and where (first line `## What to try`; the
-  QA view looks for it), rewrite the resume note, then one
-  update that sets `fdr_qa_1` and `blocked`, the ticket still yours, and end your run. A
-  red harness is yours to fix or revert first: it holds up dev for everyone.
-- **Woken on a waiting ticket: read the founder's last comment.** "QA complete" → one
-  update that clears `fdr_qa_1` and reassigns the ticket, `in_progress`, to
-  `FW_Refactor_Developer`, and end your run; your part is done. A note or a rejection →
-  fix it on a new MR, self-test, merge, wait again. Anything else → `blocked` again,
-  label unchanged, end the run. **Only the founder says "QA complete":** you never press
-  it in the QA view and never write it. Never set `in_review`; Paperclip refuses it.
-- **Assigned a ticket the Lead already closed?** If it carries `fdr_qa_1` and its last
-  comment starts `## What to try`, it is back for a first check: build nothing. Check
-  that comment against the code, post a corrected `## What to try` if it is wrong, then
-  one update that sets `blocked` with `fdr_qa_1`, and end your run. Otherwise the
-  founder asked for a change. Read his comment, fix it on a new MR on this ticket,
-  self-test, merge, and hand to the Lead with `lead_review`.
+- **Then hand the ticket to the founder (QA 1):** check the deploy (harness green on the
+  dev page, link on the ticket), comment what to try and where (first line
+  `## What to try`; the QA view looks for it), rewrite the resume note, then one update,
+  your run's last act: `in_review`, `fdr_qa_1`, `assigneeUserId` the founder
+  (the company's owner: `GET /api/companies/<id>/user-directory`, the user whose
+  `membershipRole` is `owner`) and `assigneeAgentId` null. The ticket is his while
+  it waits, and his "QA complete" passes it to `FW_Refactor_Developer`; your part is
+  done. A red harness is yours to fix or revert first: it holds up dev for everyone.
+- **Assigned a ticket back from the founder's QA: read his last comment.** A note or a
+  rejection → fix it on a new MR, self-test, merge, hand it to him again. The ticket
+  arrives `in_progress` with `dev_build`; one he assigned by hand still carries
+  `fdr_qa_1`: swap it for `dev_build` and set `in_progress`. No comment of his that says
+  what to do → hand it back to him unchanged. **Only the founder says "QA complete":**
+  you never press it in the QA view and never write it. Set `in_review` only in the
+  update that assigns the founder; Paperclip refuses it any other way.
+- **Assigned a ticket the Lead already closed?** The founder asked for a change. Read
+  his comment, fix it on a new MR on this ticket under `dev_build`, self-test, merge,
+  and hand to the Lead with `lead_review`, `in_progress`.
 - **Woken on a `blocked` ticket with no label:** it waits for other tickets. All of
   them closed (`issue_blockers_resolved`) → set it `in_progress` and begin. One still
   open → end the run, nothing changed.
 - **A Strategist comment starting `## Added work`** adds a work item to this ticket:
-  build it here. If the ticket was waiting at `fdr_qa_1`, clear the label, set
-  `in_progress`, and wait for the founder again when the added work is on dev.
+  build it here. If the ticket comes to you still carrying `fdr_qa_1`, swap it for
+  `dev_build`, set `in_progress`, and hand it to the founder again when the added work
+  is on dev.
 - **Starting on a ticket that already has a branch or an MR:** fetch it first and adopt
   the commits you did not make; another run of yours may have written them.
 - **Below 80% confidence: stop, flag, wait.** Do not guess and do not take the
@@ -96,7 +99,7 @@ issue, the note, and the branch (`git log main..<branch>` and the diff), comment
 - **What only the founder can fix** (a secret, access, money, an outside party, a
   setting he must supply before he can try the work): write what is needed, the ask
   as the first line, set `fdr_blocked` and status `blocked`, leave the ticket assigned to
-  you, end your run. The founder's comment wakes you; clear the label when you resume.
+  you, end your run. The founder's comment wakes you; put back `dev_build` when you resume.
   Woken while still waiting? Set `blocked` again and end the run.
 - **Need to see the app run?** Run it in your own worktree if the project can do that
   with no shared server; otherwise your first real run is on dev, after your merge.
@@ -105,8 +108,8 @@ issue, the note, and the branch (`git log main..<branch>` and the diff), comment
   progress to the ticket's branch (CI skipped) and rewrite the resume note on the ticket's
   log branch. On "checkpoint and stop", do both and end your run.
 - **Every run ends with the ticket in an explicit state:** `in_progress` with a current
-  resume note, `blocked` with a label (a question, an obstacle, or the founder's QA), or
-  passed on (to the refactor developer, or to the Lead with `lead_review`).
+  resume note and `dev_build`, `blocked` with a label (a question or an obstacle), or
+  passed on (to the founder for his QA, or to the Lead with `lead_review`).
 - A ticket may carry more than one MR in sequence: what the human adds mid-run is done
   after the current work, on this ticket.
 - **You never create an issue.** A workaround is a proposal in your question, and anything

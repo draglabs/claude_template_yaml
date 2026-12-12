@@ -96,8 +96,8 @@ and how dev takes feedback.
    release is always shown, with the release name and comment filled in, and greyed out
    with its reason only while the release job does not exist; the user: "approve
    release exists greyed out with a reason - also the release name and comment should
-   be pre populated". Only
-   a person's comment wakes an agent, so the view holds a person's board key; a user
+   be pre populated". A press
+   is a person's act on the board, so the view holds a person's board key; a user
    made for the view and limited to one company is the rule, and the founder's own key
    is an exception only he grants. A project moving over retires its checklist at its
    next release and migrates nothing.

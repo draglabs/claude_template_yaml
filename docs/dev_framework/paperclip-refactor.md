@@ -102,8 +102,8 @@ own, one per area. The user: "going through all the old tickets and systematical
 setting them to QA complete will trigger their tests to be refactored."
 
 - **The Strategist writes it:** one ticket per area (a group of files that does one
-  job), `flag: none`, naming the files, created `blocked` with `fdr_qa_1`, assigned to
-  the builder, with a `## What to try` comment saying the work is already live and his
+  job), `flag: none`, naming the files, created `in_review` with `fdr_qa_1`, assigned to
+  the founder, with a `## What to try` comment saying the work is already live and his
   press sends it to review.
 - **His "QA complete" brings it to you** like any other ticket.
 - **You review the area's files as they stand,** not one ticket's diff, and trim its
@@ -112,11 +112,9 @@ setting them to QA complete will trigger their tests to be refactored."
 - **One area a ticket.** A pass over every test file at once removed a tenth; a review
   of one ticket's tests halved them.
 - **A closed ticket goes back the same way,** by the Strategist's
-  `scripts/paperclip_company.py requalify <ticket>`: one update (`blocked`, `fdr_qa_1`,
-  the builder), then the `## What to try` comment. The comment wakes the builder once;
-  it checks what to try against the code and blocks the ticket again. By hand the update
-  is refused without an `unblockDescriptor`, and a comment sent first wakes the old
-  holder.
+  `scripts/paperclip_company.py requalify <ticket>`: one update (`in_review`, `fdr_qa_1`,
+  the founder), then the `## What to try` comment. The update goes first: a comment
+  sent first wakes the old holder.
 
 ## Then
 
@@ -134,11 +132,11 @@ Merge when CI is green, check the harness on dev, and post one "Review" comment:
 
 If what the founder should try has changed, post a new comment whose first line is
 `## What to try`; the QA view shows the latest one. Rewrite the resume note, then one
-update that sets `fdr_qa_2` and `blocked`, the ticket
-still yours, and end your run. The founder's "Accept", pressed in the QA view, passes
-the ticket to `FW_Paperclip_Lead`, which removes the flag; you are not woken. Written by
-hand it wakes you: one update that swaps `fdr_qa_2` for `lead_review` and reassigns the
-ticket to the Lead, and end your run. A note or a rejection of his in this round is
-yours to fix, and you wait again. A ticket the Lead hands back with a comment starting
+update, your run's last act: `in_review`, `fdr_qa_2`, `assigneeUserId` the founder and
+`assigneeAgentId` null. The ticket is his while it waits. The founder's "Accept" passes
+the ticket to `FW_Paperclip_Lead`, which removes the flag. A note or a rejection of his
+in this round comes back to you with `dev_refactor`: fix it, and hand the ticket to him
+again. A ticket the Lead hands back with a comment starting
 `Flag removal` is a removal that was not a plain deletion: remove the flag in an MR that
-holds nothing else, merge, check the deploy, and hand it to the Lead with `lead_review`.
+holds nothing else, merge, check the deploy, and hand it to the Lead with `lead_review`,
+`in_progress`.

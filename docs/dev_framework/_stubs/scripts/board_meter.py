@@ -38,14 +38,15 @@ Signals, and the reason code each one gives a ticket:
                  Housekeeping wakes the holder; after FAILED_RETRIES failures in a row it stops and
                  the ticket stays flagged (`retry-loop`) for a person
   label-mismatch a `str_question` that is not assigned to FW_Strategist, or a `lead_review` that is
-                 not assigned to FW_Paperclip_Lead (housekeeping moves it)
-  blocked-unlabelled  `blocked` with none of the eight labels and no open ticket blocking it:
+                 not assigned to FW_Paperclip_Lead (housekeeping moves it); an `in_progress` ticket
+                 carrying `fdr_qa_1` or `fdr_qa_2` (reported only)
+  blocked-unlabelled  `blocked` with none of the nine labels and no open ticket blocking it:
                  Paperclip blocked it after a failed run, or an agent forgot to say who must act
 The summary lists the tickets carrying `lead_review` (waiting for the Lead's post review) and the
-ones waiting on the founder (`fdr_question`, `fdr_blocked`; `fdr_qa_1`, `fdr_qa_2` for his QA), and the closed tickets whose rundown the
+ones waiting on the founder (`fdr_question`, `fdr_blocked`; `backlog` for his Start; `fdr_qa_1`, `fdr_qa_2` for his QA), and the closed tickets whose rundown the
 founder has not read (`fdr_review_pending`).
   orphaned       `in_progress` with no live run for ORPHAN_HOURS
-  waiting        `in_review` for WAIT_HOURS
+  review-unowned `in_review` and assigned to no person: nobody to review it
   family         a ticket and everything split from it: more than FAMILY_SIZE tickets, or
                  children still open under a parent that is not running
   over-budget    recorded spend on the ticket past PAPERCLIP_TICKET_BUDGET_CENTS (when set)
@@ -90,7 +91,6 @@ ASSIGNED_MIN = setting("ASSIGNED_MIN", 5)
 FAILED_MIN = setting("FAILED_MIN", 15)
 FAILED_RETRIES = setting("FAILED_RETRIES", 2)
 ORPHAN_HOURS = setting("ORPHAN_HOURS", 24)
-WAIT_HOURS = setting("WAIT_HOURS", 24)
 FAMILY_SIZE = setting("FAMILY_SIZE", 3)
 HOST_TASK_SHARE = setting("HOST_TASK_SHARE", 0.5)
 HOST_FAILED_RUNS = int(setting("HOST_FAILED_RUNS", 4))
@@ -98,8 +98,8 @@ PROBE_MIN = setting("PROBE_MIN", 30)
 HOST_ALIVE_MIN = setting("HOST_ALIVE_MIN", 5)
 TICKET_BUDGET_CENTS = float(os.environ.get("PAPERCLIP_TICKET_BUDGET_CENTS") or 0)  # 0 = no per-ticket cap
 AGENT_BUDGET_CENTS = float(os.environ.get("PAPERCLIP_AGENT_BUDGET_CENTS") or 0)    # 0 = no per-agent monthly cap
-OPEN = ("todo", "in_progress", "in_review", "blocked")
-LABELS = ("str_question", "fdr_start", "fdr_question", "fdr_blocked", "lead_review", "fdr_review_pending", "fdr_qa_1", "fdr_qa_2")
+OPEN = ("backlog", "todo", "in_progress", "in_review", "blocked")
+LABELS = ("str_question", "fdr_question", "fdr_blocked", "fdr_qa_1", "fdr_qa_2", "dev_build", "dev_refactor", "lead_review", "fdr_review_pending")
 STRATEGIST = os.environ.get("BOARD_METER_STRATEGIST", "FW_Strategist")
 LEAD = os.environ.get("BOARD_METER_LEAD", "FW_Paperclip_Lead")
 BAD_RUN = ("failed", "timed_out")
@@ -293,8 +293,10 @@ def main(argv: list[str]) -> None:
             misplaced.append((i, "lead_review", lead, LEAD))
         if i["status"] == "blocked" and not labs and labels_readable and not (blockers and waits_on_ticket):
             flags.append(("blocked-unlabelled", "blocked with no label saying who must act"))
-        if i["status"] == "in_review" and "lead_review" not in labs and idle_h > WAIT_HOURS:
-            flags.append(("waiting", f"in review for {idle_h / 24:.0f} days"))
+        if i["status"] == "in_progress" and {"fdr_qa_1", "fdr_qa_2"} & set(labs):
+            flags.append(("label-mismatch", f"{', '.join(sorted({'fdr_qa_1', 'fdr_qa_2'} & set(labs)))}, but in_progress"))
+        if i["status"] == "in_review" and not i.get("assigneeUserId"):
+            flags.append(("review-unowned", "in_review with nobody to review it"))
         if is_open and TICKET_BUDGET_CENTS and s["cost"] * 100 > TICKET_BUDGET_CENTS:
             flags.append(("over-budget", f"${s['cost']:.2f} recorded against a ${TICKET_BUDGET_CENTS / 100:.2f} cap"))
         if i["id"] in fam and len(fam[i["id"]]) > 1:
@@ -337,7 +339,8 @@ def main(argv: list[str]) -> None:
         "lead_review": [r["id"] for r in rows if r["open"] and "lead_review" in r["labels"]],
         "founder_to_read": [r["id"] for r in rows if "fdr_review_pending" in r["labels"]],
         "waiting_on_strategist": [r["id"] for r in rows if r["open"] and ("str_question" in r["labels"] or r["agent"] == STRATEGIST)],
-        "waiting_on_founder": [r["id"] for r in rows if r["open"] and {"fdr_start", "fdr_question", "fdr_blocked"} & set(r["labels"])],
+        "waiting_on_founder": [r["id"] for r in rows if r["open"] and ({"fdr_question", "fdr_blocked"} & set(r["labels"]) or r["status"] == "backlog")],
+        "founder_start": [r["id"] for r in rows if r["status"] == "backlog"],
         "founder_qa": [r["id"] for r in rows if r["open"] and {"fdr_qa_1", "fdr_qa_2"} & set(r["labels"])],
     }
     month = collections.Counter()
@@ -420,7 +423,8 @@ def main(argv: list[str]) -> None:
         print("- **Labels could not be read with this key:** the label checks did not run")
     print(f"- Waiting for post review (`lead_review`): {', '.join(summary['lead_review']) or 'nothing'}")
     print(f"- Waiting on the Strategist (`str_question`, or assigned to it): {', '.join(summary['waiting_on_strategist']) or 'nothing'}")
-    print(f"- Waiting on the founder: {', '.join(summary['waiting_on_founder']) or 'nothing'}")
+    print(f"- Waiting on the founder (`fdr_question`, `fdr_blocked`): {', '.join(x for x in summary['waiting_on_founder'] if x not in summary['founder_start']) or 'nothing'}")
+    print(f"- Waiting for the founder's Start (backlog): {', '.join(summary['founder_start']) or 'nothing'}")
     print(f"- Waiting for the founder's QA (`fdr_qa_1`, `fdr_qa_2`): {', '.join(summary['founder_qa']) or 'nothing'}")
     print(f"- Closed, rundown not yet read by the founder (`fdr_review_pending`): {', '.join(summary['founder_to_read']) or 'nothing'}")
     for h in host:

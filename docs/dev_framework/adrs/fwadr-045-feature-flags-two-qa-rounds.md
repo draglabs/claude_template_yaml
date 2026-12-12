@@ -62,12 +62,13 @@ defensive analyst than a accepting developer."
    consider the fast tier as failing. We can actually program that in as a hard limit on
    CI." From merge to live on dev is 15 minutes at most, as the CI timeout.
 8. **Every ticket goes through both rounds,** one with nothing to try included.
-9. **The ticket has one holder at a time and two hand-offs:** the builder until "QA
-   complete", the refactor developer until "Accept", then the Lead. While it waits for the founder it
-   is `blocked` with `fdr_qa_1` or `fdr_qa_2`. The QA view's "QA complete" press passes
-   the ticket to the refactor developer in the same update as the founder's comment;
-   typed by hand, the comment wakes the builder, which passes it on. "Accept" passes
-   the ticket to the Lead the same way.
+9. **The ticket has one holder at a time:** the builder, the founder for his first QA,
+   the refactor developer, the founder for his acceptance, then the Lead. While it
+   waits for the founder it is `in_review` with `fdr_qa_1` or `fdr_qa_2` and assigned
+   to him: no agent holds it, and his comment wakes nobody. The QA view's "QA complete"
+   press passes the ticket to the refactor developer in the same update as the
+   founder's comment, and "Accept" passes it to the Lead the same way. By hand, he
+   assigns the next agent on the board.
 10. **Feature flags are a protocol.** "Feature flags will control what's live on
    production and what's still in testing and QA on dev." One required setting per
    environment turns unaccepted work on (dev) or off (production); flags are declared in
@@ -106,7 +107,6 @@ defensive analyst than a accepting developer."
   by the dev harness, not by him. English-only: that the Lead stops when the removal is
   not a plain deletion.
 - **Two more runs per ticket,** one of them a new agent's first read of the ticket.
-  Typed by hand, "QA complete" costs a third: the builder's run that passes it on.
 - **A fix to a live feature reaches production at the next release whether or not the
   founder has finished its rounds;** the release press lists it as unsettled.
 - **Code the review faults is already merged,** and other work may be built on
@@ -115,7 +115,7 @@ defensive analyst than a accepting developer."
 13. **Work built before the board is reviewed the same way,** an area at a time. The
    Strategist opens a ticket per area, already waiting for the founder's first press;
    "QA complete" sends the area's files to the refactor developer. A closed ticket
-   goes back by one command; the builder is woken once to confirm what to try.
+   goes back by one command.
 
 ## Consequences
 

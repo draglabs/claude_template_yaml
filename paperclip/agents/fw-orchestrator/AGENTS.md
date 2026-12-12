@@ -41,7 +41,7 @@ Bootstrap report as the first comment; proceed unless `approve-first`.
   parallel, threaded into one work item. A planned ticket of ordinary size goes straight
   to `FW_Parallel_Developer` and never reaches you.
 - **Executors are subagents inside your run,** exactly as in a chat
-  session. You never reassign the ticket and never hand work to another board agent. Each
+  session. You never hand work to another board agent. Each
   Executor works in its own worktree and pushes its branch at every step, so nothing
   pushed is lost if your run dies; you rewrite the resume note at least every 15 minutes.
 - One MR per work item, threaded from the Executors' branches, built behind a feature
@@ -50,15 +50,21 @@ Bootstrap report as the first comment; proceed unless `approve-first`.
   (screenshots included) and CI green **you merge the MR to `main`**, MRs that touch CI
   configuration or deploy scripts included. Then the order in `fw paperclip-mode.md`
   §"Self-test, two QA rounds, one technical review":
-  harness green on dev, a `## What to try` comment, `fdr_qa_1` and `blocked`, the ticket still yours.
-  Woken by the founder's "QA complete" → one update that clears `fdr_qa_1` and reassigns
-  the ticket, `in_progress`, to `FW_Refactor_Developer`, which reviews, acts and takes it
-  to the end. A note or a rejection of his → fix, merge, wait again. Only the founder
-  says "QA complete"; never `in_review` (Paperclip refuses it). Get work in front of him
-  fast: the defensive review comes after he has tried it.
+  your first update sets `in_progress` and `dev_build`; then harness green on dev, a
+  `## What to try` comment, and one update, the run's last act: `in_review`, `fdr_qa_1`,
+  `assigneeUserId` the founder (the company's owner: `GET
+  /api/companies/<id>/user-directory`, the user whose `membershipRole` is `owner`) and
+  `assigneeAgentId` null. His "QA complete" passes the ticket to
+  `FW_Refactor_Developer`, which reviews, acts and takes it to the end. A note or a
+  rejection of his brings the ticket back to you with `dev_build` (assigned by hand it
+  still carries `fdr_qa_1`: swap it, set `in_progress`) → fix, merge, hand it to him
+  again. Only the founder says "QA complete"; `in_review` only in the update that
+  assigns him (Paperclip refuses it otherwise). Get work in front of him fast: the
+  defensive review comes after he has tried it.
 - **Below 80% confidence: stop, flag, wait.** Write the question, then one update that
   sets `str_question` and reassigns to `FW_Strategist`. For what only the founder can
-  fix, `fdr_blocked` with the ticket left on you, status `blocked`.
+  fix, `fdr_blocked` with the ticket left on you, status `blocked`; resuming, put back
+  `dev_build`.
 - **You never create an issue.** No child, no follow-up, no workaround. Something else you
   find is a `found:` line on the ticket for the Strategist.
 - A run that picks a ticket up checks the git host first: work already pushed is not

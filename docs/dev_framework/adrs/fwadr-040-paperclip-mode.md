@@ -93,8 +93,8 @@ add a bubble to the dev page."
    complete"; only then `FW_Refactor_Developer` reviews the merged code once, as a
    defensive analyst, decides per item whether to act, acts in one round without a second
    pass, and trims the ticket's tests. Declined items are listed, the Lead's rundown
-   recommends a fix or not for each, and the founder decides. The ticket is `blocked` and
-   labelled while it waits for him. A review before the merge was tried
+   recommends a fix or not for each, and the founder decides. The ticket is `in_review`,
+   assigned to him and labelled while it waits for him. A review before the merge was tried
    first and held up his QA without changing what merged: with builders weighing each
    finding they took 11 of 12, 9 of 10, 7 of 9 and 11 of 12 (THA-81, THA-82, THA-83,
    THA-88) at 20 to 70 minutes a ticket; with the verdict deciding, both tickets came
@@ -105,21 +105,25 @@ add a bubble to the dev page."
    no second review." **After the close, the founder's comment brings the builder
    back:** the Lead reassigns that ticket to its builder, with no new ticket ("i have
    feedback on the feature then that reopens the ticket, it does not create tickets").
-   After the founder's Accept the refactor developer hands the ticket to the Paperclip Lead
-   (`lead_review`, set in the update that reassigns it), and the Lead posts a rundown of
+   The founder's Accept assigns the ticket to the Paperclip Lead
+   (`lead_review`, set in that update), and the Lead posts a rundown of
    what happened for the founder and closes the ticket; it never sends one back
    ([FWADR-043](fwadr-043-paperclip-lead.md)).
-6b. **Eight labels, each naming who must act:** `str_question`, `fdr_start` (a new
-   ticket waiting for the founder to start it), `fdr_question`,
+6b. **A ticket's status is Paperclip's own, and nine labels each name the stop inside
+   it and who must act:** `str_question`, `fdr_question`,
    `fdr_blocked`, `fdr_qa_1` and `fdr_qa_2` (work on dev waiting for the founder's first
-   and second QA round), `lead_review`, `fdr_review_pending` (a ticket the Lead closed
-   whose rundown the founder has not read; the founder clears it). The user: "'str_question', 'fdr_question' is better
+   and second QA round, `in_review` and assigned to him), `dev_build`, `dev_refactor`
+   and `lead_review` (`in_progress` with the builder, the refactor developer or the
+   Lead), `fdr_review_pending` (a ticket the Lead closed
+   whose rundown the founder has not read; the founder clears it). A new ticket is
+   `backlog` with no label until the founder's Start sets `todo`. The user: "'str_question', 'fdr_question' is better
    because it informs me and the framework about who needs to act on it." Labels replace
    question cards; the question is a comment in the card's shape. Paperclip wakes on
    assignment and comment, never on a label, so a label always travels with one: a
-   `str_question` is set in the same update that reassigns to the Strategist; `lead_review` is set in the update that reassigns to the Lead; the founder
-   labels leave the ticket on the agent that will act, and the founder's comment wakes
-   it. An agent sets a label by id in its ticket update, and the ids are rendered into
+   `str_question` is set in the same update that reassigns to the Strategist; `lead_review` is set in the update that reassigns to the Lead; `fdr_question` and
+   `fdr_blocked` leave the ticket on the agent that will act, and the founder's comment
+   wakes it; `fdr_qa_1` and `fdr_qa_2` are set in the one update that assigns the
+   ticket to the founder, and his press assigns the next agent. An agent sets a label by id in its ticket update, and the ids are rendered into
    each agent file by the sync: Paperclip gives an agent's key no label routes and ignores
    label names, and it refuses an agent's move to `in_review` with no person, card or
    monitor owning the next step — the first builder to finish under this flow (THA-81,
@@ -169,7 +173,7 @@ add a bubble to the dev page."
 - **Named gap:** "only the Strategist creates a ticket" is English-only unless the board
   can deny issue creation per agent; where it can, deny it to every `FW_*` agent but
   `FW_Strategist`.
-- **Mechanism for the labels:** `paperclip_company.py sync` creates the four; the board
+- **Mechanism for the labels:** `paperclip_company.py sync` creates the nine; the board
   meter flags a `str_question` that is not on the Strategist and a `blocked` ticket with
   no label, and its housekeeping moves the first. That an agent sets a label at
   all, and stops below 80%, is English-only.
@@ -183,8 +187,10 @@ add a bubble to the dev page."
   Seen on one board: a ticket reassigned to a busy builder was started nine minutes later
   beside that builder's other run; a hand-off was moved to `blocked` by Paperclip a
   minute after it was made; a retry started a second run on a ticket whose first run was
-  still working. A ticket waits for the founder on the agent that will act, so his press wakes it
-  directly; the two hand-offs that remain lean on the housekeeping schedule.
+  still working. A ticket waiting for the founder's QA is assigned to him and his press assigns the
+  next agent; one waiting for his answer stays on the agent that will act, so his
+  comment wakes it directly. The hand-offs between agents lean on the housekeeping
+  schedule.
 - **Unproven:** the whole flow of decision 6 to 6c. Its first measured run is the
   experiment of 2026-11-23, against the 4 h 52 min above.
 - What waits on the human is in two places: a release, and the feedback that precedes

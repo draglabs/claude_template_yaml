@@ -16,11 +16,11 @@ task, stamps the framework commit on each agent, and reports drift.
     scripts/paperclip_company.py pause             # the emergency switch: pause every FW_* agent. CANCELS their live runs;
                                                    # a cancelled run keeps only what it pushed
     scripts/paperclip_company.py resume            # resume them
-    scripts/paperclip_company.py requalify THA-12 [THA-13 ...] [--what=FILE] [--to=AGENT] [--dry-run]
+    scripts/paperclip_company.py requalify THA-12 [THA-13 ...] [--what=FILE] [--dry-run]
                                                    # put a closed ticket back to the founder's first check: one update
-                                                   # (blocked, fdr_qa_1, the builder), then a "## What to try" comment
-                                                   # (FILE's text, or a standard one). The comment wakes the builder
-                                                   # once; it confirms what to try against the code and blocks again
+                                                   # (in_review, fdr_qa_1, assigned to the founder, the company's owner),
+                                                   # then a "## What to try" comment (FILE's text, or a standard one).
+                                                   # The ticket is the founder's, so the comment wakes nobody
 
 Environment (the operator .env, sourced by claude-env; or an agent's own run credentials):
     PAPERCLIP_API_URL, PAPERCLIP_API_KEY      the board (or agent) credentials
@@ -62,8 +62,9 @@ PAPERCLIP_ROLE = {"fw-paperclip-lead": "general", "fw-strategist": "cto", "fw-or
 RETIRED = ["FW_Developer"]  # no longer in the package; never paused or removed from here (a pause cancels live runs)
 HIRES = {"fw-paperclip-lead"}  # in Paperclip a lead hires: it may propose agents for the board to approve
 TASKS = ["framework-alignment", "board-review"]
-LABELS = {"str_question": "#7c3aed", "fdr_start": "#64748b", "fdr_question": "#d97706", "fdr_blocked": "#dc2626", "lead_review": "#2563eb",
-          "fdr_review_pending": "#059669", "fdr_qa_1": "#0891b2", "fdr_qa_2": "#0e7490"}  # who must act
+LABELS = {"str_question": "#7c3aed", "fdr_question": "#d97706", "fdr_blocked": "#dc2626", "lead_review": "#2563eb",
+          "fdr_review_pending": "#059669", "fdr_qa_1": "#0891b2", "fdr_qa_2": "#0e7490",
+          "dev_build": "#475569", "dev_refactor": "#334155"}  # the stop a ticket is at inside its status, and who acts
 MANAGED_BY = "scripts/paperclip_company.py"
 
 E = os.environ.get
@@ -440,12 +441,14 @@ def cmd_sync(dry: bool) -> int:
     return 0
 
 
-def cmd_requalify(ids: list[str], what_file: str, to: str, dry: bool) -> int:
+def cmd_requalify(ids: list[str], what_file: str, dry: bool) -> int:
     """Board key. The order matters: a comment on a closed ticket wakes its old holder, so the update goes first."""
     if not ids:
         die("requalify needs at least one ticket id, e.g. THA-12")
-    co, by_name = load_company()
-    builder = by_name.get(to) or die(f"agent {to!r} not found")
+    co, _ = load_company()
+    people = api("GET", f"/companies/{co['id']}/user-directory").get("users") or []
+    founder = next((u["principalId"] for u in people if u.get("membershipRole") == "owner"), None) or die(
+        "no user with membershipRole owner in the company's user directory: the founder's QA needs a person to assign")
     labels = {l["name"]: l["id"] for l in api("GET", f"/companies/{co['id']}/labels")}
     if "fdr_qa_1" not in labels:
         die("label fdr_qa_1 is missing — run: scripts/paperclip_company.py sync")
@@ -453,7 +456,7 @@ def cmd_requalify(ids: list[str], what_file: str, to: str, dry: bool) -> int:
     issues = api("GET", f"/companies/{co['id']}/issues?limit=500")
     issues = {i["identifier"]: i for i in (issues if isinstance(issues, list) else issues.get("items", []))}
     text = open(what_file).read().strip() if what_file else (
-        "This work is already live. The builder confirms below what to try and where; your QA complete sends it to review.")
+        "This work is already live. Your QA complete sends it to review.")
     body = text if text.startswith("## What to try") else "## What to try\n\n" + text
     failed = 0
     for ident in ids:
@@ -461,10 +464,9 @@ def cmd_requalify(ids: list[str], what_file: str, to: str, dry: bool) -> int:
         if not i:
             print(f"{ident}: not found"); failed += 1; continue
         have = i.get("labelIds") or [l.get("id") for l in i.get("labels") or []]
-        update = {"status": "blocked", "assigneeAgentId": builder["id"],
-                  "labelIds": [x for x in have if x not in flow] + [labels["fdr_qa_1"]],
-                  "unblockDescriptor": {"owner": "board", "action": "the founder's QA complete in the QA view"}}
-        print(f"{ident}: {i['status']} -> blocked, fdr_qa_1, {to}; then the What to try comment" + (" (dry run)" if dry else ""))
+        update = {"status": "in_review", "assigneeUserId": founder, "assigneeAgentId": None,
+                  "labelIds": [x for x in have if x not in flow] + [labels["fdr_qa_1"]]}
+        print(f"{ident}: {i['status']} -> in_review, fdr_qa_1, the founder; then the What to try comment" + (" (dry run)" if dry else ""))
         if dry:
             continue
         api("PATCH", f"/issues/{i['id']}", update)  # a refusal stops here with the board's reason, before any comment
@@ -487,7 +489,7 @@ def main() -> None:
         sys.exit(cmd_lifecycle(cmd))
     if cmd == "requalify":
         flag = {a.split("=", 1)[0]: a.split("=", 1)[1] for a in sys.argv[1:] if a.startswith("--") and "=" in a}
-        sys.exit(cmd_requalify(args[1:], flag.get("--what", ""), flag.get("--to", "FW_Parallel_Developer"), "--dry-run" in sys.argv))
+        sys.exit(cmd_requalify(args[1:], flag.get("--what", ""), "--dry-run" in sys.argv))
     die(f"unknown command {cmd!r}; use status | sync [--dry-run] | pause | resume | requalify")
 
 

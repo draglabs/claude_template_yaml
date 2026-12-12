@@ -16,7 +16,7 @@ the QA module I only really see the last thing he said, and a link to the ticket
 | Back and forth | his notes, "Notify the team" | the same |
 | First press | `QA complete` | `Write the ticket`: you write the work item, for his review |
 | Second press | `Accept` | `Cut the ticket`: you create the ticket, or add the work to one already running |
-| Label while it waits for him | `fdr_qa_1`, then `fdr_qa_2` | `fdr_question` at every stage |
+| While it waits for him | `in_review`, his, with `fdr_qa_1`, then `fdr_qa_2` | `blocked`, yours, with `fdr_question` at every stage |
 
 ## Which stage: the founder's last comment
 
@@ -74,15 +74,17 @@ new ticket is for work with no running home.
 
 - **Added to a running ticket:** one comment on that ticket whose first line is
   `## Added work`, with the work item's path and its acceptance criteria verbatim. The
-  comment wakes its holder, which builds it on that ticket.
+  comment wakes its holder, which builds it on that ticket. A ticket waiting at
+  `fdr_qa_1` is the founder's and the comment wakes nobody: first one update that
+  assigns it to its builder, `in_progress`, with `dev_build`.
 - **A new ticket:** in the board project of the code repo it belongs to, class *work*,
   the description's first line `Cut from <this planning ticket's identifier>`, then the
   work item's path and acceptance criteria verbatim, assigned straight to
   `FW_Parallel_Developer` (`FW_Orchestrator` only for big work). Several pieces are
   several tickets, each named in your closing comment.
-- **It waits for the founder's Start:** create it with status `blocked` and the label
-  `fdr_start`. Nothing is built until he presses Start in the QA view or comments
-  `Start` ([`paperclip-mode.md`](paperclip-mode.md) §"One ticket stays one ticket").
+- **It waits for the founder's Start:** create it with status `backlog` and no label.
+  Nothing is built until he presses Start in the QA view or moves it to Todo on the
+  board ([`paperclip-mode.md`](paperclip-mode.md) §"One ticket stays one ticket").
 - **Its phase is its goal.** The phase is the folder of the work item's plan in the
   planning repo. Set the ticket's `goalId` to the board goal whose title is that
   folder's name (`GET /api/companies/<id>/goals`); none yet: create it

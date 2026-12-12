@@ -71,7 +71,7 @@ look → a triage file. A live run you cannot see into is treated as working.
 | `stalled` | A live run with no output and no push | Nudge: "checkpoint now" |
 | `queued-stale`, `assigned-no-run`, `run-failed` | A queued run that never started; a ticket never run; a run that died | `board_meter.py --housekeep` clears these; else report |
 | `orphaned` | In progress, no run for a day | Close it or wake it once |
-| `waiting` | In review for a day | Nudge whoever holds the gate |
+| `review-unowned` | In review, assigned to no person | Report it |
 | `family` | A parent with open children and nothing running | Fold the children back or close them. Leave the one family that belongs: the human's ticket with the tickets triage made under it |
 | `infra` | The host or the pipeline is at fault, not the ticket | Fix the host |
 | `over-budget` | Spend past a soft budget | Report it. It changes nothing unless a sign of unuseful work is also present |

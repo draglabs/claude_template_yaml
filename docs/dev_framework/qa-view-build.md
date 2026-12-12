@@ -131,8 +131,8 @@ a ticket, and what to look at is the builder's own words on it. Top to bottom:
 
 1. **Header.** "QA", the deployed commit in full, and a link back to the site.
 2. **Result of the last action,** when there is one: one sentence.
-3. **Waiting for you.** One section per ticket carrying `fdr_qa_1` or `fdr_qa_2`, read
-   from the board, the longest-waiting first. No ticket waiting is said in words. A
+3. **Waiting for you.** One section per ticket that is `in_review` and carries
+   `fdr_qa_1` or `fdr_qa_2`, read from the board, the longest-waiting first. No ticket waiting is said in words. A
    section holds:
    - the ticket's id, the board project it belongs to and its title, linked to the
      board, and its round: "First look" or "Final accept". The user: "i just need to
@@ -147,18 +147,28 @@ a ticket, and what to look at is the builder's own words on it. Top to bottom:
    - the notes already sent on this ticket in this round, oldest first;
    - his unsent notes, each with a delete, then a note box and **Save note**. An unsent
      note is a draft in the app's own database under his sign-in. It reaches nobody: a
-     comment on a ticket starts a run, so a note is not a comment until he sends it;
+     sent note starts a run, so a note is not a comment until he sends it;
    - **Notify the team (n),** shown only when the ticket has a draft. It posts that
-     ticket's drafts as one comment, first line `QA notes`. One comment, one wake: the
-     ticket's holder fixes what the notes say and waits again in the same round;
+     ticket's drafts as one comment, first line `QA notes`, and in the same update
+     assigns the ticket, `in_progress`, to whoever made the round: on `fdr_qa_1` the
+     agent that wrote the latest `## What to try` comment, with `dev_build`; on
+     `fdr_qa_2` `FW_Refactor_Developer`, with `dev_refactor`. One press, one wake: that
+     agent fixes what the notes say and hands the ticket back in the same round;
    - **QA complete** in the first round, **Accept** in the second with a "keep the flag"
      tick beside it. It posts one comment whose first line is `QA complete`, `Accept` or
      `Accept, keep the flag`, with the ticket's drafts under it as the note. **QA
-     complete** also, in the same update, clears `fdr_qa_1` and assigns the ticket,
-     `in_progress`, to `FW_Refactor_Developer`. **Accept** also, in the same update,
-     swaps `fdr_qa_2` for `lead_review` and assigns the ticket, `in_progress`, to
-     `FW_Paperclip_Lead`. Without that update the press wakes whoever holds the
-     ticket, and waits behind that agent's other runs.
+     complete** also, in the same update, swaps `fdr_qa_1` for `dev_refactor` and
+     assigns the ticket, `in_progress`, to `FW_Refactor_Developer`. **Accept** also, in
+     the same update, swaps `fdr_qa_2` for `lead_review` and assigns the ticket,
+     `in_progress`, to `FW_Paperclip_Lead`. The assignment starts the agent's run: a
+     waiting ticket is assigned to the stakeholder, and a comment alone wakes nobody.
+
+   **Not yet started.** Under the waiting tickets, one row per `backlog` ticket: its id,
+   project and title, and **Start**. A new ticket is cut into `backlog`, assigned to its
+   builder, and the board wakes nobody for it. Start posts one comment whose first line
+   is `Start` and, in the same update, sets `todo`, which wakes the builder, or
+   `blocked` when the ticket has an open blocker; the board starts that one when its
+   blocker closes.
 
    **A section starts collapsed, and only the long comment is inside the fold.** The
    notes, the note box and the buttons are always in view. The user: "I should not have
@@ -287,6 +297,7 @@ line, with nothing before it.
 | `QA complete` | the view, for the stakeholder; or the stakeholder by hand | the first round is passed |
 | `Accept` / `Accept, keep the flag` | the same | the second round is passed |
 | `QA notes` | the view, for the stakeholder | notes to fix; the ticket stays in its round |
+| `Start` | the view, for the stakeholder | a `backlog` ticket may be built |
 | `New ticket` | the view, as the first line of a new planning ticket's description | a request from the New Ticket box |
 | `Write the ticket` | the view, for the stakeholder; or the stakeholder by hand. Never an agent | planning ticket, first press: the Strategist writes the work item for his review |
 | `Cut the ticket` | the same | planning ticket, second press: the Strategist creates the ticket, or adds the work to a running one |
@@ -368,7 +379,7 @@ language proves it reads the same comments by passing the same cases.
 | `SITE_ACCESS` | `restricted` / `open`, required | Dev is `restricted`: per-user passwords. |
 | `QA_GIT_TOKEN_<REPO>` | secret | One token per repo, the lowest role that reads commits and writes commit comments. |
 | `QA_BOT_USER_ID` | number | The token's own user; only its comments count. |
-| `QA_BOARD_API_KEY` | secret | Paperclip board only: a person's key, for a user made for the view and limited to the one company. It reads the waiting tickets and their comments, comments on a ticket, sets a ticket's labels and assignee (QA complete, Accept, the two planning presses), and opens a planning ticket. Nothing else. |
+| `QA_BOARD_API_KEY` | secret | Paperclip board only: a person's key, for a user made for the view and limited to the one company. It reads the waiting tickets and their comments, comments on a ticket, sets a ticket's status, labels and assignee (Start, Notify the team, QA complete, Accept, the two planning presses), and opens a planning ticket. Nothing else. |
 | `QA_BOARD_PLANNING_PROJECT` | name | Paperclip board only: the board project whose tickets are planning tickets. The same name as `PAPERCLIP_PLANNING_PROJECT`. |
 
 Names beyond these are the project's. All of them are `env.yaml` entries routed to the
@@ -376,11 +387,12 @@ dev environment only ([FWADR-041](adrs/fwadr-041-env-yaml.md)).
 
 ### What the view asks the board
 
-Per load: the open tickets carrying `fdr_qa_1` or `fdr_qa_2`, the Planning project's
+Per load: the `in_review` tickets carrying `fdr_qa_1` or `fdr_qa_2`, the `backlog`
+tickets, the Planning project's
 open tickets carrying `fdr_question`, the comments of each, and, when a ticket has
 been pressed, the board's runs once.
-Per press: one comment; for QA complete, Accept and the two planning presses, one ticket
-update; for New Ticket, one new ticket. The tickets' comments are read side by side, never one after another.
+Per press: one comment; for Start, QA complete, Accept, Notify the team on a waiting
+ticket and the two planning presses, one ticket update; for New Ticket, one new ticket. The tickets' comments are read side by side, never one after another.
 
 ### What the view asks the git host
 

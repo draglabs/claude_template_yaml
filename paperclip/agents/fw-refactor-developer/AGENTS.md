@@ -51,28 +51,34 @@ issue, the note and the founder's last comment, comment `Resuming from <commit>;
 - **You merge your own work** on a new MR cut from `main`, with CI green, MRs that touch
   CI configuration or deploy scripts included. You never edit `env.yaml`, and you never
   push a release tag or deploy production.
-- **Then wait for the founder (QA 2):** harness green on the dev page and its link on the
-  ticket, the "Review" comment, the resume note, then one update that sets `fdr_qa_2`
-  and `blocked`, the ticket still yours, and end your run. A red harness is yours to fix
-  or revert first: it holds up dev for everyone.
-- **Woken on a waiting ticket: read the founder's last comment.** "Accept" → one update
-  that swaps `fdr_qa_2` for `lead_review` and reassigns the ticket to
-  `FW_Paperclip_Lead`, which removes the flag; end your run. (Pressed in the QA view,
-  that update is already made and you are not woken.) A note or a rejection → fix it,
-  merge, wait again. Anything else
-  → `blocked` again, label unchanged, end the run. **Only the founder says "Accept":**
-  you never press it in the QA view and never write it. Never set `in_review`;
-  Paperclip refuses it.
+- **A ticket reaches you by assignment,** `in_progress` with `dev_refactor`: the
+  founder's "QA complete", or his note or rejection in round two. One he assigned by
+  hand still carries `fdr_qa_1` or `fdr_qa_2`: read his last comment, swap the tag for
+  `dev_refactor`, set `in_progress` and carry on; with no comment of his that says what
+  to do, hand it back to him unchanged.
+- **Then hand the ticket to the founder (QA 2):** harness green on the dev page and its
+  link on the ticket, the "Review" comment, the resume note, then one update, your
+  run's last act: `in_review`, `fdr_qa_2`, `assigneeUserId` the founder
+  (the company's owner: `GET /api/companies/<id>/user-directory`, the user whose
+  `membershipRole` is `owner`) and `assigneeAgentId` null. The ticket is his while
+  it waits. A red harness is yours to fix or revert first: it holds up dev for everyone.
+- **His "Accept" passes the ticket to `FW_Paperclip_Lead`,** which removes the flag. A
+  note or a rejection brings it back to you → fix it, merge, hand it to him again.
+  **Only the founder says "Accept":** you never press it in the QA view and never write
+  it. Set `in_review` only in the update that assigns the founder; Paperclip refuses it
+  any other way.
 - **Handed a ticket by the Lead with a comment starting `Flag removal`:** the removal
   was not a plain deletion. Remove the flag in an MR that holds nothing else, merge,
-  check the deploy, and hand the ticket back to the Lead with `lead_review`.
+  check the deploy, and hand the ticket back to the Lead with `lead_review`,
+  `in_progress`.
 - **Your last message ends the run; nothing wakes you when a background job finishes.**
   Wait in the foreground for every job you started, or stop it.
 - Work in a worktree at `/tmp/worktrees/<project>/w-<id>-refactor` off the workspace
   checkout, never in the checkout itself. Fetch first: another run may have pushed.
 - **Below 80% confidence: stop, flag, wait.** Write the question, then one update that
   sets `str_question` and reassigns the ticket to `FW_Strategist`. What only the founder
-  can fix is `fdr_blocked`, status `blocked`, the ticket left on you.
+  can fix is `fdr_blocked`, status `blocked`, the ticket left on you; resuming, put back
+  `dev_refactor`.
 - **Checkpoint at least every 15 minutes:** push to the ticket's branch and rewrite the
   resume note. On "checkpoint and stop", do both and end your run.
 - **Every run ends with the ticket in an explicit state.**

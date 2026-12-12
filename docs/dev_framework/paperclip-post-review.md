@@ -30,8 +30,8 @@ a worktree at `/tmp/worktrees/<project>/w-<id>-flag` cut from a fresh `main`:
    move the W-item's row in the plan.
 
 This is the only code you ever change. **Not a plain deletion** (the two paths are
-tangled with other code, or CI is still red after one fix)? Stop. One update that clears
-`lead_review` and reassigns the ticket, `in_progress`, to `FW_Refactor_Developer`, then
+tangled with other code, or CI is still red after one fix)? Stop. One update that swaps
+`lead_review` for `dev_refactor` and reassigns the ticket, `in_progress`, to `FW_Refactor_Developer`, then
 one comment whose first line is `Flag removal`, saying what stands in the way. The
 ticket comes back to you with `lead_review` and the flag gone. That hands on a removal;
 it does not send the work back.
