@@ -77,19 +77,33 @@ def built_answer(request: Request) -> version_memo.Answer:
 
 def _memo_key(request: Request):
     """Everything the poll's build reads that the store does not hold (version_memo): the person, framed or not, the sub-tab, the tab an
-    open Archive names (archive handlers.asked_tab), the phase and the lanes' filter (W-J23) as the address gives them, the deployed
-    framework commit."""
+    open Archive names (archive handlers.asked_tab), the phase as the address gives it, the deployed framework commit, and the lanes'
+    filter as the build reads it (W-J23, _tags_key)."""
     return (request.user, bool(request.frame_suffix), archive_handlers.sub_of(request), archive_handlers.asked_tab(request),
-            request.query.get(phases.PARAM, ""), request.app.framework_commit, request.query.get(lane_filter.PARAM, ""))
+            request.query.get(phases.PARAM, ""), request.app.framework_commit, _tags_key(request))
+
+
+def _tags_key(request: Request) -> str:
+    """W-J23: the choice the address asks, read and written again (lane_filter.parse, encode: all the build reads of `tags=`), never the
+    address's own text: one choice is one key however it is spelled, text that names no choice is the plain poll's key, and no key is
+    longer than a choice read (lane_filter.MAX_ASKED). "" where no filter is drawn (the switch off, the bubble's window): the parameter
+    is ignored there. An address without the parameter (every poll of a page with no choice) does not ask the switch."""
+    if not request.query.get(lane_filter.PARAM):
+        return ""
+    asked = lanes_part.tags_asked(request)
+    return lane_filter.encode(lane_filter.parse(asked)) if asked else ""
 
 
 def poll_answer(request: Request) -> version_memo.Answer:
     """The poll's answer from the memo when it holds one for this request (version_memo), else built, and kept when nothing it was
     drawn from moved during the build and the clock is not at a turn."""
     project, store, memo = request.project, request.store, request.app.version_memo
-    name, key, registration = project.registration.project, _memo_key(request), project.registration
+    name, registration = project.registration.project, project.registration
     section.hold_stale_claims(request)          # the one write a build makes (viewer_for), made first: the revision read sees it
     revision = store.revision()
+    # The key after the revision: it reads the store too (W-J23: the filter's switch), and a switch changed after this read moves the
+    # revision, so what a build under the key then finds is not kept.
+    key = _memo_key(request)
     found = memo.find(name, key, registration, revision, request.now)
     if found is not None and not version_memo.checking():
         return found

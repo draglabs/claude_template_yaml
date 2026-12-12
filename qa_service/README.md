@@ -1888,7 +1888,10 @@ after every count is made.
   it stay) and draws the board part again from `/view/board` with the choice, the focus back on the same button. The page's own
   asks (`/view/version`, `/view/board`) carry `data-qa-tags`, and every address the script writes (a tab, a card opened or closed,
   the Archive sub-tab) keeps it. The poll's version covers it: the choice is in the board's print (`tag_filter`, the cards'
-  `hidden`) and the raw `tags=` is in the memo's key.
+  `hidden`), and the memo's key holds the choice asked as it is read and written again (`lane_filter.parse`, `encode`), never the
+  address's text: one choice is one entry however it is spelled, text naming no choice is the plain poll's, and with no filter drawn
+  (the switch off, the bubble's window) the parameter is no part of the key. A choice naming a tag no lane carries is still an entry
+  of its own, among the 32 a project keeps, as an unknown `phase=` is.
 - **Not drawn:** in the bubble's window (`frame=1`) nothing of it is drawn and the address's choice is ignored; the stacked list (below
   1100 px) is today's sections, which the filter does not touch. Nothing is stored and no board call is added.
 
