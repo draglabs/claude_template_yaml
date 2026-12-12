@@ -276,16 +276,17 @@ class NotifyTest(TeamCase):
         self.moved("id-46", team.CLOSED_NOW % ("ACM-46", "done"), status="done")
 
     def test_gained_a_waiting_round_since_the_page(self):
-        self.moved("id-46", team.WAITS_NOW % ("ACM-46", "QA (round 1)"), labels=[BLOCKED_LABEL, tn.L1])
+        self.moved("id-46", team.WAITS_NOW % ("ACM-46", "In Review (fdr_qa_1)"), labels=[tn.L1], status="in_review",
+                   assigneeAgentId=None, assigneeUserId="u-founder")
 
     def test_lost_its_label_since_the_page(self):
         self.moved("id-46", team.NO_LONGER_ASKS % "ACM-46", labels=[], status="in_progress")
 
     def test_changed_lane_since_the_page(self):
-        self.moved("id-47", team.LANE_NOW % ("ACM-47", "In review"), status="in_review", assigneeAgentId="a-ref")
+        self.moved("id-47", team.LANE_NOW % ("ACM-47", "In Review"), status="in_review", assigneeAgentId="a-ref")
 
     def test_changed_status_since_the_page_with_the_same_holder(self):
-        self.moved("id-47", team.STATUS_NOW % ("ACM-47", "in progress", "in review"), status="in_review")
+        self.moved("id-47", team.LANE_NOW % ("ACM-47", "In Review"), status="in_review")         # W-J22: the lane is the status
 
     def test_a_team_draft_of_an_open_ticket_with_no_team_round_now_is_with_the_notes_no_longer_waiting(self):
         # Lost its label, or stopped being slow: the ticket is open, with a card and no section. Its draft is never without a place:
@@ -309,7 +310,7 @@ class NotifyTest(TeamCase):
         self.assertIn("A note to the team is sent only from the ticket&#39;s own section, while it asks; here it can be deleted.", block)
         self.board.calls.clear()
         answer = self.notify(note="typed in the stale panel", identifier="ACM-46")
-        self.assertIn(team.NOT_ASKING_NOW % ("ACM-46", "In progress") + team.DRAFT_KEPT, answer.text)
+        self.assertIn(team.NOT_ASKING_NOW % ("ACM-46", "Blocked") + team.DRAFT_KEPT, answer.text)
         self.assertIn("Notes on tickets that are no longer waiting", team.DRAFT_KEPT)
         self.assertEqual(self.board.calls, [])
         self.assertIn("typed in the stale panel", tn.section(self.page(path="/?tab=planning"), "orphans"))
@@ -342,8 +343,8 @@ class NotifyTest(TeamCase):
 
     def test_a_ticket_now_waiting_in_a_round_shows_the_team_draft_there(self):
         self.post("/note", ticket="id-46", round="team", note="carried over", do="save", inplace=True)
-        self.board.rows_by_label["label-1"].append(tl.open_row(46, "blocked", "a-par", (tn.L1,)))
-        self.board.open_rows[-2] = tl.open_row(46, "blocked", "a-par", (tn.L1,))
+        self.board.rows_by_label["label-1"].append(tl.open_row(46, "in_review", None, (tn.L1,), assigneeUserId="u-founder"))
+        self.board.open_rows[-2] = tl.open_row(46, "in_review", None, (tn.L1,), assigneeUserId="u-founder")
         self.board.issues["id-46"] = dict(self.board.open_rows[-2])
         self.board.comments_by_issue["id-46"] = []
         self.refresh()
@@ -380,7 +381,7 @@ class PressedBeforeTest(tl.LanesCase):
         self.assertIn('data-qa-card-open="t-ACM-1">Open to answer</a>', card)
         self.assertIn("QA complete was pressed by alice", card)
         self.assertIn('name="round" value="team"', article(text, "ACM-1"))
-        self.assertIn("on <bdi>App</bdi>: 1 to answer, 1 to accept.", tb.board_of(text, "p-p1"))
+        self.assertIn("on <bdi>App</bdi>: 1 to accept, 1 to answer.", tb.board_of(text, "p-p1"))
         self.assertEqual(tab_counts(text)["p-p1"], "2")
 
 

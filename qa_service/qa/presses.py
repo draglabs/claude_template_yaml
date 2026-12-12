@@ -146,11 +146,17 @@ def carried_over(answer: str, state: str, given_back: bool, unsent: bool) -> str
             return ENDED_LANDED
     return ENDED_UNKNOWN
 PLANNING_ROUND = "planning"
-START_ROUND = "start"                        # W-J1: a ticket carrying fdr_start, before it is built
+START_ROUND = "start"                        # W-J1, W-J22: a ticket in the Backlog, before it is built
 ROUNDS = ("1", "2", PLANNING_ROUND, START_ROUND)          # the rounds a press is made in (KINDS)
 # A blocker the board has resolved. One in any other status, or whose status the single read does not say, is open: a wrong "open" only
 # leaves the ticket to begin by itself when the board resolves it, a wrong "resolved" would start work under a live blocker.
 RESOLVED = ("done", "cancelled")
+# W-J22: the statuses the presses go by. A ticket waits for Start in the Backlog; for QA complete, Accept and Send back In Review.
+BACKLOG, TODO, IN_REVIEW, BLOCKED = "backlog", "todo", "in_review", "blocked"
+# Start sets `todo`, which the board moves to in_progress by itself within seconds: either is Start landed (as `blocked` is for a Start that
+# found an open blocker, which the board moves on when that one closes).
+STARTED = (TODO, IN_PROGRESS)
+WAITED = (BLOCKED, TODO, IN_PROGRESS)
 
 
 @dataclass(frozen=True)
@@ -158,19 +164,27 @@ class Kind:
     name: str
     round: str
     first_line: str
-    remove: str                 # the label the ticket waits on, which the press clears
-    add: Optional[str]          # the label it gains
-    agent: Optional[str]        # the agent it is handed to; None: the same holder is named again
+    remove: str                 # the tag the ticket waits on, which the press takes off; "" for Start (it waits in the Backlog)
+    add: Optional[str]          # the tag it gains
+    agent: Optional[str]        # the agent it is handed to; None: Start (its builder stays) or the planning presses (the holder is
+                                # named again); "" for Send back on round 1 (the agent that wrote the latest `## What to try`)
+    hand_over: bool = False     # W-J22: it takes an In Review ticket from the person it is assigned to: assigneeUserId null
 
 
 KINDS: Dict[str, Kind] = {
-    "complete": Kind("complete", "1", comments.COMPLETE, "fdr_qa_1", None, REFACTOR),
-    "accept": Kind("accept", "2", comments.ACCEPT, "fdr_qa_2", "lead_review", LEAD),
-    "accept_keep": Kind("accept_keep", "2", comments.ACCEPT_KEEP, "fdr_qa_2", "lead_review", LEAD),
+    "complete": Kind("complete", "1", comments.COMPLETE, "fdr_qa_1", "dev_refactor", REFACTOR, True),
+    "accept": Kind("accept", "2", comments.ACCEPT, "fdr_qa_2", "lead_review", LEAD, True),
+    "accept_keep": Kind("accept_keep", "2", comments.ACCEPT_KEEP, "fdr_qa_2", "lead_review", LEAD, True),
+    # W-J22: Notify the team on a ticket In Review sends it back, with his note: round 1 to the agent that made the round, round 2 to the
+    # refactor developer.
+    "back_1": Kind("back_1", "1", comments.BACK, "fdr_qa_1", "dev_build", "", True),
+    "back_2": Kind("back_2", "2", comments.BACK, "fdr_qa_2", "dev_refactor", REFACTOR, True),
     "write": Kind("write", PLANNING_ROUND, comments.WRITE, "fdr_question", None, None),
     "cut": Kind("cut", PLANNING_ROUND, comments.CUT, "fdr_question", None, None),
-    "start": Kind("start", START_ROUND, comments.START, "fdr_start", None, None),
+    "start": Kind("start", START_ROUND, comments.START, "", None, None),
 }
+# The press of a round that sends the ticket back to the team (Notify the team's button on a section In Review).
+BACK_OF_ROUND = {"1": "back_1", "2": "back_2"}
 
 
 @dataclass(frozen=True)
@@ -179,10 +193,11 @@ class Planned:
     round: str
     first_line: str
     comment: str
-    label_ids: Tuple[str, ...]        # the whole set the ticket carries after the press
+    label_ids: Optional[Tuple[str, ...]]  # the whole set the ticket carries after the press; None: its tags are left as they are (Start)
     assignee: str
-    status: str                       # in_progress, or "" for none written (Start while a blocker is open)
-    waits_on: Tuple[str, ...] = ()    # Start: the open blockers the fresh read named, which keep the status unwritten
+    status: str                       # in_progress, todo or blocked (Start)
+    waits_on: Tuple[str, ...] = ()    # Start: the open blockers the fresh read named, which make it `blocked`
+    clear_user: bool = False          # W-J22: assigneeUserId null in the same update
 
 
 def behind(what: Sequence[str]) -> str:
@@ -205,11 +220,55 @@ def _ids(row: Mapping[str, Any], by_name: Mapping[str, str]) -> List[str]:
     return list(by_name.values())
 
 
-# W-J1: a Start whose fresh read finds fdr_start gone sends nothing: another hand started the ticket or moved it on. His notes stay drafts.
-START_GONE = ("%s no longer carries fdr_start: it has already been started or moved by another hand. Nothing was sent; a note "
-              "typed here is kept as your draft.")
+def waits_here(row: Mapping[str, Any], kind: Kind) -> bool:
+    """W-J22: whether the ticket, as a read has it, still waits where the press is made: Start in the Backlog; any other press carrying the
+    tag it takes off. The one sign every rule reads where it read "the label is still on" before (settle, the stays, a finish)."""
+    if kind.name == "start":
+        return row.get("status") == BACKLOG
+    return any(isinstance(one, Mapping) and one.get("name") == kind.remove for one in row.get("labels") or [])
+
+
+def carries(row: Mapping[str, Any], tag: str) -> bool:
+    """Whether the ticket, as a read has it, carries the tag of this name with an id of its own."""
+    return bool(tag) and tag in _labels(row)
+
+
+def stop_of(kind: Kind) -> str:
+    """What the press's round waits at, for the stays (stays.LABEL_OF_ROUND): its tag, or the Backlog for Start."""
+    return kind.remove or BACKLOG
+
+
+def person_of(row: Mapping[str, Any]) -> str:
+    """The person a ticket is assigned to (`assigneeUserId`), "" for none."""
+    person = row.get("assigneeUserId")
+    return person.strip() if isinstance(person, str) else ""
+
+
+def tried_by(listed: Optional[Sequence[Any]], agent_ids: Sequence[str]) -> str:
+    """W-J22: the agent that wrote the latest live `## What to try` comment among those read, when it is one of the board's agents
+    (`agent_ids`); "" when there is none such, or that agent is not on the board. Only a comment the board says an agent wrote
+    (`authorAgentId`) and whose first line is the heading counts: a person's comment under the heading, one that does not say who wrote
+    it, or the heading quoted or lower down in another comment, neither names an agent nor hides the one that made the round."""
+    found = comments.newest([one for one in listed or () if isinstance(one, Mapping) and not one.get("deletedAt")
+                             and isinstance(one.get("authorAgentId"), str) and one["authorAgentId"].strip()
+                             and isinstance(one.get("body"), str) and comments.first_line(one["body"]) == comments.WHAT_TO_TRY])
+    author = found["authorAgentId"].strip() if found else ""
+    return author if author in set(agent_ids) else ""
+
+
+# W-J1, W-J22: a Start whose fresh read finds the ticket no longer in the Backlog sends nothing: another hand started it or moved it on.
+START_GONE = ("%s is no longer in the Backlog: it has already been started or moved by another hand. Nothing was sent; a note typed "
+              "here is kept as your draft.")
 NO_BLOCKERS_SAID = ("The board's read of %s did not say which tickets it waits on, so whether it may begin now cannot be told. Nothing "
                     "was sent.")
+NOT_IN_REVIEW = "%s is not In Review any more, so this press is not for it now. Nothing was sent. Reload to see where it got to."
+NO_PERSON = ("%s is not assigned to a person on the board, so this press is not for it: a ticket In Review is handed on by the person it "
+             "is assigned to. Nothing was sent.")
+NO_MAKER = "Nothing was sent: the agent to send %s back to cannot be found (%s). Your note is kept here as your draft."
+NO_MAKER_COMMENT = "no ## What to try comment among its newest comments was written by an agent this board lists"
+NO_MAKER_UNREAD = "its comments could not be read: %s"
+NO_NOTE = ("Nothing was sent: a ticket goes back to the team with your note saying why. Write it in the box, then press Send back to the "
+           "team again.")
 
 
 def open_blockers(row: Mapping[str, Any]) -> Optional[Tuple[str, ...]]:
@@ -225,23 +284,39 @@ def open_blockers(row: Mapping[str, Any]) -> Optional[Tuple[str, ...]]:
 
 
 def decide(kind_name: str, row: Mapping[str, Any], board_labels: Mapping[str, str], board_agents: Mapping[str, str],
-           drafts: Sequence[str], by: str, commits: Commits) -> Answer[Planned]:
+           drafts: Sequence[str], by: str, commits: Commits, maker: str = "", no_maker: str = NO_MAKER_COMMENT) -> Answer[Planned]:
+    """The exact update a press sends, from the ticket as its fresh read has it, or why nothing is sent. Every check is made before any
+    write. `maker` (Send back on round 1): the agent that wrote the latest `## What to try`, as presses.tried_by found it ("": none,
+    and `no_maker` says why: none among the comments read, or they could not be read)."""
     kind = KINDS.get(kind_name)
     ticket = str(row.get("identifier") or "that ticket")
     if kind is None:
         return Answer(problem="That is not a press this page makes. Nothing was sent.")
     on_it = _labels(row)
-    if kind.name == "start" and kind.remove not in on_it:
-        return Answer(problem=START_GONE % ticket)
-    if kind.remove not in on_it or (kind.name == "complete" and "fdr_qa_2" in on_it):
+    if kind.name == "start":
+        if not waits_here(row, kind):
+            return Answer(problem=START_GONE % ticket)
+        found = open_blockers(row)
+        if found is None:
+            return Answer(problem=NO_BLOCKERS_SAID % ticket)
+        return Answer(value=Planned(kind=kind.name, round=kind.round, first_line=kind.first_line,
+                                    comment=comments.press_comment(kind.first_line, drafts, by, commits), label_ids=None, assignee="",
+                                    status=BLOCKED if found else TODO, waits_on=found))
+    if kind.remove not in on_it or (kind.round == "1" and "fdr_qa_2" in on_it):
         return Answer(problem="%s does not carry %s any more, so this press is not for it now. Nothing was sent. "
                               "Reload to see where it got to." % (ticket, kind.remove))
+    if kind.hand_over and row.get("status") != IN_REVIEW:
+        return Answer(problem=NOT_IN_REVIEW % ticket)
+    if kind.hand_over and not person_of(row):
+        return Answer(problem=NO_PERSON % ticket)
+    if kind.name.startswith("back_") and not drafts:
+        return Answer(problem=NO_NOTE)
     missing = []
     add_id = None
     if kind.add:
         add_id = on_it.get(kind.add) or board_labels.get(kind.add)
         if not add_id:
-            missing.append("label named %s" % kind.add)
+            missing.append("tag named %s" % kind.add)
     agent_id = ""
     if kind.agent:
         agent_id = board_agents.get(kind.agent, "")
@@ -249,14 +324,10 @@ def decide(kind_name: str, row: Mapping[str, Any], board_labels: Mapping[str, st
             missing.append("agent named %s" % kind.agent)
     if missing:
         return Answer(problem=behind(missing))
-    waits_on: Tuple[str, ...] = ()
-    if kind.name == "start":
-        found = open_blockers(row)
-        if found is None:
-            return Answer(problem=NO_BLOCKERS_SAID % ticket)
-        waits_on = found
-    if waits_on:
-        agent_id = ""          # Start with a blocker open: no status is written, so no holder need be named; the board keeps its own
+    if kind.agent == "":
+        if not maker:
+            return Answer(problem=NO_MAKER % (ticket, no_maker))
+        agent_id = maker
     elif not kind.agent:
         # The board refuses in_progress with no assignee in the same update, so the holder it has is named again.
         holder = row.get("assigneeAgentId")
@@ -271,7 +342,7 @@ def decide(kind_name: str, row: Mapping[str, Any], board_labels: Mapping[str, st
     return Answer(value=Planned(
         kind=kind.name, round=kind.round, first_line=kind.first_line,
         comment=comments.press_comment(kind.first_line, drafts, by, commits),
-        label_ids=tuple(ids), assignee=agent_id, status="" if waits_on else IN_PROGRESS, waits_on=waits_on))
+        label_ids=tuple(ids), assignee=agent_id, status=IN_PROGRESS, clear_user=kind.hand_over))
 
 
 def start_waits(press: Any) -> Optional[Tuple[str, ...]]:
@@ -305,10 +376,10 @@ def start_outcome(waits: Optional[Sequence[str]]) -> str:
     """What a Start press did, said in its pressed section for as long as the section is shown: as of the press, never as the present (the
     blocker may close and the board start the ticket meanwhile; the "where it is" line says that)."""
     if waits is None:
-        return "fdr_start was cleared."
+        return "It was taken out of the Backlog."
     if not waits:
-        return "Started: fdr_start was cleared and the ticket set in progress with its builder."
-    return "fdr_start was cleared and the ticket left as it was: %s." % waited(waits)
+        return "Started: it was set to Todo, for its builder."
+    return "It was set to Blocked: %s." % waited(waits)
 
 
 def start_head(waits: Optional[Sequence[str]]) -> str:
@@ -322,14 +393,13 @@ def start_head(waits: Optional[Sequence[str]]) -> str:
 
 
 def start_applied(row: Optional[Mapping[str, Any]], press: Any) -> bool:
-    """W-H16 for Start: a read with the ticket in hand found it standing as the press sets it. A Start that wrote in_progress (no open
-    blocker): fdr_start gone and the ticket in progress. A Start that wrote no status (a blocker open) sets only the label, and the label gone
-    alone is W-H15's own case, which the service cannot tell from another hand's (settle.NO_COMMENT): never claimed. Nor for a Start
-    recorded before what it wrote was kept."""
-    if row is None or start_waits(press) != ():
+    """W-H16 for Start (W-J22): a read with the ticket in hand found it standing as the press sets it: out of the Backlog, in Todo (or
+    In Progress, where the board moves it within seconds); or, for a Start that found an open blocker, Blocked (or moved on from there).
+    Not for a Start recorded before what it found was kept."""
+    waits = start_waits(press)
+    if row is None or waits is None:
         return False
-    labels = [one.get("name") for one in row.get("labels") or [] if isinstance(one, Mapping)]
-    return KINDS["start"].remove not in labels and row.get("status") == IN_PROGRESS
+    return row.get("status") in (WAITED if waits else STARTED)
 
 
 def landed_unsent(press: Any) -> bool:

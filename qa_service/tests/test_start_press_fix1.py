@@ -1,12 +1,11 @@
 """W-J1 fix-forward 1: what real-browser QA found of the Start press, and the spec owner's two rulings after it.
 
-1. A Start whose update landed and whose comment never did: by W-H16 it stands done (the ticket stands as the press sets it: fdr_start
-   gone and, where the press wrote it, in_progress), its section kept with the remark, its notes back as unsent drafts (W-H15). With an
-   open blocker the press writes no status, so "stands as the press sets it" is the label gone alone, which is W-H15's own case: recorded as
-   not having reached the ticket, the notes back and shown under the notes on tickets no longer waiting.
+1. A Start whose update landed and whose comment never did: by W-H16 it stands done (the ticket stands as the press sets it, W-J22: out
+   of the Backlog, `todo` or on from there, or `blocked` where the press found an open blocker), its section kept with the remark, its
+   notes back as unsent drafts (W-H15).
 2. The pressed section of a Start says which outcome the press had, from the press record (its `waits_on`), on every draw.
 3. A Start pressed from a page drawn while the switch was on, after it went off, says so in its section.
-4. Start refuses when the fresh read finds fdr_start gone: the ticket was started or moved by another hand.
+4. Start refuses when the fresh read finds it out of the Backlog: the ticket was started or moved by another hand.
 5. "It waits on ..." is said only of a blocked-by link (blockerAttention.reason "active_dependency", or no reason given).
 Through the WSGI app against the fake board; every value is made up."""
 import os
@@ -22,8 +21,8 @@ import test_start_press as ts
 from qa import presses, waiting
 from qa.store import Store
 
-STARTED_SAID = "Started: fdr_start was cleared and the ticket set in progress with its builder."
-WAITS_SAID = ("fdr_start was cleared and the ticket left as it was: when Start was pressed it waited on ACM-40, which was still open, "
+STARTED_SAID = "Started: it was set to Todo, for its builder."
+WAITS_SAID = ("It was set to Blocked: when Start was pressed it waited on ACM-40, which was still open, "
               "and it begins by itself when that one closes.")
 GONE = "it has already been started or moved by another hand"
 
@@ -75,7 +74,7 @@ class LostCommentTest(Case):
         text = self.page()
         section = plain(tn.section(text, "t-ACM-30"))
         self.assertIn("Start - pressed by alice", section)
-        self.assertIn("Start itself landed on ACM-30 (fdr_start was off it and it was in progress when it was read, as the press sets it), "
+        self.assertIn("Start itself landed on ACM-30 (it was out of the Backlog when it was read, as the press sets it), "
                       "but its comment did not reach the ticket, so the notes that went with it are your unsent drafts again", section)
         self.assertIn("riding zzq", section)                    # his draft again, shown in the ticket's own section
         self.assertIn("ACM-30", plain(article(text, "ACM-30")))
@@ -92,7 +91,7 @@ class LostCommentTest(Case):
             with self.subTest(step_first=step_first):
                 self.setUp()
                 self.lose_the_comment(31, note="blocked zzq")
-                self.board.issues["id-31"]["status"] = "in_progress"     # even so: this press wrote no status, so it is not its doing
+                self.board.issues["id-31"]["status"] = "in_review"       # W-J22: not as this press set it (Blocked, or moved on from there)
                 if step_first:
                     self.board_step()
                 else:
@@ -107,14 +106,14 @@ class LostCommentTest(Case):
 
     def test_another_hand_moving_the_ticket_instead_is_not_said_to_be_the_press(self):
         self.lose_the_comment(30)
-        self.board.issues["id-30"]["status"] = "todo"                    # not as the press sets it
+        self.board.issues["id-30"]["status"] = "in_review"               # not as the press sets it (Todo, or In Progress)
         self.page()
         self.fake.run_behind()
         self.assertEqual(self.press_record(30).state, "superseded")
         self.assertEqual([d.body for d in self.drafts()], ["riding zzq"])
 
 
-NOT_CONFIRMED = "Start on ACM-31 could not be confirmed: its label is off the ticket but its comment did not reach it."
+NOT_CONFIRMED = "Start on ACM-31 could not be confirmed: the ticket is out of the Backlog but its comment did not reach it."
 
 
 class NotConfirmedTest(Case):
@@ -123,6 +122,7 @@ class NotConfirmedTest(Case):
 
     def settle_unsent(self, n, note=""):
         self.lose_the_comment(n, note=note)
+        self.board.issues["id-%d" % n]["status"] = "in_review"         # W-J22: moved by another hand, not as the press set it
         self.page()
         self.fake.run_behind()
         self.assertEqual(self.press_record(n).state, "superseded")
@@ -143,7 +143,7 @@ class NotConfirmedTest(Case):
 
     def test_a_start_with_no_blocker_and_no_note_moved_by_another_hand_says_nothing(self):
         self.lose_the_comment(30, note="")
-        self.board.issues["id-30"]["status"] = "todo"                    # not as the press sets it: another hand's
+        self.board.issues["id-30"]["status"] = "in_review"               # not as the press sets it (Todo, or In Progress): another hand's
         self.page()
         self.fake.run_behind()
         self.assertEqual(self.press_record(30).state, "superseded")
@@ -225,7 +225,7 @@ class OutcomeTest(Case):
                 self.assertIn(STARTED_SAID, plain(text))
                 self.assertNotIn(WAITS_SAID, plain(text))
                 head = plain(article(text, "ACM-30") if name.startswith("reload") else text)    # the answer and a redraw: the block alone
-                self.assertNotIn("Not started.", head)
+                self.assertNotIn("In the Backlog.", head)
                 self.assertIn("Started.", head)
                 self.assertNotIn("Waiting", head)
 
@@ -235,7 +235,7 @@ class OutcomeTest(Case):
                 self.assertIn(WAITS_SAID, plain(text))
                 self.assertNotIn(STARTED_SAID, plain(text))
                 head = plain(article(text, "ACM-31") if name.startswith("reload") else text)
-                self.assertNotIn("Not started.", head)
+                self.assertNotIn("In the Backlog.", head)
                 self.assertNotIn("Started.", head)
                 self.assertNotIn("which is still open. Once started", head)
                 self.assertIn("Start pressed while it waited on ACM-40.", head)      # as of the press: true when ACM-40 has closed
@@ -307,7 +307,7 @@ class OldRecordTest(helpers.unittest.TestCase):
 
 
 class LabelGoneTest(Case):
-    """Ruling 4: the fresh read finds fdr_start gone."""
+    """Ruling 4: the fresh read finds it out of the Backlog."""
 
     def check(self, note, listed):
         self.page()
@@ -367,7 +367,7 @@ class BlockerReasonTest(helpers.unittest.TestCase):
         case = ts.PageTest("test_the_section_says_the_open_blocker_from_the_list_row_and_that_it_begins_by_itself")
         case.setUp()
         try:
-            case.board.rows_by_label["label-5"] = [ts.start_row(31, blockerAttention={
+            case.board.rows_by_status["backlog"] = [ts.start_row(31, blockerAttention={
                 "unresolvedBlockerCount": 1, "sampleBlockerIdentifier": "ACM-41", "reason": "active_child", "state": "covered"})]
             case.clock.forward(61)
             case.page()

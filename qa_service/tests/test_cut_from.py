@@ -58,7 +58,7 @@ class StoreTest(tb.BoardCase):
         listed = store.load_open()
         store.save_open(listed.read_at, listed.body, (), {"id-41": "ACM-112"})
         with store._connect() as conn:
-            conn.execute("update open_tickets set read_at = read_at + 5")       # the earlier version wrote the list alone
+            conn.execute("update open_lanes set read_at = read_at + 5")         # the earlier version wrote the list alone
         self.assertEqual(store.load_cut_from(), {})
 
     def test_bounded_at_the_read(self):

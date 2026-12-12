@@ -18,6 +18,7 @@ L1, L2 = {"id": "label-1", "name": "fdr_qa_1"}, {"id": "label-2", "name": "fdr_q
 def ticket_row(n, labels=(L1,), **extra):
     data = {"id": "id-%d" % n, "identifier": "ACM-%d" % n, "title": "Ticket %d" % n, "labels": list(labels),
             "updatedAt": "2026-12-01T10:00:00Z", "projectId": "p1"}
+    helpers.in_review(data, extra)
     data.update(extra)
     return data
 
@@ -46,15 +47,15 @@ class CallCountTest(RefreshCase):
     def test_a_cold_read_of_three_tickets_is_nine_calls_and_a_warm_one_is_seven_and_none_is_for_accepted_tickets(self):
         self.refresher.read_first(self.project)
         self.assertEqual({m: self.board.count(m) for m in ("who_am_i", "labels", "issues_with_label", "issues_with_status", "comments", "projects", "agents")},
-                         {"who_am_i": 1, "labels": 1, "issues_with_label": 2, "issues_with_status": 0, "comments": 3, "projects": 1, "agents": 1})
-        self.assertEqual(len(self.board.calls), 9)
+                         {"who_am_i": 1, "labels": 1, "issues_with_label": 2, "issues_with_status": 1, "comments": 3, "projects": 1, "agents": 1})
+        self.assertEqual(len(self.board.calls), 10)                        # W-J22: one is the Backlog's list (Start)
         self.assertEqual(sorted(t.identifier for t in self.kept().tickets), ["ACM-1", "ACM-2", "ACM-3"])
         self.board.calls.clear()
         self.assertTrue(self.refresher.read_behind(self.project))
         self.assertEqual(self.fake.run_behind(), 1)
         # The label ids and the project names come from the store, and (W-H7 fix 2) so do the three tickets' comments: no row's
-        # updatedAt moved since they were read, so none is read again. Who, two ticket lists, the agents.
-        self.assertEqual(len(self.board.calls), 4)
+        # updatedAt moved since they were read, so none is read again. Who, two ticket lists, the Backlog's, the agents.
+        self.assertEqual(len(self.board.calls), 5)
         self.assertEqual(self.board.count("comments"), 0)
         self.assertEqual(self.board.count("labels"), 0)
         self.assertEqual(self.board.count("projects"), 0)
@@ -139,12 +140,12 @@ class PlanningReadTest(PlanningBoardCase):
 
     def test_a_cold_read_with_one_planning_ticket_is_eleven_calls_and_a_warm_one_nine(self):
         self.refresher.read_first(self.project)
-        self.assertEqual(len(self.board.calls), 11)         # who, labels, three ticket lists, four comment reads, projects, agents
+        self.assertEqual(len(self.board.calls), 12)         # who, labels, three ticket lists, the Backlog's, four comment reads, projects, agents
         self.assertEqual(self.board.count("issues_with_label"), 3)
         self.board.calls.clear()
         self.refresher.read_behind(self.project)
         self.fake.run_behind()
-        self.assertEqual(len(self.board.calls), 5)          # W-H7 fix 2: no comments read again, as no ticket's updatedAt moved
+        self.assertEqual(len(self.board.calls), 6)          # W-H7 fix 2: no comments read again, as no ticket's updatedAt moved
         self.assertEqual(self.board.count("projects"), 0)
 
     def test_a_board_with_no_question_label_has_no_planning_read_and_no_extra_call(self):
@@ -294,7 +295,7 @@ class WantedLabelRecheckTest(PlanningBoardCase):
         self.clock.forward(refresh.LABELS_RECHECK_S)
         self.board.label_ids = {"fdr_question": "label-4"}
         self.behind()
-        self.assertEqual(self.kept().labels, {"fdr_qa_1": "label-1", "fdr_qa_2": "label-2", "lead_review": "label-3", "fdr_question": "label-4"})
+        self.assertEqual(self.kept().labels, {"fdr_qa_1": "label-1", "fdr_qa_2": "label-2", "lead_review": "label-3", "dev_build": "label-10", "dev_refactor": "label-11", "fdr_question": "label-4"})
         self.assertEqual(sorted(t.identifier for t in self.kept().tickets), ["ACM-1", "ACM-2", "ACM-3"])
         self.assertEqual([t.identifier for t in self.kept().planning], ["ACM-20"])
 
@@ -339,7 +340,7 @@ class WantedLabelRecheckTest(PlanningBoardCase):
             self.clock.forward(refresh.LABELS_RECHECK_S)
             self.behind()
             self.assertEqual({n: self.kept().labels[n] for n in ("fdr_qa_1", "fdr_qa_2")}, {"fdr_qa_1": "label-1", "fdr_qa_2": "label-2"})
-        self.assertEqual(good, {"fdr_qa_1": "label-1", "fdr_qa_2": "label-2", "fdr_question": "label-4"})
+        self.assertEqual(good, {"fdr_qa_1": "label-1", "fdr_qa_2": "label-2", "dev_build": "label-10", "dev_refactor": "label-11", "fdr_question": "label-4"})
 
     def test_a_failed_ask_with_no_usable_kept_map_still_fails_the_read_and_the_status_page_asks_once(self):
         del self.board.label_ids["fdr_qa_2"]
@@ -417,10 +418,11 @@ class AcceptedReadTest(RefreshCase):
         self.refresher.read_first(self.project)
         self.refresher.read_behind(self.project)
         self.fake.run_behind()
-        self.assertEqual(self.board.count("issues_with_status"), 0)
+        done = lambda: sum(1 for name, args in self.board.calls if name == "issues_with_status" and args == ("done",))   # not the Backlog's
+        self.assertEqual(done(), 0)
         self.assertIsNone(self.project.store.load_accepted())
         self.read()
-        self.assertEqual(self.board.count("issues_with_status"), 1)
+        self.assertEqual(done(), 1)
 
     def test_only_what_the_page_lists_is_kept_for_the_registered_board_projects_and_only_rows_that_are_accepted(self):
         self.read()
@@ -622,7 +624,7 @@ class PressedRunsTest(RefreshCase):
     def test_with_no_pressed_ticket_the_runs_are_not_read_and_the_count_is_as_before(self):
         self.refresher.read_first(self.project)
         self.refresh()
-        self.assertEqual((self.board.count("runs"), len(self.board.calls)), (0, 4))      # W-H7 fix 2: the comments kept are used
+        self.assertEqual((self.board.count("runs"), len(self.board.calls)), (0, 5))      # W-H7 fix 2: the comments kept are used
         self.assertIsNone(self.project.store.load_board_runs())
 
     def test_a_pressed_ticket_adds_one_read_of_the_runs_and_one_read_of_that_ticket(self):
@@ -632,7 +634,7 @@ class PressedRunsTest(RefreshCase):
         self.board.run_rows = [run_row(1, "id-9"), run_row(2, "id-5", status="running"), run_row(3, "id-5", status="succeeded")]
         self.refresh()
         # W-H7 fix 2: the four calls of a refresh with the comments kept, the runs, the ticket that left
-        self.assertEqual((self.board.count("runs"), self.board.count("issue"), len(self.board.calls)), (1, 1, 6))
+        self.assertEqual((self.board.count("runs"), self.board.count("issue"), len(self.board.calls)), (1, 1, 7))
         self.assertEqual(self.board.calls[[name for name, _ in self.board.calls].index("runs")][1], (pressed.RUNS_LIMIT,))
         kept, read = self.runs()
         self.assertEqual(kept.read_at, self.clock.now)

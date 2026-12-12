@@ -63,7 +63,7 @@ class BeforeTest(UnheldCase):
         self.assertNotIn("id-47", store.load_unheld())
         kept = store.load_open()
         with closing(sqlite3.connect(store.path)) as conn, conn:        # as 622e64e keeps a read: the list alone
-            conn.execute("insert or replace into open_tickets values (1, ?, ?, '', ?)", (kept.read_at + 1, kept.body, kept.read_at + 1))
+            conn.execute("insert or replace into open_lanes values (1, ?, ?, '', ?)", (kept.read_at + 1, kept.body, kept.read_at + 1))
         self.assertEqual(store.load_unheld(), frozenset())
         self.assertNotIn("Nobody holds", self.panel())
 
@@ -82,20 +82,17 @@ class KeptBesideTest(UnheldCase):
 
 
 class RollbackTest(UnheldCase):
-    """What this version keeps of the open list is read by the version before it (622e64e), whose reader refuses a ticket or a list with
-    a field it does not know and then starts every lane stay afresh and forgets every run seen. A field added to the kept body costs
-    that on a rollback: keep it beside the body (store.save_open), as nobody holds is."""
-    TICKET = {"id", "identifier", "title", "project_id", "status", "assignee_id", "holder", "labels", "blockers", "blocker", "goal",
-              "run_active", "run_seen_at", "lane", "lane_since", "lane_updated", "waited_from", "at_least", "tab", "started", "child"}
-    LIST = {"company", "tickets", "came", "full", "unreadable", "goals", "goals_problem", "projects", "projects_asked_at", "unplaced",
-            "absent"}
+    """W-J22: the open list in the lanes' new shape is kept in a table of its own (`open_lanes`), which the version before never reads
+    (it reads `open_tickets`, and would draw a lane it does not know): the old table is emptied at each save, so a rollback reads the open
+    list afresh (its lane waits start again) and never draws this version's lanes."""
 
-    def test_the_kept_body_holds_only_what_the_version_before_reads(self):
+    def test_the_kept_body_is_in_its_own_table_and_the_old_one_is_empty(self):
         self.kept_row(46, assigneeAgentId=None)
-        body = json.loads(self.app.registry._projects["alpha"].store.load_open().body)
-        self.assertLessEqual(set(body), self.LIST)
-        for one in body["tickets"] + body["absent"]:
-            self.assertLessEqual(set(one), self.TICKET)
+        store = self.app.registry._projects["alpha"].store
+        self.assertIn("strange", json.loads(store.load_open().body))
+        with closing(sqlite3.connect(store.path)) as conn:
+            self.assertEqual(conn.execute("select count(*) from open_tickets").fetchone(), (0,))
+            self.assertEqual(conn.execute("select count(*) from open_lanes").fetchone(), (1,))
 
 
 class AfterTest(UnheldCase):

@@ -45,7 +45,7 @@ class TabsCase(Case):
         self.board.rows_by_label = {"label-1": [r for r in rows if r["labels"] == [L1]], "label-2": [r for r in rows if r["labels"] == [L2]],
                                     "label-4": [prow(20)] if planning else []}
         for one in rows:
-            self.board.issues[one["id"]] = dict(one, labelIds=[one["labels"][0]["id"]], status="blocked", assigneeAgentId="a-builder")
+            self.board.issues[one["id"]] = dict(one, labelIds=[one["labels"][0]["id"]])
 
 
 class TabRowTest(TabsCase):
@@ -483,7 +483,7 @@ class FormsKeepTheirTabTest(TabsCase):
         self.fake.run_behind()
         markup = section(self.page(), "t-ACM-1")
         self.assertIn("written in the first look", markup)
-        self.assertIn("Notify the team (1)", markup)
+        self.assertIn("Send back to the team (1)", markup)          # ruled 2026-12-11: In Review, it goes with Send back
         self.every_form_carries(markup, "p-p1")
 
     def test_the_forms_of_notes_that_may_have_been_sent_carry_the_tab(self):

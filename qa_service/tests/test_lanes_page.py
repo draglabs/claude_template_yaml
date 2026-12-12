@@ -5,7 +5,7 @@ import unittest
 import helpers  # noqa: F401  (puts the service on the path)
 
 from qa import lanes, lanes_page
-from qa.lanes import ACCEPTANCE, BLOCKED, IN_PROGRESS, IN_REVIEW, NOT_STARTED, QA
+from qa.lanes import BACKLOG, BLOCKED, IN_PROGRESS, IN_REVIEW, TODO
 from qa.pressed import RunsRead
 from qa.planning import PlanningTicket
 from qa.waiting import Ticket
@@ -15,14 +15,15 @@ HOUR = 3600.0
 TAB = "p-p1"
 
 
-def kept(identifier, lane, *, labels=(), status="in_progress", holder="FW_Parallel_Developer", blockers=0, blocker="", run_active=False,
-         run_seen_at=None, waited_from=NOW - 2 * HOUR, at_least=True, tab=TAB, started=None, title=None, child=None):
+def kept(identifier, lane, *, labels=(), status=None, holder="FW_Parallel_Developer", blockers=0, blocker="", run_active=False,
+         run_seen_at=None, waited_from=NOW - 2 * HOUR, at_least=True, tab=TAB, started=None, title=None, child=None, person=""):
+    status = status or lane                     # W-J22: the lane is the status
     n = identifier.split("-")[1]
     return lanes.OpenTicket(id="id-" + identifier, identifier=identifier, title=title or "Ticket " + n, project_id="p1", status=status,
                             assignee_id="a-" + holder if holder else "", holder=holder, labels=tuple(labels), blockers=blockers,
                             blocker=blocker, goal="", run_active=run_active, run_seen_at=run_seen_at, lane=lane,
                             lane_since=waited_from, lane_updated=None, waited_from=waited_from, at_least=at_least, tab=tab,
-                            started=started, child=child)
+                            started=started, child=child, person=person)
 
 
 def acts(identifier, kind="waiting", button=None, press=None, may_press=True, drafts=(), carried=(), tab=TAB):
@@ -32,7 +33,7 @@ def acts(identifier, kind="waiting", button=None, press=None, may_press=True, dr
 
 
 def waiting(identifier, round_, since=NOW - 3 * HOUR, pressed_only=False, press=None, may_press=True, drafts=(), **ticket):
-    button = None if pressed_only else {"1": {"kind": "complete", "label": "QA complete"}, "2": {"kind": "accept", "label": "Accept"},
+    button = None if pressed_only else {"1": {"kind": "complete", "label": "IN_REVIEW complete"}, "2": {"kind": "accept", "label": "Accept"},
                                          "start": {"kind": "start", "label": "Start"}}[round_]
     return {"ticket": Ticket(id="id-" + identifier, identifier=identifier, title="Waiting " + identifier, round=round_,
                              project_id="p1", **ticket),
@@ -71,20 +72,19 @@ class LanesAndCardsTest(unittest.TestCase):
 
     def setUp(self):
         self.read = kept_read(
-            kept("ACM-401", IN_PROGRESS, status="todo", started=False),                                     # not picked up
-            kept("ACM-402", IN_PROGRESS, run_active=True, run_seen_at=NOW, started=True),                   # a run on it now
-            kept("ACM-403", IN_PROGRESS, holder="FW_Orchestrator", run_seen_at=NOW - 8 * HOUR, started=True,
+            kept("ACM-401", TODO, started=False),                                                           # not picked up
+            kept("ACM-402", IN_PROGRESS, labels=("dev_build",), run_active=True, run_seen_at=NOW, started=True),       # a run on it now
+            kept("ACM-403", IN_PROGRESS, labels=("dev_build",), holder="FW_Orchestrator", run_seen_at=NOW - 8 * HOUR, started=True,
                  waited_from=NOW - 9 * HOUR),                                                               # slow
-            kept("ACM-404", IN_PROGRESS, holder="", started=True),                                          # nobody
-            kept("ACM-405", IN_PROGRESS, status="backlog", holder="FW_Strategist"),                          # another agent
-            kept("ACM-406", IN_REVIEW, status="in_review", holder="FW_Refactor_Developer"),
-            kept("ACM-407", ACCEPTANCE, status="in_review", holder="FW_Paperclip_Lead"),                    # the Lead's, no label
-            kept("ACM-408", IN_PROGRESS, status="blocked"),                                                 # stopped
-            kept("ACM-409", BLOCKED, status="blocked", holder="FW_Orchestrator", blockers=1, blocker="ACM-401"),
-            kept("ACM-415", BLOCKED, status="blocked", labels=("fdr_blocked",), blockers=1, blocker="ACM-402"),
-            kept("ACM-420", ACCEPTANCE, status="in_review", labels=("lead_review",), holder="FW_Paperclip_Lead"),
-            kept("ACM-421", ACCEPTANCE, status="blocked", labels=("fdr_qa_1", "fdr_qa_2"), holder="FW_Developer"),
-            kept("ACM-1", QA, status="blocked", labels=("fdr_qa_1",), holder="FW_Developer"),
+            kept("ACM-404", IN_PROGRESS, holder="", started=True),                                          # nobody, no tag
+            kept("ACM-405", BACKLOG, holder="FW_Strategist"),                                               # the Backlog: Start
+            kept("ACM-406", IN_PROGRESS, labels=("dev_refactor",), holder="FW_Refactor_Developer"),
+            kept("ACM-407", IN_PROGRESS, labels=("lead_review",), holder="FW_Paperclip_Lead"),
+            kept("ACM-408", BLOCKED),                                                                       # no tag, no link
+            kept("ACM-409", BLOCKED, holder="FW_Orchestrator", blockers=1, blocker="ACM-401"),
+            kept("ACM-415", BLOCKED, labels=("fdr_blocked",), blockers=1, blocker="ACM-402"),
+            kept("ACM-420", BLOCKED, labels=("str_question",), holder="FW_Strategist"),
+            kept("ACM-1", IN_REVIEW, labels=("fdr_qa_1",), holder="", person="u-1"),
         )
         self.entries = [waiting("ACM-1", "1", what_to_try="## What to try\n\nOpen the **film** page.\nThen more.")]
         self.board = board_of(self.entries, self.read)
@@ -100,7 +100,7 @@ class LanesAndCardsTest(unittest.TestCase):
         for name in ("ACM-402", "ACM-403", "ACM-404", "ACM-405"):
             self.assertNotIn("Not picked up", card(self.board, name)["chips"], name)    # started, or not known (no startedAt)
         other = board_of((), kept_read(kept("ACM-409", BLOCKED, status="blocked", started=False, blockers=1, blocker="ACM-1"),
-                                       kept("ACM-407", ACCEPTANCE, holder="FW_Paperclip_Lead", started=False)))
+                                       kept("ACM-407", IN_REVIEW, holder="FW_Paperclip_Lead", started=False)))
         for name in ("ACM-409", "ACM-407"):
             self.assertNotIn("Not picked up", card(other, name)["chips"], name)          # said of an In progress card only
         seen = board_of((), kept_read(kept("ACM-401", IN_PROGRESS, status="todo", started=False, run_seen_at=NOW - HOUR)))
@@ -123,7 +123,7 @@ class LanesAndCardsTest(unittest.TestCase):
         self.assertEqual(lanes_page.SLOW_AFTER_S, 6 * HOUR)
         ended = NOW - (lanes_page.parse_time("2027-01-14T21:00:00Z") or 0)
         self.assertEqual("Slow" in card(by_runs, "ACM-404")["chips"], ended > 6 * HOUR)
-        # the spec: "In progress six hours with no run". A ticket that came to this lane an hour ago (back from QA) is not slow yet,
+        # the spec: "In progress six hours with no run". A ticket that came to this lane an hour ago (back from IN_REVIEW) is not slow yet,
         # however long ago its last run was; once it has been here six hours it is.
         back = board_of((), kept_read(kept("ACM-403", IN_PROGRESS, run_seen_at=NOW - 2 * 24 * HOUR, waited_from=NOW - HOUR)))
         self.assertNotIn("Slow", card(back, "ACM-403")["chips"])
@@ -148,15 +148,10 @@ class LanesAndCardsTest(unittest.TestCase):
         planned = board_of([planning("ACM-20")], kept_read(), tab="planning")
         self.assertEqual(card(planned, "ACM-20")["board_link"], "")                              # a planning ticket opens its section
 
-    def test_stopped_is_said_plainly(self):
-        stopped = card(self.board, "ACM-408")
-        self.assertIn("Stopped", stopped["chips"])
-        self.assertIn("Blocked, with no label and no ticket it waits on: nothing will start it by itself.", stopped["lines"])
-
     def test_a_card_waiting_on_a_link_names_it_where_it_stands_and_that_it_starts_by_itself(self):
         waits = card(self.board, "ACM-409")["waits"]
         self.assertEqual(waits["on"], "ACM-401")
-        self.assertEqual(waits["stands"], "In progress, held by Parallel Developer.")
+        self.assertEqual(waits["stands"], "Todo, held by FW_Parallel_Developer.")      # W-J22: its status, its holder as the board names them
         self.assertEqual(waits["starts"], "It starts by itself when that one closes.")
         self.assertIsNone(card(self.board, "ACM-415")["waits"])               # a label wins: it waits for him, not for the link
         unknown = board_of((), kept_read(kept("ACM-409", BLOCKED, status="blocked", blockers=2, blocker="ACM-999")))
@@ -166,32 +161,18 @@ class LanesAndCardsTest(unittest.TestCase):
         self.assertEqual(card(nameless, "ACM-409")["waits"]["on"], "another ticket")
 
     def test_holders_are_named_on_the_team_lanes(self):
-        self.assertEqual(card(self.board, "ACM-404")["holder"]["name"], "Held by nobody")
-        self.assertEqual(card(self.board, "ACM-405")["holder"]["name"], "Strategist")
-        self.assertEqual(card(self.board, "ACM-402")["holder"], {"name": "Parallel Developer", "mono": "PD", "doing": "a run is on it now",
+        self.assertEqual(card(self.board, "ACM-404")["holder"]["name"], "Nobody")
+        self.assertEqual(card(self.board, "ACM-405")["holder"]["name"], "FW_Strategist")
+        self.assertEqual(card(self.board, "ACM-402")["holder"], {"name": "FW_Parallel_Developer", "mono": "PD", "doing": "a run is on it now",
                                                                  "since": "in this lane at least 2 hours"})
         self.assertEqual(card(self.board, "ACM-406")["holder"]["mono"], "RD")
-        self.assertEqual(card(self.board, "ACM-420")["holder"]["name"], "Paperclip Lead")       # an accepted one names who closes it
-        self.assertIsNone(card(self.board, "ACM-1")["holder"])               # his lanes name no holder
-
-    def test_two_lane_labels_are_said_in_words(self):
-        self.assertIn("It carries two lane labels, fdr_qa_2 and fdr_qa_1, which it should not; it is shown in Acceptance.",
-                      card(self.board, "ACM-421")["lines"])
-
-    def test_accepted_and_the_leads_are_shown_and_not_counted(self):
-        for name in ("ACM-420", "ACM-407"):
-            self.assertIn("Accepted", card(self.board, name)["chips"])
-            self.assertIn("Not counted", card(self.board, name)["chips"])
-            self.assertFalse(card(self.board, name)["counted"])
-        self.assertTrue(card(self.board, "ACM-421")["counted"])               # fdr_qa_2 first: it waits for his Accept
-        self.assertTrue(card(self.board, "ACM-415")["counted"])
-        self.assertIn("Needs your answer", card(self.board, "ACM-415")["chips"])
-        self.assertFalse(card(self.board, "ACM-409")["counted"])               # waits on a ticket, not on him
+        self.assertEqual(card(self.board, "ACM-407")["holder"]["name"], "FW_Paperclip_Lead")
+        self.assertEqual(card(self.board, "ACM-1")["holder"]["name"], "A person")      # W-J22: every card names its holder
 
     def test_the_head_counts_what_waits_for_him_by_lane(self):
-        self.assertEqual(self.board["count"], 3)                               # ACM-415, ACM-1, ACM-421
-        self.assertEqual(self.board["parts"], ["1 to answer", "1 to try", "1 to accept"])
-        self.assertEqual([lane["count"] for lane in self.board["lanes"]], [0, 2, 6, 1, 1, 3])
+        self.assertEqual(self.board["count"], 3)                               # ACM-405 (Backlog), ACM-1 (fdr_qa_1), ACM-415 (fdr_blocked)
+        self.assertEqual(self.board["parts"], ["1 to start", "1 to try", "1 to answer"])
+        self.assertEqual([lane["count"] for lane in self.board["lanes"]], [1, 1, 5, 1, 4])
 
     def test_a_section_gives_its_card_the_section_and_what_to_try(self):
         found = card(self.board, "ACM-1")
@@ -205,8 +186,8 @@ class LanesAndCardsTest(unittest.TestCase):
     def test_a_section_the_open_list_does_not_hold_is_drawn_in_its_rounds_lane(self):
         entries = [waiting("ACM-2", "2"), waiting("ACM-3", "start", blockers=1, blocker="ACM-9"), planning("ACM-20")]
         board = board_of(entries, kept_read())
-        self.assertEqual(lane_of_card(board, "ACM-2"), [ACCEPTANCE])
-        self.assertEqual(lane_of_card(board, "ACM-3"), [NOT_STARTED])
+        self.assertEqual(lane_of_card(board, "ACM-2"), [IN_REVIEW])
+        self.assertEqual(lane_of_card(board, "ACM-3"), [BACKLOG])
         self.assertEqual(card(board, "ACM-3")["waits"]["starts"], "Once started, it begins by itself when that one closes.")
         planned = board_of(entries, kept_read(), tab="planning")
         self.assertEqual(lane_of_card(planned, "ACM-20"), [BLOCKED])
@@ -215,7 +196,7 @@ class LanesAndCardsTest(unittest.TestCase):
 
     def test_a_waiting_section_is_in_its_rounds_lane_whatever_the_open_list_says(self):
         board = board_of([waiting("ACM-1", "1")], kept_read(kept("ACM-1", IN_PROGRESS)))
-        self.assertEqual(lane_of_card(board, "ACM-1"), [QA])
+        self.assertEqual(lane_of_card(board, "ACM-1"), [IN_REVIEW])
 
     def test_a_held_press_is_not_counted_and_is_said(self):
         held = {"first_line": "Accept", "unconfirmed": True, "by": "alice", "when": "2027-01-15 07:00 UTC", "mine": True, "notes": 0,
@@ -238,23 +219,23 @@ class LanesAndCardsTest(unittest.TestCase):
         self.assertEqual(mark(kept_read(kept("ACM-403", IN_PROGRESS, **slow)), "ACM-403", at=NOW + 3 * HOUR), base)       # "for 11 hours", "waiting 12 hours"
         one = mark(None, "ACM-1", entries=[waiting("ACM-1", "1")])
         self.assertEqual(mark(None, "ACM-1", entries=[waiting("ACM-1", "1"), waiting("ACM-3", "1", since=NOW - 9 * HOUR)]), one)   # "Longest wait" went to another
-        held = {"first_line": "QA complete", "unconfirmed": True, "by": "alice", "when": "2027-01-15 07:00 UTC", "mine": True, "notes": 0, "known": ""}
+        held = {"first_line": "IN_REVIEW complete", "unconfirmed": True, "by": "alice", "when": "2027-01-15 07:00 UTC", "mine": True, "notes": 0, "known": ""}
         self.assertNotEqual(mark(None, "ACM-1", entries=[waiting("ACM-1", "1", press=held)]), one)
 
-    def test_a_not_started_card_waiting_on_a_link_says_once_started_only_until_its_start_stands(self):
-        # W-J14 refactor pass: Start pressed with the blocker open, the lists not read again yet: the card is still in Not started.
+    def test_a_backlog_card_waiting_on_a_link_says_once_started_only_until_its_start_stands(self):
+        # W-J14 refactor pass: Start pressed with the blocker open, the lists not read again yet: the card is still in the Backlog.
         press = {"first_line": "Start", "unconfirmed": False, "by": "alice", "when": "2027-01-15 07:00 UTC", "mine": True, "notes": 0, "known": ""}
 
         def starts(press):
             board = board_of([waiting("ACM-3", "start", blockers=1, blocker="ACM-9", press=press)], kept_read())
-            self.assertEqual(lane_of_card(board, "ACM-3"), [NOT_STARTED])
+            self.assertEqual(lane_of_card(board, "ACM-3"), [BACKLOG])
             return card(board, "ACM-3")["waits"]["starts"]
         self.assertEqual(starts(None), "Once started, it begins by itself when that one closes.")
         self.assertEqual(starts(dict(press, unconfirmed=True)), "Once started, it begins by itself when that one closes.")    # not known to have landed
         self.assertEqual(starts(press), "It starts by itself when that one closes.")
 
     def test_a_pressed_ticket_that_left_the_lists_is_in_its_new_lane(self):
-        done = {"first_line": "QA complete", "unconfirmed": False, "by": "alice", "when": "2027-01-15 07:00 UTC", "mine": True, "notes": 0,
+        done = {"first_line": "IN_REVIEW complete", "unconfirmed": False, "by": "alice", "when": "2027-01-15 07:00 UTC", "mine": True, "notes": 0,
                 "known": ""}
         board = board_of([waiting("ACM-6", "1", pressed_only=True, press=done)],
                          kept_read(kept("ACM-6", IN_REVIEW, holder="FW_Refactor_Developer")))
@@ -262,18 +243,18 @@ class LanesAndCardsTest(unittest.TestCase):
         self.assertTrue(card(board, "ACM-6")["section"])
         self.assertFalse(card(board, "ACM-6")["counted"])
         # its section's block says the press; the card does not say it a second time in its lines
-        record = {"id-ACM-6": {"first_line": "QA complete", "by": "alice", "when": "2027-01-15 07:00 UTC"}}
+        record = {"id-ACM-6": {"first_line": "IN_REVIEW complete", "by": "alice", "when": "2027-01-15 07:00 UTC"}}
         again = board_of([waiting("ACM-6", "1", pressed_only=True, press=done)], kept_read(kept("ACM-6", IN_REVIEW)), presses=record)
         self.assertEqual([line for line in card(again, "ACM-6")["lines"] if "pressed by" in line], [])
         alone = board_of([], kept_read(kept("ACM-6", IN_REVIEW)), presses=record)
-        self.assertIn("QA complete was pressed by alice on 2027-01-15 07:00 UTC.", card(alone, "ACM-6")["lines"])
+        self.assertIn("IN_REVIEW complete was pressed by alice on 2027-01-15 07:00 UTC.", card(alone, "ACM-6")["lines"])
         gone = board_of([waiting("ACM-6", "1", pressed_only=True, press=done)], kept_read())
-        self.assertEqual(lane_of_card(gone, "ACM-6"), [QA])
+        self.assertEqual(lane_of_card(gone, "ACM-6"), [IN_REVIEW])
         self.assertFalse(card(gone, "ACM-6")["counted"])
 
     def test_the_longest_wait_and_the_order(self):
         board = board_of([waiting("ACM-1", "1", since=NOW - HOUR), waiting("ACM-5", "1", since=NOW - 5 * HOUR)], kept_read())
-        qa = [lane for lane in board["lanes"] if lane["lane"] == QA][0]
+        qa = [lane for lane in board["lanes"] if lane["lane"] == IN_REVIEW][0]
         self.assertEqual([one["identifier"] for one in qa["cards"]], ["ACM-5", "ACM-1"])
         self.assertIn("Longest wait", card(board, "ACM-5")["chips"])
         self.assertNotIn("Longest wait", card(board, "ACM-1")["chips"])
@@ -293,7 +274,7 @@ class LanesAndCardsTest(unittest.TestCase):
         self.assertIn(lanes_page.NOT_READ, board_of([], None)["notes"])
 
     def test_tabs_and_their_counts(self):
-        read = kept_read(kept("ACM-401", IN_PROGRESS), kept("ACM-430", IN_PROGRESS, tab="p-p2"), kept("ACM-1", QA, labels=("fdr_qa_1",)))
+        read = kept_read(kept("ACM-401", IN_PROGRESS), kept("ACM-430", IN_PROGRESS, tab="p-p2"), kept("ACM-1", IN_REVIEW, labels=("fdr_qa_1",)))
         found = lanes_page.boards([waiting("ACM-1", "1")], read, read_at=NOW, runs=None, now=NOW, presses={})
         self.assertEqual({tab: board["count"] for tab, board in found.items()}, {TAB: 1, "p-p2": 0})
 
@@ -309,7 +290,7 @@ class ClosingLinesTest(unittest.TestCase):
 
     def test_an_empty_lane_has_no_closing_line(self):
         board = self.board()
-        self.assertEqual([one["closing"] for one in board["lanes"]], [""] * 6)
+        self.assertEqual([one["closing"] for one in board["lanes"]], [""] * 5)
 
     def test_blocked_counts_what_waits_for_him_and_what_waits_on_another_ticket(self):
         answer = kept("ACM-415", BLOCKED, labels=("fdr_blocked",), status="blocked", blockers=1, blocker="ACM-402")
@@ -329,10 +310,10 @@ class ClosingLinesTest(unittest.TestCase):
 
     def test_in_review_and_not_started_only_with_a_card(self):
         board = self.board((), kept("ACM-406", IN_REVIEW, holder="FW_Refactor_Developer"))
-        self.assertEqual(lane_named(board, IN_REVIEW)["closing"], "Code review and clean-up after your QA. Each comes to Acceptance next.")
-        self.assertEqual(lane_named(board, NOT_STARTED)["closing"], "")
+        self.assertEqual(lane_named(board, IN_REVIEW)["closing"], "")
+        self.assertEqual(lane_named(board, BACKLOG)["closing"], "")
         started = board_of([waiting("ACM-60", "start")], kept_read())
-        self.assertEqual(lane_named(started, NOT_STARTED)["closing"], "Nothing here is built until you press Start.")
+        self.assertEqual(lane_named(started, BACKLOG)["closing"], "Nothing here is built until you press Start.")
 
     def test_counts_in_words(self):
         self.assertEqual([lanes_page.in_words(n) for n in (1, 2, 12, 13)], ["One", "Two", "Twelve", "13"])
@@ -355,7 +336,7 @@ class BoardPrintTest(unittest.TestCase):
 
     def test_what_moves_it(self):
         base = self.prints()
-        self.assertEqual(self.prints(said="QA complete posted on ACM-1."), base)             # the block's sentence: not the board's
+        self.assertEqual(self.prints(said="IN_REVIEW complete posted on ACM-1."), base)             # the block's sentence: not the board's
         self.assertNotEqual(self.prints(started=False)[0], base[0])                           # a chip and a line (Not picked up)
         self.assertNotEqual(self.prints(unreadable=2)[0], base[0])                            # what is said of the open list
         self.assertNotEqual(self.prints(more=True)[0], base[0])                               # the head's number and sentence
@@ -390,24 +371,23 @@ class CardPartTest(unittest.TestCase):
             self.assertIn(words, self.part(kind))
 
 
-class NotStartedTest(unittest.TestCase):
-    """W-J14: a Not started ticket waits for his Start and is counted "to start". One whose section (and so its Start button) has not been
+class BacklogTest(unittest.TestCase):
+    """W-J14, W-J22: a Backlog ticket waits for his Start and is counted "to start". One whose section (and so its Start button) has not been
     read yet (a fresh ticket the open list has before the lists) says so in one line, and is counted with the others."""
 
     def test_they_wait_for_his_start_and_are_counted(self):
-        read = kept_read(kept("ACM-60", NOT_STARTED, labels=("fdr_start",), status="todo"),
-                         kept("ACM-61", NOT_STARTED, labels=("fdr_start",), status="blocked", blockers=1, blocker="ACM-1"),
-                         kept("ACM-1", QA, labels=("fdr_qa_1",), status="blocked"))
+        read = kept_read(kept("ACM-60", BACKLOG), kept("ACM-61", BACKLOG, blockers=1, blocker="ACM-1"),
+                         kept("ACM-1", IN_REVIEW, labels=("fdr_qa_1",), person="u-1"))
         entries = [waiting("ACM-1", "1"), waiting("ACM-60", "start"), waiting("ACM-61", "start", blockers=1, blocker="ACM-1")]
         on = lanes_page.boards(entries, read, read_at=NOW, runs=None, now=NOW, presses={})[TAB]
         self.assertEqual((on["count"], on["parts"]), (3, ["2 to start", "1 to try"]))
-        not_started = [one for one in on["lanes"] if one["lane"] == NOT_STARTED][0]
-        self.assertEqual(not_started["fills"], (("label", "fdr_start"), ("text", "until you press Start")))
-        self.assertEqual(not_started["closing"], "Nothing here is built until you press Start.")
+        backlog = [one for one in on["lanes"] if one["lane"] == BACKLOG][0]
+        self.assertEqual(backlog["fills"], (("text", "No tags"),))
+        self.assertEqual(backlog["closing"], "Nothing here is built until you press Start.")
 
     def test_a_card_whose_start_is_not_read_yet_says_so_and_is_counted_to_start(self):
-        read = kept_read(kept("ACM-60", NOT_STARTED, labels=("fdr_start",), status="todo"),
-                         kept("ACM-61", NOT_STARTED, labels=("fdr_start",), status="todo"))
+        read = kept_read(kept("ACM-60", BACKLOG),
+                         kept("ACM-61", BACKLOG))
         unread = lanes_page.boards([waiting("ACM-61", "start")], read, read_at=NOW, runs=None, now=NOW, presses={})[TAB]
         self.assertEqual((unread["count"], unread["parts"]), (2, ["2 to start"]))
         self.assertEqual(card(unread, "ACM-60")["lines"], [lanes_page.START_NOT_READ])
@@ -415,7 +395,7 @@ class NotStartedTest(unittest.TestCase):
         self.assertIsNone(card(unread, "ACM-60")["acts"])
         self.assertTrue(card(unread, "ACM-61")["counted"])
         self.assertEqual(card(unread, "ACM-61")["lines"], [])
-        only = lanes_page.boards([], kept_read(kept("ACM-60", NOT_STARTED, labels=("fdr_start",), status="todo")), read_at=NOW,
+        only = lanes_page.boards([], kept_read(kept("ACM-60", BACKLOG)), read_at=NOW,
                                  runs=None, now=NOW, presses={})[TAB]
         self.assertEqual((only["count"], only["parts"]), (1, ["1 to start"]))
 

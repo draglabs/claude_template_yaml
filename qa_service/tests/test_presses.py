@@ -6,7 +6,7 @@ from qa.answer import Answer
 
 SHA = "0123456789abcdef0123456789abcdef01234567"
 ONE = [("app", SHA)]
-BOARD_LABELS = {"fdr_qa_1": "l1", "fdr_qa_2": "l2", "lead_review": "l3", "fdr_question": "l4", "other": "l9"}
+BOARD_LABELS = {"dev_refactor": "l11", "dev_build": "l10", "fdr_qa_1": "l1", "fdr_qa_2": "l2", "lead_review": "l3", "fdr_question": "l4", "other": "l9"}
 AGENTS = {"FW_Refactor_Developer": "a-ref", "FW_Paperclip_Lead": "a-lead", "FW_Strategist": "a-strat"}
 
 
@@ -14,6 +14,7 @@ def row(*names, assignee="a-builder", **extra):
     ids = {"fdr_qa_1": "l1", "fdr_qa_2": "l2", "fdr_question": "l4", "other": "l9", "lead_review": "l3"}
     data = {"id": "id-1", "identifier": "ACM-1", "title": "T", "labels": [{"id": ids[n], "name": n} for n in names],
             "labelIds": [ids[n] for n in names], "assigneeAgentId": assignee, "updatedAt": "2026-12-01T10:00:00Z"}
+    helpers.in_review(data, dict(extra, **({"assigneeAgentId": assignee} if assignee != "a-builder" else {})))
     data.update(extra)
     return data
 
@@ -25,7 +26,7 @@ def decide(kind, ticket, drafts=(), labels=BOARD_LABELS, agents=AGENTS, commits=
 class PressTest(unittest.TestCase):
     def test_qa_complete_clears_the_first_label_keeps_the_others_and_hands_the_ticket_on_in_progress(self):
         got = decide("complete", row("fdr_qa_1", "other"), ["a note"]).value
-        self.assertEqual((got.label_ids, got.assignee, got.status, got.round), (("l9",), "a-ref", "in_progress", "1"))
+        self.assertEqual((got.label_ids, got.assignee, got.status, got.round), (("l9", "l11"), "a-ref", "in_progress", "1"))
         self.assertEqual(got.comment.split("\n")[0], "QA complete")
         self.assertIn("> a note", got.comment)
         self.assertTrue(got.comment.rstrip("\n").endswith("By: alice\nDeployed commit: " + SHA))

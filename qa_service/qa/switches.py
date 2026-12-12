@@ -34,7 +34,7 @@ class Switch:
     added: str          # the date it was added, YYYY-MM-DD
 
 
-# The one list. Empty while no feature is waiting for acceptance: the switches are paused until the new structure is fully live (the
+# The one list. Empty while no feature waits to be accepted: the switches are paused until the new structure is fully live (the
 # spec's settings page), and the last one, `lanes`, was removed with its feature on for good (W-J16). A later switch goes here.
 SWITCHES: tuple = ()
 

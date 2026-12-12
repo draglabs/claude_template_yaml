@@ -10,17 +10,20 @@ from dataclasses import asdict, dataclass, field, fields
 from typing import Any, Collection, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from .answer import Answer
+from .presses import BACKLOG, IN_REVIEW          # the board's statuses, named once (presses.py)
 from . import comments as comments_module
 from .wellformed import as_kept, is_ticket_name, ticket_name
 from .times import parse_time  # noqa: F401  (kept here: callers read it as waiting.parse_time)
 
 FIRST, SECOND = "1", "2"
 LABELS = {"fdr_qa_1": FIRST, "fdr_qa_2": SECOND}
-# W-J1: a ticket carrying fdr_start waits for Start, in a stage of its own before the QA stage. A board may have no such label, so it is
-# not one of LABELS.
-START, START_LABEL = "start", "fdr_start"
-ROUND_WORDS = {FIRST: "First look", SECOND: "Final accept", START: "Not started"}
-WHAT_TO_TRY = "## What to try"
+# W-J1, W-J22: a ticket in the Backlog waits for Start, in a stage of its own before the QA stage. Its list is the Backlog's (a status, not
+# a label): BACKLOG names it where the stays and the lists go by a label's name (stays.START_STOP).
+START = "start"
+# W-J22: a ticket waits for him in round 1 or 2 only while it is In Review (its tag says the round); one tagged so in another status is
+# the team's, drawn in that status's lane and not counted.
+ROUND_WORDS = {FIRST: "First look", SECOND: "Final accept", START: "Backlog"}
+WHAT_TO_TRY = comments_module.WHAT_TO_TRY
 _REVIEW = re.compile(r"## Review(\s+[—–-].*)?")
 # How many of a ticket's newest comments are asked for. A waiting ticket's "what to try" is within the newest few.
 COMMENTS_READ = 20
@@ -178,7 +181,7 @@ def wanted_rows(rows: Sequence[Mapping[str, Any]], prefix: str) -> List[Mapping[
     found, seen = [], set()
     for row in rows:
         identifier, issue_id = _text(row.get("identifier")), _text(row.get("id"))
-        carried = any(name in LABELS for name in label_names(row))
+        carried = any(name in LABELS for name in label_names(row)) and row.get("status") == IN_REVIEW
         if carried and identifier.startswith(prefix + "-") and issue_id and issue_id not in seen and is_ticket_name(row.get("identifier"), prefix):
             seen.add(issue_id)
             found.append(row)
@@ -189,7 +192,7 @@ def tickets_from(rows: Sequence[Mapping[str, Any]], comments: Mapping[str, Answe
                  project_names: Mapping[str, str], prefix: str) -> Tuple[List[Ticket], int]:
     """(tickets, rows that could not be one), longest-waiting first once their stays are stamped on (stays.stamped).
 
-    A row not carrying one of the two labels, or outside the registered ticket prefix, is not
+    A row not carrying one of the two labels, not In Review (W-J22), or outside the registered ticket prefix, is not
     shown and not counted. A row with no id or identifier, or one whose identifier is not a ticket name (wellformed.is_ticket_name), is
     counted: it is not guessed at."""
     found: List[Ticket] = []
@@ -198,7 +201,7 @@ def tickets_from(rows: Sequence[Mapping[str, Any]], comments: Mapping[str, Answe
     for row in rows:
         carried = [LABELS[name] for name in label_names(row) if name in LABELS]
         identifier, issue_id = _text(row.get("identifier")), _text(row.get("id"))
-        if not carried or (identifier and not identifier.startswith(prefix + "-")):
+        if not carried or row.get("status") != IN_REVIEW or (identifier and not identifier.startswith(prefix + "-")):
             continue
         if not identifier or not issue_id or not is_ticket_name(row.get("identifier"), prefix):
             unreadable += 1
@@ -240,14 +243,14 @@ def blockers_of(row: Mapping[str, Any]) -> Tuple[int, str]:
 
 def start_tickets_from(rows: Sequence[Mapping[str, Any]], project_names: Mapping[str, str], prefix: str,
                        taken: Collection[str]) -> Tuple[List[Ticket], int]:
-    """(the tickets waiting for Start, rows that could not be one): the rows carrying fdr_start, once each, in the registered ticket prefix.
-    A ticket in `taken` (already waiting in a QA round) is not drawn a second time. Their comments are not read: the section shows what the
-    row says (title, summary, its open blocker)."""
+    """(the tickets waiting for Start, rows that could not be one): the rows of the Backlog's list (W-J22) still in the Backlog, once each,
+    in the registered ticket prefix. A ticket in `taken` (already waiting in a QA round) is not drawn a second time. Their comments are not
+    read: the section shows what the row says (title, summary, its open blocker)."""
     found: List[Ticket] = []
     unreadable, seen = 0, set(taken)
     for row in rows:
         identifier, issue_id = _text(row.get("identifier")), _text(row.get("id"))
-        if START_LABEL not in label_names(row) or (identifier and not identifier.startswith(prefix + "-")):
+        if row.get("status") != BACKLOG or (identifier and not identifier.startswith(prefix + "-")):
             continue
         if not identifier or not issue_id or not is_ticket_name(row.get("identifier"), prefix):
             unreadable += 1

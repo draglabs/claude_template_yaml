@@ -48,6 +48,16 @@ create table if not exists open_tickets (
     problem   text not null default '',   -- why the latest try failed; empty after a good read
     tried_at  real
 );
+-- W-J22: the same read in the shape of the lanes by status (lanes.Kept: a ticket's lane is its status, with the person assigned). A table
+-- of its own: the version before reads `open_tickets` and would draw a lane it does not know; this one never reads `open_tickets`, and
+-- empties it at its first save, so a rollback reads the open list afresh (its lane waits start again) instead of drawing one of before.
+create table if not exists open_lanes (
+    id        integer primary key check (id = 1),
+    read_at   real,
+    body      text,
+    problem   text not null default '',
+    tried_at  real
+);
 -- W-J17: the ids of the open tickets whose row said nobody holds them, in the read `open_tickets` keeps from `read_at`. Beside that body
 -- and not in it: the version before reads the body, and refuses one with a field it does not know (every lane stay would start afresh).
 create table if not exists open_unheld (
@@ -158,6 +168,8 @@ create table if not exists presses (
     outcome   text                        -- W-J2: how the press ended, a code of presses.OUTCOMES written in the statement that records it
                                           -- (with `answer`); null only in a row an earlier version wrote, until the store is next opened
                                           -- (_carry_over), and read meanwhile as the code its sentence carries (_press)
+    , agent   text not null default ''    -- W-J22: the agent's id the press handed the ticket to ('' for none, and in a row of before):
+                                          -- what a settle reads the hand-over by when the press names no fixed agent (Send back)
 );
 -- One press per ticket and round that is in flight or stands; a superseded one is history.
 create unique index if not exists presses_live on presses (ticket, round) where state != 'superseded';
@@ -466,6 +478,7 @@ class PressRow(NamedTuple):
     unsent_at: Optional[float] = None        # see the presses table
     waits_on: Optional[str] = None           # W-J1: see the presses table
     outcome: Optional[str] = None            # W-J2: see the presses table
+    agent: str = ""                          # W-J22: see the presses table
 
 
 class ReleaseRow(NamedTuple):
@@ -553,13 +566,13 @@ def _note_send(found, username: str) -> Optional["NoteSend"]:
 # What Notify the team posted is shown from here until the board has been read again, and kept no longer than this.
 POSTED_KEPT_S = 86400
 PRESS_COLUMNS = ("id, ticket, round, since, kind, username, pressed_at, commit_sha, answer, state, draft_ids, "
-                 "identifier, title, project, summary, project_id, gave_up_at, given_back_at, closing, seen_ids, comment_seen_at, told, read_at, finishes, rest_at, unsent_at, waits_on, outcome")
+                 "identifier, title, project, summary, project_id, gave_up_at, given_back_at, closing, seen_ids, comment_seen_at, told, read_at, finishes, rest_at, unsent_at, waits_on, outcome, agent")
 # Columns the presses table gained after it was first made; a file made before has to get them.
 PRESS_HEAD_COLUMNS = ("identifier", "title", "project", "summary", "project_id")
 PRESS_SETTLE_COLUMNS = (("gave_up_at", "real"), ("given_back_at", "real"), ("closing", "text not null default ''"),
                          ("seen_ids", "text not null default ''"), ("comment_seen_at", "real"), ("told", "integer not null default 0"),
                          ("read_at", "real"), ("finishes", "text not null default '[]'"), ("rest_at", "real"), ("unsent_at", "real"),
-                         ("waits_on", "text"), ("outcome", "text"))
+                         ("waits_on", "text"), ("outcome", "text"), ("agent", "text not null default ''"))
 
 
 def _press(row) -> PressRow:
@@ -730,7 +743,7 @@ class Store:
             presses = [_press(row) for row in conn.execute("select %s from presses" % PRESS_COLUMNS).fetchall()]
             runs = conn.execute("select read_at, body, problem, tried_at from board_runs where id = 1").fetchone()
             timeless = any(conn.execute("select 1 from %s where id = 1 and body is not null and read_at is null" % table).fetchone()
-                           for table in ("board_list", "open_tickets"))
+                           for table in ("board_list", "open_lanes"))
         return presses, KeptList(*runs) if runs else None, timeless
 
     def _connect(self) -> sqlite3.Connection:
@@ -988,7 +1001,7 @@ class Store:
 
     def load_open(self) -> Optional[KeptList]:
         with closing(self._connect()) as conn:
-            row = conn.execute("select read_at, body, problem, tried_at from open_tickets where id = 1").fetchone()
+            row = conn.execute("select read_at, body, problem, tried_at from open_lanes where id = 1").fetchone()
         return KeptList(*row) if row else None
 
     def save_open(self, read_at: float, body: str, unheld: Sequence[str] = (), cut_from: Optional[Mapping[str, Any]] = None) -> None:
@@ -997,7 +1010,8 @@ class Store:
         beside it too."""
         with closing(self._connect()) as conn:
             conn.execute("begin immediate")
-            conn.execute("insert or replace into open_tickets values (1, ?, ?, '', ?)", (read_at, body, read_at))
+            conn.execute("insert or replace into open_lanes values (1, ?, ?, '', ?)", (read_at, body, read_at))
+            conn.execute("delete from open_tickets")          # W-J22: never left for the version before to draw (see open_lanes)
             conn.execute("insert or replace into open_unheld values (1, ?, ?)", (read_at, json.dumps(sorted(unheld))))
             conn.execute("insert or replace into open_cut_from values (1, ?, ?)", (read_at, json.dumps(dict(cut_from or {}), sort_keys=True)))
             conn.execute("commit")
@@ -1008,7 +1022,7 @@ class Store:
         shape (wellformed.ticket_name); at most lanes.OPEN_LIMIT, as many as a read keeps tickets."""
         from . import lanes                 # what a kept ticket's id may be, and how many a read keeps
         with closing(self._connect()) as conn:
-            row = conn.execute("select pairs from open_cut_from where id = 1 and read_at = (select read_at from open_tickets where id = 1)").fetchone()
+            row = conn.execute("select pairs from open_cut_from where id = 1 and read_at = (select read_at from open_lanes where id = 1)").fetchone()
         try:
             pairs = json.loads(row[0]) if row else {}
         except ValueError:
@@ -1023,7 +1037,7 @@ class Store:
         """W-J17: the ids of the kept open tickets whose row said nobody holds them. None for a list kept by another version of the
         service (it keeps the list alone, so the two are not of one read): every ticket of it is then taken as held."""
         with closing(self._connect()) as conn:
-            row = conn.execute("select ids from open_unheld where id = 1 and read_at = (select read_at from open_tickets where id = 1)").fetchone()
+            row = conn.execute("select ids from open_unheld where id = 1 and read_at = (select read_at from open_lanes where id = 1)").fetchone()
         return frozenset(json.loads(row[0])) if row else frozenset()
 
     def save_open_problem(self, tried_at: float, problem: str, body: Optional[str] = None) -> None:
@@ -1031,8 +1045,8 @@ class Store:
         parts of it that were read all the same (the goals), in its place; when it was read (`read_at`) stays the list's."""
         with closing(self._connect()) as conn:
             conn.execute("begin immediate")
-            conn.execute("insert or ignore into open_tickets (id) values (1)")
-            conn.execute("update open_tickets set problem = ?, tried_at = ?, body = coalesce(?, body) where id = 1", (problem, tried_at, body))
+            conn.execute("insert or ignore into open_lanes (id) values (1)")
+            conn.execute("update open_lanes set problem = ?, tried_at = ?, body = coalesce(?, body) where id = 1", (problem, tried_at, body))
             conn.execute("commit")
 
     # --- the accepted tickets (the status page only) ---
@@ -1390,14 +1404,15 @@ class Store:
         return len(tokens)
 
     def claim_notes(self, username: str, ticket: str, round_: str, token: str, *, typed: str, typed_draft: Optional[int], now: float,
-                    within: float, include_held: bool = False) -> Tuple[List[Draft], Optional[NoteSend]]:
+                    within: float, include_held: bool = False, also: Sequence[str] = ()) -> Tuple[List[Draft], Optional[NoteSend]]:
         """W-J17: Notify the team's claim (claim_drafts), deciding in the same transaction whether the note typed with it goes. `typed`:
         the text typed in the box as it is posted ("" for none). When a note of that text on this ticket is being sent now, or was sent
         or is held as may have been sent less than `within` ago, by anyone, that note is returned, the draft this request made of it
         (`typed_draft`) is deleted when nothing has claimed it since (the same words are on the ticket, on their way, or held), and no
         draft of those words is claimed: his other drafts of the section are, and go without it. Else the drafts are claimed and each text is recorded as being sent under `token` at `now`, so a second request
         finds it; a held draft claimed again replaces its own held record. Records past `within` are pruned here. With no ticket (the New
-        Ticket box) the rule is per person (once_ticket)."""
+        Ticket box) the rule is per person (once_ticket). `also` (W-J22, Send back to the team): the other rounds whose unsent drafts of
+        this ticket go too, but those riding a press the board has not answered (they are that press's until it settles)."""
         where = once_ticket(ticket, username)
         with closing(self._connect()) as conn:
             conn.execute("begin immediate")
@@ -1409,6 +1424,13 @@ class Store:
                 rows = conn.execute("select id, username, ticket, round, body, created, held from drafts where username = ? and ticket = ? "
                                     "and round = ? and claim = '' and (held = 0 or ?) order by created, id",
                                     (username, ticket, round_, int(include_held))).fetchall()
+                if also:
+                    riding = {int(one) for row in conn.execute("select draft_ids from presses where username = ? and state in "
+                                                               "('unconfirmed', 'inflight')", (username,)) for one in json.loads(row[0])}
+                    others = conn.execute("select id, username, ticket, round, body, created, held from drafts where username = ? and "
+                                          "ticket = ? and round in (%s) and round != ? and claim = '' and held = 0 order by created, id"
+                                          % ", ".join("?" * len(also)), (username, ticket, *also, round_)).fetchall()
+                    rows = sorted(rows + [row for row in others if row[0] not in riding], key=lambda row: (row[5], row[0]))
                 rows = [row for row in rows if found is None or row[4] != typed]
                 for row in rows:
                     conn.execute("update drafts set claim = ?, held = 0 where id = ?", (token, row[0]))
@@ -1527,17 +1549,17 @@ class Store:
     def record_press(self, *, ticket: str, round: str, since: float, kind: str, username: str, now: float, commit: str,
                      draft_ids: Sequence[int] = (), identifier: str = "", title: str = "", project: str = "",
                      summary: str = "", project_id: str = "", comment_end: str = "", seen_ids: str = "",
-                     waits_on: Optional[Sequence[str]] = None) -> Optional[int]:
+                     waits_on: Optional[Sequence[str]] = None, agent: str = "") -> Optional[int]:
         """Records a press before it is sent, in flight, which is what stops a second one. None when this ticket's round
         has a press in flight or standing: the unique index decides, whatever `since` says."""
         with closing(self._connect()) as conn:
             try:
                 return conn.execute("insert into presses (ticket, round, since, kind, username, pressed_at, commit_sha, draft_ids, "
-                                    "identifier, title, project, summary, project_id, closing, seen_ids, waits_on, outcome) "
-                                    "values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                                    "identifier, title, project, summary, project_id, closing, seen_ids, waits_on, outcome, agent) "
+                                    "values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                                     (ticket, round, since, kind, username, now, commit, json.dumps(list(draft_ids)),
                                      identifier, title, project, summary, project_id, comment_end, seen_ids,
-                                     None if waits_on is None else json.dumps(list(waits_on)), press_rules.ENDED_PENDING)).lastrowid
+                                     None if waits_on is None else json.dumps(list(waits_on)), press_rules.ENDED_PENDING, agent)).lastrowid
             except sqlite3.IntegrityError:
                 return None
 

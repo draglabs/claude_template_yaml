@@ -32,7 +32,7 @@ class LaneHeadsTest(tc.Case):
     def test_every_lane_is_its_head_then_its_body_the_complete_lane_too(self):
         board = tb.board_of(self.board_page(), "p-p1")
         lanes = re.findall(r'<section class="qa-lane[^"]*"[^>]*>(.*?)</section>', board, re.S)
-        self.assertEqual(len(lanes), 7)
+        self.assertEqual(len(lanes), 6)
         for lane in lanes:
             self.assertRegex(lane, re.compile(r'^\s*<div class="qa-lane-head[^"]*">.*?</div>\s*<div class="qa-lane-body">.*</div>\s*$', re.S))
             body = re.search(r'<div class="qa-lane-body">(.*)</div>\s*$', lane, re.S).group(1)
@@ -72,14 +72,11 @@ class ChatClearanceTest(ChatCase):
 
 
 class TightButtonTest(tc.Case):
-    """Point 6: from 1100 to 1279 a card's button keeps its label on one line, in the tightened row's type."""
+    """W-J21 point 6, W-J22: a card's button keeps its label on one line (six lanes from 1100 px: no tightened row)."""
 
-    def test_the_tightened_row_keeps_a_cards_button_label_on_one_line(self):
-        from qa import lanes_page
-        tight = media(self.board_page(), lanes_page.TIGHT_QUERY)
-        button = " ".join(rules(tight, "body:not(.qa-framed) main.qa .qa-card-act .qa-btn"))
+    def test_a_cards_button_label_stays_on_one_line(self):
+        button = " ".join(rules(self.board_page(), ".qa-card-act .qa-btn"))
         self.assertIn("white-space: nowrap;", button)
-        self.assertIn("font-size:", button)
 
 
 class WritingToTheTeamTest(tt.TeamCase):

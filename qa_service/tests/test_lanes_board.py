@@ -43,11 +43,11 @@ class ReadOnlyBoardTest(BoardCase):
         text = self.page(path="/?tab=p-p1")
         app = board_of(text, "p-p1")
         lanes_found = re.findall(r'<section class="qa-lane" aria-labelledby="(qa-lane-[^"]+)">', app)
-        self.assertEqual(len(lanes_found), 6)
+        self.assertEqual(len(lanes_found), 5)                                     # W-J22: the five open statuses; Done ends the row
         for ident in lanes_found:
             self.assertEqual(text.count('id="%s"' % ident), 1)                  # each lane's heading id once on the page
         names = re.findall(r'<h3 id="qa-lane-[^"]+"><span class="qa-lane-n">\d</span> ([^<]+)</h3>', app)
-        self.assertEqual(names, ["Not started", "Blocked", "In progress", "QA", "In review", "Acceptance"])
+        self.assertEqual(names, ["Backlog", "Todo", "In Progress", "In Review", "Blocked"])
         for identifier in ("ACM-1", "ACM-2", "ACM-41", "ACM-42", "ACM-43"):
             self.assertIsNotNone(card_of(app, identifier), identifier)
         self.assertIsNone(card_of(app, "ACM-44"))                                 # Website's, on its own tab
@@ -65,9 +65,9 @@ class ReadOnlyBoardTest(BoardCase):
 
     def test_what_fills_each_lane_is_said_with_the_labels_by_name(self):
         app = board_of(self.page(path="/?tab=p-p1"), "p-p1")
-        self.assertIn('<code>fdr_start</code> until you press Start', app)
-        self.assertIn('<code>fdr_qa_2</code> then <code>lead_review</code> once accepted', app)
-        self.assertIn("No label: the Refactor Developer is working on it", app)
+        self.assertIn('<code>dev_build</code> <code>dev_refactor</code> <code>lead_review</code>', app)
+        self.assertIn('<code>fdr_qa_1</code> <code>fdr_qa_2</code>', app)
+        self.assertIn('<code>fdr_blocked</code> <code>fdr_question</code> <code>str_question</code>', app)
         self.assertIn(str(escape(lanes_page.UNDER)), app)
 
     def test_a_card_with_a_section_opens_it_and_one_without_links_the_board(self):
@@ -79,10 +79,10 @@ class ReadOnlyBoardTest(BoardCase):
         team = card_of(text, "ACM-41")
         self.assertNotIn("data-qa-card-open", team)
         self.assertIn('href="https://board.example.test/ACM/issues/ACM-41" target="_blank" rel="noopener noreferrer">ACM-41</a>', team)
-        self.assertIn("Parallel Developer", team)
+        self.assertIn("FW_Parallel_Developer", team)
         waits = card_of(text, "ACM-43")
         self.assertIn("Waits for ACM-41", waits)
-        self.assertIn("In progress, held by Parallel Developer.", waits)
+        self.assertIn("In Progress, held by FW_Parallel_Developer.", waits)
 
     def test_a_card_that_leads_to_the_board_says_so_and_opens_a_new_tab(self):
         # W-J12: a ticket he must answer opens its team round; only the Strategist's planning ticket does not, and one of those with no
@@ -202,7 +202,7 @@ class LooksTest(BoardCase):
         self.assertRegex(holder, r'</bdi>(, [^<]+)? <span class="qa-age">in this lane')
 
     def test_the_board_leaves_room_under_its_last_cards_for_the_chat_button(self):
-        style = re.search(r"<style>\n/\* W-J5: the six-lane board.*?</style>", self.page(path="/?tab=p-p1"), re.S).group(0)
+        style = re.search(r"<style>\n/\* W-J5, W-J22: the board of lanes.*?</style>", self.page(path="/?tab=p-p1"), re.S).group(0)
         self.assertRegex(style, r"\.qa-board \{[^}]*padding: 1rem 1rem 5rem;")
 
 
@@ -265,7 +265,7 @@ class WindowTest(BoardCase):
     def test_the_layout_is_the_stack_in_the_window_at_any_width(self):
         # Every rule that lays the page out wide (the board shown, sections hidden, the open card's panel) is the media query's AND not
         # the frame's: the stylesheet's one hook, the class the frame's body carries.
-        style = re.search(r"<style>\n/\* W-J5: the six-lane board.*?</style>", self.page(path="/?tab=p-p1&frame=1"), re.S).group(0)
+        style = re.search(r"<style>\n/\* W-J5, W-J22: the board of lanes.*?</style>", self.page(path="/?tab=p-p1&frame=1"), re.S).group(0)
         wide = re.search(r"@media \(min-width: %dpx\) \{(.*)\n\}" % lanes_page.WIDE_PX, style, re.S).group(1)
         for rule in re.findall(r"[^{}]+\{[^{}]*\}", wide):
             for one in re.split(r",(?![^()]*\))", rule.split("{")[0]):        # the selectors, not the commas inside :not(...)
@@ -291,10 +291,10 @@ class VersionTest(BoardCase):
         self.refresh()
         self.store().save_open(self.clock(), self.kept().__class__(**dict(self.kept().__dict__, full=True, came=500)).to_json())
         planning = board_of(self.page(path="/?tab=planning"), "planning")
-        self.assertEqual(planning.count("Empty: no ticket is in this lane."), 6)
+        self.assertEqual(planning.count("Empty: no ticket is in this lane."), 5)
         self.assertIn("came back full (500 tickets)", planning)
         self.assertNotIn(str(escape(lanes_page.NOT_READ)), planning)
-        self.assertIn("<code>fdr_start</code> until you press Start", planning)
+        self.assertIn("<code>fdr_qa_1</code> <code>fdr_qa_2</code>", planning)
 
     def test_the_fragment_draws_the_boards_as_units(self):
         fragment = self.client.get("/view/board?tab=p-p1", HOST).text
@@ -338,7 +338,7 @@ class MarkerWithTheBoardDownTest(tl.LanesCase):
         page = self.page(path="/?tab=p-p1")
         self.assertNotIn('class="qa-board"', page)
         self.assertIn('data-qa-wide="%s"' % lanes_page.WIDE_QUERY, page)
-        self.assertIn("/* W-J5: the six-lane board", page)
+        self.assertIn("/* W-J5, W-J22: the board of lanes", page)
         # and its fragment the mark: a page of this code takes an answer without it for an earlier version's and stops (view.js)
         self.assertRegex(self.client.get("/view/board?tab=p-p1", HOST).text, r'^<div data-qa-fragment [^>]*data-qa-lanes>')
 

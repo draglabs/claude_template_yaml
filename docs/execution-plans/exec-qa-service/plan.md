@@ -92,8 +92,19 @@ Items started before 2026-12-04 (through W-H4 and W-H6) ran the earlier cycle: a
 | W-J19 | [A seventh lane, Complete: the ten most recently closed](w-j19.md) | S | — | done | Orchestrator (template orchestrator) | W-J16, W-J15 |
 | W-J20 | [Hardening: the closed read backs off, titles cut, the poll remembers its version, a press's note under the once rule, drafts never hidden](w-j20.md) | M | ⚠️ | done | Orchestrator (template orchestrator) | W-J19 |
 | W-J21 | [Looks: lane heads, the chat button, a typed panel on narrowing, the Archive's answer, tabs when narrowed](w-j21.md) | S | — | done | Orchestrator (template orchestrator) | W-J19 |
+| W-J22 | [The lanes are Paperclip's statuses; tags say the stop; the presses hand the ticket on](w-j22.md) | L | ⚠️ | done | Orchestrator (template orchestrator) | W-J20 |
 
 ## Notes
+
+### W-J22 — 2026-12-11
+
+The lanes are the board's own statuses (Backlog, Todo, In Progress, In Review, Blocked, Done); tags are on the cards and counted in the head; the presses hand the ticket on in one update (Start → todo, or blocked with an open blocker; QA complete → FW_Refactor_Developer, dev_refactor; Accept → FW_Paperclip_Lead, lead_review; Send back to the team → the agent that wrote the latest agent-written "## What to try" with dev_build, or the refactor developer with dev_refactor; in_progress, person cleared). No switch. Builder tip `7ff1e86`, security pass tip `926f4b6`; my gates on `926f4b6`: 3047 Python, 283 Node, OK. Build QA pass (13 checks), final QA pass.
+
+Calls taken and confirmed by template dev: a person is "A person"; an unknown status is in no lane and said in the head; on In Review every unsent note goes with Send back (no separate Notify); In Review is counted by tag even with no person (no button, says why); no fallback builder; an answer on Blocked stays a plain comment.
+
+Costs: a hand-over is 4 board calls (one more: the new tag is confirmed with the board before the write); Start 3; idle calls per minute equal to `a70c959` on a board with the `fdr_start` label, one more (the Backlog list) on a board without it. Store: new table `open_lanes`, `open_tickets` emptied at each save, new `agent` column on presses; opens `a70c959`'s store; `a70c959` runs on this one (lane waits restart; it answers an error on "Finish this press" for a Send back record, by reading, not shown in QA).
+
+Claims left as notes: a ticket in a status the open read does not ask for never reaches the page, so the unknown-status sentence shows only if the board answers a row it was not asked for; a hand-over the board answers OK is trusted field by field only at the next fresh read; a stale page can still post `/notify` for another round's note on an In Review ticket; an In Review section with no person keeps Notify for another round's notes; while a Send back is on its way a second page still shows the buttons (one update only, but a note typed there was not seen afterwards, untraced); long agent names wrap mid-word at 1100; Notify on a Backlog ticket posts a comment that may wake its builder before Start; if our read says open blocker and the board counts it resolved, Start to blocked is refused by the board and ends unsent.
 
 ### W-J20 — 2026-12-11
 

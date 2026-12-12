@@ -113,7 +113,7 @@ class OpensTest(FloorCase):
 
     def test_the_status_page_and_the_harness_page_are_under_the_same_floor(self):
         self.opened(path="/status")
-        self.assertEqual((self.reads(), self.board.count("issues_with_status")), (1, 1))
+        self.assertEqual((self.reads(), sum(1 for name, args in self.board.calls if name == "issues_with_status" and args == ("done",))), (1, 1))
         self.board.calls.clear()
         for path in ("/status", "/harness", "/", "/status"):
             self.opened(path=path)
@@ -626,7 +626,7 @@ class ReleasePageTest(ReleaseCase):
             self.client.get(PAGE, RELEASE)
             self.fake.run_behind()
         self.assertEqual(self.board.count("who_am_i"), 1)
-        self.assertEqual(self.board.count("issues_with_status"), 1)
+        self.assertEqual(sum(1 for name, args in self.board.calls if name == "issues_with_status" and args == ("done",)), 1)
 
     def test_the_apps_and_the_git_host_are_asked_at_every_open_of_it_as_a_release_followed_needs(self):
         """Not floored, by ruling: a floor on them broke following a release."""

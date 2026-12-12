@@ -14,12 +14,16 @@ POST /board                      {"project", and any of: "fail": {call: sentence
                                   update sent for that ticket lands now, with its comment; one the board
                                   applied already is not applied again), "goals": [{"id", "title", ...}] (the company's goals),
                                   "filler": n (n open filler tickets, so the open list comes back full at a limit; 0: none),
-                                  "label": "fdr_start" | "fdr_blocked" (W-J14: the label is made on the board, joining its own labels)}
+                                  "label": a tag of trydata.LABELS (it is made on the board again, joining its own labels),
+                                  "remove_label": a tag's name (W-J22: the board no longer has that tag), "remove_agent": an agent's
+                                  name (the board no longer lists that agent): for the presses' refusals}
 GET  /ticket?project=P&identifier=I   a ticket as the board holds it, with its comments
-POST /ticket                     {"project", "identifier", "round": 1|2|planning|closed|none (to add or move it), "set": {field: value},
+POST /ticket                     {"project", "identifier", "round": 1|2|planning|backlog|closed|none (to add or move it), "set": {field: value},
                                   "comment": {"body", "authorType", ...}, "read": false}: adds or changes a ticket (trydata.put_ticket),
                                   then the service reads (unless "read" is false). W-J3, each only when given: "assignee": an
-                                  agent's name | null (nobody), "status": todo | in_progress | blocked | backlog | in_review,
+                                  agent's name | null (no agent; naming one takes a person off), "person": a person's id (u-founder) |
+                                  null (W-J22: naming one takes the agent off), "tags": [tag name] ([]: none),
+                                  "status": todo | in_progress | blocked | backlog | in_review,
                                   "blocked_by": [identifier] ([]: none), "children": [identifier] (child tickets it waits on), "goal": a goal id | null, "run": active | finished | none,
                                   "run_hours" (trydata.lanes). The answer adds "row" (its row in the open list; null when closed)
                                   and "links" (the blockedBy and blocks of the links made here; `get issues/<id>` is the single read)
@@ -185,6 +189,16 @@ class Control:
             if not isinstance(body["label"], str) or body["label"] not in trydata.LAYER_LABELS:
                 raise Refused("label is one of %s: it is added to the board's labels" % ", ".join(sorted(trydata.LAYER_LABELS)))
             board.label_ids[body["label"]] = trydata.LAYER_LABELS[body["label"]]
+        if "remove_label" in body:
+            # W-J22: the board no longer has that tag (a press that needs it is refused before any write, naming it).
+            if body["remove_label"] not in board.label_ids:
+                raise Refused("remove_label is one of the board's tags: %s" % ", ".join(sorted(board.label_ids)))
+            board.label_ids.pop(body["remove_label"])
+        if "remove_agent" in body:
+            names = [one.get("name") for one in board.agent_rows]
+            if body["remove_agent"] not in names:
+                raise Refused("remove_agent is one of the board's agents: %s" % ", ".join(sorted(str(one) for one in names)))
+            board.agent_rows[:] = [one for one in board.agent_rows if one.get("name") != body["remove_agent"]]
         if "filler" in body:
             try:
                 trydata.filler(board, self.run.clock.now, body["filler"])
@@ -232,7 +246,7 @@ class Control:
         row = board.list_row(ticket) if ticket.get("status") in trydata.OPEN_STATUSES else None
         return {"ticket": ticket, "comments": board.comments_by_issue.get(tid, []), "row": row, "links": board.links(tid)}
 
-    LANES = ("assignee", "status", "blocked_by", "children", "goal", "run", "run_hours")
+    LANES = ("assignee", "person", "tags", "status", "blocked_by", "children", "goal", "run", "run_hours")
 
     def get(self, body):
         """A GET of the stand-in board at `path` (after /api/), through the transport the service's reader uses (with --board fake, one
@@ -369,9 +383,9 @@ class Control:
 
     # --- the store itself: test only, for "a list kept by an earlier version" and "no list kept" ---
 
-    KEPT = {"board_list": None, "accepted_list": None, "archive_list": None, "repo_pulls": "repo", "release_facts": "tab", "open_tickets": None}
+    KEPT = {"board_list": None, "accepted_list": None, "archive_list": None, "repo_pulls": "repo", "release_facts": "tab", "open_lanes": None}
     FORGETTABLE = ("board_list", "accepted_list", "archive_list", "repo_pulls", "release_facts", "git_ahead", "ticket_branches",
-                   "app_status", "open_tickets")
+                   "app_status", "open_lanes")
 
     def kept(self, body):
         """Writes `body`, exactly as given (any text: JSON or not), as a kept list of the store, read now and with no problem. Test only:
@@ -415,7 +429,7 @@ class Control:
         from qa import archive, lanes, pulls, release_read, statuspage, waiting
         from qa.store import KeptList
         readers = {"board_list": waiting.snapshot_of, "archive_list": archive.Kept.from_json, "repo_pulls": pulls.from_json,
-                   "release_facts": release_read.Facts.from_json, "open_tickets": lanes.Kept.from_json,
+                   "release_facts": release_read.Facts.from_json, "open_lanes": lanes.Kept.from_json,
                    "accepted_list": lambda body: statuspage._kept_accepted(KeptList(0.0, body, "", 0.0))}
         return readers[table](text) is not None
 

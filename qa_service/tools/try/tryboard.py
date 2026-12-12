@@ -268,6 +268,14 @@ class TryBoard(FakeBoard):
         return self._note("open_tickets", tuple(sorted(wanted)), limit) or Answer(
             value=[self.list_row(self._moved(row)) for row in list(self.issues.values()) if row.get("status") in wanted][:max(0, limit)])
 
+    def issues_with_status(self, status):
+        """W-J22: an open status's list (the Backlog's, for Start) is the board's tickets in that status now, as list rows; a closed one
+        (`done`) is the fake's own list."""
+        if status not in OPEN_STATUSES:
+            return super().issues_with_status(status)
+        return self._note("issues_with_status", status) or Answer(
+            value=[self.list_row(self._moved(row)) for row in list(self.issues.values()) if row.get("status") == status])
+
     def issues_with_label(self, label_id):
         """As the fake's, each row with what the live board's list row carries: the same keys as an open-list row."""
         answer = super().issues_with_label(label_id)
@@ -312,26 +320,43 @@ class TryBoard(FakeBoard):
             self._land(issue_id, body)
         return answer
 
-    def update_issue(self, issue_id, *, comment="", label_ids=None, assignee_agent_id="", status=""):
+    def update_issue(self, issue_id, *, comment="", label_ids=None, assignee_agent_id="", status="", clear_user=False):
         refused = self.refused("update_issue")
         if refused:
             return refused
         if self.down or self.sleep.get("update_issue", 0) >= self._limit("update_issue") > 0:
             return self._note("update_issue", issue_id)
         slow = self.slow is not None and self.clock is not None and "update_issue" not in self.problems
-        answer = super().update_issue(issue_id, comment=comment, label_ids=label_ids, assignee_agent_id=assignee_agent_id, status=status)
+        answer = super().update_issue(issue_id, comment=comment, label_ids=label_ids, assignee_agent_id=assignee_agent_id, status=status,
+                                      clear_user=clear_user)
         if not slow and comment and self._taken("update_issue", answer) and answer.status != 422:     # a slow board lands its own comment
             self._land(issue_id, comment)
         if answer.ok and self.answers_whole and issue_id in self.issues:
             return Answer(value=dict(self.issues[issue_id]))
         return answer
 
-    def _apply_rest(self, ticket: str, labels, assignee: str, status: str) -> None:
+    def _apply_rest(self, ticket: str, labels, assignee: str, status: str, clear_user: bool = False) -> None:
         """As the fake applies an update, and the ticket joins the list of each known label it gains, as the board's lists are by label
-        (W-H16: an Accept's ticket is in lead_review's list, which the accepted tickets read reads)."""
-        super()._apply_rest(ticket, labels, assignee, status)
+        (W-H16: an Accept's ticket is in lead_review's list, which the accepted tickets read reads). W-J22, the runs as seen on a live
+        board: a ticket handed to an agent and set in progress gets a run at once; one set `todo` with an agent gets a run within seconds
+        and the board moves it to `in_progress` (here at once); a ticket reassigned away from an agent has that agent's run under way
+        cancelled; a ticket left in the Backlog, or In Review with a person, gets none."""
+        before = dict(self.issues.get(ticket) or {})
+        super()._apply_rest(ticket, labels, assignee, status, clear_user)
         row = self.issues[ticket]
-        for label_id in labels:
+        now = self.clock.now if self.clock is not None else time.time()
+        stamp = datetime.datetime.fromtimestamp(now, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+        agent, was = row.get("assigneeAgentId"), before.get("assigneeAgentId")
+        if was and agent != was:
+            for run in self.run_rows:
+                if run.get("issueId") == ticket and run.get("status") in ACTIVE_RUN:
+                    run.update(status="cancelled", finishedAt=stamp)
+        if agent and (status == "todo" or (assignee and status == "in_progress")):
+            if status == "todo":
+                row = self.issues[ticket] = dict(row, status="in_progress")
+            self.run_rows.append({"id": "run-%s-%d" % (ticket, len(self.run_rows) + 1), "agentId": agent, "issueId": ticket,
+                                  "status": "running", "createdAt": stamp, "startedAt": stamp, "finishedAt": None})
+        for label_id in labels or ():
             if label_id in self.label_ids.values():
                 listed = self.rows_by_label.setdefault(label_id, [])
                 listed[:] = [one for one in listed if one.get("id") != ticket] + [dict(row)]
@@ -433,7 +458,8 @@ class StandInTransport(Transport):
             return self._reply("add_comment", board.add_comment(parts[1], sent.get("body", "")))
         if method == "PATCH" and len(parts) == 2 and parts[0] == "issues":
             return self._reply("update_issue", board.update_issue(parts[1], comment=sent.get("comment", ""), label_ids=sent.get("labelIds"),
-                                                                  assignee_agent_id=sent.get("assigneeAgentId", ""), status=sent.get("status", "")))
+                                                                  assignee_agent_id=sent.get("assigneeAgentId", ""), status=sent.get("status", ""),
+                                                                  clear_user="assigneeUserId" in sent and sent["assigneeUserId"] is None))
         if method == "POST" and parts == ["companies", self.company, "issues"]:
             return self._reply("create_issue", board.create_issue(title=sent.get("title", ""), description=sent.get("description", ""),
                                                                   assignee_agent_id=sent.get("assigneeAgentId", ""),

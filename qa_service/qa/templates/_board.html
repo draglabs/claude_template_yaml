@@ -34,8 +34,8 @@
           <bdi>{{ t.title }}</bdi>
         </h3>{% if entry.get("cut_from") %}
         <p class="qa-sub qa-cut-from">Cut from {{ entry.cut_from|markdown(3, waiting.board_base, waiting.ticket_prefix, inline=True) }}</p>{% endif %}
-        {% if t.is_start %}{# W-J1: the stage before the QA stage. Where it stands (Not started, or what its
-           press did) is said at the top of its block (view.start_stage), which a press's answer draws again: never "Not started." of a ticket
+        {% if t.is_start %}{# W-J1: the stage before the QA stage. Where it stands (In the Backlog, or what its
+           press did) is said at the top of its block (view.start_stage), which a press's answer draws again: never "In the Backlog." of a ticket
            whose Start stands (W-J1 fix-1). #}
         {% if entry.waited and not entry.get("start_pressed") %}<p class="qa-sub">Waiting {{ entry.waited }}.</p>{% endif %}
         {% if t.summary %}<p class="qa-summary">{{ t.summary }}</p>{% endif %}

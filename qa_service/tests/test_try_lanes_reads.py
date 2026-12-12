@@ -1,6 +1,6 @@
 """W-J4 in the try harness: one real run with the lanes' data (`--with w_j3`) and the board read through the real reader (`--board http`).
 The control's `read` reads the lanes' step with the view (and alone, kind `lanes`), `counts` shows its two calls,
-and `kept` shows what the service keeps of them (table `open_tickets`), which `forget` forgets."""
+and `kept` shows what the service keeps of them (table `open_lanes`), which `forget` forgets."""
 import json
 import unittest
 
@@ -22,10 +22,10 @@ class LanesReadTest(unittest.TestCase):
         return north.get("open_tickets", 0), north.get("goals", 0)
 
     def kept(self):
-        return self.ctl("kept?project=north&table=open_tickets")
+        return self.ctl("kept?project=north&table=open_lanes")
 
     def test_the_two_reads_and_what_is_kept(self):
-        self.ctl("forget", {"project": "north", "tables": ["open_tickets"]})
+        self.ctl("forget", {"project": "north", "tables": ["open_lanes"]})
         self.ctl("clock", {"forward": 70})                    # past the lists' floor
         self.ctl("counts", {"reset": True})
         self.ctl("read", {"project": "north"})
@@ -51,7 +51,7 @@ class LanesReadTest(unittest.TestCase):
         self.assertIsNotNone(failed["tried_at"])
         self.assertEqual(sorted(one["identifier"] for one in json.loads(failed["body"])["tickets"]), sorted(by_name))
         self.ctl("board", {"project": "north", "fail": {}})
-        self.ctl("forget", {"project": "north", "tables": ["open_tickets"]})
+        self.ctl("forget", {"project": "north", "tables": ["open_lanes"]})
         self.assertIsNone(self.kept()["body"])
 
 

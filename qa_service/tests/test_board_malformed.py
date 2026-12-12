@@ -105,14 +105,15 @@ class PageTest(n.Case):
         self.transport = FakeTransport()
         replies = {"cli-auth/me": {"companyIds": ["acme"], "isInstanceAdmin": False},
                    "companies/acme/labels": [{"id": "label-1", "name": "fdr_qa_1"}, {"id": "label-2", "name": "fdr_qa_2"},
-                                             {"id": "label-8", "name": "other" + LONE}],
+                                             {"id": "label-8", "name": "other" + LONE}, {"id": "label-11", "name": "dev_refactor"}],
                    "companies/acme/projects": [{"id": "p1", "name": "App"}],
                    "companies/acme/agents": [{"id": "a-builder", "name": "Builder" + LONE}] + n.AGENTS,
                    "companies/acme/issues?labelId=label-2": [], "companies/acme/heartbeat-runs?limit=200": [],
                    "issues/id-1/comments?limit=20": [{"id": "c1", "body": "## What to try\ntry " + LONE, "createdAt": "2026-12-01T09:00:00Z",
                                                       "authorName": "Someone" + LONE}],
                    "issues/id-2/comments?limit=20": [],
-                   "companies/acme/issues?status=done&limit=200": []}       # W-J19: a board shown reads the closed list (Complete)
+                   "companies/acme/issues?status=done&limit=200": [],       # W-J19: a board shown reads the closed list (Complete)
+                   "companies/acme/issues?status=backlog": []}              # W-J22: the Backlog's list, for Start
         for path, value in replies.items():
             self.transport.replies[API + path] = ok(value)
         self.listed([self.row(1, title="Title " + LONE), self.row(2)])
@@ -153,9 +154,9 @@ class PageTest(n.Case):
         # Two of this project's, and one of another ticket prefix, which is not this page's to count.
         self.listed([self.row(1), dict(self.row(8), id=LONE), dict(self.row(9), id=""), dict(self.row(7), id=LONE, identifier="OTH-7"), self.row(2)])
         self.assertIn("2 tickets from the board could not be read.", self.drawn())
-        fresh_row = dict(self.row(2), labelIds=["label-1", "label-8"], assigneeAgentId="a-builder", status="blocked")
+        fresh_row = dict(self.row(2), labelIds=["label-1", "label-8"])
         self.transport.replies[API + "issues/id-2"] = ok(fresh_row)
-        self.transport.write_replies[("PATCH", API + "issues/id-2")] = ok(dict(fresh_row, labels=[], labelIds=["label-8"]))
+        self.transport.write_replies[("PATCH", API + "issues/id-2")] = ok(dict(fresh_row, labels=[], labelIds=["label-8", "label-11"]))
         self.assertIn("QA complete posted on ACM-2.", self.post("/press", ticket="id-2", kind="complete", inplace=True).text)
         self.listed([self.row(1), self.row(2)])
         self.assertNotIn("from the board could not be read", self.drawn())
@@ -175,7 +176,7 @@ class PageTest(n.Case):
 
     def test_a_refused_write_whose_words_hold_a_lone_surrogate_is_said_and_the_page_drawn(self):
         self.drawn()
-        self.transport.replies[API + "issues/id-2"] = ok(dict(self.row(2), labelIds=["label-1", "label-8"], assigneeAgentId="a-builder", status="blocked"))
+        self.transport.replies[API + "issues/id-2"] = ok(dict(self.row(2), labelIds=["label-1", "label-8"]))
         self.transport.write_replies[("PATCH", API + "issues/id-2")] = Reply(422, json.dumps({"error": "no such " + LONE + " label"}))
         said = self.post("/press", ticket="id-2", kind="complete", inplace=True)
         self.assertEqual(said.status, 200)

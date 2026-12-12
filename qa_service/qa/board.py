@@ -33,9 +33,9 @@ def issue_url(base_url: str, prefix: str, identifier: str) -> str:
     return "%s/%s/issues/%s" % (api_base(base_url), prefix, quote(identifier, safe=""))
 
 
-# The only statuses the service sets on a ticket it updates. `blocked` is not one: the board refuses it
-# without an unblock descriptor. A new ticket is `todo`: ready, and nobody has picked it up.
-SETTABLE_STATUSES = ("in_progress",)
+# The only statuses the service sets on a ticket it updates (W-J22): `in_progress` when a press hands a ticket to an agent, `todo` when
+# Start takes it out of the Backlog, `blocked` when Start finds it waiting on an open ticket. A new ticket is `todo`.
+SETTABLE_STATUSES = ("in_progress", "todo", "blocked")
 NEW_ISSUE_STATUS = "todo"
 
 
@@ -92,10 +92,11 @@ class Board:
         raise NotImplementedError
 
     def update_issue(self, issue_id: str, *, comment: str = "", label_ids: Optional[Sequence[str]] = None,
-                     assignee_agent_id: str = "", status: str = "") -> Answer[Dict[str, Any]]:
+                     assignee_agent_id: str = "", status: str = "", clear_user: bool = False) -> Answer[Dict[str, Any]]:
         """One update that carries the comment with the labels, the assignee and the status, so a press that
         reassigns wakes only the new holder. `label_ids` is the whole set the ticket should carry; None leaves
-        them alone. Four fields and no more. An empty `comment` sends none: a press's finish is the same update without it."""
+        them alone. `clear_user` (W-J22): `assigneeUserId: null` in the same update, as a ticket has one assignee and a press hands a
+        person's ticket to an agent. Five fields and no more. An empty `comment` sends none: a press's finish is the same update without it."""
         raise NotImplementedError
 
     def create_issue(self, *, title: str, description: str, assignee_agent_id: str, project_id: str) -> Answer[Dict[str, Any]]:

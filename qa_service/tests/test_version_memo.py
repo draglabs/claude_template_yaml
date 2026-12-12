@@ -117,6 +117,7 @@ class FramedTest(tf.Case):
 
     def test_the_window_and_the_page_each_hear_their_own_version(self):
         self.lose_the_comment(31, note="a note zzq")
+        self.board.issues["id-31"]["status"] = "in_review"           # W-J22: moved by another hand: W-H15's case, said at the head
         self.page()
         self.fake.run_behind()
         found = {}

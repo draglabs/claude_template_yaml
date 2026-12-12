@@ -9,7 +9,7 @@ import json
 import re
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import TYPE_CHECKING, Any, Collection, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from . import archive as archive_rules, comments, lanes_page, phases, team as team_rules, presses as press_rules, pressed as pressed_rules, pulls as pull_rules, statuses, tabs as tab_rules
 from .appsite import DEV
@@ -119,7 +119,7 @@ def _waiting(registration: "Registration", kept: Optional["KeptList"], snapshot:
                                  project_id=one.project_id, project=one.project, summary=one.summary),
                 "url": issue_url(board.base_url, board.ticket_prefix, one.identifier), "waited": "", "since": one.since or None,
                 "pressed_only": True, "tab": press_tab(one, snapshot)})
-    # W-J1: the tickets not started come first in a tab, the stage before the QA stage.
+    # W-J1: the tickets in the Backlog come first in a tab, the stage before the QA stage.
     tickets.sort(key=lambda entry: (not entry["ticket"].is_start, not entry["since"], entry["since"] or 0.0, entry["ticket"].identifier))
     unreadable = unreadable_words(snapshot.unreadable)
     return {"state": "list", "tickets": tickets, "empty": NOTHING_WAITING, "unreadable": unreadable,
@@ -149,6 +149,8 @@ class Viewer:
     unsent: Mapping[str, "PressRow"] = field(default_factory=dict)
     # W-J12: the tickets of the kept open list that would have a team round (team.candidates); team_rounds decides which do.
     team: Sequence[team_rules.TeamTicket] = ()
+    # W-J22: the tickets the kept open list shows In Review with no person assigned: their round's section has no button, and says why.
+    no_person: frozenset = frozenset()
 
 
 def key_of(identifier: str) -> str:
@@ -242,7 +244,7 @@ def place_of(press: "PressRow", viewer: Viewer, agents: Mapping[str, str]) -> Di
 
 
 # The Archive's round (W-H11): a note written there follows its ticket like any other round's.
-ROUND_WORDS = dict(ROUND_WORDS_WAITING, planning="Planning", start="Not started stage", **{archive_rules.ROUND: archive_rules.ROUND_WORDS},
+ROUND_WORDS = dict(ROUND_WORDS_WAITING, planning="Planning", start="Backlog stage", **{archive_rules.ROUND: archive_rules.ROUND_WORDS},
                    **{team_rules.ROUND: team_rules.ROUND_WORDS})
 
 
@@ -256,7 +258,20 @@ def _round_groups(drafts: Sequence["Draft"]) -> List[Dict[str, Any]]:
     return list(groups.values())
 
 
-START_NOT_CONFIRMED = "Start on %s could not be confirmed: its label is off the ticket but its comment did not reach it."
+START_NOT_CONFIRMED = "Start on %s could not be confirmed: the ticket is out of the Backlog but its comment did not reach it."
+# W-J22: Notify the team on a ticket In Review sends it back to the team, with his note (presses.KINDS back_1, back_2).
+SEND_BACK = "Send back to the team"
+NO_PERSON_WHY = ("No person is assigned to this ticket on the board, so it has no button here: a ticket In Review is handed on by the "
+                 "person it is assigned to.")
+
+
+def goes_back(drafts: Sequence["Draft"], ticket_id: str, riding: Collection[int]) -> List["Draft"]:
+    """Ruled 2026-12-11: his notes that go with Send back to the team: every unsent one of the ticket, whichever round it was written in
+    (a comment of its own on a ticket In Review wakes nobody: a person holds it). Not one held as may have been sent, and not one riding a
+    press the board has not answered (`riding`: store.riding_draft_ids). The one rule of the button's count, of the press's early
+    refusal, and (store.claim_notes, `also`) of what the press takes."""
+    return [one for one in drafts if ticket_id and one.ticket == ticket_id and one.round in ROUND_WORDS and not one.held
+            and one.id not in riding]
 
 
 def _unconfirmed_starts(viewer: Viewer, shown: set) -> List["PressRow"]:
@@ -325,7 +340,7 @@ UNSENT_APPLIED = ("%s itself landed on %s (%s when it was read, as the press set
 UNSENT_APPLIED_EARLIER = ("An earlier press of %s (%s) itself landed (%s when it was read, as the press sets it), but its comment did not "
                           "reach the ticket%s")
 # How the ticket stood when the read found it standing as the press sets it: a hand-over, or a Start (W-J1 fix-1), which hands nothing on.
-HOW_HANDED_ON, HOW_STARTED = "it was handed on and in progress", "fdr_start was off it and it was in progress"
+HOW_HANDED_ON, HOW_STARTED = "it was handed on and in progress", "it was out of the Backlog"
 # W-H15 fix-1: the first, where the ticket waits again: an earlier press, said in the past, and only to the person who still keeps a note
 # that went with it ("has left the round" is not so there any more).
 UNSENT_EARLIER = "The comment of an earlier press of %s (%s) did not reach the ticket, which had left the round then%s"
@@ -412,6 +427,12 @@ FINISH_SENT_WORDS = ("A finish of this press was sent %s ago. %s It may still be
                      "minutes after it was sent, if the label is still there then.")
 
 
+def _riding(ticket_id: str, viewer: Viewer) -> set:
+    """The drafts riding a press of this ticket that the board has not answered, in any round (as store.riding_draft_ids has his)."""
+    return {one for (ticket, _), (_, live) in viewer.presses.items()
+            if ticket == ticket_id and live is not None and live.state in ("unconfirmed", "inflight") for one in live.draft_ids}
+
+
 def stay_token(count: int, since: Optional[float] = None) -> str:
     """What a press form carries of the section it was drawn in (its `stay` field): how many presses of the round have stood and,
     for a ticket in a waiting list, which stay of the ticket the section shows (qa/stays.py). The press makes it again from its own
@@ -421,17 +442,19 @@ def stay_token(count: int, since: Optional[float] = None) -> str:
 
 def acts(key: str, kind: str, ticket_id: str, identifier: str, round_: str, since: Optional[float], viewer: Viewer, url: str = "",
          sent: Sequence[Mapping[str, Any]] = (), button: Optional[Mapping[str, str]] = None,
-         said: str = "", agents: Optional[Mapping[str, str]] = None, tab: str = "", listed: bool = False) -> Dict[str, Any]:
+         said: str = "", agents: Optional[Mapping[str, str]] = None, tab: str = "", listed: bool = False,
+         back_button: Optional[Mapping[str, str]] = None, why: str = "") -> Dict[str, Any]:
     """One section's block of notes and buttons. It is drawn the same whether it is part of the page or the answer to a press. `since` is
     which stay of the ticket the section shows (qa/stays.py): only a press of that stay is shown as its press."""
     mine = [one for one in viewer.drafts if (one.ticket, one.round) == (ticket_id, round_)] if viewer.may_press else []
     held_row = viewer.presses.get((ticket_id, round_), (0, None))[1] if ticket_id else None
     riding_ids = set(held_row.draft_ids) if held_row is not None and held_row.state == "unconfirmed" else set()
-    riding = [one for one in mine if one.id in riding_ids]
+    # A held Send back carried his notes of every round (goes_back): each rides it, whichever round it was written in.
+    riding = [one for one in viewer.drafts if ticket_id and one.ticket == ticket_id and one.id in riding_ids] if viewer.may_press else []
     mine = [one for one in mine if one.id not in riding_ids]
     # His drafts for this ticket from another round follow the ticket: shown here, under the round they were written in.
     carried = _round_groups([one for one in viewer.drafts if ticket_id and one.ticket == ticket_id and one.round != round_
-                             and one.round in ROUND_WORDS]) if viewer.may_press else []
+                             and one.round in ROUND_WORDS and one.id not in riding_ids]) if viewer.may_press else []
     stay, live = viewer.presses.get((ticket_id, round_), (0, None)) if ticket_id else (0, None)
     pressed = live if live is not None and live.state in ("done", "unconfirmed") and live.since == since else None
     finish, comment_only = None, None
@@ -480,6 +503,11 @@ def acts(key: str, kind: str, ticket_id: str, identifier: str, round_: str, sinc
                       and (said or viewer.said.get(key, "")) != GIVEN_BACK_SAID % comments.FIRST_LINES.get(back.kind, back.kind) else "",
         **_unsent_part(ticket_id, viewer, (round_, since) if listed else None),
         "button": button, "keep_flag": bool(button and button["kind"] == "accept"),
+        # W-J22: an In Review section's second press, Send back to the team (Notify the team there returns the ticket); and, for one with
+        # no button, why. Each only when there is one: a block without them is the block it was.
+        # `count`: the notes that go with it, of every round (goes_back): on such a section no note has a Notify the team of its own.
+        **({"back": dict(back_button, count=len(goes_back(viewer.drafts, ticket_id, _riding(ticket_id, viewer))) if viewer.may_press else 0)}
+           if back_button else {}), **({"why": why} if why else {}),
         "carried": carried,
         "place": ({"state": "applying", "sentence": comment_only, "age": "", "pending": False, "problem": ""} if comment_only
                   else place_of(pressed, viewer, agents or {}) if pressed is not None and pressed.state == "done" else None),
@@ -520,9 +548,9 @@ START_ROUND = press_rules.START_ROUND
 
 
 def start_stage(block: Mapping[str, Any], ticket: Any, viewer: Viewer) -> Dict[str, Any]:
-    """W-J1 fix-1: where a Start ticket stands, said at the top of its block, so a press's answer (the block alone) says it at once: "Not
-    started." with the open blocker its list row names, or, once a Start of it stands, what that press did (presses.start_head, from the
-    record). A held press is not known to have landed: the ticket is said not started until it settles."""
+    """W-J1 fix-1: where a Start ticket stands, said at the top of its block, so a press's answer (the block alone) says it at once: "In
+    the Backlog." with the open blocker its list row names, or, once a Start of it stands, what that press did (presses.start_head, from the
+    record). A held press is not known to have landed: the ticket is said to be in the Backlog until it settles."""
     press = block.get("press")
     if press and not press["unconfirmed"]:
         ticket_id = getattr(ticket, "ticket", None) or ticket.id
@@ -536,7 +564,7 @@ def start_stage(block: Mapping[str, Any], ticket: Any, viewer: Viewer) -> Dict[s
                 % (blockers, ", %s among them" % named if named else ""))
     else:
         said = ""
-    return {"line": "Not started.", "blocker": said, "pressed": False}
+    return {"line": "In the Backlog.", "blocker": said, "pressed": False}
 
 
 def all_acts(snapshot: Optional[Snapshot], viewer: Viewer, registration: "Registration") -> Dict[str, Dict[str, Any]]:
@@ -549,10 +577,15 @@ def all_acts(snapshot: Optional[Snapshot], viewer: Viewer, registration: "Regist
     for ticket in snapshot.tickets:
         button = ({"kind": "accept", "label": "Accept"} if ticket.is_second else
                   {"kind": "start", "label": comments.START} if ticket.is_start else {"kind": "complete", "label": "QA complete"})
+        back = {"kind": press_rules.BACK_OF_ROUND[ticket.round], "label": SEND_BACK} if ticket.round in press_rules.BACK_OF_ROUND else None
+        why = ""
+        if ticket.id in viewer.no_person and back is not None:
+            button, back, why = None, None, NO_PERSON_WHY        # W-J22: a ticket In Review is handed on by its person
         found[key_of(ticket.identifier)] = acts(
             key_of(ticket.identifier), "waiting", ticket.id, ticket.identifier, ticket.round, ticket.stay_began, viewer,
             issue_url(board.base_url, board.ticket_prefix, ticket.identifier), ticket.sent_notes, button, agents=agents, listed=True,
-            tab=tab_rules.tab_of(ticket.project_id, ticket.project or snapshot.projects.get(ticket.project_id, ""), snapshot.planning_project_id))
+            tab=tab_rules.tab_of(ticket.project_id, ticket.project or snapshot.projects.get(ticket.project_id, ""), snapshot.planning_project_id),
+            back_button=back, why=why)
     for one in snapshot.planning:
         button = {"kind": "cut", "label": "Cut the ticket"} if one.written else {"kind": "write", "label": "Write the ticket"}
         found[key_of(one.identifier)] = acts(
@@ -592,7 +625,7 @@ def sections_of(snapshot: Optional[Snapshot], viewer: Viewer) -> Dict[str, Tuple
 
 def link_sections(snapshot: Optional[Snapshot], viewer: Viewer) -> Dict[str, Tuple[str, str]]:
     """The sections a link to a ticket can land on (ticket_links.index_of): every one of `sections_of` but an Ask the team round's,
-    which is drawn only as the wide page's panel, never in the stacked list or the window: a slow In progress ticket links to the board,
+    which is drawn only as the wide page's panel, never in the stacked list or the window: a slow In Progress ticket links to the board,
     at every width, as an ordinary team card does (ruled 2026-12-11). Its card's Ask the team and panel are as they are."""
     found = sections_of(snapshot, viewer)
     for one in team_rounds(snapshot, viewer):

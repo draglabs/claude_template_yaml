@@ -46,8 +46,8 @@ class LanesFixturesTest(tl.LanesCase):
         self.check()
 
     def test_a_card_with_a_section_changes_lane(self):
-        # Fix-1 (F2): ACM-2 goes back from the final accept to round 1: its section's block changes, and its card moves from
-        # Acceptance to QA with "Open to try" in place of Accept.
+        # Fix-1 (F2): ACM-2 goes back from the final accept to round 1: its section's block changes, and its card, still In Review
+        # (both rounds are, W-J22), has "Open to try" in place of Accept.
         self.board.rows_by_label = {"label-1": [tv.row(1, (tv.L1,)), tv.row(2, (tv.L1,))], "label-2": [],
                                     "label-4": self.board.rows_by_label["label-4"]}
         self.board.issues["id-2"]["labels"] = [tv.L1]

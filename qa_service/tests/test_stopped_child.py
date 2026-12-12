@@ -9,7 +9,7 @@ import helpers  # noqa: F401  (puts the service on the path)
 import test_lanes as tlanes
 import test_lanes_page as tp
 from qa import lanes, lanes_page
-from qa.lanes import IN_PROGRESS
+from qa.lanes import BLOCKED
 
 
 class KeptTest(unittest.TestCase):
@@ -22,7 +22,7 @@ class KeptTest(unittest.TestCase):
             tlanes.row(21, "blocked", blockerAttention=tlanes.attention(0, "active_child", "ACM-17")),
         ])
         self.assertEqual(tlanes.one(kept, 16).child, "ACM-17")
-        self.assertTrue(tlanes.one(kept, 16).is_stopped)
+        self.assertEqual(tlanes.one(kept, 16).lane, lanes.BLOCKED)                  # W-J22: its status
         self.assertEqual(tlanes.one(kept, 18).child, "")                 # an open child whose name is not in a ticket's shape: not said
         self.assertIsNone(tlanes.one(kept, 19).child)                    # a blocked-by link: not a child
         self.assertIsNone(tlanes.one(kept, 20).child)
@@ -42,19 +42,19 @@ class KeptTest(unittest.TestCase):
 
 class CardTest(unittest.TestCase):
     def line_of(self, **ticket):
-        found = tp.kept("ACM-16", IN_PROGRESS, status="blocked", **ticket)
+        found = tp.kept("ACM-16", BLOCKED, **ticket)
         return tp.card(tp.board_of([], tp.kept_read(found)), "ACM-16")["lines"]
 
     def test_an_open_child_is_said(self):
         lines = self.line_of(child="ACM-17")
         self.assertIn("It has an open child ticket, ACM-17. Nothing will start it by itself.", lines)
-        self.assertNotIn(lanes_page.STOPPED, lines)
+        self.assertIn(lanes_page.NO_TAG, lines)                              # W-J22: Blocked with no tag and no blocker says so
 
     def test_an_open_child_with_no_name_is_said_without_one(self):
         self.assertIn("It has an open child ticket. Nothing will start it by itself.", self.line_of(child=""))
 
-    def test_any_other_reason_keeps_todays_sentence_word_for_word(self):
-        self.assertIn("Blocked, with no label and no ticket it waits on: nothing will start it by itself.", self.line_of())
+    def test_with_none_it_says_it_has_no_tag(self):
+        self.assertEqual([one for one in self.line_of() if "child" in one or one == lanes_page.NO_TAG], [lanes_page.NO_TAG])
 
 
 if __name__ == "__main__":

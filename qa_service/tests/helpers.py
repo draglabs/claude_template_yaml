@@ -47,6 +47,23 @@ class Clock:
         self.now += seconds
 
 
+# W-J22: a ticket waiting for him in round 1 or 2 is In Review and assigned to a person (one assignee: no agent). The rows the tests make
+# for those rounds have that shape unless a test says otherwise.
+PERSON = "u-founder"
+QA_TAGS = ("fdr_qa_1", "fdr_qa_2")
+
+
+def in_review(data, extra):
+    """`data` (a ticket row a test makes) in the new shape when it carries fdr_qa_1 or fdr_qa_2: In Review, the person's, no agent; each
+    only where `extra` does not give it."""
+    names = {one.get("name") for one in data.get("labels") or [] if isinstance(one, dict)}
+    if names & set(QA_TAGS):
+        for key, value in (("status", "in_review"), ("assigneeUserId", PERSON), ("assigneeAgentId", None)):
+            if key not in extra:
+                data[key] = value
+    return data
+
+
 def registration(name, **changes):
     data = {
         "project": name,

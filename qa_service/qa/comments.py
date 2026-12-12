@@ -12,9 +12,14 @@ from .times import parse_time
 NOTES, COMPLETE, ACCEPT, ACCEPT_KEEP = "QA notes", "QA complete", "Accept", "Accept, keep the flag"
 WRITE, CUT, NEW_TICKET = "Write the ticket", "Cut the ticket", "New ticket"
 START = "Start"                                     # W-J1
-FIRST_LINES = {"complete": COMPLETE, "accept": ACCEPT, "accept_keep": ACCEPT_KEEP, "write": WRITE, "cut": CUT, "start": START}
+# The heading of the comment the builder writes for a QA round (the ticket contract): what the page shows as what to try, and whose
+# author a Send back on round 1 returns the ticket to (presses.tried_by).
+WHAT_TO_TRY = "## What to try"
+BACK = "Back to the team"                           # W-J22: Send back to the team, on a ticket In Review
+FIRST_LINES = {"complete": COMPLETE, "accept": ACCEPT, "accept_keep": ACCEPT_KEEP, "write": WRITE, "cut": CUT, "start": START,
+               "back_1": BACK, "back_2": BACK}
 # The lines the service writes. A comment that starts with one is the service's, whoever its account is.
-SERVICE_LINES = (NOTES, COMPLETE, ACCEPT, ACCEPT_KEEP, WRITE, CUT, NEW_TICKET)
+SERVICE_LINES = (NOTES, COMPLETE, ACCEPT, ACCEPT_KEEP, WRITE, CUT, NEW_TICKET, BACK)
 NOT_KNOWN = "deployed commit not known"
 TITLE_MAX = 80
 # The longest note a draft may be.

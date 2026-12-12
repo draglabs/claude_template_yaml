@@ -1239,7 +1239,7 @@ and protected release tags that only the service's release token may create. Wha
   While a form's request is out, the buttons of every form of its section are off (the answer draws the whole section, so a second
   post from it meanwhile, such as Delete this draft while Notify the team is sending that draft, would be answered about a state the
   first is changing: seen saying "Nothing had gone to the team" of a note that was posted), and a second submit is ignored. With them go the
-  buttons that belong to one of those forms from outside it (`form=`): the ticket's card on the six-lane board, whichever of the two
+  buttons that belong to one of those forms from outside it (`form=`): the ticket's card on the board of lanes, whichever of the two
   the press came from. A primary
   button that is off is grey with white text and no pointer. **A press on its way says so** (W-J9): from
   the press until the service answers, a line after the row of buttons says "“QA complete” is on its way to this service. This section
@@ -1557,7 +1557,7 @@ reload is the new one. The numbers are in one place, `qa/fresh.py`, and reach th
   (at most one in 5 seconds while the page shows the hold). The apps' status addresses are asked in the same refresh (two GETs per app,
   not the board). With an Archive shown (W-H11), its list at most once in 5 minutes (see "The Archive"). The lanes' read (W-J4), at every
   refresh of every project since W-J16, adds 2 calls, the open list and the goals: **120 more calls an hour**, and on the live board's 29 open tickets about 153 KB a
-  refresh, about **9 MB an hour** (see "The lanes' tickets"). Drawing the six-lane board, opening a card and pressing from a
+  refresh, about **9 MB an hour** (see "The board: lanes by status, tags, and the presses"). Drawing the board of lanes, opening a card and pressing from a
   card add no call: they are drawn from what is kept, and a card's press is today's post (W-J5, measured with `counts`). Any number of pages of the project in front: the same, one read a minute.
   An open, a reload or a section's ask adds a read only past the floor (W-J8, "A floor under what a request can cost"). A hidden
   page, a closed overlay or no page: nothing. A board that is down: at most 12 tries an hour, about one call each (who the key is).
@@ -1803,480 +1803,87 @@ in `qa/handlers/archive.py`, the templates `_subtabs.html`, `_archive*.html`.
 project (two board projects among them) and 12 on the other, a pull request on a waiting ticket, and a board that reopens a closed ticket
 on a comment on one project and one that does not on the other. The view keeps it current.
 
-### The Start press
+### The board: lanes by status, tags, and the presses
 
-W-J1; no switch since W-J14.
+W-J22 (spec `7992d15`, qa-service.md "Each tab is a board of lanes, and the lanes are the board's own statuses"). No switch.
 
-- **Not started.** A new ticket is not built until a presser presses Start. `fdr_start` is one more wanted label: its
-  id is asked for with the others (asked again within the hour when the board has none, as a missing waiting label is; asked at once on
-  a service's first read of a list kept without it), and its list is read beside the waiting labels' lists, one more call a read. A board with no
-  such label has no such tickets: nothing is drawn and nothing is said. Such a board costs one `labels` call an hour, which before W-J14
-  only a board with a waiting list empty at that read was asked. **For the installer:** after a board first gets the label, Start tickets
-  show within an hour, or at once after a restart, or sooner, at the second refresh after the open list first
-  holds a ticket carrying a label of that name (its card says "Its Start button will be here when this page has next read the board."
-  till then): the labels are asked at the lists' next read, once for that label id (`Refresher._start_seen`), and a label ask that fails
-  then is the hourly one again. A failed or refused label ask leaves the kept ids in use and the page as it was. Each ticket carrying it (in the registered ticket prefix, and
-  not already waiting in a QA round) is drawn in its board project's tab in a stage "Not started", before the QA stage, and counted in
-  the tab's number. Its comments are not read: the section shows the title, the `**What:**` summary, how long it has waited (its stay
-  under `fdr_start`, as the waiting labels' stays), and, when the list row's `blockerAttention.unresolvedBlockerCount` is above 0 and its
-  `reason` is `active_dependency` (a blocked-by link; a row with no `reason` at all counts as one), "It waits on
-  <`sampleBlockerIdentifier`>, which is still open. Once started, it begins by itself when that one closes." A ticket waiting on an open
-  child (`reason` `active_child`) is counted there too, but the child is not in the single read's `blockedBy`, so the press starts it:
-  nothing is said of waiting for it.
-- **The press.** One form, as every press: the optional notes box, Save note, Notify the team, and **Start**. The post passes the same
-  gate and presser check as every press (a viewer sees the stage and no button). Like the others it is recorded, pre-checked, locked per
-  ticket, held by its stay token (`view.stay_token`, one press from two tabs), and settled by W-H4's and W-H15's rules. It reads the
-  ticket fresh (`GET issues/<id>`) and decides by that read alone (`presses.open_blockers`, used by `presses.decide`): an entry of
-  `blockedBy` is open unless its `status` is `done` or `cancelled` (one whose status the read does not say counts as open; a read with
-  no `blockedBy` list, or with an entry in it that is not a ticket's row, refuses the press in one sentence and sends nothing). A
-  blocker is named, here and in the list row's `sampleBlockerIdentifier`, only by what reads as a ticket's identifier
-  (`wellformed.ticket_name`: a prefix, a dash, a number); anything else is "a ticket" or "another ticket", so nothing else the board
-  sends for another ticket is kept on the record or put in a sentence of the service's. The update carries the comment (first line `Start`, his notes
-  quoted, the closing lines) and the labels without `fdr_start`; with no open blocker it also sets `in_progress` and names the present
-  holder again (a ticket with none is refused, as a planning ticket is); with one open it sends no status and no assignee, so the board
-  keeps the ticket as it is and starts it by itself when the blocker closes. The status the ticket had decides nothing. A fresh read
-  that finds `fdr_start` gone sends nothing: "<ticket> no longer carries fdr_start: it has already been started or moved by another hand.
-  Nothing was sent; a note typed here is kept as your draft." (and, when a read since has taken the ticket off the list, "That ticket
-  no longer waits for Start: it has already been started or moved by another hand. Nothing was sent.", with the draft sentence when a
-  note was typed); no press is recorded. The answer says which outcome: "fdr_start is cleared and the ticket is in progress with its
-  builder." or "fdr_start is cleared. <blocker> is still open, so the ticket stays as it is and begins by itself when that one closes."
-- **What it did is kept on the record** (W-J1 fix-1): the press row's `waits_on` column, a JSON list of the open blockers the fresh read
-  named, `[]` when it wrote `in_progress`, null for every other press and for a Start recorded before the column (`presses.start_waits`).
-  Everything that says the outcome later reads it, never a stored sentence.
-- **After it.** The ticket keeps its section with the press and where it is, as a pressed ticket does, listed still or not. Where a
-  Start ticket stands is said at the top of its block of notes and buttons (`view.start_stage`), which the press's own answer draws
-  again: "Not started." (with the open blocker) before, and "Started." or "Start pressed while it waited on <blocker>." once the press
-  stands, never "Not started." then; how long it waited is no longer said. The line is as of the press, like the outcome: it is drawn
-  for a day, and it stays true when the blocker closes in it. The press line adds, on every draw: "Started: fdr_start was cleared and the ticket set in progress with its builder." or "fdr_start was cleared and the
-  ticket left as it was: when Start was pressed it waited on <blocker>, which was still open, and it begins by itself when that one
-  closes." Both are said as of the press. When the blocker closes and the board starts the ticket, the "where it is" line, from the
-  board's runs, says so ("Waiting for <agent>, next in line.", "Being worked on by <agent> for ..."). With no run on it: for a Start that
-  left it waiting, "No run is working on this ticket or waiting for it, as it should be: when Start was pressed it waited on <blocker>,
-  which was still open, and it begins by itself when that one closes." (also in the first five minutes, in place of "Handed on");
-  for one that wrote `in_progress`, the ordinary "Nobody is working on this ticket ... something has gone wrong."
-- **Held, and the comment that never came.** Held like any press. When the update landed and its comment did not (the board's two
-  writes), W-H16 holds for a Start that wrote `in_progress`: a read with the ticket in hand that finds `fdr_start` gone and the ticket in
-  progress records it done with its remark, its section and "where it is" kept, saying "Start itself landed on <ticket> (fdr_start was off
-  it and it was in progress when it was read, as the press sets it), but its comment did not reach the ticket, so the notes that went
-  with it are your unsent drafts again; nothing was posted for them.", the notes shown there as his drafts. The board step reads such a
-  ticket itself for this (one more call, only while a Start that wrote `in_progress` is held and its label is gone from the list). A
-  Start that wrote no status (a blocker open) set only the label, and the label gone alone is W-H15's own case, which the service cannot
-  tell from another hand's: it is recorded as not having reached the ticket, the notes come back as unsent drafts and are shown with
-  that sentence under "Notes on tickets that are no longer waiting" (the Planning tab). Never posted by themselves. Such a Start that
-  carried no note has no note to say it by: the top of that block says "Start on <ticket> could not be confirmed: its label is off the
-  ticket but its comment did not reach it." to the person who pressed, for a day from when it was recorded, while the ticket is shown
-  nowhere else, as W-H15's taken-back sentence is (Start only; the other presses are as they were). Because the ticket's section has
-  then left the tab he pressed in, the head of the board (above the tabs, so on whichever tab he is) says the same sentence to him for
-  that day (`view.lost_starts`), and, when a note of his for that ticket is kept, "What you wrote for it is your unsent draft again,
-  under Notes on tickets that are no longer waiting in the Planning tab.", the block's name a link to it. Start only.
+- **The lanes are the board's statuses** (`lanes.LANES`, `lanes_page.LANE_NAMES`): Backlog, Todo, In Progress, In Review, Blocked, then
+  Done. A ticket's lane is its status and nothing else (`OpenTicket.lane` is the row's `status`), whoever holds it and whatever it
+  carries. Done is the tab's ten newest closed tickets from the Archive's kept list (W-J19's read, its words, not counted, no press). A
+  cancelled ticket is in no lane. A status the service does not know (neither open nor closed) is counted by status in the kept read
+  (`Kept.strange`) and said on every board ("N tickets are in a status this page does not know (x: N), so in no lane."); the open list
+  is asked only for the open statuses, so this is said only if the board answers with another.
+- **Each lane's head** names the status, who acts and the tags there, as the spec's table has them: Backlog (no tags; nobody, until you
+  start it), Todo (no tags; its builder), In Progress (`dev_build`, `dev_refactor`, `lead_review`), In Review (`fdr_qa_1`, `fdr_qa_2`;
+  you), Blocked (`fdr_blocked`, `fdr_question`, `str_question`; you, the Strategist, or another ticket).
+- **Tags.** A tag is a label, as the board names it. Every card shows its tags; the board's head lists every tag on the tab with how
+  many cards carry it (narrowed to a phase: the tags of what is drawn). A card with no tag where its status has tags (In Progress, In
+  Review; Blocked when it waits on no ticket) says "It has no tag." A Blocked ticket waiting on its open child says that child and that
+  nothing will start it by itself (a child is not a blocker).
+- **Every card names its holder** as the board names it: the agent's name (`FW_Refactor_Developer`), "A person" for a person assigned
+  (`assigneeUserId`; the service reads no names of people), "Nobody". Every card is drawn alike.
+- **What waits for you** (`lanes_page.doing_of`, the one count: the head, the tab numbers, the default tab, the stacked list and the
+  window): every Backlog card ("to start"), an In Review card tagged `fdr_qa_1` ("to try") or `fdr_qa_2` ("to accept"), a Blocked card
+  tagged `fdr_blocked` or `fdr_question` ("to answer"). Not a pressed card, and not one whose press the board has not answered. The
+  stacked list and the window list exactly those, by the same templates as before.
+- **Where the sections come from.** The rounds' lists are read as before, by tag, and a ticket waits in round 1 or 2 only while it is
+  In Review (`waiting.tickets_from`; its stay likewise, `stays.seen_in`). Start's tickets are the **Backlog's list**
+  (`GET companies/<id>/issues?status=backlog`, `waiting.start_tickets_from`), read beside the tag lists in the board step, its stays kept
+  under `backlog`. `fdr_start` is not read, written or drawn anywhere.
+- **A Blocked card waiting on another ticket** (no tag of his, `blockerAttention.unresolvedBlockerCount` above 0 with reason
+  `active_dependency`) names it, where that one stands (its status lane and holder) and that it starts by itself.
 
-### The lanes' tickets
+**The presses.** Each is one PATCH of `issues/<id>` carrying its comment (the comment rides in the same update: `comment` in the body, as
+every press has sent since W-H1), refused before any write when the ticket's own fresh read does not show it where the press is made,
+or when a tag or agent the press needs is not on the board (`presses.behind` names it). Each is recorded, checked by the ticket's own
+fresh read, held when the board does not answer and settled by the settle rules (W-H4, W-H15, W-H16, W-J2); the typed note rides it
+under the once rule (W-J20).
 
-W-J4; on every project, with no switch, since W-J16 (W-J5 to W-J7 build the six-lane board on it). The service reads and keeps what
-the lanes need (`lanes.kept_of(project)`), and the page draws them (W-J5, "The six-lane board" below). The per-label waiting lists
-stay as reads: the presses go by them.
+| Press | Where | The update | Its answer |
+|---|---|---|---|
+| Start | Backlog | `{"comment", "status": "todo"}`, or `"blocked"` when the fresh read's `blockedBy` has an open blocker; no assignee, no labels | "Start posted on X. It is in Todo now, and its builder picks it up." / "… It is Blocked now: Y is still open, and it begins by itself when that one closes." |
+| QA complete | In Review, `fdr_qa_1`, a person assigned | `{"comment", "labelIds": fdr_qa_1 swapped for dev_refactor, "assigneeAgentId": FW_Refactor_Developer, "assigneeUserId": null, "status": "in_progress"}` | "QA complete posted on X. fdr_qa_1 is replaced by dev_refactor and the ticket is handed to FW_Refactor_Developer, In Progress." |
+| Accept (and Accept, keep the flag) | In Review, `fdr_qa_2`, a person assigned | as above with `lead_review` and FW_Paperclip_Lead | "Accept posted on X. fdr_qa_2 is replaced by lead_review and the ticket is handed to FW_Paperclip_Lead, In Progress." |
+| Send back to the team (Notify the team on In Review) | In Review, `fdr_qa_1` | `fdr_qa_1` swapped for `dev_build`, assigned to the agent that wrote the latest `## What to try` (`presses.tried_by`, from the comments the press reads anyway), the person cleared, `in_progress` | "Back to the team posted on X. Sent, with your note. It goes back to the team: fdr_qa_1 is replaced by dev_build and the ticket is handed to <agent>, In Progress." |
+| Send back to the team | In Review, `fdr_qa_2` | `fdr_qa_2` swapped for `dev_refactor`, FW_Refactor_Developer, the person cleared, `in_progress` | as above |
 
-- **Two reads a refresh, behind the view.** A step of the refresh of its own, `lanes` (`refresh.LANES_STEPS`), in the view's steps
-  (`refresh.view_steps`) and the poll's, at every refresh. It runs last, after every step of today's, so a board slow, silent or refusing for
-  it takes nothing from them, and never in a first open's request (behind it). The status page and the Release Manager never read it.
-  It is floored as the lists are (`fresh.FLOORED_STEPS`, W-J8). Side by side: the company's open tickets in **one list**,
-  `GET companies/<id>/issues?status=todo,in_progress,blocked,backlog,in_review&limit=500` (`lanes.OPEN_STATUSES`, `lanes.OPEN_LIMIT`;
-  500 live rows are about 2.6 MB, under the 4 MB a board answer may be), and its goals, `GET companies/<id>/goals`; then the board's
-  project names, only when a row names a project not yet known (one the board's answer did not name either, such as an archived
-  project, is asked about again only after an hour, `refresh.LABELS_RECHECK_S`, or when another unknown one appears). The label lists
-  are read as before: see "What the one list costs" below. No ticket is read alone for the lanes.
-- **What is kept per ticket** (`lanes.OpenTicket`, from the list row and nothing else): id, identifier, title; its board project; its
-  status; its assignee's id (`assignee_id`) and whose it is, `holder`: that agent's name among the agents the board step reads ("" for
-  nobody, and for an agent not among them); its labels' names; the open
-  blockers and the one named (`blockerAttention.unresolvedBlockerCount` when its `reason` is `active_dependency`, or when the row gives
-  no `reason` at all, as the Start press counts them, `waiting.blockers_of`; an open child, `active_child`, is no blocker, so such a `blocked` ticket with no label is stopped; that child is kept, `OpenTicket.child` (ruled 2026-12-11: the identifier `sampleBlockerIdentifier` names when `reason` is `active_child` and the count is 1 or more, "" for a name not in a ticket's shape, none otherwise), and the stopped card then says "It has an open child ticket, <identifier>. Nothing will start it by itself." ("It has an open child ticket. Nothing will start it by itself." unnamed), today's sentence otherwise; the name,
-  `sampleBlockerIdentifier`, only in a ticket name's shape); its goal's id; whether a run is active (`activeRun` not null: its fields
-  are unseen on a live board, so nothing else of it is read); the latest read of this service that saw a run active on it; its lane
-  (`lanes.lane_of`, the spec's table, tested as a table); its tab (below); and how long it has been in that lane. **Two lane labels**
-  on one ticket are a fault (the framework puts one on): what stops the work wins, first in `lanes.LABEL_ORDER`, `fdr_blocked`,
-  `fdr_question`, `fdr_qa_2`, `fdr_qa_1`, `fdr_start`, `lead_review`, which agrees with today's page where it has an order (round 2
-  over round 1, a QA round over `fdr_start`, any label over `lead_review`); the ticket names them all (`OpenTicket.lane_labels`,
-  `several_lane_labels`), for the card to say so. Per read: how many rows came, whether the list came back **full** (as many as its
-  limit: the board may hold more), the rows dropped as malformed, and the goals (id and title) with why their last read failed, if it did.
-- **The lane goes by whose the ticket is, not by its status.** With no lane label, a ticket of a builder, of anyone else or of nobody
-  is in the In progress lane whatever its status: `todo` and `backlog` as much as `in_progress` or `in_review` (the board sets those
-  two by itself). The status decides one thing: a `blocked` ticket with an open blocked-by link is in Blocked. A `blocked` ticket with
-  no lane label and no open link is **stopped**: it is in its holder's lane, and is known by its status (`OpenTicket.is_stopped`),
-  not by a lane of its own.
-- **Bounded** (`lanes.py`, "Bounded"). What the board sends is kept as data, never as markup, and never trusted for its size: an
-  answer over 4 MB is refused whole (`transport.MAX_BODY_BYTES`); no more rows are read than were asked for (500: a board that sends
-  more is kept as full); a title, a holder's, a goal's or a project's name is cut at 300 characters with a mark (`TITLE_MAX`); an id
-  longer than 100 characters is not used (`ID_MAX`: the ticket's own id or identifier, and the row is malformed; its project's,
-  assignee's or goal's, and it has none); a ticket keeps its lane labels and 12 others, each cut at 60 characters; 200 goals are kept;
-  and of the board's project names only those a kept ticket is in. The store holds one row for a project, replaced by each read, with
-  no history. Measured: 500 tickets as the live board writes them are kept in about 210 kB; 500 tickets and 500 remembered, every
-  field at its most, in 2.3 MB of plain text (text outside ASCII is written as JSON escapes, up to six bytes a character: 14.8 MB at
-  the very most), read back for a poll in under 0.05 s. Before these bounds one answer with a 1 MB title was kept whole.
-  W-J20: the kept closed, waiting (QA rounds and Start) and planning lists cut a title by the same rule where they read it
-  (`waiting.words`, `TITLE_MAX`, the same mark), so no kept body holds more of a title than this: 200 closed tickets with 5,000-character
-  titles were kept in 1.03 MB, now 95 kB; a title within the bound is kept, and drawn, as before. No field is added, so an earlier
-  version reads a list this code kept.
-- **What the list row cannot say.** When a run last touched a ticket, and whether one ever did: the row carries only `activeRun`. So
-  "not picked up" and "slow" (In progress six hours with no run) can be said only from this service's own reads, which see a run only
-  while it is active at a read and only while a page asks: a run that began and ended between two reads is not seen. The one read that
-  could say more without a read per ticket is the company's runs (`GET companies/<id>/heartbeat-runs?limit=n`, one call, the newest n
-  runs only); it is not added.
-- **How long in its lane** is this service's own first sighting of the ticket in that lane (the read's start), kept while each read shows
-  it there and begun again when a read shows it in another lane or after it left the list, shown as "at least" from the row's `updatedAt`
-  as it stood at that sighting, never later than the sighting (W-H12: entering a lane changes the ticket, so that time is no later than
-  the entry, and a ticket first seen today has not waited "less than a minute"). A ticket today's page shows waiting in a round (a W-H10
-  stay), in that round's lane, shows the wait today's page shows. A list that came back full ends nothing for a ticket it did not hold:
-  a ticket kept before and not in a full list is not drawn (the board may have closed it) and is remembered (`Kept.absent`, at most a
-  list's worth, the latest seen first), so that back in a later read, in the same lane, it is in the same stay; a list that is not
-  full says the tickets it lacks have left, and forgets them. A sighting later than the read that carries it on (the service's clock
-  was set back) becomes that read's start, so a wait is never less than nothing.
-- **Whose.** The list is the company's, the store is the project's: a row is kept when it has the registration's ticket prefix and its
-  `companyId` (when it says one) is the registration's company; nothing of another company is kept, and a kept read of another company
-  (a registration changed) is not used, nor a kept ticket of another ticket prefix than the registration's now (`lanes.kept_of`).
-  Every such open ticket is kept, in the tab today's view gives a labelled ticket (`tabs.tab_of`,
-  `OpenTicket.tab`): the Planning tab, its board project's own (`p-<id>`, whether or not a repo names it), or the unknown tab ("Project
-  not known") for a ticket with no project or one whose project the board gives no name, so a tab is one thing with a label or without.
-  The board's project names are asked when a row names a project not known; when that read fails, such a ticket is in the unknown tab
-  until a read names it. Two registrations of one company (one ticket prefix) keep the same open tickets: each ticket shows in both, as
-  today's view shows a labelled ticket in both, and none is lost between them.
-- **Malformed and outside text** (W-H12, W-H14): a row the board reader left out (its id or identifier cannot be used, or it is no
-  object at all), or with no identifier, or a status that is not text, is dropped and counted, each one, so "how many came" is how
-  many the board sent; a goal whose id cannot be used, or of another company, is not kept. Text is made well-formed in `board_http`.
-- **The board failing for the two.** Each keeps its own last good value and its own reason. A list that fails leaves the tickets kept
-  and keeps the failure beside them (the row's `problem` and `tried_at`; `read_at` stays the list's), and the goals of that read are
-  kept all the same; goals the board does not answer leave the goals last read, with why in `goals_problem`, which is empty again
-  after the next goals read that goes well, whatever the list did; goals it refuses (401, 403, 404) are none for this key. With no
-  read kept at all, a failed list keeps only its failure. Neither is said on a page, and neither touches today's reads.
-- **Kept** in the project's store (`open_tickets`, one row: the read as JSON, `lanes.Kept`), through a restart. A field added later
-  with a default (as `tab`) is read from a body kept before it with that default, so adding one loses no lane stay; a body with a field
-  this code does not know, or without one that has no default, is not used and is read again. The
-  view's version (`/view/version`, W-H7) takes in what a lane would draw (each ticket's lane and card facts, the list's fullness and
-  counts, the goals; never when a run was last seen or when a read was made), so it moves when a lane's content would, and a read that
-  found nothing new does not move it. Nothing is drawn for such a move: the units of the page are unchanged (as with a label recheck).
-- **What the one list costs, and why it adds to the label lists instead of replacing them.** The live board (v2026.1207.0, read
-  2026-12-10): the open list held 29 rows, 153 KB, about 5.3 KB a row. Measured with the try harness (`--with w_j3 --board http`, north,
-  a warm view read, `counts`, before W-J14, with `fdr_start` unread: a board carrying it reads its list too, one more call a
-  refresh): without the lanes' read, 8 calls (who 1, label lists 3, agents 1, comments 1 for the safety net, the runs 1 and a
-  pressed ticket 1); on, 10 (`open_tickets` 1, `goals` 1 added); the board step alone 6 both ways. Replacing the label lists with the
-  one list (not built) would be 7: the 3 label lists less, so 1 call a refresh fewer than today and 3 fewer than adding (4 fewer on
-  a board with `fdr_start`). It is not built because it would rework what today's page stands on, inside the board step: the stays
-  (`stays.seen_in` takes every label list as whole, and a list cut at its limit could end no stay and would drop labelled tickets past
-  the limit) and the label ids' checks (`confirmed`, the hourly recheck), which go by the label lists. And it risks a loss not yet
-  known: a label list has no status filter, so if the board's label list holds a closed ticket still carrying a label, today's page shows
-  it and the one list (open statuses only) would not; that was not read on a live board. **The saving it would bring is a claim**: 180
-  calls an hour with a page open (60 refreshes × 3), and each labelled open ticket's row (about 5.3 KB) read once a refresh instead of
-  twice.
-- **What it costs since W-J16, on every project** (the try harness, `--with w_j3 --with w_j1 --short-periods`, north, `counts`;
-  "before" is `bf33f26` with `lanes` off, what was live). One refresh (`read view`): before 9 calls (who 1, label lists 4, agents 1,
-  comments 1, a pressed ticket 1, the runs 1); after 11 (`open_tickets` 1, `goals` 1 added; the comments the safety net spreads over
-  refreshes, 1 to 3, are not the lanes'). An open page minute (one refresh: a poll makes no board call): the same, 9 then 11, so **120
-  calls an hour more** with any page open, 0 with every tab hidden. An Archive shown: 1 `closed_tickets` call, before and after. A held
-  press over its first minute (its watch reads its ticket and comments at each ask): 30 calls before, 33 after, the same 2 lanes calls
-  and one comment read more; nothing of it is the lanes'.
+Send back needs a note (with none: "Nothing was sent: a ticket goes back to the team with your note saying why…", no board call). It
+takes **every unsent note of his on the ticket, whichever round it was written in** (`view.goes_back`, `store.claim_notes` `also`): on
+a section In Review that can still be pressed, a note of another round has no Notify the team of its own (ruled 2026-12-11: its comment
+woke nobody, a person holds the ticket), and the button's count is all of them. QA complete and Accept take their own round's notes, as
+before. The agent a round 1 Send back names is the author (`authorAgentId`) of the latest live comment **an agent wrote** whose first
+line is `## What to try`, when the board lists that agent: a person's comment under the heading, one that does not say who wrote it,
+the heading quoted or lower down in a comment, and anything the request carries, name nobody. On
+round 1 with no agent to return to (no such comment among the newest 100, or the
+comments could not be read) nothing is sent, the note stays a draft and the answer says why. An In Review ticket with no person
+assigned has no button and says why (its card and its section); one with neither tag is not a section (its card says so). The planning
+presses (Write, Cut) are as before. **Landed** is the ticket's fresh read standing as the press set it (`settle.applied_by`): the
+agent, `in_progress`, no person, the tag added and the one taken off gone; Start's: out of the Backlog, `todo` or `in_progress` (the
+board moves it within seconds), or `blocked` (or on from there) for one that found an open blocker. **Still where it was pressed**
+(`presses.waits_here`, what the settle rules read where they read "the label is still on") is the tag the press takes off, or the
+Backlog for Start. The press record keeps the agent it named (`presses.agent`), so a Send back is judged by its own agent. Finish this
+press sends the same update again without the comment (`assigneeUserId: null` included).
 
-### The six-lane board
+**What stays**, on the new lanes: Open to answer on a Blocked card tagged `fdr_blocked`/`fdr_question` (a comment to its holder, not a
+return; `str_question` is drawn, not counted, no button), Ask the team on an In Progress card slow six hours with no run, the phase
+filter, identifier links, the Archive and its Send to team, Planning, the poll's memo, note-once and drafts.
 
-W-J5, on what W-J4 reads and keeps; the only full page since W-J16, which removed its switch and the page drawn without it. The rules
-are in `qa/lanes_page.py`, the page's part in `_lanes.html`, `_card.html`, `_card_act.html` and `_lanes_style.html`, the script's in
-`view.js` (its W-J5 block).
+**What it costs the board.** One refresh (one a minute while a page asks): who, the tag lists (`fdr_qa_1`, `fdr_qa_2`, `fdr_question`),
+the Backlog's list, the agents, the open list and the goals, plus comment reads as before. Before W-J22 the Backlog's place was
+`fdr_start`'s list, read only on a board with that label: **on such a board (the live one) 8 calls a refresh before and after; on a
+board without it, 7 before and 8 after** (60 more an hour). The labels asked now include `dev_build` and `dev_refactor` (the presses'
+tags), so a board missing one is asked its labels once an hour, as for any wanted label. A press that hands a ticket on is four calls: one
+ticket read, the board's tags (the tag it adds is confirmed to be the board's still before the write, `section.with_tag_confirmed`: a
+kept id of a tag removed since is never sent, the press is refused naming the tag, and a tag made again goes with its new id; not asked
+when the ticket carries the tag already), one comments read, one update. Start and the planning presses add no tag: three, as before.
+Finish this press confirms the tag likewise.
 
-- **Wide or stacked.** From 1100 CSS pixels wide (`lanes_page.WIDE_PX`, one media query the stylesheet and `view.js` share: six equal
-  columns of about 160 px keep an identifier, a two-line title and a button readable, with no horizontal scroll; W-J19 added a seventh,
-  Complete, in the same row), outside the bubble's window, each tab is a board of six lanes and Complete. Narrower, the page is the stacked list of the tickets waiting for him, exactly today's
-  sections, the Not started stage included. **The bubble's window** (`frame=1`) is the same page, drawn by the same code (W-J16: no
-  branch draws other content for it): the same sections, tabs and counts (the board's), sub-tabs, Start stage, presses and foot bar.
-  Its one difference is a layout hook, the frame's body class `qa-framed`: every wide rule of `_lanes_style.html` is
-  `body:not(.qa-framed)` inside the media query, and `view.js`'s one test of the wide layout (`wide()`) reads the same class, so the
-  window is the stacked list at any width (the board is in its markup, `display: none`, as on a narrow page). What stays framed-only is
-  the frame's own: the `frame=1` suffix on its addresses, links out of it with `target="_top"`, the body's room for the bubble, its
-  Esc and close messages to the bubble, and the framing rules (CSP, cookies). There is **one set of sections**: today's, drawn once, laid out by CSS as the
-  stack when narrow and, when wide, hidden but the open card's, which is laid out as a panel on the right over the board. Nothing is drawn
-  twice (no second form, notes box or id), so widening and narrowing a window reloads nothing and loses no typed text and no open card;
-  on widening, a section he is in becomes the open card, and on narrowing the focus moves from a card to its section's title.
-- **The board of a tab.** Its head: how many tickets wait for him there, then the count by lane in the lanes' order ("on App: 3 to
-  start, 1 to answer, 2 to try, 2 to accept."), a press not yet answered by the board said apart and not counted, and the New ticket link
-  (to the Planning tab's New Ticket box). What is said of the open list (not read yet, came back full with how many, rows that could not
-  be read). The six lanes, each a named region (`section`, its heading `h3`) with whose it is, its number, name and count as text, what
-  fills it (labels by name), its cards longest-waiting first, "Empty: no ticket is in this lane." when it has none, and a closing line
-  where the drawing has one and it is true of the cards (fix-1: none in an empty lane; the
-  Blocked lane's counted from its cards, "One waits for your answer. The other waits for another ticket and starts by itself.").
-  A card's lines are cut on screen after four (CSS line clamp); the whole text
-  stays in the page and in the open card. A row of the open list whose status is neither open nor closed is counted among the rows that
-  could not be read. A line under the lanes says how a lane is filled. What belongs to no project stays below, as before.
-- **Which tickets, which lane, which tab.** Every ticket of the kept open list, in the lane `lanes.lane_of` gives it, and every ticket
-  today's page has a section for: one waiting in a round is in that round's lane (`lane_of` with the round's label: the label lists are
-  what its presses go by), one the open list does not hold is in its round's lane, a pressed one that left the lists is where the open
-  list has it. A ticket is in the tab today's view gives it; a tab is shown for every board project with an open ticket. A tab's count
-  is its head's: the tickets in his lanes by a label asking him (`fdr_start`, `fdr_blocked`, `fdr_question`, `fdr_qa_1`, `fdr_qa_2`),
-  not pressed, not settling. `lead_review` and the Lead's unlabelled tickets are drawn "Accepted, Not counted". Since W-J12 a
-  ticket counted for `fdr_blocked` or `fdr_question` has a section in the stack too (its team round's one line), in the Planning tab
-  as in a project's (ruled 2026-12-11): there the one such ticket with no team round is the Strategist's planning ticket, which has
-  Planning's own section. The count is the board's, in both layouts.
-- **A card**, alike in every lane: the identifier (a link that opens the card when the ticket has a section, else to the ticket on the
-  board, in a new tab), chips in words (Longest wait, Needs your answer, Slow, Not picked up, Stopped, Accepted, Not counted), the title,
-  what matters now from what today's section already reads (the first line of the newest `## What to try`, else the `**What:**` line;
-  "The Strategist asks: ..." on a planning ticket; no read of its own), two lane labels said in words, for a card waiting on a blocked-by
-  link the ticket it waits for, where that one stands (its lane and holder, from the open list), and that it starts by itself (a Not
-  started one: "Once started, it begins by itself when that one closes.", until a Start of it stands: pressed with that blocker open, and
-  the lists not read again yet, it says "It starts by itself when that one closes." as it will in the Blocked lane), the
-  holder on the team's lanes (its name, `FW_` left off, "Held by nobody", "a run is on it now", how long in the lane), how long it has
-  waited, and his one button: **Start** or **Accept** (pressed from the card, below), **Open to try**, **Open to answer** (a planning
-  ticket; W-J12: any other `fdr_blocked` or `fdr_question` one), **Ask the team** (a slow In progress one, W-J12). A press not yet answered shows "Accept sent <when>, settling. The board has not answered yet. Do not press again." in place of
-  the button; one that stands, "Accept, pressed by <who> on <when>." A viewer sees the board and no press button.
-- **What a card cannot know is not said.** "Not picked up" (an In progress card): only where the row's `startedAt` is null (W-J4 keeps
-  it as `OpenTicket.started`) and this service saw no run on it (none active at a read, none in the runs it read); `startedAt`'s
-  meaning was not read on a live ticket, and `lastActivityAt` is not used (whether a comment moves it is not known). "Slow": a card
-  that has been In progress six hours (the time the card says it has been in the lane: one sent back from QA an hour ago is not
-  slow, however old its last run) with no run now, whose last run known (a run the runs read names: it keeps every queued or running run and the pressed
-  tickets' own, only while a pressed ticket has a section; else this service's own sighting of a run active) is six hours old
-  (`lanes_page.SLOW_AFTER_S`); where neither knows, nothing. Not drawn, as nothing kept says them: "New on the board", "Second time in
-  QA", where a ticket came from and its acceptance criteria. The phase (W-J6) is the chip after the identifier (below).
-- **The open card.** A card's identifier and its Open button are links to the page with `card=<identifier>`: a reload and a link land on
-  it, and without script the service draws that section open (`data-qa-open-card`), on its own tab. The address's `card` is looked up
-  among the page's own sections and never drawn; anything else opens nothing. A press without script comes back to its section, drawn
-  open with its sentence. With script the section is shown in place, no request made, one open at a time; Close (in the panel) and Esc
-  close it, with the focus back on the card (on the board's head when its ticket has left) and the card gone from the address. The
-  section is today's, unchanged. Close is a button of a GET form back to the tab, so it works without script too. Every open, a widened
-  window's included, puts `card=` in the address with `history.replaceState`, as the tabs do: Back leaves the page, as before (fix-1).
-  A click on the board outside the panel (the pointer down and up there; one that began in the panel does not count) closes it as Esc
-  does, what he typed kept in its box; on another card's control that control acts too (an opener moves the panel, a press presses),
-  so a card the panel covers is reached in two clicks (ruled 2026-12-10). Narrow and in the bubble's window nothing opens. An answer the
-  service draws outside the section (the page's top: "That ticket is not in the list ...") to a press from a card or the panel is said
-  there at wide width, with the focus, as a status (the service's sentences are `role="status"` wherever they are drawn; `alert` is
-  only for this script's own "the request did not get through" notes); narrow, where today's page draws it.
-- **Pressing from a card.** Start and Accept on a card are buttons of the section's own form (`form="qa-form-<key>"`), so the post is
-  today's, with the section's notes box as it is: no press, record or sentence changes. With text typed in that box, or drafts kept,
-  the card opens instead (the note is seen and goes with the press there). The block of notes and buttons carries its card's part in a
-  `template`, and whenever the block is drawn again (a press's answer, the held watch, the refresh) the card's part is drawn from it:
-  pressed from the card, the focus goes to what the card says then, and keeps it when the part is drawn again.
-- **A card's press on its way.** From the press to the service's answer the card's button is off with the "is on its way" line
-  beside it, and the board it is on is not drawn: a board holds no form, so the page takes a card's press to be on its way while the
-  form its button belongs to is (`sendingIn`), from the card or from the open panel with the card behind it. Whatever asks meanwhile
-  (the poll, a held press's watch on another ticket, a board held back being released because the button, turned off, lost the
-  focus) leaves it. A newer copy of the board taken before or during the press is older than what the press did: it is never drawn,
-  and the next ask draws the board afresh. A press that failed gives the same button back, with the focus.
-- **A fresh Not started ticket.** Until its section (its Start button) has been read (the open list may have it before the label
-  lists do), its card says "It waits to be started. Its Start button will be here when this page has next read the board." and the
-  head counts it "to start" with the others. No read is added.
-- **Kept current**. Each tab's board is a unit of W-H7's draw (`data-qa-unit="board-<tab>"`, its print
-  `fresh.board_print`): it is drawn again when its print moves, never while the focus is in it (marked, and drawn when he leaves it,
-  or by Show the newer state); an open card's section is never drawn while it is open. The live line says once what the cards did ("1
-  ticket arrived, 1 left and 1 changed.": changed is a card that moved lane, or whose own content changed where it is, or both, one
-  ticket either way; the content is the card's mark, `data-qa-card-mark`, `lanes_page._card`: its title, chips but "Longest wait",
-  lines, what it waits for and its holder, never a time that moves by itself) where the lanes are shown; in the stacked list (narrow, the
-  bubble's window) it says what the sections did, as before the lanes (a section whose words changed is "changed"; a team ticket's card,
-  not shown there, is never said to have arrived). The page, the poll and the fragment take the board from one
-  place (`handlers/lanes_part.lanes_in`) and the version holds each board's print, never the open card. A card's part is never drawn under his focus on its button or link (the board is held with the foot bar; the
-  part is drawn when he leaves it), and is not drawn at all when nothing in it changed (the held watch draws its block every few
-  seconds); a board drawn again by Show the newer state puts the focus on the same card, else on the board's head (fix-1). The focus
-  the page puts on a card's answer after a press from that card rests there, as on a section's heading (W-J13): another hand's change,
-  and the pressed ticket's own move, are drawn under it at the next ask, the focus put back on that ticket's card in its new lane (its
-  answer kept on it; on the card's link where the card has no part of its own there), or on the board's head if it left; focus he moved himself onto a card's control still holds the board, a link the page rested it on included once he has left it. The page names
-  the wide layout's media query on its main element (`data-qa-wide`). **A page open through the W-J16 install** (drawn by the code
-  before it, the lanes off, as every live project had them): its next poll finds the version moved and fetches the fragment, which
-  carries `data-qa-lanes` for that page alone; its script then draws none of the board, says once in the foot bar "The lanes were
-  switched on for this board: reload this page to see them.", and stops asking (what he typed stays). A press or note posted from it
-  is answered as from any page (the card's copy in the answer is an inert `<template>` it never shows). **The other way, after a
-  rollback to the image before** (a page drawn by this code, answered by that one): the fragment has no `data-qa-lanes`, so the page
-  draws nothing of it (drawn, the board would go and the sections stay hidden at wide width), says once "This service was put back to
-  an earlier version, which this page cannot draw: reload this page.", and stops asking by the one path the signed-out page stops
-  by: the poll, the held and pending watches and the Archive's retries. (The page drawn by the code before W-J16 stops only its
-  poll at the upgrade: a held press's watch on it goes on asking until it is reloaded; that script cannot be changed from here.)
-- **Said where he pressed** (W-J16). A press from a card at wide width whose request fails ("No answer came back...") is said on the
-  card, as an alert, with the button given back and the focus on it as for any failure, without the sentence about what he typed
-  (a card has no box: "... Nothing on this page was changed. Reload the page or sign in again, then look at where things stand before
-  you press again."); a held press's "Not counted" chip is marked on its card (`data-qa-chip-settling`) and goes with the card's part
-  when the press settles, so it never stands beside the button given back while the board is held under his focus; a Start ticket's block carries its card's
-  waits-for line ("It starts by itself when that one closes."), so a Start's answer redraws it at once.
-- **What the board says is the board's.** A card's link to the board is `board.issue_url`: the registration's board address, the
-  ticket prefix and the identifier as ONE quoted path segment, so an identifier holding `/`, `..`, `?`, `#` or `@` cannot lead
-  elsewhere on the board or off it; `target="_blank" rel="noopener noreferrer"`. A title, a holder's name, a card's lines and the
-  project's name in the head are each in a `<bdi>`, so a right-to-left override in one turns only that name about; a monogram is
-  letters and digits. The script writes text only as text (no `innerHTML`); what it inserts is the service's own HTML.
-- **Where the focus goes when a pressed section is drawn again** (ruled 2026-12-10). A few seconds after a
-  press the page asks for that section again and it comes back without the sentence the press was answered with (said once). The
-  focus that was in the section then goes to the ticket's title (its `h3`, focusable by script, not scrolled to), never to the
-  page; a focus anywhere else is not moved. The refresh treats focus resting there as it treats one on a result sentence: the
-  section is not held back for it, and the focus is put on the new title when the head is drawn again. On the board the same in
-  the open panel; a press from a card keeps the focus in the card's part (on what it says, else on its button).
-- **500 cards in one lane** (a list that came back full): drawn server-side once, linear; the script's work on a draw is a map of the
-  cards by key, linear. Tried in the harness: open 0.13 s, a card opened 0.09 s. Measured in the refactor pass (500 cards, each a
-  300-character title, in process): the page 455 KB in 76 ms, the fragment 437 KB in 68 ms (sent whole, and only when the version
-  moved), a poll 162 bytes in 48 ms; none of the three reads the board in its request, and a `card=` value,
-  valid or forged, adds no call. In Chromium with 478 cards a poll's round trip is 50 ms, the fragment's 76 ms, and a board drawn
-  again makes no task over 50 ms.
-- **The team round** (W-J12, `qa/team.py`, `handlers/team.py`). Two buttons whose tickets wait in no round of his open a section of
-  their own: **Ask the team** on a slow In progress card, and **Open to answer** on a card carrying `fdr_blocked` or `fdr_question`
-  that is not the Strategist's planning ticket (`planning.is_planning`: in the Planning tab, carrying `fdr_question`, held by
-  `FW_Strategist`; that one has Planning's own section, and where the planning list did not give it one its card still says "Answer on
-  the board"). The section has the ticket's name and title, one sentence of what Notify does, the notes box, Save note and
-  Notify the team, and no press. *Which tickets* (`team.kind_of`, `team.candidates`, as a table in `tests/test_team_round.py`): from the
-  kept open list and the runs as last read, never a read per ticket; not one with a waiting or planning section; an Open to answer one
-  replaces a pressed section that stands (ruled 2026-12-10: it counts and has its Open to answer whatever he pressed on it before, the
-  card saying "QA complete was pressed by ..."), but not one whose press is held (it keeps its section, settling); an Ask the team one
-  never replaces a pressed section (`view.team_rounds`). Every other team card is as before (no section, its link to the board). *The
-  count* is unchanged: Open to answer counts (a label asking him), Ask the team does not. *What he is asked*: the Open to answer panel
-  shows the last comment an agent wrote, who and when, drawn as Markdown as the board's text is (redacted and cut at the Archive
-  rundown's 20,000 characters), or "No agent has commented on this ticket among its newest 20 comments.", or "What the team asks could
-  not be read just now: <why>. Your note can still be written and sent below." It is read when the panel is opened, never when the board
-  is drawn: with script by the panel's own fetch (`GET /view/asked?key=<section key>`, 401 JSON signed out, 404 and no read for anything
-  but an Open to answer ticket's section of this page), without script by the page drawn with `card=` naming it; one
-  `comments(<ticket>, 20)` call, begun at most once in the one-ticket floor (`fresh.TICKET_FLOOR_S`, 5 s) whoever asks (`team_reads`,
-  claimed as a held press's read is), and kept: inside the floor the fetch and the `card=` page answer from what is kept. It is no
-  part of a print, and only the open card's panel is drawn with it: every other panel says "What the team asks is being read from the
-  board." until it is opened (a kept comment is up to 20,000 characters; drawn in every panel, a page with 6 read panels among 30 open
-  tickets was 309 KB for 57 KB, and with 40 among 200, 1.8 MB). The poll loads none of it. A read drops what is kept of every ticket
-  that no longer asks him, so `team_reads` holds no more rows than tickets ask at one time. A viewer sees the panel and what is asked, and no notes box. *The post*: Notify the team's path (the typed note saved first;
-  nothing to send answered before any read; one fresh read of the ticket, `issue`, checked as this project's; then one comment, recorded,
-  held when the board does not answer and sent again by Send again; no label, no status: the comment wakes the ticket's assigned agent).
-  *Nobody holds it* (W-J17): when the kept open row SAYS nobody holds the ticket (`lanes.nobody_holds`: `assigneeAgentId` null or blank
-  text, by the Archive's `archive.holder_of`, and no person in `assigneeUserId`; those ids are kept beside the kept list, in
-  `open_unheld`, by `store.save_open`, and not in its body, which the version before this one must still read: a field it does not know
-  there makes it start every lane stay afresh after a rollback), the sentence above
-  the box is `team.UNHELD_SAYS` ("Nobody holds this ticket, so Notify the team posts your note as one comment on it and nobody is
-  woken"); a row that does not say (no key, or a list kept before) is taken as held. After a send whose own fresh read says nobody holds
-  it, the answer adds "Nobody holds <identifier>, so nobody was woken."
-  What moved between the page and the post is said and nothing is posted, the note kept as a draft: from the fresh read, closed
-  ("<identifier> is done on the board now..."), waiting for him in a round (`fdr_qa_1`, `fdr_qa_2`, `fdr_start`, or the Strategist's
-  `fdr_question` ticket in the Planning project), no longer asking him (Open to answer: neither label), no longer In progress (Ask the team: its lane by the read's
-  labels, status, `blockedBy` and holder, and its status no longer the one the kept open list has for it, whoever holds it: the lane
-  rule reads the status only for `blocked`, so a ticket set to `in_review` with its builder still on it is the same lane and was
-  posted to, found by QA; "<identifier> is no longer in progress on the board: its status is in review now, so nothing was sent.";
-  slowness cannot be read from one ticket, so the kept list must say slow and the read must find the lane and the status unchanged); from the kept lists with no board call, a ticket they no longer give a team round (not open as last read; waiting in a
-  round, where the draft shows as written in the team round; another lane). A post naming the team round is never sent as an orphan's
-  (it could reach a closed ticket and reopen it with nothing said). *Where a team round's draft is, always one place:* while the
-  ticket has its team round, in its panel; an open ticket with no team round now (the label off, another lane, no longer slow: a card
-  with no section) has it under "Notes on tickets that are no longer waiting" in the Planning tab, with Delete only; a ticket
-  waiting in a round, under it there ("written in the team round of ..."), sent from there; a closed ticket the Archive lists,
-  under it in the Archive, where its button is the Archive's own, "Send to team (n)" (as for a draft of any other round there: the
-  Archive's fresh read, one comment, the Archive's answer, and its sentence above the box says what a comment on a closed ticket
-  does); a closed ticket the Archive does not list, with the notes no longer waiting, Delete only. Each refusal's sentence names the
-  place. On an open page, a team round's section that leaves under him (its panel open, or his text in its box: the refresher never
-  draws over that) says "<identifier> can no longer be sent a note from here: it has moved on the board. What you typed is still in
-  the box: Save note or Notify the team keeps it as a draft, sends nothing, and says where the draft is shown." (`view.js`
-  `GONE_TEAM`; never a waiting ticket's sentence, which promises Notify from the notes block), and once the service has answered a
-  post from that section its answer is the one sentence shown. A forged post for any ticket that is not one of the two kinds makes no board call. *Where it is drawn*: at
-  wide width the open card's panel; in the stacked list and the bubble's window (ruled 2026-12-11) an Open to answer ticket is a one-line
-  section, "Needs your answer", its identifier and title, the identifier a link to the full page with `card=` (`target="_top"` in the
-  window), so a tab's number there equals the sections it shows; Ask the team is not shown there (`_lanes_style.html`), and the stack's
-  live line never says it arrived, changed or left (`view.js` `isTicket`). *Narrowed while writing* (W-J21): a team section holding
-  typed text, or the focus in its notes box, or a note of it on its way, when the page narrows below 1100 px is marked
-  (`data-qa-writing`, `view.js` `teamWriting`) and shown whole in the stack, the focus kept in its box, under the line "You were
-  writing to the team about <id>." (in every team section, `hidden` in the markup and shown only marked, by the page's own rule: a
-  page opened before W-J21, with no rule for it, never draws it); it stays while text is typed in it or the focus is
-  anywhere in it (the answer to Save note or Notify is drawn there) and leaves once neither holds. Widened, it is the open card again. The refresher never draws an open panel (W-J5's rule) and does
-  not ask for what is asked again: a panel left open five minutes costs the one read made when it was opened.
-- **The phase** (W-J6, `qa/phases.py`; `_phase.html`, `_phases.html`, `_phase_field.html`, `_phase_style.html`). A ticket's phase is
-  its board goal (the planning folder's name is the goal's title), read from what W-J4 already keeps (`lanes.Kept.goals`, each kept
-  open ticket's `goal`): **no board call is added.** *Drawn:* a chip "<title>" (a screen reader hears "Phase: <title>") after the
-  identifier on a card, and by the same include in a section's heading, in the stacked list's one-line "Needs your answer" and so in
-  the bubble's window; escaped, in `<bdi>`, cut at 300 characters where it is kept (`lanes.TITLE_MAX`, as a card's title), wrapping.
-  A ticket with no goal, a goal not among the kept goals (deleted on the board, beyond the 200 kept), or no row in the kept open list
-  shows nothing at all. *No goal carried:* when no open ticket carries a kept goal, the page is byte for byte as before this item (no
-  chip, no control, no style block, no attribute: every key a print digests is added only when it has a value; `tests/test_phase.py`,
-  and the fixtures without a goal regenerate unchanged). *The control,* in the board's head above the tabs (on every tab, in both
-  layouts, inside `data-qa-board-head`, so the refresh redraws it): "Phase", then "All phases" and each phase an open ticket carries,
-  with how many open tickets carry it, as plain links (each choice an address; works without script). Drawn only when an open ticket
-  carries a kept goal, the board is narrowed, or the kept goals are at their bound and a ticket carries a goal not kept; a narrowed
-  phase that no open ticket carries now is listed with 0. *The kept goals at their bound* (200, `lanes.GOALS_MAX`; the goals read is
-  not paged, so 200 kept may be all there are, as a full open list): the control says "The board has 200 goals or more, and only 200
-  are kept: a ticket whose phase is not among them shows none. N phases are listed here." *Narrowed* (`phase=<goal id>` in the
-  address): the board is drawn as if the phase's open tickets were the only ones (`view.build`): the sections of the stacked list and
-  the window, the cards, the lanes' counts, the head's ("on App in this phase: 1 to accept."), the tabs and every tab's number (one
-  rule: on a narrowed page each tab's number counts the phase), the default tab, the open card (`card=` of a ticket outside the phase
-  opens nothing). *The tab row narrowed* (W-J6's rule; W-J21 put it back after W-J19 had every board read the Archive's list): a tab is
-  drawn only when its board has an open ticket of the phase, or it is Planning. A project's closed tickets bring no tab into a
-  narrowed row, of the phase or not (`view.build`), so the row and where an address lands are the same with closed tickets and
-  without (`tests/test_phase.py` `NarrowedTabRowTest`, a table). An address naming a tab with nothing of the phase lands on the tab
-  the service would open; with `sub=archive`, on that tab's Archive when the open list names its project (`tabs.asked_project`), so a
-  project that has ONLY closed tickets is not reached narrowed: its Archive is reached from the whole board. The Planning tab, its New Ticket box, the notes on tickets no longer waiting, what was tested and the flags stay. The
-  head says "Showing phase <title>: N tickets. The numbers on the tabs count this phase only. Show all", and the control lists the
-  phases without their numbers: N is the one number of the phases drawn on a narrowed page (below, its version). *Never narrowed
-  away,* whatever its phase: a section holding a sentence that is said once (a press's answer without script; how a held press
-  ended, said on the next open) and a section whose press the board has not answered yet ("settling"), with its card: a ticket
-  that left the phase, or was never in it, still shows what became of his press. A pressed ticket that has left the open list
-  (closed by its Accept) has no phase any more and leaves a narrowed board at the next read; the whole board keeps its pressed
-  section as before. The **Archive shows every closed ticket** (the filter is the board's); its sub-tab links, the tab
-  row, its "next ten" and opened-rundown links keep `phase=`, so its way back to the Board lands narrowed. There is no team summary on the
-  page to narrow. *The filter travels* only as a kept goal's id: the tab and sub-tab links, card and Open links, the Close forms
-  (hidden field), the New ticket link, the Needs your answer line's link, every press and notes form (hidden `phase`, so a press
-  without script lands on the narrowed board: `section.answer` and Run it again re-check it), the block an in-place answer or a
-  section watch draws again (`/section?key=...&phase=`), and the script's own asks: `view.js` reads the phase from `#qa-refresh`'s
-  `data-qa-phase` (drawn only for a valid one) and adds it to `/view/version`, `/view/board`, `/section` and `/archive/items`.
-  *The version of a narrowed page* digests the narrowed page and only the phase's kept tickets (`lanes.version_part(kept, phase)`;
-  how many rows came only when the list is full): a ticket outside the phase that arrives, changes or leaves does not move it, so it
-  draws and says nothing; one inside does, said once as any change. So nothing a narrowed page says may depend on a ticket outside
-  the phase: it draws no number of the whole board or of another phase (the whole board's control has them; `tests/test_phase.py`),
-  and when the tab on view goes, the script's line is "<tab> has no ticket waiting in this phase now, so this is <tab>." Which
-  phases the control lists is as of the last redraw (a phase first carried by a ticket outside is listed at the next). *A forged or stale id*
-  (no kept goal of this registration's company: another company's goals are never kept): the whole board, with "The phase this
-  address asks for is not one this board knows, so the whole board is shown."; the asked value is only compared, never drawn, escaped
-  or not, nor put in a link, a form or an attribute. An empty `phase=` is no filter.
-- **The Complete lane** (W-J19; `archive_page.complete`, `_lane_complete.html`). A seventh lane ends each tab's board: that tab's ten
-  most recently closed tickets (`archive.COMPLETE`) from the Archive's kept closed list, by the Archive's own tab rule and order
-  (newest accepted first), each a card in the cards' classes: its identifier, its phase chip when its goal is a kept goal, its title
-  (cut at 300 characters, in `<bdi>`) and when it closed in the Archive's words ("Accepted <when>, <how long> before this was drawn.").
-  The identifier links where `ticket_links.target` (W-J7's one rule) leads: for a closed ticket the Archive keeps, its tab's Archive
-  opened at it (`sub=archive&shown=<rounded up>&open=<id>#a-<id>`); one reopened since leads where an open ticket does. Under the cards,
-  "The whole Archive" (the tab's Archive sub-tab). Fewer than ten: those; none: the Archive's own "No closed ticket of this board project
-  is in the Archive."; not read yet, or the read failed: the Archive's own sentences. *Not counted, no press, no panel:* the lane is a
-  key of its own beside the six (`board["complete"]`), so no count, tab number, "N waiting", default tab or open card reads it; its
-  cards carry `data-qa-closed`, never `data-qa-card`, so `view.js` neither opens them nor says they arrived, changed or left (a ticket
-  that closes is said once, as "left", by the lane it leaves; its arrival in Complete says nothing more); `card=` of a closed ticket
-  opens nothing. A viewer sees it as a presser does. *Wide only:* it is inside the board, which the stacked list and the bubble's
-  window do not show; their visible text is as before, and its links are drawn unframed (the window's board prints as the page's).
-  Seven lanes share the row at 1100 px and up (`repeat(7, ...)`; `WIDE_PX` unchanged). From 1100 to 1279 px the row is tightened
-  for every lane (gaps, a lane head's padding, the name's and the count's type; `TIGHT_QUERY`): measured in Chromium, without it
-  "Acceptance" breaks inside the word at 1100; from 1280 px the six lanes' rules are as they were. A lane that counts a hundred or more
-  gives its name the whole head, with the count beside the line above it (`qa-lane-head-long`): beside three digits "Acceptance"
-  broke inside the word (measured at 1100, 1120, 1280 and 1300 px; on six lanes at 1100 and 1120). *The heads of a row are one height*
-  (W-J21): a lane is its head and its body (`qa-lane-body`), the lanes' grid has the two as its rows and each lane is a subgrid of them,
-  so every head is as tall as the row's tallest; in a head who the lane is for has the whole width at the top, the name and the count
-  share the line at its foot. From 1100 to 1279 px a card's button keeps its label on one line (nowrap in .76rem type: "Open to answer"
-  is 108 px in a card of 113). *The chat button* never covers what Tab moves to: with it shown the page's scroll padding holds it too
-  (1 rem above the foot bar, 3 rem tall), and so does the open card's panel, which scrolls by itself (walked by Tab in Chromium with
-  the foot bar and the button both shown, at 1100, 1279, 1440, 800 and 360 px, a panel open and not: no stop under either; with a
-  mouse a button can pass under the button while the page scrolls, and is clear again a little further on). *An engine without
-  subgrid* (the declaration dropped) draws each head at its own height, as before W-J21, in one row, nothing overlapping. *A page
-  open through the install of W-J21* (the stylesheet it was opened with, a lane's body from a newer fragment) keeps its one row of
-  lanes; in a lane drawn again the gap between its line and its first card, and above its closing line, is gone until the page is
-  loaded again (measured: b81b27b's stylesheet under this markup). *A page open through the install of this lane* gets, at its next redraw,
-  seven lanes under the six-column stylesheet it was opened with: Complete stands alone on a second row under Not started, whole and
-  readable, until the page is loaded again (measured: old page, new fragment; no overlap, no horizontal scroll). *Narrowed* (`phase=`): the phase's closed
-  tickets; the closed list keeps each ticket's goal beside its entries (`archive.Kept.goals`, never in an `Entry`: the Archive's prints
-  are as they were, and a reader of an earlier version, which takes only the keys it knows, reads the list as before; a goal is
-  kept only from the row its entry was made from, `archive._ours`, so a row the list refuses writes none, and only as the open list
-  keeps one: usable as sent and at most 100 characters; it is compared and looked up among the kept goals, never drawn); a list kept
-  before has no goals, and the narrowed lane then shows every phase and says so (`archive.EVERY_PHASE`) until the next read. Its links
-  keep the phase. *Kept current:* the lane is in the board's print, so the version moves for it only when the kept closed list is read
-  again and differs (a read that finds the same list moves nothing). A ticket that closes leaves its lane at the next read of the open
-  list (a minute) and arrives in Complete at the next read of the closed list (five minutes at most).
-- **What Complete costs the board** (the read is the Archive's own step, `archive.due`: one kept list, one floor; measured with the
-  try harness's `counts`, standard data, no `--short-periods`, one page of north open at 1440 px; before is `fc8ab10`):
-
-  | Board calls, north, one page open | before (`fc8ab10`) | after |
-  |---|---|---|
-  | first show (the closed list missing or 5 minutes old) | no `closed_tickets` | 1 `closed_tickets`, behind the page (none when the list is younger: the harness reads it at start) |
-  | each open minute, steady | 10 | 10, and 1 `closed_tickets` in one minute of five |
-  | over the first 6 minutes (counts reset at the open) | 88 | 91: 1 `closed_tickets`; the other 2 (1 `comments`, 1 `issue`) appear in minute 2 and stay level, not the lane's kind: reads of tickets that landed in another minute of the two runs |
-  | a board and an Archive both shown | 1 `closed_tickets` a period (the Archive's) | 1 a period: the same read (`tests/test_complete_lane.py`) |
-  | every tab hidden | 0 | 0 (no poll, no read) |
-  | the closed list failing | (Archive shown only) 1 try a minute | W-J20: backed off as the board's own read, to 1 try in 5 minutes (about 12 an hour) while any board or Archive is open |
-  | a Complete card clicked | (none) | the Archive at it: 1 `comments` read for its rundown when none is kept for it (the Archive's own open) |
-
-  So **+1 `closed_tickets` call per project per 5 open minutes, about 12 an hour**, and 1 at a first show when the list is missing or old.
-  However many pages, tabs and people ask (measured: 500 requests of `/` and `/view/version` from 10 sessions of 2 people at once, with
-  the list due: 1 call), and, since W-J20, about 12 tries an hour per project (before: 60) while the closed list fails and a board or an Archive is open.
-  The read is behind the page, as the lanes' reads are, and takes the project's read lock as an open Archive's did. *With the closed
-  read hanging* (measured, the read held for 30 s; the real board call gives up after 5): the page, the poll, the fragment, a press
-  and a saved note answer in their usual time (24 to 65 ms), a press calls the board itself and waits for nothing; the lists' own
-  refresh that falls due is queued and runs when the closed read ends. *No board drawn, no read:* while no waiting list is kept (the
-  board has never answered) the page draws no board, and neither it nor its poll has the closed list read (`board_shown`): an open
-  then reads the board in its request under the same lock, and would otherwise wait for a hanging closed read (measured before this
-  rule: 12 s). An Archive opened reads the list as before.
-  *Trying it:* `ctl ticket '{"project":"north","identifier":"NTH-401","round":"closed"}'` (the stand-in stamps a ticket closed now with
-  the run's time): it leaves its lane at the next read of the open list and heads Complete at the next read of the closed list, at
-  most five minutes later (`ctl clock '{"forward":300}'` to see it at once; `--short-periods` does not shorten it).
+**The store.** The open list is kept in a table of its own, `open_lanes` (the lanes are named anew, and the version before would draw a
+lane it does not know); `open_tickets` is emptied at each save. From `a70c959`'s store this version opens clean and reads the open list
+afresh: **every lane wait of a card with no section starts again at the install** (the rounds' and planning's waits are their stays, kept);
+Start's waits start again too (its stays are under `backlog` now). On a rollback, `a70c959` finds `open_tickets` empty and reads it
+afresh (its lane waits start again, nothing else); the presses' new `agent` column is ignored by it; a kept waiting list is read by it
+as before (a Backlog ticket in it is shown as its Not started, and its Start press is refused at the fresh read: no fdr_start).
 
 ### The board chat
 
@@ -2783,30 +2390,34 @@ their own start scripts, proxy or test data. It is test support: not in the imag
   (`goal-<project>-1` "exec-try-first", `goal-<project>-2` "exec-try-second") and these tickets; with it on, the Archive and the
   accepted list also hold its two closed ones (P-411, P-440):
 
-  | Ticket | Status, label | Held by | Goal | What it is for |
+  | Ticket | Status, tag | Held by | Goal | What it is for |
   |---|---|---|---|---|
   | P-401 | `todo` | FW_Parallel_Developer | 1 | not picked up (no run); its description ends `Cut from P-440`; it blocks P-409 |
-  | P-402 | `in_progress` | FW_Parallel_Developer | 1 | a run active now; it blocks P-415 |
-  | P-403 | `in_progress`, 8 h | FW_Orchestrator | 1 | slow: in progress more than six hours, its last run ended 8 h ago, none active |
-  | P-404 | `in_progress` | nobody | none | held by nobody, no run |
-  | P-405 | `backlog` | FW_Strategist (another agent) | none | a description longer than the list's cut (`descriptionTruncated`) |
-  | P-406 | `in_review` | FW_Refactor_Developer | 2 | In review; a run ended an hour ago; its description names the other board's 401 and P-9999 (no ticket) |
-  | P-407 | `in_review` | FW_Paperclip_Lead | none | the Lead's, no label |
-  | P-408 | `blocked` | FW_Parallel_Developer | none | blocked with no label and no link: stopped |
+  | P-402 | `in_progress`, `dev_build` | FW_Parallel_Developer | 1 | a run active now; it blocks P-415 |
+  | P-403 | `in_progress`, `dev_build`, 8 h | FW_Orchestrator | 1 | slow: In Progress more than six hours, its last run ended 8 h ago (Ask the team) |
+  | P-404 | `in_progress`, no tag | nobody | none | held by nobody, no run; its card says it has no tag |
+  | P-405 | `backlog` | FW_Strategist | none | waits for Start; a description longer than the list's cut (`descriptionTruncated`) |
+  | P-406 | `in_progress`, `dev_refactor` | FW_Refactor_Developer | 2 | a run ended an hour ago; its description names the other board's 401 and P-9999 (no ticket) |
+  | P-407 | `in_progress`, `lead_review` | FW_Paperclip_Lead | none | accepted, with the Lead |
+  | P-408 | `blocked`, no tag | FW_Parallel_Developer | none | no tag and no link: its card says it has no tag |
   | P-409 | `blocked` | FW_Orchestrator | 2 | blocked by P-401, which is open |
   | P-410 | `blocked` | FW_Parallel_Developer | `goal-<project>-gone` | blocked by P-411, which is closed; its goal is no longer in the board's goals (W-J6: no phase shown) |
   | P-411 | `done` | FW_Parallel_Developer | none | the closed blocker |
+  | P-415 | `blocked`, `fdr_blocked` | FW_Parallel_Developer | 1 | waits for the founder (Open to answer), and blocked by P-402 (open) |
   | P-416 | `blocked` | FW_Orchestrator | none | waiting on its child P-417 (count 1, `active_child`; `blockedBy` empty) |
   | P-417 | `todo` | FW_Parallel_Developer | none | the open child of P-416 |
-  | NTH-418 (north only) | `blocked`, `fdr_start` | FW_Developer | none | waits for Start; its row counts 1 because of its open child NTH-419 (`active_child`), its `blockedBy` is `[]`, so Start sets it `in_progress` |
+  | P-420 | `blocked`, `fdr_question` | FW_Parallel_Developer | none | asks the founder outside Planning (Open to answer), with no agent's comment |
+  | P-421 | `blocked`, `str_question` | FW_Strategist | none | the Strategist's question: drawn, not counted, no button |
+  | P-422 | `in_review`, `fdr_qa_1` | FW_Developer, no person | none | counted, no button: its section says no person is assigned |
+  | P-423 | `in_review`, no tag | a person | none | not counted, no button: its card says it carries neither tag |
+  | NTH-418 (north only) | `backlog` | FW_Developer | none | waits for Start; its row counts 1 because of its open child NTH-419 (`active_child`), its `blockedBy` is `[]`, so Start sets it `todo` |
   | NTH-419 (north only) | `todo` | FW_Parallel_Developer | none | the open child of NTH-418 |
-  | P-2 (standard) | `blocked`, `fdr_qa_1` | FW_Developer | 2 | carries the `needs_attention` no-link form (count 0); W-J6: a section of the stacked list with a phase |
-  | P-415 | `blocked`, `fdr_blocked` | FW_Parallel_Developer | 1 | waiting on the founder by label, and blocked by P-402 (open): the label wins |
-  | P-420 | `blocked`, `fdr_question` | FW_Parallel_Developer | none | W-J12: asks the founder outside Planning (Open to answer), with no agent's comment |
+  | P-2 (standard) | `in_review`, `fdr_qa_1` | a person | 2 | carries the `needs_attention` no-link form (count 0); W-J6: a section of the stacked list with a phase |
   | P-440 | `done`, Planning | FW_Strategist | none | a closed planning ticket; its closing comment: "Cut as P-401 and P-409; added to P-402. Not ours: <other>-401 is the other board's, and P-9999 was never made." |
 
-  The standard tickets are in the open list too, with no goal (but P-2), no run and no link. `fdr_start` tickets are W-J1's (`--with w_j1`); the two layers go together (`--with w_j1 --with w_j3`), and W-J1's
-  tickets then carry the same shapes. With `w_j3` alone, north's board has `fdr_start` too, for NTH-418.
+  The standard tickets are in the open list too, with no goal (but P-2), no run and no link: rounds 1 and 2 In Review, assigned to the
+  person `u-founder` (one assignee: no agent), planning tickets Blocked and the Strategist's. Backlog tickets with blockers are W-J1's
+  (`--with w_j1`); the two layers go together (`--with w_j1 --with w_j3`).
 - **Ticket identifiers in text** (`--with w_j7`, W-J7, with `--with w_j3`): on each board P-1's newest `## What to try` names an open
   ticket with a section (P-2: its card), an open one of the team's with none (P-401: the board), a closed one the Archive keeps
   (P-440), one not kept (P-9999), the other board's 401, look-alikes, one in code and
@@ -2853,14 +2464,14 @@ with TryBrowser("<scratch>/run1") as browser:                 # PLAYWRIGHT_BROWS
     opened.note("NTH-3", "a note"); opened.press("NTH-3", "Save note"); opened.notify("NTH-3")
     opened.show_tab("Planning"); opened.show_archive(); opened.send_to_team("NTH-125")
     opened.hide(); opened.show()                              # a hidden tab, emulated (headless Chromium never hides one)
-    opened.card("NTH-4"); opened.open_card("NTH-2")           # W-J5: a card on the six-lane board (wide), by its WHOLE identifier
+    opened.card("NTH-4"); opened.open_card("NTH-2")           # W-J5: a card on the board of lanes (wide), by its WHOLE identifier
     opened.card_button("NTH-4", "Accept")                     # a card's Start or Accept (buttons); "Open to try" is a link: open_card
     opened.shot("after")                                      # <dir>/shots/after.png
 ```
 
 Every `open` has a fresh profile (`<dir>/browser/<project>-<user>-...-<n>`), so it signs in afresh however many scripts ran before;
 `profile=opened.profile` opens one again, already signed in. The tickets and buttons are found by role and name (an article holding
-the identifier; the button's name), so the helper is about what a person sees, not the markup. On the six-lane board (wide) a
+the identifier; the button's name), so the helper is about what a person sees, not the markup. On the board of lanes (wide) a
 person sees cards, and a ticket's section only while its card is open: there `tickets()` gives the identifiers of the cards shown, in
 the lanes' order, `ticket(identifier)` (and so `press`, `note`, `notify`) finds the open card's section and says to `open_card` it
 when it is not open, `open_card(identifier)` opens one by its identifier link ("Open to try" and "Open to answer" are links, not
@@ -2890,7 +2501,7 @@ the run's clock is ahead. The actions, named in `tools/try/trycontrol.py`:
 | `state` | (GET) | the run: sources, options, ports, hosts, the seeded pressed and held tickets, each project's tokens |
 | `clock` | `{"forward": 120}` | moves the clock of the service and the board forward |
 | `board` | `{"project", ...}` with any of `"fail": {"who_am_i": "words"}`, `"refuse": {"update_issue": {"status": 422, "body": {"message": "ticket is locked"}}}`, `"dead": true`, `"sleep": {"issue": 3}`, `"issue_fails": {"id-NTH-7": "words"}`, `"answer_lost": {"update_issue": "update without its comment"}`, `"write_lost": [...]`, `"slow": [2, 50]`, `"comments_land"`, `"reopens_on_comment"`, `"blocked_at"`, `"goals": [{"id": "g-1", "title": "exec-one"}]` (W-J3: the company's goals, each with `id` and `title` and any other of a goal's fields, the rest made up; `[]`: none), `"filler": 30` (W-J3: that many open filler tickets, `<prefix>-7001` up, so the open list comes back full at a limit up to what it holds; `0` takes them away), `"label": "fdr_start"` (W-J14: makes that label on the board, as when a board first gets it: it joins the board's own labels, which `ticket ... "round": "start"` alone does not do; `fdr_start` or `fdr_blocked`; the answer's `labels` are the board's), `"lands_late": "NTH-97"` (needs an update that reached the board: hold the press with `slow`, not `write_lost`, before it; the last update sent for that ticket lands now, its comment with it; an update the board already applied is not applied again, as the comment is the real board's second write and changes nothing else) | how the stand-in board answers; GET `board?project=north` says how it is set (see below) |
-| `ticket` | `{"project", "identifier", "round": "1"\|"2"\|"planning"\|"start"\|"closed"\|"none", "set": {"title", "status", "updatedAt", "blockedTransitionAt", ...}, "comment": {"body", "authorType"}, "read": false}`; and (W-J3) any of `"assignee": "FW_Orchestrator"` (an agent's name; `null`: nobody), `"status": "in_progress"` (an open status), `"blocked_by": ["NTH-401"]` (W-J1, W-J3: the tickets it waits on, `[]` for none; its list row's `blockerAttention` and its single read's `blockedBy`, which the Start press reads again, follow where they stand), `"children": ["NTH-417"]` (the child tickets it waits on; `[]`: none), `"goal": "goal-north-1"` (`null`: none), `"run": "active"\|"finished"\|"none"` with `"run_hours"` | adds or changes a ticket (labels follow its round; `start` is `fdr_start`, which only the `w_j1` and `w_j3` layers put on north's board; `"none"` takes them off and leaves it open), then the service reads it (`"read": false`: not yet); the answer has the ticket as kept, its `row` in the open list (null when closed) and its `links` (`blockedBy`, `blocks`): those two are only under `links`, never in `ticket` or `row`, and are the links made here with `blocked_by` (a list a ticket was given with `set` or by a layer is in `ticket`; `get issues/<id>` is the single read as the service gets it, with both); GET `ticket?project=north&identifier=NTH-1` reads it with its comments |
+| `ticket` | `{"project", "identifier", "round": "1"\|"2"\|"planning"\|"backlog"\|"closed"\|"none", "set": {"title", "status", "updatedAt", "blockedTransitionAt", ...}, "comment": {"body", "authorType"}, "read": false}`; and (W-J3) any of `"assignee": "FW_Orchestrator"` (an agent's name; `null`: nobody), `"status": "in_progress"` (an open status), `"blocked_by": ["NTH-401"]` (W-J1, W-J3: the tickets it waits on, `[]` for none; its list row's `blockerAttention` and its single read's `blockedBy`, which the Start press reads again, follow where they stand), `"children": ["NTH-417"]` (the child tickets it waits on; `[]`: none), `"goal": "goal-north-1"` (`null`: none), `"run": "active"\|"finished"\|"none"` with `"run_hours"` | adds or changes a ticket (labels follow its round; `start` is `fdr_start`, which only the `w_j1` and `w_j3` layers put on north's board; `"none"` takes them off and leaves it open), then the service reads it (`"read": false`: not yet); the answer has the ticket as kept, its `row` in the open list (null when closed) and its `links` (`blockedBy`, `blocks`): those two are only under `links`, never in `ticket` or `row`, and are the links made here with `blocked_by` (a list a ticket was given with `set` or by a layer is in `ticket`; `get issues/<id>` is the single read as the service gets it, with both); GET `ticket?project=north&identifier=NTH-1` reads it with its comments |
 | `read` | `{"project", "kinds": ["view"]}` | the service reads now, in the control's own thread, and answers when every read has ended: `view` (what an open reads, the lanes' step among it), or any of `board`, `runs`, `apps`, `pulls` and `archive` (these two whatever their age), `accepted`, `git`, `lanes` (W-J4). Its answer's `kept` is when the waiting list kept now was read, `null` when none is kept (after `forget`, a read of kinds that do not read it) |
 | `switch` | `{"project", "name", "on"}` | a feature switch of one project, as the settings page sets it; none is declared since W-J16, so every name is refused in a sentence |
 | `counts` | (GET), `{"reset": true}` | the board's calls by name, per project, since the start (the start's own reads are not counted) or the last reset. A name is there only once it was called: a run nobody has opened a page of answers `{}` for each project. To compare before and after, open a page or `read` first, so that "before" holds the calls you compare |
@@ -3013,14 +2624,20 @@ variable into words):
   '{"project":"north","kinds":["lanes"]}'` reads it alone. Fail one: `c board '{"project":"north","fail":
   {"open_tickets":"words"}}'` (or `"sleep":{"open_tickets":5,"goals":5}` for a board that does not answer them): today's list, apps and
   page are read as before, and `kept` keeps the last read with the failure beside it.
-- *The six-lane board* (W-J5; start with `--with w_j3 --with w_j1`):
+- *The board of lanes* (W-J5, W-J22; start with `--with w_j3 --with w_j1`):
   `c read '{"project":"north"}'`, open the view at 1100 px or wider. A card on the move:
-  `c ticket '{"project":"north","identifier":"NTH-404","status":"in_review","assignee":"FW_Refactor_Developer"}'`, then `c clock
+  `c ticket '{"project":"north","identifier":"NTH-404","status":"blocked","tags":["fdr_blocked"]}'`, then `c clock
   '{"forward":70}'` for the poll's next read. A list that comes back full: `c board '{"project":"north","filler":600}'`.
-- *A board that first gets `fdr_start`* (W-J14; a run without `--with w_j1`): `c board '{"project":"north","label":"fdr_start"}'`, `c ticket
-  '{"project":"north","identifier":"NTH-70","round":"start"}'`, then `c clock '{"forward":70}'` and `c read '{"project":"north"}'`: the
-  stacked list shows nothing of it until the hourly labels ask (`c clock '{"forward":3700}'`, `c read`) or `c restart '{}'` when the open list is not read (`c board '{"project":"north","fail":{"open_tickets":"x"}}'`);
-  otherwise its card is there at the first read ("Its Start button will be here...") and its Start at the second.
+- *The presses' refusals* (W-J22): take a tag or an agent off the board, `c board '{"project":"north","remove_label":"dev_refactor"}'`
+  or `'{"project":"north","remove_agent":"FW_Refactor_Developer"}'`, then `c forget '{"project":"north","tables":["board_list"]}'` (the
+  ids kept from the board are dropped, as a refusal over an id drops them) and reload; press QA complete on NTH-1: nothing is written and the answer names
+  what is missing; put it back with `'{"project":"north","label":"dev_refactor"}'`. A ticket In Review with no person:
+  `c ticket '{"project":"north","identifier":"NTH-1","assignee":"FW_Developer"}'`. Send back with no agent to return to: a `## What to
+  try` comment by a person, `c ticket '{"project":"north","identifier":"NTH-1","comment":{"body":"## What to try\nmine","authorType":"user"}}'`.
+- *The runs the stand-in starts* (W-J22, as seen on a live board): a ticket set `todo` with an agent gets a run at once and is moved to
+  `in_progress`; an update handing a ticket to an agent in progress starts its run; reassigning away cancels a run under way; a ticket
+  in the Backlog, or In Review with a person, gets none. `c get '{"project":"north","path":"companies/co-north/heartbeat-runs?limit=50"}'`
+  shows them. An update naming an agent while a person holds the ticket, without clearing the person, is refused 422 (one assignee).
 - *Take a ticket's labels off:* `c ticket '{"project":"north","identifier":"NTH-1","round":"none"}'`: open, in no label's list (off
   today's page), in the open list; a closed ticket comes back `todo`. To have a ticket leave the board's open tickets, `"round":"closed"`.
 - *A press held past its 30 s* (a run with the front): `c front '{"hold":{"path":"/press","seconds":40}}'`, press in the browser: the
@@ -3042,12 +2659,13 @@ variable into words):
   **Finish this press**. `write_lost` and `answer_lost` do not give it (no comment of the press with the label still on), and
   `"slow":[2,50]` lands by itself before the ten minutes.
 - *A planning ticket:* `c scenario '{"name":"planning","project":"north","identifier":"NTH-90","blocked":true}'`.
-- *The Start press* (W-J1): start with `--with w_j1`, then `c read '{"project":"north"}'`. North's App tab shows NTH-60 (no blocker) and NTH-61 (waits on NTH-62, open) as Not started, before
-  the QA tickets; the Website tab NTH-63. South's board has no `fdr_start` label: nothing of it is drawn there. Close the blocker:
+- *The Start press* (W-J1, W-J22): start with `--with w_j1`, then `c read '{"project":"north"}'`. North's App tab shows NTH-60 (no blocker) and NTH-61 (waits on NTH-62, open) in the Backlog, before
+  the QA tickets; the Website tab NTH-63. Close the blocker:
   `c ticket '{"project":"north","identifier":"NTH-62","set":{"status":"done"}}'`; give a ticket one:
   `c ticket '{"project":"north","identifier":"NTH-60","blocked_by":["NTH-62"]}'` (the page drawn before it still says none, and the
-  press decides by its own read). The stand-in answers the press as the board does: the update (labels; status and assignee only when
-  sent), then its comment. It does not start a ticket by itself when its blocker closes, as the real board does.
+  press decides by its own read). The stand-in answers the press as the board does: the update (`todo`, or `blocked` with a blocker
+  open), then its comment; `todo` starts a run and moves the ticket In Progress. It does not start a Blocked ticket by itself when its
+  blocker closes, as the real board does.
 - *A chat send with a half fails as with a real key:* post the chat a conversation holding `\ud800` (as `JSON.stringify` writes a lone
   half); the answer is the stop line "The chat could not get an answer. Send it again to ask again." and the log says "the model's call
   ended as failed (UnicodeEncodeError)". `c model '{"project":"north","sdk_encoding":false}'` lets the half through.

@@ -25,15 +25,17 @@ STAND_IN_DOMAIN = "example.test"
 BOARD_URL = "https://board.example.test"
 GIT_API_URL = "https://git.example.test/api/v4"
 
-# The labels the service reads, by name, and the ids the stand-in board gives them.
-LABELS = {"fdr_qa_1": "label-1", "fdr_qa_2": "label-2", "lead_review": "label-3", "fdr_question": "label-4"}
-# W-J1: fdr_start is on a stand-in board only where the w_j1 layer puts it (north), so south is a board without it.
-START_LABEL, START_LABEL_ID = "fdr_start", "label-5"
-# W-J3: fdr_blocked, on both boards where the w_j3 layer puts it.
-LAYER_LABELS = {START_LABEL: START_LABEL_ID, "fdr_blocked": "label-6"}
-ROUND_LABEL = {"1": "fdr_qa_1", "2": "fdr_qa_2", "planning": "fdr_question", "start": START_LABEL}
+# The tags (labels) of a board, by name, and the ids the stand-in board gives them (W-J22: the stops inside a status; paperclip-mode.md
+# "Statuses and tags"). Every board has them all; the control's `board {"remove_label": name}` takes one away, `{"label": name}` puts it
+# back, for the presses' refusals.
+LABELS = {"fdr_qa_1": "label-1", "fdr_qa_2": "label-2", "lead_review": "label-3", "fdr_question": "label-4", "dev_build": "label-7",
+          "dev_refactor": "label-8", "fdr_blocked": "label-6", "str_question": "label-9"}
+LAYER_LABELS = dict(LABELS)
+ROUND_LABEL = {"1": "fdr_qa_1", "2": "fdr_qa_2", "planning": "fdr_question"}
 AGENTS = [{"id": "a-builder", "name": "FW_Developer"}, {"id": "a-ref", "name": "FW_Refactor_Developer"},
           {"id": "a-lead", "name": "FW_Paperclip_Lead"}, {"id": "a-strat", "name": "FW_Strategist"}]
+# W-J22: the person a ticket In Review is assigned to (the board's user id: the stand-in has no user names, nor does the service read any).
+FOUNDER = "u-founder"
 # The two users of every project: one may press, one may only look.
 PRESSER, VIEWER = "presser", "viewer"
 # The commit every app says is deployed on dev, the one live, and how many commits dev is ahead of live.
@@ -179,14 +181,16 @@ def _off_every_list(board, tid: str) -> None:
 
 def put_ticket(board, now: float, identifier: str, round_: Optional[str] = None, fields: Optional[Mapping[str, Any]] = None,
                comment: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
-    """Adds a ticket, or changes one. `round_`: "1", "2", "planning" or "start" (it waits there, under that label), "closed" (status done, in
-    the Archive's list; an open ticket closed so is stamped `completedAt` and `updatedAt` now), "none" (open with no label: its labels are taken off, and a closed ticket is `todo` again) or None (where it is). `fields` are set on the ticket and its list row as they are (any
+    """Adds a ticket, or changes one. `round_`: "1" or "2" (In Review, tagged fdr_qa_1 or fdr_qa_2, assigned to the founder: W-J22),
+    "planning" (Blocked, tagged fdr_question, the Strategist's), "backlog" (in the Backlog, untagged, its builder's: it waits for Start),
+    "closed" (status done, in the Archive's list; an open ticket closed so is stamped `completedAt` and `updatedAt` now), "none" (open with
+    no tag: its tags are taken off, and a closed ticket is `todo` again) or None (where it is). `fields` are set on the ticket and its list row as they are (any
     field the board sends: title, status, updatedAt, blockedTransitionAt, projectId, description, ...; None removes one). `comment` is
     added to its comments: `body`, and `authorType` ("agent" or "user"), `createdAt`, `authorAgentId` when given. The ticket, as kept."""
     tid = ticket_id(identifier)
     known = board.issues.get(tid)
     if known is None and round_ is None:
-        raise KeyError("%s is not on the board: say where it goes (round 1, 2, planning, closed or none) to add it" % identifier)
+        raise KeyError("%s is not on the board: say where it goes (round 1, 2, planning, backlog, closed or none) to add it" % identifier)
     ticket = dict(known) if known is not None else {
         "id": tid, "identifier": identifier, "title": "Ticket %s" % identifier, "projectId": "p1", "status": "blocked",
         "assigneeAgentId": "a-builder", "updatedAt": at(now), "labels": [], "labelIds": [],
@@ -195,9 +199,14 @@ def put_ticket(board, now: float, identifier: str, round_: Optional[str] = None,
         _off_every_list(board, tid)
         if round_ in ROUND_LABEL:
             label = _label(ROUND_LABEL[round_])
-            ticket.update(labels=[label], labelIds=[label["id"]], status=ticket["status"] if ticket["status"] != "done" else "blocked")
+            ticket.update(labels=[label], labelIds=[label["id"]])
             if round_ == "planning":
-                ticket.update(projectId="pp", assigneeAgentId="a-strat")
+                ticket.update(projectId="pp", assigneeAgentId="a-strat", assigneeUserId=None, status="blocked")
+            else:           # W-J22: a ticket waiting for him is In Review and assigned to him: one assignee, so no agent holds it
+                ticket.update(status="in_review", assigneeAgentId=None, assigneeUserId=FOUNDER)
+        elif round_ == "backlog":
+            ticket.update(labels=[], labelIds=[], status="backlog", assigneeUserId=None,
+                          assigneeAgentId=ticket.get("assigneeAgentId") or "a-builder")
         elif round_ == "closed":
             if ticket["status"] != "done":          # closed now: the board stamps the time (W-J19: it heads the Archive and Complete)
                 ticket.update(completedAt=at(now), updatedAt=at(now))
@@ -206,7 +215,7 @@ def put_ticket(board, now: float, identifier: str, round_: Optional[str] = None,
         elif round_ == "none":
             ticket.update(labels=[], labelIds=[], status="todo" if ticket["status"] == "done" else ticket["status"])
         else:
-            raise ValueError("%r is not a place for a ticket: say 1, 2, planning, closed or none" % round_)
+            raise ValueError("%r is not a place for a ticket: say 1, 2, planning, backlog, closed or none" % round_)
     for key, value in (fields or {}).items():
         if value is None:
             ticket.pop(key, None)
@@ -218,7 +227,7 @@ def put_ticket(board, now: float, identifier: str, round_: Optional[str] = None,
     for name in names:
         if name in known:
             board.rows_by_label.setdefault(known[name], []).append(dict(ticket))
-    if round_ == "start" and hasattr(board, "blocked_by"):
+    if round_ == "backlog" and hasattr(board, "blocked_by"):
         board.blocked_by.setdefault(tid, [])          # its single read says it waits on nothing until a blocker is set
     if ticket.get("status") == "done" and not names:
         board.rows_by_status.setdefault("done", []).insert(0, dict(ticket))
@@ -232,13 +241,11 @@ def put_ticket(board, now: float, identifier: str, round_: Optional[str] = None,
 
 def waiting(board, now: float, identifier: str, round_: str, tab: str = "p1", blocked: bool = False, hours: float = 3.0,
             title: str = "") -> Dict[str, Any]:
-    """A ticket waiting in round 1 or 2 with its "What to try"; `blocked`: the row carries the time it was blocked, as a blocked
-    ticket's does (a ticket in review carries none)."""
+    """A ticket waiting in round 1 or 2 (In Review, tagged, the founder's: W-J22) with its "What to try", written by its builder;
+    `blocked`: the row also carries a `blockedTransitionAt` (the time a stay is shown from, as the board's blocked rows do)."""
     fields: Dict[str, Any] = {"projectId": tab, "title": title or "Waiting in round %s: %s" % (round_, identifier), "updatedAt": at(now, hours)}
     if blocked:
         fields["blockedTransitionAt"] = at(now, hours)
-    else:
-        fields["status"] = "in_review"
     found = put_ticket(board, now, identifier, round_, fields,
                        {"body": "## What to try\nOpen %s and try what its title says." % identifier, "authorType": "agent",
                         "authorAgentId": "a-builder", "createdAt": at(now, hours)})
@@ -250,8 +257,7 @@ def waiting(board, now: float, identifier: str, round_: str, tab: str = "p1", bl
 
 def planning(board, now: float, identifier: str, blocked: bool = False, hours: float = 5.0) -> Dict[str, Any]:
     """A planning ticket: the Strategist's question, waiting for an answer."""
-    fields: Dict[str, Any] = {"title": "A question from planning: %s" % identifier, "updatedAt": at(now, hours),
-                              "status": "blocked" if blocked else "in_review"}
+    fields: Dict[str, Any] = {"title": "A question from planning: %s" % identifier, "updatedAt": at(now, hours)}
     if blocked:
         fields["blockedTransitionAt"] = at(now, hours)
     return put_ticket(board, now, identifier, "planning", fields,
@@ -279,23 +285,22 @@ def pull_request(githost, project: str, repo: str, number: int, identifier: str,
 
 
 def start_ticket(board, now: float, identifier: str, blocked_by: Iterable[str] = (), tab: str = "p1", hours: float = 2.0) -> Dict[str, Any]:
-    """W-J1: a ticket carrying fdr_start, blocked and its builder's as the board cuts one, waiting on the tickets `blocked_by` names (by
-    identifier). The stand-in board says its blockers as the live one does: the list row's `blockerAttention`, the single read's
-    `blockedBy`, both from where those tickets stand when it is read."""
-    found = put_ticket(board, now, identifier, "start", {"projectId": tab, "title": "Not started yet: %s" % identifier,
-                                                         "updatedAt": at(now, hours), "blockedTransitionAt": at(now, hours),
-                                                         "description": "**What:** a made-up ticket waiting for Start."})
+    """W-J22: a ticket in the Backlog, its builder's as the board cuts one (no run until it is Todo), waiting on the tickets `blocked_by`
+    names (by identifier). The stand-in board says its blockers as the live one does: the list row's `blockerAttention`, the single
+    read's `blockedBy`, both from where those tickets stand when it is read."""
+    found = put_ticket(board, now, identifier, "backlog", {"projectId": tab, "title": "In the Backlog: %s" % identifier,
+                                                           "updatedAt": at(now, hours),
+                                                           "description": "**What:** a made-up ticket waiting for Start."})
     board.blocked_by[ticket_id(identifier)] = [ticket_id(one) for one in blocked_by]
     return found
 
 
 def w_j1(world: "World") -> None:
-    """W-J1, the Start press: fdr_start on north's board (south's has none: nothing of it is drawn there). Identifiers 60-69.
-    NTH-60 waits for Start with no blocker; NTH-61 waits for Start and on NTH-62, which is open (in progress, in no list); NTH-63 waits for
-    Start on the Website tab. Close the blocker: `ticket {"project":"north","identifier":"NTH-62","set":{"status":"done"}}`; give a ticket
-    one: `ticket {"project":"north","identifier":"NTH-60","blocked_by":["NTH-62"]}`."""
+    """The Start press (W-J1, W-J22: Backlog to Todo), on north. Identifiers 60-69. NTH-60 is in the Backlog with no blocker; NTH-61 is in
+    the Backlog and blocked by NTH-62, which is open (in progress); NTH-63 is in the Backlog on the Website tab. Close the blocker:
+    `ticket {"project":"north","identifier":"NTH-62","set":{"status":"done"}}`; give a ticket one:
+    `ticket {"project":"north","identifier":"NTH-60","blocked_by":["NTH-62"]}`."""
     now, north = world.now, world.boards["north"]
-    north.label_ids[START_LABEL] = START_LABEL_ID
     put_ticket(north, now, "NTH-62", "none", {"title": "The ticket NTH-61 waits on", "status": "in_progress"})
     start_ticket(north, now, "NTH-60", hours=5)
     start_ticket(north, now, "NTH-61", blocked_by=["NTH-62"], hours=4)
@@ -369,8 +374,11 @@ def _set_run(board, now: float, tid: str, state: str, hours: float) -> None:
 
 
 def lanes(board, now: float, identifier: str, assignee: Any = _UNSET, status: Any = _UNSET, blocked_by: Any = _UNSET,
-          goal: Any = _UNSET, run: Any = _UNSET, run_hours: float = 0.2, children: Any = _UNSET) -> Dict[str, Any]:
-    """Changes what places a ticket in a lane (W-J3), each only when given: `assignee` an agent's name (None: nobody holds it),
+          goal: Any = _UNSET, run: Any = _UNSET, run_hours: float = 0.2, children: Any = _UNSET, person: Any = _UNSET,
+          tags: Any = _UNSET) -> Dict[str, Any]:
+    """Changes what a ticket's card shows (W-J3, W-J22), each only when given: `assignee` an agent's name (None: no agent; a ticket has
+    one assignee, so naming an agent takes the person off), `person` a person's board id (None: no person; naming one takes the agent off),
+    `tags` the names of its tags ([]: none; each a tag of the board),
     `status` an open status (a ticket closes with round "closed"), `blocked_by` the identifiers it is blocked by ([]: none), `goal` a
     goal id of the board (None: no goal), `run` active, finished or none (`run_hours`: since when, or how long ago it ended), `children` the identifiers of the child
     tickets it waits on ([]: none; a child counts as a blocker in the list row and is not in `blockedBy`). Raises
@@ -381,6 +389,20 @@ def lanes(board, now: float, identifier: str, assignee: Any = _UNSET, status: An
     changes: Dict[str, Any] = {}
     if assignee is not _UNSET:
         changes["assigneeAgentId"] = _agent_id(board, assignee)
+        if assignee is not None:
+            changes["assigneeUserId"] = None
+    if person is not _UNSET:
+        if person is not None and not (isinstance(person, str) and person):
+            raise ValueError("person is a person's board id (e.g. %s), or null" % FOUNDER)
+        changes["assigneeUserId"] = person
+        if person is not None:
+            changes["assigneeAgentId"] = None
+    if tags is not _UNSET:
+        known = _label_ids(board)
+        if not isinstance(tags, list) or not all(isinstance(one, str) and one in known for one in tags):
+            raise ValueError("tags is a list of the board's tags (%s)" % ", ".join(sorted(known)))
+        changes["labels"] = [{"id": known[one], "name": one} for one in tags]
+        changes["labelIds"] = [known[one] for one in tags]
     if status is not _UNSET:
         if status not in OPEN_STATUSES:
             raise ValueError("status is one of %s (a ticket leaves with round closed), not %r" % (", ".join(OPEN_STATUSES), status))
@@ -417,14 +439,15 @@ def lanes(board, now: float, identifier: str, assignee: Any = _UNSET, status: An
 
 
 def lane_ticket(board, now: float, identifier: str, status: str, assignee: Optional[str], hours: float, title: str,
-                tab: str = "p1", goal: Optional[str] = None, description: str = "") -> Dict[str, Any]:
-    """An open ticket with no label, held by `assignee` (an agent's name, or None), in `status`, last changed `hours` ago."""
+                tab: str = "p1", goal: Optional[str] = None, description: str = "", tags: Any = _UNSET) -> Dict[str, Any]:
+    """An open ticket held by `assignee` (an agent's name, or None), in `status`, last changed `hours` ago, with `tags` (none when not
+    given)."""
     fields: Dict[str, Any] = {"projectId": tab, "title": title, "status": status, "updatedAt": at(now, hours),
                               "description": description or "**What:** %s, a made-up ticket of the try harness." % title}
     if status == "blocked":
         fields["blockedTransitionAt"] = at(now, hours)
     put_ticket(board, now, identifier, "none", fields)
-    return lanes(board, now, identifier, assignee=assignee, goal=goal)
+    return lanes(board, now, identifier, assignee=assignee, goal=goal, tags=tags)
 
 
 def filler(board, now: float, count: int) -> None:
@@ -442,42 +465,44 @@ def filler(board, now: float, count: int) -> None:
 
 
 def w_j3(world: "World") -> None:
-    """The tickets of the lanes, on both projects. Identifiers 401-449 and 7001 up (filler) are this layer's.
-    The agents gain FW_Parallel_Developer and FW_Orchestrator; the board gains the label fdr_blocked and two goals. P is the prefix:
-    P-401 todo, a builder's, no run, goal 1, its description `Cut from P-440`; P-402 in progress, a builder's, running now, goal 1;
-    P-403 in progress 8 hours, FW_Orchestrator's, its last run ended 8 hours ago (slow), goal 1; P-404 in progress, nobody's, no run;
-    P-405 backlog, FW_Strategist's, a description longer than the list's cut; P-406 in review, FW_Refactor_Developer's, a run ended an
-    hour ago, goal 2, its description naming the other project's P-401 and P-9999 (no ticket); P-407 in review, FW_Paperclip_Lead's;
-    P-408 blocked with no link (stopped); P-416 blocked, waiting on its child P-417 (todo); P-2 (the standard round-1 blocked
-    ticket) carries the needs_attention no-link form; on north only, NTH-418 carries fdr_start and waits on its open child NTH-419
-    (counted 1, blockedBy []: Start sets it in progress); P-409 blocked by P-401 (open), goal 2; P-410 blocked by P-411, which is closed,
-    and carries a goal the board no longer lists (W-J6: it shows no phase); P-415 carries fdr_blocked and is blocked by P-402 (open),
-    goal 1; P-2 goal 2 (W-J6: a section of the stacked list with a phase); P-440 a closed planning ticket whose closing comment names P-401, P-409, P-402, the
-    other board's 401 and P-9999; P-420 (W-J12) carries fdr_question outside Planning, a builder's, with no comment."""
+    """The tickets of the lanes (W-J3; the new shape of W-J22), on both projects. Identifiers 401-449 and 7001 up (filler) are this layer's.
+    The agents gain FW_Parallel_Developer and FW_Orchestrator; the board gains two goals. P is the prefix:
+    P-401 Todo, a builder's, no run, goal 1, its description `Cut from P-440`; P-402 In Progress `dev_build`, a builder's, running now,
+    goal 1; P-403 In Progress `dev_build` 8 hours, FW_Orchestrator's, its last run ended 8 hours ago (slow: Ask the team), goal 1; P-404
+    In Progress, nobody's, no tag (says so); P-405 Backlog, FW_Strategist's, a description longer than the list's cut; P-406 In Progress
+    `dev_refactor`, FW_Refactor_Developer's, a run ended an hour ago, goal 2, its description naming the other project's P-401 and P-9999;
+    P-407 In Progress `lead_review`, FW_Paperclip_Lead's; P-408 Blocked with no tag and no link (says so); P-409 Blocked by P-401 (open),
+    goal 2; P-410 Blocked by P-411, which is closed, with a goal the board no longer lists (W-J6: no phase); P-415 Blocked `fdr_blocked`
+    and blocked by P-402 (open), goal 1 (Open to answer); P-416 Blocked, waiting on its child P-417 (Todo); P-420 Blocked `fdr_question`
+    outside Planning, a builder's, with no comment (Open to answer); P-421 Blocked `str_question`, the Strategist's (drawn, not counted);
+    P-422 In Review `fdr_qa_1` held by an agent, no person (no button, says why); P-423 In Review, the founder's, no tag (no button, says
+    why); P-2 (the standard round-1 ticket) carries the needs_attention no-link form and goal 2; on north only, NTH-418 is in the Backlog and
+    waits on its open child NTH-419 (counted 1, blockedBy []: Start sets it Todo); P-440 a closed planning ticket whose closing comment
+    names P-401, P-409, P-402, the other board's 401 and P-9999."""
     now = world.now
     for name, board in world.boards.items():
         p, other = PROJECTS[name]["prefix"], [PROJECTS[one]["prefix"] for one in PROJECTS if one != name][0]
         known = {one.get("name") for one in board.agent_rows}
         board.agent_rows += [dict(one) for one in BUILDERS if one["name"] not in known]
-        board.label_ids["fdr_blocked"] = LAYER_LABELS["fdr_blocked"]
         board.goal_rows = [goal_row(PROJECTS[name]["company"], now, {"id": "goal-%s-%d" % (name, n), "title": title})
                            for n, title in ((1, "exec-try-first"), (2, "exec-try-second"))]
         first, second = board.goal_rows[0]["id"], board.goal_rows[1]["id"]
         lane_ticket(board, now, "%s-401" % p, "todo", "FW_Parallel_Developer", 2, "Not picked up yet", goal=first,
                     description="**What:** a made-up ticket, cut from planning.\n\nCut from %s-440" % p)
-        lane_ticket(board, now, "%s-402" % p, "in_progress", "FW_Parallel_Developer", 1, "Being built now", goal=first)
+        lane_ticket(board, now, "%s-402" % p, "in_progress", "FW_Parallel_Developer", 1, "Being built now", goal=first, tags=["dev_build"])
         _set_run(board, now, ticket_id("%s-402" % p), "active", 0.5)
-        lane_ticket(board, now, "%s-403" % p, "in_progress", "FW_Orchestrator", 8, "In progress eight hours, no run", goal=first)
+        lane_ticket(board, now, "%s-403" % p, "in_progress", "FW_Orchestrator", 8, "In progress eight hours, no run", goal=first,
+                    tags=["dev_build"])
         _set_run(board, now, ticket_id("%s-403" % p), "finished", 8)
-        lane_ticket(board, now, "%s-404" % p, "in_progress", None, 3, "Held by nobody")
+        lane_ticket(board, now, "%s-404" % p, "in_progress", None, 3, "Held by nobody, no tag")
         lane_ticket(board, now, "%s-405" % p, "backlog", "FW_Strategist", 30, "In the backlog, a long description",
                     description="**What:** a long made-up description. " + "The list row cuts it. " * 80)
-        lane_ticket(board, now, "%s-406" % p, "in_review", "FW_Refactor_Developer", 1.5, "In review by the refactor pass", goal=second,
-                    description="**What:** under review. Not to be confused with %s-401 of the other board, or %s-9999, which is no "
-                                "ticket." % (other, p))
+        lane_ticket(board, now, "%s-406" % p, "in_progress", "FW_Refactor_Developer", 1.5, "With the refactor pass", goal=second,
+                    tags=["dev_refactor"], description="**What:** under review. Not to be confused with %s-401 of the other board, or "
+                                                       "%s-9999, which is no ticket." % (other, p))
         _set_run(board, now, ticket_id("%s-406" % p), "finished", 1)
-        lane_ticket(board, now, "%s-407" % p, "in_review", "FW_Paperclip_Lead", 2, "With the Lead, no label")
-        lane_ticket(board, now, "%s-408" % p, "blocked", "FW_Parallel_Developer", 5, "Blocked with no link: stopped")
+        lane_ticket(board, now, "%s-407" % p, "in_progress", "FW_Paperclip_Lead", 2, "Accepted, with the Lead", tags=["lead_review"])
+        lane_ticket(board, now, "%s-408" % p, "blocked", "FW_Parallel_Developer", 5, "Blocked with no tag and no link")
         lane_ticket(board, now, "%s-409" % p, "blocked", "FW_Orchestrator", 4, "Waiting on an open ticket", goal=second)
         put_ticket(board, now, "%s-411" % p, "closed", {"title": "A blocker, closed", "completedAt": at(now, 2), "updatedAt": at(now, 2),
                                                         "assigneeAgentId": "a-par"})
@@ -488,25 +513,26 @@ def w_j3(world: "World") -> None:
         board.goal_rows.remove(gone)
         lanes(board, now, "%s-409" % p, blocked_by=["%s-401" % p])
         lanes(board, now, "%s-410" % p, blocked_by=["%s-411" % p])
-        label = _label("fdr_blocked")
-        lane_ticket(board, now, "%s-415" % p, "blocked", "FW_Parallel_Developer", 7, "Blocked on the founder, and on an open ticket")
-        put_ticket(board, now, "%s-415" % p, fields={"labels": [label], "labelIds": [label["id"]]},
-                   comment={"body": "Which of the two should this use?", "authorType": "agent", "authorAgentId": "a-par",
-                            "createdAt": at(now, 7)})
+        lane_ticket(board, now, "%s-415" % p, "blocked", "FW_Parallel_Developer", 7, "Blocked on the founder, and on an open ticket",
+                    tags=["fdr_blocked"])
+        put_ticket(board, now, "%s-415" % p, comment={"body": "Which of the two should this use?", "authorType": "agent",
+                                                      "authorAgentId": "a-par", "createdAt": at(now, 7)})
         lanes(board, now, "%s-415" % p, blocked_by=["%s-402" % p], goal=first)
         lanes(board, now, "%s-2" % p, goal=second)              # W-J6: a ticket waiting for him in a round, with a phase
         # W-J12: fdr_question outside Planning (Open to answer), held by a builder, with no agent's comment yet.
-        lane_ticket(board, now, "%s-420" % p, "blocked", "FW_Parallel_Developer", 3, "A question for the founder, no comment yet")
-        question = _label("fdr_question")
-        put_ticket(board, now, "%s-420" % p, fields={"labels": [question], "labelIds": [question["id"]]})
+        lane_ticket(board, now, "%s-420" % p, "blocked", "FW_Parallel_Developer", 3, "A question for the founder, no comment yet",
+                    tags=["fdr_question"])
+        lane_ticket(board, now, "%s-421" % p, "blocked", "FW_Strategist", 2, "A question for the Strategist", tags=["str_question"])
+        lane_ticket(board, now, "%s-422" % p, "in_review", "FW_Developer", 2, "In review, an agent's, no person", tags=["fdr_qa_1"])
+        lane_ticket(board, now, "%s-423" % p, "in_review", None, 2, "In review, the founder's, no tag")
+        lanes(board, now, "%s-423" % p, person=FOUNDER)
         lane_ticket(board, now, "%s-417" % p, "todo", "FW_Parallel_Developer", 2, "A child ticket, open")
         lane_ticket(board, now, "%s-416" % p, "blocked", "FW_Orchestrator", 3, "Waiting on its child ticket")
         lanes(board, now, "%s-416" % p, children=["%s-417" % p])
         board.attention_set[ticket_id("%s-2" % p)] = needs_attention(ticket_id("%s-2" % p))
         if name == "north":
-            # An fdr_start ticket waiting on an open child: its row counts 1 (active_child), its single read's blockedBy is [], so Start
-            # sets it in progress. On north only: south is the board with no fdr_start (W-J1).
-            board.label_ids[START_LABEL] = START_LABEL_ID
+            # A Backlog ticket waiting on an open child: its row counts 1 (active_child), its single read's blockedBy is [], so Start
+            # sets it Todo.
             lane_ticket(board, now, "NTH-419", "todo", "FW_Parallel_Developer", 1, "The open child of NTH-418")
             start_ticket(board, now, "NTH-418", hours=2)
             lanes(board, now, "NTH-418", children=["NTH-419"])

@@ -49,10 +49,10 @@ class LaneTest(Case):
         text = self.board_page()
         lane = complete_of(text, "p-p1")
         self.assertEqual(listed(lane), ["ACM-%d" % number for number in range(125, 115, -1)])
-        self.assertIn('<span class="qa-lane-n">7</span> Complete</h3>', lane)
-        # It is the last lane of the row, after the six.
+        self.assertIn('<span class="qa-lane-n">6</span> Done</h3>', lane)
+        # It is the last lane of the row, after the five (W-J22: Done, as the board names it).
         app = tb.board_of(text, "p-p1")
-        self.assertLess(app.rindex("Acceptance</h3>"), app.index("Complete</h3>"))
+        self.assertLess(app.rindex("Blocked</h3>"), app.index("Done</h3>"))
         # Planning has none closed here: its lane says what the Archive says of an empty list.
         self.assertIn(str(escape(archive.EMPTY)), complete_of(text, "planning"))
         self.assertEqual(listed(complete_of(text, "planning")), [])
@@ -390,32 +390,29 @@ class GoalsKeptTest(tp.PhaseCase):
 
 
 class LayoutTest(Case):
-    def test_seven_lanes_share_the_row_and_below_1280_the_row_is_tightened_not_the_breakpoint_moved(self):
+    def test_six_lanes_share_the_row_from_1100_with_no_tightened_row(self):
         from qa import lanes_page
         text = self.board_page()
-        self.assertIn("grid-template-columns: repeat(7, minmax(0, 1fr))", text)
-        self.assertEqual((lanes_page.WIDE_PX, lanes_page.TIGHT_QUERY), (1100, "(max-width: 1279px)"))
-        tight = re.search(r"@media \(max-width: 1279px\) \{(.*?)\n\}", text, re.S).group(1)
-        for rule in re.findall(r"[^{}]+\{[^{}]*\}", tight):
-            self.assertIn("body:not(.qa-framed) main.qa", rule)              # the board's own, never the stack's or the window's
-        self.assertIn(".qa-lane-head h3 { font-size: .9rem; }", tight)
+        # W-J22: six lanes again (five statuses and Done) fit from 1100 px as six did before W-J19: no tightened row.
+        self.assertIn("grid-template-columns: repeat(6, minmax(0, 1fr))", text)
+        self.assertEqual(lanes_page.WIDE_PX, 1100)
+        self.assertNotIn("@media (max-width: 1279px)", text)
 
 
 class LongCountTest(tp.PhaseCase):
     def test_a_lane_counting_a_hundred_or_more_gives_its_name_the_whole_head(self):
-        # Measured in Chromium: beside a three-digit count "Acceptance" broke inside the word (on six lanes at 1100 and 1120 px; on
-        # seven also at 1280 and 1300). Such a head puts its count beside the line above the name; no other head changes.
+        # Measured in Chromium: beside a three-digit count a long lane name broke inside the word (on six lanes at 1100 and 1120 px). Such a head puts its count beside the line above the name; no other head changes.
         heads = lambda text: re.findall(r'<div class="(qa-lane-head[^"]*)">\s*<p class="qa-lane-whose">[^<]*</p>\s*<h3[^>]*>'      # noqa: E731
                                         r'<span class="qa-lane-n">\d</span> ([^<]+)</h3>\s*<p class="qa-lane-count">(\d+)', text)
         self.board.open_rows += [tl.open_row(number) for number in range(500, 598)]
         self.refresh()
         before = heads(tb.board_of(self.page(path="/?tab=p-p1"), "p-p1"))
-        self.assertEqual({(cls, count) for cls, name, count in before if name == "In progress"}, {("qa-lane-head", "99")})
+        self.assertEqual({(cls, count) for cls, name, count in before if name == "In Progress"}, {("qa-lane-head", "99")})
         self.board.open_rows.append(tl.open_row(598))
         self.refresh()
         text = self.page(path="/?tab=p-p1")
-        self.assertEqual([(cls, count) for cls, name, count in heads(tb.board_of(text, "p-p1")) if name == "In progress"],
+        self.assertEqual([(cls, count) for cls, name, count in heads(tb.board_of(text, "p-p1")) if name == "In Progress"],
                          [("qa-lane-head qa-lane-head-long", "100")])
-        self.assertEqual({cls for cls, name, _ in heads(tb.board_of(text, "p-p1")) if name != "In progress"}, {"qa-lane-head"})
+        self.assertEqual({cls for cls, name, _ in heads(tb.board_of(text, "p-p1")) if name != "In Progress"}, {"qa-lane-head"})
         self.assertIn(".qa-lane-head-long h3 { grid-column: 1 / -1; }", text)
         self.assertIn(".qa-lane-head-long .qa-lane-count { grid-row: 1; }", text)
