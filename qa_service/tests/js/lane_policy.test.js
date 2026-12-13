@@ -100,6 +100,13 @@ test("Esc hides it where he is, the focus left on the name, until he leaves the 
   assert.equal(h.doc.activeElement, one);
   name(h.doc, "blocked").focus();                                  // he leaves it: shown again on his next visit
   assert.ok(!one.hasAttribute("data-qa-hushed"));
+  // Or he presses the name he hid it on (Enter, a tap): it is open, and shown.
+  one.focus();
+  key(h.doc, "Escape");
+  assert.ok(one.hasAttribute("data-qa-hushed"));
+  click(h.doc, one);
+  assert.ok(one.hasAttribute("data-qa-tip-open"));
+  assert.ok(!one.hasAttribute("data-qa-hushed"));
 });
 
 test("Esc that hid a tooltip leaves an open card's panel open; the next Esc closes the panel", async () => {
