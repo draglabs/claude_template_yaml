@@ -291,15 +291,16 @@ h3 .qa-chip.qa-phase, .qa-team-line .qa-chip.qa-phase { margin-left: .35rem; ver
   <style>
 /* W-J24: a lane's policy (the spec's table row of its status) is the tooltip on its name, laid over the lane under its head and never in
    its flow, so no head grows. Shown on hover (the tooltip itself too, reached across the gap before it hides), on keyboard focus, and
-   open by a tap or click (view.js: data-qa-tip-open); Esc hides it (data-qa-hushed) until he leaves the name. The last two lanes' open to the
-   left, so none leaves the page. Under the open card's panel (z-index 20). With the board's head, as W-J23's rules are: a page drawn before gets them
-   with its first fragment. */
+   open by a tap or click (view.js: data-qa-tip-open); Esc hides it (data-qa-hushed) until he leaves the name. One at a time: the one the
+   pointer is on, its name or the tooltip itself, hides the others. The last two lanes' open to the left, so none leaves the page. Under
+   the open card's panel (z-index 20) and the foot bar (10). Its border is seen only where colours are forced (no background there).
+   With the board's head, as W-J23's rules are: a page drawn before gets them with its first fragment. */
 .qa-lane-head { position: relative; }
 .qa-lane-name { margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: help;
   text-decoration: underline dotted #868E9A; text-underline-offset: .2em; }
 .qa-lane-name:focus-visible { outline: 3px solid #a33f00; outline-offset: 2px; }
-.qa-lane-policy { position: absolute; top: 100%; left: 0; z-index: 10; box-sizing: border-box; width: max(100%, 15rem); margin-top: .3rem;
-  padding: .55rem .7rem; border-radius: 6px; background: #12161C; color: #fff; box-shadow: 0 6px 18px rgba(18,22,28,.28);
+.qa-lane-policy { position: absolute; top: 100%; left: 0; z-index: 5; box-sizing: border-box; width: max(100%, 15rem); margin-top: .3rem;
+  padding: .55rem .7rem; border: 1px solid transparent; border-radius: 6px; background: #12161C; color: #fff; box-shadow: 0 6px 18px rgba(18,22,28,.28);
   font: .8rem/1.4 system-ui, sans-serif; visibility: hidden; transition: visibility 0s linear .3s; }
 .qa-lanes > .qa-lane:nth-last-child(-n+2) .qa-lane-policy { left: auto; right: 0; }
 .qa-lane-policy p { margin: 0; }
@@ -307,9 +308,9 @@ h3 .qa-chip.qa-phase, .qa-team-line .qa-chip.qa-phase { margin-left: .35rem; ver
 .qa-lane-policy code { font: .74rem ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 .3rem; border: 1px solid #5A626E; border-radius: 4px; }
 .qa-lane-head:has(.qa-lane-name:hover) .qa-lane-policy, .qa-lane-policy:hover,
 .qa-lane-head:has(.qa-lane-name:focus-visible) .qa-lane-policy,
-.qa-lane-head:has(.qa-lane-name[data-qa-tip-open]) .qa-lane-policy { visibility: visible; transition-delay: 0s; z-index: 11; }
+.qa-lane-head:has(.qa-lane-name[data-qa-tip-open]) .qa-lane-policy { visibility: visible; transition-delay: 0s; z-index: 6; }
 .qa-lane-head:has(.qa-lane-name[data-qa-hushed]) .qa-lane-policy,
-.qa-lanes:has(.qa-lane-name:hover) .qa-lane-head:not(:has(.qa-lane-name:hover)) .qa-lane-policy { visibility: hidden; transition-delay: 0s; }
+.qa-lanes:has(.qa-lane-name:hover, .qa-lane-policy:hover) .qa-lane-head:not(:has(.qa-lane-name:hover, .qa-lane-policy:hover)) .qa-lane-policy { visibility: hidden; transition-delay: 0s; }
 </style></div><!-- board head -->
 
   <nav class="qa-tabs" aria-label="Board projects"><ul>
