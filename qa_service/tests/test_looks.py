@@ -35,8 +35,7 @@ class LaneHeadsTest(tc.Case):
         self.assertEqual(len(lanes), 6)
         for lane in lanes:
             self.assertRegex(lane, re.compile(r'^\s*<div class="qa-lane-head[^"]*">.*?</div>\s*<div class="qa-lane-body">.*</div>\s*$', re.S))
-            body = re.search(r'<div class="qa-lane-body">(.*)</div>\s*$', lane, re.S).group(1)
-            self.assertIn('class="qa-lane-fill"', body)
+            self.assertIn('class="qa-lane-policy"', lane[:lane.index('<div class="qa-lane-body">')])   # W-J24: the tooltip is the head's
 
     def test_the_lanes_grid_aligns_the_heads_as_one_row(self):
         text = self.board_page()

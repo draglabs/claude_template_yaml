@@ -23,7 +23,7 @@ BUTTON = re.compile(r'<button class="qa-lane-tag" type="submit" name="tags" valu
 
 def lane_of(board, name):
     found = re.search(r'<section class="qa-lane" aria-labelledby="[^"]+">\s*<div class="qa-lane-head[^"]*">\s*<p class="qa-lane-whose">[^<]*</p>'
-                      r'\s*<h3 id="[^"]+"><span class="qa-lane-n">\d</span> %s</h3>.*?</section>' % re.escape(name), board, re.S)
+                      r'\s*<h3 id="[^"]+"><span class="qa-lane-n">\d</span> <button class="qa-lane-name"[^>]*>%s</button></h3>.*?</section>' % re.escape(name), board, re.S)
     assert found, name
     return found.group(0)
 

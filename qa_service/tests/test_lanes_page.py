@@ -382,7 +382,7 @@ class BacklogTest(unittest.TestCase):
         on = lanes_page.boards(entries, read, read_at=NOW, runs=None, now=NOW, presses={})[TAB]
         self.assertEqual((on["count"], on["parts"]), (3, ["2 to start", "1 to try"]))
         backlog = [one for one in on["lanes"] if one["lane"] == BACKLOG][0]
-        self.assertEqual(backlog["fills"], (("text", "No tags"),))
+        self.assertNotIn("fills", backlog)                    # W-J24: the policy is the tooltip on the lane's name, not a fill
         self.assertEqual(backlog["closing"], "Nothing here is built until you press Start.")
 
     def test_a_card_whose_start_is_not_read_yet_says_so_and_is_counted_to_start(self):

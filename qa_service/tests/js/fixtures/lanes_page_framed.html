@@ -177,6 +177,25 @@ main.qa article[data-qa-writing] > .qa-team-line { display: none; }
 .qa-lane-head-long h3 { grid-column: 1 / -1; }
 .qa-lane-head-long .qa-lane-count { grid-row: 1; }
 .qa-lane-head-long .qa-lane-whose { grid-column: 1; }
+/* W-J24: a lane's policy (the spec's table row of its status) is the tooltip on its name, laid over the lane under its head and never in
+   its flow, so no head grows. Shown on hover (the tooltip itself too, reached across the gap before it hides), on keyboard focus, and
+   open by a tap or click (view.js: aria-expanded); Esc hides it (data-qa-hushed) until he leaves the name. The last two lanes' open to the
+   left, so none leaves the page. Under the open card's panel (z-index 20). */
+.qa-lane-head { position: relative; }
+.qa-lane-name { margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: help;
+  text-decoration: underline dotted #868E9A; text-underline-offset: .2em; }
+.qa-lane-name:focus-visible { outline: 3px solid #a33f00; outline-offset: 2px; }
+.qa-lane-policy { position: absolute; top: 100%; left: 0; z-index: 10; box-sizing: border-box; width: max(100%, 15rem); margin-top: .3rem;
+  padding: .55rem .7rem; border-radius: 6px; background: #12161C; color: #fff; box-shadow: 0 6px 18px rgba(18,22,28,.28);
+  font: .8rem/1.4 system-ui, sans-serif; visibility: hidden; transition: visibility 0s linear .3s; }
+.qa-lanes > .qa-lane:nth-last-child(-n+2) .qa-lane-policy { left: auto; right: 0; }
+.qa-lane-policy p { margin: 0; }
+.qa-lane-policy p + p { margin-top: .3rem; }
+.qa-lane-policy code { font: .74rem ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 .3rem; border: 1px solid #5A626E; border-radius: 4px; }
+.qa-lane-head:has(.qa-lane-name:hover) .qa-lane-policy, .qa-lane-policy:hover,
+.qa-lane-head:has(.qa-lane-name:focus-visible) .qa-lane-policy,
+.qa-lane-head:has(.qa-lane-name[aria-expanded="true"]) .qa-lane-policy { visibility: visible; transition-delay: 0s; }
+.qa-lane-head:has(.qa-lane-name[data-qa-hushed]) .qa-lane-policy { visibility: hidden; transition-delay: 0s; }
 .qa-lane-fill { margin: 0 .1rem; font-size: .78rem; color: #3F4651; overflow-wrap: anywhere; }
 .qa-lane-fill code, .qa-lanes-under code { font: .74rem ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 .3rem; border: 1px solid #D3D8DF; border-radius: 4px; background: #fff; color: #12161C; }
 .qa-lane-empty, .qa-lane-closing { margin: 0 .1rem; font-size: .8rem; color: #3F4651; }
@@ -318,11 +337,11 @@ h3 .qa-chip.qa-phase, .qa-team-line .qa-chip.qa-phase { margin-left: .35rem; ver
       <section class="qa-lane" aria-labelledby="qa-lane-0-1">
         <div class="qa-lane-head">
           <p class="qa-lane-whose">Nobody, until you start it</p>
-          <h3 id="qa-lane-0-1"><span class="qa-lane-n">1</span> Backlog</h3>
+          <h3 id="qa-lane-0-1"><span class="qa-lane-n">1</span> <button class="qa-lane-name" type="button" aria-describedby="qa-lane-0-1-policy" aria-expanded="false" data-qa-lane-name="backlog">Backlog</button></h3>
+          <div class="qa-lane-policy" role="tooltip" id="qa-lane-0-1-policy"><p>Tags meant for this lane: none.</p> <p>Who acts: Nobody, until you start it.</p></div>
           <p class="qa-lane-count">0<span class="qa-sr"> tickets</span></p>
         </div>
         <div class="qa-lane-body">
-        <p class="qa-lane-fill">No tags</p>
         <p class="qa-empty qa-lane-empty">Empty: no ticket is in this lane.</p>
         
         </div>
@@ -331,11 +350,11 @@ h3 .qa-chip.qa-phase, .qa-team-line .qa-chip.qa-phase { margin-left: .35rem; ver
       <section class="qa-lane" aria-labelledby="qa-lane-0-2">
         <div class="qa-lane-head">
           <p class="qa-lane-whose">Its builder picks it up</p>
-          <h3 id="qa-lane-0-2"><span class="qa-lane-n">2</span> Todo</h3>
+          <h3 id="qa-lane-0-2"><span class="qa-lane-n">2</span> <button class="qa-lane-name" type="button" aria-describedby="qa-lane-0-2-policy" aria-expanded="false" data-qa-lane-name="todo">Todo</button></h3>
+          <div class="qa-lane-policy" role="tooltip" id="qa-lane-0-2-policy"><p>Tags meant for this lane: none.</p> <p>Who acts: Its builder picks it up.</p></div>
           <p class="qa-lane-count">0<span class="qa-sr"> tickets</span></p>
         </div>
         <div class="qa-lane-body">
-        <p class="qa-lane-fill">No tags</p>
         <p class="qa-empty qa-lane-empty">Empty: no ticket is in this lane.</p>
         
         </div>
@@ -344,11 +363,11 @@ h3 .qa-chip.qa-phase, .qa-team-line .qa-chip.qa-phase { margin-left: .35rem; ver
       <section class="qa-lane" aria-labelledby="qa-lane-0-3">
         <div class="qa-lane-head">
           <p class="qa-lane-whose">The builder, refactor developer or Lead</p>
-          <h3 id="qa-lane-0-3"><span class="qa-lane-n">3</span> In Progress</h3>
+          <h3 id="qa-lane-0-3"><span class="qa-lane-n">3</span> <button class="qa-lane-name" type="button" aria-describedby="qa-lane-0-3-policy" aria-expanded="false" data-qa-lane-name="in_progress">In Progress</button></h3>
+          <div class="qa-lane-policy" role="tooltip" id="qa-lane-0-3-policy"><p>Tags meant for this lane: <code>dev_build</code> <code>dev_refactor</code> <code>lead_review</code>.</p> <p>Who acts: The builder, refactor developer or Lead.</p></div>
           <p class="qa-lane-count">1<span class="qa-sr"> ticket</span></p>
         </div>
         <div class="qa-lane-body">
-        <p class="qa-lane-fill"><code>dev_build</code> <code>dev_refactor</code> <code>lead_review</code></p>
         <ol class="qa-cards">
         <li class="qa-card" data-qa-card="t-ACM-41" data-qa-card-mark="a2dc48282feb">
           <p class="qa-card-top"><a class="qa-card-id" href="https://board.example.test/ACM/issues/ACM-41" target="_blank" rel="noopener noreferrer">ACM-41</a> <span class="qa-chip qa-phase"><span class="qa-sr">Phase: </span><bdi>exec-first</bdi></span></p>
@@ -366,11 +385,11 @@ h3 .qa-chip.qa-phase, .qa-team-line .qa-chip.qa-phase { margin-left: .35rem; ver
       <section class="qa-lane" aria-labelledby="qa-lane-0-4">
         <div class="qa-lane-head">
           <p class="qa-lane-whose">You</p>
-          <h3 id="qa-lane-0-4"><span class="qa-lane-n">4</span> In Review</h3>
+          <h3 id="qa-lane-0-4"><span class="qa-lane-n">4</span> <button class="qa-lane-name" type="button" aria-describedby="qa-lane-0-4-policy" aria-expanded="false" data-qa-lane-name="in_review">In Review</button></h3>
+          <div class="qa-lane-policy" role="tooltip" id="qa-lane-0-4-policy"><p>Tags meant for this lane: <code>fdr_qa_1</code> <code>fdr_qa_2</code>.</p> <p>Who acts: You.</p></div>
           <p class="qa-lane-count">3<span class="qa-sr"> tickets</span></p>
         </div>
         <div class="qa-lane-body">
-        <p class="qa-lane-fill"><code>fdr_qa_1</code> <code>fdr_qa_2</code></p>
         <ol class="qa-cards">
         <li class="qa-card" data-qa-card="t-ACM-1" data-qa-card-mark="b3c989a7109b">
           <p class="qa-card-top"><a class="qa-card-id" href="/?frame=1&amp;tab=p-p1&amp;card=ACM-1" data-qa-card-open="t-ACM-1">ACM-1</a> <span class="qa-chip">Longest wait</span></p>
@@ -409,11 +428,11 @@ h3 .qa-chip.qa-phase, .qa-team-line .qa-chip.qa-phase { margin-left: .35rem; ver
       <section class="qa-lane" aria-labelledby="qa-lane-0-5">
         <div class="qa-lane-head">
           <p class="qa-lane-whose">You, the Strategist, or another ticket</p>
-          <h3 id="qa-lane-0-5"><span class="qa-lane-n">5</span> Blocked</h3>
+          <h3 id="qa-lane-0-5"><span class="qa-lane-n">5</span> <button class="qa-lane-name" type="button" aria-describedby="qa-lane-0-5-policy" aria-expanded="false" data-qa-lane-name="blocked">Blocked</button></h3>
+          <div class="qa-lane-policy" role="tooltip" id="qa-lane-0-5-policy"><p>Tags meant for this lane: <code>fdr_blocked</code> <code>fdr_question</code> <code>str_question</code>, or none when it waits on another ticket.</p> <p>Who acts: You, the Strategist, or another ticket.</p></div>
           <p class="qa-lane-count">1<span class="qa-sr"> ticket</span></p>
         </div>
         <div class="qa-lane-body">
-        <p class="qa-lane-fill"><code>fdr_blocked</code> <code>fdr_question</code> <code>str_question</code></p>
         <ol class="qa-cards">
         <li class="qa-card" data-qa-card="t-ACM-43" data-qa-card-mark="265585a845a5">
           <p class="qa-card-top"><a class="qa-card-id" href="https://board.example.test/ACM/issues/ACM-43" target="_blank" rel="noopener noreferrer">ACM-43</a></p>
@@ -431,7 +450,8 @@ h3 .qa-chip.qa-phase, .qa-team-line .qa-chip.qa-phase { margin-left: .35rem; ver
       <section class="qa-lane qa-lane-complete" aria-labelledby="qa-complete-0" data-qa-complete="p-p1">
         <div class="qa-lane-head">
           <p class="qa-lane-whose">Nobody</p>
-          <h3 id="qa-complete-0"><span class="qa-lane-n">6</span> Done</h3>
+          <h3 id="qa-complete-0"><span class="qa-lane-n">6</span> <button class="qa-lane-name" type="button" aria-describedby="qa-complete-0-policy" aria-expanded="false" data-qa-lane-name="done">Done</button></h3>
+          <div class="qa-lane-policy" role="tooltip" id="qa-complete-0-policy"><p>Tags meant for this lane: none.</p> <p>Who acts: Nobody.</p></div>
         </div>
         <div class="qa-lane-body">
         <p class="qa-lane-fill">The ten most recently closed, newest first. Not counted.</p>
@@ -584,11 +604,11 @@ h3 .qa-chip.qa-phase, .qa-team-line .qa-chip.qa-phase { margin-left: .35rem; ver
       <section class="qa-lane" aria-labelledby="qa-lane-1-1">
         <div class="qa-lane-head">
           <p class="qa-lane-whose">Nobody, until you start it</p>
-          <h3 id="qa-lane-1-1"><span class="qa-lane-n">1</span> Backlog</h3>
+          <h3 id="qa-lane-1-1"><span class="qa-lane-n">1</span> <button class="qa-lane-name" type="button" aria-describedby="qa-lane-1-1-policy" aria-expanded="false" data-qa-lane-name="backlog">Backlog</button></h3>
+          <div class="qa-lane-policy" role="tooltip" id="qa-lane-1-1-policy"><p>Tags meant for this lane: none.</p> <p>Who acts: Nobody, until you start it.</p></div>
           <p class="qa-lane-count">0<span class="qa-sr"> tickets</span></p>
         </div>
         <div class="qa-lane-body">
-        <p class="qa-lane-fill">No tags</p>
         <p class="qa-empty qa-lane-empty">Empty: no ticket is in this lane.</p>
         
         </div>
@@ -597,11 +617,11 @@ h3 .qa-chip.qa-phase, .qa-team-line .qa-chip.qa-phase { margin-left: .35rem; ver
       <section class="qa-lane" aria-labelledby="qa-lane-1-2">
         <div class="qa-lane-head">
           <p class="qa-lane-whose">Its builder picks it up</p>
-          <h3 id="qa-lane-1-2"><span class="qa-lane-n">2</span> Todo</h3>
+          <h3 id="qa-lane-1-2"><span class="qa-lane-n">2</span> <button class="qa-lane-name" type="button" aria-describedby="qa-lane-1-2-policy" aria-expanded="false" data-qa-lane-name="todo">Todo</button></h3>
+          <div class="qa-lane-policy" role="tooltip" id="qa-lane-1-2-policy"><p>Tags meant for this lane: none.</p> <p>Who acts: Its builder picks it up.</p></div>
           <p class="qa-lane-count">1<span class="qa-sr"> ticket</span></p>
         </div>
         <div class="qa-lane-body">
-        <p class="qa-lane-fill">No tags</p>
         <ol class="qa-cards">
         <li class="qa-card" data-qa-card="t-ACM-44" data-qa-card-mark="d65f3d20d316">
           <p class="qa-card-top"><a class="qa-card-id" href="https://board.example.test/ACM/issues/ACM-44" target="_blank" rel="noopener noreferrer">ACM-44</a></p>
@@ -618,11 +638,11 @@ h3 .qa-chip.qa-phase, .qa-team-line .qa-chip.qa-phase { margin-left: .35rem; ver
       <section class="qa-lane" aria-labelledby="qa-lane-1-3">
         <div class="qa-lane-head">
           <p class="qa-lane-whose">The builder, refactor developer or Lead</p>
-          <h3 id="qa-lane-1-3"><span class="qa-lane-n">3</span> In Progress</h3>
+          <h3 id="qa-lane-1-3"><span class="qa-lane-n">3</span> <button class="qa-lane-name" type="button" aria-describedby="qa-lane-1-3-policy" aria-expanded="false" data-qa-lane-name="in_progress">In Progress</button></h3>
+          <div class="qa-lane-policy" role="tooltip" id="qa-lane-1-3-policy"><p>Tags meant for this lane: <code>dev_build</code> <code>dev_refactor</code> <code>lead_review</code>.</p> <p>Who acts: The builder, refactor developer or Lead.</p></div>
           <p class="qa-lane-count">0<span class="qa-sr"> tickets</span></p>
         </div>
         <div class="qa-lane-body">
-        <p class="qa-lane-fill"><code>dev_build</code> <code>dev_refactor</code> <code>lead_review</code></p>
         <p class="qa-empty qa-lane-empty">Empty: no ticket is in this lane.</p>
         
         </div>
@@ -631,11 +651,11 @@ h3 .qa-chip.qa-phase, .qa-team-line .qa-chip.qa-phase { margin-left: .35rem; ver
       <section class="qa-lane" aria-labelledby="qa-lane-1-4">
         <div class="qa-lane-head">
           <p class="qa-lane-whose">You</p>
-          <h3 id="qa-lane-1-4"><span class="qa-lane-n">4</span> In Review</h3>
+          <h3 id="qa-lane-1-4"><span class="qa-lane-n">4</span> <button class="qa-lane-name" type="button" aria-describedby="qa-lane-1-4-policy" aria-expanded="false" data-qa-lane-name="in_review">In Review</button></h3>
+          <div class="qa-lane-policy" role="tooltip" id="qa-lane-1-4-policy"><p>Tags meant for this lane: <code>fdr_qa_1</code> <code>fdr_qa_2</code>.</p> <p>Who acts: You.</p></div>
           <p class="qa-lane-count">0<span class="qa-sr"> tickets</span></p>
         </div>
         <div class="qa-lane-body">
-        <p class="qa-lane-fill"><code>fdr_qa_1</code> <code>fdr_qa_2</code></p>
         <p class="qa-empty qa-lane-empty">Empty: no ticket is in this lane.</p>
         
         </div>
@@ -644,11 +664,11 @@ h3 .qa-chip.qa-phase, .qa-team-line .qa-chip.qa-phase { margin-left: .35rem; ver
       <section class="qa-lane" aria-labelledby="qa-lane-1-5">
         <div class="qa-lane-head">
           <p class="qa-lane-whose">You, the Strategist, or another ticket</p>
-          <h3 id="qa-lane-1-5"><span class="qa-lane-n">5</span> Blocked</h3>
+          <h3 id="qa-lane-1-5"><span class="qa-lane-n">5</span> <button class="qa-lane-name" type="button" aria-describedby="qa-lane-1-5-policy" aria-expanded="false" data-qa-lane-name="blocked">Blocked</button></h3>
+          <div class="qa-lane-policy" role="tooltip" id="qa-lane-1-5-policy"><p>Tags meant for this lane: <code>fdr_blocked</code> <code>fdr_question</code> <code>str_question</code>, or none when it waits on another ticket.</p> <p>Who acts: You, the Strategist, or another ticket.</p></div>
           <p class="qa-lane-count">0<span class="qa-sr"> tickets</span></p>
         </div>
         <div class="qa-lane-body">
-        <p class="qa-lane-fill"><code>fdr_blocked</code> <code>fdr_question</code> <code>str_question</code></p>
         <p class="qa-empty qa-lane-empty">Empty: no ticket is in this lane.</p>
         
         </div>
@@ -657,7 +677,8 @@ h3 .qa-chip.qa-phase, .qa-team-line .qa-chip.qa-phase { margin-left: .35rem; ver
       <section class="qa-lane qa-lane-complete" aria-labelledby="qa-complete-1" data-qa-complete="p-p2">
         <div class="qa-lane-head">
           <p class="qa-lane-whose">Nobody</p>
-          <h3 id="qa-complete-1"><span class="qa-lane-n">6</span> Done</h3>
+          <h3 id="qa-complete-1"><span class="qa-lane-n">6</span> <button class="qa-lane-name" type="button" aria-describedby="qa-complete-1-policy" aria-expanded="false" data-qa-lane-name="done">Done</button></h3>
+          <div class="qa-lane-policy" role="tooltip" id="qa-complete-1-policy"><p>Tags meant for this lane: none.</p> <p>Who acts: Nobody.</p></div>
         </div>
         <div class="qa-lane-body">
         <p class="qa-lane-fill">The ten most recently closed, newest first. Not counted.</p>
@@ -692,11 +713,11 @@ h3 .qa-chip.qa-phase, .qa-team-line .qa-chip.qa-phase { margin-left: .35rem; ver
       <section class="qa-lane" aria-labelledby="qa-lane-2-1">
         <div class="qa-lane-head">
           <p class="qa-lane-whose">Nobody, until you start it</p>
-          <h3 id="qa-lane-2-1"><span class="qa-lane-n">1</span> Backlog</h3>
+          <h3 id="qa-lane-2-1"><span class="qa-lane-n">1</span> <button class="qa-lane-name" type="button" aria-describedby="qa-lane-2-1-policy" aria-expanded="false" data-qa-lane-name="backlog">Backlog</button></h3>
+          <div class="qa-lane-policy" role="tooltip" id="qa-lane-2-1-policy"><p>Tags meant for this lane: none.</p> <p>Who acts: Nobody, until you start it.</p></div>
           <p class="qa-lane-count">0<span class="qa-sr"> tickets</span></p>
         </div>
         <div class="qa-lane-body">
-        <p class="qa-lane-fill">No tags</p>
         <p class="qa-empty qa-lane-empty">Empty: no ticket is in this lane.</p>
         
         </div>
@@ -705,11 +726,11 @@ h3 .qa-chip.qa-phase, .qa-team-line .qa-chip.qa-phase { margin-left: .35rem; ver
       <section class="qa-lane" aria-labelledby="qa-lane-2-2">
         <div class="qa-lane-head">
           <p class="qa-lane-whose">Its builder picks it up</p>
-          <h3 id="qa-lane-2-2"><span class="qa-lane-n">2</span> Todo</h3>
+          <h3 id="qa-lane-2-2"><span class="qa-lane-n">2</span> <button class="qa-lane-name" type="button" aria-describedby="qa-lane-2-2-policy" aria-expanded="false" data-qa-lane-name="todo">Todo</button></h3>
+          <div class="qa-lane-policy" role="tooltip" id="qa-lane-2-2-policy"><p>Tags meant for this lane: none.</p> <p>Who acts: Its builder picks it up.</p></div>
           <p class="qa-lane-count">0<span class="qa-sr"> tickets</span></p>
         </div>
         <div class="qa-lane-body">
-        <p class="qa-lane-fill">No tags</p>
         <p class="qa-empty qa-lane-empty">Empty: no ticket is in this lane.</p>
         
         </div>
@@ -718,11 +739,11 @@ h3 .qa-chip.qa-phase, .qa-team-line .qa-chip.qa-phase { margin-left: .35rem; ver
       <section class="qa-lane" aria-labelledby="qa-lane-2-3">
         <div class="qa-lane-head">
           <p class="qa-lane-whose">The builder, refactor developer or Lead</p>
-          <h3 id="qa-lane-2-3"><span class="qa-lane-n">3</span> In Progress</h3>
+          <h3 id="qa-lane-2-3"><span class="qa-lane-n">3</span> <button class="qa-lane-name" type="button" aria-describedby="qa-lane-2-3-policy" aria-expanded="false" data-qa-lane-name="in_progress">In Progress</button></h3>
+          <div class="qa-lane-policy" role="tooltip" id="qa-lane-2-3-policy"><p>Tags meant for this lane: <code>dev_build</code> <code>dev_refactor</code> <code>lead_review</code>.</p> <p>Who acts: The builder, refactor developer or Lead.</p></div>
           <p class="qa-lane-count">0<span class="qa-sr"> tickets</span></p>
         </div>
         <div class="qa-lane-body">
-        <p class="qa-lane-fill"><code>dev_build</code> <code>dev_refactor</code> <code>lead_review</code></p>
         <p class="qa-empty qa-lane-empty">Empty: no ticket is in this lane.</p>
         
         </div>
@@ -731,11 +752,11 @@ h3 .qa-chip.qa-phase, .qa-team-line .qa-chip.qa-phase { margin-left: .35rem; ver
       <section class="qa-lane" aria-labelledby="qa-lane-2-4">
         <div class="qa-lane-head">
           <p class="qa-lane-whose">You</p>
-          <h3 id="qa-lane-2-4"><span class="qa-lane-n">4</span> In Review</h3>
+          <h3 id="qa-lane-2-4"><span class="qa-lane-n">4</span> <button class="qa-lane-name" type="button" aria-describedby="qa-lane-2-4-policy" aria-expanded="false" data-qa-lane-name="in_review">In Review</button></h3>
+          <div class="qa-lane-policy" role="tooltip" id="qa-lane-2-4-policy"><p>Tags meant for this lane: <code>fdr_qa_1</code> <code>fdr_qa_2</code>.</p> <p>Who acts: You.</p></div>
           <p class="qa-lane-count">0<span class="qa-sr"> tickets</span></p>
         </div>
         <div class="qa-lane-body">
-        <p class="qa-lane-fill"><code>fdr_qa_1</code> <code>fdr_qa_2</code></p>
         <p class="qa-empty qa-lane-empty">Empty: no ticket is in this lane.</p>
         
         </div>
@@ -744,11 +765,11 @@ h3 .qa-chip.qa-phase, .qa-team-line .qa-chip.qa-phase { margin-left: .35rem; ver
       <section class="qa-lane" aria-labelledby="qa-lane-2-5">
         <div class="qa-lane-head">
           <p class="qa-lane-whose">You, the Strategist, or another ticket</p>
-          <h3 id="qa-lane-2-5"><span class="qa-lane-n">5</span> Blocked</h3>
+          <h3 id="qa-lane-2-5"><span class="qa-lane-n">5</span> <button class="qa-lane-name" type="button" aria-describedby="qa-lane-2-5-policy" aria-expanded="false" data-qa-lane-name="blocked">Blocked</button></h3>
+          <div class="qa-lane-policy" role="tooltip" id="qa-lane-2-5-policy"><p>Tags meant for this lane: <code>fdr_blocked</code> <code>fdr_question</code> <code>str_question</code>, or none when it waits on another ticket.</p> <p>Who acts: You, the Strategist, or another ticket.</p></div>
           <p class="qa-lane-count">1<span class="qa-sr"> ticket</span></p>
         </div>
         <div class="qa-lane-body">
-        <p class="qa-lane-fill"><code>fdr_blocked</code> <code>fdr_question</code> <code>str_question</code></p>
         <ol class="qa-cards">
         <li class="qa-card" data-qa-card="t-ACM-20" data-qa-card-mark="d29674f1284e">
           <p class="qa-card-top"><a class="qa-card-id" href="/?frame=1&amp;tab=planning&amp;card=ACM-20" data-qa-card-open="t-ACM-20">ACM-20</a> <span class="qa-chip">Needs your answer</span></p>
@@ -768,7 +789,8 @@ h3 .qa-chip.qa-phase, .qa-team-line .qa-chip.qa-phase { margin-left: .35rem; ver
       <section class="qa-lane qa-lane-complete" aria-labelledby="qa-complete-2" data-qa-complete="planning">
         <div class="qa-lane-head">
           <p class="qa-lane-whose">Nobody</p>
-          <h3 id="qa-complete-2"><span class="qa-lane-n">6</span> Done</h3>
+          <h3 id="qa-complete-2"><span class="qa-lane-n">6</span> <button class="qa-lane-name" type="button" aria-describedby="qa-complete-2-policy" aria-expanded="false" data-qa-lane-name="done">Done</button></h3>
+          <div class="qa-lane-policy" role="tooltip" id="qa-complete-2-policy"><p>Tags meant for this lane: none.</p> <p>Who acts: Nobody.</p></div>
         </div>
         <div class="qa-lane-body">
         <p class="qa-lane-fill">The ten most recently closed, newest first. Not counted.</p>

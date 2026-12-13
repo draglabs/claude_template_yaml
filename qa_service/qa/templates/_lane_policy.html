@@ -1,0 +1,4 @@
+{# W-J24: a lane's name and its policy, the spec's table row of its status (lanes_page.POLICY), as the tooltip on the name: shown on
+   hover, focus and tap (view.js), dismissed by Esc, the name's description for a screen reader. Outside the heading, so the lane's name
+   (the section is labelled by the heading) stays its name. `heading`, `number`, `key`, `name`. #}<h3 id="{{ heading }}"><span class="qa-lane-n">{{ number }}</span> <button class="qa-lane-name" type="button" aria-describedby="{{ heading }}-policy" aria-expanded="false" data-qa-lane-name="{{ key }}">{{ name }}</button></h3>
+          {% set p = lane_policy[key] %}<div class="qa-lane-policy" role="tooltip" id="{{ heading }}-policy"><p>{{ policy_words.tags }} {% for kind, words in p.tags %}{% if kind == "label" %}<code>{{ words }}</code>{% else %}{{ words }}{% endif %}{% if not loop.last %} {% endif %}{% endfor %}{{ p.also }}.</p> <p>{{ policy_words.who }} {{ p.whose }}.</p></div>
