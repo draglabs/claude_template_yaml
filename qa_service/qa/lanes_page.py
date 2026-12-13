@@ -25,8 +25,9 @@ import hashlib
 import re
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
-from . import lanes, presses, tabs as tab_rules
+from . import lanes, tabs as tab_rules
 from .lanes import BACKLOG, BLOCKED, IN_PROGRESS, IN_REVIEW, LANES, TODO
+from .presses import DONE          # the board's statuses, named once (presses.py); `presses` itself is a parameter's name here
 from .times import parse_time
 from .waiting import how_long
 
@@ -37,8 +38,7 @@ WIDE_QUERY = "(min-width: %dpx)" % WIDE_PX
 # A ticket In Progress whose last run known ended this long ago, with none now, is slow (the spec: "six hours with no run").
 SLOW_AFTER_S = 6 * 3600
 
-# The closed tickets' lane, which ends the row (archive_page.complete): in the spec's table, and so in its policy, but no open status.
-DONE = presses.DONE
+# DONE: the closed tickets' lane, which ends the row (archive_page.complete): in the spec's table, and so in its policy, but no open status.
 # The spec's table (W-J22): each lane named as Paperclip names its status, the tags there, who acts.
 LANE_NAMES = {BACKLOG: "Backlog", TODO: "Todo", IN_PROGRESS: "In Progress", IN_REVIEW: "In Review", BLOCKED: "Blocked"}
 WHOSE = {BACKLOG: "Nobody, until you start it", TODO: "Its builder picks it up", IN_PROGRESS: "The builder, refactor developer or Lead",

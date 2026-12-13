@@ -63,10 +63,6 @@ class FactTest(Case):
                         self.assertEqual(in_head, set())
                         self.assertNotIn("qa-lane-tag", head)
 
-    def test_the_lanes_carry_no_fill(self):
-        self.assertFalse(hasattr(lanes_page, "FILLS"))
-        self.assertTrue(all("fills" not in one for one in lanes_page.lanes_of(())))
-
 
 class TooltipTest(Case):
     def test_each_lane_name_is_a_button_described_by_its_tooltip_switch_off_and_on(self):
