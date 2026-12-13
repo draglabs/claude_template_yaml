@@ -1744,6 +1744,13 @@
     };
     doc.addEventListener("focusout", leave);
     doc.addEventListener("mouseout", leave);
+    // The pointer entering a hidden name afresh shows it again, whatever has the focus (a clicked name keeps the focus, and Esc gives
+    // it the focus ring, so it would stay hidden until the focus moved). Not a touch: a tap's own hover must not undo the tap's close.
+    doc.addEventListener("pointerover", function (event) {
+      var name = event.target && event.target.closest ? event.target.closest(LANE_NAME) : null;
+      var from = event.relatedTarget;
+      if (name && event.pointerType !== "touch" && !(from && name.contains(from))) name.removeAttribute(TIP_HUSHED);
+    });
   }
 
   // A board drawn again (the poll, a filter's click) draws its names afresh: a tooltip he opened stays open, one he hid stays hidden.

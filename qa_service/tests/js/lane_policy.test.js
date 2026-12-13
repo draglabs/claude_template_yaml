@@ -261,3 +261,27 @@ test("a board drawn again without the lane whose name had the focus puts the foc
   assert.equal(name(h.doc, "todo"), undefined);
   assert.equal(h.doc.activeElement, board(h.doc).querySelector(".qa-board-count"));
 });
+
+test("a name hidden by Esc shows again when the pointer enters it afresh, whatever has the focus; a touch's own hover does not", () => {
+  const h = harness();
+  const one = name(h.doc, "in_review");
+  const enter = (pointerType, from) => one.dispatchEvent({ type: "pointerover", target: one, relatedTarget: from || null, pointerType });
+  one.focus();                                                     // a mouse's click focused it, and the Esc key gave it the focus ring
+  states(one, { ":focus-visible": true, ":hover": true });
+  click(h.doc, one);
+  key(h.doc, "Escape");
+  assert.ok(one.hasAttribute("data-qa-hushed"));                   // hidden while the pointer rests there
+  one.dispatchEvent({ type: "mouseout", target: one, relatedTarget: null });
+  assert.ok(one.hasAttribute("data-qa-hushed"));                   // the focus is still on it
+  enter("mouse", one);                                             // a move within the name is no fresh entry
+  assert.ok(one.hasAttribute("data-qa-hushed"));
+  enter("mouse");
+  assert.ok(!one.hasAttribute("data-qa-hushed"));
+  assert.equal(h.doc.activeElement, one);
+  // Touch: the second tap's close stays closed under the hover a tap leaves on the name.
+  click(h.doc, one);
+  click(h.doc, one);
+  assert.ok(one.hasAttribute("data-qa-hushed"));
+  enter("touch");
+  assert.ok(one.hasAttribute("data-qa-hushed"));
+});
