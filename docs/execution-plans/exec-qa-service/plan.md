@@ -94,6 +94,7 @@ Items started before 2026-12-04 (through W-H4 and W-H6) ran the earlier cycle: a
 | W-J21 | [Looks: lane heads, the chat button, a typed panel on narrowing, the Archive's answer, tabs when narrowed](w-j21.md) | S | — | done | Orchestrator (template orchestrator) | W-J19 |
 | W-J22 | [The lanes are Paperclip's statuses; tags say the stop; the presses hand the ticket on](w-j22.md) | L | ⚠️ | done | Orchestrator (template orchestrator) | W-J20 |
 | W-J23 | [A lane's tags are its filter (switch `lane-tag-filter`)](w-j23.md) | M | — | done | Orchestrator (template orchestrator) | W-J22 |
+| W-J24 | [A lane's head shows fact; the policy is a tooltip](w-j24.md) | S | — | pending | — | W-J23 |
 
 ## Notes
 
