@@ -94,9 +94,17 @@ Items started before 2026-12-04 (through W-H4 and W-H6) ran the earlier cycle: a
 | W-J21 | [Looks: lane heads, the chat button, a typed panel on narrowing, the Archive's answer, tabs when narrowed](w-j21.md) | S | — | done | Orchestrator (template orchestrator) | W-J19 |
 | W-J22 | [The lanes are Paperclip's statuses; tags say the stop; the presses hand the ticket on](w-j22.md) | L | ⚠️ | done | Orchestrator (template orchestrator) | W-J20 |
 | W-J23 | [A lane's tags are its filter (switch `lane-tag-filter`)](w-j23.md) | M | — | done | Orchestrator (template orchestrator) | W-J22 |
-| W-J24 | [A lane's head shows fact; the policy is a tooltip](w-j24.md) | S | — | pending | — | W-J23 |
+| W-J24 | [A lane's head shows fact; the policy is a tooltip](w-j24.md) | S | — | done | Orchestrator (template orchestrator) | W-J23 |
 
 ## Notes
+
+### W-J24 — 2026-12-12
+
+A lane's head shows fact; the policy is a tooltip. No switch. The policy tag list and "No tags" are gone from the heads (`lanes_page.FILLS` removed), so an empty lane draws no tags; each lane's name is a button whose tooltip (`role="tooltip"`, `aria-describedby`, words from `lanes_page.POLICY`) gives the tags the status is meant to hold and who acts, on hover, keyboard focus (Esc hides) and tap; it opens right under the name and overlays the filter buttons while shown. `presses.RESOLVED` split into `DONE, CANCELLED`, value unchanged. Builder tip `4b5e0a9`, security pass tip `33edd5b`, one return (`6d56bcb`: after a click and Esc the tooltip stayed hidden on hover). My gates on `6d56bcb`: 3091 Python, 312 Node, OK. Build QA pass on the criteria with two findings closed by the pass (a second tap did not visibly close; the tooltip sat 141 px under the name with the filter on); final QA one fail, closed; re-test of the fix pass.
+
+Calls taken: the one-line "who acts" sentence stays in the head and the tooltip repeats it; Done has a tooltip; an open card's panel sits above a tooltip (at 1100–1280 the Blocked and Done names are under an open panel, reachable by keyboard only); the tooltip sits under the foot bar.
+
+Claims left as notes: a tooltip hidden by Esc with the pointer resting on the name may show again when a poll redraws the board; a fading hover tooltip can overlap another for 0.3 s; forced-colours edge not looked at in a browser; a page left visible across an install keeps its old heads until its board data changes or a reload (an old script has hover and focus only); one unexplained 404 in each touch-emulation context of the re-test, not reproduced; status names still spelled out in `archive`, `accepted`, `planning`, `pressed`, the try board and the fake.
 
 ### W-J23 — 2026-12-12
 
