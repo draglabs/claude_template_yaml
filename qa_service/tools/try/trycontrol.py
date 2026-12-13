@@ -33,8 +33,8 @@ POST /get   GET /get?project=P&path=…   {"project", "path" (after /api/, with 
 POST /read                       {"project", "kinds": [view | board | runs | apps | pulls | archive | accepted | git | lanes]}: the
                                   service reads now, in this thread (pulls and the Archive whatever their age; view with the lanes' step,
                                   W-J4), and answers when every read ended
-POST /switch                     {"project", "name", "on"}: a feature switch of one project, as the settings page sets it (none is
-                                  declared since W-J16: every name is refused in a sentence)
+POST /switch                     {"project", "name", "on"}: a feature switch of one project, as the settings page sets it (a name
+                                  not declared is refused in a sentence naming those that are: lane-tag-filter since W-J23)
 GET  /counts  POST /counts       the board's calls by name per project; POST {"reset": true} sets them to nothing
 POST /raw                        {"source": board | git | app | webhook, "project", "status", "body", and for the board "path" and
                                   "method", for the git host "path", for an app "app" and "environment"}: with that source on http, it

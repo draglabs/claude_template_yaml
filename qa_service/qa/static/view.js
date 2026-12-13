@@ -94,6 +94,47 @@
     return id ? "&phase=" + encodeURIComponent(id) : "";
   }
 
+  // W-J23: the lanes' filter the page draws (#qa-refresh's data-qa-tags: the choice as the service found it holds, then as a button set
+  // it), or null where none is drawn (the switch off, the bubble's window): the page then writes its addresses and asks as before.
+  function tagsDrawn(doc) {
+    var el = doc.querySelectorAll("#qa-refresh")[0];
+    return el && el.hasAttribute("data-qa-tags") ? el.getAttribute("data-qa-tags") : null;
+  }
+  // "&tags=<choice>" for the page's own asks (the poll, the fragment), "" with no choice.
+  function tagsQuery(doc) {
+    var value = tagsDrawn(doc);
+    return value ? "&tags=" + encodeURIComponent(value) : "";
+  }
+  // An address of the page with the filter as drawn now in place of any it had (none, for no choice), its marks left readable as the
+  // service writes them (tabs.address). Unchanged where no filter is drawn.
+  function withTags(doc, href) {
+    var value = tagsDrawn(doc);
+    if (value === null || typeof href !== "string") return href;
+    var hash = href.indexOf("#");
+    var head = hash >= 0 ? href.slice(0, hash) : href, tail = hash >= 0 ? href.slice(hash) : "";
+    var mark = head.indexOf("?");
+    var pairs = (mark >= 0 ? head.slice(mark + 1).split("&") : []).filter(function (one) { return one && one.split("=")[0] !== "tags"; });
+    if (value) pairs.push("tags=" + encodeURIComponent(value).replace(/%3A/g, ":").replace(/%3B/g, ";").replace(/%2C/g, ","));
+    return (mark >= 0 ? head.slice(0, mark) : head) + (pairs.length ? "?" + pairs.join("&") : "") + tail;
+  }
+
+  // A choice (as data-qa-tags holds it: `<lane>:<token>,<token>;<lane>:...`) with one lane's tag switched: taken out if it is in it,
+  // else added. `which`: a button's data-qa-lane-tag, "<lane> <token>". The service writes the choice in its own order at the next draw.
+  function tagSwitched(choice, which) {
+    var space = which.indexOf(" "), lane = which.slice(0, space), token = which.slice(space + 1), found = false;
+    var parts = (choice ? choice.split(";") : []).map(function (part) {
+      var colon = part.indexOf(":");
+      if (colon < 0 || part.slice(0, colon) !== lane) return part;
+      found = true;
+      var tokens = part.slice(colon + 1).split(",").filter(Boolean);
+      var at = tokens.indexOf(token);
+      if (at >= 0) tokens.splice(at, 1); else tokens.push(token);
+      return tokens.length ? lane + ":" + tokens.join(",") : "";
+    }).filter(Boolean);
+    if (!found) parts.push(lane + ":" + token);
+    return parts.join(";");
+  }
+
   // Whether an answer to one of the page's own asks says he is signed out: a 401, or the redirect to the sign-in page, followed.
   function saysSignedOut(response) {
     return response.status === 401 || (Boolean(response.redirected) && /\/signin([?#]|$)/.test(String(response.url || "")));
@@ -440,7 +481,7 @@
     if (!link || event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return false;
     if (!history || !history.replaceState || !showTab(doc, link.getAttribute("data-qa-tab"))) return false;
     event.preventDefault();
-    history.replaceState(null, "", link.getAttribute("href"));
+    history.replaceState(null, "", withTags(doc, link.getAttribute("href")));
     return true;
   }
 
@@ -854,7 +895,7 @@
     } else {
       var landing = list(fragment.querySelectorAll("a[data-qa-tab]")).filter(function (one) { return one.getAttribute("aria-current") === "page"; })[0];
       if (landing && showTab(doc, landing.getAttribute("data-qa-tab"))) {
-        if (win.history && win.history.replaceState) win.history.replaceState(null, "", landing.getAttribute("href"));
+        if (win.history && win.history.replaceState) win.history.replaceState(null, "", withTags(doc, landing.getAttribute("href")));
         // W-J6: on a narrowed page the tabs are the phase's, so the line is said of the phase (the whole board may have one waiting there)
         result.landed = wasNamed + " has no ticket waiting " + (phaseQuery(doc) ? "in this phase " : "") + "now, so this is " + tabLabel(doc, landing.getAttribute("data-qa-tab")) + ".";
       }
@@ -920,7 +961,7 @@
       panel.remove();
       var first = linksOf(doc)[0];
       if (was && first && showTab(doc, first.getAttribute("data-qa-tab")) && win.history && win.history.replaceState) {
-        win.history.replaceState(null, "", first.getAttribute("href"));
+        win.history.replaceState(null, "", withTags(doc, first.getAttribute("href")));
       }
       if (had && first) first.focus();
     });
@@ -1179,12 +1220,16 @@
       return false;
     };
     var get = function (url) { return win.fetch(url, { method: "GET", credentials: "same-origin" }); };
+    var drawing = 0;              // W-J23: which draw was asked last: an answer to an earlier one (another filter) is not drawn over it
     var draw = function () {
       var tab = currentTab(doc);
       var sub = archive && archive.open() ? "&sub=archive" : "";            // W-H11: the tab row's links keep the Archive
-      return get("/view/board?tab=" + encodeURIComponent(tab) + sub + (frame ? "&frame=1" : "") + phase).then(function (response) {
+      var mine = drawing += 1;
+      return get("/view/board?tab=" + encodeURIComponent(tab) + sub + (frame ? "&frame=1" : "") + phase + tagsQuery(doc)).then(function (response) {
+        if (mine !== drawing) return undefined;
         if (refused(response)) return undefined;
         return response.text().then(function (html) {
+          if (mine !== drawing) return undefined;
           var fragment = new win.DOMParser().parseFromString(html, "text/html").body.querySelector("[data-qa-fragment]");
           if (!fragment) return failed();
           if (doc.visibilityState === "hidden") return undefined;        // a draw may ask (a held press that settled): not while hidden
@@ -1199,6 +1244,10 @@
           state.ages = fragment.getAttribute("data-qa-ages");
           el.setAttribute("data-qa-version", state.version);
           el.setAttribute("data-qa-ages", state.ages);
+          // W-J23: the lanes' filter as it now holds (a tag that left the lane is out of it, so out of the next address and ask); none
+          // drawn (the switch turned off): the page writes its addresses as before.
+          if (fragment.hasAttribute("data-qa-tags")) el.setAttribute("data-qa-tags", fragment.getAttribute("data-qa-tags"));
+          else el.removeAttribute("data-qa-tags");
           lines.count();
           if (result.held) result.held = heldUnits(doc).length;     // said as the bar says it: what is held back now
           var words = announcement(result);
@@ -1213,7 +1262,7 @@
       if (state.stopped || state.asking) return;
       state.asking = true;
       var extra = archive ? archive.pollQuery() : "";                        // W-H11: an open Archive is named, so its first ten are watched
-      var query = [frame ? "frame=1" : "", extra, phase.slice(1)].filter(Boolean).join("&");
+      var query = [frame ? "frame=1" : "", extra, phase.slice(1), tagsQuery(doc).slice(1)].filter(Boolean).join("&");
       get("/view/version" + (query ? "?" + query : "")).then(function (response) {
         if (refused(response)) return undefined;
         return response.json().then(function (found) {
@@ -1251,7 +1300,7 @@
       if (orphans) {
         event.preventDefault();
         var link = linksOf(doc).filter(function (one) { return one.getAttribute("data-qa-tab") === "planning"; })[0];
-        if (showTab(doc, "planning") && link && win.history && win.history.replaceState) win.history.replaceState(null, "", link.getAttribute("href"));
+        if (showTab(doc, "planning") && link && win.history && win.history.replaceState) win.history.replaceState(null, "", withTags(doc, link.getAttribute("href")));
         var block = doc.getElementById("acts-orphans");
         if (block) block.focus({ preventScroll: false });
         return;
@@ -1260,6 +1309,30 @@
       if (!button) return;
       event.preventDefault();
       showAllNewer(doc, ctx);
+    });
+    // W-J23: a lane's tag button. Its form is the page's address with the choice it would make (it works without script); here the
+    // address is changed in place (an open card's panel, and what is typed anywhere, stay) and the board part is drawn again with the
+    // choice, the focus back on the same button in its board drawn again (resting on it, as on a card's answer: the board is drawn under it).
+    doc.addEventListener("click", function (event) {
+      var pressed = event.target && event.target.closest ? event.target.closest("button[data-qa-lane-tag]") : null;
+      if (!pressed || event.defaultPrevented || state.stopped || tagsDrawn(doc) === null || !win.history || !win.history.replaceState) return;
+      event.preventDefault();
+      // The choice with this button switched, from the choice the page holds now (the one the last click asked a draw for, or the
+      // last draw's), never the button's own value: that was written for the board as drawn, and a click made before an earlier
+      // click's board is drawn would undo that click.
+      var which = pressed.getAttribute("data-qa-lane-tag");
+      el.setAttribute("data-qa-tags", tagSwitched(tagsDrawn(doc), which));
+      var where = win.location;
+      win.history.replaceState(null, "", withTags(doc, (where.pathname || "/") + (where.search || "") + (where.hash || "")));
+      var board = pressed.closest("[data-qa-board]");
+      if (doc.activeElement !== pressed) pressed.focus({ preventScroll: true });     // not every browser focuses a clicked button
+      pressed.setAttribute("data-qa-rest", "");
+      draw().then(function () {
+        var again = board && doc.contains(board) ? byAttr(board, "button[data-qa-lane-tag]", "data-qa-lane-tag", which) : null;
+        pressed.removeAttribute("data-qa-rest");
+        if (!again || again === pressed) return;
+        again.focus({ preventScroll: true });      // his own control again: a later change of the board is held back under it
+      }).catch(failed);
     });
     doc.addEventListener("visibilitychange", function () {
       if (state.stopped) return;
@@ -1570,7 +1643,7 @@
       if (sub && !event.defaultPrevented && win.history && win.history.replaceState) {
         event.preventDefault();
         show(sub.getAttribute("data-qa-sub"), currentTab(doc));
-        win.history.replaceState(null, "", sub.getAttribute("href"));
+        win.history.replaceState(null, "", withTags(doc, sub.getAttribute("href")));
         return;
       }
       var tab = target.closest("a[data-qa-tab]");
@@ -1606,6 +1679,12 @@
   // section carry the same key.
   function lanesRoot(doc) { return doc.querySelectorAll("main[data-qa-wide]")[0] || null; }
   function cardOf(within, key) { return key ? byAttr(within, "li[data-qa-card]", "data-qa-card", key) : null; }
+  // W-J23: the card where the focus can go: one the lane's filter does not show is in the page, hidden, and takes no focus (the focus
+  // sent to it would be dropped to the page), so it is as a card whose ticket left.
+  function shownCard(within, key) {
+    var card = cardOf(within, key);
+    return card && !card.hasAttribute("hidden") ? card : null;
+  }
   function sectionOf(doc, key) { return key ? byAttr(doc, "article[data-qa-card-of]", "data-qa-card-of", key) : null; }
   function cardHolding(el) { return el && el.closest ? el.closest("li[data-qa-card]") : null; }
   // Where the focus goes from a card that is no longer shown (narrowed): its ticket's title, else the tab.
@@ -1681,7 +1760,7 @@
   // Where the focus goes on a board drawn again when it was on a card: the same card's first link or button, else the board's head
   // (its count), never the page.
   function boardSpot(board, key) {
-    var card = board ? cardOf(board, key) : null;
+    var card = board ? shownCard(board, key) : null;
     var control = card ? card.querySelector("a, button") : null;
     if (control) return control;
     var head = board ? board.querySelector(".qa-board-count") : null;
@@ -1701,7 +1780,7 @@
   }
 
   function restOnCard(board, rest, doc, ctx) {
-    var card = cardOf(board, rest.key);
+    var card = shownCard(board, rest.key);
     var part = card ? card.querySelector("[data-qa-card-act]") : null;
     if (part && rest.said && !part.querySelector(".qa-card-said")) part.insertBefore(doc.importNode(rest.said, true), part.firstChild);
     var sentence = part ? part.querySelector("[tabindex]") : null;
@@ -1744,7 +1823,7 @@
     var cards = { released: null, wide: wide };
     var openOne = function () { return doc.querySelectorAll("article[data-qa-open-card]")[0] || null; };
     var cardLink = function (key) {
-      var card = cardOf(doc, key);
+      var card = shownCard(doc, key);
       return card ? card.querySelector("a[data-qa-card-open]") || card.querySelector("a") : null;
     };
     // The address of an open card (fix-1, b): whenever a panel is open, the address names it, so a reload lands on it. Opening and
@@ -1761,7 +1840,7 @@
       if (was && was !== article) was.removeAttribute("data-qa-open-card");
       article.setAttribute("data-qa-open-card", "");
       var address = href || hrefOf(key);
-      if (address && win.history && win.history.replaceState) win.history.replaceState(null, "", address);
+      if (address && win.history && win.history.replaceState) win.history.replaceState(null, "", withTags(doc, address));
       var close = article.querySelector("[data-qa-card-close]");
       if (close && wide() && !stay) close.focus();             // `stay`: opened for where he already is (a widened window)
       if (was && was !== article && cards.released) cards.released();
@@ -1788,7 +1867,7 @@
       if (!article) return false;
       article.removeAttribute("data-qa-open-card");
       var button = article.querySelector("[data-qa-card-close]");
-      if (button && win.history && win.history.replaceState) win.history.replaceState(null, "", button.getAttribute("data-qa-card-close"));
+      if (button && win.history && win.history.replaceState) win.history.replaceState(null, "", withTags(doc, button.getAttribute("data-qa-card-close")));
       if (back !== false && wide()) {
         var panel = article.closest("[data-qa-panel]");
         var to = cardLink(article.getAttribute("data-qa-card-of")) || boardSpot(panel ? panel.querySelector("[data-qa-board]") : null, "");
@@ -1811,7 +1890,8 @@
       var target = event.target && event.target.closest ? event.target : null;
       if (!target) return;
       var panel = openOne();
-      if (panel && wide() && onBoard(target, panel) && onBoard(down, panel)) {
+      // W-J23: but a lane's filter button: it narrows the lane under the open panel, which stays, as it does from the keyboard.
+      if (panel && wide() && onBoard(target, panel) && onBoard(down, panel) && !target.closest("button[data-qa-lane-tag]")) {
         var control = target.closest("a, button, input, select, textarea, summary, label");
         if (!(control && control.matches("a[data-qa-card-open]"))) close(!control);
       }
@@ -1829,7 +1909,7 @@
       var newTicket = target.closest("a[data-qa-goto-new]");
       if (newTicket && showTab(doc, "planning")) {
         event.preventDefault();
-        if (win.history && win.history.replaceState) win.history.replaceState(null, "", newTicket.getAttribute("href"));
+        if (win.history && win.history.replaceState) win.history.replaceState(null, "", withTags(doc, newTicket.getAttribute("href")));
         var box = doc.getElementById("note-new");
         if (box) box.focus();
       }

@@ -34,9 +34,11 @@ class Switch:
     added: str          # the date it was added, YYYY-MM-DD
 
 
-# The one list. Empty while no feature waits to be accepted: the switches are paused until the new structure is fully live (the
-# spec's settings page), and the last one, `lanes`, was removed with its feature on for good (W-J16). A later switch goes here.
-SWITCHES: tuple = ()
+# The one list: every feature that waits to be accepted (`lanes`, the last before, was removed with its feature on for good, W-J16).
+SWITCHES: tuple = (
+    Switch("lane-tag-filter", "The head of each lane lists the tags its cards carry, each a button that narrows that lane to the cards "
+           "carrying it; the choice is kept in the page's address.", "W-J23", "2026-12-12"),
+)
 
 
 class UndeclaredSwitch(LookupError):

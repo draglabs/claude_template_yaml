@@ -64,10 +64,10 @@ def in_phase(ticket_ids: Iterable[str], kept: Optional[lanes.Kept], phase: str) 
 
 
 def part(ticket_ids: Iterable[str], kept: Optional[lanes.Kept], phase: str, asked: Any, tab: str, framed: bool,
-         sub: str) -> Optional[Dict[str, Any]]:
+         sub: str, tags: str = "") -> Optional[Dict[str, Any]]:
     """What the board's head draws of the phases, or None when nothing is (no ticket with a kept goal, no filter asked). `ticket_ids`:
     every open ticket the board draws a card for (its sections' and the kept open list's), un-narrowed; `tab` and `sub`: where the
-    page is, which the control's links keep."""
+    page is, which the control's links keep, as they keep the lanes' filter (`tags`, W-J23)."""
     ids = set(ticket_ids)
     goals = goal_of(kept)
     titles = dict(kept.goals) if kept is not None else {}
@@ -81,14 +81,14 @@ def part(ticket_ids: Iterable[str], kept: Optional[lanes.Kept], phase: str, aske
     if carried or phase or beyond:
         listed = sorted(set(carried) | ({phase} if phase else set()), key=lambda one: (titles[one].casefold(), one))
         control = {
-            "all": {"href": tab_rules.address(tab, framed, sub=sub), "current": not phase, "count": len(ids)},
+            "all": {"href": tab_rules.address(tab, framed, sub=sub, tags=tags), "current": not phase, "count": len(ids)},
             "choices": [{"title": titles[one], "count": carried.get(one, 0), "current": one == phase,
-                         "href": tab_rules.address(tab, framed, sub=sub, phase=one)} for one in listed],
+                         "href": tab_rules.address(tab, framed, sub=sub, phase=one, tags=tags)} for one in listed],
             "cut": CUT % (lanes.GOALS_MAX, lanes.GOALS_MAX, "1 phase is" if len(listed) == 1 else "%d phases are" % len(listed))
             if cut else ""}
     narrowed = None
     if phase:
-        narrowed = {"title": titles[phase], "shown": carried.get(phase, 0), "widen": tab_rules.address(tab, framed, sub=sub)}
+        narrowed = {"title": titles[phase], "shown": carried.get(phase, 0), "widen": tab_rules.address(tab, framed, sub=sub, tags=tags)}
     return {"id": phase, "unknown": NOT_KNOWN if unknown else "", "control": control, "narrowed": narrowed}
 
 

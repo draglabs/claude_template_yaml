@@ -93,8 +93,17 @@ Items started before 2026-12-04 (through W-H4 and W-H6) ran the earlier cycle: a
 | W-J20 | [Hardening: the closed read backs off, titles cut, the poll remembers its version, a press's note under the once rule, drafts never hidden](w-j20.md) | M | ⚠️ | done | Orchestrator (template orchestrator) | W-J19 |
 | W-J21 | [Looks: lane heads, the chat button, a typed panel on narrowing, the Archive's answer, tabs when narrowed](w-j21.md) | S | — | done | Orchestrator (template orchestrator) | W-J19 |
 | W-J22 | [The lanes are Paperclip's statuses; tags say the stop; the presses hand the ticket on](w-j22.md) | L | ⚠️ | done | Orchestrator (template orchestrator) | W-J20 |
+| W-J23 | [A lane's tags are its filter (switch `lane-tag-filter`)](w-j23.md) | M | — | done | Orchestrator (template orchestrator) | W-J22 |
 
 ## Notes
+
+### W-J23 — 2026-12-12
+
+A lane's tags are its filter, behind the switch `lane-tag-filter` (off as shipped; the spec spells it `lane_tag_filter`, but a switch's name takes no underscore). The head of each lane lists its tags with counts as on/off buttons; one or more on shows the cards carrying any of them and the head says "n of m"; `no tag` where a lane holds an untagged card; the choice is in the address (`tags=<lane>:<tag>,...;...`, `~` for no tag); the server draws it (cards hidden in place), counts are made before the filter, no board call and nothing stored; no filter in the stack or the bubble's window. Rule in `qa/lane_filter.py`. Builder tip `43446db`, security pass tip `e7835bf`; my gates on `e7835bf`: 3085 Python, 299 Node, OK. Build QA: one fail (a mouse click on a filter button closed an open panel), closed by the pass with a fast-double-click race, a memo key that garbage addresses could fill, and focus lost into a hidden card. Final QA: all pass but one minor line, judged a pass: the feature switched off and on again while a page is open comes back without the address's choice until a reload.
+
+Calls taken: a choice holds for a lane on every tab; where the lane carries none of the chosen tags it shows all and the tag drops from the address at the next change (so narrowing to a phase and widening again can lose a choice); `no tag` is a card showing no tags; "n of m" on its own line; Done has no buttons; the Blocked lane's closing line counts every card.
+
+Claims left as notes: the switch flipped on again under an open page (above); with different numbers of tag rows the lane heads are equal height but the lane names do not sit on one line; without script the choice is lost on opening a card, the sub-tab links, New ticket and a press's redirect; distinct valid-lane unknown-tag addresses each take one of the 32 memo entries; a board tag literally named `no tag` gives two buttons with the same words; tags with unusual characters were proved by tests, not in a browser. Removing the switch later: the `Switch` entry, `lanes_part.tags_asked`'s test of it, `OffTest`, `EachStateTest`, `DeclaredTest`, the harness's switch tests and the README lines.
 
 ### W-J22 — 2026-12-11
 
