@@ -295,6 +295,14 @@ the board's: it is kept in the page's address, so a refresh, a redraw and a link
 it, and a tag that leaves the lane drops out of the choice. The stacked list has no
 lanes and no filter. It ships behind the switch `lane-tag-filter`.
 
+**A lane's head shows fact; the policy is a tooltip.** The user: "the tags in the column
+should be driven by fact not policy... the tag rides along with the data, it does not
+drive the data", and: "'the policy' that can live on a tooltip this way the buttons are
+all very real". Every tag drawn in a lane's head is one a card in that lane carries now,
+so a lane with no cards draws no tags. The table above (the tags a status is meant to
+hold, and who acts) is the tooltip on the lane's name, reachable by pointer, keyboard
+and touch. It is not behind a switch.
+
 **Done ends the row.** The user: "i do not see a column 'complete' at all." It holds
 the tab's ten most recently closed tickets, newest first, each a link to its place in
 the Archive, and under them a link to the whole Archive. It is not counted, has no
