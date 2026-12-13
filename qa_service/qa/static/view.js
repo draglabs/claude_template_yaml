@@ -1695,29 +1695,30 @@
   // tap or a click opens and closes it (a touch screen has no hover, and a tapped button is not focused in every browser), one open at
   // a time, a click elsewhere closing it; Esc hides it where he is, the focus left where it is, until he leaves the name (focus or
   // pointer). Esc that hid one is taken, so an open card's panel stays: the next Esc closes that.
-  var LANE_NAME = "button[data-qa-lane-name]";
+  // Open by a tap is marked on the name (data-qa-tip-open), for the stylesheet: the tooltip is the name's description, not a disclosure, so
+  // the name carries no aria-expanded (a screen reader would say "collapsed" of every lane's name).
+  var LANE_NAME = "button[data-qa-lane-name]", TIP_OPEN = "data-qa-tip-open", TIP_HUSHED = "data-qa-hushed";
   function laneTips(doc) {
     var names = function () { return list(doc.querySelectorAll(LANE_NAME)); };
     var is = function (one, state, otherwise) { try { return one.matches(state); } catch (e) { return otherwise; } };
     var shown = function (one) {
-      return one.getAttribute("aria-expanded") === "true" || is(one, ":hover", false) || is(one, ":focus-visible", doc.activeElement === one);
+      return one.hasAttribute(TIP_OPEN) || is(one, ":hover", false) || is(one, ":focus-visible", doc.activeElement === one);
     };
     doc.addEventListener("click", function (event) {
       var target = event.target && event.target.closest ? event.target : null;
       if (target && target.closest(".qa-lane-policy")) return;                 // in the open tooltip: it stays
       var name = target ? target.closest(LANE_NAME) : null;
       names().forEach(function (one) {
-        var open = one === name && one.getAttribute("aria-expanded") !== "true";
-        one.setAttribute("aria-expanded", open ? "true" : "false");
-        if (open) one.removeAttribute("data-qa-hushed");
+        if (one === name && !one.hasAttribute(TIP_OPEN)) { one.setAttribute(TIP_OPEN, ""); one.removeAttribute(TIP_HUSHED); }
+        else one.removeAttribute(TIP_OPEN);
       });
     });
     doc.addEventListener("keydown", function (event) {
       if (event.key !== "Escape") return;
       var hid = false;
       names().forEach(function (one) {
-        if (!one.hasAttribute("data-qa-hushed") && shown(one)) { one.setAttribute("data-qa-hushed", ""); hid = true; }
-        one.setAttribute("aria-expanded", "false");
+        if (!one.hasAttribute(TIP_HUSHED) && shown(one)) { one.setAttribute(TIP_HUSHED, ""); hid = true; }
+        one.removeAttribute(TIP_OPEN);
       });
       if (hid) event.preventDefault();
     });
@@ -1726,7 +1727,7 @@
       var to = event.relatedTarget;
       if (!name || (to && name.contains(to))) return;
       if (event.type === "mouseout" && doc.activeElement === name) return;      // still his by the keyboard: hidden until he leaves it
-      name.removeAttribute("data-qa-hushed");
+      name.removeAttribute(TIP_HUSHED);
     };
     doc.addEventListener("focusout", leave);
     doc.addEventListener("mouseout", leave);
@@ -1734,15 +1735,16 @@
 
   // A board drawn again (the poll, a filter's click) draws its names afresh: a tooltip he opened stays open, one he hid stays hidden.
   function tipsOf(board) {
-    var named = function (attr, value) {
-      return list(board.querySelectorAll(LANE_NAME)).filter(function (one) { return value === null ? one.hasAttribute(attr) : one.getAttribute(attr) === value; })
+    var marked = function (attr) {
+      return list(board.querySelectorAll(LANE_NAME)).filter(function (one) { return one.hasAttribute(attr); })
         .map(function (one) { return one.getAttribute("data-qa-lane-name"); });
     };
-    return { open: named("aria-expanded", "true"), hushed: named("data-qa-hushed", null) };
+    return { open: marked(TIP_OPEN), hushed: marked(TIP_HUSHED) };
   }
   function tipsBack(board, tips) {
-    tips.open.forEach(function (lane) { var one = byAttr(board, LANE_NAME, "data-qa-lane-name", lane); if (one) one.setAttribute("aria-expanded", "true"); });
-    tips.hushed.forEach(function (lane) { var one = byAttr(board, LANE_NAME, "data-qa-lane-name", lane); if (one) one.setAttribute("data-qa-hushed", ""); });
+    var mark = function (attr) { return function (lane) { var one = byAttr(board, LANE_NAME, "data-qa-lane-name", lane); if (one) one.setAttribute(attr, ""); }; };
+    tips.open.forEach(mark(TIP_OPEN));
+    tips.hushed.forEach(mark(TIP_HUSHED));
   }
   // Where the focus goes from a card that is no longer shown (narrowed): its ticket's title, else the tab.
   // W-J12: a team round's section shows no title in the stack: an Open to answer one's line, else the tab.

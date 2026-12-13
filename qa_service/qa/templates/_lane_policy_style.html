@@ -1,7 +1,7 @@
 <style>
 /* W-J24: a lane's policy (the spec's table row of its status) is the tooltip on its name, laid over the lane under its head and never in
    its flow, so no head grows. Shown on hover (the tooltip itself too, reached across the gap before it hides), on keyboard focus, and
-   open by a tap or click (view.js: aria-expanded); Esc hides it (data-qa-hushed) until he leaves the name. The last two lanes' open to the
+   open by a tap or click (view.js: data-qa-tip-open); Esc hides it (data-qa-hushed) until he leaves the name. The last two lanes' open to the
    left, so none leaves the page. Under the open card's panel (z-index 20). With the board's head, as W-J23's rules are: a page drawn before gets them
    with its first fragment. */
 .qa-lane-head { position: relative; }
@@ -17,7 +17,7 @@
 .qa-lane-policy code { font: .74rem ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 .3rem; border: 1px solid #5A626E; border-radius: 4px; }
 .qa-lane-head:has(.qa-lane-name:hover) .qa-lane-policy, .qa-lane-policy:hover,
 .qa-lane-head:has(.qa-lane-name:focus-visible) .qa-lane-policy,
-.qa-lane-head:has(.qa-lane-name[aria-expanded="true"]) .qa-lane-policy { visibility: visible; transition-delay: 0s; z-index: 11; }
+.qa-lane-head:has(.qa-lane-name[data-qa-tip-open]) .qa-lane-policy { visibility: visible; transition-delay: 0s; z-index: 11; }
 .qa-lane-head:has(.qa-lane-name[data-qa-hushed]) .qa-lane-policy,
 .qa-lanes:has(.qa-lane-name:hover) .qa-lane-head:not(:has(.qa-lane-name:hover)) .qa-lane-policy { visibility: hidden; transition-delay: 0s; }
 </style>

@@ -19,7 +19,7 @@ from qa import lane_filter, lanes, lanes_page
 LANE = re.compile(r'<section class="qa-lane[^"]*"[^>]*>.*?</section>', re.S)
 TIP = re.compile(r'<div class="qa-lane-policy" role="tooltip" id="([^"]+)">(.*?)</div>', re.S)
 NAME = re.compile(r'<h3 id="([^"]+)"><span class="qa-lane-n">(\d)</span> <button class="qa-lane-name" type="button" '
-                  r'aria-describedby="([^"]+)" aria-expanded="false" data-qa-lane-name="([^"]+)">([^<]+)</button></h3>')
+                  r'aria-describedby="([^"]+)" data-qa-lane-name="([^"]+)">([^<]+)</button></h3>')
 ORDER = lanes.LANES + (lanes_page.DONE,)
 
 
@@ -81,6 +81,8 @@ class TooltipTest(Case):
                     self.assertEqual(tip.group(1), described)
                     self.assertEqual(described, heading + "-policy")
                     self.assertEqual(lane.count('id="%s"' % described), 1)
+                    # A tooltip is the name's description, not a disclosure: nothing here is said to be collapsed.
+                    self.assertNotIn("aria-expanded", lane)
                     # The tooltip is in the head, not in the heading: the lane's name (aria-labelledby the heading) stays its name.
                     self.assertNotIn("qa-lane-policy", lane[lane.index("<h3"):lane.index("</h3>")])
                     self.assertLess(lane.index('class="qa-lane-policy"'), lane.index('<div class="qa-lane-body">'))
