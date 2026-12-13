@@ -113,6 +113,8 @@ class TooltipTest(Case):
                 head = fragment[fragment.index("data-qa-board-head"):fragment.index("<!-- board head -->")]
                 self.assertIn(".qa-lane-policy { position: absolute;", head)
                 self.assertIn(".qa-lane-head { position: relative; }", head)
+                # Right under the name in both switch states (the head's second row), not under the filter's buttons: a short move.
+                self.assertRegex(head, r"\.qa-lane-policy \{ position: absolute; grid-row: 2 / 3; grid-column: 1 / -1; top: 100%;")
                 self.assertEqual(self.page(path="/?tab=p-p1").count(".qa-lane-policy { position: absolute;"), 1)
 
     def test_the_page_is_the_same_switch_off_and_on_but_for_the_filter(self):
