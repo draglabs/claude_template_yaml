@@ -25,7 +25,7 @@ import hashlib
 import re
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
-from . import lanes, tabs as tab_rules
+from . import lanes, presses, tabs as tab_rules
 from .lanes import BACKLOG, BLOCKED, IN_PROGRESS, IN_REVIEW, LANES, TODO
 from .times import parse_time
 from .waiting import how_long
@@ -38,7 +38,7 @@ WIDE_QUERY = "(min-width: %dpx)" % WIDE_PX
 SLOW_AFTER_S = 6 * 3600
 
 # The closed tickets' lane, which ends the row (archive_page.complete): in the spec's table, and so in its policy, but no open status.
-DONE = "done"
+DONE = presses.DONE
 # The spec's table (W-J22): each lane named as Paperclip names its status, the tags there, who acts.
 LANE_NAMES = {BACKLOG: "Backlog", TODO: "Todo", IN_PROGRESS: "In Progress", IN_REVIEW: "In Review", BLOCKED: "Blocked"}
 WHOSE = {BACKLOG: "Nobody, until you start it", TODO: "Its builder picks it up", IN_PROGRESS: "The builder, refactor developer or Lead",

@@ -12,7 +12,7 @@
     <p class="qa-problem">{{ lost.said }}{% if lost.href %} What you wrote for it is your unsent draft again, under <a href="{{ lost.href }}">Notes on tickets that are no longer waiting</a> in the Planning tab.{% endif %}</p>{% endfor %}
     {% if not waiting.tickets and not waiting.unreadable %}<p class="qa-empty">{{ waiting.empty }}</p>{% endif %}{% if page.get("phase") %}
 {% include "_phases.html" %}{% endif %}{% if page.get("tag_filter") is not none %}{% include "_lane_tags_style.html" %}{% endif %}
-  {% endif %}</div><!-- board head -->
+  {% endif %}{% include "_lane_policy_style.html" %}</div><!-- board head -->
 
   <nav class="qa-tabs" aria-label="Board projects"><ul>
     {% for tab in page.tabs %}<li><a href="{{ tab.href }}" data-qa-tab="{{ tab.id }}"{% if tab.current %} aria-current="page"{% endif %}><bdi>{{ tab.label }}</bdi> <span class="qa-count">{{ tab.count }}<span class="qa-sr"> waiting</span></span></a></li>

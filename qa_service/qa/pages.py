@@ -41,6 +41,7 @@ ENVIRONMENT.globals["lanes_wide"] = lanes_page.WIDE_QUERY
 ENVIRONMENT.globals["ticket_on_board"] = issue_url          # a card with no section leads to its ticket on the registered board
 ENVIRONMENT.globals["lanes_under"] = lanes_page.UNDER
 ENVIRONMENT.globals["lane_policy"] = lanes_page.POLICY        # W-J24: each lane's tooltip (the spec's table), by lane
+ENVIRONMENT.globals["done_lane"] = lanes_page.DONE
 ENVIRONMENT.globals["policy_words"] = {"tags": lanes_page.POLICY_TAGS, "who": lanes_page.POLICY_WHO}
 ENVIRONMENT.globals["starts_words"] = lanes_page.starts_words
 ENVIRONMENT.globals["not_counted"] = lanes_page.NOT_COUNTED

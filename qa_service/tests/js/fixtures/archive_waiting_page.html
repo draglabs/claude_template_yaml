@@ -177,26 +177,6 @@ main.qa article[data-qa-writing] > .qa-team-line { display: none; }
 .qa-lane-head-long h3 { grid-column: 1 / -1; }
 .qa-lane-head-long .qa-lane-count { grid-row: 1; }
 .qa-lane-head-long .qa-lane-whose { grid-column: 1; }
-/* W-J24: a lane's policy (the spec's table row of its status) is the tooltip on its name, laid over the lane under its head and never in
-   its flow, so no head grows. Shown on hover (the tooltip itself too, reached across the gap before it hides), on keyboard focus, and
-   open by a tap or click (view.js: aria-expanded); Esc hides it (data-qa-hushed) until he leaves the name. The last two lanes' open to the
-   left, so none leaves the page. Under the open card's panel (z-index 20). */
-.qa-lane-head { position: relative; }
-.qa-lane-name { margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: help;
-  text-decoration: underline dotted #868E9A; text-underline-offset: .2em; }
-.qa-lane-name:focus-visible { outline: 3px solid #a33f00; outline-offset: 2px; }
-.qa-lane-policy { position: absolute; top: 100%; left: 0; z-index: 10; box-sizing: border-box; width: max(100%, 15rem); margin-top: .3rem;
-  padding: .55rem .7rem; border-radius: 6px; background: #12161C; color: #fff; box-shadow: 0 6px 18px rgba(18,22,28,.28);
-  font: .8rem/1.4 system-ui, sans-serif; visibility: hidden; transition: visibility 0s linear .3s; }
-.qa-lanes > .qa-lane:nth-last-child(-n+2) .qa-lane-policy { left: auto; right: 0; }
-.qa-lane-policy p { margin: 0; }
-.qa-lane-policy p + p { margin-top: .3rem; }
-.qa-lane-policy code { font: .74rem ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 .3rem; border: 1px solid #5A626E; border-radius: 4px; }
-.qa-lane-head:has(.qa-lane-name:hover) .qa-lane-policy, .qa-lane-policy:hover,
-.qa-lane-head:has(.qa-lane-name:focus-visible) .qa-lane-policy,
-.qa-lane-head:has(.qa-lane-name[aria-expanded="true"]) .qa-lane-policy { visibility: visible; transition-delay: 0s; z-index: 11; }
-.qa-lane-head:has(.qa-lane-name[data-qa-hushed]) .qa-lane-policy,
-.qa-lanes:has(.qa-lane-name:hover) .qa-lane-head:not(:has(.qa-lane-name:hover)) .qa-lane-policy { visibility: hidden; transition-delay: 0s; }
 .qa-lane-fill { margin: 0 .1rem; font-size: .78rem; color: #3F4651; overflow-wrap: anywhere; }
 .qa-lane-fill code, .qa-lanes-under code { font: .74rem ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 .3rem; border: 1px solid #D3D8DF; border-radius: 4px; background: #fff; color: #12161C; }
 .qa-lane-empty, .qa-lane-closing { margin: 0 .1rem; font-size: .8rem; color: #3F4651; }
@@ -287,7 +267,29 @@ main.qa { padding-bottom: calc(var(--qa-bar-room, 0px) + 2rem); }
       </p>
     
     
-  </div><!-- board head -->
+  <style>
+/* W-J24: a lane's policy (the spec's table row of its status) is the tooltip on its name, laid over the lane under its head and never in
+   its flow, so no head grows. Shown on hover (the tooltip itself too, reached across the gap before it hides), on keyboard focus, and
+   open by a tap or click (view.js: aria-expanded); Esc hides it (data-qa-hushed) until he leaves the name. The last two lanes' open to the
+   left, so none leaves the page. Under the open card's panel (z-index 20). With the board's head, as W-J23's rules are: a page drawn before gets them
+   with its first fragment. */
+.qa-lane-head { position: relative; }
+.qa-lane-name { margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: help;
+  text-decoration: underline dotted #868E9A; text-underline-offset: .2em; }
+.qa-lane-name:focus-visible { outline: 3px solid #a33f00; outline-offset: 2px; }
+.qa-lane-policy { position: absolute; top: 100%; left: 0; z-index: 10; box-sizing: border-box; width: max(100%, 15rem); margin-top: .3rem;
+  padding: .55rem .7rem; border-radius: 6px; background: #12161C; color: #fff; box-shadow: 0 6px 18px rgba(18,22,28,.28);
+  font: .8rem/1.4 system-ui, sans-serif; visibility: hidden; transition: visibility 0s linear .3s; }
+.qa-lanes > .qa-lane:nth-last-child(-n+2) .qa-lane-policy { left: auto; right: 0; }
+.qa-lane-policy p { margin: 0; }
+.qa-lane-policy p + p { margin-top: .3rem; }
+.qa-lane-policy code { font: .74rem ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 .3rem; border: 1px solid #5A626E; border-radius: 4px; }
+.qa-lane-head:has(.qa-lane-name:hover) .qa-lane-policy, .qa-lane-policy:hover,
+.qa-lane-head:has(.qa-lane-name:focus-visible) .qa-lane-policy,
+.qa-lane-head:has(.qa-lane-name[aria-expanded="true"]) .qa-lane-policy { visibility: visible; transition-delay: 0s; z-index: 11; }
+.qa-lane-head:has(.qa-lane-name[data-qa-hushed]) .qa-lane-policy,
+.qa-lanes:has(.qa-lane-name:hover) .qa-lane-head:not(:has(.qa-lane-name:hover)) .qa-lane-policy { visibility: hidden; transition-delay: 0s; }
+</style></div><!-- board head -->
 
   <nav class="qa-tabs" aria-label="Board projects"><ul>
     <li><a href="/?tab=p-p1" data-qa-tab="p-p1" aria-current="page"><bdi>App</bdi> <span class="qa-count">2<span class="qa-sr"> waiting</span></span></a></li>

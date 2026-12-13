@@ -106,6 +106,17 @@ class TooltipTest(Case):
         done = lanes_drawn(self.drawn(False))[5]
         self.assertIn('<p class="qa-lane-whose">%s</p>' % lanes_page.WHOSE[lanes_page.DONE], done)
 
+    def test_the_tooltips_rules_come_with_the_board_head_so_a_page_drawn_before_gets_them_with_the_first_fragment(self):
+        # Not behind a switch: a page open across the deploy gets the new heads by the poll's fragment, and their rules with them.
+        for on in (False, True):
+            with self.subTest(on=on):
+                self.store().set_switch(lane_filter.SWITCH, on)
+                fragment = self.client.get("/view/board?tab=p-p1", tb.HOST).text
+                head = fragment[fragment.index("data-qa-board-head"):fragment.index("<!-- board head -->")]
+                self.assertIn(".qa-lane-policy { position: absolute;", head)
+                self.assertIn(".qa-lane-head { position: relative; }", head)
+                self.assertEqual(self.page(path="/?tab=p-p1").count(".qa-lane-policy { position: absolute;"), 1)
+
     def test_the_page_is_the_same_switch_off_and_on_but_for_the_filter(self):
         off, on = self.drawn(False), self.drawn(True)
         def strip(text):

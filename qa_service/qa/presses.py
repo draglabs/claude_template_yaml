@@ -150,7 +150,8 @@ START_ROUND = "start"                        # W-J1, W-J22: a ticket in the Back
 ROUNDS = ("1", "2", PLANNING_ROUND, START_ROUND)          # the rounds a press is made in (KINDS)
 # A blocker the board has resolved. One in any other status, or whose status the single read does not say, is open: a wrong "open" only
 # leaves the ticket to begin by itself when the board resolves it, a wrong "resolved" would start work under a live blocker.
-RESOLVED = ("done", "cancelled")
+DONE, CANCELLED = "done", "cancelled"
+RESOLVED = (DONE, CANCELLED)
 # W-J22: the statuses the presses go by. A ticket waits for Start in the Backlog; for QA complete, Accept and Send back In Review.
 BACKLOG, TODO, IN_REVIEW, BLOCKED = "backlog", "todo", "in_review", "blocked"
 # Start sets `todo`, which the board moves to in_progress by itself within seconds: either is Start landed (as `blocked` is for a Start that
