@@ -1812,9 +1812,13 @@ W-J22 (spec `7992d15`, qa-service.md "Each tab is a board of lanes, and the lane
   cancelled ticket is in no lane. A status the service does not know (neither open nor closed) is counted by status in the kept read
   (`Kept.strange`) and said on every board ("N tickets are in a status this page does not know (x: N), so in no lane."); the open list
   is asked only for the open statuses, so this is said only if the board answers with another.
-- **Each lane's head** names the status, who acts and the tags there, as the spec's table has them: Backlog (no tags; nobody, until you
-  start it), Todo (no tags; its builder), In Progress (`dev_build`, `dev_refactor`, `lead_review`), In Review (`fdr_qa_1`, `fdr_qa_2`;
-  you), Blocked (`fdr_blocked`, `fdr_question`, `str_question`; you, the Strategist, or another ticket).
+- **Each lane's head shows fact; the policy is a tooltip (W-J24).** The head names the status and who acts, and draws no tag but the
+  ones its cards carry now (the filter's buttons, W-J23): a lane with no cards draws none. The spec's table row of the status (the
+  tags it is meant to hold, and who acts) is the tooltip on the lane's name, a button described by it (`_lane_policy.html`, words from
+  `lanes_page.POLICY`, made of `lanes.LANE_TAGS` and `WHOSE`): shown on hover and keyboard focus by the stylesheet
+  (`_lane_policy_style.html`, with the board's head), opened and closed by a tap (view.js, `data-qa-tip-open`), hidden by Esc where he
+  is until he leaves the name. Focus on a name holds no board back: the board drawn again puts it, and an opened tooltip, back. Done
+  has one too.
 - **Tags.** A tag is a label, as the board names it. Every card shows its tags; the board's head lists every tag on the tab with how
   many cards carry it (narrowed to a phase: the tags of what is drawn). A card with no tag where its status has tags (In Progress, In
   Review; Blocked when it waits on no ticket) says "It has no tag." A Blocked ticket waiting on its open child says that child and that

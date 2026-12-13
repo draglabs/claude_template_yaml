@@ -27,6 +27,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from . import lanes, tabs as tab_rules
 from .lanes import BACKLOG, BLOCKED, IN_PROGRESS, IN_REVIEW, LANES, TODO
+from .presses import DONE          # the board's statuses, named once (presses.py); `presses` itself is a parameter's name here
 from .times import parse_time
 from .waiting import how_long
 
@@ -37,13 +38,18 @@ WIDE_QUERY = "(min-width: %dpx)" % WIDE_PX
 # A ticket In Progress whose last run known ended this long ago, with none now, is slow (the spec: "six hours with no run").
 SLOW_AFTER_S = 6 * 3600
 
+# DONE: the closed tickets' lane, which ends the row (archive_page.complete): in the spec's table, and so in its policy, but no open status.
 # The spec's table (W-J22): each lane named as Paperclip names its status, the tags there, who acts.
 LANE_NAMES = {BACKLOG: "Backlog", TODO: "Todo", IN_PROGRESS: "In Progress", IN_REVIEW: "In Review", BLOCKED: "Blocked"}
 WHOSE = {BACKLOG: "Nobody, until you start it", TODO: "Its builder picks it up", IN_PROGRESS: "The builder, refactor developer or Lead",
-         IN_REVIEW: "You", BLOCKED: "You, the Strategist, or another ticket"}
+         IN_REVIEW: "You", BLOCKED: "You, the Strategist, or another ticket", DONE: "Nobody"}
 LANE_TAGS = lanes.LANE_TAGS
-# Under a lane's name: its tags (drawn as code), or that it has none.
-FILLS = {lane: tuple(("label", one) for one in tags) or (("text", "No tags"),) for lane, tags in LANE_TAGS.items()}
+# W-J24: a lane's head shows fact (the tags its cards carry, W-J23's buttons); the policy, the spec's table row of its status (the tags it
+# is meant to hold, and who acts), is the tooltip on its name. Each line is drawn as words and tags (code), in order.
+POLICY_TAGS, POLICY_NONE, POLICY_WHO = "Tags meant for this lane:", "none", "Who acts:"
+TAGS_ALSO = {BLOCKED: ", or none when it waits on another ticket"}
+POLICY = {lane: {"tags": tuple(("label", one) for one in LANE_TAGS.get(lane, ())) or (("text", POLICY_NONE),),
+                 "also": TAGS_ALSO.get(lane, ""), "whose": WHOSE[lane]} for lane in LANES + (DONE,)}
 # A lane's closing line, said only when it is true of the cards in it (the Blocked lane's from its counts, closing_of).
 CLOSING = {BACKLOG: "Nothing here is built until you press Start."}
 # The ticket's section, which carries its Start button, has not been read yet (a fresh ticket: the lists are read at the next refresh).
@@ -392,7 +398,7 @@ def lanes_of(cards: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
     for lane in LANES:
         here = sorted((one for one in cards if one["lane"] == lane),
                       key=lambda one: (one["order"] is None, one["order"] or 0.0, one["identifier"]))
-        drawn.append({"lane": lane, "name": LANE_NAMES[lane], "whose": WHOSE[lane], "fills": FILLS[lane], "closing": closing_of(lane, here),
+        drawn.append({"lane": lane, "name": LANE_NAMES[lane], "whose": WHOSE[lane], "closing": closing_of(lane, here),
                       "cards": [{key: value for key, value in one.items() if key not in ("order", "waits_for", "doing")} for one in here],
                       "count": len(here)})
     return drawn

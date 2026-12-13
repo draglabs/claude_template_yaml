@@ -49,10 +49,10 @@ class LaneTest(Case):
         text = self.board_page()
         lane = complete_of(text, "p-p1")
         self.assertEqual(listed(lane), ["ACM-%d" % number for number in range(125, 115, -1)])
-        self.assertIn('<span class="qa-lane-n">6</span> Done</h3>', lane)
+        self.assertRegex(lane, r'<span class="qa-lane-n">6</span> <button class="qa-lane-name"[^>]*>Done</button></h3>')
         # It is the last lane of the row, after the five (W-J22: Done, as the board names it).
         app = tb.board_of(text, "p-p1")
-        self.assertLess(app.rindex("Blocked</h3>"), app.index("Done</h3>"))
+        self.assertLess(app.rindex("Blocked</button></h3>"), app.index("Done</button></h3>"))
         # Planning has none closed here: its lane says what the Archive says of an empty list.
         self.assertIn(str(escape(archive.EMPTY)), complete_of(text, "planning"))
         self.assertEqual(listed(complete_of(text, "planning")), [])
@@ -403,7 +403,8 @@ class LongCountTest(tp.PhaseCase):
     def test_a_lane_counting_a_hundred_or_more_gives_its_name_the_whole_head(self):
         # Measured in Chromium: beside a three-digit count a long lane name broke inside the word (on six lanes at 1100 and 1120 px). Such a head puts its count beside the line above the name; no other head changes.
         heads = lambda text: re.findall(r'<div class="(qa-lane-head[^"]*)">\s*<p class="qa-lane-whose">[^<]*</p>\s*<h3[^>]*>'      # noqa: E731
-                                        r'<span class="qa-lane-n">\d</span> ([^<]+)</h3>\s*<p class="qa-lane-count">(\d+)', text)
+                                        r'<span class="qa-lane-n">\d</span> <button class="qa-lane-name"[^>]*>([^<]+)</button></h3>\s*<div class="qa-lane-policy".*?</div>\s*'
+                                        r'<p class="qa-lane-count">(\d+)', text)
         self.board.open_rows += [tl.open_row(number) for number in range(500, 598)]
         self.refresh()
         before = heads(tb.board_of(self.page(path="/?tab=p-p1"), "p-p1"))

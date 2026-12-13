@@ -3,8 +3,8 @@
    on the board, and view.js says nothing of them. #}
       <section class="qa-lane qa-lane-complete" aria-labelledby="qa-complete-{{ tab.index }}" data-qa-complete="{{ tab.id }}">
         <div class="qa-lane-head">
-          <p class="qa-lane-whose">Nobody</p>
-          <h3 id="qa-complete-{{ tab.index }}"><span class="qa-lane-n">6</span> Done</h3>
+          <p class="qa-lane-whose">{{ lane_policy[done_lane].whose }}</p>
+          {% with heading = "qa-complete-" ~ tab.index, number = 6, key = done_lane, name = "Done" %}{% include "_lane_policy.html" %}{% endwith %}
         </div>
         <div class="qa-lane-body">
         <p class="qa-lane-fill">{{ c.fill }}</p>

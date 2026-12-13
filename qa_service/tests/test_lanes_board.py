@@ -46,7 +46,7 @@ class ReadOnlyBoardTest(BoardCase):
         self.assertEqual(len(lanes_found), 5)                                     # W-J22: the five open statuses; Done ends the row
         for ident in lanes_found:
             self.assertEqual(text.count('id="%s"' % ident), 1)                  # each lane's heading id once on the page
-        names = re.findall(r'<h3 id="qa-lane-[^"]+"><span class="qa-lane-n">\d</span> ([^<]+)</h3>', app)
+        names = re.findall(r'<h3 id="qa-lane-[^"]+"><span class="qa-lane-n">\d</span> <button class="qa-lane-name"[^>]*>([^<]+)</button></h3>', app)
         self.assertEqual(names, ["Backlog", "Todo", "In Progress", "In Review", "Blocked"])
         for identifier in ("ACM-1", "ACM-2", "ACM-41", "ACM-42", "ACM-43"):
             self.assertIsNotNone(card_of(app, identifier), identifier)
@@ -63,11 +63,14 @@ class ReadOnlyBoardTest(BoardCase):
         self.assertEqual(counts, {"p-p1": "2", "p-p2": "0", "planning": "1"})     # Website has only a ticket of the team's: a tab, counting 0
         self.assertIn('data-qa-tab="p-p2"><bdi>Website</bdi> <span class="qa-count">0<', text)                 # named as the board names the project
 
-    def test_what_fills_each_lane_is_said_with_the_labels_by_name(self):
+    def test_the_tags_meant_for_each_lane_are_said_by_name_in_its_tooltip_only(self):
+        # W-J24: the policy is the tooltip on the lane's name (test_lane_policy), never drawn in the lane's head or body.
         app = board_of(self.page(path="/?tab=p-p1"), "p-p1")
-        self.assertIn('<code>dev_build</code> <code>dev_refactor</code> <code>lead_review</code>', app)
-        self.assertIn('<code>fdr_qa_1</code> <code>fdr_qa_2</code>', app)
-        self.assertIn('<code>fdr_blocked</code> <code>fdr_question</code> <code>str_question</code>', app)
+        tips = "".join(re.findall(r'<div class="qa-lane-policy" role="tooltip"[^>]*>.*?</div>', app, re.S))
+        for drawn in ('<code>dev_build</code> <code>dev_refactor</code> <code>lead_review</code>', '<code>fdr_qa_1</code> <code>fdr_qa_2</code>',
+                      '<code>fdr_blocked</code> <code>fdr_question</code> <code>str_question</code>'):
+            self.assertIn(drawn, tips)
+            self.assertEqual(app.count(drawn), 1)
         self.assertIn(str(escape(lanes_page.UNDER)), app)
 
     def test_a_card_with_a_section_opens_it_and_one_without_links_the_board(self):

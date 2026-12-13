@@ -571,7 +571,8 @@
     // A board with a card's press on its way is not drawn under the press, wherever the focus is (the pressed button, turned off,
     // loses it): the card stays off with its "on its way" line, as a section with a press on its way stays as it is (W-J9).
     if (unit.hasAttribute("data-qa-board") && sendingIn(unit)) return true;
-    var resting = Boolean(active && (active === acts || (active.matches && active.matches(".qa-result, [data-qa-rest]")) || closedSummary(active)));
+    // W-J24: nor is focus on a lane's name: it only shows the name's tooltip, and the board drawn again puts it back (restOnCard).
+    var resting = Boolean(active && (active === acts || (active.matches && active.matches(".qa-result, [data-qa-rest], " + LANE_NAME)) || closedSummary(active)));
     return Boolean(acts && busy(acts, { focus: true })) || Boolean(active && active !== doc.body && !resting && unit.contains(active));
   }
 
@@ -687,6 +688,7 @@
       var onTitle = doc.activeElement;
       var rested = Boolean(onTitle && onTitle.matches && onTitle.matches("h3[data-qa-rest]") && old.contains(onTitle));
       var onCard = old.hasAttribute("data-qa-board") ? restingOnCard(onTitle, old) : null;      // W-J13
+      var tips = old.hasAttribute("data-qa-board") ? tipsOf(old) : null;                         // W-J24
       list(old.childNodes).forEach(function (child) { if (child !== oldActs) old.removeChild(child); });
       var head = doc.importNode(fresh, true);
       var headActs = actsOf(head);
@@ -697,6 +699,7 @@
       });
       ["class", "data-qa-fp"].forEach(function (name) { old.setAttribute(name, fresh.getAttribute(name) || ""); });
       if (rested) restOnTitle(oldActs || old);            // the heading he rested on was drawn again: the focus is on the new one
+      if (tips) tipsBack(old, tips);
       if (onCard) restOnCard(old, onCard, doc, ctx);
     }
     if (blockChanged && !heldPress(oldActs) && !sendingIn(oldActs)) {
@@ -1687,6 +1690,82 @@
   }
   function sectionOf(doc, key) { return key ? byAttr(doc, "article[data-qa-card-of]", "data-qa-card-of", key) : null; }
   function cardHolding(el) { return el && el.closest ? el.closest("li[data-qa-card]") : null; }
+
+  // W-J24: a lane's policy is the tooltip on its name (_lane_policy.html). The stylesheet shows it on hover and on keyboard focus; here a
+  // tap or a click opens and closes it (a touch screen has no hover, and a tapped button is not focused in every browser), one open at
+  // a time, a click elsewhere closing it; Esc hides it where he is, the focus left where it is, until he leaves the name (focus or
+  // pointer), and closes one he opened. Esc that hid one is taken, so an open card's panel stays: the next Esc closes that.
+  // Open by a tap is marked on the name (data-qa-tip-open), for the stylesheet: the tooltip is the name's description, not a disclosure, so
+  // the name carries no aria-expanded (a screen reader would say "collapsed" of every lane's name).
+  var LANE_NAME = "button[data-qa-lane-name]", TIP_OPEN = "data-qa-tip-open", TIP_HUSHED = "data-qa-hushed";
+  function laneTips(doc) {
+    var names = function () { return list(doc.querySelectorAll(LANE_NAME)); };
+    var is = function (one, state, otherwise) { try { return one.matches(state); } catch (e) { return otherwise; } };
+    var tipOf = function (one) { return doc.getElementById(one.getAttribute("aria-describedby") || ""); };
+    // He is on a name: the pointer on it or on its tooltip (reached across the gap), or the keyboard's focus on it. A name a click
+    // focused, with no focus ring, is not the keyboard's: its tooltip is the pointer's, shown and hidden by where the pointer is.
+    var pointed = function (one) { var tip = tipOf(one); return is(one, ":hover", false) || Boolean(tip && is(tip, ":hover", false)); };
+    var keyed = function (one) { return is(one, ":focus-visible", doc.activeElement === one); };
+    doc.addEventListener("click", function (event) {
+      var target = event.target && event.target.closest ? event.target : null;
+      if (target && target.closest(".qa-lane-policy")) return;                 // in the open tooltip: it stays
+      var name = target ? target.closest(LANE_NAME) : null;
+      names().forEach(function (one) {
+        var opened = one === name && !one.hasAttribute(TIP_OPEN);
+        if (opened) one.setAttribute(TIP_OPEN, ""); else one.removeAttribute(TIP_OPEN);
+        // The second tap closes it where it can be seen: a tapped name keeps its hover on a touch screen (a clicked one has the
+        // pointer on it), which would still show it, so it is hidden as Esc hides it, until he leaves the name or taps it again. A
+        // tap elsewhere is his leaving it too (a touch screen tells of no pointer leaving), unless the keyboard's focus is on it.
+        if (one === name && !opened) one.setAttribute(TIP_HUSHED, "");
+        else if (opened || !keyed(one)) one.removeAttribute(TIP_HUSHED);
+      });
+    });
+    doc.addEventListener("keydown", function (event) {
+      if (event.key !== "Escape") return;
+      var hid = false;
+      names().forEach(function (one) {
+        // Hidden where he is (it would show again at once), until he leaves; one he opened and left is only closed, so his next
+        // visit shows it.
+        var his = pointed(one) || keyed(one);
+        if (!one.hasAttribute(TIP_HUSHED) && (his || one.hasAttribute(TIP_OPEN))) hid = true;
+        if (his) one.setAttribute(TIP_HUSHED, "");
+        one.removeAttribute(TIP_OPEN);
+      });
+      if (hid) event.preventDefault();
+    });
+    var leave = function (event) {
+      var from = event.target && event.target.closest ? event.target : null;
+      var tip = from ? from.closest(".qa-lane-policy") : null;
+      var name = !from ? null : tip ? byAttr(doc, LANE_NAME, "aria-describedby", tip.getAttribute("id")) : from.closest(LANE_NAME);
+      var to = event.relatedTarget;
+      if (!name || (to && (name.contains(to) || (tip || tipOf(name) || name).contains(to)))) return;
+      if (event.type === "mouseout" && keyed(name)) return;                     // still his by the keyboard: hidden until he leaves it
+      name.removeAttribute(TIP_HUSHED);
+    };
+    doc.addEventListener("focusout", leave);
+    doc.addEventListener("mouseout", leave);
+    // The pointer entering a hidden name afresh shows it again, whatever has the focus (a clicked name keeps the focus, and Esc gives
+    // it the focus ring, so it would stay hidden until the focus moved). Not a touch: a tap's own hover must not undo the tap's close.
+    doc.addEventListener("pointerover", function (event) {
+      var name = event.target && event.target.closest ? event.target.closest(LANE_NAME) : null;
+      var from = event.relatedTarget;
+      if (name && event.pointerType !== "touch" && !(from && name.contains(from))) name.removeAttribute(TIP_HUSHED);
+    });
+  }
+
+  // A board drawn again (the poll, a filter's click) draws its names afresh: a tooltip he opened stays open, one he hid stays hidden.
+  function tipsOf(board) {
+    var marked = function (attr) {
+      return list(board.querySelectorAll(LANE_NAME)).filter(function (one) { return one.hasAttribute(attr); })
+        .map(function (one) { return one.getAttribute("data-qa-lane-name"); });
+    };
+    return { open: marked(TIP_OPEN), hushed: marked(TIP_HUSHED) };
+  }
+  function tipsBack(board, tips) {
+    var mark = function (attr) { return function (lane) { var one = byAttr(board, LANE_NAME, "data-qa-lane-name", lane); if (one) one.setAttribute(attr, ""); }; };
+    tips.open.forEach(mark(TIP_OPEN));
+    tips.hushed.forEach(mark(TIP_HUSHED));
+  }
   // Where the focus goes from a card that is no longer shown (narrowed): its ticket's title, else the tab.
   // W-J12: a team round's section shows no title in the stack: an Open to answer one's line, else the tab.
   function fromCard(doc, card) {
@@ -1773,13 +1852,16 @@
   // card's first control (resting too, until he leaves it), or on the board's head if the ticket left. What a resting focus in this
   // board is on: the card and its words (no card: the head it was put back on, which it stays on).
   function restingOnCard(active, board) {
-    if (!(active && active.matches && active.matches("[data-qa-rest]") && board.contains(active))) return null;
+    if (!(active && active.matches && active.matches("[data-qa-rest], " + LANE_NAME) && board.contains(active))) return null;
     var card = cardHolding(active);
     var part = card ? active.closest("[data-qa-card-act]") : null;
-    return { key: card ? card.getAttribute("data-qa-card") : null, from: active, said: part ? part.querySelector(".qa-card-said") : null };
+    return { key: card ? card.getAttribute("data-qa-card") : null, from: active, said: part ? part.querySelector(".qa-card-said") : null,
+             lane: active.getAttribute("data-qa-lane-name") };
   }
 
   function restOnCard(board, rest, doc, ctx) {
+    var name = rest.lane ? byAttr(board, LANE_NAME, "data-qa-lane-name", rest.lane) : null;      // W-J24: the same lane's name
+    if (name) { name.focus({ preventScroll: true }); ctx.moved = { from: rest.from, to: name }; return; }
     var card = shownCard(board, rest.key);
     var part = card ? card.querySelector("[data-qa-card-act]") : null;
     if (part && rest.said && !part.querySelector(".qa-card-said")) part.insertBefore(doc.importNode(rest.said, true), part.firstChild);
@@ -1821,6 +1903,7 @@
     var framedBody = String(doc.body.className).split(/\s+/).indexOf("qa-framed") !== -1;
     var wide = function () { return !framedBody && Boolean(media && media.matches); };
     var cards = { released: null, wide: wide };
+    laneTips(doc);                // W-J24: before the panel's Esc, which an Esc that hid a tooltip leaves alone
     var openOne = function () { return doc.querySelectorAll("article[data-qa-open-card]")[0] || null; };
     var cardLink = function (key) {
       var card = shownCard(doc, key);
@@ -1890,8 +1973,9 @@
       var target = event.target && event.target.closest ? event.target : null;
       if (!target) return;
       var panel = openOne();
-      // W-J23: but a lane's filter button: it narrows the lane under the open panel, which stays, as it does from the keyboard.
-      if (panel && wide() && onBoard(target, panel) && onBoard(down, panel) && !target.closest("button[data-qa-lane-tag]")) {
+      // W-J23: but a lane's filter button: it narrows the lane under the open panel, which stays, as it does from the keyboard. W-J24:
+      // nor a lane's name or its tooltip: they open or close the tooltip only.
+      if (panel && wide() && onBoard(target, panel) && onBoard(down, panel) && !target.closest("button[data-qa-lane-tag], " + LANE_NAME + ", .qa-lane-policy")) {
         var control = target.closest("a, button, input, select, textarea, summary, label");
         if (!(control && control.matches("a[data-qa-card-open]"))) close(!control);
       }
@@ -1915,7 +1999,7 @@
       }
     });
     doc.addEventListener("keydown", function (event) {
-      if (event.key === "Escape" && wide() && openOne()) close();
+      if (event.key === "Escape" && !event.defaultPrevented && wide() && openOne()) close();
     });
     // Widened: a section he is in (focus or typed text) becomes the open card, so it stays in view. Narrowed: focus on a card goes to its
     // section's title, or the tab, as the card is no longer shown. Nothing is drawn again either way; what has the focus afterwards is
