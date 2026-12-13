@@ -1694,16 +1694,18 @@
   // W-J24: a lane's policy is the tooltip on its name (_lane_policy.html). The stylesheet shows it on hover and on keyboard focus; here a
   // tap or a click opens and closes it (a touch screen has no hover, and a tapped button is not focused in every browser), one open at
   // a time, a click elsewhere closing it; Esc hides it where he is, the focus left where it is, until he leaves the name (focus or
-  // pointer). Esc that hid one is taken, so an open card's panel stays: the next Esc closes that.
+  // pointer), and closes one he opened. Esc that hid one is taken, so an open card's panel stays: the next Esc closes that.
   // Open by a tap is marked on the name (data-qa-tip-open), for the stylesheet: the tooltip is the name's description, not a disclosure, so
   // the name carries no aria-expanded (a screen reader would say "collapsed" of every lane's name).
   var LANE_NAME = "button[data-qa-lane-name]", TIP_OPEN = "data-qa-tip-open", TIP_HUSHED = "data-qa-hushed";
   function laneTips(doc) {
     var names = function () { return list(doc.querySelectorAll(LANE_NAME)); };
     var is = function (one, state, otherwise) { try { return one.matches(state); } catch (e) { return otherwise; } };
-    var shown = function (one) {
-      return one.hasAttribute(TIP_OPEN) || is(one, ":hover", false) || is(one, ":focus-visible", doc.activeElement === one);
-    };
+    var tipOf = function (one) { return doc.getElementById(one.getAttribute("aria-describedby") || ""); };
+    // He is on a name: the pointer on it or on its tooltip (reached across the gap), or the keyboard's focus on it. A name a click
+    // focused, with no focus ring, is not the keyboard's: its tooltip is the pointer's, shown and hidden by where the pointer is.
+    var pointed = function (one) { var tip = tipOf(one); return is(one, ":hover", false) || Boolean(tip && is(tip, ":hover", false)); };
+    var keyed = function (one) { return is(one, ":focus-visible", doc.activeElement === one); };
     doc.addEventListener("click", function (event) {
       var target = event.target && event.target.closest ? event.target : null;
       if (target && target.closest(".qa-lane-policy")) return;                 // in the open tooltip: it stays
@@ -1717,16 +1719,22 @@
       if (event.key !== "Escape") return;
       var hid = false;
       names().forEach(function (one) {
-        if (!one.hasAttribute(TIP_HUSHED) && shown(one)) { one.setAttribute(TIP_HUSHED, ""); hid = true; }
+        // Hidden where he is (it would show again at once), until he leaves; one he opened and left is only closed, so his next
+        // visit shows it.
+        var his = pointed(one) || keyed(one);
+        if (!one.hasAttribute(TIP_HUSHED) && (his || one.hasAttribute(TIP_OPEN))) hid = true;
+        if (his) one.setAttribute(TIP_HUSHED, "");
         one.removeAttribute(TIP_OPEN);
       });
       if (hid) event.preventDefault();
     });
     var leave = function (event) {
-      var name = event.target && event.target.closest ? event.target.closest(LANE_NAME) : null;
+      var from = event.target && event.target.closest ? event.target : null;
+      var tip = from ? from.closest(".qa-lane-policy") : null;
+      var name = !from ? null : tip ? byAttr(doc, LANE_NAME, "aria-describedby", tip.getAttribute("id")) : from.closest(LANE_NAME);
       var to = event.relatedTarget;
-      if (!name || (to && name.contains(to))) return;
-      if (event.type === "mouseout" && doc.activeElement === name) return;      // still his by the keyboard: hidden until he leaves it
+      if (!name || (to && (name.contains(to) || (tip || tipOf(name) || name).contains(to)))) return;
+      if (event.type === "mouseout" && keyed(name)) return;                     // still his by the keyboard: hidden until he leaves it
       name.removeAttribute(TIP_HUSHED);
     };
     doc.addEventListener("focusout", leave);

@@ -151,6 +151,55 @@ test("a tooltip hidden by Esc stays hidden through the poll's redraw", async () 
   assert.equal(h.doc.activeElement, again);
 });
 
+test("Esc closes a tooltip he opened and has left without hiding it from his next visit; Esc with none showing is not taken", async () => {
+  const h = harness();
+  click(h.doc, card(h.doc, "ACM-1").querySelector("a[data-qa-card-open]"));
+  await settle();
+  const one = name(h.doc, "blocked");
+  click(h.doc, one);                                              // opened by a tap; he is not on the name (no hover, no focus)
+  assert.ok(one.hasAttribute("data-qa-tip-open"));
+  const first = key(h.doc, "Escape");
+  assert.ok(first.defaultPrevented);                              // it hid a tooltip: the panel stays
+  assert.ok(!one.hasAttribute("data-qa-tip-open"));
+  assert.ok(!one.hasAttribute("data-qa-hushed"), "not hidden from his next hover or focus");
+  assert.ok(article(h.doc, "ACM-1").hasAttribute("data-qa-open-card"));
+  const second = key(h.doc, "Escape");                            // no tooltip is showing: Esc is the panel's
+  assert.ok(!second.defaultPrevented);
+  assert.ok(!article(h.doc, "ACM-1").hasAttribute("data-qa-open-card"));
+  assert.equal(h.doc.querySelectorAll("[data-qa-hushed]").length, 0);
+});
+
+test("Esc hides the tooltip the pointer is on, the name's or the tooltip itself, until the pointer leaves", () => {
+  const h = harness();
+  const one = name(h.doc, "todo");
+  const tip = h.doc.getElementById(one.getAttribute("aria-describedby"));
+  states(tip, { ":hover": true });                                // he crossed from the name into the tooltip
+  assert.ok(key(h.doc, "Escape").defaultPrevented);
+  assert.ok(one.hasAttribute("data-qa-hushed"));
+  tip.dispatchEvent({ type: "mouseout", target: tip, relatedTarget: null });
+  assert.ok(!one.hasAttribute("data-qa-hushed"));
+});
+
+test("a name a click focused is not the keyboard's: hidden by Esc under the pointer, it shows again once the pointer has left", () => {
+  const h = harness();
+  const one = name(h.doc, "in_review");
+  one.focus();                                                     // as a browser focuses a clicked button, with no focus ring
+  states(one, { ":focus-visible": false, ":hover": true });
+  click(h.doc, one);
+  key(h.doc, "Escape");
+  assert.ok(one.hasAttribute("data-qa-hushed"));
+  one.dispatchEvent({ type: "mouseout", target: one, relatedTarget: null });
+  assert.ok(!one.hasAttribute("data-qa-hushed"));
+  // The keyboard's (a focus ring): the pointer passing over it does not show it again; leaving it by the keyboard does.
+  states(one, { ":focus-visible": true, ":hover": false });
+  key(h.doc, "Escape");
+  assert.ok(one.hasAttribute("data-qa-hushed"));
+  one.dispatchEvent({ type: "mouseout", target: one, relatedTarget: null });
+  assert.ok(one.hasAttribute("data-qa-hushed"));
+  name(h.doc, "blocked").focus();
+  assert.ok(!one.hasAttribute("data-qa-hushed"));
+});
+
 test("the focus on a name holds no board back, and a name he was on earlier leaves his own control its hold", async () => {
   const h = harness();
   name(h.doc, "in_review").focus();                               // earlier: on a name
