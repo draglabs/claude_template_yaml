@@ -77,9 +77,17 @@ test("a tap opens the tooltip and a second closes it; one open at a time; a tap 
   assert.ok(open(h.doc, "backlog"));
   click(h.doc, name(h.doc, "backlog"));
   assert.ok(!open(h.doc, "backlog"));
+  // Closed where it can be seen: a tapped name keeps its hover on a touch screen (and a clicked one has the pointer on it), which
+  // would still show the tooltip, so the second tap hides it as Esc does, until he leaves the name or taps it again.
+  assert.ok(name(h.doc, "backlog").hasAttribute("data-qa-hushed"));
   click(h.doc, name(h.doc, "backlog"));
-  click(h.doc, name(h.doc, "done"));
+  assert.ok(open(h.doc, "backlog"));
+  assert.ok(!name(h.doc, "backlog").hasAttribute("data-qa-hushed"));
+  click(h.doc, name(h.doc, "backlog"));
+  assert.ok(name(h.doc, "backlog").hasAttribute("data-qa-hushed"));
+  click(h.doc, name(h.doc, "done"));                                // a tap elsewhere (a touch screen tells of no pointer leaving)
   assert.ok(!open(h.doc, "backlog"));
+  assert.ok(!name(h.doc, "backlog").hasAttribute("data-qa-hushed"));
   assert.ok(open(h.doc, "done"));
   click(h.doc, h.doc.getElementById(name(h.doc, "done").getAttribute("aria-describedby")));     // on the tooltip itself: it stays
   assert.ok(open(h.doc, "done"));

@@ -1711,8 +1711,13 @@
       if (target && target.closest(".qa-lane-policy")) return;                 // in the open tooltip: it stays
       var name = target ? target.closest(LANE_NAME) : null;
       names().forEach(function (one) {
-        if (one === name && !one.hasAttribute(TIP_OPEN)) { one.setAttribute(TIP_OPEN, ""); one.removeAttribute(TIP_HUSHED); }
-        else one.removeAttribute(TIP_OPEN);
+        var opened = one === name && !one.hasAttribute(TIP_OPEN);
+        if (opened) one.setAttribute(TIP_OPEN, ""); else one.removeAttribute(TIP_OPEN);
+        // The second tap closes it where it can be seen: a tapped name keeps its hover on a touch screen (a clicked one has the
+        // pointer on it), which would still show it, so it is hidden as Esc hides it, until he leaves the name or taps it again. A
+        // tap elsewhere is his leaving it too (a touch screen tells of no pointer leaving), unless the keyboard's focus is on it.
+        if (one === name && !opened) one.setAttribute(TIP_HUSHED, "");
+        else if (opened || !keyed(one)) one.removeAttribute(TIP_HUSHED);
       });
     });
     doc.addEventListener("keydown", function (event) {
